@@ -81,7 +81,12 @@ fn triangle(uri: Option<&str>) -> Value {
 }
 
 fn glb(document: &Value) -> Vec<u8> {
-    let mut json = document.to_string().into_bytes();
+    glb_of_text(&document.to_string())
+}
+
+/// A GLB of this JSON, which can hold what `serde_json` does not write.
+fn glb_of_text(document: &str) -> Vec<u8> {
+    let mut json = document.as_bytes().to_vec();
     json.resize(json.len().next_multiple_of(4), b' ');
     let binary = triangle_bytes();
     let word = |value: usize| (value as u32).to_le_bytes();
@@ -517,6 +522,19 @@ fn a_hostile_volume_is_a_finding() {
     assert!(found.model.parts.iter().all(|part| part.volume.is_none()));
     let said = said(&found);
     assert_eq!(said, [(FindingKind::NotRead, "nodes[1]")]);
+    // One on a node that holds others either, whatever is left of them.
+    let mut on_group = with_volume(json!([1.0, 1.0, 1.0]));
+    on_group["nodes"][0]["extras"] = on_group["nodes"][2]["extras"].take();
+    let found = read("group.glb", &glb(&on_group)).unwrap();
+    assert!(found.model.parts.iter().all(|part| part.volume.is_none()));
+    assert_eq!(said(&found), [(FindingKind::NotRead, "nodes[0]")]);
+    let mut on_empty = with_volume(json!([1.0, 1.0, 1.0]));
+    on_empty["asset"]["generator"] = json!("a tool");
+    on_empty["nodes"][2]["children"] = json!([3]);
+    let nodes = on_empty["nodes"].as_array_mut().unwrap();
+    nodes.push(json!({ "name": "nothing" }));
+    let found = read("empty.glb", &glb(&on_empty)).unwrap();
+    assert_eq!(said(&found), [(FindingKind::NotRead, "nodes[2]")]);
 
     // Thousands of them are as many points.
     let mut thousands = triangle(None);
@@ -573,4 +591,51 @@ fn a_hostile_volume_of_an_fbx_is_a_finding() {
         let said = said(&found);
         assert_eq!(said, [(FindingKind::Damaged, "Model \"slot\"")], "{wrong}");
     }
+
+    // One on an object that holds others is not read: a volume is a point.
+    let inside = "\tModel: 4, \"Model::inside\", \"Null\" {\n\t}\n";
+    let text = fbx_with_volume("40,30,20").replace(
+        "}\nConnections:  {\n",
+        &format!("{inside}}}\nConnections:  {{\n\tC: \"OO\",4,3\n"),
+    );
+    let found = read("group.fbx", text.as_bytes()).unwrap();
+    assert!(found.model.parts.iter().all(|part| part.volume.is_none()));
+    assert_eq!(said(&found), [(FindingKind::NotRead, "Model \"slot\"")]);
+}
+
+/// A file of another tool whose node keeps this in its `extras`, written as it is.
+fn with_extras(extras: &str) -> Vec<u8> {
+    let mut document = triangle(None);
+    document["nodes"][0]["extras"] = json!("@");
+    let text = document.to_string();
+    glb_of_text(&text.replace(r#""extras":"@""#, &format!(r#""extras":{extras}"#)))
+}
+
+#[test]
+fn extras_that_another_tool_keeps_do_not_refuse_the_file() {
+    let deep = "[".repeat(200) + &"]".repeat(200);
+    for extras in [
+        "1e999",
+        r#""\ud800""#,
+        deep.as_str(),
+        r#"{ "lamp": [1e999, "\udc00"], "kassets": 1 }"#,
+        r#"{ "a": 1 }, "extras": { "b": 2 }"#,
+    ] {
+        let found = read("extras.glb", &with_extras(extras)).expect(extras);
+        assert_eq!(said(&found), [], "{extras}");
+    }
+
+    // Beside what they keep, a volume of Kassets is still read.
+    let mut document = with_volume(json!([0.4, 0.3, 0.2]));
+    document["nodes"][2]["extras"]["lamp"] = json!("@");
+    let text = document.to_string().replace(r#""@""#, &deep);
+    let found = read("beside.glb", &glb_of_text(&text)).unwrap();
+    let slot = found.model.part_at("shelf/slot").expect("the point");
+    assert!(found.model.parts[slot].volume.is_some());
+    assert_eq!(said(&found), []);
+    // A volume that cannot be read is one that is wrong.
+    let text = with_volume(json!("@")).to_string();
+    let text = text.replace(r#""@""#, "[1e999, 1, 1]");
+    let found = read("infinite.glb", &glb_of_text(&text)).unwrap();
+    assert_eq!(said(&found), [(FindingKind::Damaged, "nodes[2]")]);
 }
