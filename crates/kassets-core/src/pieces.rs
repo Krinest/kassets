@@ -168,7 +168,7 @@ pub fn cut(of: &Of, seen: &Seen, folder: &str, format: Format) -> Result<Pieces,
         }
         piece_of.insert(*occurrence, file);
     }
-    pieces.sort_by(|a, b| a.0.cmp(&b.0));
+    pieces.sort_by(|(a, _), (b, _)| a.cmp(b));
 
     let mut text = format!("{{\n  \"version\": {VERSION},\n  \"occurrences\": [");
     for (rank, &occurrence) in regions.keys().enumerate() {
