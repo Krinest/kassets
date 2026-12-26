@@ -278,6 +278,7 @@ two. What is done is done in the order it is written.
 | `:move(x, y, z)`, `:turn(axis, degrees)`, `:mirror(axis)` | Placed otherwise, around the origin |
 | `:paint(material)`, on a shape | |
 | `:warp(function)`, on a shape | Each point goes where the function says |
+| `:cut(point, way, { inside })`, on a shape | What is on the side that `way` points to is taken off, by the plane through `point`: [a cut](#a-cut). `nil` when nothing is left |
 | `:named(name, { label })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
@@ -287,7 +288,7 @@ two. What is done is done in the order it is written.
   is always smooth, as is what is `turned` without `sides`. The outside is found by the volume: nobody
   thinks of the way a ring turns. A skin that is left open [keeps its own](#the-outside-of-an-open-skin).
 - **The picture is in metres on every shape**, so `pattern = 0.128` is 12.8 cm on the seat and on the
-  armrest. After `:warp`, it is laid again on the shape as it became.
+  armrest. After `:warp`, it is laid again on the shape as it became, except on what is left of a cut.
 - **A number that makes nothing is an error**, and is never replaced by another one: a radius larger than
   its corner says how much room there is.
 - **A cushion is not a function.** It is some forty lines of Luau over `ring`, `skin` and `warp`, in the chair.
@@ -309,7 +310,8 @@ nor `~`, which [the path of a part](changes.md) is written with.
 
 ### The shapes
 
-In Rust, `kassets_core::solids`. Every one of them is a skin over rings.
+In Rust, `kassets_core::solids`. Every one of them is a skin over rings. What is left of [a cut](#a-cut) is plain
+triangles, that keep what the skin gave them.
 
 | | |
 |---|---|
@@ -350,6 +352,37 @@ that it holds a whole number of times, by a half at most: no seam is seen there.
 quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
 together: a cone is laid in one way from end to end.
+
+#### A cut
+
+`shape:cut(point, way, { inside })` keeps what is on the side that `way` does not point to. With
+[`ka.random`](#a-number-of-chance), a script makes the pieces of something broken by itself: each is a few cuts.
+Kassets has no word for it.
+
+- **A closed shape stays closed**: the cut is a flat face, of the material `inside`, or of that of the shape without
+  it. Where the plane meets a hollow, that face has a hole: a cut pipe shows its thickness. It may be in several
+  pieces. An open shape stays open there.
+- **A cut that takes nothing gives the same shape. One that takes all gives `nil`**, which is no mistake: a script
+  that cuts by chance looks at what it got. Nearer to the plane than 0.01 mm, a point is on it: a plane along a
+  face, an edge or a point leaves no sliver.
+- **The picture keeps its place on what is left**, stretched as it was round the whole shape, and is laid flat in
+  metres on the cut, as on an end. The rim of the cut is sharp. Elsewhere each point keeps the normal of the whole
+  shape, and a new point takes that of its side.
+- **Two pieces of one cut fit**: what one plane leaves on one side and on the other have the same points along it, to
+  the last bit, the same picture there and the light of the whole shape. Put side by side, they are seen as the shape
+  that was not cut.
+- **`:paint` paints the shape**: a cut that was given `inside` keeps it, one that was not is painted with the rest.
+- **`:warp` after a cut moves the points there are**, finds the normals again from the faces, and leaves each point
+  where it was on the picture, which stretches with it: a piece that is bent alone has a light of its own. What is to
+  fit is bent first, then cut.
+- **Shapes that go into one another and are cut by the same plane have two faces in one place**, and the edges of one
+  are seen through the other. What is to be cut is made of plain shapes: a box, not two boxes in each other.
+- Where it is cut, an outline with its holes has 1,000 points at most, and all of them together 10,000. A shape that
+  crosses itself, as a strong `:warp` may make it, is refused there with a sentence. A cut takes as many triangles of
+  the budget as the shape has, before it is made.
+
+Twenty pieces of a shelf, each the shelf cut by the planes half way to the ten nearest of twenty points, take
+TIME in the tests of the CI.
 
 ### A number of chance
 
@@ -416,7 +449,7 @@ to know that the model is no longer the right one.
 
 | | Why it waits |
 |---|---|
-| Cuts and unions | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. To come first after this set |
+| Unions, and one shape taken from another | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. A cut by a plane is there |
 | Boxes for collisions | A box for each part is easy to compute, and each engine wants it in its own way. With the first who needs it |
 | `:smooth(degrees)` | Until 40 is wrong for something |
 | `:lay({ turn, move })`, how a picture lies on a shape | The chair does not need it. The grain of a plank will |

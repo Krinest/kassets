@@ -159,6 +159,7 @@ fn shape(
         Shape {
             solid,
             paint,
+            insides: Rc::new([]),
             calls,
         },
     )
@@ -271,6 +272,46 @@ pub fn warp(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         })
     })?;
     give(lua, Shape { solid, ..shape })
+}
+
+pub fn cut(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Some(shape) = held::<Shape>(&call.this) else {
+        return Err(lost());
+    };
+    let [point, way] = ["point", "way"].map(|name| {
+        let numbers = call.numbers(name);
+        [numbers[0], numbers[1], numbers[2]]
+    });
+    let mut insides = shape.insides.to_vec();
+    let mark = match held::<Paint>(&call.value("inside")) {
+        None => 0,
+        Some(Paint(look)) => match insides.iter().position(|known| Rc::ptr_eq(known, &look)) {
+            Some(at) => at + 1,
+            None => {
+                insides.push(look);
+                insides.len()
+            }
+        },
+    };
+    let solid = desk.bench.shape(|budget, _| {
+        let made = shape.solid.cut(point, way, mark as u32, budget);
+        made.map_err(|refusal| call.failed(refusal.into()))
+    })?;
+    match solid {
+        Some(solid) => {
+            let insides = insides.into();
+            give(
+                lua,
+                Shape {
+                    solid,
+                    insides,
+                    ..shape
+                },
+            )
+        }
+        // What is cut by chance may leave nothing, and it is no mistake.
+        None => Ok(Value::Nil),
+    }
 }
 
 // Where a shape or a part is.

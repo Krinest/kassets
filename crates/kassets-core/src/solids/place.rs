@@ -79,6 +79,16 @@ impl Place {
         self.turn * direction
     }
 
+    /// Where a point that is here was before it was placed so. A turn only turns and mirrors: it is
+    /// undone by its transpose.
+    pub(super) fn point_back(&self, point: DVec3) -> DVec3 {
+        self.turn.transpose() * (point - self.at)
+    }
+
+    pub(super) fn direction_back(&self, direction: DVec3) -> DVec3 {
+        self.turn.transpose() * direction
+    }
+
     fn then(&self, turn: DMat3) -> Self {
         Self {
             turn: turn * self.turn,

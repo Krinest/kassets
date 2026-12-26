@@ -1,0 +1,687 @@
+//! A shape as plain triangles: what is left of a cut. Each of its points is there once, so which ones
+//! are one is known without looking at how near they are, and its faces keep the picture and the
+//! normals of the shape they were cut from: two pieces of one cut are lit as the whole.
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
+use glam::{DVec2, DVec3};
+
+use super::caps::{at_most_with_holes, cut_holed};
+use super::skin::{Face, Geometry, Plane, Source, Spot, Vertex, finish, split};
+use super::{NEAR, Refusal, SMALLEST, grouped};
+
+/// Nearer to the plane of a cut than this, a point is on it: nothing smaller is seen, and a cut so near
+/// a point would leave a sliver.
+pub(super) const ON: f64 = SMALLEST;
+/// The points where a cut is closed, all together. Each outline with its holes is cut in a time that
+/// grows with the cube of its points: this many are ten of the largest ones.
+const MOST_CUT: usize = 10_000;
+/// Nearer to the line between its neighbours than this, a point of a cut is on it.
+const STRAIGHT: f64 = 1e-9;
+/// In how many places a function is looked at, to know whether it mirrors an open shape.
+const PLACES: usize = 8;
+
+#[derive(Clone, Debug)]
+pub(super) struct Mesh {
+    points: Vec<DVec3>,
+    /// What each corner of a face is drawn with, its point included: the spots of the faces name them.
+    vertices: Vec<Vertex>,
+    /// Turned out.
+    faces: Vec<Face>,
+    /// Whether it has a hole that nothing closes: then nothing closes a cut either.
+    is_open: bool,
+    /// How many cuts made it.
+    cuts: u32,
+}
+
+/// What a cut does.
+pub(super) enum Cut {
+    Nothing,
+    All,
+    Made(Mesh),
+}
+
+impl Mesh {
+    /// Keeps the points and the vertices that the faces use, in the order they are first met.
+    pub fn new(points: &[DVec3], vertices: &[Vertex], mut faces: Vec<Face>, is_open: bool) -> Self {
+        let mut point_at = vec![u32::MAX; points.len()];
+        let mut spot_at = vec![u32::MAX; vertices.len()];
+        let (mut kept, mut laid) = (Vec::new(), Vec::new());
+        for face in &mut faces {
+            for corner in 0..3 {
+                let point = face.points[corner] as usize;
+                if point_at[point] == u32::MAX {
+                    point_at[point] = kept.len() as u32;
+                    kept.push(points[point]);
+                }
+                face.points[corner] = point_at[point];
+                let spot = face.spots[corner] as usize;
+                if spot_at[spot] == u32::MAX {
+                    spot_at[spot] = laid.len() as u32;
+                    laid.push(vertices[spot]);
+                }
+                face.spots[corner] = spot_at[spot];
+            }
+        }
+        let mut mesh = Self {
+            points: kept,
+            vertices: laid,
+            faces,
+            is_open,
+            cuts: 0,
+        };
+        mesh.measure();
+        mesh
+    }
+
+    /// Each face weighs its own area: the halves of a quad are no longer known.
+    fn measure(&mut self) {
+        for face in &mut self.faces {
+            let [a, b, c] = face.points.map(|point| self.points[point as usize]);
+            face.area = (b - a).cross(c - a);
+            face.is_half = false;
+        }
+    }
+
+    pub fn faces(&self) -> usize {
+        self.faces.len()
+    }
+
+    pub fn dress(self) -> Geometry {
+        let vertices = self.vertices.clone();
+        let triangles = self.faces.iter().map(|face| face.spots).collect();
+        let marks = if self.faces.iter().all(|face| face.mark == 0) {
+            Vec::new()
+        } else {
+            self.faces.iter().map(|face| face.mark).collect()
+        };
+        Geometry {
+            source: Source::Mesh(self),
+            vertices,
+            triangles,
+            marks,
+        }
+    }
+
+    /// Takes off what is on the side of `way`, of length 1, by the plane through `point`. The faces
+    /// that close it are of `mark`.
+    pub fn cut(&self, point: DVec3, way: DVec3, mark: u32) -> Result<Cut, Refusal> {
+        // Once for each point: two faces that share it see it on the same side.
+        let sides: Vec<f64> = self
+            .points
+            .iter()
+            .map(|&at| {
+                let side = (at - point).dot(way);
+                if side.abs() < ON { 0.0 } else { side }
+            })
+            .collect();
+        if sides.iter().all(|&side| side <= 0.0) {
+            return Ok(Cut::Nothing);
+        }
+        if sides.iter().all(|&side| side > 0.0) {
+            return Ok(Cut::All);
+        }
+        let mut cutter = Cutter {
+            sides,
+            points: self.points.clone(),
+            vertices: self.vertices.clone(),
+            faces: Vec::with_capacity(self.faces.len()),
+            crossings: HashMap::new(),
+            laid: HashMap::new(),
+        };
+        for face in &self.faces {
+            cutter.clip(face, way);
+        }
+        if cutter.faces.is_empty() {
+            return Ok(Cut::All);
+        }
+        let cut = self.cuts + 1;
+        if !self.is_open {
+            cutter.close(way, cut, mark)?;
+        }
+        let mut mesh = Self::new(&cutter.points, &cutter.vertices, cutter.faces, self.is_open);
+        mesh.cuts = cut;
+        Ok(Cut::Made(mesh))
+    }
+
+    /// The same with its points where the function says, each asked for once. Its normals are found
+    /// again from its faces, as those of a skin. The faces are turned again when it mirrors, and their
+    /// picture with them: it is never seen in a mirror. Each point keeps its place on the picture.
+    pub fn warped<E: From<Refusal>>(
+        &self,
+        mut function: impl FnMut(DVec3) -> Result<DVec3, E>,
+    ) -> Result<Self, E> {
+        let mut points = Vec::with_capacity(self.points.len());
+        for &point in &self.points {
+            points.push(function(point)?);
+        }
+        let mut mesh = Self {
+            points,
+            vertices: Vec::new(),
+            faces: self.faces.clone(),
+            is_open: self.is_open,
+            cuts: self.cuts,
+        };
+        mesh.measure();
+        let mirrors = if self.is_open {
+            self.mirrors(&mesh, &mut function)
+        } else {
+            mesh.is_inside_out()?
+        };
+        let mut spots: Vec<Spot> = self
+            .vertices
+            .iter()
+            .map(|vertex| Spot {
+                uv: vertex.uv,
+                around: vertex.around,
+            })
+            .collect();
+        if mirrors {
+            for face in &mut mesh.faces {
+                face.points.swap(1, 2);
+                face.spots.swap(1, 2);
+                face.round.swap(0, 2);
+                face.area = -face.area;
+            }
+            for spot in &mut spots {
+                spot.uv.x = -spot.uv.x;
+            }
+        }
+        let (vertices, triangles) = finish(&mesh.points, &spots, &mesh.faces);
+        for (face, spots) in mesh.faces.iter_mut().zip(triangles) {
+            face.spots = spots;
+        }
+        mesh.vertices = vertices;
+        Ok(mesh)
+    }
+
+    /// Whether a closed shape holds a volume of the wrong sign.
+    fn is_inside_out(&self) -> Result<bool, Refusal> {
+        let centre = self.points.iter().sum::<DVec3>() / self.points.len() as f64;
+        let (mut volume, mut area) = (0.0, 0.0);
+        for face in &self.faces {
+            let [a, b, c] = face
+                .points
+                .map(|point| self.points[point as usize] - centre);
+            volume += a.dot(b.cross(c));
+            area += face.area.length();
+        }
+        let far = self.points.iter().map(|p| p.distance(centre));
+        let far = far.fold(0.0, f64::max);
+        if volume.abs() <= 1e-9 * area * far {
+            return Err(Refusal::new(
+                "it has no thickness, so nothing says which side is its outside",
+            ));
+        }
+        Ok(volume < 0.0)
+    }
+
+    /// Whether the function that made `after` mirrors this open shape: it is asked for a point beside
+    /// some of its faces, as for an open skin. No when nothing tells, or when it says both.
+    fn mirrors<E>(
+        &self,
+        after: &Self,
+        function: &mut impl FnMut(DVec3) -> Result<DVec3, E>,
+    ) -> bool {
+        let count = self.faces.len();
+        let mut known = None;
+        for place in 0..PLACES {
+            let index = (2 * place + 1) * count / (2 * PLACES);
+            let face = &self.faces[index];
+            let before = face.area;
+            if before.length() < NEAR * NEAR {
+                continue;
+            }
+            let at = face.points[0] as usize;
+            let out = before.normalize() * (before.length().sqrt() / 4.0);
+            let asked = [(1.0, out), (-1.0, -out)]
+                .into_iter()
+                .find_map(|(way, step)| {
+                    let to = function(self.points[at] + step).ok()?;
+                    Some((to - after.points[at]) * way)
+                });
+            let Some(out) = asked else {
+                continue;
+            };
+            let area = after.faces[index].area;
+            let kept = area.dot(out);
+            let size = out.length().max(area.length().sqrt());
+            if kept.abs() <= 1e-6 * area.length() * size {
+                continue;
+            }
+            let now = kept < 0.0;
+            if *known.get_or_insert(now) != now {
+                return false;
+            }
+        }
+        known.unwrap_or(false)
+    }
+}
+
+/// What a cut makes, as it goes.
+struct Cutter {
+    /// For each point, how far it is on the side that is taken off. 0 on the plane.
+    sides: Vec<f64>,
+    points: Vec<DVec3>,
+    vertices: Vec<Vertex>,
+    faces: Vec<Face>,
+    /// The point where a side of the shape meets the plane, by its two points.
+    crossings: HashMap<(u32, u32), u32>,
+    /// Its vertex, by the vertices of the side.
+    laid: HashMap<(u32, u32), u32>,
+}
+
+/// A corner of what is left of a face: its point, its vertex, and the side of the face that goes from
+/// it to the next corner, if any.
+type Corner = (u32, u32, Option<usize>);
+
+impl Cutter {
+    fn clip(&mut self, face: &Face, way: DVec3) {
+        let sides = face.points.map(|point| self.sides[point as usize]);
+        if sides.iter().all(|&side| side <= 0.0) {
+            // One that lies on the plane is kept when it looks towards what is taken off.
+            let is_on = sides.iter().all(|&side| side == 0.0);
+            if !is_on || face.area.dot(way) > 0.0 {
+                self.faces.push(face.clone());
+            }
+            return;
+        }
+        if sides.iter().all(|&side| side >= 0.0) {
+            return;
+        }
+        let mut corners: Vec<Corner> = Vec::with_capacity(4);
+        for corner in 0..3 {
+            let next = (corner + 1) % 3;
+            let (here, there) = (sides[corner], sides[next]);
+            if here <= 0.0 {
+                let along = (here < 0.0 || there <= 0.0).then_some(corner);
+                corners.push((face.points[corner], face.spots[corner], along));
+            }
+            if here * there < 0.0 {
+                let (point, spot) = self.crossing(face, corner, next);
+                corners.push((point, spot, (here > 0.0).then_some(corner)));
+            }
+        }
+        // What goes along the plane is a new side, and sharp.
+        let round = |along: Option<usize>| along.is_some_and(|side| face.round[side]);
+        let add = |faces: &mut Vec<Face>, triangle: [usize; 3], round: [bool; 3]| {
+            faces.push(Face {
+                points: triangle.map(|corner| corners[corner].0),
+                spots: triangle.map(|corner| corners[corner].1),
+                round,
+                area: DVec3::ZERO,
+                is_half: false,
+                cut: face.cut,
+                mark: face.mark,
+            });
+        };
+        match corners.len() {
+            3 => {
+                let along = [0, 1, 2].map(|corner| round(corners[corner].2));
+                add(&mut self.faces, [0, 1, 2], along);
+            }
+            4 => {
+                let places = [0, 1, 2, 3].map(|corner| self.points[corners[corner].0 as usize]);
+                for triangle in split(places) {
+                    // The side across is inside a flat face.
+                    let along = [0, 1, 2].map(|side| {
+                        let (from, to) = (triangle[side], triangle[(side + 1) % 3]);
+                        to != (from + 1) % 4 || round(corners[from].2)
+                    });
+                    add(&mut self.faces, triangle, along);
+                }
+            }
+            // Only a point or a side of it is left.
+            _ => {}
+        }
+    }
+
+    /// The point where a side of a face meets the plane, and its vertex: one for the faces on both
+    /// sides of it, and one for each face that has the same vertices there. Each is found from its
+    /// lower point, whatever face asks and whichever side is kept: two pieces of one cut have the same
+    /// points, to the last bit.
+    fn crossing(&mut self, face: &Face, one: usize, other: usize) -> (u32, u32) {
+        let (low, high) = if face.points[one] < face.points[other] {
+            (one, other)
+        } else {
+            (other, one)
+        };
+        let (p, q) = (face.points[low], face.points[high]);
+        let (from, to) = (self.sides[p as usize], self.sides[q as usize]);
+        let share = from / (from - to);
+        let point = match self.crossings.entry((p, q)) {
+            Entry::Occupied(known) => *known.get(),
+            Entry::Vacant(new) => {
+                let place = self.points[p as usize].lerp(self.points[q as usize], share);
+                self.points.push(place);
+                self.sides.push(0.0);
+                *new.insert(self.points.len() as u32 - 1)
+            }
+        };
+        let (s, t) = (face.spots[low], face.spots[high]);
+        let vertex = match self.laid.entry((s, t)) {
+            Entry::Occupied(known) => *known.get(),
+            Entry::Vacant(new) => {
+                let (s, t) = (self.vertices[s as usize], self.vertices[t as usize]);
+                self.vertices.push(Vertex {
+                    place: self.points[point as usize],
+                    normal: s.normal.lerp(t.normal, share).normalize_or(s.normal),
+                    uv: s.uv.lerp(t.uv, share),
+                    around: s.around + (t.around - s.around) * share,
+                });
+                *new.insert(self.vertices.len() as u32 - 1)
+            }
+        };
+        (point, vertex)
+    }
+
+    /// Closes what a cut opened with flat faces: the sides of the faces that are kept that no other one
+    /// goes along the other way, joined by their points, are outlines and holes.
+    fn close(&mut self, way: DVec3, cut: u32, mark: u32) -> Result<(), Refusal> {
+        let crossed = || Refusal::new("where it is cut, the shape crosses itself");
+        let mut all: Vec<(u32, u32, i32)> = Vec::with_capacity(self.faces.len() * 3);
+        for face in &self.faces {
+            for side in 0..3 {
+                let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
+                all.push(if p < q { (p, q, 1) } else { (q, p, -1) });
+            }
+        }
+        all.sort_unstable();
+        // Those of the faces that close it go the other way.
+        let mut edges: Vec<(u32, u32)> = Vec::new();
+        for same in all.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+            let (p, q) = (same[0].0, same[0].1);
+            let more: i32 = same.iter().map(|side| side.2).sum();
+            let is_on = self.sides[p as usize] == 0.0 && self.sides[q as usize] == 0.0;
+            if more == 0 || !is_on {
+                continue;
+            }
+            let edge = if more > 0 { (q, p) } else { (p, q) };
+            for _ in 0..more.unsigned_abs() {
+                edges.push(edge);
+            }
+        }
+        if edges.is_empty() {
+            return Ok(());
+        }
+        if edges.len() > MOST_CUT {
+            let (most, count) = (grouped(MOST_CUT as u64), grouped(edges.len() as u64));
+            return Err(Refusal::new(format!(
+                "where it is cut, all the outlines have {most} points at most, and here are {count}"
+            )));
+        }
+        edges.sort_unstable();
+        let mut used = vec![false; edges.len()];
+        let mut rings: Vec<Vec<u32>> = Vec::new();
+        for start in 0..edges.len() {
+            if used[start] {
+                continue;
+            }
+            used[start] = true;
+            let (first, mut at) = edges[start];
+            let mut ring = vec![first];
+            while at != first {
+                ring.push(at);
+                let from = edges.partition_point(|edge| edge.0 < at);
+                let next = (from..edges.len())
+                    .take_while(|&edge| edges[edge].0 == at)
+                    .find(|&edge| !used[edge]);
+                let next = next.ok_or_else(crossed)?;
+                used[next] = true;
+                at = edges[next].1;
+            }
+            rings.push(ring);
+        }
+
+        // Flat, turning anticlockwise when seen from where `way` points to.
+        let across = way.any_orthonormal_vector();
+        let up = way.cross(across);
+        let count = edges.len() as f64;
+        let centre = edges
+            .iter()
+            .map(|edge| self.points[edge.0 as usize])
+            .sum::<DVec3>()
+            / count;
+        let flat = |point: u32| {
+            let p = self.points[point as usize] - centre;
+            DVec2::new(p.dot(across), p.dot(up))
+        };
+        let mut loops: Vec<Loop> = Vec::with_capacity(rings.len());
+        for ring in &rings {
+            if let Some(found) = Loop::new(ring, flat) {
+                loops.push(found);
+            }
+        }
+        // Each hole is in the smallest outline around it.
+        let mut holes_of: Vec<Vec<usize>> = vec![Vec::new(); loops.len()];
+        for (index, hole) in loops.iter().enumerate() {
+            if hole.area > 0.0 {
+                continue;
+            }
+            let around = loops.iter().enumerate().filter(|(_, outline)| {
+                outline.area > 0.0 && is_inside(hole.flat[0], &outline.flat)
+            });
+            let smallest = around.min_by(|(_, a), (_, b)| a.area.total_cmp(&b.area));
+            let (outline, _) = smallest.ok_or_else(crossed)?;
+            holes_of[outline].push(index);
+        }
+        let plane = Plane::facing(way);
+        for (index, outline) in loops.iter().enumerate() {
+            if outline.area <= 0.0 {
+                continue;
+            }
+            let group = || iter_group(&loops, index, &holes_of[index]);
+            let size: usize = group().map(|one| one.kept.len()).sum();
+            at_most_with_holes(size)
+                .map_err(|refusal| Refusal::new(format!("where it is cut, {}", refusal.what)))?;
+            let mut points = Vec::with_capacity(size);
+            let mut named = Vec::with_capacity(size);
+            let mut ends = Vec::new();
+            for one in group() {
+                points.extend_from_slice(&one.flat);
+                named.extend_from_slice(&one.kept);
+                ends.push(points.len());
+            }
+            let triangles = cut_holed(&points, &ends).ok_or_else(crossed)?;
+            let mut between: HashMap<(u32, u32), &[u32]> = HashMap::new();
+            for one in group() {
+                for (edge, chain) in &one.between {
+                    between.insert(*edge, chain);
+                }
+            }
+            for triangle in triangles {
+                let [a, b, c] = triangle.map(|corner| named[corner]);
+                if a == b || b == c || c == a {
+                    continue;
+                }
+                self.add_closing([a, b, c], &between, &plane, cut, mark);
+            }
+        }
+        Ok(())
+    }
+
+    /// A face that closes a cut, with the points that were left out of its sides because they are on
+    /// them.
+    fn add_closing(
+        &mut self,
+        corners: [u32; 3],
+        between: &HashMap<(u32, u32), &[u32]>,
+        plane: &Plane,
+        cut: u32,
+        mark: u32,
+    ) {
+        let chain = |from: u32, to: u32| -> Vec<u32> {
+            if let Some(chain) = between.get(&(from, to)) {
+                return chain.to_vec();
+            }
+            let back = between.get(&(to, from));
+            back.map(|chain| chain.iter().rev().copied().collect())
+                .unwrap_or_default()
+        };
+        let sides = [0, 1, 2].map(|side| chain(corners[side], corners[(side + 1) % 3]));
+        let full = sides.iter().filter(|chain| !chain.is_empty()).count();
+        let mut ring = Vec::new();
+        for (side, chain) in sides.iter().enumerate() {
+            ring.push(corners[side]);
+            ring.extend_from_slice(chain);
+        }
+        let fans: Vec<[u32; 3]> = match full {
+            0 => vec![corners],
+            // From the corner across the side that has points.
+            1 => {
+                let side = sides
+                    .iter()
+                    .position(|chain| !chain.is_empty())
+                    .unwrap_or(0);
+                let apex = corners[(side + 2) % 3];
+                let start = ring.iter().position(|&point| point == apex).unwrap_or(0);
+                let ring: Vec<u32> = ring[start + 1..]
+                    .iter()
+                    .chain(&ring[..start])
+                    .copied()
+                    .collect();
+                ring.windows(2)
+                    .map(|pair| [pair[0], pair[1], apex])
+                    .collect()
+            }
+            // From a new point in its middle.
+            _ => {
+                let middle = corners.map(|point| self.points[point as usize]);
+                self.points.push((middle[0] + middle[1] + middle[2]) / 3.0);
+                self.sides.push(0.0);
+                let centre = self.points.len() as u32 - 1;
+                let next = ring.iter().cycle().skip(1);
+                ring.iter()
+                    .zip(next)
+                    .map(|(&p, &q)| [p, q, centre])
+                    .collect()
+            }
+        };
+        for points in fans {
+            let spots = points.map(|point| self.closing_vertex(point, plane));
+            self.faces.push(Face {
+                points,
+                spots,
+                round: [false; 3],
+                area: DVec3::ZERO,
+                is_half: false,
+                cut,
+                mark,
+            });
+        }
+    }
+
+    /// Flat, its picture in metres on the plane of the cut.
+    fn closing_vertex(&mut self, point: u32, plane: &Plane) -> u32 {
+        // Not one of a side: those are named by two vertices, and no vertex is numbered so far.
+        let key = (u32::MAX, point);
+        match self.laid.entry(key) {
+            Entry::Occupied(known) => *known.get(),
+            Entry::Vacant(new) => {
+                let place = self.points[point as usize];
+                self.vertices.push(Vertex {
+                    place,
+                    normal: plane.normal(),
+                    uv: plane.lay(place),
+                    around: 0.0,
+                });
+                *new.insert(self.vertices.len() as u32 - 1)
+            }
+        }
+    }
+}
+
+/// The outline or the hole of a cut, without the points that are on the line between their
+/// neighbours.
+struct Loop {
+    kept: Vec<u32>,
+    flat: Vec<DVec2>,
+    /// Twice its area: more than 0 for an outline, less for a hole.
+    area: f64,
+    /// The points left out between two that are kept, in the order of the loop.
+    between: Vec<((u32, u32), Vec<u32>)>,
+}
+
+impl Loop {
+    /// None when nothing of it is left.
+    fn new(ring: &[u32], flat: impl Fn(u32) -> DVec2) -> Option<Self> {
+        let count = ring.len();
+        let places: Vec<DVec2> = ring.iter().map(|&point| flat(point)).collect();
+        let is_straight = |at: usize| {
+            let (before, here, after) = (
+                places[(at + count - 1) % count],
+                places[at],
+                places[(at + 1) % count],
+            );
+            let line = after - before;
+            let length = line.length();
+            length > 0.0
+                && (here - before).perp_dot(line).abs() <= STRAIGHT * length
+                && (here - before).dot(after - here) > 0.0
+        };
+        let straight: Vec<bool> = (0..count).map(is_straight).collect();
+        let first = straight.iter().position(|&is| !is)?;
+        let mut loop_ = Self {
+            kept: Vec::new(),
+            flat: Vec::new(),
+            area: 0.0,
+            between: Vec::new(),
+        };
+        let mut left_out = Vec::new();
+        for step in 0..=count {
+            let at = (first + step) % count;
+            if straight[at] {
+                left_out.push(ring[at]);
+                continue;
+            }
+            if let Some(&last) = loop_.kept.last()
+                && !left_out.is_empty()
+            {
+                loop_
+                    .between
+                    .push(((last, ring[at]), std::mem::take(&mut left_out)));
+            }
+            if step == count {
+                break;
+            }
+            loop_.kept.push(ring[at]);
+            loop_.flat.push(places[at]);
+        }
+        if loop_.kept.len() < 3 {
+            return None;
+        }
+        let next = loop_.flat.iter().cycle().skip(1);
+        loop_.area = loop_
+            .flat
+            .iter()
+            .zip(next)
+            .map(|(p, q)| p.perp_dot(*q))
+            .sum();
+        (loop_.area.abs() >= NEAR * NEAR).then_some(loop_)
+    }
+}
+
+/// An outline, then its holes.
+fn iter_group<'a>(
+    loops: &'a [Loop],
+    outline: usize,
+    holes: &'a [usize],
+) -> impl Iterator<Item = &'a Loop> {
+    std::iter::once(&loops[outline]).chain(holes.iter().map(|&hole| &loops[hole]))
+}
+
+/// Whether a point is inside a ring, by the number of its sides that a line to its right goes through.
+fn is_inside(point: DVec2, ring: &[DVec2]) -> bool {
+    let mut inside = false;
+    let next = ring.iter().cycle().skip(1);
+    for (a, b) in ring.iter().zip(next) {
+        if (a.y > point.y) != (b.y > point.y) {
+            let x = a.x + (point.y - a.y) * (b.x - a.x) / (b.y - a.y);
+            if point.x < x {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}

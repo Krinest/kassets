@@ -10,6 +10,7 @@ use std::ops::Range;
 use glam::{DVec2, DVec3};
 
 use super::caps::{self, End};
+use super::mesh::Mesh;
 use super::{NEAR, Open, Refusal};
 
 /// The cosine of 40 degrees: two faces that turn by less are smooth where they meet.
@@ -38,12 +39,21 @@ pub(super) struct Skin {
     outside: Option<f64>,
 }
 
-/// A shape as it is drawn, and the skin it comes from.
+/// A shape as it is drawn, and what it comes from.
 #[derive(Debug)]
 pub(super) struct Geometry {
-    pub skin: Skin,
+    pub source: Source,
     pub vertices: Vec<Vertex>,
     pub triangles: Vec<[u32; 3]>,
+    /// The mark of each triangle, as its face has it. Empty when all are 0.
+    pub marks: Vec<u32>,
+}
+
+/// What a shape is made from: rings, or the plain triangles that are left of a cut.
+#[derive(Debug)]
+pub(super) enum Source {
+    Skin(Skin),
+    Mesh(Mesh),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -56,22 +66,27 @@ pub(super) struct Vertex {
     pub around: f64,
 }
 
-struct Face {
-    points: [u32; 3],
-    spots: [u32; 3],
+#[derive(Clone, Debug)]
+pub(super) struct Face {
+    pub points: [u32; 3],
+    pub spots: [u32; 3],
     /// Whether each side, from its corner to the next, is known to be round.
-    round: [bool; 3],
+    pub round: [bool; 3],
     /// Along its normal, as long as its area. That of the whole quad, for both its halves.
-    area: DVec3,
+    pub area: DVec3,
     /// The second half of the quad of the face before.
-    is_half: bool,
+    pub is_half: bool,
+    /// 0 on the skin, and the number of the cut that made it: two faces of two of them meet by an edge.
+    pub cut: u32,
+    /// What the caller gave the cut that made it: 0 on the skin.
+    pub mark: u32,
 }
 
 /// A place on the picture, and the length of what goes round there.
-#[derive(Clone, Copy)]
-struct Spot {
-    uv: DVec2,
-    around: f64,
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Spot {
+    pub uv: DVec2,
+    pub around: f64,
 }
 
 /// Rings that follow each other and are laid on the picture in one piece.
@@ -382,7 +397,9 @@ impl Skin {
         Ok(volume.signum())
     }
 
-    pub fn dress(mut self) -> Result<Geometry, Refusal> {
+    /// Its points, as many as there are in its rings and the middles of its ends, its spots and its
+    /// faces, turned out.
+    fn faced(&mut self) -> Result<(Vec<DVec3>, Vec<Spot>, Vec<Face>), Refusal> {
         let one = self.welded();
         let outside = self.outside(&one)?;
         self.outside = Some(outside);
@@ -392,23 +409,45 @@ impl Skin {
             outside,
             spots: Vec::new(),
             faces: Vec::with_capacity(self.grid.len() * 2),
-            skin: &self,
+            skin: self,
         };
         dressing.make_faces();
         if dressing.faces.is_empty() {
             return Err(Refusal::new("its points are too near to each other"));
         }
-        let (vertices, triangles) = dressing.finish();
+        let Dressing {
+            points,
+            spots,
+            faces,
+            ..
+        } = dressing;
+        Ok((points, spots, faces))
+    }
+
+    pub fn dress(mut self) -> Result<Geometry, Refusal> {
+        let (points, spots, faces) = self.faced()?;
+        let (vertices, triangles) = finish(&points, &spots, &faces);
         Ok(Geometry {
+            source: Source::Skin(self),
             vertices,
             triangles,
-            skin: self,
+            marks: Vec::new(),
         })
+    }
+
+    /// The same as plain triangles, with their picture and their normals.
+    pub fn faces(&self) -> Result<Mesh, Refusal> {
+        let (points, spots, mut faces) = self.clone().faced()?;
+        let (vertices, triangles) = finish(&points, &spots, &faces);
+        for (face, vertices) in faces.iter_mut().zip(triangles) {
+            face.spots = vertices;
+        }
+        Ok(Mesh::new(&points, &vertices, faces, self.is_open))
     }
 }
 
 /// A plane that a picture is laid on.
-struct Plane {
+pub(super) struct Plane {
     right: DVec3,
     down: DVec3,
 }
@@ -416,7 +455,7 @@ struct Plane {
 impl Plane {
     /// Seen from where `normal` points to. The right of the picture is as near as it can be to +X, or
     /// to the right of who looks at that side.
-    fn facing(normal: DVec3) -> Self {
+    pub fn facing(normal: DVec3) -> Self {
         let normal = normal.normalize_or(DVec3::Y);
         let wanted = if normal.x.abs() < 0.9 {
             DVec3::X
@@ -430,7 +469,12 @@ impl Plane {
         }
     }
 
-    fn lay(&self, step: DVec3) -> DVec2 {
+    /// Where it is seen from.
+    pub fn normal(&self) -> DVec3 {
+        self.down.cross(self.right)
+    }
+
+    pub fn lay(&self, step: DVec3) -> DVec2 {
         DVec2::new(step.dot(self.right), step.dot(self.down))
     }
 
@@ -756,6 +800,8 @@ impl Dressing<'_> {
             round,
             area: (b - a).cross(c - a) * self.outside,
             is_half: false,
+            cut: 0,
+            mark: 0,
         };
         if self.outside < 0.0 {
             face.points.swap(1, 2);
@@ -764,85 +810,92 @@ impl Dressing<'_> {
         }
         self.faces.push(face);
     }
+}
 
-    /// The normals, then one vertex for each point that differs by its normal or its spot.
-    fn finish(self) -> (Vec<Vertex>, Vec<[u32; 3]>) {
-        let groups = self.smooth_corners();
-        let mut normals = vec![DVec3::ZERO; groups.len()];
-        for (index, face) in self.faces.iter().enumerate() {
-            for corner in 0..3 {
-                let group = groups[index * 3 + corner];
-                // Both halves of a quad say the same.
-                let is_told =
-                    face.is_half && (0..3).any(|corner| groups[(index - 1) * 3 + corner] == group);
-                if !is_told {
-                    normals[group as usize] += face.area;
-                }
+/// The normals, then one vertex for each point that differs by its normal or its spot.
+pub(super) fn finish(
+    points: &[DVec3],
+    spots: &[Spot],
+    faces: &[Face],
+) -> (Vec<Vertex>, Vec<[u32; 3]>) {
+    let groups = smooth_corners(faces);
+    let mut normals = vec![DVec3::ZERO; groups.len()];
+    for (index, face) in faces.iter().enumerate() {
+        for corner in 0..3 {
+            let group = groups[index * 3 + corner];
+            // Both halves of a quad say the same.
+            let is_told =
+                face.is_half && (0..3).any(|corner| groups[(index - 1) * 3 + corner] == group);
+            if !is_told {
+                normals[group as usize] += face.area;
             }
         }
-        let mut vertices = Vec::new();
-        let mut known: HashMap<(u32, u32), u32> = HashMap::with_capacity(self.points.len());
-        let mut triangles = Vec::with_capacity(self.faces.len());
-        for (index, face) in self.faces.iter().enumerate() {
-            triangles.push([0, 1, 2].map(|corner| {
-                let (group, spot) = (groups[index * 3 + corner], face.spots[corner]);
-                match known.entry((group, spot)) {
-                    Entry::Occupied(known) => *known.get(),
-                    Entry::Vacant(new) => {
-                        let Spot { uv, around } = self.spots[spot as usize];
-                        vertices.push(Vertex {
-                            place: self.points[face.points[corner] as usize],
-                            normal: normals[group as usize].normalize_or(DVec3::Y),
-                            uv,
-                            around,
-                        });
-                        *new.insert(vertices.len() as u32 - 1)
-                    }
-                }
-            }));
-        }
-        (vertices, triangles)
     }
-
-    /// For each corner of each face, the first of those that share its normal: they are around one
-    /// point, and one goes from a face to the next without an edge.
-    fn smooth_corners(&self) -> Vec<u32> {
-        let mut sides: Vec<(u32, u32, u32)> = Vec::with_capacity(self.faces.len() * 3);
-        for (index, face) in (0_u32..).zip(&self.faces) {
-            for side in 0..3 {
-                let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
-                sides.push((p.min(q), p.max(q), index * 3 + side as u32));
+    let mut vertices = Vec::new();
+    let mut known: HashMap<(u32, u32), u32> = HashMap::with_capacity(points.len());
+    let mut triangles = Vec::with_capacity(faces.len());
+    for (index, face) in faces.iter().enumerate() {
+        triangles.push([0, 1, 2].map(|corner| {
+            let (group, spot) = (groups[index * 3 + corner], face.spots[corner]);
+            match known.entry((group, spot)) {
+                Entry::Occupied(known) => *known.get(),
+                Entry::Vacant(new) => {
+                    let Spot { uv, around } = spots[spot as usize];
+                    vertices.push(Vertex {
+                        place: points[face.points[corner] as usize],
+                        normal: normals[group as usize].normalize_or(DVec3::Y),
+                        uv,
+                        around,
+                    });
+                    *new.insert(vertices.len() as u32 - 1)
+                }
             }
+        }));
+    }
+    (vertices, triangles)
+}
+
+/// For each corner of each face, the first of those that share its normal: they are around one
+/// point, and one goes from a face to the next without an edge.
+fn smooth_corners(faces: &[Face]) -> Vec<u32> {
+    let mut sides: Vec<(u32, u32, u32)> = Vec::with_capacity(faces.len() * 3);
+    for (index, face) in (0_u32..).zip(faces) {
+        for side in 0..3 {
+            let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
+            sides.push((p.min(q), p.max(q), index * 3 + side as u32));
         }
-        sides.sort_unstable();
-        let mut sets = Sets::new(self.faces.len() * 3);
-        for pair in sides.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
-            // Where more than two faces meet, nothing says which one goes on.
-            let &[(p, q, one), (_, _, other)] = pair else {
-                continue;
+    }
+    sides.sort_unstable();
+    let mut sets = Sets::new(faces.len() * 3);
+    for pair in sides.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+        // Where more than two faces meet, nothing says which one goes on.
+        let &[(p, q, one), (_, _, other)] = pair else {
+            continue;
+        };
+        let [a, b] = [one, other].map(|side| &faces[side as usize / 3]);
+        if a.cut != b.cut {
+            continue;
+        }
+        let round = a.round[one as usize % 3] || b.round[other as usize % 3];
+        if !round && !is_smooth(a.area, b.area) {
+            continue;
+        }
+        for point in [p, q] {
+            let corner = |face: u32| {
+                let points = &faces[face as usize].points;
+                let corner = points.iter().position(|&other| other == point);
+                face * 3 + corner.unwrap_or(0) as u32
             };
-            let [a, b] = [one, other].map(|side| &self.faces[side as usize / 3]);
-            let round = a.round[one as usize % 3] || b.round[other as usize % 3];
-            if !round && !is_smooth(a.area, b.area) {
-                continue;
-            }
-            for point in [p, q] {
-                let corner = |face: u32| {
-                    let points = &self.faces[face as usize].points;
-                    let corner = points.iter().position(|&other| other == point);
-                    face * 3 + corner.unwrap_or(0) as u32
-                };
-                sets.join(corner(one / 3), corner(other / 3));
-            }
+            sets.join(corner(one / 3), corner(other / 3));
         }
-        let count = self.faces.len() as u32 * 3;
-        (0..count).map(|corner| sets.find(corner)).collect()
     }
+    let count = faces.len() as u32 * 3;
+    (0..count).map(|corner| sets.find(corner)).collect()
 }
 
 /// The two triangles of a quad, by its corners in order: across the shortest way, and the same one
 /// when both are as long.
-fn split([a, b, c, d]: [DVec3; 4]) -> [[usize; 3]; 2] {
+pub(super) fn split([a, b, c, d]: [DVec3; 4]) -> [[usize; 3]; 2] {
     if b.distance(d) < a.distance(c) - 1e-9 {
         [[0, 1, 3], [1, 2, 3]]
     } else {

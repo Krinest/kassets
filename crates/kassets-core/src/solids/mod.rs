@@ -3,6 +3,7 @@
 //!
 //! Every shape is a skin over rings, closed flat at its ends or left open. So one piece of code finds
 //! its outside, its normals and its place on the picture, for a shape just made as for a warped one.
+//! What is left of a cut is plain triangles, which keep what the skin gave them.
 //!
 //! The numbers come from a script that somebody else wrote. One that makes nothing is a [`Refusal`],
 //! and what a shape costs is taken from a [`Budget`] before it is made. The same numbers give the
@@ -12,18 +13,21 @@ mod caps;
 mod forms;
 mod holes;
 mod lines;
+mod mesh;
 mod place;
 mod skin;
 
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
 use glam::{DVec3, Vec2, Vec3};
+use mesh::{Cut, ON};
 
 use crate::model::Surface;
 pub use forms::{Bar, Open, Outline, cuboid, extruded, ring, skin, swept, turned};
 pub use place::{Axis, Place};
-use skin::Geometry;
+use skin::{Geometry, Source};
 
 /// Farther than this, in metres, a number is a mistake.
 const FARTHEST: f64 = 1e6;
@@ -127,6 +131,14 @@ impl Budget {
         let points = (rings as u64).saturating_mul(sides as u64);
         self.take(points.saturating_mul(2), points.saturating_mul(POINT))
     }
+
+    /// For plain triangles, as many as these, cut or moved.
+    fn take_faces(&mut self, faces: usize) -> Result<(), Refusal> {
+        /// What a face takes at most while it is cut, what closes the cut included.
+        const FACE: u64 = 400;
+        let faces = faces as u64;
+        self.take(faces, faces.saturating_mul(FACE))
+    }
 }
 
 /// A shape. It is a value: what is done to it gives another one, and copying it costs nothing.
@@ -174,18 +186,31 @@ impl Solid {
         budget: &mut Budget,
         mut function: impl FnMut([f64; 3]) -> Result<[f64; 3], E>,
     ) -> Result<Self, E> {
-        let skin = &self.geometry.skin;
-        budget.take_skin(skin.rings(), skin.sides())?;
-        let skin = skin.warped(|point| {
+        let moved = |point| {
             let [x, y, z] = function(self.place.point(point).to_array())?;
             let place = |v| number(format_args!("a number the function gives back"), v);
             Ok::<_, E>(DVec3::new(place(x)?, place(y)?, place(z)?))
-        })?;
-        Ok(Self::new(skin)?)
+        };
+        match &self.geometry.source {
+            Source::Skin(skin) => {
+                budget.take_skin(skin.rings(), skin.sides())?;
+                let skin = skin.warped(moved)?;
+                Ok(Self::new(skin)?)
+            }
+            Source::Mesh(mesh) => {
+                budget.take_faces(mesh.faces())?;
+                let mesh = mesh.warped(moved)?;
+                Ok(Self {
+                    geometry: Arc::new(mesh.dress()),
+                    place: Place::HERE,
+                })
+            }
+        }
     }
 
-    /// What is on the side that `way` points to is taken off, by the plane through `point`. None when
-    /// nothing is left. The face of the cut is of `mark`: 0 is the material of the shape.
+    /// What is on the side that `way` points to is taken off, by the plane through `point`, both where
+    /// the shape is now. None when nothing is left. A closed shape is closed again there by flat faces
+    /// of `mark`, 0 being the material of the shape; an open one is left open.
     pub fn cut(
         &self,
         point: [f64; 3],
@@ -193,8 +218,47 @@ impl Solid {
         mark: u32,
         budget: &mut Budget,
     ) -> Result<Option<Self>, Refusal> {
-        let _ = (point, way, mark, budget);
-        Ok(Some(self.clone()))
+        let [x, y, z] = point;
+        let at = |v| number(format_args!("a number of the point"), v);
+        let point = DVec3::new(at(x)?, at(y)?, at(z)?);
+        let [x, y, z] = way;
+        let along = |v| number(format_args!("a number of the way"), v);
+        let way = DVec3::new(along(x)?, along(y)?, along(z)?);
+        let Some(way) = way.try_normalize() else {
+            return Err(Refusal::new(
+                "the way goes nowhere: its three numbers are 0",
+            ));
+        };
+        budget.take_faces(self.geometry.triangles.len())?;
+        // Where its points are: its place stays as it is.
+        let (point, way) = (self.place.point_back(point), self.place.direction_back(way));
+        let made = match &self.geometry.source {
+            Source::Skin(skin) => {
+                // Most cuts by chance take nothing, or all: their faces are not needed to know it.
+                let vertices = &self.geometry.vertices;
+                let sides = || {
+                    vertices
+                        .iter()
+                        .map(|vertex| (vertex.place - point).dot(way))
+                };
+                if sides().all(|side| side < ON) {
+                    return Ok(Some(self.clone()));
+                }
+                if sides().all(|side| side >= ON) {
+                    return Ok(None);
+                }
+                skin.faces()?.cut(point, way, mark)?
+            }
+            Source::Mesh(mesh) => mesh.cut(point, way, mark)?,
+        };
+        Ok(match made {
+            Cut::Nothing => Some(self.clone()),
+            Cut::All => None,
+            Cut::Made(mesh) => Some(Self {
+                geometry: Arc::new(mesh.dress()),
+                place: self.place,
+            }),
+        })
     }
 
     /// One surface for each material, as [`Solid::surface`] gives it, in the order they are first met:
@@ -204,7 +268,27 @@ impl Solid {
         mut pattern: impl FnMut(u32) -> Option<f64>,
         budget: &mut Budget,
     ) -> Result<Vec<(u32, Surface)>, Refusal> {
-        Ok(vec![(0, self.surface(pattern(0), budget)?)])
+        if self.geometry.marks.is_empty() {
+            return Ok(vec![(0, self.surface_of(pattern(0), None, budget)?)]);
+        }
+        let surface = |mark| -> Result<(u32, Surface), Refusal> {
+            Ok((mark, self.surface_of(pattern(mark), Some(mark), budget)?))
+        };
+        self.marks().into_iter().map(surface).collect()
+    }
+
+    /// Those of its faces, in the order they are first met: 0 for the shape, then those of its cuts.
+    pub fn marks(&self) -> Vec<u32> {
+        let mut met: Vec<u32> = Vec::new();
+        for &mark in &self.geometry.marks {
+            if !met.contains(&mark) {
+                met.push(mark);
+            }
+        }
+        if met.is_empty() {
+            met.push(0);
+        }
+        met
     }
 
     pub fn triangle_count(&self) -> usize {
@@ -219,14 +303,50 @@ impl Solid {
     /// is too thin for it, it keeps its metres and has a seam. What goes round is one length for all
     /// the rings laid together, so all of them do the same.
     pub fn surface(&self, pattern: Option<f64>, budget: &mut Budget) -> Result<Surface, Refusal> {
+        self.surface_of(pattern, None, budget)
+    }
+
+    /// That of the triangles of a mark, or of all of them.
+    fn surface_of(
+        &self,
+        pattern: Option<f64>,
+        mark: Option<u32>,
+        budget: &mut Budget,
+    ) -> Result<Surface, Refusal> {
         if let Some(pattern) = pattern {
             size(format_args!("the pattern"), pattern)?;
         }
         let Geometry {
             vertices,
             triangles,
+            marks,
             ..
         } = &*self.geometry;
+        let (vertices, triangles) = match mark {
+            None => (Cow::Borrowed(&vertices[..]), Cow::Borrowed(&triangles[..])),
+            Some(mark) => {
+                let chosen = triangles.iter().zip(marks);
+                let chosen = chosen
+                    .filter(|&(_, &its)| its == mark)
+                    .map(|(triangle, _)| *triangle);
+                let chosen: Vec<[u32; 3]> = chosen.collect();
+                let mut at = vec![u32::MAX; vertices.len()];
+                for &corner in chosen.iter().flatten() {
+                    at[corner as usize] = 0;
+                }
+                let mut kept = Vec::new();
+                for (index, vertex) in vertices.iter().enumerate() {
+                    if at[index] == 0 {
+                        at[index] = kept.len() as u32;
+                        kept.push(*vertex);
+                    }
+                }
+                let chosen = chosen
+                    .into_iter()
+                    .map(|triangle| triangle.map(|corner| at[corner as usize]));
+                (Cow::Owned(kept), Cow::Owned(chosen.collect()))
+            }
+        };
         let bytes = vertices.len() * 32 + triangles.len() * 12;
         budget.take(triangles.len() as u64, bytes as u64)?;
 
@@ -235,7 +355,7 @@ impl Solid {
             uv_sets: vec![Vec::with_capacity(vertices.len())],
             ..Surface::default()
         };
-        for vertex in vertices {
+        for vertex in vertices.iter() {
             let place = self.place.point(vertex.place);
             surface.positions.push(rounded(place));
             surface

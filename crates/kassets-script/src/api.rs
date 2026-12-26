@@ -79,6 +79,8 @@ pub enum Gives {
     Part,
     Material,
     Shape,
+    /// A shape, or nil when nothing is left of it.
+    ShapeOrNil,
     /// A list of `{ x, y, z }`.
     Points,
     Number,
@@ -94,6 +96,7 @@ impl Gives {
             Self::Part => "a part",
             Self::Material => "a material",
             Self::Shape => "a shape",
+            Self::ShapeOrNil => "a shape, or nil when nothing is left",
             Self::Points => "a list of { x, y, z }",
             Self::Number => "a number",
             Self::Same => "another shape, or another part",
@@ -1059,6 +1062,32 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::warp,
     },
     Function {
+        name: "cut",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[
+            needed("point", Kind::Way, "A point of the plane that cuts it"),
+            needed(
+                "way",
+                Kind::Way,
+                "Across the plane: what is on the side it points to is taken off",
+            ),
+        ],
+        options: &[may(
+            "inside",
+            Kind::Material,
+            "The material of the faces where it is cut. Without it, that of the shape",
+        )],
+        gives: Gives::ShapeOrNil,
+        says: "What is left of the shape on one side of a plane, closed again there by a flat face. Nil when nothing is left.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):cut({ 0, 0, 0 }, { 0, 0, 0 })",
+            ":cut: the way goes nowhere: its three numbers are 0",
+        )],
+        example: include_str!("api/examples/cut.luau"),
+        does: library::cut,
+    },
+    Function {
         name: "named",
         on: On::Part,
         group: Group::Things,
@@ -1073,7 +1102,7 @@ pub const FUNCTIONS: &[Function] = &[
         errors: &[
             mistake(
                 "ka.box(1, 1, 1):named(\"lid\")",
-                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\"",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\"",
             ),
             mistake(
                 "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",
