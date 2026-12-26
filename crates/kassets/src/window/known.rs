@@ -247,6 +247,11 @@ impl One {
                 let [part, material] = of.map(Option::unwrap_or_default);
                 format!("{}/{part}/{material}", over.name)
             }
+            // Several pieces of one part may touch nothing, each with its own sentence.
+            Some(over) if over.name == Kind::Apart.name() => {
+                let part = finding.object.as_deref().unwrap_or_default();
+                format!("{}/{part}/{}", over.name, finding.what)
+            }
             Some(over) if finding.object.is_some() => format!("{}/parts", over.name),
             Some(over) => over.name.to_owned(),
             None => about.clone(),

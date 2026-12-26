@@ -809,7 +809,9 @@ what it has. The file and the rules are those of [`ka limits`](cli.md#limits).
   until it is put right; what was typed waits.
 
 With no limit nothing is judged, and nothing is said. The limits, and the category of the model, are followed without
-reading the model again. A script is judged as it is seen, with the settings that are tried: what goes over only with
+reading the model again, but for [`apart`](kassets-toml.md#pieces-that-touch-nothing): how far its pieces are is
+measured only once a line of the project says it, so a model is read again then. Until that line is saved, a model
+has no number for it, and a trial of it judges nothing. A script is judged as it is seen, with the settings that are tried: what goes over only with
 other settings is for `ka validate`.
 
 ## The parts

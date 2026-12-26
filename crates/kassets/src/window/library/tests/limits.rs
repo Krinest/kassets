@@ -343,3 +343,35 @@ fn the_window_and_the_json_say_the_same_stretch(cx: &mut TestAppContext) {
         assert!(bench.sees(&one), "{one}");
     }
 }
+
+/// A stool whose foot is far behind its top.
+const FLOATING: &str = "return ka.model({ version = 1, make = function()\n\
+     return ka.part('stool', {\n\
+     ka.part('top', { ka.box(1, 0.1, 1) }),\n\
+     ka.part('foot', { ka.box(0.1, 1, 0.1):move(0, 0, 2) }) })\n\
+     end })";
+
+#[gpui_kit::test]
+fn the_window_and_the_json_say_the_same_piece_apart(cx: &mut TestAppContext) {
+    let files = [
+        ("seats/stool.luau", FLOATING),
+        (FILE, "[limits]\napart = 0.002\n"),
+    ];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.press("enter");
+    bench.wait("the limit", |bench| bench.things() > 0);
+
+    let said = validate::said(&folder, true);
+    let findings = said["models"][0]["findings"].as_array().unwrap();
+    let over = |finding: &&serde_json::Value| finding["kind"] == "over_limit";
+    let over: Vec<_> = findings.iter().filter(over).collect();
+    let what = "a piece of the part \"stool/foot\" is 1450 mm away from the part \"stool/top\", 2 mm \
+                at most";
+    assert_eq!(over.len(), 1, "{said:#}");
+    assert_eq!(over[0]["message"], what);
+    bench.click("findings");
+    let line = bench.label("finding-OverLimit/apart");
+    assert!(line.contains("is 1450 mm away from the part"), "{line}");
+}

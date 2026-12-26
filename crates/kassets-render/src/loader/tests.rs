@@ -8,6 +8,7 @@ use std::fs::File;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+use kassets_core::limits::{ModelLimits, has};
 use kassets_core::{Finding, FindingKind, Model};
 use tempfile::TempDir;
 
@@ -769,4 +770,34 @@ fn a_model_is_read_again_when_what_is_left_out_changes() {
     // Its findings may be others.
     kept("[checks]\nleave_out = [\"Labels\", \"wood\"]\n");
     assert!(!Arc::ptr_eq(&read().0, &first.0));
+}
+
+#[test]
+fn a_model_is_measured_apart_once_its_project_asks() {
+    let home = tempfile::tempdir().unwrap();
+    let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
+    let model = home.path().join("chair.glb");
+    fs::copy(demo.join("chair_simple.glb"), &model).unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
+    let read = || {
+        loader.ask_again(&folder, &model, &With::default());
+        woken.recv_timeout(TOO_LONG).unwrap();
+        loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"))
+    };
+    let kept = |text: &str| fs::write(home.path().join("kassets.toml"), text).unwrap();
+    let own = ModelLimits::default();
+
+    kept("[limits]\nparts = 100\n");
+    let first = read();
+    assert!(!has(&own, &first.facts, &first.measures).contains_key(&Kind::Apart));
+    // A line for a category is enough: the category of the model is not asked.
+    kept("[limits.categories.\"Lamps\"]\napart = 0.002\n");
+    let second = read();
+    assert!(!Arc::ptr_eq(&second.0, &first.0));
+    assert!(has(&own, &second.facts, &second.measures).contains_key(&Kind::Apart));
 }

@@ -126,14 +126,18 @@ impl Kind {
         self == Self::Density || self.is_of_stretch()
     }
 
-    /// What goes over it on several parts, in one sentence. None for what is said of the whole model.
+    /// What goes over it on several parts, or pieces, in one sentence. None for what is said of the
+    /// whole model.
     pub fn of_several(self, count: usize) -> Option<String> {
         let what = match self {
-            Self::Density => "have not the pixels by metre that the project asks",
-            Self::Stretch | Self::StretchShare => "are stretched more than the project allows",
+            Self::Density => "pictures have not the pixels by metre that the project asks",
+            Self::Stretch | Self::StretchShare => {
+                "pictures are stretched more than the project allows"
+            }
+            Self::Apart => "pieces are farther from the others than the project allows",
             _ => return None,
         };
-        Some(format!("{count} pictures {what}"))
+        Some(format!("{count} {what}"))
     }
 
     /// How it is said, which is what it [takes](Self::takes).
