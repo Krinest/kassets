@@ -1,6 +1,7 @@
 //! What is said of a model over its picture, or in its place: that it comes, what is missing from
 //! it, and why it cannot be shown.
 
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -327,6 +328,10 @@ impl Page {
 
     pub fn of_device(model: &Model, error: &Error) -> Self {
         let is_memory = matches!(error, Error::Memory(_));
+        if let Some(whole) = error.whole() {
+            // Too long for the window. With nowhere to say it, the page still says the cause.
+            let _ = writeln!(io::stderr(), "{whole}");
+        }
         Self::not_drawn(model, &error.to_string(), is_memory)
     }
 }
