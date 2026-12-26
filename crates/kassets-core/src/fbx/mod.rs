@@ -26,20 +26,21 @@ use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::{panic, thread};
 
-use glam::{DMat4, DQuat, DVec3};
+use glam::{DMat4, DQuat, DVec3, Vec3};
 use ufbx::{
     Allocator, AllocatorOpts, CoordinateAxes, Element, ElementType, ErrorType, FileFormat,
-    IndexErrorHandling, InheritMode, LoadOpts, MirrorAxis, Node, PivotHandling, Scene, SceneRoot,
-    SpaceConversion, WarningType,
+    IndexErrorHandling, InheritMode, LoadOpts, MirrorAxis, Node, PivotHandling, PropFlags, Scene,
+    SceneRoot, SpaceConversion, WarningType,
 };
 
+use self::write::VOLUME;
 pub(crate) use self::write::document;
 pub use self::write::write;
 use crate::Limits;
 use crate::folder::Folder;
 use crate::glb::disk::GENERATOR;
 use crate::memory::Memory;
-use crate::model::{DEEPEST, Mesh, Model, Part, RawPart, too_deep, tree};
+use crate::model::{DEEPEST, Mesh, Model, Part, RawPart, WRONG_VOLUME, too_deep, tree, volume_of};
 use crate::report::{About, FindingKind, Findings, Named, Problem, ReadErrorKind, quoted};
 use crate::textures::Draft;
 
@@ -296,6 +297,7 @@ impl Reader<'_> {
                 }
                 None => None,
             };
+            let volume = self.volume(node, &here, &space);
             let part = raw.len();
             raw.push(RawPart {
                 name: node.element.name.to_string(),
@@ -303,7 +305,7 @@ impl Reader<'_> {
                 local: local(node, &space, &back).as_mat4(),
                 mesh,
                 hidden: false,
-                volume: None,
+                volume,
             });
             origin.push(node);
             next.extend(node.children.iter().rev().map(|n| (&**n, Some(part))));
@@ -330,6 +332,28 @@ impl Reader<'_> {
             }
         }
         Ok((parts, meshes))
+    }
+
+    /// The volume that an object carries, when it says one that is right, in the space of its part.
+    fn volume(&mut self, node: &Node, place: &str, space: &DMat4) -> Option<Vec3> {
+        let said = node.element.props.find_prop(VOLUME)?;
+        if node.mesh.is_some() {
+            let what = "a volume on an object that shows a mesh is left out: a volume is a point";
+            self.findings.add(FindingKind::NotRead, place, what);
+            return None;
+        }
+        let value = &said.value_vec4;
+        let sides = DVec3::new(value.x, value.y, value.z);
+        let is_three = said.flags.has_any(PropFlags::VALUE_VEC3);
+        let is_right = is_three && sides.is_finite() && sides.cmpgt(DVec3::ZERO).all();
+        // Along the axes of the object, in the unit of the file, as its shapes: the space of the
+        // parts may turn them.
+        let turned = space.transform_vector3(sides).abs();
+        let volume = volume_of(turned.to_array()).filter(|_| is_right);
+        if volume.is_none() {
+            self.findings.add(FindingKind::Damaged, place, WRONG_VOLUME);
+        }
+        volume
     }
 
     fn check_triangles(&self, count: u64, place: &str) -> Result<(), Problem> {

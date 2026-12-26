@@ -260,6 +260,7 @@ two. What is done is done in the order it is written.
 | `ka.model({ version, settings, make })` | The model. `make` takes the settings and gives one part |
 | `ka.part(name, list)` | A part, and what it holds: shapes and parts |
 | `ka.point(name)` | A part that holds nothing: a place to attach something to |
+| `ka.volume(name, width, height, depth)` | A point that carries a box around it, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes) |
 | `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic` |
 
 | Shapes | |

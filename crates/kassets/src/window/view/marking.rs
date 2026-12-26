@@ -1,6 +1,6 @@
 //! The points of the model, and the pivot of the part that is chosen, over its picture: where each is,
-//! which way its axes go, and the name of a point. As the sizes, they are over the picture and not in it:
-//! no picture that is written has them.
+//! which way its axes go, the name of a point and the outline of the volume it carries. As the sizes,
+//! they are over the picture and not in it: no picture that is written has them.
 //!
 //! They are seen through the model, as most of them are inside of it.
 
@@ -13,7 +13,7 @@ use gpui_kit::{
     Pixels, Point, SharedString, Styled, Window, black, div, point, px, quad, rgb, size,
     transparent_black, white,
 };
-use kassets_core::glam::Vec2;
+use kassets_core::glam::{Vec2, Vec3};
 
 use super::ModelView;
 use crate::window::sizes::{Framing, Seen};
@@ -29,6 +29,8 @@ const MOST_NAMED: usize = 12;
 /// The length of an axis that is seen from its side.
 const AXIS: f32 = 26.0;
 const LINE: f32 = 2.0;
+/// That of the outline of a volume, which is only there to be found again.
+const OUTLINE: f32 = 1.0;
 /// What is around a line, for it to be seen on something dark.
 const HALO: f32 = 4.5;
 /// The width of a point, and of the ring that is a pivot.
@@ -108,6 +110,8 @@ struct Mark {
     axes: [Option<Vec2>; 3],
     /// How far from the eye it is.
     depth: f32,
+    /// The edges of the volume it carries that are in the picture.
+    edges: Vec<[Vec2; 2]>,
 }
 
 /// Placed in the window, ready to be painted.
@@ -211,9 +215,11 @@ impl ModelView {
             size: size(px(last), bounds.size.height),
         };
         let growth = self.growth(self.now);
+        let grown = |place: Vec3| growth.to + (place - growth.from) * growth.by;
         let mark = |object: usize| {
-            let world = read.parts.get(object)?.world;
-            let place = growth.to + (world.w_axis.truncate() - growth.from) * growth.by;
+            let part = read.parts.get(object)?;
+            let world = part.world;
+            let place = grown(world.w_axis.truncate());
             let at = seen.at(place)?;
             let is_in = at.cmpge(Vec2::ZERO).all() && at.x <= last && at.y <= height;
             let long = seen.metres(place, AXIS);
@@ -222,7 +228,22 @@ impl ModelView {
                 seen.at(place + along * long)
             });
             let depth = seen.depth(place);
-            is_in.then_some(Mark { at, axes, depth })
+            let mut edges = Vec::new();
+            if let Some(corners) = part.volume_corners() {
+                let corners = corners.map(grown);
+                // Each corner to those that are one side away from it, once.
+                for from in 0..corners.len() {
+                    for side in [1, 2, 4].into_iter().filter(|side| from & side == 0) {
+                        edges.extend(seen.line(corners[from], corners[from | side]));
+                    }
+                }
+            }
+            is_in.then_some(Mark {
+                at,
+                axes,
+                depth,
+                edges,
+            })
         };
 
         let tree = self.parts.tree().clone();
@@ -265,7 +286,7 @@ impl ModelView {
                 name: part.map(|part| part.read_shortly().to_string()),
                 at: in_window(mark.at),
                 axes: mark.axes.map(|end| end.map(in_window)),
-                edges: Vec::new(),
+                edges: mark.edges.iter().map(|edge| edge.map(in_window)).collect(),
             });
             let Some(part) = part else { continue };
             let name = name_of(part.read_shortly(), cx).opacity(named * shown);
@@ -342,6 +363,7 @@ impl Marks {
                 ring(at, RING + 3.0, 4.5, white().opacity(0.9 * shown), window);
                 ring(at, RING, 1.5, black().opacity(shown), window);
             }
+            outlines(&self.points, self.shown, picture.origin, window, cx);
             axes(&self.points, self.shown, picture.origin, window);
             for mark in &self.points {
                 let at = picture.origin + point(px(mark.at.x), px(mark.at.y));
@@ -355,6 +377,21 @@ impl Marks {
                 window.set_cursor_style(CursorStyle::PointingHand, hitbox);
             }
         });
+    }
+}
+
+/// One quiet line for all of them, under the axes.
+fn outlines(marks: &[Mark], shown: f32, from: Point<Pixels>, window: &mut Window, cx: &App) {
+    let mut path = PathBuilder::stroke(px(OUTLINE));
+    let edges = marks.iter().flat_map(|mark| &mark.edges);
+    let mut is_empty = true;
+    for [start, end] in edges {
+        path.move_to(from + point(px(start.x), px(start.y)));
+        path.line_to(from + point(px(end.x), px(end.y)));
+        is_empty = false;
+    }
+    if let Some(path) = path.build().ok().filter(|_| !is_empty) {
+        window.paint_path(path, Hsla::from(palette(cx).mute).opacity(shown));
     }
 }
 

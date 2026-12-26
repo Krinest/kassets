@@ -272,7 +272,7 @@ fn a_volume_is_outlined_with_the_points(cx: &mut TestAppContext) {
     let half = Vec3::new(0.2, 0.15, 0.1);
     let corners: Vec<Point<Pixels>> = (0..8)
         .map(|at: usize| {
-            let side = |bit: usize| if at >> bit & 1 == 0 { -1.0 } else { 1.0 };
+            let side = |bit: usize| if (at >> bit) & 1 == 0 { -1.0 } else { 1.0 };
             let corner = Vec3::new(side(0), side(1), side(2)) * half;
             bench.seen_in_window(Vec3::new(0.2, 0.3, 0.0) + corner)
         })

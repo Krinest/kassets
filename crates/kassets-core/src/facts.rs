@@ -368,7 +368,9 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             materials,
             source: None,
             own_box: part.mesh.and_then(|mesh| boxes[mesh]),
-            volume: None,
+            volume: part
+                .volume_size()
+                .map(|size| size.to_array().map(to_millionth)),
             is_partly_bare: surfaces.iter().any(|surface| surface.material.is_none()),
         });
     }

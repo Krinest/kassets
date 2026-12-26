@@ -683,6 +683,9 @@ are always in the usual light.
 of the model are: a mark, its name, and its three axes, X in red, Y in green and Z in blue. The part that is chosen
 last has a ring at its pivot, with the same axes; a material and a zone have the one of their part.
 
+A point that carries a [volume](assemblies.md#points-pivots-what-comes-off-volumes) has the thin outline of its box too,
+in a quiet colour of the theme: it is only there to be found again, and a click on it chooses nothing.
+
 They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
 with Ctrl it is one more. A part that is hidden takes its points with it.
 

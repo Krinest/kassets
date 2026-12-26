@@ -141,7 +141,7 @@ impl Part {
     pub fn volume_corners(&self) -> Option<[Vec3; 8]> {
         let half = self.volume? / 2.0;
         Some(std::array::from_fn(|at| {
-            let side = |bit: usize| if at >> bit & 1 == 0 { -1.0 } else { 1.0 };
+            let side = |bit: usize| if (at >> bit) & 1 == 0 { -1.0 } else { 1.0 };
             let corner = half * Vec3::new(side(0), side(1), side(2));
             self.world.transform_point3(corner)
         }))

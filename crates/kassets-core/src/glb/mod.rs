@@ -30,6 +30,9 @@ const IN_ADDRESS: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'_')
     .remove(b'/');
 
+/// What the `extras` of a node say its volume with: see [`Part::volume`].
+pub(crate) const VOLUME: &str = "kassets_volume";
+
 /// Where the pictures of the model go.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pictures {
@@ -131,6 +134,10 @@ fn build(model: &Model, pictures: Pictures, folder: &str) -> Result<Document, Wr
         let mut node = place(part)?;
         if !part.name.is_empty() {
             node.insert("name".into(), json!(part.name));
+        }
+        if let Some(volume) = part.volume {
+            let volume = json!({ VOLUME: volume.to_array() });
+            node.insert("extras".into(), volume);
         }
         if let Some(mesh) = part.mesh {
             let Some(&known) = written.get(mesh) else {

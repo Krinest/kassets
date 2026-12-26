@@ -30,6 +30,10 @@ use crate::model::{DEEPEST, Material, Mesh, Part, too_deep};
 /// In a metre. A unit of the file is one: it is what most tools take for granted.
 const CENTIMETRES: f64 = 100.0;
 
+/// The property of a `Null` that says its volume, in the unit of the file: see
+/// [`Part::volume`](crate::model::Part::volume).
+pub(crate) const VOLUME: &str = "KassetsVolume";
+
 /// The object that holds those at the root. It is not in the file.
 const ROOT: i64 = 0;
 const DOCUMENT: i64 = 1;
@@ -296,9 +300,20 @@ fn object_of(part: &Part, number: i64, kind: &str) -> Result<Record, WriteError>
         // Turned, then sized, as a matrix does it.
         property("InheritType", "enum", "").value(1),
     ];
+    // In centimetres, as the shapes are. It is a property of the user's, as a tool lets one add.
+    let volume = part.volume.map(|volume| {
+        let sides = volume.as_dvec3() * CENTIMETRES;
+        let head = [VOLUME, "Vector3D", "Vector", "U"];
+        let volume = head.into_iter().fold(record("P"), Record::value);
+        sides.to_array().into_iter().fold(volume, Record::value)
+    });
+    let all = place::place(part)?
+        .into_iter()
+        .chain(settings)
+        .chain(volume);
     Ok(named("Model", number, &part.name, kind)?.holds([
         record("Version").value(232),
-        properties(place::place(part)?.into_iter().chain(settings)),
+        properties(all),
         record("Shading").value(true),
         record("Culling").value("CullingOff"),
     ]))

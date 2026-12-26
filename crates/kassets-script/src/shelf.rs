@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use kassets_core::exports::Exports;
 use kassets_core::facts::relative;
+use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::Place;
@@ -531,7 +532,7 @@ fn part_of_file(
         made[at] = Some(file_part(
             (&part.name, rank),
             place,
-            things,
+            (things, part.volume),
             calls,
             (parts, triangles, deep + 1),
         ));
@@ -553,7 +554,7 @@ fn part_of_file(
             file_part(
                 (&file.stem, None),
                 Place::HERE,
-                things,
+                (things, None),
                 calls,
                 (parts, triangles, deep),
             )
@@ -582,7 +583,7 @@ fn part_of_file(
 fn file_part(
     (name, rank): (&str, Option<usize>),
     place: Place,
-    things: Vec<Held>,
+    (things, volume): (Vec<Held>, Option<Vec3>),
     calls: &Calls,
     (parts, triangles, deep): (u64, u64, usize),
 ) -> Part {
@@ -595,7 +596,7 @@ fn file_part(
         triangles,
         deep,
         rank,
-        volume: None,
+        volume,
     };
     Part {
         name,

@@ -82,7 +82,8 @@ return ka.model({
 - A number in a name is that of a place, not a count of what is left: with one less, the others keep theirs.
 - **What moves is a part made around what it turns on**, then put in its place: a door around its hinge.
 - `ka.point("light")` is a place without a shape, where a game will attach something. The window shows it with
-  Shift P; no picture of `ka render` does.
+  Shift P; no picture of `ka render` does. `ka.volume("reach", 0.6, 1.2, 0.5)` is the same with a box around it, for
+  whatever the game makes of it: it is never drawn, and counts in no budget.
 
 ## Settings
 

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use kassets_core::changes::Tint;
 use kassets_core::folder::FolderError;
+use kassets_core::glam::Vec3;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
 use kassets_core::{Folder, Role, is_texture, unsaved};
 use mlua::{Lua, Result, Table, Value};
@@ -343,20 +344,28 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             ))
         })
     })?;
-    part_of(lua, desk, name, things)
+    part_of(lua, desk, name, things, None)
 }
 
 pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
-    part_of(lua, desk, call.text("name").unwrap_or_default(), Vec::new())
+    part_of(
+        lua,
+        desk,
+        call.text("name").unwrap_or_default(),
+        Vec::new(),
+        None,
+    )
 }
 
 pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
-    part_of(lua, desk, call.text("name").unwrap_or_default(), Vec::new())
+    let size = ["width", "height", "depth"].map(|name| call.number(name) as f32);
+    let name = call.text("name").unwrap_or_default();
+    part_of(lua, desk, name, Vec::new(), Some(Vec3::from_array(size)))
 }
 
 /// Counted as they are made: a few parts that hold each other twice would be more than any memory
 /// holds.
-fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
+fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>, volume: Option<Vec3>) -> Answer {
     desk.bench.keep(ONE)?;
     let (mut parts, mut triangles, mut deep) = (1_u64, 0_u64, 0);
     for thing in &things {
@@ -394,7 +403,7 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
             triangles,
             deep,
             rank: None,
-            volume: None,
+            volume,
         };
         return give(
             lua,

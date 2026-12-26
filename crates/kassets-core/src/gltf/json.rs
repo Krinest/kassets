@@ -68,6 +68,9 @@ pub struct Node {
     pub scale: Option<[f32; 3]>,
     #[serde(default)]
     extensions: Value,
+    /// What a tool keeps there is its own: only a volume is read.
+    #[serde(default)]
+    pub extras: Value,
 }
 
 impl Node {

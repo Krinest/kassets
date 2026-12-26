@@ -16,12 +16,14 @@ use percent_encoding::percent_decode_str;
 use self::data::{Data, Fail, data_uri};
 use self::json::{Root, TextureInfo};
 use crate::folder::{Folder, FolderError};
+use crate::glb::VOLUME;
 use crate::glb::disk::GENERATOR;
 use crate::lfs;
 use crate::memory::Memory;
 use crate::model::{
     Channel, DEEPEST, FARTHEST, Found, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface,
-    Texture, TextureSource, Transparency, Wrap, mend_colours, too_deep, tree,
+    Texture, TextureSource, Transparency, WRONG_VOLUME, Wrap, mend_colours, too_deep, tree,
+    volume_of,
 };
 use crate::report::{
     About, FindingKind, Findings, Naming, Problem, ReadErrorKind, quoted, shortened,
@@ -596,6 +598,11 @@ impl Reader<'_> {
                 }
                 None => None,
             };
+            let volume = if hidden {
+                None
+            } else {
+                self.volume(node, &place)
+            };
             let part = raw.len();
             raw.push(RawPart {
                 name: node.name.clone().unwrap_or_default(),
@@ -603,7 +610,7 @@ impl Reader<'_> {
                 local: local(node).map_err(|what| Problem::damaged(&place, what))?,
                 mesh,
                 hidden,
-                volume: None,
+                volume,
             });
             origin.push(index);
             let children = node.children.iter().rev();
@@ -623,6 +630,25 @@ impl Reader<'_> {
             }
         }
         Ok((parts, meshes))
+    }
+
+    /// The volume that a node carries, when it says one that is right.
+    fn volume(&mut self, node: &json::Node, place: &str) -> Option<Vec3> {
+        let said = node.extras.as_object()?.get(VOLUME)?;
+        if node.mesh.is_some() {
+            let what = "a volume on a node that shows a mesh is left out: a volume is a point";
+            self.findings.add(FindingKind::NotRead, place, what);
+            return None;
+        }
+        let sides = said.as_array().filter(|sides| sides.len() == 3);
+        let volume = sides.and_then(|sides| {
+            let [width, height, depth] = [0, 1, 2].map(|at| sides[at].as_f64());
+            volume_of([width?, height?, depth?])
+        });
+        if volume.is_none() {
+            self.findings.add(FindingKind::Damaged, place, WRONG_VOLUME);
+        }
+        volume
     }
 
     fn roots(&mut self) -> Result<Vec<usize>, Problem> {

@@ -768,6 +768,17 @@ def points_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def volumes_dark(binary, folder, home, environment, mouse):
+    volumes(binary, folder, home, environment, mouse)
+
+
+@scene
+def volumes_light(binary, folder, home, environment, mouse):
+    with light(home):
+        volumes(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def alone_dark(binary, folder, home, environment, mouse):
     alone(binary, folder, home, environment, mouse)
 
@@ -4194,6 +4205,43 @@ def points(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+# A shelf with the room that it carries above it, and the reach of whoever takes from it.
+SHELF = """\
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("shelf", {
+			ka.part("board", { ka.box(1.2, 0.04, 0.35):move(0, 1, 0) }),
+			ka.volume("room", 1.1, 0.3, 0.3):move(0, 1.17, 0),
+			ka.volume("reach", 0.6, 1.2, 0.5):move(0, 0.6, 0.45),
+		})
+	end,
+})
+"""
+
+
+def volumes(binary, folder, home, environment, mouse, theme=""):
+    """The outlines of the volumes of a model, with its points."""
+    opened = pathlib.Path(home, "volumes")
+    opened.mkdir()
+    (opened / "shelf.luau").write_text(SHELF)
+    trust = [binary, "trust", opened]
+    subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
+
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        plain = window.model(f"volumes-none{theme}")
+        window.key("p", "shift")
+        outlined = window.shot(f"volumes{theme}")
+        changed = difference(plain, outlined, COLUMN + 1)
+        print(f"the volumes: {changed:.2%} of the picture changed")
+        if changed < 0.001:
+            fail("the volumes: nothing is seen of them")
+        window.is_idle()
+        window.key("p", "shift")
+        window.shot(f"volumes-gone{theme}")
+
+
 # A desk with two lamps, which it makes wider than their script does.
 DESK = """\
 local lamp = require("./lamp")
@@ -5200,6 +5248,7 @@ GROUPS = {
         made_of_dark,
         occurrence_around_dark,
         points_dark,
+        volumes_dark,
         alone_dark,
         findings_dark,
         checks_dark,
@@ -5214,6 +5263,7 @@ GROUPS = {
         made_of_light,
         occurrence_around_light,
         points_light,
+        volumes_light,
         alone_light,
         findings_light,
         checks_light,
