@@ -1,6 +1,7 @@
 //! Where a model is looked at from, and where its light comes from: plain values, which know
 //! nothing of a window. The time is given to them.
 
+mod alone;
 mod aside;
 mod company;
 mod growing;
@@ -16,6 +17,7 @@ use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
 use kassets_render::{Beside, Camera, Company, EyeLevel, FIELD_OF_VIEW, Light, View};
 
+use alone::Alone;
 use aside::Aside;
 use growing::Growing;
 
@@ -183,6 +185,8 @@ pub struct Pose {
     /// It is on its way to the size that the project gives it.
     growing: Option<Growing>,
     company: Option<Company>,
+    /// What is seen alone, and where the camera was before.
+    alone: Option<Alone>,
 }
 
 /// Of use once a model is shown.
@@ -222,6 +226,7 @@ impl Default for Pose {
             was_whole: None,
             growing: None,
             company: None,
+            alone: None,
         }
     }
 }
@@ -231,6 +236,7 @@ impl Pose {
     /// eyes stay where they are.
     pub fn show(&mut self, bounds: Bounds) {
         self.growing = None;
+        self.alone = None;
         self.bounds = bounds;
         self.was_whole = None;
         self.frame();

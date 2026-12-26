@@ -196,7 +196,9 @@ pub fn control(setting: &Setting) -> Control {
         SettingKind::Switch => Control::Switch,
         SettingKind::Choice(all) => {
             let letters: usize = all.iter().map(|word| word.chars().count()).sum();
-            match all.len() <= SIDE_BY_SIDE && letters <= LETTERS {
+            // Segments have no place for a colour.
+            let is_short = all.len() <= SIDE_BY_SIDE && letters <= LETTERS;
+            match is_short && setting.colours.is_empty() {
                 true => Control::Words(all.clone()),
                 false => Control::Menu(all.clone()),
             }
@@ -287,6 +289,10 @@ impl Unit {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use kassets_core::changes::Tint;
+
     use super::*;
 
     fn setting(kind: SettingKind, written: Given) -> Setting {
@@ -296,6 +302,7 @@ mod tests {
             written,
             group: None,
             note: None,
+            colours: BTreeMap::new(),
         }
     }
 
@@ -354,6 +361,17 @@ mod tests {
             words(&["a star of five", "four legs"]),
             Control::Menu(_)
         ));
+    }
+
+    #[test]
+    fn a_choice_with_colours_is_a_menu() {
+        let words = vec!["oak".to_owned(), "teak".to_owned()];
+        let first = Given::Word("oak".into());
+        let mut choice = setting(SettingKind::Choice(words), first);
+        assert!(matches!(control(&choice), Control::Words(_)));
+        let tint = Tint([0xb9, 0x8f, 0x5d]);
+        choice.colours.insert("oak".to_owned(), tint);
+        assert!(matches!(control(&choice), Control::Menu(_)));
     }
 
     #[test]

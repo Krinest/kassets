@@ -451,7 +451,7 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
   folded.
 - **A part that has a label** is read by it, with its key beside: `Lamp by the door · lamp_1`.
 - **An occurrence that is chosen** says its source, its variant and its settings, with `Open` for the script, and
-  `All 10 of them`, which chooses those of that source with that variant and those settings. [`×5 the same`](same.md) stays.
+  `All 10 of them`, which chooses those of that source with that variant and those settings. [`×5`](same.md) stays.
 - **Its settings are read there, not changed**: the script of the assembly says them. `<>` goes to the line.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.

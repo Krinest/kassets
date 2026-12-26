@@ -231,7 +231,8 @@ impl ModelView {
             let object = tree.object_of(*row)?;
             // What a file has of an object may not be read: it is no point.
             let is_point = read.parts.get(object)?.mesh.is_none();
-            let is_hidden = looks.is_some_and(|looks| looks.hides(object));
+            let is_hidden = looks.is_some_and(|looks| looks.hides(object))
+                || !self.lonely.sees(*row, |row, of| tree.is_in(row, of));
             let mark = mark(object).filter(|_| is_point && !is_hidden)?;
             let of = |is_it: bool, shown: f32| if is_it { shown } else { 0.0 };
             let named = match is_few {

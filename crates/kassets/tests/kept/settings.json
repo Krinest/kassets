@@ -7,6 +7,7 @@
     "max": 2.0,
     "unit": "m",
     "choices": null,
+    "colours": null,
     "group": "Seat",
     "note": "From arm to arm",
     "is_read": true
@@ -19,6 +20,7 @@
     "max": 20.0,
     "unit": "degrees",
     "choices": null,
+    "colours": null,
     "group": "Seat",
     "note": null,
     "is_read": true
@@ -31,6 +33,7 @@
     "max": 1.0,
     "unit": null,
     "choices": null,
+    "colours": null,
     "group": null,
     "note": null,
     "is_read": true
@@ -43,6 +46,7 @@
     "max": null,
     "unit": null,
     "choices": null,
+    "colours": null,
     "group": null,
     "note": null,
     "is_read": true
@@ -55,6 +59,7 @@
     "max": null,
     "unit": null,
     "choices": null,
+    "colours": null,
     "group": null,
     "note": null,
     "is_read": true
@@ -67,6 +72,7 @@
     "max": 0.3,
     "unit": "m",
     "choices": null,
+    "colours": null,
     "group": null,
     "note": null,
     "is_read": false
@@ -83,6 +89,7 @@
       "true",
       "block"
     ],
+    "colours": null,
     "group": null,
     "note": null,
     "is_read": true

@@ -2,7 +2,7 @@
 //! run. What is wrong with it is said by its line.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
@@ -230,6 +230,8 @@ pub struct SettingFacts {
     max: Option<Value>,
     unit: Option<&'static str>,
     choices: Option<Vec<String>>,
+    /// By the word, for those that have one. None when none has.
+    colours: Option<BTreeMap<String, String>>,
     group: Option<String>,
     note: Option<String>,
     is_read: bool,
@@ -259,6 +261,12 @@ impl From<&Chosen> for SettingFacts {
                 SettingKind::Choice(all) => Some(all.clone()),
                 _ => None,
             },
+            colours: (!setting.colours.is_empty()).then(|| {
+                let colours = setting.colours.iter();
+                colours
+                    .map(|(word, tint)| (word.clone(), tint.to_string()))
+                    .collect()
+            }),
             group: setting.group.clone(),
             note: setting.note.clone(),
             is_read: chosen.is_read,
