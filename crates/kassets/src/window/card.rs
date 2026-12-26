@@ -118,6 +118,13 @@ pub struct Sent {
     beside: Option<(Beside, Result<Companion, Error>)>,
 }
 
+impl Sent {
+    /// A guest may be the model that is shown as it was, of the same number.
+    pub fn is_guest(&self) -> bool {
+        self.is_guest
+    }
+}
+
 impl Card {
     pub fn new(shared: Box<dyn Shared>, wake: Wake) -> Self {
         Self {
@@ -474,12 +481,13 @@ impl Card {
         self.guest.as_ref().is_some_and(|guest| guest.is_waiting)
     }
 
-    /// The files of the textures changed: they are read again. What is worn stays until then.
-    pub fn read_again(&mut self) {
+    /// The files of the textures changed: they are read again. What is worn stays until then, and
+    /// for good on a guest that follows no file.
+    pub fn read_again(&mut self, is_guest_frozen: bool) {
         if let Some(wardrobe) = &self.wardrobe {
             wardrobe.look_again();
         }
-        if let Some(guest) = &mut self.guest {
+        if let Some(guest) = self.guest.as_mut().filter(|_| !is_guest_frozen) {
             guest.worn = None;
         }
         self.worn = None;
