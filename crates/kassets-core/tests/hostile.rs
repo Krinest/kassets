@@ -520,8 +520,7 @@ fn a_hostile_volume_is_a_finding() {
     on_mesh["nodes"][1]["extras"] = on_mesh["nodes"][2]["extras"].take();
     let found = read("mesh.glb", &glb(&on_mesh)).unwrap();
     assert!(found.model.parts.iter().all(|part| part.volume.is_none()));
-    let said = said(&found);
-    assert_eq!(said, [(FindingKind::NotRead, "nodes[1]")]);
+    assert_eq!(said(&found), [(FindingKind::NotRead, "nodes[1]")]);
     // One on a node that holds others either, whatever is left of them.
     let mut on_group = with_volume(json!([1.0, 1.0, 1.0]));
     on_group["nodes"][0]["extras"] = on_group["nodes"][2]["extras"].take();
