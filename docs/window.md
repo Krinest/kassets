@@ -37,6 +37,20 @@ When a folder opens, the model that was looked at last is shown again, or that f
 A file that a script exported is not in the list, nor in `Files`, nor in a category, nor found by a search: it is
 [under its script](#exporting-a-script).
 
+### Without a folder
+
+Started from the menu of the desktop, or by `ka` alone, the window lists the folders that were opened, and reads
+nothing until one is chosen. The last one is the first of the list, with the keyboard on it.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open one | Click | Enter |
+| Another one | | ↑ ↓, Page Up, Page Down, Home, End |
+| Any other folder | `Open folder` | Ctrl O |
+
+Each has its name and its whole path. One that is not there any more is not in the list: what was kept of it stays,
+and it is back with it. There are 20 at most. Without any, the window says that no folder is opened.
+
 ## The files
 
 `Files` is under the categories, with how many there are, when a folder has scripts and files that none of them
