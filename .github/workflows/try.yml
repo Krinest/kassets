@@ -12,7 +12,7 @@ on:
         type: choice
         options: [kassets-core, kassets-script, kassets-render, kassets]
       test:
-        description: The name of a test, or a part of it (empty for all those of the package); of scenes or their groups
+        description: The name of a test, or a part of it (empty for all those of the package); of scenes, their groups or their shares
         type: string
       times:
         description: How many times the tests or the scenes run

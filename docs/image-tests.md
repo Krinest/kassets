@@ -101,8 +101,9 @@ from its side is thus a little softer in a picture made without a card.
 ## When a picture is refused
 
 The test prints the figures and writes `<name>-obtained.png` and `<name>-difference.png` (16 times
-brighter) in `target/image-tests/`. CI gives them in the artifact `refused-pictures` or, without room
-for one, at the end of the job's log, as a `tar.gz` in base64. To take them from the log:
+brighter) in `target/image-tests/`. CI gives them in the artifact `refused-pictures`, in a folder for
+each share of the tests when several have some, or, without room for one, at the end of the job's log, as a `tar.gz` in
+base64. To take them from the log:
 
 ```
 gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/<job>/logs | cut -c30- \
