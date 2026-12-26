@@ -4783,10 +4783,13 @@ class Kassets:
         return (self.ticks() - before) / TICKS / seconds
 
     def is_idle(self):
-        idle = self.used(5)
-        print(f"nothing moves: {idle:.2%} of a processor")
-        if idle > 0.01:
-            fail("the processor works while nothing moves")
+        # What was just done may still have an image to draw. What moves for ever is there twice.
+        for _ in range(2):
+            idle = self.used(5)
+            print(f"nothing moves: {idle:.2%} of a processor")
+            if idle <= 0.01:
+                return
+        fail("the processor works while nothing moves")
 
     def key(self, name, held=None):
         # The pauses let the window take the keyboard, which is only there for that key.
