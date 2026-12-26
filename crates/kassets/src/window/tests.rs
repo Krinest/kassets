@@ -57,6 +57,8 @@ pub struct Screen {
     shown: Rc<RefCell<Option<Painted>>>,
     /// The times the window was painted.
     paints: Rc<Cell<usize>>,
+    /// Who draws with OpenGL, when the window was refused Vulkan.
+    opengl: Rc<RefCell<Option<String>>>,
 }
 
 #[derive(Clone)]
@@ -83,6 +85,11 @@ impl Screen {
             queue: gpu.queue,
             lost,
         });
+    }
+
+    /// The window is given OpenGL from now on, or Vulkan again.
+    pub fn draw_with_opengl(&self, name: Option<&str>) {
+        *self.opengl.borrow_mut() = name.map(str::to_owned);
     }
 
     fn card(&self) -> Card {
@@ -139,6 +146,10 @@ impl Shared for (Card, Screen) {
 
     fn is_lost(&self) -> bool {
         self.0.lost.load(Ordering::Relaxed)
+    }
+
+    fn without_vulkan(&self) -> Option<String> {
+        self.1.opengl.borrow().clone()
     }
 
     fn texture(&self, width: u32, height: u32) -> Result<Box<dyn Shown>, String> {

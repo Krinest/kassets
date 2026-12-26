@@ -408,9 +408,9 @@ impl ModelView {
     }
 
     fn give_size(&mut self, factor: f64, cx: &mut Context<Self>) {
-        let Some(before) = self.pose.factor.filter(|before| *before != factor) else {
+        if self.pose.factor.is_none_or(|before| before == factor) {
             return;
-        };
+        }
         let drawn = self.shown.as_ref().and_then(|shown| {
             let bounds = (*shown.ready).as_ref().bounds?;
             Some((bounds, (factor / shown.factor()) as f32))
@@ -420,11 +420,17 @@ impl ModelView {
         };
         // From the one that was read: back to its size, it has the very same bounds.
         let bounds = as_large(&bounds, by);
-        self.pose
-            .resize(bounds, (factor / before) as f32, moment(cx));
-        self.pose.factor = Some(factor);
+        self.grow(bounds, factor, cx);
         self.sizing.is_guessed = true;
         cx.notify();
+    }
+
+    /// The model that is in the picture goes to these bounds, so many times the size of its file.
+    pub(super) fn grow(&mut self, bounds: Bounds, factor: f64, cx: &App) {
+        self.stay_in_the_reference();
+        let by = factor / self.pose.factor.unwrap_or(1.0);
+        self.pose.resize(bounds, by as f32, moment(cx));
+        self.pose.factor = Some(factor);
     }
 
     /// The model that is on the card may be the one from before its size was changed.

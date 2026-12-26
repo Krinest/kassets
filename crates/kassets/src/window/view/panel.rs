@@ -623,7 +623,7 @@ impl ModelView {
     /// `script` is how much of the script is there, in the place of the parts.
     fn panel_head(&self, script: f32, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
-        let count = match (self.parts.found(), self.parts.tree().count()) {
+        let count = match (self.parts.found(), self.parts.tree().objects()) {
             (Some(found), _) => format!("{found} found"),
             (None, 1) => "1 part".to_owned(),
             (None, many) => format!("{many} parts"),
@@ -642,15 +642,20 @@ impl ModelView {
         // The room of the count is for the two sides.
         let title = match has_script {
             true => div().flex_1().flex().child(self.sides(cx)),
-            false => div()
-                .flex_1()
-                .min_w_0()
-                .whitespace_nowrap()
-                .ui_text()
-                .text_size(px(13.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text)
-                .child(count),
+            false => {
+                let count = div()
+                    .id("parts-count")
+                    .role(Role::Label)
+                    .aria_label(count.clone())
+                    .whitespace_nowrap()
+                    .ui_text()
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(count)
+                    .test_support();
+                div().flex_1().min_w_0().child(count)
+            }
         };
         div()
             .flex_none()

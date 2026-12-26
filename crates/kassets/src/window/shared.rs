@@ -13,6 +13,9 @@ pub trait Shared {
     /// The one of its textures.
     fn format(&self) -> wgpu::TextureFormat;
     fn is_lost(&self) -> bool;
+    /// Who draws, when the window was refused Vulkan: the toolkit then takes OpenGL, which lacks what the
+    /// light of a model needs.
+    fn without_vulkan(&self) -> Option<String>;
     fn texture(&self, width: u32, height: u32) -> Result<Box<dyn Shown>, String>;
 }
 
@@ -45,6 +48,11 @@ impl Shared for WgpuContext {
 
     fn is_lost(&self) -> bool {
         self.device_lost()
+    }
+
+    fn without_vulkan(&self) -> Option<String> {
+        let who = self.adapter.get_info();
+        (who.backend == wgpu::Backend::Gl).then_some(who.name)
     }
 
     fn texture(&self, width: u32, height: u32) -> Result<Box<dyn Shown>, String> {
