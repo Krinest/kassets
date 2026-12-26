@@ -20,7 +20,7 @@ use crate::model::{Model, Texture, TextureSource};
 use crate::project::FILE;
 use crate::report::quoted;
 use crate::solids::grouped;
-use crate::stretch::{self, Density, Listed};
+use crate::stretch::{self, Laid, Listed, SHARE, STRETCHED};
 use crate::{Finding, FindingKind, Folder, has_extension, pictures};
 
 /// Every whole number is exact up to there.
@@ -40,6 +40,10 @@ pub enum Kind {
     TextureSize,
     /// The pixels by metre of the pictures on the surface.
     Density,
+    /// How many times longer one way than the other a picture may be.
+    Stretch,
+    /// The percent of a surface over which it is judged.
+    StretchShare,
     /// On a graphics card.
     MemoryMb,
     Width,
@@ -50,7 +54,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Triangles,
         Self::UniqueTriangles,
         Self::Parts,
@@ -58,6 +62,8 @@ impl Kind {
         Self::Textures,
         Self::TextureSize,
         Self::Density,
+        Self::Stretch,
+        Self::StretchShare,
         Self::MemoryMb,
         Self::Width,
         Self::Depth,
@@ -75,6 +81,8 @@ impl Kind {
             Self::Textures => "textures",
             Self::TextureSize => "texture_size",
             Self::Density => "density",
+            Self::Stretch => "stretch",
+            Self::StretchShare => "stretch_share",
             Self::MemoryMb => "memory_mb",
             Self::Width => "width",
             Self::Depth => "depth",
@@ -92,10 +100,32 @@ impl Kind {
         match self {
             Self::TextureSize => "px",
             Self::Density => "px/m",
+            Self::Stretch => "×",
+            Self::StretchShare => "%",
             Self::MemoryMb => "MB",
             Self::Width | Self::Depth | Self::Height => "m",
             _ => "",
         }
+    }
+
+    /// Whether it is one of the two that say how far a picture may be stretched.
+    pub fn is_of_stretch(self) -> bool {
+        matches!(self, Self::Stretch | Self::StretchShare)
+    }
+
+    /// Whether each part is judged by it for each of its materials.
+    pub fn is_of_pictures(self) -> bool {
+        self == Self::Density || self.is_of_stretch()
+    }
+
+    /// What goes over it on several parts, in one sentence. None for what is said of the whole model.
+    pub fn of_several(self, count: usize) -> Option<String> {
+        let what = match self {
+            Self::Density => "have not the pixels by metre that the project asks",
+            Self::Stretch | Self::StretchShare => "are stretched more than the project allows",
+            _ => return None,
+        };
+        Some(format!("{count} pictures {what}"))
     }
 
     /// How it is said, which is what it [takes](Self::takes).
@@ -103,7 +133,7 @@ impl Kind {
         let takes = |said: Allowed| self.takes(Some(said)).is_ok();
         if takes(Allowed::Between(0.0, 0.0)) {
             Form::Between
-        } else if takes(Allowed::Most(0.0)) {
+        } else if takes(Allowed::Most(1.0)) {
             Form::Most
         } else {
             Form::Named
@@ -112,7 +142,7 @@ impl Kind {
 
     /// Whether only a whole number makes sense for it.
     pub fn is_whole(self) -> bool {
-        self.form() == Form::Most && self.takes(Some(Allowed::Most(0.5))).is_err()
+        self.form() == Form::Most && self.takes(Some(Allowed::Most(1.5))).is_err()
     }
 
     /// What is said, when it makes sense for this limit. Else, what it is not.
@@ -135,6 +165,14 @@ impl Kind {
             Self::MemoryMb => (
                 matches!(said, Some(Allowed::Most(most)) if is_number(most)),
                 "not a number from 0 up",
+            ),
+            Self::Stretch => (
+                matches!(said, Some(Allowed::Most(most)) if is_number(most) && most >= 1.0),
+                "not a number from 1 up",
+            ),
+            Self::StretchShare => (
+                matches!(said, Some(Allowed::Most(most)) if (0.0..=100.0).contains(&most)),
+                "not a number from 0 to 100",
             ),
             Self::Density => (is_between, "not two numbers from 0 up, the smallest first"),
             Self::Width | Self::Depth | Self::Height => {
@@ -327,7 +365,7 @@ pub struct Over {
 pub struct Measures {
     /// The longest side of each texture, in pixels. None for one that is not read.
     sides: Vec<Option<u32>>,
-    densities: Vec<Density>,
+    laid: Vec<Laid>,
     memory: Memory,
 }
 
@@ -336,7 +374,7 @@ impl Measures {
     pub fn of(model: &Model, folder: &Folder, memory: Memory) -> Self {
         Self {
             sides: longest_sides(folder, model),
-            densities: stretch::densities(model, folder),
+            laid: stretch::laid(model, folder),
             memory,
         }
     }
@@ -344,9 +382,13 @@ impl Measures {
 
 /// What a model has for each limit that is a number, in the unit of the limit, whether it is limited or
 /// not. It is what the judge says of a limit that lets nothing through: never another number than his.
-/// For the density, which each part has for each of its materials, it is the least and the most.
-pub fn has(facts: &Facts, measures: &Measures) -> BTreeMap<Kind, Value> {
+/// For the density, which each part has for each of its materials, it is the least and the most. For how
+/// far a picture is stretched, it is the least that lets all of them through, by the other line of `own`.
+pub fn has(own: &ModelLimits, facts: &Facts, measures: &Measures) -> BTreeMap<Kind, Value> {
     let nothing = |kind: Kind| {
+        if kind.is_of_stretch() {
+            return None;
+        }
         let allowed = match kind.form() {
             Form::Most => Allowed::Most(-1.0),
             Form::Between => Allowed::Between(-1.0, -1.0),
@@ -377,12 +419,52 @@ pub fn has(facts: &Facts, measures: &Measures) -> BTreeMap<Kind, Value> {
         }
     }
     has.extend(densities.map(|both| (Kind::Density, both.into())));
+    let [most, share] = own.stretch();
+    let laid = || measures.laid.iter();
+    let times = laid().filter_map(|laid| laid.times(share / 100.0));
+    let shares = laid().filter_map(|laid| laid.share(most));
+    let times = times.reduce(f64::max).map(|times| (Kind::Stretch, times));
+    let share = shares.reduce(f64::max);
+    let share = share.map(|share| (Kind::StretchShare, share * 100.0));
+    has.extend(
+        times
+            .into_iter()
+            .chain(share)
+            .map(|(kind, it)| (kind, it.into())),
+    );
     has
 }
 
 impl ModelLimits {
+    /// Whether the project says how far a picture may be stretched.
+    fn judges_stretch(&self) -> bool {
+        self.0.iter().any(|line| line.kind.is_of_stretch())
+    }
+
+    /// How many times a picture may be stretched, and on more than which percent of a surface it is
+    /// judged: what the project does not say is as in the checks.
+    fn stretch(&self) -> [f64; 2] {
+        let said = |of: Kind, or: f64| {
+            let line = self.0.iter().find(|line| line.kind == of);
+            match line.map(|line| line.allowed) {
+                Some(Allowed::Most(most)) => most,
+                _ => or,
+            }
+        };
+        [
+            said(Kind::Stretch, STRETCHED),
+            said(Kind::StretchShare, SHARE * 100.0),
+        ]
+    }
+
+    /// Whether these limits judge what a finding of the checks is about: a fault is said once, by the
+    /// project when it has its own idea of it.
+    pub fn replaces(&self, finding: &Finding) -> bool {
+        finding.kind == FindingKind::Stretched && self.judges_stretch()
+    }
+
     /// What a model goes over: a finding for each limit, two for the names, that of the file and those
-    /// of the parts, and one for each material of each part for the density. `file` gives its name, and
+    /// of the parts, and one for each material of each part for its pictures. `file` gives its name, and
     /// `memory` what it takes on a card, which is asked only when it is limited.
     pub fn judge(
         &self,
@@ -397,8 +479,8 @@ impl ModelLimits {
         if is_limited(Kind::TextureSize) {
             measures.sides = longest_sides(folder, model);
         }
-        if is_limited(Kind::Density) {
-            measures.densities = stretch::densities(model, folder);
+        if is_limited(Kind::Density) || self.judges_stretch() {
+            measures.laid = stretch::laid(model, folder);
         }
         if is_limited(Kind::MemoryMb) {
             measures.memory = memory();
@@ -409,13 +491,23 @@ impl ModelLimits {
     /// The same for a model that was measured.
     pub fn judge_measured(&self, file: &Path, facts: &Facts, measures: &Measures) -> Vec<Finding> {
         let mut findings = Vec::new();
+        // The two lines of it make one limit, said by the first of them, or by the one that is of the
+        // category alone: it is what makes the difference with the rest of the project.
+        let of_stretch = || self.0.iter().filter(|line| line.kind.is_of_stretch());
+        let of_category = of_stretch().find(|line| line.category.is_some());
+        let of_stretch = of_category.or_else(|| of_stretch().next());
         for line in &self.0 {
             match line.allowed {
                 Allowed::Named(style) => findings.extend(line.names(style, file, facts)),
                 Allowed::Between(from, to) if line.kind == Kind::Density => {
-                    findings.extend(line.densities([from, to], facts, &measures.densities));
+                    findings.extend(line.densities([from, to], facts, &measures.laid));
                 }
                 Allowed::Between(from, to) => findings.extend(line.side(from, to, facts)),
+                Allowed::Most(_) if line.kind.is_of_stretch() => {
+                    if of_stretch == Some(line) {
+                        findings.extend(line.stretches(self.stretch(), facts, &measures.laid));
+                    }
+                }
                 Allowed::Most(most) => findings.extend(match line.kind {
                     Kind::TextureSize => line.pictures(most, facts, &measures.sides),
                     Kind::MemoryMb => line.memory(most, measures.memory),
@@ -431,8 +523,8 @@ impl Line {
     /// What the line says, as data.
     pub fn value(&self) -> Value {
         match self.allowed {
-            Allowed::Most(most) if self.kind == Kind::MemoryMb => most.into(),
-            Allowed::Most(most) => (most as u64).into(),
+            Allowed::Most(most) if self.kind.is_whole() => (most as u64).into(),
+            Allowed::Most(most) => most.into(),
             Allowed::Between(from, to) => [from, to].into(),
             Allowed::Named(style) => style.name().into(),
         }
@@ -444,6 +536,8 @@ impl Line {
             Allowed::Most(most) => match self.kind {
                 Kind::MemoryMb => format!("{most} MB at most"),
                 Kind::TextureSize => format!("{} pixels at most", grouped(most as u64)),
+                Kind::Stretch => format!("{most} times at most"),
+                Kind::StretchShare => format!("{most}% of a surface at most"),
                 _ => format!("{} at most", grouped(most as u64)),
             },
             Allowed::Between(from, to) => match self.kind {
@@ -492,29 +586,58 @@ impl Line {
         Some(self.finding(what, has.into()))
     }
 
-    fn densities(
-        &self,
-        [from, to]: [f64; 2],
-        facts: &Facts,
-        densities: &[Density],
-    ) -> Vec<Finding> {
+    fn densities(&self, [from, to]: [f64; 2], facts: &Facts, laid: &[Laid]) -> Vec<Finding> {
         let mut listed = Listed::new();
-        for density in densities {
-            let Some((has, share)) = density.outside([from, to]) else {
+        for laid in laid {
+            let Some((has, share)) = laid.outside([from, to]) else {
                 continue;
             };
-            let part = &facts.parts[density.part].path;
+            let part = &facts.parts[laid.part].path;
             let what = format!(
                 "the part {} has {} pixels by metre of the picture of {} on {}% of its surface, {}{}",
                 quoted(part),
                 beside(has, if has < from { from } else { to }, 1),
-                quoted(&density.material),
+                quoted(&laid.material),
                 percent(share),
                 self.words(),
                 self.whose()
             );
             let finding = self.finding(what, has.into());
-            if listed.add(finding, part, &density.material).is_break() {
+            if listed.add(finding, part, &laid.material).is_break() {
+                break;
+            }
+        }
+        listed.findings
+    }
+
+    /// The line says one of the two numbers, and both are in the sentence.
+    fn stretches(
+        &self,
+        [most, most_share]: [f64; 2],
+        facts: &Facts,
+        laid: &[Laid],
+    ) -> Vec<Finding> {
+        let mut listed = Listed::new();
+        for laid in laid {
+            let Some((times, share)) = laid.stretched(most, most_share / 100.0) else {
+                continue;
+            };
+            let part = &facts.parts[laid.part].path;
+            let what = format!(
+                "the part {} has the picture of {} stretched {} times on {}% of its surface, {most} \
+                 times on {most_share}% at most{}",
+                quoted(part),
+                quoted(&laid.material),
+                beside(times, most, 1),
+                beside(share * 100.0, most_share, 1),
+                self.whose()
+            );
+            let has = match self.kind {
+                Kind::Stretch => times,
+                _ => share * 100.0,
+            };
+            let finding = self.finding(what, has.into());
+            if listed.add(finding, part, &laid.material).is_break() {
                 break;
             }
         }
@@ -688,7 +811,7 @@ mod tests {
         };
         let measures = Measures {
             sides: vec![Some(16)],
-            densities: Vec::new(),
+            laid: Vec::new(),
             memory,
         };
         (facts, measures)
@@ -697,10 +820,10 @@ mod tests {
     #[test]
     fn what_a_model_has_is_what_the_judge_says() {
         let (facts, measures) = stool();
-        let has = has(&facts, &measures);
+        let has = has(&ModelLimits::default(), &facts, &measures);
         for kind in Kind::ALL {
             // A name is in a style or not: there is no number to say. No part has a picture.
-            let is_said = kind.form() != Form::Named && kind != Kind::Density;
+            let is_said = kind.form() != Form::Named && !kind.is_of_pictures();
             assert_eq!(has.contains_key(&kind), is_said);
         }
         assert_eq!(has[&Kind::Triangles], 12);
@@ -741,6 +864,9 @@ mod tests {
         assert_eq!(Kind::Names.form(), Form::Named);
         assert!(Kind::Parts.is_whole());
         assert!(!Kind::MemoryMb.is_whole() && !Kind::Width.is_whole());
+        assert_eq!(Kind::Stretch.form(), Form::Most);
+        assert_eq!(Kind::StretchShare.form(), Form::Most);
+        assert!(!Kind::Stretch.is_whole() && !Kind::StretchShare.is_whole());
     }
 
     #[test]
@@ -806,6 +932,14 @@ mod tests {
             "2,048 pixels at most"
         );
         assert_eq!(line(Kind::MemoryMb, most(0.5), None), "0.5 MB at most");
+        assert_eq!(
+            line(Kind::Stretch, most(2.5), seats),
+            "2.5 times at most for Seats"
+        );
+        assert_eq!(
+            line(Kind::StretchShare, most(10.0), None),
+            "10% of a surface at most"
+        );
         assert_eq!(
             line(Kind::Height, Allowed::Between(0.4, 1.4), None),
             "0.4 to 1.4 m"

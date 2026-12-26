@@ -154,7 +154,8 @@ impl Pictures {
         self.is_behind = false;
         self.were_awaited = mem::take(&mut self.awaited);
         // The window draws all of itself again when its device is replaced.
-        let device = (self.device)().filter(|device| !device.is_lost());
+        // One without Vulkan draws none: the place of the model says it for all of them.
+        let device = (self.device)().filter(|it| !it.is_lost() && it.without_vulkan().is_none());
         let device = device.as_ref();
         self.thumbnails
             .draw_with(device.map(|device| (device.device(), device.queue())));

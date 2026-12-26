@@ -78,7 +78,9 @@ impl Portrait<'_> {
 
     fn drawn(&self, prepared: &Prepared, looks: &Looks) -> Result<Picture, Error> {
         let Some(bounds) = prepared.bounds else {
-            return Err(Error::Unsupported("nothing is shown".to_owned()));
+            let what = "nothing is shown".to_owned();
+            let whole = what.clone();
+            return Err(Error::Unsupported { what, whole });
         };
         let camera = Camera::named(View::ThreeQuarters, &bounds, WIDTH as f32 / HEIGHT as f32);
         let mut request = Request::new(camera, WIDTH, HEIGHT);
@@ -90,7 +92,7 @@ impl Portrait<'_> {
         // Its memory is given back now.
         let _ = self.device.poll(wgpu::PollType::Poll);
         match wrong {
-            Some(error) if drawn.is_ok() => Err(Error::Unsupported(error.to_string())),
+            Some(error) if drawn.is_ok() => Err(Error::unsupported(&error)),
             _ => drawn,
         }
     }
