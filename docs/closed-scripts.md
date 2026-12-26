@@ -59,7 +59,8 @@ until it is written there. Each line has its test, in `tests/doors.rs`, `tests/r
 
 ## How far a script reads
 
-It reads scripts and textures of its project, and nothing else: `Folder` refuses what leaves it. So what the project
+It reads scripts, textures and [the variants it places](assemblies.md#with-settings-a-variant-or-a-file) of its
+project, and nothing else: `Folder` refuses what leaves it. So what the project
 is says how far that goes. It is [the same for the window and the commands](variants.md#the-root-of-the-project).
 
 **In a Git repository where Kassets keeps nothing yet, the project is the whole repository**, not the folder of the
@@ -73,6 +74,8 @@ script. What that opens:
 
 What it does not open:
 
+- A variant is asked for by the name of its file in `kassets/variants/`, which is no path. One behind a link is not
+  read, and none of its pictures out of the project is. Only its own script gets it.
 - It reads no other kind of file, writes nothing and has no network: the doors above are the same.
 - A folder that keeps something of Kassets is still a project of its own, and its scripts do not leave it.
 - A repository inside another one, a submodule or a worktree, is not left.

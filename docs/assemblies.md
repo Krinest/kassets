@@ -65,7 +65,9 @@ there. So does [the window](#in-the-window), which opens each of them. `ka.rando
 name](#repeating-with-a-chance): a book taken away moves no other. [A label](#the-label) is a text to read beside the
 name: it may change, and the changes stay.
 
-**What is missing**: a [variant](variants.md) of a source, or a GLB, cannot be placed.
+A [variant](variants.md) of a source [is placed](#with-settings-a-variant-or-a-file) by its name.
+
+**What is missing**: a GLB cannot be placed.
 
 ## One mesh for one source
 
@@ -87,7 +89,7 @@ coordinates and triangles, same materials, same mirror. They are compared when t
 ## The occurrence
 
 **An occurrence is a part that `:make` gave.** `:named`, `:move`, `:turn` and `:mirror` keep what it came
-from, and so do copies. Kassets notes the script and the settings that were given, and later the variant. The script
+from, and so do copies. Kassets notes the script, the settings that were given and the variant. The script
 writes nothing for it, and existing scripts have occurrences at once.
 
 - When `make` gives back the part of another model as it is, the occurrence is of the outer one. The other is
@@ -192,7 +194,7 @@ most of it, and the window [chooses them together](#in-the-window).
 **Settings** are those of `:make`, as today. Each other set of them is another mesh: 40 lamps of 40 heights
 share nothing. The budget shows it.
 
-**A variant** (does not exist yet) is a second argument, as a setting may already be called `variant`:
+**A variant** is a second argument, as a setting may already be called `variant`:
 `chair:make({ width = 0.62 }, { variant = "meeting-room-4k2p" })`.
 
 - It is named by its file without `.toml`, which a rename of the variant
@@ -202,7 +204,15 @@ share nothing. The budget shows it.
 - Only a variant of that script is taken. The errors:
   `chair.luau has no variant "meeting": "meeting-room-4k2p"?`, and
   `this model has no variant: only the one that a script gives back has some`.
-- What the script does not take of it is a finding, as [in any variant](scripts.md#the-settings-in-a-file).
+- What the script does not take of it is a finding, as [in any variant](scripts.md#the-settings-in-a-file). A change
+  whose part is not there with these settings is silent: it sleeps.
+- **Its zones are not put on**, and it is said: they belong to the shape of the model it was made on.
+- **A picture out of the project is not worn**, and it is said. The changes of a trial may have one, but a script
+  reaches nothing out of its project, by a variant either. One that is not there is waited for.
+- What it hides is hidden, and the assembly does not show it again: `hidden` has no "as opened".
+- Its [layers](changes.md#the-layers) are under those of the assembly, which does not change them.
+- A variant of an assembly may be placed too. It goes over those that the assembly places.
+- It gives no shape: two occurrences with the same values share their meshes, whatever variant each one wears.
 
 **A file** (does not exist yet) is a source without settings:
 `ka.file("./bench.glb"):make():named("bench_door")`.
@@ -345,7 +355,7 @@ number says both: `triangles  2,140, in 20 meshes`.
 the street and the row:
 
 ```json
-{ "script": "street.luau", "line": 5, "settings": {}, "by": 1, "occurrences": 10 }
+{ "script": "street.luau", "line": 5, "settings": {}, "variant": null, "by": 1, "occurrences": 10 }
 ```
 
 - **One entry for each source with its settings**, in the order of the parts. The first is the script itself, with
@@ -353,6 +363,8 @@ the street and the row:
 - **`settings` are those that were given**: what is written between the braces of `:make`, once checked, whatever the
   order. One that says the same as its script was given too: `chair:make()` and `chair:make({ arms = true })` are two
   entries, of one mesh. `detail` is among them when it is written there.
+- **`variant`** is the one that was given, by its file, or `null`. Its settings are not among `settings`: they are in
+  that file. The same source under another variant is another entry.
 - **`line`** is that of a model that stays in its script, and `null` for the one that a script gives back.
 - **`by`** is the entry that asked for it: the one whose part holds it, the first one when there are several. It comes
   before it in the list, and is `null` for the script itself.
@@ -363,13 +375,13 @@ the street and the row:
 - A file has no list: `sources` is `null`.
 - **In text**: `made of`, a line for each, 40 at most as for the other lists. Nothing when the script is alone.
 
-`file` and `variant` come [with what they say](#with-settings-a-variant-or-a-file): until then they would always be
-`null`, and a field may be added later, never taken away.
+`file` comes [with what it says](#with-settings-a-variant-or-a-file): until then it would always be `null`, and a field
+may be added later, never taken away.
 
-**What is read again**: nothing is new. A run already gives the scripts, the textures and what it looked for;
-the window watches them, and an export says them in `sources` and is out of date when one changes. A variant
-or a file that is placed joins that list. The whole assembly is made again: no part of it is kept from a run
-to the next, until figures ask for it, as [the speed of a script](scripts.md#speed) says.
+**What is read again**: a run gives the scripts, the textures, the variants it placed and what it looked for;
+the window watches them, and an export says them in `sources` and is out of date when one changes. A variant counts
+there for what it changes: another name or another comment is not another export. A file that is placed will join
+that list. The whole assembly is made again: no part of it is kept from a run to the next, until figures ask for it, as [the speed of a script](scripts.md#speed) says.
 
 **A circle** is an error already: `street.luau asks for itself, in a circle`. A model that makes itself stops
 at 50.
@@ -385,7 +397,8 @@ at 50.
 | Meshes compared | Each is read once for a number, a SHA-256, and those of one number are the same |
 | Entries of `sources` | One for a part, and 50 at most for one that models gave back to each other: those before are not noted. Their scripts and the texts of their settings count in the 16 MiB of the paths |
 | `ka.random` | A text of 300 letters: a bounded work, between two looks at the stop |
-| A variant that is placed | 8 MiB, read once in a run, through the `Folder` of the project. 100 in a run |
+| A variant that is placed | 8 MiB, read once in a run, through the `Folder` of the project. 100 in a run, with 1,000 pictures in all. What it takes once read is counted in the memory of the run, as 16 times its file |
+| What the variants that are placed change | 2,000,000: the changes of each and the parts it is on, each time it is placed |
 | A file that is placed | [Those of a file](hostile-files.md), in the time of the run. The parts and the triangles of the script hold for it too |
 
 ### Made and shown
@@ -417,13 +430,13 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 - **The list of the parts** has a sign on an occurrence, with its key, and the name of its source in grey. It comes
   folded.
 - **A part that has a label** is read by it, with its key beside: `Lamp by the door · lamp_1`.
-- **An occurrence that is chosen** says its source and its settings, with `Open` for the script, and `All 10 of them`,
-  which chooses those of that source with those settings. [`×5 the same`](same.md) stays.
+- **An occurrence that is chosen** says its source, its variant and its settings, with `Open` for the script, and
+  `All 10 of them`, which chooses those of that source with that variant and those settings. [`×5 the same`](same.md) stays.
 - **Its settings are read there, not changed**: the script of the assembly says them. `<>` goes to the line.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
 
-Later: the variant of an occurrence; points, pivots and volumes over the picture, when it is asked.
+Later: another variant chosen there for an occurrence; points, pivots and volumes over the picture, when it is asked.
 
 ## What stays as it is
 
@@ -437,11 +450,11 @@ Later: the variant of an occurrence; points, pivots and volumes over the picture
 | | Issue | Tests |
 |---|---|---|
 | 9 | A GLB writes once the points of an occurrence that is changed | `a_tinted_occurrence_shares_its_points` |
-| 10 | A variant is placed | `an_occurrence_wears_its_variant`, `the_assembly_changes_over_the_variant`, `an_export_is_late_when_its_variant_changes`, `an_unknown_variant_names_the_near_one` |
 | 11 | A file is placed | `a_file_is_an_occurrence`, `a_file_keeps_its_corrected_size`, `a_file_has_no_settings`, `an_export_of_a_script_is_refused` |
 | 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first eight are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
+The first eight and the tenth are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
 [limited](#two-budgets), [more shown than made](#made-and-shown), [the sources](#what-it-is-made-of),
-[`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), and [the label](#the-label). 9 waits for a file
-that is too large, 10 and 11 for somebody who needs them, and volumes for the first tool that reads one.
+[`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), [the label](#the-label), and [the variant that is
+placed](#with-settings-a-variant-or-a-file). 9 waits for a file that is too large, 11 for somebody who needs it, and
+volumes for the first tool that reads one.

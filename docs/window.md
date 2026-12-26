@@ -883,13 +883,14 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 - **An occurrence comes folded**, however few parts there are, and so does all that holds none. What holds some is
   unfolded. What a hand unfolds stays so from a shape to the next, and an occurrence that comes meanwhile is folded.
 - **One that is chosen says its source and its settings**, those that it was given, as the command line writes them:
-  `height = 0.4, wide = true`. One that was given none is `As written`. They are read there, not changed: the script of the
+  `height = 0.4, wide = true`. The [variant](assemblies.md#with-settings-a-variant-or-a-file) that it was given comes first:
+  `variant meeting-room-4k2p, height = 0.4`. One that was given none is `As written`. They are read there, not changed: the script of the
   assembly says them, and [`<>`](#from-a-part-to-its-lines-and-back) goes to the line.
 - **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
   then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
   When the script is gone, or is not in the list of the opened folder, a message says so and nothing else happens.
-- **`All 10 of them` are those of one line of `Made of`**: the same source, given the same settings. The same script with
-  other settings is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
+- **`All 10 of them` are those of one line of `Made of`**: the same source, given the same variant and the same settings. The same
+  script with others is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
   done to each, in one step. There is no button when there is only one.
 
 **`Made of`** has a line for each source with its settings, in the order of the parts, the script itself first: how many times

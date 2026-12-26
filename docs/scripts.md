@@ -104,7 +104,9 @@ local wheels = caster:make({ wheel = s.wheel, detail = s.detail })
 
 - The path is written with `./` or `../`, `.luau` may be left out, and it stays in the project. No alias, no `.luaurc`: read by nobody, it
   would change what a path means.
-- What another script gives is a model: `:make` takes settings and gives its part, as many times as wanted.
+- What another script gives is a model: `:make` takes settings and gives its part, as many times as wanted. It takes
+  [one of its variants](assemblies.md#with-settings-a-variant-or-a-file) too, by its file:
+  `caster:make({}, { variant = "worn-7c1e" })`.
   A helper gives what it returns.
   Without `detail`, that part has the one of the script that asks.
 - Each file runs once in a run. A script that asks for itself is an error, on the line that asks.
@@ -175,7 +177,7 @@ width = 0.62
 | `made` | A number made from all that went in: the scripts, the textures, the settings and the changes of the variant, the detail, and the version of the shapes of Kassets and of its writing |
 | `content` | The SHA-256 of the written file, to find it once it was moved |
 | `size` | The bytes of that file: only those of this size are read to find it |
-| `sources` | The files that went in, by path: the scripts, their textures, and those of the project that the variant puts on. One that the script looked for and did not find is there too |
+| `sources` | The files that went in, by path: the scripts, their textures, those of the project that the variant puts on, and the variants that the scripts place. One that the script looked for and did not find is there too |
 | `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
 
 What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
@@ -382,7 +384,7 @@ For the first line below: `printf '1\nbook_1 thick' | sha256sum` starts with `87
 `kassets_script::model` runs a script and gives the `Model` that a reader gives. What shows a model, puts
 changes on it or writes it does not see where it comes from. Beside it come the settings with their values,
 those that `make` read, and the time taken by the scripts and by the shapes. The files that were used come
-too, even when the script fails: scripts, textures, and those that were not found. They are what to look at
+too, even when the script fails: scripts, textures, variants that are placed, and those that were not found. They are what to look at
 to know that the model is no longer the right one.
 
 - **One table says every function** (`api.rs`): what it takes, its options, their units and limits, and a
