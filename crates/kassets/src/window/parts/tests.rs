@@ -221,6 +221,7 @@ fn what_is_chosen_is_said() {
         everywhere: None,
         same: None,
         occurrence: None,
+        around: None,
     };
     let leg = Said {
         everywhere: Some(2),
@@ -478,6 +479,11 @@ fn the_label_of_the_single_root_has_no_row() {
 
 /// A row of so many lamps, which the street makes itself, and a stool of another script that has one too.
 fn street(lamps: usize) -> Arc<Tree> {
+    street_and(lamps, &[])
+}
+
+/// The same, with more objects after the stool, each with the place of its source when it is an occurrence.
+fn street_and(lamps: usize, more: &[(&str, &[&str], Option<usize>)]) -> Arc<Tree> {
     const NONE: &[&str] = &[];
     const IRON: &[&str] = &["Iron"];
     const WOOD: &[&str] = &["Wood"];
@@ -494,7 +500,15 @@ fn street(lamps: usize) -> Arc<Tree> {
         ("street/stool/lamp", IRON, Some(1)),
     ];
     let after = after.map(|(path, worn, source)| (path.to_owned(), worn, source));
-    let all: Vec<_> = before.into_iter().chain(lamps).chain(after).collect();
+    let more = more
+        .iter()
+        .map(|(path, worn, source)| ((*path).to_owned(), *worn, *source));
+    let all: Vec<_> = before
+        .into_iter()
+        .chain(lamps)
+        .chain(after)
+        .chain(more)
+        .collect();
     let objects = all.iter().map(|(path, worn, _)| (path.as_str(), *worn));
     let mut facts = facts(&objects.collect::<Vec<_>>());
     for (part, (_, _, source)) in facts.parts.iter_mut().zip(&all) {
@@ -593,4 +607,91 @@ fn the_occurrences_of_a_source_are_chosen_from_one() {
         parts.choose(row, How::Alone);
         assert_eq!(parts.said().unwrap().occurrence, None);
     }
+}
+
+/// What the line under the name of a part says of the occurrence around it.
+fn around(parts: &Parts) -> Option<(String, String)> {
+    let around = parts.said()?.around?;
+    Some((around.name.to_string(), around.source.to_string()))
+}
+
+fn said_around(name: &str, source: &str) -> Option<(String, String)> {
+    Some((name.to_owned(), source.to_owned()))
+}
+
+#[test]
+fn a_part_says_the_occurrence_it_is_in() {
+    let mut parts = Parts::default();
+    parts.show(street(2), false);
+    // The head of the first lamp, which stays in the script of the street.
+    parts.choose(3, How::Alone);
+    assert_eq!(around(&parts), said_around("lamp_1", "street.luau:5"));
+    // The source of the stool is said without its folders.
+    parts.choose(7, How::Alone);
+    assert_eq!(around(&parts), said_around("stool", "stool.luau"));
+
+    // Several are said to be in it when all of them are, the occurrence itself not.
+    parts.choose(8, How::Also);
+    assert_eq!(around(&parts), said_around("stool", "stool.luau"));
+    parts.choose(6, How::Also);
+    assert_eq!(around(&parts), None);
+    parts.choose(3, How::Alone);
+    parts.choose(5, How::Also);
+    assert_eq!(around(&parts), None);
+}
+
+#[test]
+fn the_line_chooses_the_occurrence() {
+    let mut parts = Parts::default();
+    parts.show(street(2), false);
+    parts.choose(3, How::Alone);
+    parts.choose_around();
+    assert_eq!(parts.chosen(), [2]);
+    // It says its source, as when it is chosen in the list.
+    let said = parts.said().unwrap().occurrence.unwrap();
+    assert_eq!((said.count, said.is_line), (3, true));
+
+    // Its row comes in sight.
+    parts.choose(3, How::Alone);
+    parts.fold(1, false);
+    parts.choose_around();
+    assert_eq!(parts.chosen(), [2]);
+    assert!(parts.rows().contains(&2));
+}
+
+#[test]
+fn the_nearest_occurrence_is_said() {
+    const IRON: &[&str] = &["Iron"];
+    let mut parts = Parts::default();
+    // The lamp of the stool has a bulb, after the row of its own material.
+    parts.show(
+        street_and(2, &[("street/stool/lamp/bulb", IRON, None)]),
+        false,
+    );
+    parts.choose(10, How::Alone);
+    assert_eq!(around(&parts), said_around("lamp", "street.luau:5"));
+    // The one around that one is said once it is chosen.
+    parts.choose_around();
+    assert_eq!(parts.chosen(), [8]);
+    assert_eq!(around(&parts), said_around("stool", "stool.luau"));
+    parts.choose_around();
+    assert_eq!(parts.chosen(), [6]);
+    assert_eq!(around(&parts), None);
+}
+
+#[test]
+fn a_part_of_the_script_itself_says_none() {
+    let mut parts = Parts::default();
+    parts.show(street(2), false);
+    // The whole model, the row that the street makes, and a lamp right in it.
+    for row in [0, 1, 2] {
+        parts.choose(row, How::Alone);
+        assert_eq!(around(&parts), None);
+        parts.choose_around();
+        assert_eq!(parts.chosen(), [row]);
+    }
+    // Nor are several when one of them is in none.
+    parts.choose(3, How::Alone);
+    parts.choose(1, How::Also);
+    assert_eq!(around(&parts), None);
 }

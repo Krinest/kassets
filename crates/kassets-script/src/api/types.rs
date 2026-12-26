@@ -126,6 +126,7 @@ fn named(entry: &Entry) -> String {
         Kind::Things => "{ any }".to_owned(),
         Kind::Settings => "{ Setting }".to_owned(),
         Kind::Words => "{ string }".to_owned(),
+        Kind::Colours => "{ [string]: Colour }".to_owned(),
         Kind::Textures => {
             let files = TEXTURES.iter().map(|name| format!("{name}: Path?"));
             only(&files.collect::<Vec<_>>())

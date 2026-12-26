@@ -579,6 +579,17 @@ pub fn why_not(
 // The settings.
 
 fn setting(lua: &Lua, desk: &Desk, call: &Call, kind: SettingKind, written: Given) -> Answer {
+    coloured(lua, desk, call, kind, written, BTreeMap::new())
+}
+
+fn coloured(
+    lua: &Lua,
+    desk: &Desk,
+    call: &Call,
+    kind: SettingKind,
+    written: Given,
+    colours: BTreeMap<String, Tint>,
+) -> Answer {
     let name = call.text("name").unwrap_or_default();
     if name == DETAIL {
         let what = format!("no setting is called {DETAIL:?}: s.{DETAIL} is always there");
@@ -603,6 +614,7 @@ fn setting(lua: &Lua, desk: &Desk, call: &Call, kind: SettingKind, written: Give
         written,
         group: text("group"),
         note: text("note"),
+        colours,
     };
     if let Some(why) = setting.refuses(&setting.written) {
         return Err(Said::failed(format!("{why}, by its own limits")));
@@ -665,9 +677,51 @@ pub fn choice(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         all.push(word);
         Ok(())
     })?;
+    let colours = colours_of(desk, &call, &all)?;
     let value = call.text("value").unwrap_or_default().to_owned();
     let kind = SettingKind::Choice(all);
-    setting(lua, desk, &call, kind, Given::Word(value))
+    coloured(lua, desk, &call, kind, Given::Word(value), colours)
+}
+
+/// The colours that a choice gives to some of its words.
+fn colours_of(
+    desk: &Desk,
+    call: &Call,
+    words: &[String],
+) -> std::result::Result<BTreeMap<String, Tint>, Said> {
+    let mut colours = BTreeMap::new();
+    let Value::Table(table) = call.value("colours") else {
+        return Ok(colours);
+    };
+    // Each name of a table is there once: after as many as there are words, one is not among them.
+    for pair in table.pairs::<Value, Value>() {
+        let (word, colour) = pair.map_err(|error| Said::of(&error))?;
+        let written = match &word {
+            Value::String(word) => Some(word.to_string_lossy()),
+            _ => None,
+        };
+        let Some(word) = written.as_ref().filter(|word| words.contains(word)) else {
+            let which = written.as_deref().map_or_else(String::new, |written| {
+                or_which(written, words.iter().map(String::as_str))
+            });
+            let name = quoted(call.text("name").unwrap_or_default());
+            let word = key(&word);
+            return Err(Said::failed(format!(
+                "\"colours\" of ka.choice has {word}, which is no choice of {name}{which}"
+            )));
+        };
+        let what = format!("the colour of {} in ka.choice", quoted(word));
+        let text = text_of(&colour, &what)?;
+        let Some(tint) = text.as_deref().and_then(Tint::parse) else {
+            let is = text.map_or_else(|| kind_of(&colour).to_owned(), |text| quoted(&text));
+            return Err(Said::failed(format!(
+                "{what} is {is}: a colour is written \"#8a5a3c\""
+            )));
+        };
+        desk.bench.keep(200)?;
+        colours.insert(word.clone(), tint);
+    }
+    Ok(colours)
 }
 
 // The numbers.

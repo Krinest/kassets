@@ -466,7 +466,12 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             }
             Taken::Value(value.clone())
         }
-        Kind::Things | Kind::Settings | Kind::Words | Kind::Textures | Kind::Values => {
+        Kind::Things
+        | Kind::Settings
+        | Kind::Words
+        | Kind::Colours
+        | Kind::Textures
+        | Kind::Values => {
             is_plain(value.as_table().ok_or_else(wrong)?, what)?;
             Taken::Value(value.clone())
         }

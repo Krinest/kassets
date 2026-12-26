@@ -377,6 +377,12 @@ impl Tree {
         self.sources.get(self.parts.get(row)?.source?)
     }
 
+    /// The nearest occurrence that a row is in, without itself. None for one that only the script
+    /// itself makes.
+    fn around(&self, row: usize) -> Option<usize> {
+        self.above(row).find(|up| self.source_of(*up).is_some())
+    }
+
     /// The rows that are folded until a hand unfolds them: all but those that hold an occurrence.
     fn folded_at_first(&self) -> HashSet<usize> {
         let mut holds = vec![false; self.parts.len()];
@@ -660,7 +666,7 @@ impl Tree {
     }
 
     /// Whether a part is another one, or in it.
-    fn is_in(&self, part: usize, other: usize) -> bool {
+    pub fn is_in(&self, part: usize, other: usize) -> bool {
         self.parts
             .get(other)
             .is_some_and(|it| (other..it.end).contains(&part))
@@ -757,6 +763,19 @@ pub struct Said {
     pub same: Option<Twins>,
     /// Where it came from, when it is an occurrence.
     pub occurrence: Option<Occurrence>,
+    /// The nearest occurrence that it is in, or that all of them are in.
+    pub around: Option<Around>,
+}
+
+/// The occurrence that what is chosen is in, as its row says it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Around {
+    /// Its label, else its key.
+    pub name: SharedString,
+    /// The name of its source without its folders: `lamp.luau`, or `street.luau:5`.
+    pub source: SharedString,
+    /// The same with them.
+    pub made_by: SharedString,
 }
 
 /// What an occurrence came from.
@@ -1112,6 +1131,30 @@ impl Parts {
         }
     }
 
+    /// The nearest occurrence that all that is chosen is in.
+    fn around(&self) -> Option<usize> {
+        let mut each = self.chosen.iter().map(|row| self.tree.around(*row));
+        let first = each.next()??;
+        each.all(|row| row == Some(first)).then_some(first)
+    }
+
+    /// Chooses the nearest occurrence that all that is chosen is in.
+    pub fn choose_around(&mut self) {
+        let Some(row) = self.around() else { return };
+        self.choose(row, How::Alone);
+        self.reveal();
+    }
+
+    fn said_around(&self) -> Option<Around> {
+        let row = self.around()?;
+        let (part, source) = (self.tree.get(row)?, self.tree.source_of(row)?);
+        Some(Around {
+            name: part.label.as_ref().unwrap_or(&part.name).clone(),
+            source: source.short.clone(),
+            made_by: source.name.clone(),
+        })
+    }
+
     /// Chooses all the occurrences of the source of the one that is chosen.
     pub fn choose_source(&mut self) {
         let Some((on, source)) = self.on().zip(self.source()) else {
@@ -1251,6 +1294,7 @@ impl Parts {
             return Some(Said {
                 name: name_of(part.piece?.material),
                 what: objects(self.chosen.len()).into(),
+                around: self.said_around(),
                 ..Said::default()
             });
         }
@@ -1259,6 +1303,7 @@ impl Parts {
                 name: format!("{} chosen", self.chosen.len()).into(),
                 what: self.tree.counted(&self.chosen).into(),
                 everywhere,
+                around: self.said_around(),
                 ..Said::default()
             });
         }
@@ -1306,6 +1351,7 @@ impl Parts {
                 count: source.rows.len(),
                 is_line: source.line.is_some(),
             }),
+            around: self.said_around(),
         })
     }
 }

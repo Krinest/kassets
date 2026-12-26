@@ -3,7 +3,8 @@
 
 use std::cell::RefCell;
 
-use gpui_kit::{Modifiers, MouseButton};
+use gpui_design_system::seen::colour;
+use gpui_kit::{Hsla, Modifiers, MouseButton};
 use kassets_core::changes::{
     self, Choices, Given, LayerChange, Mask, Setting, Share, Target, Tint,
 };
@@ -475,6 +476,29 @@ fn the_words_of_a_choice_are_read_as_a_name(cx: &mut TestAppContext) {
     bench.rests();
     let said = Given::Word("legs_4".to_owned());
     assert_eq!(bench.choices().get("leg"), Some(&said));
+}
+
+#[gpui_kit::test]
+fn the_colours_of_a_choice_are_in_the_field_and_the_menu(cx: &mut TestAppContext) {
+    let [oak, walnut] = [0xb98f5d, 0x5a3e2b].map(|it| Some(Hsla::from(gpui_kit::rgb(it))));
+    let choice = "ka.choice('wood', 'oak', { 'oak', 'walnut', 'bare' },\n\
+        { colours = { oak = '#b98f5d', walnut = '#5a3e2b' } }),\n";
+    let text = STOOL.replace("settings = {\n", &format!("settings = {{\n{choice}"));
+    assert_ne!(text, STOOL);
+    let (mut bench, _) = stool(&text, cx);
+    bench.resize(WIDE, HIGH);
+    assert_eq!(colour("setting-wood-leading"), oak);
+    bench.click("setting-wood");
+    bench.settle();
+    let marks = ["0", "1", "2"].map(|at| colour(format!("setting-wood-{at}-leading")));
+    assert_eq!(marks, [oak, walnut, None]);
+
+    bench.press("down");
+    bench.press("enter");
+    bench.rests();
+    let said = Given::Word("walnut".to_owned());
+    assert_eq!(bench.choices().get("wood"), Some(&said));
+    assert_eq!(colour("setting-wood-leading"), walnut);
 }
 
 #[gpui_kit::test]

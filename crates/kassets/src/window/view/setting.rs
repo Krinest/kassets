@@ -682,8 +682,13 @@ impl ModelView {
             }
             Control::Menu(all) => {
                 let options = all.iter().enumerate();
-                let options =
-                    options.map(|(at, word)| SelectOption::new(at.to_string(), title(word)));
+                let options = options.map(|(at, word)| {
+                    let option = SelectOption::new(at.to_string(), title(word));
+                    match setting.colours.get(word) {
+                        Some(&colour) => option.swatch(changing::colour_of(colour)),
+                        None => option,
+                    }
+                });
                 let at = chosen(&all).unwrap_or_default();
                 let mut menu = Select::new(id, options, at)
                     .compact()

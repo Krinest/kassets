@@ -61,3 +61,4 @@ return ka.model({
 
 `ka inspect meeting_place.luau` says what it is made of, how many times each is there, and two numbers of triangles:
 those that are drawn, and those that the file holds.
+In the window, `Alone` (O) shows one occurrence by itself, with the settings the assembly gave it.
