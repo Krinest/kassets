@@ -202,7 +202,7 @@ pub fn extruded(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let ring: Vec<_> = ring.map(|&[x, y, z, _]| [x, y, z]).collect();
     let (height, round) = (call.number("height"), call.number("round"));
     shape(lua, desk, &call, |budget, detail| {
-        solids::extruded(&ring, height, round, detail, budget)
+        solids::extruded(&ring, &[], height, round, detail, budget)
     })
 }
 

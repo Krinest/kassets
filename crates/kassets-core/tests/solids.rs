@@ -105,8 +105,11 @@ fn each(detail: Detail) -> Vec<(&'static str, Solid)> {
         ("swept", swept(&BEND, detail, budget)),
         ("rod", swept(&rod, detail, budget)),
         ("frame", swept(&frame, detail, budget)),
-        ("extruded", extruded(&plate, 0.03, 0.004, detail, budget)),
-        ("L", extruded(&L, 0.05, 0.01, detail, budget)),
+        (
+            "extruded",
+            extruded(&plate, &[], 0.03, 0.004, detail, budget),
+        ),
+        ("L", extruded(&L, &[], 0.05, 0.01, detail, budget)),
         ("skin", skin(&pad, Open::None, budget)),
         ("tube", skin(&tube, Open::None, budget)),
     ]
@@ -204,7 +207,7 @@ fn each_shape_is_closed_and_looks_out() {
     let made = |solid: Solid| volume(&seen(&solid));
     let sharp = made(cuboid([0.4, 0.2, 0.3], 0.0, Detail::Fine, budget).unwrap());
     assert!((sharp - 0.024).abs() < 1e-6, "{sharp}");
-    let l = made(extruded(&L, 0.1, 0.0, Detail::Fine, budget).unwrap());
+    let l = made(extruded(&L, &[], 0.1, 0.0, Detail::Fine, budget).unwrap());
     assert!((l - 0.005).abs() < 1e-6, "{l}");
 
     // Whichever way a ring turns, and whichever ring is the first. An open end is a hole, and the
@@ -543,7 +546,10 @@ fn the_picture_is_in_metres_on_every_shape() {
         ("box", cuboid([0.4, 0.2, 0.3], 0.0, Detail::Fine, budget)),
         ("turned", turned(&line, None, Detail::Fine, budget)),
         ("swept", swept(&straight, Detail::Fine, budget)),
-        ("extruded", extruded(&L, 0.05, 0.0, Detail::Fine, budget)),
+        (
+            "extruded",
+            extruded(&L, &[], 0.05, 0.0, Detail::Fine, budget),
+        ),
         ("skin", skin(&rings, Open::None, budget)),
     ];
     for (name, solid) in flat {
@@ -707,7 +713,7 @@ fn a_shape_that_cannot_be_says_why() {
     let a_turned = |line: &[[f64; 3]], sides| refused(turned(line, sides, FINE, &mut budget()));
     let a_bar = |bar: Bar| refused(swept(&bar, FINE, &mut budget()));
     let a_plate = |outline: &[[f64; 3]], height, round| {
-        refused(extruded(outline, height, round, FINE, &mut budget()))
+        refused(extruded(outline, &[], height, round, FINE, &mut budget()))
     };
     let a_skin = |rings: &[Vec<[f64; 3]>]| refused(skin(rings, Open::None, &mut budget()));
     let a_ring = |width, outline| {
@@ -991,7 +997,7 @@ fn any_numbers_make_a_shape_or_a_refusal() {
             }
             3 => {
                 let flat: Vec<_> = short.iter().map(|&[x, _, z]| [x, 0.0, z]).collect();
-                extruded(&flat, n(), n(), detail, budget)
+                extruded(&flat, &[], n(), n(), detail, budget)
             }
             _ => {
                 let other = points.iter().map(|&[x, y, z, w]| [w, x, y + z]).collect();
@@ -1218,7 +1224,7 @@ fn the_same_numbers_give_the_same_bits() {
         cuboid([0.4, 0.2, 0.3], 0.02, Detail::Fine, budget),
         turned(&line, None, Detail::Fine, budget),
         swept(&BEND, Detail::Fine, budget),
-        extruded(&L, 0.05, 0.01, Detail::Fine, budget),
+        extruded(&L, &[], 0.05, 0.01, Detail::Fine, budget),
         skin(&rings, Open::Start, budget),
     ] {
         let surface = seen(&solid.unwrap().turned(Axis::X, 33.0).unwrap());
@@ -1271,10 +1277,513 @@ fn an_outline_that_turns_in_on_itself_is_cut_at_once() {
         ),
     ] {
         let start = Instant::now();
-        let made = extruded(&outline, 0.01, 0.0, Detail::Fine, &mut Budget::default());
+        let made = extruded(
+            &outline,
+            &[],
+            0.01,
+            0.0,
+            Detail::Fine,
+            &mut Budget::default(),
+        );
         let took = start.elapsed();
         println!("{name}: {took:?}");
         assert_eq!(made.map(|_| ()), Ok(()), "{name}");
+        assert!(took.as_millis() < 1_000, "{name}: {took:?}");
+    }
+}
+
+/// A rectangle on the ground around a place, `[x, z]`, its sides along the axes.
+fn rectangle([x, z]: [f64; 2], width: f64, depth: f64) -> Vec<[f64; 3]> {
+    let corners = [[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]];
+    let point = |[a, b]: [f64; 2]| [x + a * width / 2.0, 0.0, z + b * depth / 2.0];
+    corners.map(point).to_vec()
+}
+
+/// The same ring, the other way round.
+fn back(ring: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    ring.iter().rev().copied().collect()
+}
+
+/// A wall lying on the ground, 2 m by 2.4 m, and its window of 1 m by 1.2 m.
+fn wall() -> (Vec<[f64; 3]>, Vec<[f64; 3]>) {
+    (
+        rectangle([0.0, 0.0], 2.0, 2.4),
+        rectangle([0.3, 0.1], 1.0, 1.2),
+    )
+}
+
+/// Whether a triangle that is not upright is crossed by the line that goes up through a place.
+fn is_in_the_way(surface: &Surface, [x, z]: [f32; 2]) -> bool {
+    let at = Vec2::new(x, z);
+    corners(surface).any(|triangle| {
+        let [a, b, c] = triangle.map(|index| {
+            let p = surface.positions[index];
+            Vec2::new(p.x, p.z)
+        });
+        let side = |p: Vec2, q: Vec2| (q - p).perp_dot(at - p);
+        let sides = [side(a, b), side(b, c), side(c, a)];
+        let is_flat = (b - a).perp_dot(c - a).abs() < 1e-9;
+        !is_flat && (sides.iter().all(|&s| s > 0.0) || sides.iter().all(|&s| s < 0.0))
+    })
+}
+
+#[test]
+fn a_wall_has_its_window() {
+    let budget = &mut Budget::default();
+    let (outline, window) = wall();
+    for detail in DETAILS {
+        for window in [window.clone(), back(&window)] {
+            let solid = extruded(&outline, &[window], 0.2, 0.0, detail, budget).unwrap();
+            let surface = seen(&solid);
+            check("a wall", &surface);
+            assert_eq!(holes(&surface), 0);
+            let volume = volume(&surface);
+            let wanted = (2.0 * 2.4 - 1.0 * 1.2) * 0.2;
+            assert!((volume - wanted).abs() < 1e-5, "{volume}, not {wanted}");
+            // Through the window from one corner to the other, and not beside it.
+            for through in [[0.3, 0.1], [0.79, 0.69], [-0.19, -0.49]] {
+                assert!(!is_in_the_way(&surface, through), "{through:?}");
+            }
+            for beside in [[0.81, 0.1], [0.3, 0.71], [-0.9, 1.1]] {
+                assert!(is_in_the_way(&surface, beside), "{beside:?}");
+            }
+        }
+    }
+}
+
+/// A round hole of a plate, around a place.
+fn bolt([x, z]: [f64; 2], detail: Detail) -> Vec<[f64; 3]> {
+    let ring = ring(0.04, 0.04, 0.0, Outline::default(), detail).unwrap();
+    ring.into_iter()
+        .map(|[a, y, b]| [x + a, y, z + b])
+        .collect()
+}
+
+/// Shapes with holes: a plate whose bolts turn either way, an L, a window beside the side of its
+/// wall, and many windows.
+fn holed(detail: Detail, round: f64) -> Vec<(&'static str, Solid)> {
+    let budget = &mut Budget::default();
+    let plate = ring(0.3, 0.2, 0.0, Outline::default(), detail).unwrap();
+    let bolts = [bolt([-0.08, 0.0], detail), back(&bolt([0.08, 0.0], detail))];
+    let in_l = [
+        rectangle([0.05, 0.05], 0.04, 0.04),
+        rectangle([0.2, 0.05], 0.1, 0.04),
+    ];
+    let (outline, _) = wall();
+    // A millimetre from the side of the wall, all along it.
+    let beside = [rectangle([0.0, -1.2 + 0.001 + 0.05], 1.0, 0.1)];
+    let many: Vec<_> = (0..30)
+        .map(|at| {
+            let (column, row) = (f64::from(at % 6), f64::from(at / 6));
+            rectangle([-0.75 + 0.3 * column, -0.9 + 0.4 * row], 0.2, 0.3)
+        })
+        .collect();
+    let height = 0.02;
+    vec![
+        (
+            "plate",
+            extruded(&plate, &bolts, height, round, detail, budget),
+        ),
+        ("L", extruded(&L, &in_l, height, round, detail, budget)),
+        (
+            "beside",
+            extruded(&outline, &beside, height, round, detail, budget),
+        ),
+        (
+            "many",
+            extruded(&outline, &many, height, round, detail, budget),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, made)| {
+        let made = made.unwrap_or_else(|refusal| panic!("{name}, {detail:?}: {refusal}"));
+        (name, made)
+    })
+    .collect()
+}
+
+#[test]
+fn a_shape_with_holes_is_closed() {
+    for detail in DETAILS {
+        for round in [0.0, 0.0003] {
+            for (name, solid) in holed(detail, round) {
+                let mirrored = solid.mirrored(Axis::X);
+                let turned = solid.turned(Axis::Z, 30.0).unwrap().mirrored(Axis::Y);
+                let warped = solid
+                    .warped(&mut Budget::default(), |[x, y, z]| {
+                        Ok::<_, Refusal>([-x, y + x * x, z])
+                    })
+                    .unwrap();
+                let true_volume = volume(&seen(&solid));
+                assert!(true_volume > 0.0, "{name}");
+                for (how, solid) in [
+                    ("as made", &solid),
+                    ("mirrored", &mirrored),
+                    ("turned", &turned),
+                    ("warped", &warped),
+                ] {
+                    let name = format!("{name}, {detail:?}, {round}, {how}");
+                    let surface = seen(solid);
+                    assert_eq!(surface.triangles.len(), solid.triangle_count(), "{name}");
+                    check(&name, &surface);
+                    // Each side of a triangle has one other, and no triangle is flat: no bridge of
+                    // no width is drawn.
+                    assert_eq!(holes(&surface), 0, "{name}");
+                    for triangle in corners(&surface) {
+                        let [a, b, c] = triangle.map(|index| surface.positions[index]);
+                        let area = (b - a).cross(c - a).length();
+                        assert!(area > 1e-10, "{name}: {a} {b} {c}");
+                    }
+                    let volume = volume(&surface);
+                    assert!(
+                        (volume - true_volume).abs() < 0.1 * true_volume,
+                        "{name}: {volume}, not {true_volume}"
+                    );
+                }
+            }
+        }
+    }
+
+    // The faces of a hole look towards it.
+    let plate = holed(Detail::Fine, 0.0).remove(0).1;
+    let surface = seen(&plate);
+    let mut seen_in_holes = 0;
+    for (place, normal) in surface.positions.iter().zip(&surface.normals) {
+        for x in [-0.08, 0.08] {
+            let to_middle = Vec3::new(x - place.x, 0.0, -place.z);
+            if normal.y.abs() < 0.5 && to_middle.length() < 0.021 {
+                assert!(
+                    normal.dot(to_middle.normalize()) > 0.99,
+                    "{place}: {normal}"
+                );
+                seen_in_holes += 1;
+            }
+        }
+    }
+    assert!(seen_in_holes >= 4 * 64, "{seen_in_holes}");
+    // Its volume is that of the plate without its bolts.
+    let budget = &mut Budget::default();
+    let full = ring(0.3, 0.2, 0.0, Outline::default(), Detail::Fine).unwrap();
+    let full = volume(&seen(
+        &extruded(&full, &[], 0.02, 0.0, Detail::Fine, budget).unwrap(),
+    ));
+    let bolt = bolt([0.0, 0.0], Detail::Fine);
+    let bolt = volume(&seen(
+        &extruded(&bolt, &[], 0.02, 0.0, Detail::Fine, budget).unwrap(),
+    ));
+    let with_holes = volume(&surface);
+    assert!(
+        (with_holes - (full - 2.0 * bolt)).abs() < 1e-7,
+        "{with_holes}"
+    );
+}
+
+#[test]
+fn the_rims_of_a_hole_are_round() {
+    let budget = &mut Budget::default();
+    let plate = rectangle([0.0, 0.0], 0.2, 0.2);
+    let hole = rectangle([0.0, 0.0], 0.05, 0.05);
+    for detail in DETAILS {
+        let solid = extruded(&plate, &[hole.clone()], 0.02, 0.005, detail, budget).unwrap();
+        let surface = seen(&solid);
+        check("a round plate", &surface);
+        assert_eq!(holes(&surface), 0);
+        let (mut ends, mut sides) = (0, 0);
+        for (place, normal) in surface.positions.iter().zip(&surface.normals) {
+            let far = place.x.abs().max(place.z.abs());
+            if far > 0.05 {
+                continue;
+            }
+            if place.y.abs() < 1e-6 || (place.y - 0.02).abs() < 1e-6 {
+                // Wider at its ends by the radius, and with no edge between the end and the hole.
+                assert!((far - 0.03).abs() < 1e-5, "{place}");
+                assert!(normal.y.abs() > 0.9, "{place}: {normal}");
+                ends += 1;
+            } else if (place.y - 0.005).abs() < 1e-6 || (place.y - 0.015).abs() < 1e-6 {
+                // Where the rounding is over, the hole has its size, and its side looks into it.
+                assert!((far - 0.025).abs() < 1e-5, "{place}");
+                let inwards = Vec3::new(-place.x, 0.0, -place.z).normalize();
+                assert!(normal.y.abs() < 0.3, "{place}: {normal}");
+                assert!(normal.dot(inwards) > 0.5, "{place}: {normal}");
+                sides += 1;
+            }
+        }
+        assert!(ends >= 8 && sides >= 8, "{ends}, {sides}");
+    }
+
+    // A round for which there is no room, in a notch of the hole or between the hole and the outline.
+    let notched = [
+        [-0.03, 0.0, -0.02],
+        [0.03, 0.0, -0.02],
+        [0.03, 0.0, 0.02],
+        [0.01, 0.0, 0.02],
+        [0.01, 0.0, 0.0],
+        [-0.01, 0.0, 0.0],
+        [-0.01, 0.0, 0.02],
+        [-0.03, 0.0, 0.02],
+    ];
+    let said = extruded(
+        &plate,
+        &[notched.to_vec()],
+        0.04,
+        0.015,
+        Detail::Fine,
+        budget,
+    );
+    let said = said.err().map(|refusal| refusal.what).unwrap_or_default();
+    assert!(
+        said.contains("\"round\" is 0.015, and there is room for 0.01 at point")
+            && said.ends_with("of hole 1"),
+        "{said}"
+    );
+    let near = rectangle([0.067, 0.0], 0.05, 0.05);
+    let said = extruded(&plate, &[near.clone()], 0.02, 0.005, Detail::Fine, budget);
+    let said = said.err().map(|refusal| refusal.what).unwrap_or_default();
+    assert!(
+        said.starts_with("\"round\" is 0.005, and with it hole 1") && said.contains("the outline"),
+        "{said}"
+    );
+    assert!(extruded(&plate, &[near], 0.02, 0.001, Detail::Fine, budget).is_ok());
+}
+
+#[test]
+fn the_picture_is_in_metres_in_a_hole() {
+    let budget = &mut Budget::default();
+    let (outline, window) = wall();
+    let wall = extruded(&outline, &[window], 0.2, 0.0, Detail::Fine, budget).unwrap();
+    let in_l = [rectangle([0.05, 0.05], 0.04, 0.04)];
+    let l = extruded(&L, &in_l, 0.05, 0.0, Detail::Fine, budget).unwrap();
+    for (name, solid) in [("wall", &wall), ("L", &l)] {
+        let far = solid.moved([1.0, 2.0, 3.0]).unwrap();
+        for solid in [solid, &far, &solid.mirrored(Axis::Z)] {
+            let (worst, is_reversed) = picture(&seen(solid));
+            assert!(worst < 0.01, "{name}: {worst}");
+            assert!(!is_reversed, "{name}");
+        }
+        let double = |[x, y, z]: [f64; 3]| Ok::<_, Refusal>([2.0 * x, 2.0 * y, 2.0 * z]);
+        let (worst, is_reversed) = picture(&seen(&solid.warped(budget, double).unwrap()));
+        assert!(worst < 0.01 && !is_reversed, "{name}, warped: {worst}");
+    }
+    for detail in DETAILS {
+        for (name, solid) in holed(detail, 0.0003) {
+            let surface = seen(&solid);
+            let share = share(&surface);
+            assert!((share - 1.0).abs() < 0.12, "{name}, {detail:?}: {share}");
+            assert!(!picture(&surface).1, "{name}, {detail:?}");
+        }
+    }
+
+    // Round the window, a pattern meets itself as round the wall: 4.4 m is 15 times 0.3 m less a
+    // little, 8.8 m 29 times and a little.
+    for wall in [&wall, &wall.mirrored(Axis::X)] {
+        let surface = wall.surface(Some(0.3), budget).unwrap();
+        let (mut window, mut outside) = (Vec::new(), Vec::new());
+        for (index, place) in surface.positions.iter().enumerate() {
+            if surface.normals[index].y.abs() > 0.5 {
+                continue;
+            }
+            let u = surface.uv_sets[0][index].x / 0.3;
+            let is_window = place.x.abs() < 0.99 && place.z.abs() < 1.19;
+            let list = if is_window { &mut window } else { &mut outside };
+            list.push(u);
+        }
+        for (us, times) in [(window, 15.0), (outside, 29.0)] {
+            assert!(!us.is_empty(), "no side there");
+            let most = us.iter().copied().fold(f32::MIN, f32::max);
+            let least = us.iter().copied().fold(f32::MAX, f32::min);
+            assert!((most - least - times).abs() < 0.001, "{}", most - least);
+        }
+    }
+}
+
+#[test]
+fn a_hole_that_leaves_its_outline_is_an_error() {
+    let (outline, window) = wall();
+    let refused = |holes: &[Vec<[f64; 3]>]| {
+        let made = extruded(
+            &outline,
+            holes,
+            0.2,
+            0.0,
+            Detail::Fine,
+            &mut Budget::default(),
+        );
+        made.err().map(|refusal| refusal.what).unwrap_or_default()
+    };
+    let raised: Vec<_> = window.iter().map(|&[x, _, z]| [x, 0.1, z]).collect();
+    let mut nan = window.clone();
+    nan[1][2] = f64::NAN;
+    let bow = vec![
+        [0.0, 0.0, 0.0],
+        [0.3, 0.0, 0.2],
+        [0.3, 0.0, 0.0],
+        [0.0, 0.0, 0.1],
+    ];
+    for (holes, wanted) in [
+        (
+            vec![rectangle([0.9, 0.0], 0.4, 0.4)],
+            "hole 1 crosses the outline",
+        ),
+        (
+            vec![rectangle([3.0, 0.0], 0.4, 0.4)],
+            "hole 1 is out of the outline",
+        ),
+        // Two thousandths of a millimetre from the side of the wall.
+        (
+            vec![rectangle([1.0 - 0.000_002 - 0.2, 0.0], 0.4, 0.4)],
+            "hole 1 touches the outline",
+        ),
+        // Its side along that of the wall.
+        (
+            vec![rectangle([0.8, 0.0], 0.4, 0.4)],
+            "hole 1 crosses the outline",
+        ),
+        (
+            vec![window.clone(), rectangle([-3.0, 0.0], 0.4, 0.4)],
+            "hole 2 is out of the outline",
+        ),
+        (vec![outline.clone()], "hole 1 crosses the outline"),
+        (
+            vec![raised],
+            "hole 1 is not in the plane of the outline: point 1 of the outline is at the height 0 and point 1 of the hole at 0.1",
+        ),
+        (
+            vec![vec![[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]]],
+            "hole 1 has no area",
+        ),
+        (vec![nan], "in hole 1, a number of point 2 is not a number"),
+        (vec![bow], "hole 1 crosses itself"),
+    ] {
+        assert_eq!(refused(&holes), wanted);
+    }
+}
+
+#[test]
+fn two_holes_that_cross_are_an_error() {
+    let (outline, window) = wall();
+    let refused = |holes: &[Vec<[f64; 3]>]| {
+        let made = extruded(
+            &outline,
+            holes,
+            0.2,
+            0.0,
+            Detail::Fine,
+            &mut Budget::default(),
+        );
+        made.err().map(|refusal| refusal.what).unwrap_or_default()
+    };
+    let small = rectangle([-0.6, -0.8], 0.2, 0.2);
+    for (holes, wanted) in [
+        (
+            vec![window.clone(), rectangle([0.8, 0.7], 0.2, 0.2)],
+            "holes 1 and 2 cross",
+        ),
+        (
+            vec![
+                window.clone(),
+                back(&rectangle([0.85 + 0.000_005, 0.1], 0.1, 0.2)),
+            ],
+            "holes 1 and 2 touch",
+        ),
+        (
+            vec![window.clone(), rectangle([0.3, 0.1], 0.2, 0.2)],
+            "hole 2 is inside hole 1",
+        ),
+        (
+            vec![rectangle([0.3, 0.1], 0.2, 0.2), window.clone()],
+            "hole 1 is inside hole 2",
+        ),
+        (vec![window.clone(), window.clone()], "holes 1 and 2 cross"),
+        (
+            vec![
+                window.clone(),
+                small.clone(),
+                rectangle([-0.1, 0.1], 0.4, 0.2),
+            ],
+            "holes 1 and 3 cross",
+        ),
+    ] {
+        assert_eq!(refused(&holes), wanted);
+    }
+    assert_eq!(refused(&[window, small]), "");
+}
+
+#[test]
+fn a_wall_of_a_thousand_holes_is_bounded() {
+    let square = |[x, z]: [f64; 2]| rectangle([x, z], 0.04, 0.04);
+    let grid = |columns: usize, rows: usize| -> (Vec<[f64; 3]>, Vec<Vec<[f64; 3]>>) {
+        let (width, depth) = (0.1 * columns as f64, 0.1 * rows as f64);
+        let at = |index: usize, count: usize| 0.1 * (index as f64 + 0.5) - 0.05 * count as f64;
+        let holes = (0..columns * rows)
+            .map(|index| square([at(index % columns, columns), at(index / columns, rows)]));
+        (rectangle([0.0, 0.0], width, depth), holes.collect())
+    };
+    let (outline, windows) = grid(40, 25);
+    let start = Instant::now();
+    let made = extruded(
+        &outline,
+        &windows,
+        0.2,
+        0.0,
+        Detail::Fine,
+        &mut Budget::default(),
+    );
+    let refusal = made.err().map(|refusal| refusal.what).unwrap_or_default();
+    assert_eq!(
+        refusal,
+        "an outline with its holes has 1,000 points at most, all together, and here are 4,004"
+    );
+    assert!(start.elapsed().as_millis() < 100, "{:?}", start.elapsed());
+
+    // The worst of those that are made: holes in a grid, in a row, and along a spiral, that only its
+    // ends can start from.
+    let row: Vec<_> = (0..332)
+        .map(|index| {
+            let x = 0.1 * index as f64;
+            vec![
+                [x, 0.0, -0.03],
+                [x + 0.06, 0.0, -0.03],
+                [x + 0.03, 0.0, 0.03],
+            ]
+        })
+        .collect();
+    let long = rectangle([16.6, 0.0], 33.4, 0.2);
+    const HALF: usize = 300;
+    let spiral = |at: f64, wide: f64| {
+        let turn = at * 0.12;
+        let radius = 0.1 + 0.02 * turn + wide;
+        [radius * turn.cos(), 0.0, radius * turn.sin()]
+    };
+    let there = (0..HALF).map(|at| spiral(at as f64, 0.0));
+    let back_again = (0..HALF).rev().map(|at| spiral(at as f64, 0.05));
+    let coil: Vec<_> = there.chain(back_again).collect();
+    let along: Vec<_> = (0..100)
+        .map(|index| {
+            let [x, _, z] = spiral((1 + 3 * index) as f64, 0.025);
+            rectangle([x, z], 0.01, 0.01)
+        })
+        .collect();
+    let (outline, windows) = grid(83, 3);
+    for (name, outline, rings) in [
+        ("a grid", &outline, &windows),
+        ("a row", &long, &row),
+        ("a spiral", &coil, &along),
+    ] {
+        let points: usize = rings.iter().map(Vec::len).sum::<usize>() + outline.len();
+        assert_eq!(points, 1_000, "{name}");
+        let start = Instant::now();
+        let made = extruded(
+            outline,
+            rings,
+            0.01,
+            0.0,
+            Detail::Fine,
+            &mut Budget::default(),
+        );
+        let took = start.elapsed();
+        println!("{name}: {took:?}");
+        let made = made.unwrap_or_else(|refusal| panic!("{name}: {refusal}"));
+        assert_eq!(holes(&seen(&made)), 0, "{name}");
         assert!(took.as_millis() < 1_000, "{name}: {took:?}");
     }
 }

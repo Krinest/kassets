@@ -213,11 +213,13 @@ pub fn swept(bar: &Bar, detail: Detail, budget: &mut Budget) -> Result<Solid, Re
 /// its edges, below and above.
 pub fn extruded(
     outline: &[[f64; 3]],
+    holes: &[Vec<[f64; 3]>],
     height: f64,
     round: f64,
     detail: Detail,
     budget: &mut Budget,
 ) -> Result<Solid, Refusal> {
+    let _ = holes;
     at_least(3, outline.len(), "points")?;
     let height = size(format_args!("the height"), height)?;
     let round = rounding(round, height / 2.0)?;
