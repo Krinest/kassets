@@ -505,6 +505,7 @@ fn street(lamps: usize) -> Arc<Tree> {
         |at: usize, script: &str, line: Option<u32>, settings: Vec<(String, Given)>| SourceFacts {
             script: script.to_owned(),
             line,
+            variant: None,
             settings,
             by: (at > 0).then_some(0),
             occurrences: count(at),

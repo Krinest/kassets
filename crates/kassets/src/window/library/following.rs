@@ -270,6 +270,11 @@ impl Library {
             let shots = &mut self.varying.shots;
             shots.draw_again(|model| is_any || changes.changed.contains(model));
         }
+        // A script may place any of them.
+        if changes.variants && self.rows.paths().iter().any(|(_, path)| is_script(path)) {
+            self.renew_pictures();
+            self.varying.shots.draw_again(is_script);
+        }
         let due = &mut self.following.due;
         let moved = changes.added.iter().chain(&changes.removed);
         let touched = moved.chain(&changes.changed).filter(|path| is_model(path));

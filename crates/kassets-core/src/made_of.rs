@@ -15,6 +15,9 @@ pub struct Source {
     pub line: Option<u32>,
     /// Those that were given, in the order of the script.
     pub settings: Vec<(String, Given)>,
+    /// The variant it was given, by the name of its file without `.toml`. Its settings are not among
+    /// those above.
+    pub variant: Option<String>,
 }
 
 /// The sources of the parts of a model. Nothing for a file.

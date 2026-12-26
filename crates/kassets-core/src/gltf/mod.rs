@@ -105,6 +105,7 @@ pub(crate) fn read(
             textures,
             animated: !root.animations.is_empty() && !hides_all,
             zones: None,
+            dressed: Vec::new(),
         },
         findings: reader.findings,
         lost: reader.lost,

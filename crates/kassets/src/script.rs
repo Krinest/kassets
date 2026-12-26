@@ -9,7 +9,7 @@ use std::slice;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Changes, Known, Places};
-use kassets_core::facts::Facts;
+use kassets_core::facts::{Facts, SourceFacts};
 use kassets_core::made_of::MadeOf;
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::trust::Runnable;
@@ -303,11 +303,12 @@ pub fn typed(value: &Given) -> String {
     }
 }
 
-/// The settings that a model was given, on one line.
-pub fn given(settings: &[(String, Given)]) -> String {
-    let settings = settings.iter();
+/// What a model was given, on one line: its variant, then the settings that come over it.
+pub fn given(source: &SourceFacts) -> String {
+    let variant = source.variant.iter().map(|it| format!("variant {it}"));
+    let settings = source.settings.iter();
     let settings = settings.map(|(name, value)| format!("{name} = {}", typed(value)));
-    settings.collect::<Vec<_>>().join(", ")
+    variant.chain(settings).collect::<Vec<_>>().join(", ")
 }
 
 /// The rows of the settings in the text of `inspect`: the title of a group, or the cells of a

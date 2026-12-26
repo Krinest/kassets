@@ -14,11 +14,20 @@ pub struct Files {
     pub scripts: Vec<PathBuf>,
     /// Those of its materials, whether a shape wears them or not.
     pub textures: Vec<PathBuf>,
-    /// Scripts and textures that were not found: the script may be right once they come.
+    /// The files of the variants that were asked for, whether they are right or not. Their pictures are
+    /// among the textures.
+    pub variants: Vec<PathBuf>,
+    /// Scripts, textures and variants that were not found: the script may be right once they come.
     pub missing: Vec<PathBuf>,
 }
 
 impl Files {
+    /// All those that were read, the scripts first.
+    pub fn read(&self) -> impl Iterator<Item = &PathBuf> {
+        let scripts = self.scripts.iter();
+        scripts.chain(&self.textures).chain(&self.variants)
+    }
+
     /// With those of another run of the same script.
     pub fn also(&mut self, other: &Self) {
         for file in &other.scripts {
@@ -26,6 +35,9 @@ impl Files {
         }
         for file in &other.textures {
             add(&mut self.textures, file);
+        }
+        for file in &other.variants {
+            add(&mut self.variants, file);
         }
         for file in &other.missing {
             if self.missing.len() < MOST_MISSING {
@@ -46,6 +58,10 @@ impl Used {
 
     pub fn texture(&self, path: &Path) {
         add(&mut self.lock().textures, path);
+    }
+
+    pub fn variant(&self, path: &Path) {
+        add(&mut self.lock().variants, path);
     }
 
     pub fn missing(&self, path: &Path) {

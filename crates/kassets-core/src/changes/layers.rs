@@ -248,8 +248,10 @@ pub(super) struct Stack {
 }
 
 impl Stack {
-    pub fn of(all: Arc<[Layer]>) -> Self {
-        let mut drawn: Vec<LayerLook> = all.iter().filter_map(Layer::look).collect();
+    /// `under` are those that the script of the model put there: they are drawn, and are not among
+    /// those that can be changed.
+    pub fn of(under: &[Layer], all: Arc<[Layer]>) -> Self {
+        let mut drawn: Vec<LayerLook> = under.iter().chain(&*all).filter_map(Layer::look).collect();
         let too_many = drawn.len().saturating_sub(MOST_LAYERS);
         drawn.drain(..too_many);
         Self {

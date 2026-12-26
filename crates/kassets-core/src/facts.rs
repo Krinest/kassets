@@ -101,6 +101,9 @@ pub struct SourceFacts {
     /// Those that were given, whether the script says the same or not.
     #[serde(serialize_with = "as_object")]
     pub settings: Vec<(String, Given)>,
+    /// The variant it was given, by the name of its file without `.toml`. Its settings are not among
+    /// those above.
+    pub variant: Option<String>,
     /// The source whose part holds its first one. None for the script itself.
     pub by: Option<usize>,
     /// How many parts have it as their source.
@@ -396,17 +399,21 @@ fn sources(
                         script,
                         line,
                         settings,
+                        variant,
                     } = &made_of.sources[source];
                     let script = relative(folder, script);
                     let texts = settings.iter().map(|(name, value)| match value {
                         Given::Word(word) => name.len() + word.len(),
                         Given::Number(_) | Given::Switch(_) => name.len(),
                     });
-                    *left = left.checked_sub(script.len() + texts.sum::<usize>())?;
+                    let variant_text = variant.as_ref().map_or(0, String::len);
+                    let texts = script.len() + variant_text + texts.sum::<usize>();
+                    *left = left.checked_sub(texts)?;
                     all.push(SourceFacts {
                         script,
                         line: *line,
                         settings: settings.clone(),
+                        variant: variant.clone(),
                         by,
                         occurrences: 0,
                     });

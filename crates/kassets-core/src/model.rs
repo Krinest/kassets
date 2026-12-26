@@ -21,9 +21,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
 
+use crate::Folder;
+use crate::changes::Changes;
 use crate::content::Number;
 
 /// Farther than this, in metres, a place is a mistake. The square of it is still a number.
@@ -55,6 +58,20 @@ pub struct Model {
     /// The zones that were put on it: see [`zones::put`](crate::zones::put()). None when nobody looked
     /// for them: one that is not there is then not one that finds nothing.
     pub zones: Option<Vec<ZonePart>>,
+    /// What its script put on some of its parts: the variants that were placed. Those inside come before
+    /// those that hold them. [`Places::of`](crate::changes::Places::of) puts them on, and what is changed
+    /// on this model goes over them.
+    pub dressed: Vec<Dressed>,
+}
+
+/// A part that a script gave under a variant, with all it holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dressed {
+    pub part: usize,
+    /// The name the part had where the variant was made. It may go by another one here.
+    pub name: String,
+    /// Their paths go from that name. Those of their pictures go from the folder the model is read in.
+    pub changes: Arc<Changes>,
 }
 
 /// A zone that was found on the shape of a part. It is a part of its own, after all those of the
@@ -335,6 +352,27 @@ impl Model {
         steps.join("/")
     }
 
+    /// The same model for whoever opens the folder `to`, when the pictures of what is
+    /// [put on it](Self::dressed) go from the folder `from`.
+    pub fn dressed_for(&mut self, from: &Folder, to: &Folder) {
+        let whole = |folder: &Folder| folder.root().to_str().map(str::to_owned);
+        // What is not UTF-8 is in no text: the paths are then looked for from the opened folder.
+        let (Some(from), Some(to)) = (whole(from), whole(to)) else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        let mut known: HashMap<*const Changes, Arc<Changes>> = HashMap::new();
+        for dressed in &mut self.dressed {
+            let old = dressed.changes.clone();
+            let new = known.entry(Arc::as_ptr(&old));
+            dressed.changes = new
+                .or_insert_with(|| old.rebased(&from, &to).into())
+                .clone();
+        }
+    }
+
     /// The last step of the path of a part.
     pub(crate) fn part_step(&self, part: &Part) -> String {
         key(&part.name, part.rank)
@@ -578,7 +616,7 @@ fn by_corner<T: Copy>(values: &[T], triangles: &[[u32; 3]]) -> Vec<T> {
     corners.map(|&index| values[index as usize]).collect()
 }
 
-fn key(name: &str, rank: usize) -> String {
+pub(crate) fn key(name: &str, rank: usize) -> String {
     let mut key = name
         .replace('~', "~0")
         .replace('/', "~1")

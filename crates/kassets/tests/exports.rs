@@ -442,6 +442,40 @@ fn an_export_is_late_when_its_variant_changes() {
     workshop.assert_state("out_of_date", 1);
     workshop.put(file, feet("#aa0000"));
     workshop.assert_state("up_to_date", 0);
+    // Its name is not in the file that is written.
+    workshop.put(file, feet("#aa0000").replace("\"Feet\"", "\"Red feet\""));
+    workshop.assert_state("up_to_date", 0);
+    fs::remove_file(workshop.at(file)).unwrap();
+    workshop.assert_state("out_of_date", 1);
+}
+
+#[test]
+fn a_variant_that_is_placed_is_said_and_written() {
+    let workshop = placed();
+    let (_, record) = workshop.record("furniture/room.glb");
+    assert!(
+        record.contains("\"kassets/variants/feet-1a2b.toml\""),
+        "{record}"
+    );
+    let inspect = |file: &str| {
+        let output = workshop.run(&["inspect", file, "--json"]);
+        ended(&output, 0);
+        document(&output)
+    };
+    let script = inspect("furniture/room.luau");
+    let variants = script["sources"].as_array().unwrap().iter();
+    let variants: Vec<&Value> = variants.map(|it| &it["variant"]).collect();
+    assert_eq!(variants, [&Value::Null, &json!("feet-1a2b")]);
+    let output = workshop.run(&["inspect", "furniture/room.luau"]);
+    assert!(text(&output.stdout).contains("variant feet-1a2b"));
+    // Both have the colour of the variant, and not the one of the script.
+    let written = inspect("furniture/room.glb");
+    let plain = {
+        workshop.put("kassets/variants/feet-1a2b.toml", feet("#444444"));
+        ended(&workshop.run(&["export", "--all"]), 0);
+        inspect("furniture/room.glb")
+    };
+    assert_ne!(written["materials"], plain["materials"]);
 }
 
 #[test]

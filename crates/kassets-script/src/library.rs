@@ -18,9 +18,10 @@ use crate::check::{Bench, Call, each_of, number_of, text_of};
 use crate::error::{Said, ScriptErrorKind, place_in};
 use crate::files::Used;
 use crate::settings::{Given, Setting, SettingKind};
+use crate::shelf::Shelf;
 use crate::things::{
     Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence, Paint, Part,
-    Set, Settings, Shape, Valued, held, no_setting,
+    Placed, Set, Settings, Shape, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -56,6 +57,8 @@ pub struct Desk {
     pub from: Rc<Path>,
     /// The models of all the scripts.
     pub models: Rc<Cell<usize>>,
+    /// The variants that all of them place.
+    pub shelf: Rc<Shelf>,
 }
 
 impl Desk {
@@ -784,17 +787,23 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             given.push((at, value));
         }
     }
-    let (part, _) = part_of_model(&desk.bench, &making, given, detail)?;
+    let variant = match call.text("variant") {
+        Some(file) => Some(desk.shelf.variant(&desk.bench, &making, file)?),
+        None => None,
+    };
+    let (part, _) = part_of_model(&desk.bench, &making, given, detail, variant)?;
     give(lua, part)
 }
 
 /// Runs `make`, and says the values it was given. `given` are those that are not as written, by the
-/// place of their settings: the last one counts. Without a detail, it is the one around.
+/// place of their settings: the last one counts, and they come over those of the variant. Without a
+/// detail, it is the one around.
 pub fn part_of_model(
     bench: &Bench,
     making: &Rc<Making>,
     given: Vec<(usize, Given)>,
     given_detail: Option<Detail>,
+    variant: Option<Rc<Placed>>,
 ) -> std::result::Result<(Part, Rc<Vec<Valued>>), Said> {
     let detail = given_detail.unwrap_or(bench.detail.get());
     bench.keep(2 * ONE + making.settings.len() * 256)?;
@@ -802,6 +811,9 @@ pub fn part_of_model(
     let given: BTreeMap<usize, Given> = given.into_iter().collect();
     let settings = making.settings.iter();
     let mut values: Vec<Given> = settings.map(|it| it.written.clone()).collect();
+    for (at, value) in variant.iter().flat_map(|it| &it.settings) {
+        values[*at] = value.clone();
+    }
     for (&at, value) in &given {
         if let Some(why) = making.settings[at].refuses(value) {
             return Err(Said::failed(why));
@@ -845,6 +857,8 @@ pub fn part_of_model(
             .map(|(at, value)| (Rc::clone(&making.settings[at]), value))
             .collect(),
         detail: given_detail,
+        variant,
+        name: Rc::clone(&part.name),
     });
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());

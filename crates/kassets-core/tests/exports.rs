@@ -50,6 +50,7 @@ fn model(width: f32) -> Model {
         textures: Vec::new(),
         animated: false,
         zones: None,
+        dressed: Vec::new(),
     }
 }
 

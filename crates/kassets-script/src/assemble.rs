@@ -9,15 +9,20 @@ use kassets_core::Model;
 use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::model::{
-    Found, Map, Material, Mesh, Part as ModelPart, Ranks, Surface, Texture, TextureSource, Wrap,
+    Dressed, Found, Map, Material, Mesh, Part as ModelPart, Ranks, Surface, Texture, TextureSource,
+    Wrap,
 };
 use kassets_core::solids::{Axis, Budget, Place};
 
 use crate::check::Bench;
-use crate::error::Said;
+use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{Lead, Shaped};
 use crate::things::{Content, Held, Look, Noted, Part};
 use crate::words::quoted;
+
+/// The places that all the variants change, and the parts they are put on, each time one is placed. Every
+/// look at the model goes through them.
+const MOST_DRESSED: u64 = 2_000_000;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
 /// it. With what led to each part and what is noted of it, in the same order.
@@ -40,8 +45,13 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
         leads: Vec::new(),
         noted: Vec::new(),
         shaped: HashMap::new(),
+        dressed: Vec::new(),
+        dressing: 0,
     };
     assembly.add(root, None, false)?;
+    // Those inside were given first, and what holds them was given with them.
+    assembly.dressed.reverse();
+    assembly.model.dressed = assembly.dressed;
     Ok((assembly.model, assembly.leads, assembly.noted))
 }
 
@@ -61,6 +71,10 @@ struct Assembly<'a> {
     noted: Vec<Noted>,
     /// What led to the shapes of a part, which its copies share.
     shaped: HashMap<*const Content, Arc<[Shaped]>>,
+    /// Those that hold others first.
+    dressed: Vec<Dressed>,
+    /// The places that the variants change, and the parts they are on, each time.
+    dressing: u64,
 }
 
 impl Assembly<'_> {
@@ -109,10 +123,37 @@ impl Assembly<'_> {
             label: part.label.clone(),
             given_by: part.given_by.clone(),
         });
+        self.dress(part, index)?;
         for thing in &part.content.things {
             if let Held::Part(part) = thing {
                 self.add(part, Some((index, world)), mirrored)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Notes the variants that a part was given with.
+    fn dress(&mut self, part: &Part, index: usize) -> Result<(), Said> {
+        for given in part.given_by.iter().flat_map(|all| all.iter()) {
+            let Some(variant) = &given.variant else {
+                continue;
+            };
+            let Some(changes) = &variant.changes else {
+                continue;
+            };
+            self.dressing += variant.places + part.content.parts;
+            if self.dressing > MOST_DRESSED {
+                return Err(Said {
+                    kind: ScriptErrorKind::TooMuchMemory,
+                    ..Said::failed("the variants that are placed change too many parts")
+                });
+            }
+            self.bench.keep(128)?;
+            self.dressed.push(Dressed {
+                part: index,
+                name: given.name.to_string(),
+                changes: Arc::clone(changes),
+            });
         }
         Ok(())
     }

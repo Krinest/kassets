@@ -490,13 +490,23 @@ pub const FUNCTIONS: &[Function] = &[
             Without::Says("as its script says"),
             "Those that change, and detail, which is else the one around",
         )],
-        options: &[],
+        options: &[may(
+            "variant",
+            Kind::Text,
+            "One of the variants of the script that gives the model back: the name of its file, without .toml. The settings come over its own",
+        )],
         gives: Gives::Part,
         says: "The part of a model, of another script too, as many times as wanted.",
-        errors: &[mistake(
-            "ka.model({ version = 1, make = function(s) return ka.point(\"a\") end }):make({ size = 1 })",
-            "there is no setting \"size\": there are \"detail\"",
-        )],
+        errors: &[
+            mistake(
+                "ka.model({ version = 1, make = function(s) return ka.point(\"a\") end }):make({ size = 1 })",
+                "there is no setting \"size\": there are \"detail\"",
+            ),
+            mistake(
+                "ka.model({ version = 1, make = function(s) return ka.point(\"a\") end }):make({}, { variant = \"blue\" })",
+                "this model has no variant: only the one that a script gives back has some",
+            ),
+        ],
         example: include_str!("api/examples/make.luau"),
         does: library::make,
     },

@@ -96,6 +96,8 @@ pub fn as_seen(
         animated: model.animated,
         // They are parts as the others now.
         zones: None,
+        // It is what they wear now.
+        dressed: Vec::new(),
     };
     for surface in seen.meshes.iter_mut().flat_map(|mesh| &mut mesh.surfaces) {
         surface.material = surface.material.map(|at| ranks[at]);
@@ -981,13 +983,17 @@ impl<'a> Making<'a> {
             for surface in &self.model.meshes[mesh].surfaces {
                 let material = surface.material;
                 let piece = Piece { part, material };
-                let layers = looks.layers(piece).iter();
-                let mut layers = layers.filter(|layer| layer.look().is_some()).peekable();
+                let given = looks.given_layers(piece).iter().map(|layer| (true, layer));
+                let layers = given.chain(looks.layers(piece).iter().map(|layer| (false, layer)));
+                let mut layers = layers
+                    .filter(|(_, layer)| layer.look().is_some())
+                    .peekable();
                 if layers.peek().is_none() || looks.of(piece).hidden {
                     continue;
                 }
-                for layer in layers {
-                    let of = parts.entry(layer.id);
+                for (is_given, layer) in layers {
+                    // Each variant numbers its own.
+                    let of = parts.entry((is_given, layer.id, is_given.then_some(&*layer.name)));
                     of.or_insert((&*layer.name, BTreeSet::new())).1.insert(part);
                 }
             }

@@ -168,6 +168,14 @@ impl<T> Given<T> {
         }
     }
 
+    /// What the script put in place of it, if it did.
+    fn given(self, said: Option<T>) -> Self {
+        match said {
+            Some(value) => Self { value, word: None },
+            None => self,
+        }
+    }
+
     /// The same under a layer, where a hand then starts from what is seen.
     fn below(self, said: Option<T>) -> Self {
         Self {
@@ -551,8 +559,10 @@ struct Now {
     as_opened: Arc<Looks>,
     /// The rows nothing is seen of.
     hidden: Arc<HashSet<usize>>,
-    /// How many pieces are hidden.
+    /// How many pieces are hidden, but for those that the script hid.
     hidden_count: usize,
+    /// The rows nothing is seen of without any change, and how many pieces that makes.
+    given_hidden: (Arc<HashSet<usize>>, usize),
     /// What is not as it was kept. It is found when something changes, not when it is drawn.
     unkept: Arc<Unkept>,
     /// What was kept of what is worn, and what that looks like: made once for each.
@@ -563,6 +573,18 @@ struct Now {
 struct Held {
     own: Own,
     look: Look,
+    /// What the script put there, before any change. Nothing for a layer.
+    given: Look,
+}
+
+impl Held {
+    /// The texture it had, and the one that the changes put in its place.
+    fn textures(self) -> (Option<Texture>, Option<Worn>) {
+        let is_changed = self.look.texture != self.given.texture;
+        let worn = self.look.texture.filter(|_| is_changed);
+        let given = self.given.texture.map(Texture::Worn);
+        (given.or_else(|| self.own.texture.map(Texture::Own)), worn)
+    }
 }
 
 impl Now {
@@ -571,7 +593,8 @@ impl Now {
         let own = self.opened.own(piece).clone();
         let look = self.looks.of(piece);
         let Some(id) = on else {
-            return Some(Held { own, look });
+            let given = self.as_opened.of(piece);
+            return Some(Held { own, look, given });
         };
         let own = Own {
             texture: None,
@@ -580,7 +603,11 @@ impl Now {
             metallic: own.metallic.below(look.metallic),
         };
         let look = said_by(&self.layer(piece, id)?.settings);
-        Some(Held { own, look })
+        Some(Held {
+            own,
+            look,
+            given: Look::default(),
+        })
     }
 
     /// Finds what is not as it was kept: `tried` is what is tried, if anything, over `kept`, or
@@ -654,6 +681,11 @@ impl Trials {
             _ => self.leave(),
         }
         let as_opened = Arc::new(opened.places.looks(&Changes::default()));
+        let given_hidden = match as_opened.is_dressed() {
+            true => tree.hidden(|piece| as_opened.of(piece).hidden),
+            false => (HashSet::new(), 0),
+        };
+        let given_hidden = (Arc::new(given_hidden.0), given_hidden.1);
         self.now = Some(Now {
             file: file.clone(),
             opened: opened.clone(),
@@ -662,6 +694,7 @@ impl Trials {
             as_opened,
             hidden: Arc::default(),
             hidden_count: 0,
+            given_hidden,
             unkept: Arc::default(),
             kept: None,
         });
@@ -1384,6 +1417,7 @@ impl Trials {
         let held: Vec<Held> = held.collect();
         let all = || held.iter();
         let worn = all().filter(|it| it.look.texture.is_some());
+        let pattern = patterns(worn.map(|it| it.look.pattern), as_was_within(&now.file));
         let layer = |id| {
             let layers = pieces.iter().filter_map(|piece| now.layer(*piece, id));
             let layers: Vec<&Layer> = layers.collect();
@@ -1397,16 +1431,22 @@ impl Trials {
             })
         };
         Some(Values {
-            pattern: patterns(worn.map(|it| it.look.pattern), as_was_within(&now.file)),
-            tint: over(all().map(|Held { own, look }| {
+            pattern: pattern.map(|shown| Shown {
+                is_changed: all().any(|it| it.look.pattern != it.given.pattern),
+                ..shown
+            }),
+            tint: over(all().map(|Held { own, look, given }| {
                 // The colour of a texture is a picture too.
-                (under(own.tint, look, Role::Colour), look.tint)
+                let own = under(own.tint, look, Role::Colour);
+                (own.given(given.tint), look.tint)
             }))?,
-            roughness: over(all().map(|Held { own, look }| {
-                (under(own.roughness, look, Role::Roughness), look.roughness)
+            roughness: over(all().map(|Held { own, look, given }| {
+                let own = under(own.roughness, look, Role::Roughness);
+                (own.given(given.roughness), look.roughness)
             }))?,
-            metallic: over(all().map(|Held { own, look }| {
-                (under(own.metallic, look, Role::Metallic), look.metallic)
+            metallic: over(all().map(|Held { own, look, given }| {
+                let own = under(own.metallic, look, Role::Metallic);
+                (own.given(given.metallic), look.metallic)
             }))?,
             layer: on.and_then(layer),
             is_hidden: pieces.iter().all(|piece| now.looks.of(*piece).hidden),
@@ -1417,7 +1457,7 @@ impl Trials {
     pub fn wearing(&self, pieces: &[PieceKey], on: Option<LayerId>) -> Option<Wearing> {
         let now = self.now.as_ref()?;
         let held = pieces.iter().filter_map(|piece| now.held(*piece, on));
-        Wearing::over(held.map(|Held { own, look }| (own.texture.map(Texture::Own), look.texture)))
+        Wearing::over(held.map(Held::textures))
     }
 
     /// The layers over these pieces, which are all that is in these places.
@@ -1454,7 +1494,7 @@ impl Trials {
         let too_many = looks.too_many_layers().into_iter();
         let left_out = too_many.filter(|(piece, _)| pieces.contains(piece));
         let held = pieces.iter().filter_map(|piece| now.held(*piece, None));
-        let under = held.map(|Held { own, look }| {
+        let under = held.map(|Held { own, look, .. }| {
             let texture = look.texture.map(Texture::Worn);
             let texture = texture.or_else(|| own.texture.map(Texture::Own));
             let has_none = texture.is_none();
@@ -1638,11 +1678,11 @@ impl Trials {
                 let (rows, count) = now.tree.hidden(|piece| looks.of(piece).hidden);
                 now.looks = Arc::new(looks);
                 now.hidden = Arc::new(rows);
-                now.hidden_count = count;
+                now.hidden_count = count.saturating_sub(now.given_hidden.1);
             }
             None => {
                 now.looks = now.as_opened.clone();
-                now.hidden = Arc::default();
+                now.hidden = now.given_hidden.0.clone();
                 now.hidden_count = 0;
             }
         }

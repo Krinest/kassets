@@ -355,8 +355,8 @@ pub fn write(
             return Ok(None);
         };
         let made = made.map_err(|error| not_made(&error))?;
-        let used = made.files.scripts.iter().chain(&made.files.textures);
-        let files: Vec<PathBuf> = used.chain(&made.files.missing).cloned().collect();
+        let used = made.files.read().chain(&made.files.missing);
+        let files: Vec<PathBuf> = used.cloned().collect();
         let inputs = Inputs {
             script: &made.script,
             variant: variant.as_ref(),
@@ -421,7 +421,8 @@ pub fn lost(
         detail,
         ..Asked::default()
     };
-    let made = scripts.make(folder, script, &asked, go_on)?.ok()?;
+    let mut made = scripts.make(folder, script, &asked, go_on)?.ok()?;
+    made.made.reading.model.dressed_for(&made.folder, folder);
     let (model, not_there) = zones::on(&made.made.reading.model, changes);
     let looks = Places::of(&model).looks(changes);
     let mut seen = export::as_seen(&model, &looks, folder, &Limits::default()).ok()?;
