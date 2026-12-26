@@ -81,7 +81,7 @@ return ka.model({
   part of a script that is used, and never give a name that was used to something else.
 - A number in a name is that of a place, not a count of what is left: with one less, the others keep theirs.
 - **What moves is a part made around what it turns on**, then put in its place: a door around its hinge.
-- `ka.point("light")` is a place without a shape, where something will be attached.
+- `ka.point("light")` is a place without a shape, where a game will attach something.
 
 ## Settings
 
@@ -95,6 +95,12 @@ return ka.model({
 `ka inspect bench.luau` says the triangles of each part.
 
 - What is round costs most: a long tube with a small radius, a skin with many rings. `s.detail` is `"light"` when few
-  triangles are wanted: leave out then what is only seen from close. `ka render bench.luau --detail light` shows it.
-- What is there ten times is made once, in a name, and copied: the copies share it, and the file holds it once.
+  triangles are wanted: leave out then what is only seen from close. `--detail light` shows it:
+
+```sh
+ka render bench.luau --detail light --output /tmp/bench-light.png --force
+```
+
+- **What is there ten times is a part that is made once**, kept in a name, then copied with `:move` and `:named`: the file
+  holds it once. Copies of a shape are not shared: they are joined in the part that holds them.
 - `round = 0` on what nobody sees.

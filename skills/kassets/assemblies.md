@@ -46,7 +46,8 @@ return ka.model({
 - **Chance belongs to a name**: `ka.random(seed, name, min, max)` always gives the same number for the same words. One
   thing less moves no other. `math.random` moves all those that follow.
 - **Give each its own room**, rather than against the one before.
-- What another script puts somewhere is found by its point: name them, and keep them where they mean something.
+- **A script does not read where another one put its things.** It gives the settings, so it knows: a table made 0.50 m
+  high has its top at 0.50. Points, as `tree` above, are for the game that will load the file.
 
 `ka inspect meeting_place.luau` says what it is made of, how many times each is there, and two numbers of triangles:
 those that are drawn, and those that the file holds.

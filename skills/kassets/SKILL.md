@@ -26,10 +26,11 @@ ka limits
 ka references
 ```
 
-The first one says what is there and what is wrong. The second one is what a model of this project may be: so many
-triangles, a size, a way to write the names. The third one is the pictures that were kept to be compared with. Then read
-one or two scripts that are near what is asked: their materials, how their parts are named, how much detail they have.
-A new model should look like it was made by the same hand.
+The first one says what is wrong in what is there. It runs no script in a project that nobody trusted, and says so: it
+is no fault, and each script is still checked when you name it. The second one is what a model of this project may be: so
+many triangles, a size, a way to write the names. The third one is the pictures that were kept to be compared with.
+`ka categories --json` lists the models. Then read one or two scripts that are near what is asked: their materials, how
+their parts are named, how much detail they have. A new model should look like it was made by the same hand.
 
 ### 2. Say what will be made
 
@@ -52,12 +53,16 @@ Start with the large shapes and the right size. Look. Then the details.
 
 ```sh
 ka validate bench.luau
-ka render bench.luau --output bench.png --force
+ka render bench.luau --output /tmp/bench.png --force
 ```
 
 `ka validate` runs the script with each of its settings at its lowest and at its highest, and says what is wrong and
-where. The code is 0 when nothing is. **It does not say whether it is a bench.** Open the picture and look at it, each
-time: a script that is right can make a leg that floats. [Looking](looking.md) says from where, and what to look for.
+where. Read it, and correct the warnings too: they leave the code at 0. **It does not say whether it is a bench.** Open
+the picture and look at it, each time: a script that is right can make a leg that floats. [Looking](looking.md) says from
+where, and what to look for.
+
+The pictures you draw are for you: they go in a temporary folder, never among the files of the project, where `--force`
+would replace one of the person without a word.
 
 ### 5. Compare, and correct
 

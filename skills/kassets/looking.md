@@ -1,16 +1,16 @@
 # Looking at a model
 
 `ka render` draws one picture and opens no window. Open the picture with whatever shows you images. If nothing does, say
-that you did not see the model, and do not say what it looks like. These pictures are yours: write them in a temporary
-folder, not among the files of the project.
+that you did not see the model, and do not say what it looks like. `--force` replaces the picture of before: keep it to a
+temporary folder.
 
 ## From where
 
 ```sh
-ka render bench.luau --output bench.png --force
-ka render bench.luau --view front --output bench-front.png --force
-ka render bench.luau --view left --output bench-left.png --force
-ka render bench.luau --view eye-level --distance 2.5 --output bench-eye.png --force
+ka render bench.luau --output /tmp/bench.png --force
+ka render bench.luau --view front --output /tmp/bench-front.png --force
+ka render bench.luau --view left --output /tmp/bench-left.png --force
+ka render bench.luau --view eye-level --distance 2.5 --output /tmp/bench-eye.png --force
 ```
 
 - **Three quarters** first: the whole of it. **Front and side** for the proportions. **Eye level** to know what a person
@@ -19,10 +19,14 @@ ka render bench.luau --view eye-level --distance 2.5 --output bench-eye.png --fo
 - A setting has to be looked at too: at both of its ends when it changes the shape.
 
 ```sh
-ka render bench.luau --set width=0.6 --set back=false --output bench-small.png --force
+ka render bench.luau --set width=0.6 --set back=false --output /tmp/bench-small.png --force
 ```
 
-- For a detail, the camera that `--json` gives is written back with less `distance` and another `target`.
+- For a detail, `--json` gives the `camera` of the picture. Give it back with less `distance` and another `target`:
+
+```sh
+ka render bench.luau --camera '{"target":[0.5,0.45,0],"yaw":30,"pitch":15,"distance":1.2,"field_of_view":30}' --output /tmp/bench-end.png --force
+```
 
 ## What to look for
 
@@ -38,7 +42,7 @@ Correct one or two things, draw the same picture again, and compare the two. Whe
 better, put both side by side:
 
 ```sh
-ka render bench.luau --beside bench.luau --other-set lean=20 --output bench-two.png --force
+ka render bench.luau --beside bench.luau --other-set lean=20 --output /tmp/bench-two.png --force
 ```
 
 ## With a picture to follow
@@ -48,7 +52,7 @@ so ask first, or when they gave it for that:
 
 ```sh
 ka references add bench.luau photo.png --name photo --view three-quarters
-ka render bench.luau --reference photo --with-reference --output bench-photo.png --force
+ka render bench.luau --reference photo --with-reference --output /tmp/bench-photo.png --force
 ```
 
 The two are then in one picture. Compare from the outside in: the outline, then where the parts meet, then the

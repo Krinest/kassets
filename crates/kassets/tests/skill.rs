@@ -64,6 +64,7 @@ fn the_scripts_of_the_skill_make_their_models() {
 #[test]
 fn the_commands_of_the_skill_exist() {
     let (project, _) = project();
+    let pictures = TempDir::new().unwrap();
     let pages = pages();
     let blocks = pages.iter().flat_map(|page| blocks(page, "sh"));
     let mut commands: Vec<&str> = blocks.flat_map(str::lines).collect();
@@ -79,7 +80,10 @@ fn the_commands_of_the_skill_exist() {
     commands.extend(of_ka);
 
     for command in commands {
-        let words: Vec<&str> = command.split_whitespace().collect();
+        // As a shell gives them: the numbers of a camera are between quotes, without a space.
+        let written = command.replace("/tmp", pictures.path().to_str().unwrap());
+        let written = written.replace('\'', "");
+        let words: Vec<&str> = written.split_whitespace().collect();
         let mut args = words.strip_prefix(&["ka"]).expect(command).to_vec();
         match args[0] {
             // Named alone, it is the command that is spoken of.
