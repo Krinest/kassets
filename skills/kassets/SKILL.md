@@ -75,7 +75,8 @@ Give the person the picture, what can be set, what you assumed and what you are 
 
 **What is kept is theirs to choose.** Do not do these without being asked:
 
-- write an export, or write over one: `ka export bench.luau`;
+- write an export, or write over one: `ka export bench.luau`, or `ka export street.luau --pieces` for a file
+  for each source and where each goes;
 - keep, rename or delete a variant, a view, a look or a reference;
 - change the limits, the categories or the sizes that are corrected;
 - let the scripts of a project run from now on, with `ka trust`. To run one, name it: that is enough.

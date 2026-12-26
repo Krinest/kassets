@@ -181,6 +181,7 @@ width = 0.62
 | `size` | The bytes of that file: only those of this size are read to find it |
 | `sources` | The files that went in, by path: the scripts, their textures, those of the project that the variant puts on, the variants and the files that the scripts place. One that the script looked for and did not find is there too |
 | `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
+| `pieces` | Those of an export [in pieces](pieces.md#on-the-disk), whose `file` is the description: the file and the content of each, from its folder |
 
 What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
 later `version`, the one of [the changes](changes.md#how-it-is-written), is not read, and not touched: the file it

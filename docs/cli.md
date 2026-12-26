@@ -838,6 +838,7 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 |---|---|
 | `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, a GLB beside the script: its name, the one of the variant, and `light` |
 | `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script), but for a zone, which goes in a variant |
+| `--pieces`, `--pieces=fbx` | [In pieces](pieces.md): a GLB or an FBX for each source, in `<name>_pieces/`, and a description that says where each occurrence goes, `<name>.json`. `--to` then names the description |
 
 - A file is replaced only when it is the export of the same script and of the same variant, as it was written.
   Any other is left, and the command is wrong: there is no option to force it. With other settings than the
@@ -1304,6 +1305,8 @@ After `give`, `variant` and `file` are not there, and these are:
 | `record` | Its record, from the root of the project. `null` when the file is out of it |
 | `project` | The root of the project, a whole path |
 | `variant` | The one that was put on: `name` and `file`. `null` without `--variant` |
+| `pieces` | With `--pieces`, the pieces, from the root of the project. `null` without it |
+| `removed` | The pieces of before that are no longer used and were taken away, from the root of the project |
 | `written` | `false` when the file and its record were the same already |
 | `findings` | Those of the model, as for `inspect` |
 | `lost` | What the file does not hold as the model does: sentences |
