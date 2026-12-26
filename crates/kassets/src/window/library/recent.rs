@@ -7,8 +7,8 @@ use gpui_design_system::{
     Button, Icon, KeyList, ListRow, Listing, Placement, Type, enter, icon, palette,
 };
 use gpui_kit::{
-    AnyElement, Context, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, ScrollHandle, Styled, TestSupportExt, Window, div, px,
+    AnyElement, AppContext, Context, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, ScrollHandle, Styled, TestSupportExt, Window, div, px,
 };
 
 use super::{Library, Page, text};
