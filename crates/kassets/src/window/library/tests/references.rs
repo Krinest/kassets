@@ -359,6 +359,28 @@ fn a_picture_stays_on_a_model_that_is_corrected(cx: &mut TestAppContext) {
     assert_eq!(again(&mut bench), Camera::from(SIGHT));
 }
 
+#[gpui_kit::test]
+fn a_picture_that_is_tried_stays_on_a_model_that_is_corrected(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = chair_with(&[], cx);
+    bench.drops(&file);
+    bench.enters();
+    bench.click("reference-way-over");
+    bench.press("right");
+    bench.settle();
+    let before = bench.looks().0;
+    bench.project_says(&folder, "[scale]\n\"chair.glb\" = 100\n");
+    let far = before.distance * 50.0;
+    bench.wait("the size", |bench| bench.looks().0.distance > far);
+    bench.lets_messages_go();
+    let after = bench.looks().0;
+    let expected = Camera::from(Stood::new(before.into(), 1.0).at(100.0));
+    assert_eq!(after, expected);
+    bench.click("reference-keep");
+    bench.write("Shop window");
+    bench.press("enter");
+    assert_eq!(the_only(&folder).stood, Stood::new(after.into(), 100.0));
+}
+
 impl Bench {
     /// What the window draws of the picture: where, in pixels of the screen, and its opacity.
     fn laid(&self) -> ([u32; 2], Picture, f32) {

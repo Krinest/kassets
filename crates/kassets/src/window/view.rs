@@ -490,7 +490,10 @@ impl ModelView {
             }
             let by = (factor / before) as f32;
             match is_there {
-                true => self.pose.resize(bounds, by, moment(cx)),
+                true => {
+                    self.stay_in_the_reference(moment(cx).now);
+                    self.pose.resize(bounds, by, moment(cx));
+                }
                 false => self.pose.rescale(bounds, by),
             }
             self.pose.factor = Some(factor);

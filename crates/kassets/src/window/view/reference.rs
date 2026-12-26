@@ -904,6 +904,22 @@ impl ModelView {
         }
     }
 
+    /// The model is about to have another size, for which the camera waits. One that is where the picture
+    /// was taken from goes with it: the picture lies on the model all the same.
+    pub(super) fn stay_in_the_reference(&mut self, now: Instant) {
+        let Some(laying) = self.laying().filter(|_| !self.is_elsewhere()) else {
+            return;
+        };
+        let is_by_hand = !self.pose.is_at_eye_level() && self.pose.named().is_none();
+        // One that is not kept yet has the camera that it was laid with.
+        let is_laid = laying.stood.is_none() && self.is_under_a_picture() && is_by_hand;
+        let laid = is_laid.then(|| self.pose.stood(now));
+        let file = self.shown.as_ref().map(|shown| shown.file.clone());
+        if let Some(goes_to) = file.zip(laying.stood.or(laid)) {
+            self.placing.goes_to = Some(goes_to);
+        }
+    }
+
     /// How the view is shared with a picture that is beside the model. None when the model has all of it.
     pub(super) fn reference_cut(&self) -> Option<Cut> {
         let seen = self.placing.seen.as_ref()?;
