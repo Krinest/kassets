@@ -37,11 +37,15 @@ check 'a name that is not known is refused' refused 'no group and no scene is na
 shares() { # <job>: its shares, one by line
   sed -n "/^  $1:\$/,/^    steps:\$/ s/^        share: \[\(.*\)\]\$/\1/p" "$workflow" | tr -d ' ' | tr , '\n'
 }
+job() { sed -n "/^  $1:\$/,/^  [a-z]/p" "$workflow"; }
 every_share() { # <job>: a job for each share, all of the same number
   local count
   count=$(shares "$1" | grep -c .)
   [ "$count" -gt 0 ] || { echo 'it has none'; return 1; }
-  diff <(seq "$count" | sed "s/$/-of-$count/") <(shares "$1")
+  diff <(seq "$count" | sed "s/$/-of-$count/") <(shares "$1") || return 1
+  # Its steps run the share of the job, and none is left out of the list.
+  job "$1" | grep -xF '          SHARE: ${{ matrix.share }}' >"$tmp/share" || { echo 'it does not run its share'; return 1; }
+  ! job "$1" | grep -E '^ +(include|exclude):|^ +SHARE: [^$]'
 }
 check 'every share of the tests has its job' every_share window
 check 'every share of the scenes has its job' every_share scenes

@@ -164,7 +164,7 @@ jobs:
       - name: Tests
         env:
           SHARE: ${{ matrix.share }}
-        run: tools/crash.sh tools/test-share.sh "$SHARE" --locked --workspace --exclude kassets-core --exclude kassets-script --bins --lib --test '*'
+        run: tools/crash.sh tools/test-share.sh "$SHARE" --no-fail-fast --locked --workspace --exclude kassets-core --exclude kassets-script --bins --lib --test '*'
       - name: Tests of the documentation
         if: startsWith(matrix.share, '1-of-')
         run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --doc
