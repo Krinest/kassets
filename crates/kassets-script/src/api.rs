@@ -840,13 +840,27 @@ pub const FUNCTIONS: &[Function] = &[
             ),
             needed("height", SIZE, "How thick it is, upwards"),
         ],
-        options: &[ROUND],
+        options: &[
+            or(
+                "holes",
+                Kind::Rings,
+                Without::Says("none"),
+                "Rings in the plane of the outline, whichever way they turn, that go through it. round rounds their rims too: they are wider at the ends",
+            ),
+            ROUND,
+        ],
         gives: Gives::Shape,
-        says: "A flat outline, made thick.",
-        errors: &[mistake(
-            "ka.extruded({ { 0, 0, 0 }, { 1, 0, 0 }, { 1, 1, 0 } }, 0.1)",
-            "ka.extruded: the outline is not flat: point 1 is at the height 0 and point 3 at 1",
-        )],
+        says: "A flat outline, made thick, with its holes.",
+        errors: &[
+            mistake(
+                "ka.extruded({ { 0, 0, 0 }, { 1, 0, 0 }, { 1, 1, 0 } }, 0.1)",
+                "ka.extruded: the outline is not flat: point 1 is at the height 0 and point 3 at 1",
+            ),
+            mistake(
+                "ka.extruded(ka.ring(1, 1, 0), 0.1, { holes = { ka.ring(2, 0.5, 0) } })",
+                "ka.extruded: hole 1 crosses the outline",
+            ),
+        ],
         example: include_str!("api/examples/extruded.luau"),
         does: library::extruded,
     },

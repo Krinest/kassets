@@ -997,7 +997,13 @@ fn any_numbers_make_a_shape_or_a_refusal() {
             }
             3 => {
                 let flat: Vec<_> = short.iter().map(|&[x, _, z]| [x, 0.0, z]).collect();
-                extruded(&flat, &[], n(), n(), detail, budget)
+                // Half of them with a hole: the outline, smaller, which may be in it or not.
+                let hole = flat
+                    .iter()
+                    .map(|&[x, y, z]| [0.5 * x, y, 0.5 * z])
+                    .collect();
+                let holes = if round % 10 == 8 { vec![hole] } else { vec![] };
+                extruded(&flat, &holes, n(), n(), detail, budget)
             }
             _ => {
                 let other = points.iter().map(|&[x, y, z, w]| [w, x, y + z]).collect();
@@ -1409,9 +1415,10 @@ fn a_shape_with_holes_is_closed() {
             for (name, solid) in holed(detail, round) {
                 let mirrored = solid.mirrored(Axis::X);
                 let turned = solid.turned(Axis::Z, 30.0).unwrap().mirrored(Axis::Y);
+                // Less than for the others: a wall is 2 m wide.
                 let warped = solid
                     .warped(&mut Budget::default(), |[x, y, z]| {
-                        Ok::<_, Refusal>([-x, y + x * x, z])
+                        Ok::<_, Refusal>([-x, y + 0.1 * x * x, z])
                     })
                     .unwrap();
                 let true_volume = volume(&seen(&solid));
