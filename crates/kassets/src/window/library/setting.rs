@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::{App, AppContext, AsyncApp, Context, RenderImage, SharedString, Task};
-use kassets_core::changes::{Changes, Looks, Target, lost_but};
+use kassets_core::changes::{Changes, Known, Looks, Target, lost_but};
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
 use kassets_core::typed::Typed;
@@ -54,6 +54,8 @@ struct Looked {
     model: u64,
     texts: u64,
     waiting: Vec<Target>,
+    /// All that is changed in its variants and its trials, when some wait.
+    said: BTreeSet<Target>,
 }
 
 impl Making {
@@ -234,23 +236,36 @@ impl Library {
         true
     }
 
-    /// Finds which of the changed parts that are not in the picture are gone. The settings may only
-    /// have taken them away: nothing is said of these.
+    /// Finds which of the changed parts that are not in the picture are gone, and those that may be them.
+    /// The settings of a script may only have taken them away: nothing is said of these.
     fn look_for_parts(&mut self, cx: &mut Context<Self>) {
         if self.making.looking.is_some() {
             return;
         }
         let view = self.view.read(cx);
-        let Some(shown) = view.shown().filter(|it| is_script(Path::new(&*it.file))) else {
-            return;
+        let Some(shown) = view.shown() else { return };
+        let is_made = is_script(Path::new(&*shown.file));
+        let waiting = view.trials.waiting();
+        // What is changed is not proposed: another change may leave another one.
+        let said = view.trials.every(&shown.file).chain(view.trials.seen());
+        let said = said.flat_map(Changes::iter).map(|(place, _)| place.clone());
+        let said = match waiting.is_empty() {
+            true => BTreeSet::new(),
+            false => said.collect(),
         };
         let looked = Looked {
             file: shown.file.clone(),
             model: shown.id(),
             texts: self.making.texts,
-            waiting: view.trials.waiting().to_vec(),
+            waiting,
+            said,
         };
         if self.making.looked.as_ref() == Some(&looked) {
+            return;
+        }
+        if !is_made && looked.waiting.is_empty() {
+            // What a script gives is remembered. A file has nothing more to say.
+            self.making.looked = Some(looked);
             return;
         }
         let model = self.kept.known().find(|(file, _)| **file == looked.file);
@@ -269,12 +284,12 @@ impl Library {
         self.making.looked = Some(looked.clone());
         let task = cx.spawn(async move |library, cx| {
             // The light one may lack parts that the script gives.
-            if with.detail == Detail::Fine {
+            if is_made && with.detail == Detail::Fine {
                 sleeping.saw(&with.kept, &places);
             }
             let mut lost = None;
             if looked.waiting.is_empty() {
-                lost = Some(BTreeSet::new());
+                lost = Some(Vec::new());
             }
             for _ in 0..TRIES {
                 if lost.is_some() {
@@ -284,13 +299,16 @@ impl Library {
                 let (places, all, typed) = (places.clone(), all.clone(), typed.clone());
                 let look = cx.background_spawn(async move {
                     let script = (&*model, &typed);
-                    let known = scripts.known_for(&folder, script, &mut sleeping, &places, &all);
+                    let known = match is_made {
+                        true => scripts.known_for(&folder, script, &mut sleeping, &places, &all),
+                        false => Some(Known::default()),
+                    };
                     let lost = known.map(|known| {
-                        let seen: Vec<&Changes> = all.iter().take(1).collect();
-                        let lost = lost_but(&places, &known, &seen);
-                        let parts = lost.iter().flat_map(|lost| lost.set.values());
-                        let parts = parts.flat_map(|set| set.iter().map(|(part, _)| part.clone()));
-                        parts.collect::<BTreeSet<Target>>()
+                        // All of them say which parts are free, and only what is seen is said.
+                        let all: Vec<&Changes> = all.iter().collect();
+                        let mut lost = lost_but(&places, &known, &all);
+                        lost.retain(|lost| lost.set.contains_key(&0));
+                        lost
                     });
                     (sleeping, lost)
                 });
@@ -304,7 +322,7 @@ impl Library {
                 library.making.looking = None;
                 (library.making.sleeping).insert(looked.file.clone(), sleeping);
                 library.view.update(cx, |view, cx| {
-                    view.say_lost(looked.file, lost.unwrap_or_default(), cx);
+                    view.say_lost(looked.file, &lost.unwrap_or_default(), cx);
                 });
                 // Something else may be shown since.
                 library.rest(cx);

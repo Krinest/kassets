@@ -7,7 +7,7 @@ use std::path::Path;
 use kassets_core::changes::{Changes, Looks, Places};
 use kassets_core::solids::Detail;
 use kassets_core::typed::Typed;
-use kassets_core::{Folder, Limits, Sources};
+use kassets_core::{Folder, Limits, Sources, zones};
 
 use crate::script::{Given, How, Who};
 use crate::{
@@ -61,7 +61,7 @@ impl Portrait<'_> {
             Ok(given) => given,
             Err(error) => return Some(Err(error.to_string())),
         };
-        let model = reading.model;
+        let (model, _) = zones::on(&reading.model, changes);
         let prepared = Prepared::small(&textures, &model, limits, LONGEST);
         Some(self.draw(&prepared, &Places::of(&model).looks(changes)))
     }
@@ -78,7 +78,9 @@ impl Portrait<'_> {
 
     fn drawn(&self, prepared: &Prepared, looks: &Looks) -> Result<Picture, Error> {
         let Some(bounds) = prepared.bounds else {
-            return Err(Error::Unsupported("nothing is shown".to_owned()));
+            let what = "nothing is shown".to_owned();
+            let whole = what.clone();
+            return Err(Error::Unsupported { what, whole });
         };
         let camera = Camera::named(View::ThreeQuarters, &bounds, WIDTH as f32 / HEIGHT as f32);
         let mut request = Request::new(camera, WIDTH, HEIGHT);
@@ -90,7 +92,7 @@ impl Portrait<'_> {
         // Its memory is given back now.
         let _ = self.device.poll(wgpu::PollType::Poll);
         match wrong {
-            Some(error) if drawn.is_ok() => Err(Error::Unsupported(error.to_string())),
+            Some(error) if drawn.is_ok() => Err(Error::unsupported(&error)),
             _ => drawn,
         }
     }

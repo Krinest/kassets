@@ -10,6 +10,7 @@ use kassets_core::{Finding, FindingKind};
 use wgpu::util::DeviceExt;
 
 use crate::camera;
+use crate::draft::Draft;
 use crate::gpu::with_memory;
 use crate::layers::Layered;
 use crate::lighting::{self, Lighting};
@@ -56,6 +57,8 @@ pub struct Scene {
     pub(crate) radius: f32,
     pub(crate) ground: f32,
     pub(crate) lighting: Lighting,
+    /// Over the picture.
+    pub(crate) draft: Option<Draft>,
     /// See [`Self::hold`].
     pub(crate) is_held: bool,
     device: wgpu::Device,
@@ -122,8 +125,19 @@ pub(crate) struct Piece {
     /// The same for its layers.
     pub asked_layers: Arc<[LayerLook]>,
     pub layered: Option<Arc<Layered>>,
+    /// For a piece of a zone, what it is over and how much of it there is at each of its vertices.
+    pub over: Option<Over>,
+    /// See [`crate::prepared::Piece::instead_of`].
+    pub instead_of: Option<PieceKey>,
     /// Then nothing of it is there, neither its shadow nor a place to click.
     pub is_hidden: bool,
+}
+
+/// See [`crate::prepared::Over`].
+pub(crate) struct Over {
+    pub piece: usize,
+    pub triangles: Arc<Vec<u32>>,
+    pub weights: wgpu::Buffer,
 }
 
 pub(crate) struct Shape {
@@ -294,6 +308,21 @@ impl Scene {
                 count: shape.triangles.len() as u32 * 3,
             }));
         }
+        let mut over = Vec::with_capacity(prepared.pieces.len());
+        for piece in &prepared.pieces {
+            let Some(own) = &piece.over else {
+                over.push(None);
+                continue;
+            };
+            let weights: &[u8] = bytemuck::cast_slice(&own.weights);
+            memory += weights.len() as u64;
+            let vertex = wgpu::BufferUsages::VERTEX;
+            over.push(Some(Over {
+                piece: own.piece,
+                triangles: own.triangles.clone(),
+                weights: filled(device, &mut steps, "zone", weights, vertex)?,
+            }));
+        }
         let colours = match colours(prepared, limits.max_texture_dimension_2d) {
             Ok(None) => None,
             Ok(Some((width, words))) => {
@@ -334,7 +363,8 @@ impl Scene {
         let lighting = with_memory(device, || {
             Lighting::new(common, map_side, few, &buffer, colours)
         })?;
-        let pieces = (0..).zip(&prepared.pieces).map(|(index, piece)| Piece {
+        let pieces = (0..).zip(&prepared.pieces).zip(over);
+        let pieces = pieces.map(|((index, piece), over)| Piece {
             index,
             key: piece.key,
             shape: piece.shape,
@@ -347,6 +377,8 @@ impl Scene {
             worn: None,
             asked_layers: Arc::default(),
             layered: None,
+            over,
+            instead_of: piece.instead_of,
             is_hidden: false,
         });
         let (center, radius, ground) = match &prepared.bounds {
@@ -373,6 +405,7 @@ impl Scene {
             radius,
             ground,
             lighting,
+            draft: None,
             is_held: false,
             device: device.clone(),
             queue: queue.clone(),

@@ -16,6 +16,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 use std::{io, mem};
 
+use kassets_core::facts::Size;
 use kassets_core::{Folder, Limits, Sources};
 
 use crate::freed;
@@ -114,14 +115,26 @@ pub trait Maker: Send + 'static {
         go_on: &dyn Fn() -> bool,
     ) -> Made;
 
+    /// The size that the file of a model says, for a picture that was kept without it: nothing is
+    /// drawn. None inside when it has none or cannot be read, and None when `go_on` said no.
+    fn measure(
+        &mut self,
+        _folder: &Folder,
+        _path: &Path,
+        _go_on: &dyn Fn() -> bool,
+    ) -> Option<Option<Size>> {
+        Some(None)
+    }
+
     /// There is nothing to make for now, or the device is no longer the same: what is held is let
     /// go.
     fn rest(&mut self) {}
 }
 
 pub enum Made {
-    /// What the model gives until it changes, or one of the files it is made of. It is kept.
-    Right(Thumbnail, Sources),
+    /// What the model gives until it changes, or one of the files it is made of, and the size that
+    /// its file says. It is kept.
+    Right(Thumbnail, Option<Size>, Sources),
     /// It failed, and may not another time: it is tried again when the folder is opened again.
     Failed(String),
     /// It is a script that may not run, and why. It is not kept: the user may say yes.
@@ -203,6 +216,12 @@ struct Known {
     thumbnail: Option<Thumbnail>,
     /// None when it is not known what it depends on.
     version: Option<Arc<Version>>,
+    /// The size its file says, with the thumbnail that is there or was let go.
+    size: Option<Size>,
+    /// It is only for its size that it is to be made: its picture is right.
+    to_measure: bool,
+    /// When the folder was opened for this time, its size was looked for in vain.
+    unmeasured: Option<u64>,
     used: u64,
     /// It changed while one of the threads worked on it.
     is_touched: bool,
@@ -230,6 +249,7 @@ struct Job {
     /// The device it is made with.
     device: u64,
     shown: bool,
+    /// To look at it, the one that is known. To make it, the one of a picture that only lacks its size.
     version: Option<Arc<Version>>,
 }
 
@@ -243,9 +263,9 @@ impl Thumbnails {
     /// `cache` is where they are kept: see [`Cache::folder`]. Without it they are only in memory.
     ///
     /// `wake` is called in another thread each time a thumbnail in sight begins to be made or is
-    /// there, and when [another file](Self::shapeless) is seen to have no shape: it should do no
-    /// more than tell the window to look again. Nothing is drawn before [`Self::draw_with`], and no
-    /// script is run.
+    /// there, or has its [size](Self::size), and when [another file](Self::shapeless) is seen to have
+    /// no shape: it should do no more than tell the window to look again. Nothing is drawn before
+    /// [`Self::draw_with`], and no script is run.
     pub fn new(
         cache: Option<PathBuf>,
         limits: Limits,
@@ -476,6 +496,13 @@ impl Thumbnails {
         known.thumbnail.clone()
     }
 
+    /// The size that the file of a model says, also when the project corrects it. It comes with its
+    /// thumbnail, and stays when the picture is let go. None when it is not known yet, or when nothing is
+    /// shown of the model. Never waits.
+    pub fn size(&self, path: &Path) -> Option<Size> {
+        self.shared.lock().known.get(path)?.size
+    }
+
     /// The files that have no shape, among those looked at up to now: they are no models. None when
     /// they are those of the last time, whose `round` is given back. Never waits.
     pub fn shapeless(&self, round: &mut Option<u64>) -> Option<Vec<PathBuf>> {
@@ -496,7 +523,8 @@ impl Thumbnails {
     /// Whether the thumbnail of a model is being made now. Never waits.
     pub fn is_being_made(&self, path: &Path) -> bool {
         let state = self.shared.lock();
-        (state.known.get(path)).is_some_and(|known| known.step == Step::Making)
+        let known = state.known.get(path);
+        known.is_some_and(|known| known.step == Step::Making && !known.to_measure)
     }
 
     /// Held while the model that is looked at is being read, so that it does not wait for
@@ -607,20 +635,24 @@ impl Shared {
             let is_found = found.is_some();
             let shapes = state.shapes;
             let is_other = state.textures != job.textures;
-            let known = state.known.entry(job.path.clone()).or_default();
-            let is_touched = mem::take(&mut known.is_touched);
-            known.step = match is_found {
-                true if is_touched => Step::ToLook,
-                true => Step::Done(job.round),
-                false if is_other => Step::ToLook,
-                false => Step::ToMake,
-            };
             let mut old = None;
             if let Some(Some((version, thumbnail))) = found {
+                let known = state.known.entry(job.path.clone()).or_default();
+                known.size = version.size;
                 known.version = (!is_other).then(|| Arc::new(version));
                 // The one that is there may be of another version.
                 old = state.show(&job.path, thumbnail);
             }
+            let known = state.known.entry(job.path.clone()).or_default();
+            let is_touched = mem::take(&mut known.is_touched);
+            known.to_measure = is_found && known.lacks_size(job.round);
+            known.step = match is_found {
+                true if is_touched => Step::ToLook,
+                true if known.to_measure => Step::ToMake,
+                true => Step::Done(job.round),
+                false if is_other => Step::ToLook,
+                false => Step::ToMake,
+            };
             let more = state.settle(&job.path, self.memory);
             let is_seen = is_found && state.sight.set.contains(&job.path);
             let is_seen = is_seen || state.shapes != shapes;
@@ -676,7 +708,7 @@ impl Shared {
                 freed::give_back();
                 continue;
             };
-            if job.shown {
+            if job.shown && job.version.is_none() {
                 (self.wake)();
             }
             let go_on = || {
@@ -693,6 +725,10 @@ impl Shared {
                     state = self.wait(state);
                 }
             };
+            if let Some(version) = &job.version {
+                self.measure(&job, version, &mut maker, &go_on);
+                continue;
+            }
             let Job { folder, path, .. } = &job;
             let model = Stamp::of(path);
             let began = SystemTime::now();
@@ -701,8 +737,9 @@ impl Shared {
                 .unwrap_or_else(|cause| Made::Failed(panicked(path, &*cause).what));
             let (mut keeps, mut is_on_disk) = (None, false);
             let (thumbnail, version) = match made {
-                Made::Right(thumbnail, sources) => {
-                    let version = Version::new(folder, path, model, sources, began);
+                Made::Right(thumbnail, size, sources) => {
+                    let mut version = Version::new(folder, path, model, sources, began);
+                    version.size = size;
                     let cache = self.cache.as_ref();
                     keeps = cache
                         .map(|cache| cache.keep(folder, path, job.textures, &version, &thumbnail));
@@ -733,6 +770,7 @@ impl Shared {
                 true => Step::ToLook,
                 false => Step::Done(job.round),
             };
+            known.size = version.as_ref().and_then(|version| version.size);
             known.version = version.filter(|_| !is_other);
             known.lost = 0;
             let shapes = state.shapes;
@@ -751,6 +789,63 @@ impl Shared {
             if is_seen {
                 (self.wake)();
             }
+        }
+    }
+
+    /// Gives its size to a model whose picture was kept without it. The picture stays, whatever
+    /// happens.
+    fn measure(
+        &self,
+        job: &Job,
+        version: &Version,
+        maker: &mut impl Maker,
+        go_on: &dyn Fn() -> bool,
+    ) {
+        let Job { folder, path, .. } = job;
+        let measure = || maker.measure(folder, path, go_on);
+        let measured = catch_unwind(AssertUnwindSafe(measure)).unwrap_or(Some(None));
+        let Some(size) = measured else {
+            self.not_made(job, false);
+            return;
+        };
+        // What was read may be another model than the one of the picture.
+        let is_current = version.is_current(folder, path);
+        let size = size.filter(|_| is_current);
+        let mut keeps = None;
+        let version = size.map(|size| {
+            let mut version = version.clone();
+            version.size = Some(size);
+            let cache = self.cache.as_ref();
+            keeps = cache.map(|cache| cache.keep_size(folder, path, job.textures, &version));
+            Arc::new(version)
+        });
+
+        let mut state = self.lock();
+        state.keeps = keeps.unwrap_or(state.keeps);
+        if !state.is_for(job) {
+            return;
+        }
+        let is_other = state.textures != job.textures;
+        let known = state.known.entry(job.path.clone()).or_default();
+        known.to_measure = false;
+        known.step = match mem::take(&mut known.is_touched) || !is_current {
+            true => Step::ToLook,
+            false => Step::Done(job.round),
+        };
+        match version {
+            Some(version) => {
+                known.size = size;
+                known.version = (!is_other).then_some(version);
+            }
+            None => known.unmeasured = Some(job.round),
+        }
+        let more = state.settle(&job.path, self.memory);
+        let is_seen = size.is_some() && state.sight.set.contains(&job.path);
+        drop(state);
+        self.changed.notify_all();
+        drop(more);
+        if is_seen {
+            (self.wake)();
         }
     }
 
@@ -825,6 +920,18 @@ impl Shared {
     }
 }
 
+impl Known {
+    /// Whether its picture is right and was kept without its size, which was not looked for since the
+    /// folder was opened for this time.
+    fn lacks_size(&self, round: u64) -> bool {
+        let is_unshown = matches!(self.thumbnail, Some(Thumbnail::Unshown { .. }));
+        let version = self.version.as_ref();
+        !is_unshown
+            && version.is_some_and(|version| version.size.is_none())
+            && self.unmeasured != Some(round)
+    }
+}
+
 impl State {
     /// Whether what was done for a job still means something.
     fn is_for(&self, job: &Job) -> bool {
@@ -873,12 +980,13 @@ impl State {
                 match known.step {
                     // Whoever works on it sees where it goes next.
                     Step::Looking | Step::Making => continue,
-                    Step::ToMake => {
+                    // One that lacks its size has a picture to show meanwhile.
+                    Step::ToMake if is_there || !known.to_measure => {
                         wanted.to_make.push_back(path);
                         continue;
                     }
                     Step::Done(round) if round == self.round && is_there => continue,
-                    Step::Done(_) | Step::ToLook => {}
+                    Step::Done(_) | Step::ToLook | Step::ToMake => {}
                 }
                 known.step = Step::Looking;
                 self.looking = Some(path.clone());
@@ -917,13 +1025,14 @@ impl State {
                     continue;
                 };
                 known.step = Step::Making;
+                let version = known.version.clone().filter(|_| known.to_measure);
                 return Some(Job {
                     folder: folder.clone(),
                     textures: self.textures,
                     round: self.round,
                     device: self.device,
                     shown,
-                    version: None,
+                    version,
                     path,
                 });
             }

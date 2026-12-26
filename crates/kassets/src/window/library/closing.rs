@@ -358,8 +358,8 @@ impl Library {
                     true => &view.pose,
                     false => self.tabs.pose(tab),
                 };
-                let camera = pose.camera(cx.background_executor().now());
-                let writing = view.reference_to_keep(file, name.clone(), camera)?;
+                let stood = pose.stood(cx.background_executor().now());
+                let writing = view.reference_to_keep(file, name.clone(), stood)?;
                 (name, writing)
             }
         };
@@ -479,7 +479,7 @@ impl Library {
         cx.spawn(async move |library, cx| {
             for (at, (changes, looks)) in due.into_iter().enumerate() {
                 let seen = seen.as_ref().zip(looks);
-                let seen = seen.filter(|(seen, _)| seen.choices == *changes.choices());
+                let seen = seen.filter(|(seen, _)| seen.is_for(&changes));
                 let drawn = match seen {
                     Some((seen, looks)) => {
                         let ready = seen.ready.clone();

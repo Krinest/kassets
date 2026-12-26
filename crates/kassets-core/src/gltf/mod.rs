@@ -104,6 +104,7 @@ pub(crate) fn read(
             materials,
             textures,
             animated: !root.animations.is_empty() && !hides_all,
+            zones: None,
         },
         findings: reader.findings,
         lost: reader.lost,

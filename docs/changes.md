@@ -56,6 +56,7 @@ They are changes as the others: what is seen, undone, kept and compared holds bo
 | `{ material = "…" }` | A material wherever it is. An empty name is for the surfaces without a material |
 | `{ object = "…" }` | An object and all it holds |
 | `{ object = "…", material = "…" }` | A material on the surfaces of that object, without what the object holds |
+| `{ object = "…", zone = "…" }` | [A zone](#a-zone) of that object |
 
 The names are the `path` of a part and the `key` of a material, as `ka inspect --json` gives them.
 
@@ -80,6 +81,38 @@ All can be left out: what is absent is left to a wider place, and then to the mo
 
 `"as opened"` in place of a texture, of a tint or of a number gives what the model says, whatever a wider place
 says.
+
+### A zone
+
+A [zone](zones.md#a-zone-that-is-kept) is a part that the file does not have. Its change says what was done to make it,
+in its order, and then the same as any other:
+
+```toml
+[[change]]
+on = { object = "armchair", zone = "Seat" }
+steps = [
+    { region = [0.0, 0.45, 0.1], reach = 0.3 },
+    { paint = [[0.2, 0.44, 0.31], [0.22, 0.44, 0.31]], radius = 0.04 },
+    { erase = [[-0.27, 0.46, 0.0]], radius = 0.02 },
+]
+tint = "#3f6a8c"
+```
+
+| Step | |
+|---|---|
+| `region` | The place of a click, `[x, y, z]`. With `reach`, from 0, nothing, to 1, the whole loose piece. Without it, the first one |
+| `paint`, `erase` | The places of a stroke of the brush, which adds or takes away, with its `radius` |
+
+- The places and the radius are in the coordinates and in the unit of the object: `ka inspect --json` gives its
+  [box](cli.md#inspect-1) in them.
+- The name is any text of 200 bytes at most, on one line. The object has no other part of that name.
+- **The zones of an object are written in their order**, after all the other changes: a later one is over those
+  before it.
+- **A zone with a step that is not understood is kept to the letter and changes nothing**: without that step, it
+  would be another zone. So is one with a number that is not finite, without a step, with more than 1,000 steps
+  or 20,000 places, with the name of a zone before it, or past the first 64.
+- In the window, a zone that gets another name stays where it is among the others, with all that is set on it.
+- A Kassets from before the zones does the same with all of them, and changes nothing else. So `version` is still 1.
 
 ### A tint
 
@@ -180,6 +213,8 @@ from the lowest to the highest, each in a `[[change.layer]]` of its place.
 whole model, the material wherever it is, the objects from the root, the material of the object. One
 put on a wide place does not take away those of a precise one: it goes under them.
 
+Those of a zone go over all of these.
+
 **The same `id` on two places is the same layer**, which the more precise place says otherwise for
 what is inside it: all of it, not one setting. It stays at the rank it had, unless the order of that
 place puts it over another. `without = [1]`, on a place, says which layers of wider places are not
@@ -238,11 +273,12 @@ gesture, only what is known goes there.
 
 For each setting apart, the first of these places that says something:
 
-1. the material of the object;
-2. the object;
-3. the object that holds it, and so on up to the root;
-4. the material wherever it is;
-5. the whole model.
+1. the zone, where there is one: the last of those that overlap;
+2. the material of the object;
+3. the object;
+4. the object that holds it, and so on up to the root;
+5. the material wherever it is;
+6. the whole model.
 
 An object comes before a material: it is in one place, and is changed to stand out of the rest.
 
@@ -263,6 +299,9 @@ The changes that find nothing are told together, for all the variants and all th
 model: the part, what was set on it in each, and the parts that may be it. Nothing is given without
 being asked.
 
+A [zone](zones.md) whose object is there and that finds nothing of the surface is told too, without a part that may
+be it. One whose object is gone goes with it, and follows it when it is given.
+
 **The parts that may be it** are parts that nothing was changed on. The model of before is not there,
 so only the names and the materials are looked at. The likeliest is first:
 
@@ -276,7 +315,8 @@ so only the names and the materials are looked at. The likeliest is first:
 
 A material is looked for in the same way, by its name, then as the only one left. More than four parts
 that nothing tells from each other are none, and often nothing is like it: nothing is then said. When
-two parts that are gone may be the same one, it is said too.
+two parts that are gone may be the same one, it is said too. The window [proposes
+one](window.md#a-part-that-is-gone) only when no other is there for as good a reason.
 
 **A part that is given** has another name in the changes, and nothing else is different:
 
@@ -290,8 +330,8 @@ two parts that are gone may be the same one, it is said too.
 
 ## How it is written
 
-- One table for each place, from the widest to the most precise, then by name. The same changes
-  always give the same text.
+- One table for each place, from the widest to the most precise, then by name, and the zones of an object in
+  their order. The same changes always give the same text.
 - **What is not known is kept**: a setting, a table, a key of a layer, a key beside the changes. Comments stay with what
   they are about, and go away with it.
 - **A change whose `on` holds something not known is kept, and changes nothing**: put on a wider place

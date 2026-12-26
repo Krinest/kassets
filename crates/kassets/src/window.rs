@@ -11,6 +11,7 @@ mod exporting;
 mod item;
 mod known;
 mod library;
+mod number_in_place;
 mod parts;
 mod pictures;
 mod pose;
@@ -27,6 +28,7 @@ mod unit_field;
 mod variants;
 mod view;
 mod widths;
+mod zoned;
 
 use std::cell::RefCell;
 use std::env;
@@ -59,7 +61,7 @@ use view::ModelView;
 /// The bytes that the models seen may take, for each to come back at once.
 const SEEN: u64 = 1 << 30;
 
-/// Opens the window on a folder, or else on the last one, and comes back once it is closed.
+/// Opens the window on a folder, or else on the list of the recent ones, and comes back once it is closed.
 pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
     let folder = folder.map(there).transpose()?;
     let is_named = |name| env::var_os(name).is_some_and(|value| !value.is_empty());
@@ -80,7 +82,6 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
         env::var_os("XDG_STATE_HOME").as_deref(),
         env::var_os("HOME").as_deref(),
     );
-    let folder = folder.or_else(|| last_folder(state.as_deref()?));
     let keeper = state.map(|state| Arc::new(Keeper::new(state)));
     let kept = keeper.clone();
     let failure = Rc::new(RefCell::new(None));
@@ -124,15 +125,6 @@ fn there(folder: &Path) -> Result<PathBuf, Failure> {
     })
 }
 
-/// A state that cannot be read never prevents the start.
-fn last_folder(state: &Path) -> Option<PathBuf> {
-    state::last_folder(state).unwrap_or_else(|error| {
-        let what = format!("the last folder is not known: {error}");
-        message_line("warning", Some(&state.to_string_lossy()), None, &what);
-        None
-    })
-}
-
 async fn open(
     screen: GraphicalEnvironment,
     folder: Option<PathBuf>,
@@ -172,8 +164,9 @@ async fn open(
             cx.new(|cx| {
                 let mut library = Library::new(view, loader, models, keeper, window, cx);
                 library.watch(changed);
-                if let Some(folder) = folder {
-                    library.open(folder, cx);
+                match folder {
+                    Some(folder) => library.open(folder, cx),
+                    None => library.list_recent(cx),
                 }
                 library
             })

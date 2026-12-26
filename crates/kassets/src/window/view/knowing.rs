@@ -172,7 +172,7 @@ impl ModelView {
         }
         self.judge_tried(cx);
         let Some(shown) = &self.shown else { return };
-        let (id, facts, parts) = (shown.id(), shown.facts.clone(), shown.parts.clone());
+        let (id, mut facts, parts) = (shown.id(), shown.facts.clone(), shown.parts.clone());
         let ready = shown.ready.clone();
         let (file, measures) = (shown.file.clone(), shown.measures.clone());
         let rules = self.limiting.saved();
@@ -181,6 +181,11 @@ impl ModelView {
             let mut most = BTreeMap::new();
             if let Some((limits, category)) = rules {
                 let own = limits.of(category.as_deref());
+                if facts.findings.iter().any(|finding| own.replaces(finding)) {
+                    Arc::make_mut(&mut facts)
+                        .findings
+                        .retain(|it| !own.replaces(it));
+                }
                 let over = own.judge_measured(Path::new(&*file), &facts, &measures);
                 for over in over.iter().filter_map(|finding| finding.limit.as_deref()) {
                     let kind = Kind::named(over.name);

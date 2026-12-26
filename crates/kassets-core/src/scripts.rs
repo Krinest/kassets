@@ -1,6 +1,6 @@
 //! Which files are scripts that give a model, told from their text alone: nothing is run. One that
 //! only serves others is a helper: it never calls `ka.model`, or does so for them and gives back a
-//! table. The rule is in `docs/scripts.md`. Their texts are read here too, to be shown.
+//! table or a function. The rule is in `docs/scripts.md`. Their texts are read here too, to be shown.
 
 pub mod values;
 
@@ -191,6 +191,8 @@ enum End {
     Model,
     /// A table that it made itself.
     Table,
+    /// A function that it made itself.
+    Function,
     /// What a call to something of another script gives. `is_make` when it is the `:make` that every
     /// model has.
     Call {
@@ -210,7 +212,7 @@ impl Reader {
             return false;
         };
         match &said.end {
-            End::Table => false,
+            End::Table | End::Function => false,
             // In doubt it is one: a model too many is seen, one that is left out is not.
             _ if said.calls => true,
             End::Call { of, is_make } => {
@@ -282,6 +284,7 @@ impl Said {
         let end = match Value::given_back(&Vec::from_iter(Words(&text))) {
             Value::Model => End::Model,
             Value::Table => End::Table,
+            Value::Function => End::Function,
             Value::Of {
                 script,
                 is_called: true,
@@ -309,6 +312,8 @@ enum Value<'a> {
     Model,
     /// A table that is written there.
     Table,
+    /// A function that is written there.
+    Function,
     /// What another script gives, by the name it is asked for, or something in it.
     Of {
         script: &'a str,
@@ -327,17 +332,32 @@ impl<'a> Value<'a> {
         let mut names: HashMap<&'a [u8], Self> = HashMap::new();
         // What follows the last `return` that is in no bracket: the one of the script, when it has one.
         let mut given = &words[words.len()..];
+        // What is open in a function that a `return` gives back, then what follows it. A `return` in it
+        // is not the one of the script.
+        let mut function = Blocks::default();
+        let mut after_function = None;
         let mut depth = 0;
         let mut before: &[u8] = b"";
         for (at, word) in words.iter().copied().enumerate() {
+            let is_given = depth == 0 && before == b"return" && word == b"function";
+            if is_given || !function.0.is_empty() {
+                function.read(&words[..at], word);
+                if function.0.is_empty() {
+                    after_function = Some(&words[at + 1..]);
+                }
+            }
             if depth == 0 && word == b"return" {
                 given = &words[at + 1..];
+                if function.0.is_empty() {
+                    after_function = None;
+                }
             } else if depth == 0
                 && let Some(value) = put_in_name(before, &words[at..])
             {
-                let value = match before {
+                let value = match (before, value) {
                     // The one of `local a, b = 1, 2` is further.
-                    b"," => Self::Unknown,
+                    (b",", _) => Self::Unknown,
+                    (_, [b"function", ..]) => Self::Function,
                     _ => Self::of(value, &names).0,
                 };
                 let known = names.entry(word).or_insert(value);
@@ -346,7 +366,8 @@ impl<'a> Value<'a> {
             depth = depth_after(depth, word);
             before = word;
         }
-        match Self::of(given, &names) {
+        let end = after_function.map(|rest| (Self::Function, rest));
+        match end.unwrap_or_else(|| Self::of(given, &names)) {
             // What follows `::` is only its type.
             (value, [] | [b";"] | [b":", b":", ..]) => value,
             // There is more to it, or that `return` was the one of a function.
@@ -418,11 +439,13 @@ impl<'a> Value<'a> {
     }
 }
 
-/// The words after the `=` when the first one is a name that is given a value there.
+/// The words of the value, when the first one is a name that is given one there.
 fn put_in_name<'w, 'a>(before: &[u8], words: &'w [&'a [u8]]) -> Option<&'w [&'a [u8]]> {
     match words {
         // A field, or a comparison.
         _ if before == b"." => None,
+        // That of `function a.b()` is a field.
+        [_, b"(" | b"<", ..] if before == b"function" => Some(&[b"function"]),
         [_, b"=", b"=", ..] => None,
         [_, b"=", value @ ..] => Some(value),
         [_, b":", kind @ ..] if before == b"local" => {
@@ -431,6 +454,76 @@ fn put_in_name<'w, 'a>(before: &[u8], words: &'w [&'a [u8]]) -> Option<&'w [&'a 
             (kind[at] == b"=").then(|| &kind[at + 1..])
         }
         _ => None,
+    }
+}
+
+/// What is open in a function, itself first, to tell its own `end` from the others.
+#[derive(Default)]
+struct Blocks(Vec<Block>);
+
+#[derive(PartialEq)]
+enum Block {
+    /// An `end` closes it.
+    Closed,
+    /// An `if` that gives a value: no `end` closes it, so it may be over and still be here.
+    Choice { has_else: bool },
+}
+
+impl Blocks {
+    /// Goes through a word, `before` being all those that come before it.
+    fn read(&mut self, before: &[&[u8]], word: &[u8]) {
+        match word {
+            b"function" | b"do" => self.0.push(Block::Closed),
+            b"if" if self.is_choice(before) => self.0.push(Block::Choice { has_else: false }),
+            b"if" => self.0.push(Block::Closed),
+            b"then" | b"else" | b"elseif" => {
+                // One that has its `else` is over: the word is of another, around it.
+                let is_over = |block: &mut Block| *block == Block::Choice { has_else: true };
+                while self.0.pop_if(is_over).is_some() {}
+                if word == b"else"
+                    && let Some(Block::Choice { has_else }) = self.0.last_mut()
+                {
+                    *has_else = true;
+                }
+            }
+            b"end" => while let Some(Block::Choice { .. }) = self.0.pop() {},
+            _ => {}
+        }
+    }
+
+    /// Whether an `if` after these words gives a value: one is awaited there.
+    fn is_choice(&self, before: &[&[u8]]) -> bool {
+        match before {
+            [.., b"then" | b"else"] => matches!(self.0.last(), Some(Block::Choice { .. })),
+            // Not the two dots that join texts.
+            [.., b".", b".", b"."] => false,
+            [.., last] => matches!(
+                *last,
+                b"=" | b"("
+                    | b"["
+                    | b"{"
+                    | b","
+                    | b"."
+                    | b"+"
+                    | b"-"
+                    | b"*"
+                    | b"/"
+                    | b"%"
+                    | b"^"
+                    | b"<"
+                    | b"#"
+                    | b"and"
+                    | b"or"
+                    | b"not"
+                    | b"return"
+                    | b"if"
+                    | b"elseif"
+                    | b"while"
+                    | b"until"
+                    | b"in"
+            ),
+            [] => false,
+        }
     }
 }
 
@@ -884,6 +977,10 @@ mod tests {
             "a: b = ",
             "a = {}\n",
             "(((",
+            "return function ",
+            "a = function ",
+            "return function if ",
+            "return function if then else ",
         ] {
             let text = piece.repeat((1 << 20) / piece.len());
             let words = Vec::from_iter(Words(text.as_bytes()));
@@ -925,6 +1022,102 @@ mod tests {
             "local M = { chair = ka.model({}) }\nif M == nil then return nil end\nreturn M",
         ] {
             assert!(told(&[("common.luau", text)]).is_empty(), "{text}");
+        }
+    }
+
+    /// A module that gives the one function that makes its models.
+    const KIT: &str = "local function make(name)\n\
+        \treturn ka.model({ version = 1, make = function() return ka.part(name, {}) end })\n\
+        end\n\
+        return make\n";
+
+    #[test]
+    fn a_module_that_gives_a_function_is_a_helper() {
+        for text in [
+            KIT,
+            "return function(name) return ka.model({ name = name }) end",
+            "return function(name) return ka.model({}) end :: Maker; -- all of it",
+            "return function<T>(name: T): Model return ka.model({}) end",
+            "local make = function(name) return ka.model({}) end return make",
+            "local make: Maker = function(name) return ka.model({}) end return make :: Maker",
+            "local make: (string) -> Model = function(name) return ka.model({}) end\nreturn make;",
+            "local function make<T>(name: string): Model return ka.model({}) end return make",
+            "local make function make(name) return ka.model({}) end return make",
+            "local function make() return ka.model({}) end local kept = make return kept",
+            // Given twice, and a function both times.
+            "local make = function() end make = function() return ka.model({}) end return make",
+            "local function make() end local function make() return ka.model({}) end return make",
+            // Its own `end` is told from those of its blocks. An `if` that gives a value has none.
+            "return function(name, is_tall, ...)\n\
+             \tlocal rest = ...\n\
+             \tif rest then return nil end\n\
+             \tlocal height = if is_tall then 2 else 1\n\
+             \tlocal width = if is_tall then if rest then 3 else 2 else if rest then 1 else 0\n\
+             \tif if is_tall then rest else name then\n\
+             \t\theight = if rest then 1 else 2\n\
+             \telseif is_tall then\n\
+             \t\theight = 3\n\
+             \telse\n\
+             \t\tif rest then height = 4 end\n\
+             \tend\n\
+             \tfor _ = 1, 3 do while if rest then false else true do height += 1 end end\n\
+             \trepeat height -= 1 until height < 1\n\
+             \tlocal text = name .. if rest then 'a' else 'b'\n\
+             \tlocal top = function() do return (if rest then text else name) end end\n\
+             \treturn ka.model({ make = function() if top() then return width end end })\n\
+             end\n",
+        ] {
+            assert!(told(&[("kit.luau", text)]).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_model_that_such_a_module_makes_is_still_listed() {
+        let through = "local make = require('./kit')\n\
+            return function(name) return make(name) end";
+        let files = [
+            ("again.luau", "return require('./through')"),
+            ("crate.luau", "return require(\"./kit\")(\"crate\")"),
+            ("kit.luau", KIT),
+            (
+                "shelf.luau",
+                "local make = require('./again') return make('shelf')",
+            ),
+            (
+                "stool.luau",
+                "local make = require('./kit') return make('stool')",
+            ),
+            ("table.luau", "return require('./through')('table')"),
+            ("through.luau", through),
+        ];
+        let models = ["crate.luau", "shelf.luau", "stool.luau", "table.luau"];
+        assert_eq!(told(&files), models);
+    }
+
+    #[test]
+    fn a_function_that_a_script_does_not_give_back_leaves_it_a_model() {
+        for text in [
+            "local function make(name) return ka.model({}) end return make('crate')",
+            "local make = function(name) return ka.model({}) end return make 'crate'",
+            "return (function() return ka.model({}) end)()",
+            // A name that is given something else too.
+            "local make = function() end make = ka.model({}) return make",
+            "local make = ka.model({}) do local function make() end end return make",
+            "local function make() end local make = ka.model({}) return make",
+            "local a, make = function() end, ka.model({}) return make",
+            "local make = ka.model({}) function kit.make() end return make",
+            // The `return` of a function inside.
+            "local function top() return function() return 1 end end\n\
+             return ka.model({ make = top() })",
+            "local function top() return function() return 1 end :: Top end return ka.model({})",
+            "local function top() return function() return 1 end end ka.model({})",
+            // In doubt, it is one.
+            "local function make() end return make, ka.model({})",
+            "local function make() end return make or ka.model({})",
+            "if a then return ka.model({}) else return function() end end",
+            "ka.model({}) return function() if a then",
+        ] {
+            assert_eq!(told(&[("crate.luau", text)]), ["crate.luau"], "{text}");
         }
     }
 

@@ -49,6 +49,7 @@ fn model(width: f32) -> Model {
         materials: Vec::new(),
         textures: Vec::new(),
         animated: false,
+        zones: None,
     }
 }
 

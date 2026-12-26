@@ -14,6 +14,7 @@ mod files;
 mod findings;
 mod folder;
 mod following;
+mod giving;
 mod grid;
 mod guests;
 mod history;
@@ -28,17 +29,21 @@ mod looks;
 mod nothing_lost;
 mod panel;
 mod pixels;
+mod recent;
 mod references;
+mod scaling;
 mod script_side;
 mod scripts;
 mod settings;
 mod settings_kept;
+mod sizing;
 mod starting;
 mod typing;
 mod variants;
 mod views;
 mod waiting;
 mod wrong;
+mod zones;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
@@ -662,7 +667,9 @@ fn a_box(folder: &Folder) -> Ready {
         facts: Arc::new(Facts::of(Path::new("box.glb"), &reading, folder).unwrap()),
         measures: Arc::default(),
         places: Arc::new(Places::of(&reading.model)),
+        correction: None,
         script: Scripted::default(),
+        model: Arc::new(reading.model),
     }
 }
 

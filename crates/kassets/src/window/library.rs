@@ -11,6 +11,7 @@ mod exports;
 mod filing;
 mod finding;
 mod following;
+mod giving;
 mod guests;
 mod inscribing;
 mod kept;
@@ -19,12 +20,15 @@ mod line;
 mod listing;
 mod looks;
 mod pixels;
+mod recent;
 mod references;
 mod retrying;
+mod scaling;
 mod scripts;
 mod setting;
 mod shelf;
 mod shots;
+mod sizing;
 mod starting;
 #[cfg(test)]
 mod tests;
@@ -71,28 +75,34 @@ use self::exports::Exporting;
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::following::Following;
+use self::giving::Moving;
 use self::guests::Guests;
 use self::kept::Kept;
 use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
+use self::recent::Recent;
 use self::references::Referring;
 use self::retrying::Retrying;
+use self::scaling::Scaling;
 use self::setting::Making;
+use self::sizing::Sizing;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
 use self::views::Viewing;
 use self::waiting::Waiting;
 use super::choice::How;
 use super::item::ROW;
+use super::number_in_place;
 use super::pictures::Pictures;
 use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference, OnView,
-    Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings,
+    AboutLook, Ask, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference,
+    OnSizes, OnView, Resize, Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings,
+    size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -152,6 +162,8 @@ pub struct Library {
     making: Making,
     /// The variants of the models, and what can be taken back.
     varying: Varying,
+    /// The models that are gone and have variants, and where they may be.
+    moving: Moving,
     /// The looks of the parts.
     styling: Styling,
     /// The views of the project.
@@ -162,6 +174,10 @@ pub struct Library {
     referring: Referring,
     /// How the project says its textures look.
     pixels: pixels::Reading,
+    /// What gives a model back as its file.
+    sizing: Sizing,
+    /// The sizes of several models at once, and what corrects them.
+    scaling: Scaling,
     /// What the model is compared with.
     guests: Guests,
     /// The files made from the script that is looked at.
@@ -170,6 +186,7 @@ pub struct Library {
     starting: Starting,
     /// The texts whose script is gone.
     waiting: Waiting,
+    recent: Recent,
     /// The categories, at the left of the list.
     column: Column,
     /// What is wrong with the models of the folder.
@@ -190,11 +207,14 @@ pub struct Library {
     _trouble: Subscription,
     _left: Subscription,
     _keep: Subscription,
+    _give: Subscription,
     _looks: Subscription,
     _views: Subscription,
     _limits: Subscription,
     _references: Subscription,
     _pixels: Subscription,
+    _sizes: Subscription,
+    _several: Subscription,
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
@@ -275,6 +295,8 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         KeyBinding::new("ctrl-s", KeepChanges, None),
         KeyBinding::new("ctrl-shift-s", KeepAsNew, None),
     ]);
+    cx.bind_keys(number_in_place::keys());
+    cx.bind_keys(size_keys());
     let library = library.downgrade();
     let act = move |act: fn(&mut Library, &mut Window, &mut Context<Library>), cx: &mut App| {
         let library = library.clone();
@@ -315,10 +337,10 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                // Unless a variant, a view, a look or a reference was changed since.
-                if !library.is_writing(window, cx)
-                    && (library.varying.is_last() || !library.travel(Way::Undo, cx))
-                {
+                // Unless a variant, what was given, a view, a look or a reference was changed since.
+                let is_choosing = library.view.read(cx).is_choosing_a_zone();
+                let is_last = library.varying.is_last() && !is_choosing;
+                if !library.is_writing(window, cx) && (is_last || !library.travel(Way::Undo, cx)) {
                     library.undo(cx);
                 }
             },
@@ -399,6 +421,9 @@ impl Library {
             this.tabs.keep(left.tab, &left.pose);
         });
         let keep = cx.subscribe(&view, |this, _, asked: &Keep, cx| this.keep(asked, cx));
+        let give = cx.subscribe(&view, |this, _, asked: &Give, cx| {
+            this.give_asked(asked, cx)
+        });
         let looks = cx.subscribe(&view, |this, _, asked: &AboutLook, cx| {
             this.look_asked(asked, cx);
         });
@@ -413,6 +438,12 @@ impl Library {
         });
         let pixels = cx.subscribe(&view, |this, _, asked: &KeepPixels, cx| {
             this.keep_pixels(*asked, cx);
+        });
+        let sizes = cx.subscribe(&view, |this, _, asked: &Resize, cx| {
+            this.resize_asked(asked, cx);
+        });
+        let several = cx.subscribe_in(&view, window, |this, _, asked: &OnSizes, window, cx| {
+            this.sizes_asked(asked, window, cx);
         });
         let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
             this.save_script(asked, cx);
@@ -475,15 +506,19 @@ impl Library {
             closing: Closing::default(),
             making: Making::default(),
             varying: Varying::default(),
+            moving: Moving::default(),
             styling: Styling::default(),
             viewing: Viewing::default(),
             limiting: Limiting::default(),
             referring: Referring::default(),
             pixels: pixels::Reading::default(),
+            sizing: Sizing::new(cx),
+            scaling: Scaling::default(),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
             waiting: Waiting::new(cx),
+            recent: Recent::new(cx),
             column: Column::new(cx),
             checks: Checks::new(cx),
             toasts: cx.new(ToastStack::new),
@@ -498,11 +533,14 @@ impl Library {
             _trouble: trouble,
             _left: left,
             _keep: keep,
+            _give: give,
             _looks: looks,
             _views: views,
             _limits: limits,
             _references: references,
             _pixels: pixels,
+            _sizes: sizes,
+            _several: several,
             _save: save,
             _write: write,
             _take_back: take_back,
@@ -629,11 +667,13 @@ impl Library {
             self.varying.gone(Some(picture));
         }
         self.varying.leave();
+        self.moving = Moving::default();
         self.styling = Styling::default();
         self.viewing = Viewing::default();
         self.limiting = Limiting::default();
         self.referring = Referring::default();
         self.pixels = pixels::Reading::default();
+        self.scaling.leave();
         self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
@@ -774,6 +814,7 @@ impl Library {
         self.say_count(cx);
         self.sort_shapes(cx);
         self.read_categories(cx);
+        self.corrected_again(cx);
         self.catch_up(cx);
         // The folder may be another one than when it was typed.
         self.name_typed(cx);
@@ -859,10 +900,12 @@ impl Library {
         let Some(row) = self.rows.chosen_row().filter(|_| self.tabs.is_library()) else {
             return;
         };
+        let row = row.clone();
         if let Some(id) = self.tabs.of(&row.place.path) {
             return self.go(id, window, cx);
         }
-        let id = self.tabs.open(row.clone());
+        self.leave_sizes(cx);
+        let id = self.tabs.open(row);
         // It is what the library shows, or waits for: nothing is asked for, and nothing moves.
         let pose = self.view.update(cx, |view, cx| view.hand_over(id, cx));
         self.tabs.keep(LIBRARY, &pose);
@@ -889,6 +932,7 @@ impl Library {
 
     /// Another tab is shown than the one before.
     fn turn_to_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_sizes(cx);
         let id = self.tabs.shown();
         let pose = self.tabs.pose(id).clone();
         self.view.update(cx, |view, _| view.turn_to(id, pose));
@@ -915,6 +959,9 @@ impl Library {
 
     /// Where the keyboard is of use in the tab that is shown.
     fn focus(&self, cx: &App) -> FocusHandle {
+        if let (Page::NoFolder, Some(recent)) = (&self.page, self.recent.focus()) {
+            return recent.clone();
+        }
         match self.tabs.is_library() {
             true => self.list.focus.clone(),
             false => self.view.read(cx).focus.clone(),
@@ -1213,6 +1260,7 @@ impl Library {
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
         self.offer_guests(cx);
+        self.tell_adrift(cx);
         let column = (is_library || share > 0.0).then(|| match self.is_checking() {
             true => self.checks_pane(width, window, cx),
             false => self.models_pane(width, cx).into_any_element(),
@@ -1351,7 +1399,8 @@ impl Render for Library {
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let whole = div().size_full().flex().flex_col().bg(colors.bg);
-        let blank = self.blank(cx);
+        let recent = self.recent_page(window, cx);
+        let blank = recent.or_else(|| self.blank(cx));
         self.settle(blank.is_none(), window, cx);
         if let Some(blank) = blank {
             return whole

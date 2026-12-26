@@ -5,6 +5,7 @@ mod asked;
 mod categories;
 mod desktop;
 mod export;
+mod giving;
 mod inspect;
 mod limits;
 mod looks;
@@ -46,7 +47,7 @@ struct Cli {
     /// Print the version
     #[arg(long)]
     version: bool,
-    /// Open the window on this folder. Without it, on the one opened last
+    /// Open the window on this folder. Without it, on the list of the recent ones
     // Its own id: under the one of a global `--folder` of a command, clap would fill it with it.
     #[arg(id = "opened", value_name = "FOLDER")]
     folder: Option<PathBuf>,
@@ -94,7 +95,7 @@ enum Command {
     Views(views::Options),
     /// List the looks of the project, or rename and delete one: what a part looks like, to be put on others
     Looks(looks::Options),
-    /// List the variants of the models of the project, or rename, duplicate and delete one
+    /// List the variants of the models of the project, or rename, duplicate, delete and give them
     #[command(visible_alias = "variant")]
     Variants(variants::Options),
     /// List the reference pictures of a model, each with where the model is looked at from, or change

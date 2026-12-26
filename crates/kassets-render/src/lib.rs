@@ -28,6 +28,7 @@
 mod camera;
 mod company;
 mod decoded;
+mod draft;
 mod freed;
 mod gpu;
 mod laid;
@@ -57,6 +58,7 @@ mod wearing;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use company::{Company, Cut};
+pub use draft::Draft;
 pub use freed::give_large_back;
 pub use gpu::{Driver, Error, Gpu};
 /// What names a piece of a model: the material of one object. It stays the same whatever the piece is
@@ -75,7 +77,7 @@ pub use portrait::Portrait;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Guest, Renderer, Uploader};
-pub use request::{Background, Light, Request};
+pub use request::{Background, Growth, Light, Request};
 pub use scene::Scene;
 pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With, sources_of};
 pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};

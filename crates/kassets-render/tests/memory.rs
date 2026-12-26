@@ -65,7 +65,7 @@ impl Maker for Making {
             height: HEIGHT,
             rgba: vec![120; (WIDTH * HEIGHT * 4) as usize],
         };
-        Made::Right(Thumbnail::Picture(Arc::new(picture)), sources)
+        Made::Right(Thumbnail::Picture(Arc::new(picture)), None, sources)
     }
 }
 

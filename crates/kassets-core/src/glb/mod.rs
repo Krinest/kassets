@@ -349,6 +349,7 @@ mod tests {
                 found: None,
             }],
             animated: false,
+            zones: None,
         }
     }
 

@@ -31,8 +31,10 @@ use kassets_core::facts::Facts;
 use kassets_core::limits::Measures;
 use kassets_core::project::{self, LeftOut};
 use kassets_core::scripts::is_script;
-use kassets_core::sizes::SaidSize;
-use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_names, same_pictures};
+use kassets_core::sizes::{Correction, SaidSize};
+use kassets_core::{
+    Folder, Limits, Model, ReadError, ReadErrorKind, Sources, same_names, same_pictures,
+};
 
 use crate::decoded::Decoded;
 use crate::freed;
@@ -69,7 +71,12 @@ pub struct Ready {
     pub measures: Arc<Measures>,
     /// What can be changed on it.
     pub places: Arc<Places>,
+    /// What gave it its size, when it is not the one its file says.
+    pub correction: Option<Correction>,
     pub script: Scripted,
+    /// What its zones are put on, away from who draws. Without its textures, whose pictures are in what is
+    /// prepared.
+    pub model: Arc<Model>,
 }
 
 /// A model that was read. Cloning and dropping it cost nothing: the last one that holds it leaves
@@ -457,8 +464,9 @@ fn read(
         Err(error) => return Some(Err(error)),
     };
     // A script is written in metres: the size of a file that says it wrong is not its own.
+    let mut correction = None;
     if !is_script(path) {
-        reading = reading.corrected(size.clone()).0;
+        (reading, correction) = reading.corrected(size.clone());
     }
     if !still_wanted() {
         return None;
@@ -471,12 +479,17 @@ fn read(
         }
         let prepared = Prepared::after(&textures, &reading.model, limits, decoded);
         let measures = Measures::of(&reading.model, &textures, prepared.on_card());
+        let places = Places::of(&reading.model);
+        let mut model = reading.model;
+        model.textures = Vec::new();
         Ready {
             prepared,
             facts: Arc::new(facts),
             measures: Arc::new(measures),
-            places: Arc::new(Places::of(&reading.model)),
+            places: Arc::new(places),
+            correction,
             script,
+            model: Arc::new(model),
         }
     }))
 }
@@ -620,7 +633,7 @@ impl Shared {
 
     fn hold(&self, ready: Ready, made_of: MadeOf) -> Loaded {
         Loaded(Arc::new(Held {
-            memory: ready.prepared.lasting(),
+            memory: ready.prepared.lasting() + geometry(&ready.model),
             ready: Some((ready, made_of)),
             freed: self.freed.clone(),
         }))
@@ -837,6 +850,21 @@ impl Drop for Held {
             let _ = self.freed.send(ready);
         }
     }
+}
+
+/// The bytes of the geometry of a model.
+fn geometry(model: &Model) -> u64 {
+    let surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
+    let bytes = surfaces.map(|it| {
+        let uvs = it.uv_sets.iter().map(|uvs| size_of_val(&**uvs));
+        size_of_val(&*it.positions)
+            + size_of_val(&*it.normals)
+            + size_of_val(&*it.tangents)
+            + uvs.sum::<usize>()
+            + size_of_val(&*it.colours)
+            + size_of_val(&*it.triangles)
+    });
+    bytes.sum::<usize>() as u64
 }
 
 impl Prepared {

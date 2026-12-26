@@ -279,7 +279,8 @@ impl<'a> Stacks<'a> {
         // A part comes after the one that holds it.
         for (part, parent) in places.parents().iter().enumerate() {
             let around = parent.and_then(|parent| nearest[parent]);
-            let says = said.contains_key(&Place::Object(part));
+            // A zone is over the material of its object, which nothing else goes through.
+            let says = said.contains_key(&Place::Object(part)) || places.is_zone(part);
             nearest.push(if says { Some(part) } else { around });
         }
         Self {
@@ -307,6 +308,11 @@ impl<'a> Stacks<'a> {
             Place::Model => return Arc::default(),
             Place::Material(_) => return self.add(Place::Model, Arc::default()),
             Place::Object(part) => {
+                if let (Some(on), Some(Place::Material(material))) =
+                    (self.places.under_zone(part), material)
+                {
+                    return self.of(Piece { part: on, material });
+                }
                 let parent = self.places.parents()[part];
                 parent.and_then(|parent| self.nearest[parent])
             }

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::SharedString;
+use kassets_core::Model;
 use kassets_core::changes::Target;
 use kassets_core::facts::Facts;
 use kassets_core::same::Same;
@@ -39,6 +40,18 @@ pub struct Tree {
     /// The path of the object that all the others are in, when there is one: it has no row, for it
     /// is the whole model under another name.
     root: Option<String>,
+    /// How many objects the model has.
+    objects: usize,
+}
+
+/// How many of each: `2 parts, 1 setting`. What is not there is not said.
+fn of_each(counts: &[(usize, &str)]) -> String {
+    let there = counts.iter().filter(|(count, _)| *count > 0);
+    let said = there.map(|(count, what)| match count {
+        1 => format!("1 {what}"),
+        many => format!("{many} {what}s"),
+    });
+    said.collect::<Vec<_>>().join(", ")
 }
 
 /// What of the list is not as it was kept.
@@ -71,16 +84,8 @@ impl Unkept {
 
     /// How many of each: `2 parts, 1 setting`. None when nothing can be counted.
     pub fn counted(&self) -> Option<String> {
-        let count = |count: usize, what: &str| match count {
-            0 => None,
-            1 => Some(format!("1 {what}")),
-            many => Some(format!("{many} {what}s")),
-        };
-        let parts = count(self.count, "part");
-        let all: Vec<String> = (parts.into_iter())
-            .chain(count(self.settings.len(), "setting"))
-            .collect();
-        (!all.is_empty()).then(|| all.join(", "))
+        let said = of_each(&[(self.count, "part"), (self.settings.len(), "setting")]);
+        (!said.is_empty()).then_some(said)
     }
 }
 
@@ -97,6 +102,8 @@ pub struct Part {
     end: usize,
     /// What the renderer calls it, when it is the material of one object.
     pub piece: Option<PieceKey>,
+    /// The other ones, for a zone over several materials: it is changed as a whole.
+    rest: Vec<PieceKey>,
     /// Its place among the parts of the model, when it is an object and not only a material of it. That
     /// of the single root for the whole model.
     object: Option<usize>,
@@ -110,11 +117,56 @@ impl Part {
             _ => None,
         }
     }
+
+    /// Whether it is a zone. What holds one does not count it: a zone is over what is there already.
+    pub fn is_zone(&self) -> bool {
+        matches!(self.target, Target::Zone { .. })
+    }
+
+    /// Its own pieces, without those of what it holds.
+    fn own(&self) -> impl Iterator<Item = PieceKey> + '_ {
+        self.piece.into_iter().chain(self.rest.iter().copied())
+    }
+}
+
+/// A zone of an object, as the list has it.
+struct Zoned {
+    /// The object it is on.
+    on: usize,
+    name: String,
+    pieces: Vec<PieceKey>,
 }
 
 impl Tree {
     /// `name` is the one of the model.
     pub fn of(name: &SharedString, facts: &Facts) -> Self {
+        Self::made(name, facts, &[])
+    }
+
+    /// The same with the zones of a model, each under what it is on, in their order.
+    pub fn with_zones(name: &SharedString, facts: &Facts, model: &Model) -> Self {
+        let zones = model.zones.iter().flatten().filter_map(|zone| {
+            let mesh = &model.meshes[model.parts[zone.part].mesh?];
+            let mut pieces: Vec<PieceKey> = Vec::new();
+            for surface in &mesh.surfaces {
+                let piece = PieceKey {
+                    part: zone.part,
+                    material: surface.material,
+                };
+                if !pieces.contains(&piece) {
+                    pieces.push(piece);
+                }
+            }
+            Some(Zoned {
+                on: zone.on,
+                name: model.parts[zone.part].name.clone(),
+                pieces,
+            })
+        });
+        Self::made(name, facts, &zones.collect::<Vec<_>>())
+    }
+
+    fn made(name: &SharedString, facts: &Facts, zones: &[Zoned]) -> Self {
         let objects = &facts.parts;
         let places = objects.iter().zip(0..);
         let places: HashMap<&str, usize> = places.map(|(it, at)| (it.path.as_str(), at)).collect();
@@ -144,6 +196,7 @@ impl Tree {
             up: None,
             end: 1,
             piece: None,
+            rest: Vec::new(),
             object: root,
         }];
         // Each with what holds it. The next one is the last.
@@ -170,9 +223,11 @@ impl Tree {
                     up: Some(up),
                     end: of_object + 1,
                     piece: None,
+                    rest: Vec::new(),
                     object: Some(at),
                 });
             }
+            let has_one = worn.len() == 1;
             for (key, material) in worn {
                 let end = parts.len() + 1;
                 let (name, level, up) = match is_one {
@@ -192,7 +247,29 @@ impl Tree {
                     up: Some(up),
                     end,
                     piece: Some(PieceKey { part: at, material }),
+                    rest: Vec::new(),
                     object: is_one.then_some(at),
+                });
+            }
+            // Under the only material there is, or else under the object.
+            let under = if has_one { parts.len() - 1 } else { of_object };
+            for zone in zones.iter().filter(|zone| zone.on == at) {
+                parts.push(Part {
+                    name: shown(&zone.name).into(),
+                    target: Target::Zone {
+                        object: object.path.clone(),
+                        zone: zone.name.clone(),
+                    },
+                    level: if under == 0 {
+                        1
+                    } else {
+                        parts[under].level + 1
+                    },
+                    up: Some(under),
+                    end: parts.len() + 1,
+                    piece: zone.pieces.first().copied(),
+                    rest: zone.pieces.iter().skip(1).copied().collect(),
+                    object: None,
                 });
             }
             next.extend(held[at].iter().rev().map(|inside| (*inside, of_object)));
@@ -208,6 +285,7 @@ impl Tree {
             parts,
             materials,
             root,
+            objects: objects.len(),
         }
     }
 
@@ -215,11 +293,19 @@ impl Tree {
         self.parts.get(part)
     }
 
-    /// The pieces of a part, and of all it holds.
+    /// The pieces of a part, and of all it holds but the zones.
     pub fn pieces(&self, part: usize) -> impl Iterator<Item = PieceKey> + '_ {
         let end = self.parts.get(part).map_or(part, |it| it.end);
         let inside = self.parts.get(part..end).unwrap_or_default();
-        inside.iter().filter_map(|it| it.piece)
+        let inside = inside.iter().enumerate();
+        let counted = inside.filter(|(at, it)| *at == 0 || !it.is_zone());
+        counted.flat_map(|(_, it)| it.own())
+    }
+
+    /// What a zone is over, when it is one part with its material.
+    pub fn under_zone(&self, zone: PieceKey) -> Option<PieceKey> {
+        let zone = self.parts.get(self.at(zone)?).filter(|it| it.is_zone())?;
+        self.parts.get(zone.up?)?.piece
     }
 
     /// The lines of the scripts that made a part and all it holds, each once: first where it was made,
@@ -280,23 +366,56 @@ impl Tree {
         self.pieces(0).count()
     }
 
+    /// How many parts it has: its objects, as `ka inspect` and the limits count them.
+    pub fn objects(&self) -> usize {
+        self.objects
+    }
+
+    /// What these rows are, with all they hold: `2 parts, 1 material`. A material counts when its
+    /// object does not, and a zone when it is one of them.
+    fn counted(&self, rows: &[usize]) -> String {
+        if rows == [0] {
+            return of_each(&[(self.objects, "part")]);
+        }
+        let held = |row: &usize| *row..self.parts.get(*row).map_or(*row, |it| it.end);
+        let all: HashSet<usize> = rows.iter().flat_map(held).collect();
+        let is_object = |row: &usize| self.parts[*row].object.is_some();
+        let is_zone = |row: &usize| self.parts[*row].is_zone();
+        let objects = all.iter().filter(|row| is_object(row)).count();
+        let zones = rows.iter().filter(|row| is_zone(row)).count();
+        let materials = all.iter().filter(|row| !is_object(row) && !is_zone(row));
+        // Those of the one object that is chosen are said: it is a single part.
+        let is_one = rows.len() == 1 && objects == 1;
+        let is_apart = |row: &&usize| self.parts[**row].up.is_none_or(|up| !all.contains(&up));
+        let materials = materials.filter(|row| is_one || is_apart(row)).count();
+        of_each(&[(objects, "part"), (materials, "material"), (zones, "zone")])
+    }
+
+    /// The material of one object that a piece is.
+    pub fn target_of(&self, piece: PieceKey) -> Option<&Target> {
+        self.at(piece).map(|at| &self.parts[at].target)
+    }
+
     fn at(&self, piece: PieceKey) -> Option<usize> {
         let mut parts = self.parts.iter();
-        parts.position(|part| part.piece == Some(piece))
+        parts.position(|part| part.own().any(|own| own == piece))
     }
 
     /// The rows of the pieces that are inside a place. `places` are those of [`Self::places`].
     pub fn inside(&self, target: &Target, places: &HashMap<Target, usize>) -> Vec<usize> {
         let rows = match target {
             Target::Model | Target::Material(_) => 0..self.parts.len(),
-            Target::Object(_) | Target::MaterialOf { .. } => match places.get(target) {
-                Some(at) => *at..self.parts[*at].end,
-                None => 0..0,
-            },
+            Target::Object(_) | Target::MaterialOf { .. } | Target::Zone { .. } => {
+                match places.get(target) {
+                    Some(at) => *at..self.parts[*at].end,
+                    None => 0..0,
+                }
+            }
         };
         let is_in = |part: &Part| match target {
             Target::Material(key) => part.material() == Some(key),
-            _ => part.piece.is_some(),
+            Target::Zone { .. } => part.piece.is_some(),
+            _ => part.piece.is_some() && !part.is_zone(),
         };
         rows.filter(|at| is_in(&self.parts[*at])).collect()
     }
@@ -307,16 +426,28 @@ impl Tree {
         let mut before = vec![(0, 0)];
         for part in &self.parts {
             let (mut pieces, mut hidden) = before[before.len() - 1];
-            pieces += usize::from(part.piece.is_some());
-            hidden += usize::from(part.piece.is_some_and(&is_hidden));
+            let own = part.piece.filter(|_| !part.is_zone());
+            pieces += usize::from(own.is_some());
+            hidden += usize::from(own.is_some_and(&is_hidden));
             before.push((pieces, hidden));
         }
         let is_all = |(at, part): &(usize, &Part)| {
+            if part.is_zone() {
+                return part.piece.is_some_and(&is_hidden);
+            }
             let (from, to) = (before[*at], before[part.end]);
             to.0 > from.0 && to.0 - from.0 == to.1 - from.1
         };
         let rows = self.parts.iter().enumerate().filter(is_all);
-        (rows.map(|(at, _)| at).collect(), before[self.parts.len()].1)
+        let rows: HashSet<usize> = rows.map(|(at, _)| at).collect();
+        // One that goes with its object is not said beside it.
+        let is_alone = |at: &&usize| {
+            let zone = self.parts.get(**at).filter(|it| it.is_zone());
+            let up = zone.and_then(|it| it.up);
+            up.is_some_and(|up| !rows.contains(&up))
+        };
+        let zones = rows.iter().filter(is_alone).count();
+        (rows, before[self.parts.len()].1 + zones)
     }
 
     /// What is not as it was kept, from the pieces that do not look the same and the places that
@@ -333,7 +464,12 @@ impl Tree {
         for part in &self.parts {
             let (mut pieces, mut changed) = before[before.len() - 1];
             pieces += usize::from(part.piece.is_some());
-            if part.piece.is_some_and(&is_changed) {
+            // What a zone does not say is as under it: that is changed there.
+            let is_own = match part.is_zone() {
+                true => is_said(&part.target),
+                false => part.piece.is_some_and(&is_changed),
+            };
+            if is_own {
                 changed += 1;
                 if unkept.names.len() < LISTED {
                     unkept.names.push(self.name_in_list(part));
@@ -363,7 +499,11 @@ impl Tree {
     fn name_in_list(&self, part: &Part) -> SharedString {
         let holder = part.up.and_then(|up| self.parts.get(up));
         let holder = holder.filter(|holder| match (&holder.target, &part.target) {
-            (Target::Object(holder), Target::MaterialOf { object, .. }) => holder == object,
+            (
+                Target::Object(holder),
+                Target::MaterialOf { object, .. } | Target::Zone { object, .. },
+            ) => holder == object,
+            (Target::MaterialOf { .. }, Target::Zone { .. }) => true,
             _ => false,
         });
         match holder {
@@ -384,7 +524,8 @@ impl Tree {
     pub fn by_material(&self) -> HashMap<usize, Vec<usize>> {
         let mut rows: HashMap<usize, Vec<usize>> = HashMap::new();
         for (at, part) in self.parts.iter().enumerate() {
-            if let Some(material) = part.piece.and_then(|piece| piece.material) {
+            let piece = part.piece.filter(|_| !part.is_zone());
+            if let Some(material) = piece.and_then(|piece| piece.material) {
                 rows.entry(material).or_default().push(at);
             }
         }
@@ -406,6 +547,10 @@ impl Tree {
     /// The first of them that is seen to be more than the part. One that is all there is to see is
     /// the whole model.
     fn holder(&self, part: usize) -> Option<usize> {
+        let zone = self.parts.get(part).filter(|it| it.is_zone());
+        if let Some(zone) = zone {
+            return zone.up;
+        }
         let own = self.pieces(part).count();
         let holder = self.above(part).find(|at| self.pieces(*at).count() > own)?;
         let is_all = self.pieces(holder).count() == self.count();
@@ -457,6 +602,7 @@ impl Tree {
                 }
             }
             Target::Object(path) => path.into(),
+            Target::Zone { object, zone } => format!("{object}/{zone}").into(),
             Target::Model | Target::Material(_) => PathBuf::new(),
         })
     }
@@ -749,6 +895,7 @@ impl Parts {
             [one] if one > 0 && self.material.is_none() => self.tree.get(one),
             _ => None,
         };
+        let row = row.filter(|row| !row.is_zone());
         let Some((row, same)) = row.zip(self.same.as_ref()) else {
             return Vec::new();
         };
@@ -926,10 +1073,6 @@ impl Parts {
     pub fn said(&self) -> Option<Said> {
         let on = self.on()?;
         let part = self.tree.get(on)?;
-        let pieces = |count: usize| match count {
-            1 => "1 part".to_owned(),
-            many => format!("{many} parts"),
-        };
         let objects = |count: usize| match count {
             1 => "1 object".to_owned(),
             many => format!("{many} objects"),
@@ -946,7 +1089,7 @@ impl Parts {
         if self.chosen.len() > 1 {
             return Some(Said {
                 name: format!("{} chosen", self.chosen.len()).into(),
-                what: pieces(self.pieces().len()).into(),
+                what: self.tree.counted(&self.chosen).into(),
                 everywhere,
                 ..Said::default()
             });
@@ -958,6 +1101,7 @@ impl Parts {
             .collect();
         above.reverse();
         let what = match part.piece {
+            Some(PieceKey { material, .. }) if part.is_zone() => name_of(material).to_string(),
             Some(PieceKey { material, .. }) => {
                 match everywhere {
                     // Said apart.
@@ -965,7 +1109,7 @@ impl Parts {
                     None => format!("{} · 1 object", name_of(material)),
                 }
             }
-            None => pieces(self.tree.pieces(on).count()),
+            None => self.tree.counted(&[on]),
         };
         let holder = self.holder().and_then(|up| match up {
             0 => Some(WHOLE.into()),

@@ -141,7 +141,10 @@ impl Item<'_> {
             said.push_str(model);
         }
         if self.row.is_lost {
-            said.push_str(", not in the folder any more");
+            said.push_str(match self.is_variant() {
+                true => ", which is not in the folder any more",
+                false => ", not in the folder any more",
+            });
         }
         if self.row.is_favourite {
             said.push_str(", favourite");
@@ -362,8 +365,9 @@ impl Item<'_> {
     /// What a row says under the name: what is `said` of it, then its folder, which is cut in its
     /// middle when it has no room: two folders may differ at their end only.
     fn under(&self, id: &str, said: Vec<SharedString>) -> Option<Div> {
-        // The model of a variant is over it, but when it is looked for.
-        let is_over = self.is_variant() && self.query.is_none();
+        // The model of a variant is over it, but when it is looked for. One that is gone is said to be.
+        let is_gone = self.is_variant() && self.row.is_lost;
+        let is_over = self.is_variant() && self.query.is_none() && !is_gone;
         let folder = self.row.folder.clone().filter(|_| !is_over);
         let said = (!said.is_empty()).then(|| SharedString::from(said.join(" · ")));
         if said.is_none() && folder.is_none() {
@@ -383,7 +387,8 @@ impl Item<'_> {
         let between = (said.is_some() && has_folder).then(|| div().flex_none().child("·"));
         let folder = folder.map(|folder| {
             let cut = CutText::new(SharedString::from(format!("{id}-folder")), folder);
-            div().flex_1().min_w_0().child(cut)
+            let place = div().flex_1().min_w_0().when(is_gone, Styled::line_through);
+            place.child(cut)
         });
         let under = div().flex().gap(px(4.0)).children(said);
         Some(under.children(between).children(folder))
@@ -402,7 +407,8 @@ impl Item<'_> {
         let picture = self.place(id, size(px(width), px(height)), px(6.0), true, window, cx);
         // Which model a variant is of, when it is looked for.
         let model = self.row.folder.clone();
-        let model = model.filter(|_| self.is_variant() && self.query.is_some());
+        let is_gone = self.is_variant() && self.row.is_lost;
+        let model = model.filter(|_| self.is_variant() && self.query.is_some() || is_gone);
         let apart = self.row.apart.clone().or(model);
         let has_apart = apart.is_some();
         let id_apart = SharedString::from(format!("{id}-apart"));
@@ -412,6 +418,7 @@ impl Item<'_> {
             div()
                 .text_color(palette(cx).mute)
                 .opacity(share)
+                .when(is_gone, Styled::line_through)
                 .child(CutText::new(id_apart, apart))
         });
         let words = match naming {
@@ -451,9 +458,11 @@ impl Item<'_> {
     fn name(&self, id: &str, is_two: bool, window: &mut Window, cx: &mut App) -> AnyElement {
         let colors = palette(cx);
         let name = &self.row.name;
+        // A variant stays when its model is gone.
+        let is_struck = self.row.is_lost && !self.is_variant();
         // The letters that are found stand out from the rest of the name.
         let ink = match self.query {
-            None if !self.row.is_lost => colors.text,
+            None if !is_struck => colors.text,
             _ => colors.mute,
         };
         let ink = tint("name-ink", ink, HOVER, window, cx);
@@ -461,7 +470,7 @@ impl Item<'_> {
         let named = div()
             .text_color(ink)
             .font_weight(FontWeight::MEDIUM)
-            .when(self.row.is_lost, |named| named.line_through());
+            .when(is_struck, Styled::line_through);
         let Some(query) = self.query else {
             let cut = CutText::new(id, name.clone());
             let cut = if is_two { cut.two_lines() } else { cut };

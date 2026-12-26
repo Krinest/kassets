@@ -75,6 +75,12 @@ pub const LIGHT_CONTROL: Control = Control {
     keys: &[("l", Act::Light(30.0)), ("shift-l", Act::Light(-30.0))],
 };
 
+pub const INSIDE_CONTROL: Control = Control {
+    name: "Inside",
+    mouse: &[Mouse::Button],
+    keys: &[("shift-i", Act::Inside)],
+};
+
 pub const CENTRE_CONTROL: Control = Control {
     name: "Centre",
     mouse: &[Mouse::DoubleClick, Mouse::Button],
@@ -108,7 +114,7 @@ pub const SIZES_CONTROL: Control = Control {
 
 /// All that is done on the picture. The mouse and the keys are both read from here, so that one
 /// does nothing that the other does not.
-pub static CONTROLS: [Control; 8] = [
+pub static CONTROLS: [Control; 9] = [
     Control {
         name: "Turn",
         mouse: &[Mouse::Drag(MouseButton::Left, With::Nothing, Drag::Turn)],
@@ -148,6 +154,7 @@ pub static CONTROLS: [Control; 8] = [
         ],
     },
     LIGHT_CONTROL,
+    INSIDE_CONTROL,
     CENTRE_CONTROL,
     VIEWS_CONTROL,
     EYE_CONTROL,

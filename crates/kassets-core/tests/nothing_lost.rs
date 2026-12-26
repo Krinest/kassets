@@ -165,7 +165,7 @@ fn all_is_written_without_room() {
     let variants = Variants::of(&folder).unwrap();
     let blue = variants.keep(&model, "Blue", &hidden(1)).unwrap();
     let views = Views::of(&folder);
-    let near = views.keep("Near", EyeLevel::default(), 0.0).unwrap();
+    let near = views.keep("Near", EyeLevel::default(), 0.0, false).unwrap();
     let categories = Categories::new(folder.root(), vec![model.clone()], Rules::default());
     let filed = categories.move_to(&[0], "Crates").unwrap();
     project::keep(&folder, &filed).unwrap();
@@ -314,8 +314,8 @@ fn nothing_is_made_where_a_folder_was() {
     let views = Views::of(&desk.folder());
     let project = desk.root.join("project");
     fs::rename(&project, desk.root.join("away")).unwrap();
-    let kept = views.keep("Near", EyeLevel::default(), 0.0);
+    let kept = views.keep("Near", EyeLevel::default(), 0.0, false);
     assert!(kept.is_err() && !project.exists(), "{kept:?}");
     fs::rename(desk.root.join("away"), &project).unwrap();
-    views.keep("Near", EyeLevel::default(), 0.0).unwrap();
+    views.keep("Near", EyeLevel::default(), 0.0, false).unwrap();
 }

@@ -7,12 +7,13 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use super::{Listed, Variants};
-use crate::content;
+use crate::exports::Numbers;
+use crate::{content, has_extension};
 
 /// What is read, in all, of the models that nothing tells from the one that is looked for.
 const MOST_READ: u64 = 1 << 30;
 
-/// A model of the project that holds what one that is not there did.
+/// A model of the project, a script or a file, that holds what one that is not there did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     /// The path its variants say.
@@ -35,13 +36,15 @@ enum Rank {
 impl Variants {
     /// Looks in the project for the models that are not there any more, all of them at once. Those
     /// of the same size are read, and nothing else, unless a variant does not say the size: then
-    /// those of the same name are too, and the others from the smallest, 1 GiB in all.
+    /// those of the same name are too, and the others from the smallest, 1 GiB in all. One that is as
+    /// `numbers` knows it is not read again.
     ///
     /// `each` is called after each folder that is listed and each model that is read, and with
     /// what is found as it is. It says when to stop. Gives whether some models were not looked at.
     pub fn find_moved(
         &self,
         listed: &Listed,
+        numbers: &mut Numbers,
         mut each: impl FnMut(Option<Found>) -> ControlFlow<()>,
     ) -> bool {
         let gone = || listed.variants.iter().filter(|it| !it.is_there);
@@ -75,7 +78,7 @@ impl Variants {
         let folder = self.project.listed_again();
         let mut is_cut = false;
         let mut models: Vec<(Rank, bool, u64, PathBuf)> = Vec::new();
-        for some in folder.models_as_read() {
+        for some in folder.models_and_scripts_listed() {
             is_cut |= some.cut || !some.unread.is_empty();
             for file in some.files {
                 let Ok(real) = folder.locate(&file) else {
@@ -115,7 +118,11 @@ impl Variants {
                     return true;
                 }
             }
-            let content = content::of_model(&folder, &model).ok();
+            let content = match has_extension(&model, "gltf") {
+                // Its data is in other files, whose dates are not looked at.
+                true => content::of_model(&folder, &model).ok(),
+                false => numbers.of(&model).ok(),
+            };
             let found = content.as_deref().and_then(|it| wanted.get_key_value(it));
             if let Some((content, of_content)) = found {
                 blind.remove(content);

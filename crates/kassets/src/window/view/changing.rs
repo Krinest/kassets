@@ -196,6 +196,16 @@ impl ModelView {
         }
     }
 
+    /// The part that a button would give to, while that is pointed at. Whether there is one.
+    pub(super) fn point_taker(&mut self) -> bool {
+        let hot = self.giving.hot();
+        if hot.is_empty() {
+            return false;
+        }
+        self.pointed.0 = hot.to_vec();
+        true
+    }
+
     /// Finds the hidden part whose row the pointer, or the keyboard, is on. Whether there is one.
     pub(super) fn point(&mut self, window: &Window) -> bool {
         let row = match self.panel.is_moved_in(window) {
@@ -675,7 +685,12 @@ fn share_row(
 }
 
 /// The name of a setting, then what changes it.
-fn control_line(label: &'static str, is_changed: bool, control: impl IntoElement, cx: &App) -> Div {
+pub fn control_line(
+    label: &'static str,
+    is_changed: bool,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
     div()
         .flex()
         .items_center()

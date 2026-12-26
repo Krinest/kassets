@@ -94,7 +94,8 @@ pub struct Row {
     pub arrived: Option<Instant>,
     /// When it began to leave it.
     pub leaving: Option<Instant>,
-    /// It is not in the folder any more, and stays as long as it is the chosen one.
+    /// It is not in the folder any more, and stays as long as it is the chosen one. For a variant, its
+    /// model is not: it stays, as it can be given to another one.
     pub is_lost: bool,
     /// Only right for a row of the list: a tab has its own copy.
     pub is_favourite: bool,
@@ -214,6 +215,8 @@ pub enum Part {
     Models,
     /// Also those without a shape.
     Favourites,
+    /// Those whose size the project corrects, together by what corrects them.
+    Corrected,
     /// The variants, and not the models.
     Variants,
     /// By its place among the categories.
@@ -235,6 +238,7 @@ impl Part {
 pub struct Counts {
     pub models: usize,
     pub favourites: usize,
+    pub corrected: usize,
     pub variants: usize,
     pub categories: Vec<usize>,
     pub files: usize,
@@ -266,8 +270,13 @@ pub struct Rows {
     shapeless: HashSet<usize>,
     /// Whether their model is there or not.
     favourites: HashSet<PathBuf>,
+    /// What corrects the size of each model, by its number: the rank of its group in the list.
+    corrected: HashMap<usize, usize>,
     /// The variants of each model, by its path.
     named: HashMap<PathBuf, Vec<Named>>,
+    /// The models that are not there any more and that have variants, by their numbers: they are not in
+    /// `list`, unless one is still chosen.
+    gone: HashMap<usize, Row>,
     /// The same as rows, those of a model one after the other, as they are looked for, and where each
     /// one is, by its number.
     variants: Vec<Row>,
@@ -298,8 +307,8 @@ pub struct Rows {
     order: Rc<[usize]>,
     /// Where each one is in `order`, by its number.
     shown: Vec<Option<usize>>,
-    /// The categories the list is cut in, or the numbers of the models when it is of variants, each
-    /// with how many rows it has.
+    /// The categories the list is cut in, the numbers of the models when it is of variants, or the ranks
+    /// of what corrects them, each with how many rows it has.
     groups: Vec<(usize, usize)>,
     counts: Counts,
     alone: Vec<(String, usize)>,
@@ -522,6 +531,31 @@ impl Rows {
         }
     }
 
+    /// These models are not on the disk any more, and have variants, which stay. To call before the variants
+    /// are given.
+    pub fn set_gone(&mut self, gone: Vec<Row>) {
+        self.gone.clear();
+        for mut row in gone {
+            let path = row.place.path.clone();
+            let there = self.at_path(&path).map(|at| self.list[at].number);
+            row.number = match there.or_else(|| self.left.get(&path).copied()) {
+                Some(number) => number,
+                None => {
+                    // As one that was there and left: it has its number when it comes back.
+                    let number = self.places.len();
+                    self.places.push(NOWHERE);
+                    self.index.add(row.entry.take());
+                    self.index.leave(&HashSet::from([number]));
+                    self.left.insert(path, number);
+                    number
+                }
+            };
+            row.entry = None;
+            row.is_lost = true;
+            self.gone.insert(row.number, row);
+        }
+    }
+
     /// These are the variants of the models, by their paths. Those that are new are said to have come
     /// `now`.
     pub fn set_variants(&mut self, named: HashMap<PathBuf, Vec<Named>>, now: Option<Instant>) {
@@ -567,12 +601,21 @@ impl Rows {
         let mut all = Vec::new();
         let named = mem::take(&mut self.named);
         for (path, variants) in &named {
-            let there = self.at_path(path).map(|at| &mut self.list[at]);
-            let Some(model) = there.filter(|row| !row.is_lost && !row.is_export) else {
-                continue;
+            let model = match self.at_path(path) {
+                Some(at) => {
+                    let row = &mut self.list[at];
+                    if row.is_export || row.is_lost && !self.gone.contains_key(&row.number) {
+                        continue;
+                    }
+                    row.variants = variants.len();
+                    row.clone()
+                }
+                None => {
+                    let gone = self.left.get(path).and_then(|it| self.gone.get(it));
+                    let Some(row) = gone else { continue };
+                    row.clone()
+                }
             };
-            model.variants = variants.len();
-            let model = model.clone();
             for Named { file, name } in variants {
                 let number = self.number_variant(model.number, file);
                 all.push(Row {
@@ -596,7 +639,14 @@ impl Rows {
         self.named = named;
         all.sort_by_cached_key(|row| {
             let (model, file) = &self.numbers[row.number - VARIANTS];
-            (self.places[*model], in_order(&row.name), file.clone())
+            // Those of the models that are gone are the last.
+            (
+                row.is_lost,
+                self.places[*model],
+                *model,
+                in_order(&row.name),
+                file.clone(),
+            )
         });
         // The model stands for the folders: its name finds its variants too.
         let paths = all.iter().map(|row| {
@@ -641,8 +691,9 @@ impl Rows {
         if let Some(on) = self.choice.on().map(|on| self.model_of(on))
             && out.contains(&on)
             && self.choice.count() == 1
+            && !self.gone.contains_key(&on)
         {
-            // Its variant goes with it.
+            // Its variant goes with it, unless it is known to stay.
             self.choice.choose(on, How::Alone, Vec::new);
         }
         if self.choice.count() > 1 {
@@ -743,6 +794,21 @@ impl Rows {
         self.look_at(self.part);
     }
 
+    /// What corrects each model that the project corrects, by its number.
+    pub fn set_corrected(&mut self, corrected: HashMap<usize, usize>) {
+        self.corrected = corrected;
+        self.look_at(self.part);
+    }
+
+    pub fn is_corrected_by(&self, corrected: &HashMap<usize, usize>) -> bool {
+        self.corrected == *corrected
+    }
+
+    /// Whether the project corrects a model, found or not.
+    pub fn has_corrected(&self) -> bool {
+        !self.corrected.is_empty()
+    }
+
     /// The favourites that were kept. To call before any model is there.
     pub fn set_favourites(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
         self.favourites = paths.into_iter().collect();
@@ -793,6 +859,14 @@ impl Rows {
     pub fn files(&self) -> impl Iterator<Item = &Row> {
         let there = self.list.iter().filter(|row| !row.is_export);
         there.filter(move |row| self.is_a_file(row))
+    }
+
+    /// The models and the files that are in the folder, by name, found or not.
+    pub fn there_now(&self) -> impl Iterator<Item = &Path> {
+        let is_there =
+            |row: &&Row| !row.is_lost && !row.is_export && !self.shapeless.contains(&row.number);
+        let there = self.list.iter().filter(is_there);
+        there.map(|row| row.place.path.as_path())
     }
 
     /// The scripts, by name, found or not.
@@ -894,6 +968,8 @@ impl Rows {
             let is_favourite = !is_aside && self.are_favourites(&[number]);
             counts.favourites += usize::from(is_favourite);
             let is_shapeless = self.shapeless.contains(&number);
+            let is_corrected = !is_shapeless && self.corrected.contains_key(&number);
+            counts.corrected += usize::from(is_corrected);
             if is_shapeless {
                 counts.shapeless += 1;
             } else if is_aside {
@@ -907,6 +983,7 @@ impl Rows {
             let is_in = match self.part {
                 Part::Models => !is_shapeless && !is_aside,
                 Part::Favourites => is_favourite,
+                Part::Corrected => is_corrected,
                 Part::Variants => false,
                 Part::Category(at) => !is_shapeless && !is_aside && category == Some(at),
                 Part::Files => !is_shapeless && is_aside && self.are_apart(),
@@ -920,7 +997,7 @@ impl Rows {
         for number in &self.found_variants {
             let model = self.model_of(*number);
             let category = self.categories.get(model).copied().flatten();
-            if is_filed && category.is_none() {
+            if is_filed && category.is_none() && !self.gone.contains_key(&model) {
                 continue;
             }
             counts.variants += 1;
@@ -948,7 +1025,7 @@ impl Rows {
                 Part::Favourites => is_favourite,
                 Part::Category(at) => !is_shapeless && !is_aside && category == Some(at),
                 Part::Files => !is_shapeless && is_aside && self.are_apart(),
-                Part::Shapeless => false,
+                Part::Shapeless | Part::Corrected => false,
             };
             if is_in {
                 order.push(*number);
@@ -968,6 +1045,15 @@ impl Rows {
             let groups = order
                 .chunk_by(|one, other| self.model_of(*one) == self.model_of(*other))
                 .map(|group| (self.model_of(group[0]), group.len()));
+            self.groups = groups.collect();
+        }
+        if self.part == Part::Corrected && !is_searched {
+            let rank = |number: &usize| self.corrected[number];
+            // By name in each.
+            order.sort_by_key(rank);
+            let groups = order
+                .chunk_by(|one, other| rank(one) == rank(other))
+                .map(|group| (rank(&group[0]), group.len()));
             self.groups = groups.collect();
         }
         self.shown = vec![None; self.places.len()];
@@ -1039,7 +1125,8 @@ impl Rows {
     }
 
     /// The categories the list is cut in, by their places, and how many models each has there. For
-    /// variants, it is cut in models, by their numbers.
+    /// variants, it is cut in models, by their numbers, and for those that are corrected, by the ranks that
+    /// [`Self::set_corrected`] was given.
     pub fn groups(&self) -> &[(usize, usize)] {
         &self.groups
     }
@@ -1050,7 +1137,10 @@ impl Rows {
 
     pub fn of_number(&self, number: usize) -> Option<&Row> {
         match number < VARIANTS {
-            true => self.list.get(*self.places.get(number)?),
+            true => {
+                let there = self.list.get(*self.places.get(number)?);
+                there.or_else(|| self.gone.get(&number))
+            }
             false => self.variants.get(*self.variants_at.get(&number)?),
         }
     }
@@ -1079,7 +1169,10 @@ impl Rows {
         let Some(variant) = &place.variant else {
             return self.at(place).map(|at| self.list[at].number);
         };
-        let model = self.find(&place.path)?.number;
+        let model = match self.find(&place.path) {
+            Some(row) => row.number,
+            None => *self.left.get(&place.path)?,
+        };
         let number = self.numbered.get(&(model, variant.clone()))?;
         self.variants_at.contains_key(number).then_some(*number)
     }
@@ -1093,6 +1186,18 @@ impl Rows {
     pub fn every(&self) -> Vec<(usize, PathBuf)> {
         let rows = self.list.iter().filter(|row| !row.is_export);
         rows.map(|row| (row.number, row.place.path.clone()))
+            .collect()
+    }
+
+    /// The models that have a size, with their numbers: neither those that left, nor the exports, nor the
+    /// files without a shape.
+    pub fn shaped(&self) -> Vec<(usize, PathBuf)> {
+        let rows = self
+            .list
+            .iter()
+            .filter(|row| !row.is_lost && !row.is_export);
+        rows.filter(|row| !self.shapeless.contains(&row.number))
+            .map(|row| (row.number, row.place.path.clone()))
             .collect()
     }
 
@@ -1182,6 +1287,24 @@ impl Rows {
             Some(number) => self.change(|_, choice| choice.choose(number, How::Alone, Vec::new)),
             None => false,
         }
+    }
+
+    /// What is chosen, to come back to it.
+    pub fn choice(&self) -> Choice {
+        self.choice.clone()
+    }
+
+    /// Chooses again what was chosen before, but for what left the list since. Whether the keys are on
+    /// another one.
+    pub fn choose_as(&mut self, before: &Choice) -> bool {
+        let is_there = before.on().is_some_and(|on| self.of_number(on).is_some());
+        is_there
+            && self.change(|rows, choice| {
+                *choice = before.clone();
+                if choice.count() > 1 {
+                    choice.keep(&rows.order);
+                }
+            })
     }
 
     /// None is chosen any more: the one that was may leave the list.

@@ -112,10 +112,11 @@ fn write(folder: &Folder, asked: OnView) -> Result<Step, Refused> {
         OnView::Keep {
             eyes,
             direction,
+            is_inside,
             over: Some(before),
             ..
         } => Step::Kept {
-            now: views.keep_over(&before, eyes, direction)?,
+            now: views.keep_over(&before, eyes, direction, is_inside)?,
             before: Some(before),
             made: Vec::new(),
         },
@@ -123,12 +124,13 @@ fn write(folder: &Folder, asked: OnView) -> Result<Step, Refused> {
             name,
             eyes,
             direction,
+            is_inside,
             over: None,
         } => {
             is_free(&views, &name, None)?;
             let made = views.not_there();
             Step::Kept {
-                now: views.keep(&name, eyes, direction)?,
+                now: views.keep(&name, eyes, direction, is_inside)?,
                 before: None,
                 made,
             }

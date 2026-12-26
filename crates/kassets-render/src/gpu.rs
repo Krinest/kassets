@@ -1,8 +1,8 @@
 //! The device everything is drawn with.
 
-use std::fmt;
 use std::thread;
 use std::time::Duration;
+use std::{error, fmt, iter};
 
 use wgpu::DeviceType;
 
@@ -86,7 +86,12 @@ pub enum Error {
     },
     Device(String),
     /// The device lacks something the pictures need.
-    Unsupported(String),
+    Unsupported {
+        /// On one line.
+        what: String,
+        /// All that is known of it, over many lines, for who looks for the cause.
+        whole: String,
+    },
     Size {
         width: u32,
         height: u32,
@@ -113,8 +118,8 @@ impl fmt::Display for Error {
                 }
             }
             Self::Device(reason) => write!(f, "the graphics device does not open: {reason}"),
-            Self::Unsupported(reason) => {
-                write!(f, "this graphics device cannot draw a model: {reason}")
+            Self::Unsupported { what, .. } => {
+                write!(f, "this graphics device cannot draw a model: {what}")
             }
             Self::Size { width, height } => {
                 write!(f, "this device cannot draw a picture of {width} x {height}")
@@ -126,7 +131,40 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl error::Error for Error {}
+
+impl Error {
+    /// What the device refuses. Its library says it over many lines, for who writes a program: what was
+    /// asked for, then each cause, then advice about its own functions.
+    pub(crate) fn unsupported(error: &wgpu::Error) -> Self {
+        let first = error::Error::source(error);
+        let causes = iter::successors(first, |error| error.source());
+        let causes = causes.filter_map(|error| {
+            let said = error.to_string();
+            said.lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .map(str::to_owned)
+        });
+        let causes: Vec<_> = causes.collect();
+        let whole = error.to_string();
+        Self::Unsupported {
+            what: match causes.is_empty() {
+                true => whole.split_whitespace().collect::<Vec<_>>().join(" "),
+                false => causes.join(": "),
+            },
+            whole,
+        }
+    }
+
+    /// All that is known of it, when there is more than what it says.
+    pub fn whole(&self) -> Option<&str> {
+        match self {
+            Self::Unsupported { what, whole } if what != whole => Some(whole),
+            _ => None,
+        }
+    }
+}
 
 /// Makes things on the device, or says that its memory is full.
 pub(crate) fn with_memory<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Error> {
@@ -143,7 +181,7 @@ pub(crate) fn with_support<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let made = with_memory(device, make);
     match pollster::block_on(scope.pop()) {
-        Some(error) => Err(Error::Unsupported(error.to_string())),
+        Some(error) => Err(Error::unsupported(&error)),
         None => made,
     }
 }
