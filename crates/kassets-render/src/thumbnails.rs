@@ -835,7 +835,7 @@ impl Shared {
         match version {
             Some(version) => {
                 known.size = size;
-                known.version = Some(version).filter(|_| !is_other);
+                known.version = (!is_other).then_some(version);
             }
             None => known.unmeasured = Some(job.round),
         }
