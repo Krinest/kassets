@@ -929,6 +929,7 @@ impl Library {
     fn close_tab(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
         let is_shown = id == self.tabs.shown() && id != LIBRARY;
         self.tabs.close(id);
+        self.guest_tab_closed(id, cx);
         if is_shown {
             self.turn_to_shown(window, cx);
         }

@@ -482,7 +482,7 @@ impl ModelView {
         }
         self.texturing.said.clear();
         if let Some(card) = &mut self.card {
-            card.read_again();
+            card.read_again(self.guesting.is_frozen());
         }
         cx.notify();
     }

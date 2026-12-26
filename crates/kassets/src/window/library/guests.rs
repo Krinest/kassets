@@ -1,6 +1,7 @@
 //! What the model that is worked on is compared with: another model of the folder, one of its
-//! variants, or the model itself without what is tried on it. It is read here, away from the window
-//! and after what is looked at, and nothing of it is written.
+//! variants, the model itself without what is tried on it, or as it is now. It is read here, away
+//! from the window and after what is looked at, and nothing of it is written. The model as it is now
+//! is not read: the view holds what it saw.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,6 +20,7 @@ use crate::window::choice::How;
 use crate::window::pictures::Shown;
 use crate::window::rows::Row;
 use crate::window::said::{Model, sentence};
+use crate::window::tabs::Id;
 use crate::window::variants::{NOT_KEPT, Of, as_was};
 use crate::window::view::{Ask, Guest, Offer, Who};
 
@@ -28,6 +30,8 @@ const LAST: usize = 5;
 const MOST: usize = 60;
 /// Of them, those that are kept for the files, which come after the models.
 const FILES: usize = 15;
+/// The first line of the list.
+const NOW: &str = "As it is now";
 
 #[derive(Default)]
 pub struct Guests {
@@ -38,6 +42,8 @@ pub struct Guests {
     turn: u64,
     /// The models that were looked at, the last one first.
     last: Vec<Row>,
+    /// The tab whose model is the guest as it was: it goes with that tab.
+    frozen_in: Option<Id>,
 }
 
 /// The guest, as it was when it was chosen: what is tried here since is not put on it.
@@ -54,6 +60,7 @@ impl Guests {
     /// Another folder is opened.
     pub fn leave(&mut self) {
         self.asked = None;
+        self.frozen_in = None;
         self.turn += 1;
         self.last.clear();
         if let Some(loader) = &self.loader {
@@ -81,6 +88,7 @@ impl Library {
             Ask::With(who) => self.compare_with(who, cx),
             Ask::End => {
                 self.guests.asked = None;
+                self.guests.frozen_in = None;
                 self.guests.turn += 1;
                 if let Some(loader) = &self.guests.loader {
                     loader.leave();
@@ -98,6 +106,7 @@ impl Library {
                 let who = Who {
                     of,
                     is_as_kept: false,
+                    is_now: false,
                 };
                 self.compare_with(&who, cx);
             }
@@ -186,6 +195,9 @@ impl Library {
     }
 
     pub(super) fn compare_with(&mut self, who: &Who, cx: &mut Context<Self>) {
+        if who.is_now {
+            return self.freeze(cx);
+        }
         self.guests.turn += 1;
         let asked = who.clone();
         let then = move |library: &mut Self,
@@ -201,6 +213,25 @@ impl Library {
         };
         if !self.read_variant(&who.of, then, cx) {
             self.compare_as(who, None, cx);
+        }
+    }
+
+    /// The model that is shown becomes its own guest, as it is now. Nothing reads it, and nothing that
+    /// is said of the disk, of the variants or of the sizes reaches it: it is asked for nothing.
+    fn freeze(&mut self, cx: &mut Context<Self>) {
+        self.guests.turn += 1;
+        self.guests.asked = None;
+        if let Some(loader) = &self.guests.loader {
+            loader.leave();
+        }
+        self.guests.frozen_in = Some(self.tabs.shown());
+        self.view.update(cx, |view, cx| view.freeze_guest(cx));
+    }
+
+    /// A tab was closed: the model as it was in it goes too.
+    pub(super) fn guest_tab_closed(&mut self, tab: Id, cx: &mut Context<Self>) {
+        if self.guests.frozen_in.take_if(|it| *it == tab).is_some() {
+            self.view.update(cx, |view, cx| view.end_comparing(cx));
         }
     }
 
@@ -230,6 +261,7 @@ impl Library {
             kept: (read.map(Arc::new)).or_else(|| trials.variants.get(&who.of).cloned()),
         };
         self.guests.asked = Some(asked);
+        self.guests.frozen_in = None;
         let guest = Guest::new(who, row.name, wears, changes);
         self.view
             .update(cx, |view, cx| view.expect_guest(guest, cx));
@@ -334,22 +366,13 @@ impl Library {
         });
     }
 
+    /// It can always be compared with itself as it is now.
     fn can_compare(&self, cx: &App) -> bool {
-        let view = self.view.read(cx);
-        let Some(shown) = view.shown() else {
-            return false;
-        };
-        let trials = &view.trials;
-        // Beside a file that is apart there is a script at least.
-        self.rows.len() > 1
-            || self.guests.last.len() > 1
-            || self.rows.files().next().is_some()
-            || !trials.variants.list(&shown.file).is_empty()
-            || trials.is_unkept(&trials.variants.worn(&shown.file))
+        self.view.read(cx).shown().is_some()
     }
 
-    /// Itself and its variants, the last models that were looked at, then those of the list. The files
-    /// that are apart come after all the models.
+    /// Itself as it is now, then itself and its variants, the last models that were looked at, then
+    /// those of the list. The files that are apart come after all the models.
     fn guests_offered(&self, cx: &App) -> Vec<Offer> {
         let view = self.view.read(cx);
         let Some(file) = view.shown().map(|shown| shown.file.clone()) else {
@@ -360,6 +383,17 @@ impl Library {
         let variants = trials.variants.list(&file).iter();
         let own = [Of::opened(&file)].into_iter();
         let own = own.chain(variants.map(|variant| Of::on(&file, variant)));
+        let changes = trials.of(&worn).cloned().unwrap_or_default();
+        let now = Offer {
+            who: Who {
+                of: worn.clone(),
+                is_as_kept: false,
+                is_now: true,
+            },
+            name: NOW.into(),
+            line: None,
+            picture: self.varying.picture(&worn, &changes),
+        };
         let own = own.filter_map(|of| {
             let is_worn = of == worn;
             // What is seen now is only of use beside what it was before the trial.
@@ -369,6 +403,7 @@ impl Library {
             let who = Who {
                 of,
                 is_as_kept: is_worn,
+                is_now: false,
             };
             let (name, changes) = self.worn_by(&who, None, cx);
             let picture = self.varying.picture(&who.of, &changes);
@@ -379,7 +414,7 @@ impl Library {
                 picture,
             })
         });
-        let mut offers: Vec<Offer> = own.collect();
+        let mut offers: Vec<Offer> = [now].into_iter().chain(own).collect();
         let (rows, last) = (&self.rows, &self.guests.last);
         let near = move || {
             let listed = (0..rows.len()).filter_map(move |index| rows.get(index));
@@ -458,6 +493,7 @@ impl Library {
             who: Who {
                 of: of.clone(),
                 is_as_kept: false,
+                is_now: false,
             },
             name: name.unwrap_or_else(|| row.name.clone()),
             line,
