@@ -151,7 +151,7 @@ const UNCHANGED: &str = "unchanged";
 /// The references of a project, and how its files are said.
 struct Project<'a> {
     references: References,
-    /// None when they are not understood: every model has then the size its file says.
+    /// None when they are not understood.
     scales: Option<Sizes>,
     /// The folder that was given, or the current one.
     folder: Folder,
@@ -272,7 +272,7 @@ impl Added {
                 let opened = asked.open(&limits)?;
                 let prepared = Prepared::new(&opened.folder, &opened.reading.model, &limits);
                 let camera = viewpoint.camera(&bounds(&prepared, &self.model)?, 1.0);
-                (camera, opened.scale())
+                (camera, Some(opened.scale()))
             }
         };
         let name = match &self.name {
@@ -283,7 +283,10 @@ impl Added {
             }
         };
         let references = &project.references;
-        let stood = Stood::new(camera.into(), scale);
+        let stood = Stood {
+            sight: camera.into(),
+            scale,
+        };
         let added = references.add(&real, &name, &picture, stood, placed);
         added.map_err(|why| failed(Path::new(&project.said(REFERENCES)), &why, "unwritable"))
     }
@@ -300,25 +303,27 @@ impl Project<'_> {
         path.to_string_lossy().into_owned()
     }
 
-    /// How many times the size of its file the project gives to a model.
-    fn scale_of(&self, model: &Path) -> f64 {
+    /// How many times the size of its file the project gives to a model, by its real path. None when it
+    /// is not known.
+    fn scale_of(&self, model: &Path) -> Option<f64> {
         if is_script(model) {
-            return 1.0;
+            return Some(1.0);
         }
-        self.scales
-            .as_ref()
-            .and_then(|it| it.of(model))
-            .map_or(1.0, |it| it.factor)
+        let correction = self.scales.as_ref()?.of(model);
+        Some(correction.map_or(1.0, |it| it.factor))
     }
 
     fn entry(&self, reference: &Reference, is_removed: bool) -> Entry {
         let references = &self.references;
+        // As `render` does: without a size that is understood, a model has the one of its file.
+        let scale = self.scale_of(&references.model_of(reference));
+        let sight = reference.stood.at(scale.unwrap_or(1.0));
         Entry {
             name: reference.name.clone(),
             file: file_of(reference),
             model: self.by_folder(reference.model.clone()),
             picture: reference.picture.clone(),
-            camera: Camera::from(reference.stood.at(self.scale_of(&reference.model))).into(),
+            camera: Camera::from(sight).into(),
             place: reference.placed.way.key(),
             opacity: reference.placed.opacity,
             r#move: reference.placed.moved,

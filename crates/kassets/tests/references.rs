@@ -313,6 +313,18 @@ fn taking_the_correction_back_gives_the_same_place() {
     let (_, _, told) = home.render(&["--reference", "Far"]);
     assert!((distance(&told) - 2.4517).abs() < 1e-6, "{told}");
 
+    // One that is kept while nothing says the size does not say it either.
+    home.put("project/kassets.toml", b"scale = 1\n");
+    home.add("../photo.png", &["--name", "Unknown"]);
+    let has_no_size = |(name, text): (String, Vec<u8>)| {
+        name.starts_with("unknown") && !common::text(&text).contains("model_scale")
+    };
+    let files = home
+        .files()
+        .into_iter()
+        .filter(|(name, _)| name.ends_with(".toml"));
+    assert_eq!(files.map(has_no_size).filter(|it| *it).count(), 1);
+
     home.put("project/kassets.toml", b"");
     assert!(home.render(&["--reference", "photo"]).1 == before);
     let (_, _, told) = home.render(&["--reference", "Far"]);

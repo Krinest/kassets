@@ -904,19 +904,29 @@ impl ModelView {
         }
     }
 
-    /// The model is about to have another size, for which the camera waits. One that is where the picture
-    /// was taken from goes with it: the picture lies on the model all the same.
-    pub(super) fn stay_in_the_reference(&mut self, now: Instant) {
-        let Some(laying) = self.laying().filter(|_| !self.is_elsewhere()) else {
+    /// The model that was framed last is about to have another size, for which the camera waits. One
+    /// that is where the picture was taken from goes with the model: the picture lies on it all the same.
+    pub(super) fn stay_in_the_reference(&mut self) {
+        // The model may be on its way to the picture: it is known by its file.
+        let file = &self.pose.file;
+        let goes = self.placing.goes_to.as_ref();
+        if self.guesting.is_there() || goes.is_some_and(|(to, _)| to == file) {
+            return;
+        }
+        let Some(laying) = self.placing.on(file) else {
             return;
         };
         let is_by_hand = !self.pose.is_at_eye_level() && self.pose.named().is_none();
-        // One that is not kept yet has the camera that it was laid with.
-        let is_laid = laying.stood.is_none() && self.is_under_a_picture() && is_by_hand;
-        let laid = is_laid.then(|| self.pose.stood(now));
-        let file = self.shown.as_ref().map(|shown| shown.file.clone());
-        if let Some(goes_to) = file.zip(laying.stood.or(laid)) {
-            self.placing.goes_to = Some(goes_to);
+        let is_there = match laying.stood {
+            Some(stood) => self.pose.is_seen_by(&self.camera_of(&stood)),
+            // One that is not kept yet has the camera that it was laid with.
+            None => laying.placed.way == Way::Over && is_by_hand,
+        };
+        if is_there {
+            // What does not say the size it was for is said by the view.
+            let said = laying.stood.filter(|stood| stood.scale.is_some());
+            let stood = said.unwrap_or_else(|| self.pose.goes_to());
+            self.placing.goes_to = Some((file.clone(), stood));
         }
     }
 
