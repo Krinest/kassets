@@ -47,7 +47,7 @@ struct Cli {
     /// Print the version
     #[arg(long)]
     version: bool,
-    /// Open the window on this folder. Without it, on the one opened last
+    /// Open the window on this folder. Without it, on the list of the recent ones
     // Its own id: under the one of a global `--folder` of a command, clap would fill it with it.
     #[arg(id = "opened", value_name = "FOLDER")]
     folder: Option<PathBuf>,
