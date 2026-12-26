@@ -433,6 +433,9 @@ cuts round things a little otherwise. The tests also run the three scripts of th
 lowest and at its highest. The CI checks those scripts, and those that `ka api` shows, against [its
 types](#in-an-editor), in strict mode.
 
+[`corner.luau`](../assets/demo/corner/corner.luau) puts that chair in a corner to read in: it is the example of an
+[assembly](assemblies.md).
+
 ## Closed in
 
 A script is a program, and it comes with a folder that somebody else made. Two walls: it is run only when

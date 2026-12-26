@@ -17,6 +17,7 @@ and under which licence. `tools/private-check.sh` refuses one that is not listed
 | `assets/demo/chair.glb` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/chair_simple.fbx` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/chair_simple.glb` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/corner/*.luau`, with `chair.luau` and `caster.luau` beside it | Kassets, written for it: what they make is made by them alone, but for the textures below | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/textures/brushed_metal_basecolor.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/textures/brushed_metal_normal.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/textures/brushed_metal_roughness.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |

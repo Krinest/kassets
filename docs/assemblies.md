@@ -1,7 +1,11 @@
 # Assemblies
 
-This is a design: nothing of it is built, but for what [is said to work today](#what-works-today). An assembly
-is an object made of other objects: a shelf with its books, a table with its chairs, a street with its lamps.
+An assembly is an object made of other objects: a shelf with its books, a table with its chairs, a street with its
+lamps. This page says how it is made, [what works today](#what-works-today), and what [does not exist
+yet](#in-which-order).
+
+**One to open**: [`corner.luau`](../assets/demo/corner/corner.luau), a corner to read in, made of the demo chair, a
+bookcase that is made of books, a table and a lamp. `ka assets/demo` shows it with its parts, which are models too.
 
 **What is decided, in short**
 

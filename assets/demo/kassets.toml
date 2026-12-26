@@ -1,0 +1,3 @@
+# An assembly is judged by what its file holds: each mesh once, however many books there are.
+[limits.categories."Corner"]
+unique_triangles = 30000

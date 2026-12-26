@@ -489,6 +489,50 @@ fn nothing_is_said_of_the_demo_and_of_the_scripts_of_the_documents() {
     }
 }
 
+/// The object made of others, each of its scripts with its settings at their limits.
+#[test]
+fn the_demo_assembly_has_no_fault() {
+    for name in ["corner", "bookcase", "book", "lamp", "side_table"] {
+        let file = format!("corner/{name}.luau");
+        let output = run(&demo(), &["validate", &file, "--folder", ".", "--json"]);
+        let found = document(&output);
+        assert_eq!(found["models"][0]["findings"], json!([]), "{name}");
+        ended(&output, 0);
+    }
+
+    let output = run(
+        &demo(),
+        &["inspect", "corner/corner.luau", "--folder", ".", "--json"],
+    );
+    let found = document(&output);
+    let made_of = |script: &str| -> Vec<u64> {
+        let sources = found["sources"].as_array().unwrap().iter();
+        let sources = sources.filter(|it| it["script"] == script);
+        sources
+            .map(|it| it["occurrences"].as_u64().unwrap())
+            .collect()
+    };
+    for script in [
+        "corner/corner.luau",
+        "corner/bookcase.luau",
+        "corner/side_table.luau",
+        "corner/lamp.luau",
+        "chair.luau",
+    ] {
+        assert_eq!(made_of(script), [1], "{script}");
+    }
+    // Six kinds that are shown many times, and the one on the table.
+    let books = made_of("corner/book.luau");
+    assert_eq!(books.len(), 7, "{books:?}");
+    assert!(books.iter().sum::<u64>() > 40, "{books:?}");
+
+    // Judged by what is held once: what is drawn goes over the number.
+    let [drawn, unique] =
+        ["triangles", "unique_triangles"].map(|field| found[field].as_u64().unwrap());
+    println!("{drawn} triangles, {unique} unique");
+    assert!(unique <= 30_000 && 30_000 < drawn, "{drawn}, {unique}");
+}
+
 #[test]
 fn an_inspection_takes_the_settings_of_a_script() {
     let project = project(&[("bench.luau", BENCH)]);
