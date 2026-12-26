@@ -49,6 +49,18 @@ pub struct Tree {
     /// What it is made of, the script itself first. Empty for one that is made of itself alone.
     sources: Vec<Source>,
     has_labels: bool,
+    /// How many objects the model has.
+    objects: usize,
+}
+
+/// How many of each: `2 parts, 1 setting`. What is not there is not said.
+fn of_each(counts: &[(usize, &str)]) -> String {
+    let there = counts.iter().filter(|(count, _)| *count > 0);
+    let said = there.map(|(count, what)| match count {
+        1 => format!("1 {what}"),
+        many => format!("{many} {what}s"),
+    });
+    said.collect::<Vec<_>>().join(", ")
 }
 
 /// What of the list is not as it was kept.
@@ -81,16 +93,8 @@ impl Unkept {
 
     /// How many of each: `2 parts, 1 setting`. None when nothing can be counted.
     pub fn counted(&self) -> Option<String> {
-        let count = |count: usize, what: &str| match count {
-            0 => None,
-            1 => Some(format!("1 {what}")),
-            many => Some(format!("{many} {what}s")),
-        };
-        let parts = count(self.count, "part");
-        let all: Vec<String> = (parts.into_iter())
-            .chain(count(self.settings.len(), "setting"))
-            .collect();
-        (!all.is_empty()).then(|| all.join(", "))
+        let said = of_each(&[(self.count, "part"), (self.settings.len(), "setting")]);
+        (!said.is_empty()).then_some(said)
     }
 }
 
@@ -332,6 +336,7 @@ impl Tree {
             root,
             sources,
             has_labels: objects.iter().any(|object| object.label.is_some()),
+            objects: objects.len(),
         }
     }
 
@@ -439,6 +444,31 @@ impl Tree {
     /// How many pieces the model has.
     pub fn count(&self) -> usize {
         self.pieces(0).count()
+    }
+
+    /// How many parts it has: its objects, as `ka inspect` and the limits count them.
+    pub fn objects(&self) -> usize {
+        self.objects
+    }
+
+    /// What these rows are, with all they hold: `2 parts, 1 material`. A material counts when its
+    /// object does not, and a zone when it is one of them.
+    fn counted(&self, rows: &[usize]) -> String {
+        if rows == [0] {
+            return of_each(&[(self.objects, "part")]);
+        }
+        let held = |row: &usize| *row..self.parts.get(*row).map_or(*row, |it| it.end);
+        let all: HashSet<usize> = rows.iter().flat_map(held).collect();
+        let is_object = |row: &usize| self.parts[*row].object.is_some();
+        let is_zone = |row: &usize| self.parts[*row].is_zone();
+        let objects = all.iter().filter(|row| is_object(row)).count();
+        let zones = rows.iter().filter(|row| is_zone(row)).count();
+        let materials = all.iter().filter(|row| !is_object(row) && !is_zone(row));
+        // Those of the one object that is chosen are said: it is a single part.
+        let is_one = rows.len() == 1 && objects == 1;
+        let is_apart = |row: &&usize| self.parts[**row].up.is_none_or(|up| !all.contains(&up));
+        let materials = materials.filter(|row| is_one || is_apart(row)).count();
+        of_each(&[(objects, "part"), (materials, "material"), (zones, "zone")])
     }
 
     /// The material of one object that a piece is.
@@ -1189,10 +1219,6 @@ impl Parts {
     pub fn said(&self) -> Option<Said> {
         let on = self.on()?;
         let part = self.tree.get(on)?;
-        let pieces = |count: usize| match count {
-            1 => "1 part".to_owned(),
-            many => format!("{many} parts"),
-        };
         let objects = |count: usize| match count {
             1 => "1 object".to_owned(),
             many => format!("{many} objects"),
@@ -1209,7 +1235,7 @@ impl Parts {
         if self.chosen.len() > 1 {
             return Some(Said {
                 name: format!("{} chosen", self.chosen.len()).into(),
-                what: pieces(self.pieces().len()).into(),
+                what: self.tree.counted(&self.chosen).into(),
                 everywhere,
                 ..Said::default()
             });
@@ -1233,7 +1259,7 @@ impl Parts {
                     None => format!("{} · 1 object", name_of(material)),
                 }
             }
-            None => pieces(self.tree.pieces(on).count()),
+            None => self.tree.counted(&[on]),
         };
         let holder = self.holder().and_then(|up| match up {
             0 => Some(WHOLE.into()),

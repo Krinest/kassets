@@ -358,8 +358,8 @@ impl Library {
                     true => &view.pose,
                     false => self.tabs.pose(tab),
                 };
-                let camera = pose.camera(cx.background_executor().now());
-                let writing = view.reference_to_keep(file, name.clone(), camera)?;
+                let stood = pose.stood(cx.background_executor().now());
+                let writing = view.reference_to_keep(file, name.clone(), stood)?;
                 (name, writing)
             }
         };

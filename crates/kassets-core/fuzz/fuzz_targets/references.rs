@@ -22,7 +22,10 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
         Ok(reference) => {
             assert!(reference.model.starts_with(root));
             assert!(!reference.picture.contains('/'));
-            assert_eq!(reference.sight.check(), Ok(()));
+            assert_eq!(reference.stood.check(), Ok(()));
+            for scale in [1e-6, 1.0, 1e6] {
+                assert_eq!(reference.stood.at(scale).check(), Ok(()));
+            }
             assert_eq!(reference.placed.check(), Ok(()));
         }
         Err(why) => assert!(!why.to_string().is_empty()),
