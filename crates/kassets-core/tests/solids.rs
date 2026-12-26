@@ -1546,7 +1546,14 @@ fn the_rims_of_a_hole_are_round() {
         "{said}"
     );
     let near = rectangle([0.067, 0.0], 0.05, 0.05);
-    let said = extruded(&plate, slice::from_ref(&near), 0.02, 0.005, Detail::Fine, budget);
+    let said = extruded(
+        &plate,
+        slice::from_ref(&near),
+        0.02,
+        0.005,
+        Detail::Fine,
+        budget,
+    );
     let said = said.err().map(|refusal| refusal.what).unwrap_or_default();
     assert!(
         said.starts_with("\"round\" is 0.005, and with it hole 1") && said.contains("the outline"),
