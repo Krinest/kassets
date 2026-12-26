@@ -303,8 +303,9 @@ repeat is a `for`.
 - **What comes off is a part with a name**, as `head` above: it has its node, its pivot, and what it holds.
   Kassets does not mark it: which parts come off is a rule of the game, and a list of names there says it.
 - **A volume** is a box that is carried and not drawn: `ka.volume(name, width, height, depth)` gives a point,
-  placed as a point is, with that box around its pivot and along its axes. It is in no budget, takes no room in
-  the size of the model, and has no meaning. Its size is that of the file once [the project corrected
+  placed as a point is, with that box around its pivot and along its axes. It is in no budget of triangles,
+  textures or size, takes no room in the size of the model, and has no meaning; it is a part among the
+  [`parts`](kassets-toml.md#limits), as a point is. Its size is that of the file once [the project corrected
   it](kassets-toml.md#scale), and follows the size of what holds it. `ka inspect` gives it, and the window [draws its
   outline](window.md#points-and-pivots) with the points. Another shape is a mesh, that the author can name as their
   tool wants: it is drawn and counted.
@@ -323,6 +324,8 @@ repeat is a `for`.
 | Volume | A point, with `kassets_volume = [w, h, d]` in its `extras` | A `Null`, with a property `KassetsVolume` of three numbers, in centimetres |
 | Lost | The labels, the source, the settings, the layers | The same, and [what an FBX always loses](scripts.md#what-an-fbx-asks) |
 
+- **What shows nothing in the file of another tool is left out**, and a volume on it with it: only a file of
+  Kassets has points.
 - **What is lost is said as today**, a sentence each. `ka export`, and `ka inspect --variant` before it, say
   `the labels are not written: the parts go by their names`: once for a model, and only when a part that is written has
   one. The window says it too, before an export and after it. The source and the settings are not said.

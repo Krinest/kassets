@@ -83,7 +83,8 @@ return ka.model({
 - **What moves is a part made around what it turns on**, then put in its place: a door around its hinge.
 - `ka.point("light")` is a place without a shape, where a game will attach something. The window shows it with
   Shift P; no picture of `ka render` does. `ka.volume("reach", 0.6, 1.2, 0.5)` is the same with a box around it, for
-  whatever the game makes of it: it is never drawn, and counts in no budget.
+  whatever the game makes of it: it is never drawn, and counts in no budget of triangles, textures or size; it is a
+  part among the `parts` of `[limits]`, as a point is.
 
 ## Settings
 
