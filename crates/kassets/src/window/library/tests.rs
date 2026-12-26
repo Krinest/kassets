@@ -29,6 +29,7 @@ mod looks;
 mod nothing_lost;
 mod panel;
 mod pixels;
+mod recent;
 mod references;
 mod scaling;
 mod script_side;
