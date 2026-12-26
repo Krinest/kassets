@@ -409,6 +409,41 @@ fn a_changed_texture_or_variant_too() {
     workshop.assert_state("unknown", 3);
 }
 
+/// The variant of the feet that `ROOM` places.
+fn feet(colour: &str) -> String {
+    format!(
+        "version = 1\nname = \"Feet\"\nmodel = \"furniture/feet.luau\"\n\n\
+         [[change]]\non = \"model\"\ntint = \"{colour}\"\n"
+    )
+}
+
+/// A script that places a variant of another one, once it is exported.
+fn placed() -> Workshop {
+    let workshop = Workshop::new();
+    let room = "\
+local feet = require('./feet')
+return ka.model({ version = 1, make = function()
+	return ka.part('room', { feet:make({}, { variant = 'feet-1a2b' }) })
+end })
+";
+    workshop.put("furniture/room.luau", room);
+    workshop.put("kassets/variants/feet-1a2b.toml", feet("#aa0000"));
+    ended(&workshop.run(&["export", "furniture/room.luau"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    workshop
+}
+
+#[test]
+fn an_export_is_late_when_its_variant_changes() {
+    let workshop = placed();
+    let file = "kassets/variants/feet-1a2b.toml";
+    workshop.assert_state("up_to_date", 0);
+    workshop.put(file, feet("#0000aa"));
+    workshop.assert_state("out_of_date", 1);
+    workshop.put(file, feet("#aa0000"));
+    workshop.assert_state("up_to_date", 0);
+}
+
 #[test]
 fn a_date_alone_changes_nothing() {
     let workshop = Workshop::exported();
