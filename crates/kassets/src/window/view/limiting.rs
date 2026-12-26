@@ -901,6 +901,7 @@ impl ModelView {
             .pt(px(4.0))
             .pb(px(12.0))
             .children(children)
+            .test_support()
     }
 
     /// Whether what the page says is about the model beside.
