@@ -1,15 +1,17 @@
 //! `ka export`: the model of a script in a GLB or an FBX, with a record of what it was made from, and
 //! the exports of a project that are out of date.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use kassets_core::export::{self, Seen};
 use kassets_core::exports::{
     self, Checked, Export, ExportError, Exports, Inputs, KeptError, Listed, Origin, Place, Written,
 };
 use kassets_core::facts::{self, Facts};
 use kassets_core::glb::{self, WriteError};
+use kassets_core::pieces::{self, Format, Pieces};
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
 use kassets_core::{Finding, Folder, Limits, Model, changes::Places, fbx, is_fbx, is_model, zones};
@@ -42,8 +44,19 @@ pub struct Options {
     /// With a variant of the script, by its name or by its file
     #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
     variant: Option<String>,
+    /// In pieces: a file for each source, in `<name>_pieces`, and a description of where each
+    /// occurrence goes, `<name>.json`, which `--to` then names. `--pieces=fbx` writes FBX pieces
+    #[arg(
+        long,
+        value_name = "FORMAT",
+        value_enum,
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "glb"
+    )]
+    pieces: Option<PiecesFormat>,
     /// Write again all the exports of the project that are out of date
-    #[arg(long, conflicts_with_all = ["model", "to", "settings", "detail", "variant"])]
+    #[arg(long, conflicts_with_all = ["model", "to", "settings", "detail", "variant", "pieces"])]
     all: bool,
     /// With `--all`, only say which are out of date: no script is run and nothing is written. The exit
     /// code is 1 when there is one
@@ -53,6 +66,21 @@ pub struct Options {
     /// With `--all`, run the scripts this time, whether the project is trusted or not
     #[arg(long, requires = "all", conflicts_with_all = ["check", "model"])]
     trust: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PiecesFormat {
+    Glb,
+    Fbx,
+}
+
+impl From<PiecesFormat> for Format {
+    fn from(format: PiecesFormat) -> Self {
+        match format {
+            PiecesFormat::Glb => Self::Glb,
+            PiecesFormat::Fbx => Self::Fbx,
+        }
+    }
 }
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
@@ -72,6 +100,11 @@ struct Report {
     /// The root of the project, a whole path.
     project: String,
     variant: Option<Named>,
+    /// The pieces, from the root of the project. None for a model in one file.
+    pieces: Option<Vec<String>>,
+    /// The pieces of before that are no longer used and were taken away, from the root of the
+    /// project.
+    removed: Vec<String>,
     /// False when the file and its record were as they are already.
     written: bool,
     /// Those of the model, as `inspect` says them.
@@ -91,15 +124,32 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         let what = "a zone is exported with the variant that holds it, and not with --set";
         return Err(Failure::usage(what));
     }
+    let in_pieces = options.pieces.map(Format::from);
     if let Some(to) = &options.to {
-        exports::check_format(to).map_err(|error| refused(to, &error))?;
+        let checked = match in_pieces {
+            Some(_) => exports::check_description(to),
+            None => exports::check_format(to),
+        };
+        checked.map_err(|error| refused(to, &error))?;
     }
     let script = Script::named(model, options.folder.as_deref())?;
     let exports = Exports::of(script.folder()).map_err(|error| not_kept(model, &error))?;
     let to = match &options.to {
-        Some(to) => Some(exports.file_at(to).map_err(|error| refused(to, &error))?),
+        Some(to) => {
+            let at = match in_pieces {
+                Some(_) => exports.description_at(to),
+                None => exports.file_at(to),
+            };
+            Some(at.map_err(|error| refused(to, &error))?)
+        }
         None => None,
     };
+    if let (Some(_), Some(None), Some(to)) = (in_pieces, &to, &options.to) {
+        // Without it, nothing would say which pieces are those of Kassets.
+        let what =
+            "pieces are written in the project only: its record says which are those of Kassets";
+        return Err(Failure::usage_of(to, what));
+    }
     let asked = Asked {
         model,
         folder: options.folder.as_deref(),
@@ -108,14 +158,16 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         trial: false,
     };
     let opened = asked.open_script(&script)?;
-    let made = Made::of(&exports, &asked, &opened)?;
+    let made = Made::of(&exports, &asked, &opened, in_pieces)?;
 
-    let mut lost = made.lost;
+    let mut lost = made.lost.clone();
+    let mut removed = Vec::new();
+    let mut pieces = None;
     let (file, record, is_unchanged) = if let (Some(None), Some(to)) = (&to, &options.to) {
         let written = if is_fbx(to) {
-            fbx::write(&made.seen, to, false)
+            fbx::write(&made.seen.model, to, false)
         } else {
-            glb::write(&made.seen, to, &glb::Options::default())
+            glb::write(&made.seen.model, to, &glb::Options::default())
         };
         let written = written.map_err(|error| refused(to, &ExportError::Model(error)))?;
         lost.extend(written.lost);
@@ -128,21 +180,32 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
             None => {
                 let (variant, detail) = (opened.variant.as_ref(), options.making.detail());
                 let file = exports.default_file(&opened.real, variant, detail);
-                file.map_err(|error| not_kept(model, &error))?
+                let file = file.map_err(|error| not_kept(model, &error))?;
+                match (in_pieces, file.strip_suffix(".glb")) {
+                    (Some(_), Some(stem)) => format!("{stem}.json"),
+                    _ => file,
+                }
             }
         };
         let written = exports.target(&made.origin, &file, is_named);
-        let written = written.and_then(|(file, before)| {
-            exports.write(&made.origin, &file, before.as_ref(), &made.seen)
-        });
+        let written =
+            written.and_then(|(file, before)| made.write(&exports, &opened, &file, before));
         let written = written.map_err(|error| refused(Path::new(&file), &error))?;
         let Written {
             export,
             is_unchanged,
             lost: of_file,
             undo: _,
+            removed: taken_away,
+            left,
         } = written;
         lost.extend(of_file);
+        for left in &left {
+            let what = "it is no longer used, and was changed since it was written: it is left";
+            output::message_line("warning", Some(left), None, what);
+        }
+        removed = taken_away;
+        pieces = in_pieces.map(|_| export.piece_files());
         let record = export.record_path();
         (export.file, Some(record), is_unchanged)
     };
@@ -153,11 +216,15 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
                     say that it is out of date";
         output::message_line("warning", Some(&file), None, what);
     }
-    let line = match (&record, is_unchanged) {
+    let mut line: String = removed
+        .iter()
+        .map(|it| format!("{}: no longer used, taken away\n", shown(it)))
+        .collect();
+    line.push_str(&match (&record, is_unchanged) {
         (Some(record), false) => format!("{}: written, {} says it\n", shown(&file), shown(record)),
         (_, true) => format!("{}: up to date already\n", shown(&file)),
         (None, _) => format!("{}: written\n", shown(&file)),
-    };
+    });
     if !json {
         return Ok(output::print(&line, Code::Done));
     }
@@ -166,6 +233,8 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         record,
         project: exports.root().display().to_string(),
         variant: opened.variant.map(Named::from),
+        pieces,
+        removed,
         written: !is_unchanged,
         findings: made.findings,
         lost,
@@ -174,16 +243,25 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
 }
 
 /// The model of a script as it is written.
-struct Made {
+struct Made<'a> {
     origin: Origin,
-    seen: Model,
+    seen: Seen,
+    /// The model the changes were put on, with its zones.
+    changed: Cow<'a, Model>,
     findings: Vec<Finding>,
     lost: Vec<String>,
+    /// How its pieces are written, for an export in pieces.
+    pieces: Option<Format>,
 }
 
-impl Made {
+impl<'a> Made<'a> {
     /// What is not right in the changes is said on the error output.
-    fn of(exports: &Exports, asked: &Asked, opened: &Opened) -> Result<Self, Failure> {
+    fn of(
+        exports: &Exports,
+        asked: &Asked,
+        opened: &'a Opened,
+        pieces: Option<Format>,
+    ) -> Result<Self, Failure> {
         let settings = asked.making.given(&opened.settings);
         let files: Vec<PathBuf> = opened.used.iter().chain(&opened.missing).cloned().collect();
         let inputs = Inputs {
@@ -194,7 +272,10 @@ impl Made {
             files: &files,
         };
         // First: what changes while the pictures are read is then seen.
-        let origin = exports.origin(&inputs);
+        let origin = match pieces {
+            Some(format) => exports.origin_in_pieces(&inputs, format),
+            None => exports.origin(&inputs),
+        };
         let origin = origin.map_err(|error| refused(asked.model, &error))?;
         if !origin.elsewhere.is_empty() {
             let what = match origin.elsewhere.len() {
@@ -208,19 +289,65 @@ impl Made {
         }
 
         let findings = Facts::of(asked.model, &opened.reading, &opened.folder)?.findings;
-        let seen = seen(asked, opened)?;
+        let (changed, mut seen) = seen_on(asked, opened)?;
+        // The description of the pieces holds them.
+        if pieces.is_none() {
+            seen.say_labels(&opened.made_of);
+        }
         Ok(Self {
             origin,
-            seen: seen.model,
+            lost: seen.lost.clone(),
+            seen,
+            changed,
             findings,
-            lost: seen.lost,
+            pieces,
         })
+    }
+
+    /// Writes it in its file, or in pieces with their description.
+    fn write(
+        &self,
+        exports: &Exports,
+        opened: &Opened,
+        file: &str,
+        before: Option<Export>,
+    ) -> Result<Written, ExportError> {
+        let Some(format) = self.pieces else {
+            return exports.write(&self.origin, file, before.as_ref(), &self.seen.model);
+        };
+        let pieces = self.cut(exports, opened, file, format)?;
+        exports.write_pieces(&self.origin, file, before.as_ref(), &pieces)
+    }
+
+    fn cut(
+        &self,
+        exports: &Exports,
+        opened: &Opened,
+        file: &str,
+        format: Format,
+    ) -> Result<Pieces, ExportError> {
+        let folder = pieces::folder_of(Path::new(file));
+        let folder = folder.ok_or_else(|| ExportError::Description(file.to_owned()))?;
+        let of = pieces::Of {
+            model: &self.changed,
+            changes: &opened.changes,
+            made_of: &opened.made_of,
+            root: exports.root(),
+        };
+        pieces::cut(&of, &self.seen, &folder, format).map_err(ExportError::Model)
     }
 }
 
 /// The model with its changes, as a file holds it. The parts that they say and that are gone are said
 /// on the error output.
 pub(crate) fn seen(asked: &Asked, opened: &Opened) -> Result<Seen, Failure> {
+    let (_, mut seen) = seen_on(asked, opened)?;
+    seen.say_labels(&opened.made_of);
+    Ok(seen)
+}
+
+/// The same, with the model the changes were put on.
+fn seen_on<'a>(asked: &Asked, opened: &'a Opened) -> Result<(Cow<'a, Model>, Seen), Failure> {
     let (model, unfound) = zones::on(&opened.reading.model, &opened.changes);
     let places = Places::of(&model);
     for gone in variants::gone(&model, &places, &opened.known, &opened.changes) {
@@ -231,9 +358,8 @@ pub(crate) fn seen(asked: &Asked, opened: &Opened) -> Result<Seen, Failure> {
     }
     let looks = places.looks(&opened.changes);
     let seen = export::as_seen(&model, &looks, &opened.folder, &Limits::default());
-    let mut seen = seen.map_err(|error| refused(asked.model, &ExportError::Model(error)))?;
-    seen.say_labels(&opened.made_of);
-    Ok(seen)
+    let seen = seen.map_err(|error| refused(asked.model, &ExportError::Model(error)))?;
+    Ok((model, seen))
 }
 
 /// What is not right in a model, and what its file does not hold.
@@ -258,6 +384,8 @@ fn refused(file: &Path, error: &ExportError) -> Failure {
         | ExportError::Foreign(_)
         | ExportError::NotAsWritten(_)
         | ExportError::Picture(_)
+        | ExportError::Piece(_)
+        | ExportError::Description(_)
         | ExportError::Case(_)
         | ExportError::Twice(_)
         | ExportError::Model(WriteError::Foreign(_)) => (Code::Usage, "usage"),
@@ -544,9 +672,13 @@ fn write_again(
             trial: false,
         };
         let opened = asked.open_script(&Script::of(script, &given))?;
-        let made = Made::of(exports, &asked, &opened)?;
-        let written = exports.write(&made.origin, &entry.file, Some(export), &made.seen);
+        let made = Made::of(exports, &asked, &opened, export.pieces())?;
+        let written = made.write(exports, &opened, &entry.file, Some(export.clone()));
         let written = written.map_err(|error| refused(Path::new(&entry.file), &error))?;
+        for left in &written.left {
+            let what = "it is no longer used, and was changed since it was written: it is left";
+            output::message_line("warning", Some(left), None, what);
+        }
         let mut lost = made.lost;
         lost.extend(written.lost);
         say(&given, &made.findings, &lost);

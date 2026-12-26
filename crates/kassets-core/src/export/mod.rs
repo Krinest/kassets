@@ -156,7 +156,7 @@ fn cut(model: &Model) -> Option<Model> {
     Some(cut)
 }
 
-fn maps_mut(material: &mut Material) -> [&mut Option<Map>; 7] {
+pub(crate) fn maps_mut(material: &mut Material) -> [&mut Option<Map>; 7] {
     [
         &mut material.base_color_map,
         &mut material.opacity_map,

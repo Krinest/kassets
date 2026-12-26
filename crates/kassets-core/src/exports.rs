@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf, absolute};
 use std::time::SystemTime;
 use std::{fmt, mem, str};
 
-use toml_edit::{Array, Item, Value};
+use toml_edit::{Array, InlineTable, Item, Value};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::changes::text::{self, Read, TextError};
@@ -24,6 +24,7 @@ use crate::glb::disk::{Document, folder_of};
 use crate::glb::{self, WriteError};
 use crate::kept::{self, Files};
 use crate::own_file::refusal;
+use crate::pieces::{Format, Pieces};
 use crate::rewrite::{self, Step, Stopped, Why};
 use crate::solids::Detail;
 use crate::variants::{VARIANTS, Variant, VariantError, Variants};
@@ -49,6 +50,7 @@ const CONTENT: &str = "content";
 const SIZE: &str = "size";
 const SOURCES: &str = "sources";
 const PICTURES: &str = "pictures";
+const PIECES: &str = "pieces";
 
 const FINE: &str = "fine";
 const LIGHT: &str = "light";
@@ -90,6 +92,8 @@ pub struct Export {
     sources: BTreeSet<String>,
     /// Those that are beside the file, from its folder. They are looked for where the file is now.
     pictures: BTreeSet<String>,
+    /// Those of an export in pieces, from the folder of its description, with their contents.
+    pieces: BTreeMap<String, String>,
     bytes: Vec<u8>,
 }
 
@@ -97,6 +101,19 @@ impl Export {
     /// Its record, from the root of the project.
     pub fn record_path(&self) -> String {
         format!("{EXPORTS}/{}.toml", self.record)
+    }
+
+    /// The files of its pieces, from the root of the project.
+    pub fn piece_files(&self) -> Vec<String> {
+        let file = Path::new(&self.file);
+        let all = self.pieces.keys().map(|it| file.with_file_name(it));
+        all.map(|it| it.to_string_lossy().into_owned()).collect()
+    }
+
+    /// How its pieces are written, for an export in pieces.
+    pub fn pieces(&self) -> Option<Format> {
+        let first = self.pieces.keys().next()?;
+        Some(Format::of_file(first).unwrap_or(Format::Glb))
     }
 }
 
@@ -186,6 +203,8 @@ pub struct Origin {
     detail: Detail,
     sources: BTreeSet<String>,
     made: String,
+    /// How the pieces are written, for an export in pieces.
+    pieces: Option<Format>,
     /// The pictures of the variant that are not in the project. Nothing will tell that they changed.
     pub elsewhere: BTreeSet<String>,
 }
@@ -199,6 +218,10 @@ pub struct Written {
     /// What the file does not hold as the model does, one sentence each.
     pub lost: Vec<String>,
     pub undo: Undo,
+    /// The pieces of before that are no longer used and were taken away, from the root of the project.
+    pub removed: Vec<String>,
+    /// Those that are no longer used and were left, as somebody changed them.
+    pub left: Vec<String>,
 }
 
 /// What it takes to put the disk back as it was before some exports. It holds what was in their files,
@@ -251,6 +274,10 @@ pub enum ExportError {
     NotAsWritten(String),
     /// A picture that is to be beside the file is there, and is not what was written.
     Picture(String),
+    /// A piece that is to be written is there, and is not what was written.
+    Piece(String),
+    /// The description of an export in pieces does not end with `.json`.
+    Description(String),
     /// Another file has the same name but for its case: many disks hold only one of them.
     Case(String),
     /// Several records say the same file.
@@ -305,6 +332,12 @@ impl fmt::Display for ExportError {
                 "its picture {path} is there already, and is not the one that was written: it is \
                  left. Take it away for the file to be exported"
             ),
+            Self::Piece(path) => write!(
+                f,
+                "its piece {path} is there already, and is not the one that was written: it is \
+                 left. Take it away for the pieces to be exported"
+            ),
+            Self::Description(_) => f.write_str("the description of the pieces ends with .json"),
             Self::Case(there) => write!(
                 f,
                 "{there} has the same name but for its case, and many disks hold only one of them"
@@ -373,6 +406,79 @@ pub fn check_format(file: &Path) -> Result<(), ExportError> {
         Ok(())
     } else {
         Err(ExportError::Format(file.to_string_lossy().into_owned()))
+    }
+}
+
+/// Refuses a description whose name does not end with `.json`.
+pub fn check_description(file: &Path) -> Result<(), ExportError> {
+    if has_extension(file, "json") {
+        Ok(())
+    } else {
+        Err(ExportError::Description(
+            file.to_string_lossy().into_owned(),
+        ))
+    }
+}
+
+/// What an export puts on the disk. The paths go from the folder of its file.
+struct Out {
+    bytes: Vec<u8>,
+    /// Their names hold a number of their content: they are never written over.
+    pictures: Vec<(String, Vec<u8>)>,
+    /// Their names last: they are written over while they are as they were written.
+    pieces: Vec<(String, Vec<u8>)>,
+    lost: Vec<String>,
+}
+
+impl Out {
+    fn of_model(file: &Path, model: &Model) -> Result<Self, ExportError> {
+        let Document {
+            bytes,
+            beside,
+            lost,
+        } = document(file, model)?;
+        let folder = folder_of(file).unwrap_or_default();
+        let pictures = beside.into_iter();
+        let pictures = pictures.map(|(name, bytes)| (format!("{folder}/{name}"), bytes));
+        Ok(Self {
+            bytes,
+            pictures: pictures.collect(),
+            pieces: Vec::new(),
+            lost,
+        })
+    }
+
+    fn of_pieces(pieces: &Pieces) -> Result<Self, ExportError> {
+        let mut out = Self {
+            bytes: pieces.description.clone(),
+            pictures: Vec::new(),
+            pieces: Vec::new(),
+            lost: Vec::new(),
+        };
+        for (file, model) in &pieces.pieces {
+            let file = Path::new(file);
+            let Document {
+                bytes,
+                beside,
+                lost,
+            } = document(file, model)?;
+            let folder = file.with_file_name(folder_of(file).unwrap_or_default());
+            let folder = folder.to_str().ok_or(KeptError::NotUtf8)?;
+            for (name, picture) in beside {
+                let path = format!("{folder}/{name}");
+                if out.pictures.iter().all(|(known, _)| *known != path) {
+                    out.pictures.push((path, picture));
+                }
+            }
+            for what in lost {
+                if !out.lost.contains(&what) {
+                    out.lost.push(what);
+                }
+            }
+            let file = file.to_str().ok_or(KeptError::NotUtf8)?;
+            out.pieces.push((file.to_owned(), bytes));
+        }
+        Ok(out)
     }
 }
 
@@ -531,8 +637,8 @@ impl Exports {
             Place::Changed | Place::Several(_) | Place::Gone => return checked,
         };
         let file = self.whole(file);
-        let mut pictures = export.pictures.iter();
-        let is_whole = pictures.all(|picture| file.with_file_name(picture).is_file());
+        let mut beside = export.pictures.iter().chain(export.pieces.keys());
+        let is_whole = beside.all(|it| file.with_file_name(it).is_file());
         match checked.is_current {
             Ok(true) if !is_whole => Checked {
                 is_current: Ok(false),
@@ -582,6 +688,7 @@ impl Exports {
             &export.settings,
             export.detail,
             &export.sources,
+            export.pieces(),
         );
         match made {
             Ok(made) => Ok(made == export.made),
@@ -669,6 +776,15 @@ impl Exports {
     /// is to be called as soon as the script has run, and before its pictures are read. A change that
     /// comes later is then seen.
     pub fn origin(&self, inputs: &Inputs) -> Result<Origin, ExportError> {
+        self.origin_with(inputs, None)
+    }
+
+    /// The same, for an export in pieces.
+    pub fn origin_in_pieces(&self, inputs: &Inputs, format: Format) -> Result<Origin, ExportError> {
+        self.origin_with(inputs, Some(format))
+    }
+
+    fn origin_with(&self, inputs: &Inputs, pieces: Option<Format>) -> Result<Origin, ExportError> {
         let mut sources = BTreeSet::new();
         for file in inputs
             .files
@@ -697,6 +813,7 @@ impl Exports {
             inputs.settings,
             inputs.detail,
             &sources,
+            pieces,
         );
         Ok(Origin {
             script: kept::path_in(self.root(), inputs.script).ok_or(KeptError::NotUtf8)?,
@@ -705,6 +822,7 @@ impl Exports {
             detail: inputs.detail,
             made: made.map_err(|(path, error)| ExportError::Source(path, error))?,
             sources,
+            pieces,
             elsewhere,
         })
     }
@@ -733,6 +851,16 @@ impl Exports {
     /// out of the project: such a file has no record. No link leads out of the project.
     pub fn file_at(&self, path: &Path) -> Result<Option<String>, ExportError> {
         check_format(path)?;
+        self.path_at(path)
+    }
+
+    /// The same for the description of an export in pieces.
+    pub fn description_at(&self, path: &Path) -> Result<Option<String>, ExportError> {
+        check_description(path)?;
+        self.path_at(path)
+    }
+
+    fn path_at(&self, path: &Path) -> Result<Option<String>, ExportError> {
         let whole = absolute(path).map_err(KeptError::from)?;
         let (Some(folder), Some(name)) = (whole.parent(), whole.file_name()) else {
             return Err(ExportError::Format(path.to_string_lossy().into_owned()));
@@ -826,6 +954,20 @@ impl Exports {
         self.write_with(origin, file, before, model, |_| {})
     }
 
+    /// The same for an export in pieces: its description is the file, and its pieces are written with
+    /// it. A piece is only replaced when it holds what was written there. Those of before that are no
+    /// longer used are taken away when they are as they were written, and left otherwise.
+    pub fn write_pieces(
+        &self,
+        origin: &Origin,
+        file: &str,
+        before: Option<&Export>,
+        pieces: &Pieces,
+    ) -> Result<Written, ExportError> {
+        check_description(Path::new(file))?;
+        self.write_out(origin, file, before, Out::of_pieces(pieces)?, |_| {})
+    }
+
     /// `meanwhile` is what happens just before a file takes its place: nothing, but for a test.
     fn write_with(
         &self,
@@ -835,19 +977,35 @@ impl Exports {
         model: &Model,
         meanwhile: impl FnMut(&Path),
     ) -> Result<Written, ExportError> {
-        let Document {
+        let out = Out::of_model(Path::new(file), model)?;
+        self.write_out(origin, file, before, out, meanwhile)
+    }
+
+    fn write_out(
+        &self,
+        origin: &Origin,
+        file: &str,
+        before: Option<&Export>,
+        out: Out,
+        meanwhile: impl FnMut(&Path),
+    ) -> Result<Written, ExportError> {
+        let Out {
             bytes,
-            beside,
+            pictures: beside,
+            pieces,
             lost,
-        } = document(Path::new(file), model)?;
+        } = out;
         // From the folder of the file, then from the root of the project.
-        let folder = folder_of(Path::new(file)).unwrap_or_default();
-        let pictures = beside.iter().map(|(name, _)| format!("{folder}/{name}"));
-        let pictures: BTreeSet<String> = pictures.collect();
-        let folder = Path::new(file).with_file_name(folder);
-        let folder = folder.to_str().ok_or(KeptError::NotUtf8)?;
+        let pictures: BTreeSet<String> = beside.iter().map(|(path, _)| path.clone()).collect();
+        let from_root = |path: &str| Path::new(file).with_file_name(path);
+        let mut folders = BTreeSet::new();
+        for (path, _) in beside.iter().chain(&pieces) {
+            let folder = from_root(path);
+            let folder = folder.parent().and_then(Path::to_str);
+            folders.insert(folder.ok_or(KeptError::NotUtf8)?.to_owned());
+        }
         let mut to_make = vec![EXPORTS];
-        to_make.extend((!beside.is_empty()).then_some(folder));
+        to_make.extend(folders.iter().map(String::as_str));
         let folders = kept::not_there(self.root(), &to_make);
         kept::or_no_folder(self.root(), &to_make, || {
             let _lock = self.lock()?;
@@ -860,19 +1018,77 @@ impl Exports {
             match &there {
                 None => is_alone(&path)?,
                 Some(there) if *there == bytes => {}
-                Some(there) => {
-                    let mut number = Number::default();
-                    number.add(there);
-                    let number = number.digits();
-                    match before {
-                        Some(before) if before.content == number => {}
-                        Some(_) => return Err(ExportError::NotAsWritten(file.to_owned())),
-                        None => return Err(ExportError::Foreign(file.to_owned())),
+                Some(there) => match before {
+                    Some(before) if before.content == number_of(there) => {}
+                    Some(_) => return Err(ExportError::NotAsWritten(file.to_owned())),
+                    None => return Err(ExportError::Foreign(file.to_owned())),
+                },
+            }
+
+            let mut steps = Vec::with_capacity(beside.len() + pieces.len() + 2);
+            for (name, picture) in beside {
+                let at = from_root(&name);
+                let at = at.to_str().ok_or(KeptError::NotUtf8)?;
+                let (folder, _) = at.rsplit_once('/').unwrap_or(("", at));
+                let path = kept::make_folder(self.root(), folder)?.join(file_name(at));
+                let there = self.bytes_at(&path)?;
+                if there.as_ref().is_some_and(|there| *there != picture) {
+                    return Err(ExportError::Picture(at.to_owned()));
+                }
+                steps.push(Step {
+                    path,
+                    before: there,
+                    after: Some(picture),
+                });
+            }
+            let ours = before.map(|it| &it.pieces);
+            let mut written = BTreeMap::new();
+            for (name, piece) in pieces {
+                let at = from_root(&name);
+                let at = at.to_str().ok_or(KeptError::NotUtf8)?;
+                let (folder, _) = at.rsplit_once('/').unwrap_or(("", at));
+                let path = kept::make_folder(self.root(), folder)?.join(file_name(at));
+                let there = self.bytes_at(&path)?;
+                if let Some(there) = there.as_ref().filter(|there| **there != piece) {
+                    let said = ours.and_then(|ours| ours.get(&name));
+                    if said != Some(&number_of(there)) {
+                        return Err(ExportError::Piece(at.to_owned()));
                     }
+                }
+                written.insert(name, number_of(&piece));
+                steps.push(Step {
+                    path,
+                    before: there,
+                    after: Some(piece),
+                });
+            }
+            let (mut removed, mut left) = (Vec::new(), Vec::new());
+            for (name, content) in ours.into_iter().flatten() {
+                if written.contains_key(name) {
+                    continue;
+                }
+                let at = from_root(name);
+                let at = at.to_str().ok_or(KeptError::NotUtf8)?.to_owned();
+                let path = self.whole(&at);
+                // Gone with its folder already.
+                if !path.parent().is_some_and(Path::is_dir) {
+                    continue;
+                }
+                match self.bytes_at(&path)? {
+                    None => {}
+                    Some(there) if number_of(&there) == *content => {
+                        removed.push(at);
+                        steps.push(Step {
+                            path,
+                            before: Some(there),
+                            after: None,
+                        });
+                    }
+                    Some(_) => left.push(at),
                 }
             }
 
-            let text = text_of(origin, file, before, &bytes, &pictures)?;
+            let text = text_of(origin, file, before, &bytes, &pictures, &written)?;
             let record = match before {
                 Some(before) => before.record.clone(),
                 None => {
@@ -882,19 +1098,6 @@ impl Exports {
             };
             // Before it is there: what would not be read again is not written.
             let export = understood(&record, text.into_bytes())?;
-            let mut steps = Vec::with_capacity(beside.len() + 2);
-            for (name, picture) in beside {
-                let path = kept::make_folder(self.root(), folder)?.join(&name);
-                let there = self.bytes_at(&path)?;
-                if there.as_ref().is_some_and(|there| *there != picture) {
-                    return Err(ExportError::Picture(format!("{folder}/{name}")));
-                }
-                steps.push(Step {
-                    path,
-                    before: there,
-                    after: Some(picture),
-                });
-            }
             steps.extend([
                 Step {
                     path,
@@ -917,6 +1120,8 @@ impl Exports {
                 is_unchanged: steps.is_empty(),
                 lost,
                 undo: Undo { steps, folders },
+                removed,
+                left,
             })
         })
     }
@@ -1002,7 +1207,8 @@ impl Exports {
 impl Origin {
     /// Whether an export is of the same script and of the same variant.
     fn is_of(&self, export: &Export) -> bool {
-        self.script == export.script && self.variant == export.variant
+        let is_same_kind = self.pieces.is_some() == export.pieces().is_some();
+        self.script == export.script && self.variant == export.variant && is_same_kind
     }
 
     /// Other settings are for a file that somebody named.
@@ -1159,15 +1365,20 @@ fn made(
     settings: &Choices,
     detail: Detail,
     sources: &BTreeSet<String>,
+    pieces: Option<Format>,
 ) -> Result<String, (String, io::Error)> {
     let mut own = Changes::default();
     own.put_choices(settings.clone());
-    let heading = [
+    let mut heading = vec![
         format!("kassets {MADE_BY}"),
         format!("detail {}", detail_word(detail)),
         format!("variant {}", variant.unwrap_or("-")),
         format!("settings {}", text::number_of(&own)),
     ];
+    // Only then: the number of an export in one file is the one of before.
+    if let Some(format) = pieces {
+        heading.push(format!("pieces {}", format.extension()));
+    }
     let mut number = Number::default();
     for line in heading {
         number.add(line.as_bytes());
@@ -1197,6 +1408,7 @@ fn text_of(
     before: Option<&Export>,
     written: &[u8],
     pictures: &BTreeSet<String>,
+    pieces: &BTreeMap<String, String>,
 ) -> Result<String, TextError> {
     let read = match before {
         Some(before) => text::read(utf8(&before.bytes)?)?,
@@ -1216,6 +1428,12 @@ fn text_of(
     } else {
         Some(one_by_line(pictures))
     };
+    let had_pieces = before.is_some_and(|it| !it.pieces.is_empty());
+    let pieces = if pieces.is_empty() {
+        had_pieces.then(|| Array::new().into())
+    } else {
+        Some(pieces_by_line(pieces))
+    };
     let word = |text: &str| Some(text::on_one_line(text));
     let own = [
         (FILE, word(file)),
@@ -1227,6 +1445,7 @@ fn text_of(
         (SIZE, i64::try_from(written.len()).ok().map(Value::from)),
         (SOURCES, Some(sources)),
         (PICTURES, listed),
+        (PIECES, pieces),
     ];
     let own = own
         .into_iter()
@@ -1249,6 +1468,35 @@ fn one_by_line(sources: &BTreeSet<String>) -> Value {
     list.set_trailing_comma(true);
     list.set_trailing("\n");
     list.into()
+}
+
+/// The pieces, a file and its content on each line.
+fn pieces_by_line(pieces: &BTreeMap<String, String>) -> Value {
+    let mut list = Array::new();
+    for (file, content) in pieces {
+        let mut piece = InlineTable::new();
+        piece.insert(FILE, text::on_one_line(file));
+        piece.insert(CONTENT, text::on_one_line(content));
+        piece.fmt();
+        let mut piece = Value::InlineTable(piece);
+        piece.decor_mut().set_prefix("\n  ");
+        list.push_formatted(piece);
+    }
+    list.set_trailing_comma(true);
+    list.set_trailing("\n");
+    list.into()
+}
+
+/// The number of what a file holds, as a record says it.
+fn number_of(bytes: &[u8]) -> String {
+    let mut number = Number::default();
+    number.add(bytes);
+    number.digits()
+}
+
+/// The last step of a path with `/` between its folders.
+fn file_name(path: &str) -> &str {
+    path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
 fn utf8(bytes: &[u8]) -> Result<&str, TextError> {
@@ -1314,6 +1562,33 @@ fn understood(record: &str, bytes: Vec<u8>) -> Result<Export, TextError> {
         pictures: match item(PICTURES) {
             None => BTreeSet::new(),
             Some(_) => paths(PICTURES, "the folder of the file")?,
+        },
+        pieces: match item(PIECES) {
+            None => BTreeMap::new(),
+            Some(pieces) => {
+                let wrong = || {
+                    wrong(format!(
+                        "`{PIECES}` is not a list of files with their contents"
+                    ))
+                };
+                let all = pieces.as_array().ok_or_else(wrong)?;
+                let mut known = BTreeMap::new();
+                for piece in all {
+                    let piece = piece.as_inline_table().ok_or_else(wrong)?;
+                    let file = piece
+                        .get(FILE)
+                        .and_then(Value::as_str)
+                        .and_then(kept::inside);
+                    let content = piece.get(CONTENT).and_then(Value::as_str);
+                    let is_digit = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+                    let content = content.filter(|it| it.len() == 64 && it.bytes().all(is_digit));
+                    let (Some(file), Some(content)) = (file, content) else {
+                        return Err(wrong());
+                    };
+                    known.insert(file, content.to_owned());
+                }
+                known
+            }
         },
         bytes,
     })
