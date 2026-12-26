@@ -534,6 +534,23 @@ fn an_export_is_late_when_its_placed_file_changes() {
 }
 
 #[test]
+fn an_export_is_late_when_the_size_of_its_placed_file_changes() {
+    let workshop = Workshop::new();
+    let bench = fs::read(demo().join("chair_simple.glb")).unwrap();
+    workshop.put("furniture/bench.glb", bench);
+    workshop.put("furniture/room.luau", room_of("bench.glb"));
+    ended(&workshop.run(&["export", "furniture/room.luau"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    workshop.assert_state("up_to_date", 0);
+    // Another line of the project changes nothing of it.
+    workshop.put("kassets.toml", "[limits]\ntriangles = 1000000\n");
+    workshop.assert_state("up_to_date", 0);
+    let scaled = "[scale]\n\"furniture/bench.glb\" = 2\n\n[limits]\ntriangles = 1000000\n";
+    workshop.put("kassets.toml", scaled);
+    workshop.assert_state("out_of_date", 1);
+}
+
+#[test]
 fn a_date_alone_changes_nothing() {
     let workshop = Workshop::exported();
     let later = SystemTime::now() + Duration::from_secs(86_400);

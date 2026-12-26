@@ -211,3 +211,240 @@ fn what_a_placed_file_costs() {
         chair.len()
     );
 }
+
+/// One triangle, as a buffer of a glTF holds it.
+const TRIANGLE: &str =
+    "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA";
+
+/// A glTF whose meshes are one triangle each, of the material at that index. `nodes` and `materials` are
+/// written as they are, and `more` goes beside them.
+fn gltf(nodes: &str, scene: &str, meshes: &[usize], materials: &str, more: &str) -> String {
+    let meshes = meshes.iter().map(|material| {
+        format!("{{ \"primitives\": [{{ \"attributes\": {{ \"POSITION\": 0 }}, \"material\": {material} }}] }}")
+    });
+    let meshes: Vec<String> = meshes.collect();
+    format!(
+        "{{
+\"asset\": {{ \"version\": \"2.0\" }},
+\"extensionsUsed\": [\"KHR_node_visibility\"],
+\"scene\": 0,
+\"scenes\": [{{ \"nodes\": [{scene}] }}],
+\"nodes\": [{nodes}],
+\"meshes\": [{}],
+\"materials\": [{materials}],
+\"accessors\": [{{ \"bufferView\": 0, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\", \"min\": [0, 0, 0], \"max\": [1, 1, 0] }}],
+\"bufferViews\": [{{ \"buffer\": 0, \"byteLength\": 36 }}]{more}
+}}",
+        meshes.join(", ")
+    )
+}
+
+/// The buffer, held by the file.
+fn inside() -> String {
+    format!(", \"buffers\": [{{ \"uri\": \"{TRIANGLE}\", \"byteLength\": 36 }}]")
+}
+
+/// A room that places `bench.gltf` once, with what is written.
+fn room_of_gltf(bench: &str, make: &str) -> Project {
+    let room = format!(
+        "local bench = ka.file('./bench.gltf')
+return ka.model({{ version = 1, make = function()
+\treturn ka.part('room', {{ bench:make({make}) }})
+end }})"
+    );
+    let project = Project::new(&[("room.luau", &room)]);
+    project.write("bench.gltf", bench.as_bytes());
+    project
+}
+
+/// The tint that the variants give to the piece of a part.
+fn tints_of(model: &kassets_core::Model, path: &str) -> Vec<Option<Tint>> {
+    let part = model.part_at(path).unwrap_or_else(|| panic!("{path}"));
+    let places = Places::of(model);
+    let looks = places.looks(&Changes::default());
+    let pieces = places.pieces().filter(|it| it.part == part);
+    pieces.map(|piece| looks.of(piece).tint).collect()
+}
+
+#[test]
+fn a_long_name_in_a_file_counts_in_the_memory() {
+    let long = "a".repeat(1 << 20);
+    let nodes = format!("{{ \"name\": \"{long}\", \"mesh\": 0 }}");
+    let bench = gltf(&nodes, "0", &[0], "{ \"name\": \"wood\" }", &inside());
+    let room = "local bench = ka.file('./bench.gltf')
+return ka.model({ version = 1, make = function()
+\tlocal all = {}
+\tfor i = 1, 100 do
+\t\ttable.insert(all, ka.part('row_' .. i, { bench:make() }))
+\tend
+\treturn ka.part('room', all)
+end })";
+    let mut project = Project::new(&[("room.luau", room)]);
+    project.write("bench.gltf", bench.as_bytes());
+    project.limits.shapes.bytes = 64 << 20;
+    let error = project.model("room.luau").unwrap_err();
+    assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error:?}");
+}
+
+/// A seat and legs of two materials that have the same name.
+fn bench_of_two_woods() -> String {
+    let nodes = "{ \"name\": \"bench\", \"children\": [1, 2] }, { \"name\": \"seat\", \"mesh\": 0 }, \
+                 { \"name\": \"legs\", \"mesh\": 1 }";
+    let materials = "{ \"name\": \"wood\" }, { \"name\": \"wood\" }";
+    gltf(nodes, "0", &[0, 1], materials, &inside())
+}
+
+#[test]
+fn a_variant_of_a_file_changes_its_materials() {
+    let project = room_of_gltf(&bench_of_two_woods(), "{}, { variant = 'woods-1a2b' }");
+    let variant = "version = 1\nname = \"Woods\"\nmodel = \"bench.gltf\"\n\n\
+                   [[change]]\non = { material = \"wood\" }\ntint = \"#00aa00\"\n\n\
+                   [[change]]\non = { material = \"wood#2\" }\ntint = \"#aa0000\"\n";
+    project.write("kassets/variants/woods-1a2b.toml", variant.as_bytes());
+    let made = made(&project);
+    let model = &made.reading.model;
+    assert_eq!(
+        tints_of(model, "room/bench/seat"),
+        [Some(Tint([0, 170, 0]))]
+    );
+    assert_eq!(
+        tints_of(model, "room/bench/legs"),
+        [Some(Tint([170, 0, 0]))]
+    );
+}
+
+#[test]
+fn materials_of_a_file_keep_the_order_of_the_file() {
+    // The legs come first, and wear the second wood.
+    let nodes = "{ \"name\": \"bench\", \"children\": [1, 2] }, { \"name\": \"legs\", \"mesh\": 1 }, \
+                 { \"name\": \"seat\", \"mesh\": 0 }";
+    let materials = "{ \"name\": \"wood\" }, { \"name\": \"wood\" }";
+    let bench = gltf(nodes, "0", &[0, 1], materials, &inside());
+    let project = room_of_gltf(&bench, "");
+    let model = made(&project).reading.model;
+    let worn = |path: &str| {
+        let mesh = model.parts[model.part_at(path).unwrap()].mesh.unwrap();
+        let material = model.meshes[mesh].surfaces[0].material.unwrap();
+        model.material_key(material)
+    };
+    assert_eq!(worn("room/bench/seat"), "wood (bench)");
+    assert_eq!(worn("room/bench/legs"), "wood (bench)#2");
+}
+
+#[test]
+fn a_variant_of_a_file_of_several_roots_finds_its_paths() {
+    let nodes = "{ \"name\": \"seat\", \"mesh\": 0 }, { \"name\": \"legs\", \"mesh\": 0 }";
+    let bench = gltf(nodes, "0, 1", &[0], "{ \"name\": \"wood\" }", &inside());
+    let project = room_of_gltf(&bench, "{}, { variant = 'red-1a2b' }");
+    let variant = "version = 1\nname = \"Red\"\nmodel = \"bench.gltf\"\n\n\
+                   [[change]]\non = { object = \"legs\" }\ntint = \"#aa0000\"\n";
+    project.write("kassets/variants/red-1a2b.toml", variant.as_bytes());
+    let model = made(&project).reading.model;
+    assert_eq!(
+        tints_of(&model, "room/bench/legs"),
+        [Some(Tint([170, 0, 0]))]
+    );
+    assert_eq!(tints_of(&model, "room/bench/seat"), [None]);
+}
+
+/// A set of two chairs, the first one hidden.
+fn set_with_a_hidden_chair() -> String {
+    let hidden = "\"extensions\": { \"KHR_node_visibility\": { \"visible\": false } }";
+    let nodes = format!(
+        "{{ \"name\": \"set\", \"children\": [1, 2, 3] }}, {{ \"name\": \"chair\", \"mesh\": 0, {hidden} }}, \
+         {{ \"name\": \"chair\", \"mesh\": 0 }}, {{ \"name\": \"stool\", \"mesh\": 0, {hidden} }}"
+    );
+    gltf(&nodes, "0", &[0], "{ \"name\": \"wood\" }", &inside())
+}
+
+#[test]
+fn a_hidden_node_of_a_file_keeps_its_ranks() {
+    let project = room_of_gltf(&set_with_a_hidden_chair(), "");
+    let model = made(&project).reading.model;
+    assert!(model.part_at("room/set/chair#2").is_some());
+    assert!(model.part_at("room/set/chair").is_none());
+}
+
+#[test]
+fn the_findings_of_a_file_keep_their_count() {
+    let project = room_of_gltf(&set_with_a_hidden_chair(), "");
+    let made = made(&project);
+    let findings = made.reading.findings.iter();
+    let mut hidden = findings.filter(|it| it.what.contains("not visible"));
+    let hidden = hidden.next().expect("the nodes that are hidden");
+    assert_eq!(hidden.count, 2, "{hidden:?}");
+    assert!(hidden.place.starts_with("bench.gltf: "), "{hidden:?}");
+}
+
+#[test]
+fn a_mesh_that_nodes_of_a_file_share_is_made_once() {
+    let nodes = "{ \"name\": \"pair\", \"children\": [1, 2] }, { \"name\": \"a\", \"mesh\": 0 }, \
+                 { \"name\": \"b\", \"mesh\": 0 }";
+    let bench = gltf(nodes, "0", &[0], "{ \"name\": \"wood\" }", &inside());
+    let mut project = room_of_gltf(&bench, "");
+    // The triangle of the file, once.
+    project.limits.shapes.triangles = 1;
+    let model = made(&project).reading.model;
+    let [a, b] =
+        ["room/pair/a", "room/pair/b"].map(|it| model.parts[model.part_at(it).unwrap()].mesh);
+    assert!(a.is_some() && a == b);
+    assert_eq!(model.meshes.len(), 1);
+}
+
+#[test]
+fn what_a_placed_file_is_made_of_is_followed() {
+    let picture = ", \"images\": [{ \"uri\": \"pictures/wood.png\" }], \"textures\": [{ \"source\": 0 }], \
+                   \"buffers\": [{ \"uri\": \"bench.bin\", \"byteLength\": 36 }]";
+    let material = "{ \"name\": \"wood\", \"pbrMetallicRoughness\": { \"baseColorTexture\": { \"index\": 0 } } }";
+    let bench = gltf(
+        "{ \"name\": \"bench\", \"mesh\": 0 }",
+        "0",
+        &[0],
+        material,
+        picture,
+    );
+    let project = room_of_gltf(&bench, "");
+    let root = project.folder().root().to_owned();
+    // Its geometry is not there yet.
+    let (made, files) = project.model_with("room.luau", &Asked::default());
+    assert!(made.is_err());
+    assert!(files.missing.contains(&root.join("bench.bin")), "{files:?}");
+
+    let triangle = [0_u8; 12]
+        .into_iter()
+        .chain(1.0_f32.to_le_bytes())
+        .chain([0; 8]);
+    let triangle = triangle
+        .chain([0; 4])
+        .chain(1.0_f32.to_le_bytes())
+        .chain([0; 4]);
+    project.write("bench.bin", &triangle.collect::<Vec<u8>>());
+    let (made, files) = project.model_with("room.luau", &Asked::default());
+    made.unwrap_or_else(|error| panic!("{error}"));
+    assert!(
+        files.read().any(|it| *it == root.join("bench.bin")),
+        "{files:?}"
+    );
+    // The picture may come.
+    assert!(
+        files.missing.contains(&root.join("pictures/wood.png")),
+        "{files:?}"
+    );
+}
+
+#[test]
+fn a_refusal_of_an_export_follows_its_record() {
+    let project = room("stool:make()");
+    let number = "0".repeat(64);
+    let record = format!(
+        "version = 1\nfile = \"stool.glb\"\nscript = \"room.luau\"\ndetail = \"fine\"\n\
+         made = \"{number}\"\ncontent = \"{number}\"\nsources = [\"room.luau\"]\n"
+    );
+    project.write("kassets/exports/stool.toml", record.as_bytes());
+    let (made, files) = project.model_with("room.luau", &Asked::default());
+    let error = made.unwrap_err();
+    assert!(error.what.contains("is an export of"), "{error:?}");
+    let root = project.folder().root().to_owned();
+    let record = root.join("kassets/exports/stool.toml");
+    assert!(files.read().any(|it| *it == record), "{files:?}");
+}
