@@ -855,12 +855,8 @@ def scale_2(binary, folder, home, environment, mouse):
 
 @scene
 def library_light(binary, folder, home, environment, mouse):
-    # Without a folder given, the last one opens again.
-    state = pathlib.Path(home, "kassets/state.toml")
-    state.parent.mkdir()
-    state.write_text(f"last_folder = {json.dumps(str(MODELS))}\n")
     with light(home):
-        with Kassets(binary, folder, environment) as window:
+        with Kassets(binary, folder, environment, MODELS, has_panel=True) as window:
             window.model("library-light")
             # Several chosen, in this theme too.
             window.key("End", "shift")
@@ -988,11 +984,23 @@ def broken(binary, folder, home, environment, mouse):
 
 @scene
 def gone(binary, folder, home, environment, mouse):
+    """Lists the folders that were opened, and chooses one that goes away meanwhile."""
     state = pathlib.Path(home, "kassets/state.toml")
-    state.parent.mkdir()
-    state.write_text('last_folder = "/media/disk/workshop"\n')
+    (state.parent / "folders").mkdir(parents=True)
+    opened = [pathlib.Path(home, name) for name in ["garden", "street", "workshop"]]
+    for number, path in enumerate(opened):
+        path.mkdir()
+        kept = state.parent / f"folders/{number:016x}.toml"
+        kept.write_text(f"folder = {json.dumps(str(path))}\n")
+        os.utime(kept, (number, number))
+    state.write_text(f"last_folder = {json.dumps(str(opened[-1]))}\n")
     mouse.move(WIDTH - 1, HEIGHT - 1)
-    with Kassets(binary, folder, environment) as window:
+    with Kassets(binary, folder, environment, is_again=True) as window:
+        window.shot("recent")
+        window.key("Down")
+        window.shot("recent-second")
+        opened[1].rmdir()
+        window.key("Return")
         window.shot("gone")
 
 
