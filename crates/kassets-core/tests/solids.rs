@@ -1744,8 +1744,8 @@ fn a_wall_of_a_thousand_holes_is_bounded() {
     );
     assert!(start.elapsed().as_millis() < 100, "{:?}", start.elapsed());
 
-    // The worst of those that are made: holes in a grid, in a row, and along a spiral, that only its
-    // ends can start from.
+    // The worst of those that are made: holes in a grid, in a row, along a spiral, and in teeth that
+    // only their ends can be cut from.
     let row: Vec<_> = (0..332)
         .map(|index| {
             let x = 0.1 * index as f64;
@@ -1772,11 +1772,20 @@ fn a_wall_of_a_thousand_holes_is_bounded() {
             rectangle([x, z], 0.01, 0.01)
         })
         .collect();
+    // As the worst outline that turns in on itself, with a hole at its start.
+    let tooth = |at: usize| if at % 2 == 0 { 0.0 } else { 0.05 };
+    let there = (0..498).map(|at| [0.01 * at as f64, 0.0, tooth(at)]);
+    let back_again = (0..498)
+        .rev()
+        .map(|at| [0.01 * at as f64, 0.0, tooth(at) + 0.01]);
+    let teeth: Vec<_> = there.chain(back_again).collect();
+    let at_start = vec![rectangle([0.001, 0.01], 0.0004, 0.0004)];
     let (outline, windows) = grid(83, 3);
     for (name, outline, rings) in [
         ("a grid", &outline, &windows),
         ("a row", &long, &row),
         ("a spiral", &coil, &along),
+        ("teeth in teeth", &teeth, &at_start),
     ] {
         let points: usize = rings.iter().map(Vec::len).sum::<usize>() + outline.len();
         assert_eq!(points, 1_000, "{name}");
