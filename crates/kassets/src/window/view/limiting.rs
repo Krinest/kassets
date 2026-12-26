@@ -377,6 +377,20 @@ fn said(value: &Value) -> SharedString {
     format!("{number:.digits$}").into()
 }
 
+/// The same for a limit. What has a most is never said less than it is: typed as it is read, it lets the
+/// model through.
+fn said_of(kind: Kind, value: &Value) -> SharedString {
+    match value.as_f64().filter(|_| kind.is_of_stretch()) {
+        Some(number) => {
+            let steps = if number < 10.0 { 100.0 } else { 10.0 };
+            // A rounding of the file is not more.
+            let above = (number * (1.0 - 1e-5) * steps).ceil() / steps;
+            said(&above.into())
+        }
+        None => said(value),
+    }
+}
+
 fn counted(count: usize) -> String {
     match count {
         1 => "1 limit".to_owned(),
@@ -492,9 +506,11 @@ impl ModelView {
         let (file, of) = (shown.file.clone(), self.limiting.of.clone());
         let limits = self.limiting.with_trial();
         let judged = cx.background_spawn(async move {
-            let has = has(&facts, &measures);
-            let has = has.iter().map(|(kind, value)| (*kind, said(value)));
             let own = limits.unwrap_or_default().of(of.as_deref());
+            let has = has(&own, &facts, &measures);
+            let has = has
+                .iter()
+                .map(|(kind, value)| (*kind, said_of(*kind, value)));
             let over = own.judge_measured(Path::new(&*file), &facts, &measures);
             let over = over.into_iter().filter_map(|finding| finding.limit);
             Seen {
@@ -1325,6 +1341,20 @@ mod tests {
         assert_eq!(both(399.9, 12_400.0), "399–13k");
         assert_eq!(both(0.55, 12.31), "0.5–12.4");
         assert_eq!(both(512.001, 512.002), "512.0");
+    }
+
+    #[test]
+    fn a_stretch_that_is_typed_as_it_is_read_lets_the_model_through() {
+        let said = |value: f64| said_of(Kind::Stretch, &value.into());
+        for (value, expected) in [
+            (3.0, "3.00"),
+            (3.000_001, "3.00"),
+            (3.004, "3.01"),
+            (17.34, "17.4"),
+        ] {
+            assert_eq!(said(value), expected, "{value}");
+        }
+        assert_eq!(said_of(Kind::Width, &0.774.into()), "0.77");
     }
 
     #[test]

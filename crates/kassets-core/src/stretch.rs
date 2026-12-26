@@ -1,5 +1,6 @@
 //! How the pictures of a model lie on its surface: how far each is stretched, where it is laid on
-//! coordinates that hold no surface, and how many of its pixels a metre has.
+//! coordinates that hold no surface, and how many of its pixels a metre has. A project may say how far
+//! one may be stretched, and how many pixels a metre has to have.
 //!
 //! A false alarm is worse than nothing said, and small models are often painted with a palette: each
 //! face is put on one colour, or along one gradient. What tells them from a mistake is written over
@@ -21,12 +22,12 @@ use crate::{Finding, FindingKind, Folder};
 
 /// From how many times longer one way than the other a picture is stretched. Common shapes do less:
 /// the sphere of most tools does it twice around its middle, and a thin bar whose picture has to go
-/// round it a whole number of times, up to 3.2 times in the demo chair.
-const STRETCHED: f64 = 4.0;
+/// round it a whole number of times, up to 3.2 times in the demo chair. A project may say another number.
+pub(crate) const STRETCHED: f64 = 4.0;
 
 /// The share of the surface over which something is said. The poles of a sphere, and the bevels and the
-/// rims that nobody lays with care, are less.
-const SHARE: f64 = 0.25;
+/// rims that nobody lays with care, are less. A project may say another one of what is stretched.
+pub(crate) const SHARE: f64 = 0.25;
 
 /// A picture with no more pixels on one side holds colours or a gradient, and no drawing.
 const FEW: u32 = 8;
@@ -56,15 +57,15 @@ const FARTHEST: f32 = 1e4;
 /// Beyond, how many times says nothing more.
 const MOST_TIMES: f64 = 1e6;
 
-/// What the rounding of a file may change of a density that is just what is asked.
+/// What the rounding of a file may change of a number that is just what is asked.
 const ROUNDING: f64 = 1e-4;
 
 /// The bytes that the sentences and the names of the findings may take: many parts may show one mesh
 /// of many materials, and a name may be as long as the file.
 const MOST_TEXT: usize = 16 << 20;
 
-/// How far from each other the logarithms of two densities are to be counted apart: a hundredth. A
-/// density is judged by the mean of those it is counted with, which is itself when they are the same.
+/// How far from each other the logarithms of two numbers are to be counted apart: a hundredth. A number
+/// is judged by the mean of those it is counted with, which is itself when they are the same.
 const STEP: f64 = 0.01;
 
 /// A share of a surface, and the mean of something there. The mean is that of the logarithms: twice as
@@ -104,9 +105,10 @@ pub(crate) struct Worn {
     lines: Spread,
 }
 
-/// How many pixels of the picture of a material a metre of a part has.
+/// How the picture of a material lies on a part, for what a project asks: how many of its pixels a metre
+/// has, and how far it is stretched.
 #[derive(Clone, Debug)]
-pub(crate) struct Density {
+pub(crate) struct Laid {
     /// Its rank in the model.
     pub part: usize,
     /// Its key.
@@ -115,9 +117,11 @@ pub(crate) struct Density {
     area: f64,
     /// Where the picture is seen: the surface that has each density.
     seen: Vec<Spread>,
+    /// The same surface, by how many times it is stretched, the fewest first.
+    times: Vec<Spread>,
 }
 
-impl Density {
+impl Laid {
     /// The pixels by metre where they are not those that are asked, and the share of the surface. When
     /// there are too few in one place and too many in another, those of the larger one.
     pub fn outside(&self, [from, to]: [f64; 2]) -> Option<(f64, f64)> {
@@ -140,6 +144,58 @@ impl Density {
         };
         Some((larger.mean(), larger.area / self.area))
     }
+
+    /// How many times the picture is stretched where it is more than `most`, and the share of the surface
+    /// that is, when it is more than `share`.
+    pub fn stretched(&self, most: f64, share: f64) -> Option<(f64, f64)> {
+        if !self.is_drawing() {
+            return None;
+        }
+        let over = self.beyond(most);
+        (over.area > share * self.area * (1.0 + ROUNDING))
+            .then(|| (over.mean(), over.area / self.area))
+    }
+
+    /// The least that lets this picture through, on so much of the surface. None for one that nobody
+    /// judges.
+    pub fn times(&self, share: f64) -> Option<f64> {
+        let mut over = 0.0;
+        let mut steps = self.times.iter().rev();
+        let step = steps.find(|step| {
+            over += step.area;
+            over > share * self.area * (1.0 + ROUNDING)
+        });
+        let least = || step.map_or(1.0, Spread::mean);
+        self.is_drawing().then(least)
+    }
+
+    /// The share of the surface on which the picture is stretched more than `most` times. None for one
+    /// that nobody judges.
+    pub fn share(&self, most: f64) -> Option<f64> {
+        (self.is_drawing()).then(|| self.beyond(most).area / self.area)
+    }
+
+    fn beyond(&self, most: f64) -> Spread {
+        let mut over = Spread::default();
+        for step in &self.times {
+            if step.mean() > most * (1.0 + ROUNDING) {
+                over.add_all(step);
+            }
+        }
+        over
+    }
+
+    fn is_drawing(&self) -> bool {
+        let mut seen = Spread::default();
+        self.seen.iter().for_each(|step| seen.add_all(step));
+        is_drawing(&seen, self.area)
+    }
+}
+
+/// Whether a part shows enough of a picture for it to be a drawing: else its faces were put on the
+/// colours of a palette. `area` is that of the material on the part.
+fn is_drawing(seen: &Spread, area: f64) -> bool {
+    seen.mean() * area.sqrt() >= DRAWING
 }
 
 /// How the picture lies on a triangle.
@@ -157,7 +213,7 @@ enum Lies {
 impl Worn {
     /// How many times the picture is stretched, and on which share of the surface.
     pub fn stretched(&self) -> Option<(f64, f64)> {
-        let is_drawing = || self.seen.mean() * self.area.sqrt() >= DRAWING;
+        let is_drawing = || is_drawing(&self.seen, self.area);
         let is_said = self.stretched.area > SHARE * self.area && is_drawing();
         is_said.then(|| (self.stretched.mean(), self.stretched.area / self.area))
     }
@@ -295,33 +351,45 @@ pub(crate) fn find(
     }
 }
 
-/// The density of each material on each part, but of the materials that the project leaves out. When
-/// they are not known, all are there: it is said with the warnings.
-pub(crate) fn densities(model: &Model, folder: &Folder) -> Vec<Density> {
+/// How the picture of each material lies on each part, but for the materials that the project leaves
+/// out. When they are not known, all are there: it is said with the warnings.
+pub(crate) fn laid(model: &Model, folder: &Folder) -> Vec<Laid> {
+    type Steps = BTreeMap<i32, Spread>;
     let mut found = Vec::new();
     let mut left_out: Option<LeftOut> = None;
     let mut keys: Vec<Option<Arc<str>>> = vec![None; model.materials.len()];
-    let add = |(area, seen): &mut (f64, BTreeMap<i32, Spread>), more: f64, lies: Option<Lies>| {
+    let in_step = |steps: &mut Steps, area: f64, value: f64| {
+        let step = (value.ln() / STEP).round() as i32;
+        steps.entry(step).or_default().add(area, value);
+    };
+    let add = |all: &mut (f64, [Steps; 2]), more: f64, lies: Option<Lies>| {
+        let (area, [seen, stretched]) = all;
         *area += more;
-        if let Some(Lies::Seen { density, .. }) = lies {
-            let step = (density.ln() / STEP).round() as i32;
-            seen.entry(step).or_default().add(more, density);
+        if let Some(Lies::Seen { times, density }) = lies {
+            in_step(seen, more, density);
+            in_step(stretched, more, times);
         }
     };
-    each(model, folder, add, |(area, seen), part, material| {
-        let left_out =
-            left_out.get_or_insert_with(|| project::left_out(folder).unwrap_or_default());
-        if !seen.is_empty() && !left_out.has(&model.materials[material]) {
-            let key = || model.materials[material].key().into();
-            found.push(Density {
-                part,
-                material: keys[material].get_or_insert_with(key).clone(),
-                area,
-                seen: seen.into_values().collect(),
-            });
-        }
-        ControlFlow::Continue(())
-    });
+    each(
+        model,
+        folder,
+        add,
+        |(area, [seen, times]), part, material| {
+            let left_out =
+                left_out.get_or_insert_with(|| project::left_out(folder).unwrap_or_default());
+            if !seen.is_empty() && !left_out.has(&model.materials[material]) {
+                let key = || model.materials[material].key().into();
+                found.push(Laid {
+                    part,
+                    material: keys[material].get_or_insert_with(key).clone(),
+                    area,
+                    seen: seen.into_values().collect(),
+                    times: times.into_values().collect(),
+                });
+            }
+            ControlFlow::Continue(())
+        },
+    );
     found
 }
 

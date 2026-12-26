@@ -205,6 +205,13 @@ pub struct Opened {
     pub made_of: MadeOf,
 }
 
+impl Opened {
+    /// How many times the size of its file the model has.
+    pub fn scale(&self) -> f64 {
+        self.correction.as_ref().map_or(1.0, |it| it.factor)
+    }
+}
+
 impl Asked<'_> {
     /// What is not right in the changes is said on the error output, and is no failure.
     pub fn open(&self, limits: &Limits) -> Result<Opened, Failure> {

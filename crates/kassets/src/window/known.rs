@@ -32,6 +32,8 @@ pub type Spot = (usize, usize);
 struct Thing {
     key: SharedString,
     kind: FindingKind,
+    /// The one that each of them goes over.
+    limit: Option<LimitOf>,
     ones: Vec<One>,
 }
 
@@ -238,7 +240,13 @@ impl One {
         };
         let about = about.unwrap_or(&finding.what);
         let key = match &finding.limit {
-            // The same one while the numbers change. That of the names is for the file and for its parts.
+            // The same one while the numbers change. That of the pictures is for each part and material,
+            // and that of the names for the file and for its parts.
+            Some(over) if limit.as_ref().is_some_and(|it| it.kind.is_of_pictures()) => {
+                let of = [&finding.object, &finding.material].map(|it| it.as_deref());
+                let [part, material] = of.map(Option::unwrap_or_default);
+                format!("{}/{part}/{material}", over.name)
+            }
             Some(over) if finding.object.is_some() => format!("{}/parts", over.name),
             Some(over) => over.name.to_owned(),
             None => about.clone(),
@@ -270,7 +278,7 @@ impl Known {
     pub fn of(facts: &Facts, drawn: &[Finding], tree: &Tree) -> Self {
         let places = Places::new(facts, tree);
         let mut things: Vec<Thing> = Vec::new();
-        let mut of_kind: HashMap<FindingKind, usize> = HashMap::new();
+        let mut shared: HashMap<SharedString, usize> = HashMap::new();
         let mut seen = HashSet::new();
         for finding in facts.findings.iter().chain(drawn) {
             let kind = finding.kind;
@@ -279,20 +287,34 @@ impl Known {
             if !seen.insert(one.key.clone()) {
                 continue;
             }
-            let is_shared = kind.of_several(2).is_some();
-            if let Some(at) = of_kind.get(&kind) {
+            let limit = one.words.limit.clone();
+            let of_limit = limit.as_ref().filter(|it| it.kind.of_several(2).is_some());
+            let key: SharedString = match of_limit {
+                Some(limit) => format!("{kind:?}/{}", limit.kind.name()).into(),
+                None if kind.of_several(2).is_some() => format!("{kind:?}").into(),
+                None => {
+                    let (key, ones) = (one.key.clone(), vec![one]);
+                    things.push(Thing {
+                        key,
+                        kind,
+                        limit,
+                        ones,
+                    });
+                    continue;
+                }
+            };
+            if let Some(at) = shared.get(&key) {
                 things[*at].ones.push(one);
                 continue;
             }
-            let key = match is_shared {
-                true => format!("{kind:?}").into(),
-                false => one.key.clone(),
-            };
-            if is_shared {
-                of_kind.insert(kind, things.len());
-            }
+            shared.insert(key.clone(), things.len());
             let ones = vec![one];
-            things.push(Thing { key, kind, ones });
+            things.push(Thing {
+                key,
+                kind,
+                limit,
+                ones,
+            });
         }
         things.sort_by_key(|thing| !thing.kind.is_error());
         let all = things.iter().enumerate();
@@ -373,15 +395,22 @@ impl Known {
             }
             Line::Several(at, count) => {
                 let thing = &self.things[at];
-                let what = thing.kind.of_several(count).unwrap_or_default();
+                let limit = thing.limit.as_ref();
+                let of_limit = limit.and_then(|limit| limit.kind.of_several(count));
+                let what = of_limit.or_else(|| thing.kind.of_several(count));
+                let what = what.unwrap_or_default();
                 let (title, more) = in_two(&what);
+                let more = match limit {
+                    Some(limit) => limit.whose(),
+                    None => more.map(sentence).unwrap_or_default(),
+                };
                 Words {
                     title: headed(title).into(),
-                    more: more.map(sentence).unwrap_or_default().into(),
+                    more: more.into(),
                     whole: sentence(&what).into(),
                     is_error: thing.kind.is_error(),
                     wants_texture: thing.ones.iter().any(|one| one.words.wants_texture),
-                    limit: None,
+                    limit: limit.cloned(),
                 }
             }
         }
