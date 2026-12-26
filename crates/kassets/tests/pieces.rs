@@ -337,6 +337,20 @@ fn ten_lamps_are_one_piece_placed_ten_times() {
         assert_eq!(lamp["key"], format!("lamp_{i}"));
         assert_eq!(numbers(&lamp["position"]), [3.0 * i as f32, 0.0, 0.0]);
     }
+
+    // The same in FBX, where `--to` names the description.
+    let fbx = ["export", "line.luau", "--pieces=fbx", "--to", "in-fbx.json"];
+    ended(&street.run(&fbx), 0);
+    let description = street.description("in-fbx.json");
+    let all = pieces(&description);
+    assert_eq!(all.len(), 2);
+    for piece in &all {
+        assert!(
+            piece.starts_with("in-fbx_pieces/") && piece.ends_with(".fbx"),
+            "{piece}"
+        );
+        assert!(!street.read(piece).parts.is_empty());
+    }
 }
 
 #[test]

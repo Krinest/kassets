@@ -232,7 +232,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         file,
         record,
         project: exports.root().display().to_string(),
-        variant: opened.variant.map(Named::from),
+        variant: opened.variant.clone().map(Named::from),
         pieces,
         removed,
         written: !is_unchanged,
