@@ -31,6 +31,7 @@ change crates/kassets-core/src/lib.rs;             expect all  'a file of the co
 change docs/design.md crates/kassets-core/a.rs;    expect all  'the core and a document'
 change crates/kassets-core/README.md;              expect all  'a document inside a crate, which a test may read'
 change docs/scripts/chair.luau;                    expect all  'a script of the documents, which the tests run'
+change skills/kassets/SKILL.md;                     expect all  'the skill, which the tests run'
 change docs/scripts.md;                            expect none 'the document of the scripts'
 change Cargo.lock;                                 expect all  'the lock file'
 change rust-toolchain.toml;                        expect all  'the toolchain'

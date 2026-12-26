@@ -1,0 +1,100 @@
+# Writing a script
+
+## A whole one
+
+```lua
+--!strict
+-- bench.luau: a garden bench. Metres, Y up, the front towards +Z.
+
+local wood = ka.material("wood", { tint = "#a47c50", roughness = 0.6 })
+local iron = ka.material("iron", { tint = "#3a3d40", roughness = 0.5, metallic = 1 })
+
+local SLAT, GAP, THICK = 0.060, 0.012, 0.022 -- the boards one sits on
+local BAR = 0.030 -- the iron under them
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.length("width", 1.40, { min = 0.60, max = 2.20, group = "Seat" }),
+		ka.length("height", 0.45, { min = 0.35, max = 0.55, group = "Seat", note = "From the ground to where one sits" }),
+		ka.whole("slats", 6, { min = 4, max = 8, group = "Seat", note = "How deep it is follows" }),
+		ka.switch("back", true, { group = "Back" }),
+		ka.angle("lean", 12, { min = 0, max = 20, group = "Back" }),
+	},
+
+	make = function(s)
+		local depth = s.slats * (SLAT + GAP) - GAP
+		local under = s.height - THICK
+		local slat = ka.box(s.width, THICK, SLAT, { round = 0.004 }):paint(wood)
+
+		-- One side is made, and the other one is its mirror: they cannot differ.
+		local x, z = s.width / 2 - 0.12, depth / 2 - BAR
+		local leg = ka.box(BAR, under, BAR, { round = 0.003 }):move(x, under / 2, z)
+		local rail = ka.box(BAR, BAR, depth - 0.02, { round = 0.003 }):move(x, under - BAR / 2 + 0.002, 0)
+		local side = ka.part("side_left", { leg:paint(iron), leg:mirror("z"):paint(iron), rail:paint(iron) })
+
+		local seat = {}
+		for i = 1, s.slats do
+			local at = (i - 0.5) * (SLAT + GAP) - (depth + GAP) / 2
+			table.insert(seat, slat:move(0, s.height - THICK / 2, at))
+		end
+
+		local things: { Thing } = { ka.part("seat", seat), side, side:mirror("x"):named("side_right") }
+		if s.back then
+			-- Made around where it is fixed, then leant, then put in its place.
+			local post = ka.box(BAR, 0.44, 0.012, { round = 0.003 }):move(x, 0.20, 0):paint(iron)
+			local back: { Thing } = { post, post:mirror("x") }
+			for i = 1, 3 do
+				table.insert(back, slat:turn("x", 90):move(0, 0.05 + i * 0.10, 0.014))
+			end
+			table.insert(things, ka.part("back", back):turn("x", -s.lean):move(0, under, -depth / 2 + 0.012))
+		end
+		return ka.part("bench", things)
+	end,
+})
+```
+
+## The order that works
+
+1. **The frame of the thing**: where the ground is (`y = 0`), its width, height and depth in real metres. An object that
+   stands is centred on the ground, its front towards +Z.
+2. **The large shapes**, one for each part, in the right place. Draw it. Wrong proportions are never saved by details.
+3. **What holds what.** Each part touches or goes into another one. Nothing floats, nothing ends in the air.
+4. **The edges, then the small things**: seams, feet, screws, handles.
+
+## What makes it look made
+
+- **No edge is sharp.** 2 to 4 mm of `round` on a board, more on what a hand touches. It is what catches the light.
+- **Nothing has no thickness.** A lamp shade, a box, a shelf have an inside.
+- **Shapes go into each other by 1 or 2 mm** where they meet. Two faces in the same plane flicker, and a gap is seen.
+- **Real sizes.** A seat is at 0.45 m, a table at 0.74, a door is 2.04 high, a board is 18 to 22 mm thick, a tube 20 to
+  30. When you do not know one, say so.
+- **A material is what the thing is made of**, by its name: `oak`, not `brown`. Use those of the project when they
+  exist, written in the same words: two materials of one name that say other things are an error.
+- **A picture on a surface is in metres**: `pattern` is how long it is in reality.
+
+## Parts and names
+
+- **A part is what somebody would point at**: a seat, a leg, a door, a drawer. What is never alone is a shape in it.
+- **Names last.** A tint that is put on a part, and what a game attaches to it, are found by its name. Do not rename a
+  part of a script that is used, and never give a name that was used to something else.
+- A number in a name is that of a place, not a count of what is left: with one less, the others keep theirs.
+- **What moves is a part made around what it turns on**, then put in its place: a door around its hinge.
+- `ka.point("light")` is a place without a shape, where something will be attached.
+
+## Settings
+
+- What a person would want to change, and nothing else: six good ones are better than twenty.
+- Everything that depends on one follows it. `ka validate` tries each at both ends: that is where a script breaks.
+- `min` and `max` are what still looks right, not what still runs.
+- What is there or not is a switch, and an `if`.
+
+## What costs
+
+`ka inspect bench.luau` says the triangles of each part.
+
+- What is round costs most: a long tube with a small radius, a skin with many rings. `s.detail` is `"light"` when few
+  triangles are wanted: leave out then what is only seen from close. `ka render bench.luau --detail light` shows it.
+- What is there ten times is made once, in a name, and copied: the copies share it, and the file holds it once.
+- `round = 0` on what nobody sees.
