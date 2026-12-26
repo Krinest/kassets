@@ -136,6 +136,19 @@ impl Bench {
         })
     }
 
+    /// From the numbers of the whole model.
+    pub(super) fn looks_at(&mut self, detail: Detail) {
+        // A second click would let it go.
+        if !self.sees("model-detail-light") {
+            self.click_row(0);
+        }
+        self.click(match detail {
+            Detail::Fine => "model-detail-fine",
+            Detail::Light => "model-detail-light",
+        });
+        self.rests();
+    }
+
     fn goes(&mut self, way: Way) -> bool {
         let done = self
             .library
@@ -422,8 +435,7 @@ fn settings_folded_by_hand_stay_folded(cx: &mut TestAppContext) {
 fn the_detail_is_never_kept(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
     let before = content(&folder);
-    bench.click("setting-detail:-light");
-    bench.rests();
+    bench.looks_at(Detail::Light);
     assert_eq!(bench.detail(), Detail::Light);
     // It is no trial: nothing is marked, nothing can be undone.
     assert!(bench.choices().is_empty() && !bench.is_dotted(&folder.join("a.luau")));
@@ -440,6 +452,49 @@ fn the_detail_is_never_kept(cx: &mut TestAppContext) {
         assert_eq!(bench.detail(), Detail::Fine);
     }
     assert_eq!(bench.choices().len(), 1);
+}
+
+/// A script without settings, whose tube has fewer triangles when it is light.
+const TUBE: &str = "return ka.model({ version = 1, make = function()\n\
+    return ka.part('tube', { ka.turned({ { 0.01, 0 }, { 0.2, 0 }, { 0.2, 1 }, { 0.01, 1 } }) })\n\
+    end })";
+
+#[gpui_kit::test]
+fn the_detail_is_with_the_triangles(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(TUBE, cx);
+    bench.resize(WIDE, HIGH);
+    // It is of the whole model.
+    assert!(!bench.sees("model-detail-light"));
+    bench.click_row(0);
+    let fine = bench.label("model-triangles");
+    assert!(!bench.sees("line-light"));
+
+    bench.looks_at(Detail::Light);
+    let light = bench.label("model-triangles");
+    assert_ne!(light, fine);
+    // It stays said without the numbers, and without the panel.
+    assert_eq!(bench.label("line-light"), "Light detail");
+    bench.press("escape");
+    bench.press("p");
+    assert!(!bench.sees("model-detail-light"));
+    assert_eq!(bench.label("line-light"), "Light detail");
+    bench.press("p");
+
+    bench.looks_at(Detail::Fine);
+    assert_eq!(bench.label("model-triangles"), fine);
+    assert!(!bench.sees("line-light"));
+}
+
+#[gpui_kit::test]
+fn the_settings_of_a_script_have_no_detail(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.resize(WIDE, HIGH);
+    assert!(bench.has_settings());
+    // Under the last of them, there is only the list.
+    let last = bench.bounds("setting-foot_height-line").bottom();
+    let list = bench.bounds("setting-lines-around").bottom();
+    assert!(list - last < px(20.0), "{last:?} {list:?}");
+    assert!(!bench.sees("model-detail-light"));
 }
 
 #[gpui_kit::test]

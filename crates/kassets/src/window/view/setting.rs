@@ -39,8 +39,6 @@ const LABEL: f32 = 76.0;
 const FIELD: f32 = 118.0;
 /// At both ends of a line.
 const SIDE: f32 = 14.0;
-/// The line of the detail, apart from the others.
-const DETAIL: f32 = 48.0;
 /// The lines between them, the list and the part.
 const EDGES: f32 = 2.0;
 /// How far out of sight the lines are drawn, for the next stops of the keyboard to be there.
@@ -256,7 +254,7 @@ impl ModelView {
         if settings.chosen.is_empty() || !self.are_settings_open() {
             return None;
         }
-        let least = (settings.height + DETAIL).min(settings::LEAST);
+        let least = settings.height.min(settings::LEAST);
         // Unfolded by hand where there is no room, they only leave a row to the list.
         let list = match self.deciding.has_room {
             true => settings::PARTS,
@@ -305,7 +303,12 @@ impl ModelView {
         cx.notify();
     }
 
-    fn choose_detail(&mut self, detail: Detail, cx: &mut Context<Self>) {
+    /// How the model is looked at, which an export starts from.
+    pub fn detail(&self) -> Detail {
+        self.deciding.detail
+    }
+
+    pub(super) fn choose_detail(&mut self, detail: Detail, cx: &mut Context<Self>) {
         self.deciding.detail = detail;
         cx.notify();
     }
@@ -318,7 +321,7 @@ impl ModelView {
             return None;
         }
         let colors = palette(cx);
-        self.make_room(settings.height + DETAIL);
+        self.make_room(settings.height);
         let is_open = self.are_settings_open();
         if !is_open && self.deciding.has_keys(window, cx) {
             self.panel.focus(window, cx);
@@ -328,7 +331,7 @@ impl ModelView {
         let part = fade("part-under-settings", is_chosen, PANEL, window, cx);
         let part = part * self.changing.tall();
         let list = self.parts.rows().len() as f32 * ROW + 12.0;
-        let needed = settings.height + DETAIL;
+        let needed = settings.height;
         let height = settings::height(self.under_title(), needed, list, part);
         let body = self.setting_lines(&drawn, height, window, cx);
         let block = div()
@@ -484,15 +487,8 @@ impl ModelView {
         let all = div()
             .relative()
             .flex_none()
-            .h(px(settings.height + DETAIL))
-            .children(rows)
-            .child(
-                self.detail_row(cx)
-                    .absolute()
-                    .top(px(settings.height))
-                    .left_0()
-                    .right_0(),
-            );
+            .h(px(settings.height))
+            .children(rows);
         let scroll = &self.deciding.scroll;
         let area = ScrollArea::new("setting-lines", scroll, px(height)).fading(palette(cx).side);
         let area = FollowFocus::new("setting-lines", scroll, area.child(all));
@@ -689,39 +685,6 @@ impl ModelView {
             .flex_none()
             .size(look().sizes.icon_button)
             .children(button)
-    }
-
-    /// Apart, under the others: it is for the eye, and of no trial.
-    fn detail_row(&self, cx: &mut Context<Self>) -> Div {
-        const ALL: [Detail; 2] = [Detail::Fine, Detail::Light];
-        let at = ALL.iter().position(|it| *it == self.deciding.detail);
-        let words = [("fine", "Fine"), ("light", "Light")];
-        let view = cx.weak_entity();
-        let choice = Segmented::new("setting-detail:", "Detail", words, at.unwrap_or_default())
-            .on_choose(move |at, _, cx| {
-                // The view may be closed.
-                let _ = view.update(cx, |view, cx| view.choose_detail(ALL[at], cx));
-            });
-        div()
-            .mx(px(14.0))
-            .pt(px(8.0))
-            .h(px(DETAIL - 8.0))
-            .border_t_1()
-            .border_color(palette(cx).line)
-            .flex()
-            .items_center()
-            .gap(space::SM)
-            .child(
-                div()
-                    .id("setting-detail-name")
-                    .flex_none()
-                    .w(px(LABEL))
-                    .text_size(px(12.5))
-                    .text_color(palette(cx).mute)
-                    .tooltip(|_, cx| Tooltip::view("For the eye only: it is not kept".into(), cx))
-                    .child("Detail"),
-            )
-            .child(choice)
     }
 }
 

@@ -1,13 +1,13 @@
 //! The numbers of the model that is shown, under its controls when it is chosen whole. They are
 //! those of `ka inspect`, and those over a limit of the project have what they may be beside them.
 
-use gpui_design_system::{Type, palette};
+use gpui_design_system::{Segmented, Tooltip, Type, palette};
 use gpui_kit::{
     Context, Div, InteractiveElement, ParentElement, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, div, px,
 };
 use kassets_core::limits::Kind;
-use kassets_core::solids::grouped;
+use kassets_core::solids::{Detail, grouped};
 
 use super::ModelView;
 use crate::output::bytes;
@@ -15,6 +15,10 @@ use crate::output::bytes;
 const LINE: f32 = 18.0;
 /// The width of a name.
 const LABEL: f32 = 76.0;
+
+/// What `Detail` changes, which its name does not say.
+const OF_DETAIL: &str = "How finely round shapes are made. Light has fewer triangles, and small things may be \
+    left out. Materials and settings are the same.";
 
 impl ModelView {
     /// None for a part.
@@ -98,7 +102,39 @@ impl ModelView {
             .text_size(px(11.5))
             .text_color(colors.faint)
             .child(of_textures);
+        let mut rows = rows.into_iter();
+        let triangles = rows.next();
+        let detail = self.scripting.has_script().then(|| self.detail_row(cx));
         let numbers = div().flex_none().px(px(14.0)).pb(px(10.0));
+        let numbers = numbers.children(triangles).children(detail);
         Some(numbers.children(rows).child(of_textures))
+    }
+
+    /// Beside the triangles, whose number it changes. It is of no trial.
+    fn detail_row(&self, cx: &mut Context<Self>) -> Div {
+        const ALL: [Detail; 2] = [Detail::Fine, Detail::Light];
+        let at = ALL.iter().position(|it| *it == self.detail());
+        let words = [("fine", "Fine"), ("light", "Light")];
+        let view = cx.weak_entity();
+        let choice = Segmented::new("model-detail", "Detail", words, at.unwrap_or_default())
+            .on_choose(move |at, _, cx| {
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| view.choose_detail(ALL[at], cx));
+            });
+        div()
+            .flex()
+            .items_center()
+            .py(px(4.0))
+            .child(
+                div()
+                    .id("model-detail-name")
+                    .flex_none()
+                    .w(px(LABEL))
+                    .text_size(px(12.0))
+                    .text_color(palette(cx).mute)
+                    .tooltip(|_, cx| Tooltip::view(OF_DETAIL.into(), cx))
+                    .child("Detail"),
+            )
+            .child(choice)
     }
 }

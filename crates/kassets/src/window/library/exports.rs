@@ -84,6 +84,8 @@ struct Work {
 /// What is chosen for the next export. It is as usual again each time the list opens.
 struct Form {
     detail: Detail,
+    /// A hand has said it: it stays, whatever is replaced.
+    is_detail_chosen: bool,
     /// None for beside the script.
     into: Option<PathBuf>,
     /// What was typed. None for the usual name.
@@ -106,6 +108,7 @@ impl Form {
     fn new(aim: u64) -> Self {
         Self {
             detail: Detail::Fine,
+            is_detail_chosen: false,
             into: None,
             name: None,
             put: None,
@@ -115,6 +118,23 @@ impl Form {
             is_given_up: Arc::default(),
             notice: None,
         }
+    }
+
+    /// Takes a detail that nobody has said. Whether it is another one than before.
+    fn follow(&mut self, detail: Detail) -> bool {
+        let is_other = !self.is_detail_chosen && self.detail != detail;
+        if is_other {
+            self.detail = detail;
+        }
+        is_other
+    }
+}
+
+/// As the command line and the window call it.
+fn name_of_detail(detail: Detail) -> &'static str {
+    match detail {
+        Detail::Fine => "Fine",
+        Detail::Light => "Light",
     }
 }
 
@@ -364,6 +384,9 @@ impl Library {
                 exporting.known = known;
                 exporting.is_counted = true;
                 if exporting.popover.read(cx).is_open() {
+                    if library.start_detail(cx) {
+                        library.look_for_lost(cx);
+                    }
                     library.aim(cx);
                 }
                 cx.notify();
@@ -410,6 +433,7 @@ impl Library {
     /// The list opens.
     fn open_exports(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.exporting.renew_form();
+        self.start_detail(cx);
         self.aim(cx);
         self.look_for_lost(cx);
         // What changed where nothing is watched is seen too.
@@ -418,6 +442,18 @@ impl Library {
         // Once it is there.
         window.defer(cx, move |window, cx| window.focus(&go, cx));
         cx.notify();
+    }
+
+    /// As long as nobody has said it, the detail is that of what is replaced, or the one that is looked
+    /// at. Whether it is another one now.
+    fn start_detail(&mut self, cx: &App) -> bool {
+        let Some((worn, _)) = self.to_export(cx) else {
+            return false;
+        };
+        let variant = worn.variant.map(|file| file.to_string());
+        let looked_at = self.view.read(cx).detail();
+        let detail = self.exporting.known.detail(variant.as_deref(), looked_at);
+        self.exporting.form.follow(detail)
     }
 
     /// Finds where the export would go, and whether it can.
@@ -435,10 +471,18 @@ impl Library {
             let target = cx.background_spawn(async move { wanted.target() }).await;
             // The window may be closed.
             let _ = library.update(cx, |library, cx| {
-                if library.exporting.form.aim == aim {
-                    library.exporting.form.target = Some(target);
-                    cx.notify();
+                let form = &mut library.exporting.form;
+                if form.aim != aim {
+                    return;
                 }
+                // The usual name of the other detail would be another file.
+                let was = target.was.filter(|_| form.name.is_some());
+                form.target = Some(target);
+                if was.is_some_and(|was| form.follow(was)) {
+                    library.aim(cx);
+                    library.look_for_lost(cx);
+                }
+                cx.notify();
             });
         })
         .detach();
@@ -493,6 +537,10 @@ impl Library {
             return;
         }
         form.name = Some(typed);
+        // Another file may be replaced, of another detail.
+        if self.start_detail(cx) {
+            self.look_for_lost(cx);
+        }
         self.aim(cx);
     }
 
@@ -511,7 +559,7 @@ impl Library {
 
     fn choose_detail(&mut self, detail: Detail, cx: &mut Context<Self>) {
         let form = &mut self.exporting.form;
-        form.detail = detail;
+        (form.detail, form.is_detail_chosen) = (detail, true);
         (form.name, form.put) = (None, None);
         self.aim(cx);
         self.look_for_lost(cx);
@@ -1075,10 +1123,7 @@ impl Library {
                         all.find(|it| it.file == *file)
                             .map_or(file, |variant| &variant.name)
                     });
-                    let detail = match row.export.detail {
-                        Detail::Fine => "Fine",
-                        Detail::Light => "Light",
-                    };
+                    let detail = name_of_detail(row.export.detail);
                     let mut said =
                         shown(variant.map_or(as_was(&row.export.script), String::as_str));
                     said.push_str(&format!(" · {detail}"));
@@ -1310,6 +1355,16 @@ impl Library {
         let lost = briefly(&form.lost).unwrap_or_default();
         let all = form.lost.join(" ");
         let is_there = target.as_ref().is_some_and(|target| target.is_there);
+        let other = target.as_ref().and_then(|target| {
+            let was = target.was.filter(|was| *was != form.detail)?;
+            let file = shown(name_of(&target.file));
+            Some(format!("{file} is {} today", name_of_detail(was)).into())
+        });
+        let other = presence_of(
+            "export-other-there",
+            other,
+            small("export-other", colors.wait),
+        );
         let drafts = self.unsaved_of_export(cx);
         let first = presence_of(
             "export-first-there",
@@ -1353,6 +1408,7 @@ impl Library {
                             .child(folder),
                     )
                     .child(place)
+                    .child(other)
                     .child(first)
                     .child(notice),
             )

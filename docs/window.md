@@ -348,8 +348,9 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
   lines in sight are drawn.
 - **Folded or unfolded by hand, they stay so** until another model is shown. Unfolded where there is no room, the
   part stays too: both scroll, and the list keeps a row.
-- **`Detail`**, under the others, is for the eye: `Light` makes a coarser model, faster. It is of no trial, has no
-  dot, and is `Fine` again with the next model.
+- **`Detail` is not one of them**: it is under the triangles, with the numbers of the whole model. `Light` makes round
+  shapes coarser, with fewer triangles. It is of no trial, has no dot, and is `Fine` again with the next model. As
+  long as it is `Light`, the line over the picture says `Light detail`.
 - What is chosen and what is tried on the parts stay from one shape to the next, by their names. A part that a
   setting takes away keeps its changes in silence. It is only said to be gone when
   [the script does not give it any more](scripts.md#a-part-that-sleeps).
@@ -498,6 +499,9 @@ closes.
   makes an FBX, its pictures beside it. The folder is one of the
   project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
   name may be a path from there.
+- **`Fine` or `Light` starts as that of the exports of this variant that are there**, when they are all of one, or else as the
+  model is looked at. A name that is typed takes that of the export it would replace. One that a hand has chosen stays, and
+  `chair.glb is Light today` says that the file it replaces is of the other.
 - **What the file will not hold** of what is seen is said beside the button, before, and in the message, after. So are [the
   labels](assemblies.md#the-label), in the sentence of `ka export`, when a part that is written has one. What several files
   lose alike is said once.
