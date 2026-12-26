@@ -198,7 +198,7 @@ jobs:
     needs: quick
     if: needs.quick.outputs.build == 'true'
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
