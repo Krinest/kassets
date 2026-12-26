@@ -734,6 +734,20 @@ impl Looks {
         is_hidden(&part) || self.under_zones.get(&part).is_some_and(is_hidden)
     }
 
+    /// The same, where only the pieces that `is_seen` are drawn: a way of looking, which no change
+    /// says. What a change hides stays hidden.
+    pub fn only(
+        &self,
+        pieces: impl IntoIterator<Item = Piece>,
+        is_seen: impl Fn(Piece) -> bool,
+    ) -> Self {
+        let mut looks = self.clone();
+        for piece in pieces.into_iter().filter(|piece| !is_seen(*piece)) {
+            looks.pieces.entry(piece).or_default().hidden = true;
+        }
+        looks
+    }
+
     /// What a material looks like wherever nothing more precise is said, a variant that a script placed
     /// included. It has no layers here.
     pub(crate) fn of_material(&self, material: Option<usize>) -> Look {

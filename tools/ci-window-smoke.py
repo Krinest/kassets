@@ -756,6 +756,17 @@ def points_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def alone_dark(binary, folder, home, environment, mouse):
+    alone(binary, folder, home, environment, mouse)
+
+
+@scene
+def alone_light(binary, folder, home, environment, mouse):
+    with light(home):
+        alone(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def findings_dark(binary, folder, home, environment, mouse):
     findings(binary, folder, home, environment, mouse)
 
@@ -2354,7 +2365,7 @@ def followed(binary, folder, home, environment):
 
     opened = pathlib.Path(home, "followed")
     opened.mkdir()
-    for at, name in enumerate(["bench", "crate", "table"]):
+    for at, name in enumerate(["desk", "crate", "table"]):
         box(opened / f"{name}.gltf", 0.4 + at * 0.3, 0.5, 0.4)
     with Kassets(binary, folder, environment, opened) as window:
         window.model("follow-before")
@@ -4136,6 +4147,83 @@ def points(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+# A desk with two lamps, which it makes wider than their script does.
+DESK = """\
+local lamp = require("./lamp")
+
+return ka.model({
+	version = 1,
+	make = function()
+		local wide = lamp:make({ width = 0.5 })
+		return ka.part("desk", {
+			ka.part("top", { ka.box(2, 0.08, 0.7):move(0, 0.86, 0) }),
+			ka.part("legs", {
+				ka.box(0.08, 0.86, 0.08):move(-0.9, 0.43, -0.3),
+				ka.box(0.08, 0.86, 0.08):move(0.9, 0.43, -0.3),
+				ka.box(0.08, 0.86, 0.08):move(-0.9, 0.43, 0.3),
+				ka.box(0.08, 0.86, 0.08):move(0.9, 0.43, 0.3),
+			}),
+			wide:move(-0.6, 0.9, 0):named("lamp_1"),
+			wide:move(0.6, 0.9, 0):named("lamp_2"),
+		})
+	end,
+})
+"""
+LAMP = """\
+return ka.model({
+	version = 1,
+	settings = { ka.length("width", 0.3, { min = 0.1, max = 1 }) },
+	make = function(s)
+		return ka.part("lamp", {
+			ka.part("body", { ka.box(s.width, 0.12, 0.2):move(0, 0.06, 0) }),
+			ka.part("shade", { ka.box(0.06, 0.1, 0.18):move(s.width / 2 - 0.03, 0.17, 0) }),
+			ka.point("bulb"):move(0, 0.12, 0.12),
+		})
+	end,
+})
+"""
+
+
+def alone(binary, folder, home, environment, mouse, theme=""):
+    """An occurrence of a small assembly seen alone, then the whole model again."""
+    # A folder of another name: its category is said beside the model.
+    opened = pathlib.Path(home, "workshop")
+    opened.mkdir()
+    (opened / "desk.luau").write_text(DESK)
+    (opened / "lamp.luau").write_text(LAMP)
+    trust = [binary, "trust", opened]
+    subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
+
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"alone-none{theme}")
+        window.key("Return")
+        # The panel comes with the keyboard on its list: the whole model, the top, the legs, then the lamps.
+        window.key("p")
+        for _ in range(5):
+            window.key("Down")
+        whole = window.shot(f"alone-chosen{theme}")
+        window.is_idle()
+        window.key("o")
+        seen = window.shot(f"alone-lamp{theme}")
+        changed = difference(whole, seen, 1)
+        print(f"the lamp alone: {changed:.2%} of the window changed")
+        if changed < 0.02:
+            fail("the lamp is not seen alone")
+        window.is_idle()
+        # The points of what is alone, and nothing else.
+        window.key("p", "shift")
+        window.shot(f"alone-points{theme}")
+        window.key("p", "shift")
+        window.key("Escape")
+        back = window.shot(f"alone-back{theme}")
+        changed = difference(whole, back, 1)
+        print(f"back to the whole model: {changed:.2%} of the window is not as before")
+        if changed > 0.01:
+            fail("the whole model is not seen as before")
+        window.is_idle()
+
+
 # Its two legs have one name.
 TWO_LEGS = """\
 local function leg(x)
@@ -5064,6 +5152,7 @@ GROUPS = {
         same_dark,
         made_of_dark,
         points_dark,
+        alone_dark,
         findings_dark,
         checks_dark,
         limits_dark,
@@ -5076,6 +5165,7 @@ GROUPS = {
         same_light,
         made_of_light,
         points_light,
+        alone_light,
         findings_light,
         checks_light,
         limits_light,

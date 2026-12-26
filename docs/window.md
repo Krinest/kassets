@@ -657,6 +657,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
 | [Points and pivots](#points-and-pivots), or no longer | The bar | Shift P |
+| [What is chosen alone](#seen-alone), or the whole model again | `Alone`, under its name | O |
 | [Smooth or sharp textures](#smooth-or-sharp) | The bar | I |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 | [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
@@ -721,8 +722,9 @@ model that is shown, from a file or from a script, in the library and in a tab.
 - **A part that is chosen brings a closed panel**, and it goes away once none is. So does a name that is asked for
   [a variant](#keeping-it-as-a-variant). Neither changes what is kept. Unfolding the settings while a part is
   chosen opens it as the button does.
-- **Escape never closes it**: it lets go of the part, then gives the keyboard back to the picture. Without a model
-  behind, it leaves the script.
+- **Escape never closes it.** It goes, one press at a time: out of a field, a layer or a control that has the keys,
+  then out of [what is seen alone](#seen-alone), then it lets go of the part, then gives the keyboard back to the
+  picture. Without a model behind, it leaves the script.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
 - There is nothing at its place while no model is shown: before the first one, in an empty folder, for a model
@@ -829,7 +831,8 @@ command line names the object as before.
 | All those on the way, in the list | Shift and click | Shift and the same keys |
 | Fold or unfold an object | The arrow of its row | ← → |
 | All those that are [the same](same.md) | `×5 the same`, beside its name | A |
-| Nothing chosen | Click beside the model | Escape |
+| [Seen alone](#seen-alone) | `Alone`, beside its name | O |
+| Nothing chosen | Click beside the model | Escape, once what is alone is not |
 
 What is chosen has an outline, fainter where something hides it, and its row is in sight in the list.
 A part is seen through the holes of a texture, and so is a click. A mouse that moves by less than 4 px
@@ -892,7 +895,8 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 
 | | Mouse | Keys |
 |---|---|---|
-| Open the source of an occurrence | `Open`, under its name | Tab goes to it, then Enter |
+| See it [alone](#seen-alone), as it is there | `Alone`, under its name | O |
+| Open the source of an occurrence | `Open`, beside it | Tab goes to it, then Enter |
 | All those of the same source | `All 10 of them`, beside it | The same |
 | Read what the whole model is made of | `Made of`, under its numbers | Tab goes from a source to the next |
 
@@ -935,6 +939,31 @@ turns around.
 - Another part that is chosen brings out a model that was moved under the list.
 - The second of two fast clicks is for what was under the first one, even when the model leaves.
 - What is kept until the next start is the camera without the slide.
+
+### Seen alone
+
+`Alone`, or O, shows what is chosen with all it holds, and nothing else of the model: an occurrence as the assembly
+made it, with the settings it was given there, which [`Open`](#the-occurrences-of-an-assembly) does not. `lamp_2` placed
+with `height = 0.6` is seen with it, and the tab of `lamp.luau` with the 0.4 of its script. An occurrence has the button
+beside `Open`; any other part beside its name, and several that are chosen are all shown.
+
+| | Mouse | Keys |
+|---|---|---|
+| See what is chosen alone | `Alone` | O |
+| The whole model again | `Whole model`, at the top of the picture | Escape, or O |
+
+- **The camera comes near enough for it, from the same side**, and glides there. `Centre` and the views frame what is
+  alone, not the whole model.
+- **It is the same model**: its settings, its variant and what was changed on it stay, and it can be changed as before.
+  Another part can be chosen meanwhile, and `Alone` again shows that one instead.
+- **It is a way of looking, not a change.** Nothing is hidden in the trial, nothing is to be kept or undone, and an
+  export and the small pictures have the whole model. What a change hides stays hidden.
+- **What is not shown is not there**: it is not clicked, casts no shadow, and its points are not marked.
+- **A short line at the top of the picture says it**, `lamp_2 alone`, with `Whole model` to go back. Escape goes back too, before it
+  lets go of what is chosen. The camera and what was chosen are then those of before.
+- **A script that runs again keeps it alone** as long as it still gives that part, by its key. When it does not any
+  more, the whole model comes back, and it is said.
+- Another model, or another tab, is seen whole. What is kept until the next start is the camera of before.
 
 ## Changing a part
 

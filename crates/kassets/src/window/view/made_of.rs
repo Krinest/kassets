@@ -39,6 +39,9 @@ impl ModelView {
                 true => "Its line in the script",
                 false => "Its model, in its own tab",
             };
+            let alone = Button::quiet("part-source-alone", "Alone")
+                .tooltip("Only it in the picture, as it is here (O)")
+                .on_click(cx.listener(|view, _, _, cx| view.see_alone(cx)));
             let open = Button::quiet("part-source-open", "Open")
                 .tooltip(what)
                 .on_click(cx.listener(|view, _, window, cx| view.open_source(window, cx)));
@@ -68,6 +71,7 @@ impl ModelView {
                                 .min_w_0()
                                 .child(CutText::new("part-source-name", it.name)),
                         )
+                        .child(alone)
                         .child(open)
                         .children(all),
                 )
