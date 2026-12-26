@@ -25,6 +25,9 @@ const MOST_VARIANTS: usize = 100;
 /// The pictures of all of them.
 const MOST_PICTURES: usize = 1_000;
 
+/// The layers that a part is counted for, once a variant is put on it.
+const MOST_LAYERS: usize = 64;
+
 /// What a variant takes once it is read, for each byte of its file, by excess.
 const FOR_A_BYTE: usize = 16;
 
@@ -152,11 +155,15 @@ impl Shelf {
         all.extend(left.into_iter().map(|what| say(FindingKind::NotRead, what)));
 
         let places = changes.iter().count();
+        // Those of all the places may be on one part, and each part has its own.
+        let layers = changes.layered().map(|(_, it)| it.list.len());
+        let layers = layers.sum::<usize>().min(MOST_LAYERS);
         Ok(Rc::new(Placed {
             file: file.to_owned(),
             settings,
             changes: (places > 0).then(|| Arc::new(changes)),
             places: places as u64,
+            layers: layers as u64,
         }))
     }
 

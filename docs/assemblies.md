@@ -398,7 +398,7 @@ at 50.
 | Entries of `sources` | One for a part, and 50 at most for one that models gave back to each other: those before are not noted. Their scripts and the texts of their settings count in the 16 MiB of the paths |
 | `ka.random` | A text of 300 letters: a bounded work, between two looks at the stop |
 | A variant that is placed | 8 MiB, read once in a run, through the `Folder` of the project. 100 in a run, with 1,000 pictures in all. What it takes once read is counted in the memory of the run, as 16 times its file |
-| What the variants that are placed change | 2,000,000: the changes of each and the parts it is on, each time it is placed |
+| What the variants that are placed change | 2,000,000: the changes of each and the parts it is on, each with its layers, each time it is placed |
 | A file that is placed | [Those of a file](hostile-files.md), in the time of the run. The parts and the triangles of the script hold for it too |
 
 ### Made and shown

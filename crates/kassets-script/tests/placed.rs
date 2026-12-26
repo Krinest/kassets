@@ -340,3 +340,44 @@ end)()"
     let error = places(101).unwrap_err();
     assert_eq!(error.what, "more than 100 variants are placed");
 }
+
+/// Each part it is put on has its own of them.
+#[test]
+fn the_layers_of_a_variant_count_for_each_part() {
+    let many = "\
+local block = ka.box(1, 1, 1)
+return ka.model({ version = 1, make = function()
+	local all = {}
+	for i = 1, 1000 do table.insert(all, ka.part('p' .. i, { block })) end
+	return ka.part('many', all)
+end })";
+    let layer = |id| format!("[[change.layer]]\nid = {id}\nname = \"Dust\"\ntint = \"#aa0000\"\n");
+    let layers: String = (1..=64).map(layer).collect();
+    let says = format!(
+        "version = 1\nname = \"Dusty\"\nmodel = \"many.luau\"\n\n\
+         [[change]]\non = {{ object = \"many\" }}\n{layers}"
+    );
+    let places = |count: usize| {
+        let hall = format!(
+            "local many = require('./many')
+return ka.model({{ version = 1, make = function()
+	local all = {{}}
+	for i = 1, {count} do table.insert(all, many:make({{}}, {{ variant = 'dusty' }}):named('m' .. i)) end
+	return ka.part('hall', all)
+end }})"
+        );
+        let project = Project::new(&[
+            ("hall.luau", &hall),
+            ("many.luau", many),
+            ("kassets/variants/dusty.toml", &says),
+        ]);
+        project.model("hall.luau")
+    };
+    assert!(places(30).is_ok());
+    let error = places(31).unwrap_err();
+    assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory);
+    assert_eq!(
+        error.what,
+        "the variants that are placed change too many parts"
+    );
+}

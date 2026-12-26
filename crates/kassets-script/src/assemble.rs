@@ -20,8 +20,8 @@ use crate::lines::{Lead, Shaped};
 use crate::things::{Content, Held, Look, Noted, Part};
 use crate::words::quoted;
 
-/// The places that all the variants change, and the parts they are put on, each time one is placed. Every
-/// look at the model goes through them.
+/// The places that all the variants change, and the parts they are put on with their layers, each time one
+/// is placed. Every look at the model goes through them.
 const MOST_DRESSED: u64 = 2_000_000;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
@@ -73,7 +73,7 @@ struct Assembly<'a> {
     shaped: HashMap<*const Content, Arc<[Shaped]>>,
     /// Those that hold others first.
     dressed: Vec<Dressed>,
-    /// The places that the variants change, and the parts they are on, each time.
+    /// The places that the variants change, and the parts and the layers they are on, each time.
     dressing: u64,
 }
 
@@ -141,7 +141,7 @@ impl Assembly<'_> {
             let Some(changes) = &variant.changes else {
                 continue;
             };
-            self.dressing += variant.places + part.content.parts;
+            self.dressing += variant.places + part.content.parts * (1 + variant.layers);
             if self.dressing > MOST_DRESSED {
                 return Err(Said {
                     kind: ScriptErrorKind::TooMuchMemory,

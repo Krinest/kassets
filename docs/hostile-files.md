@@ -42,7 +42,7 @@ means a file that is broken, or made to do harm.
 | Files of the [references](references.md) | 100,000 entries of their folder, and less than 64 KiB for each | A reference takes some hundred bytes |
 | The picture of a reference | 1 GiB for its file, the memory of a model for its pixels, 65,536 on a side | Those of a texture, known before it is decoded. A WebP that says a piece is larger than its file is refused before that memory is asked for |
 | A [variant](variants.md) that is opened | 8 MiB | The one of the changes |
-| The [variants that a script places](assemblies.md#what-it-is-made-of) | 100, with 1,000 pictures, and 2,000,000 changes and parts in all | A run opens each once, and every look at the model goes through what they change |
+| The [variants that a script places](assemblies.md#what-it-is-made-of) | 100, with 1,000 pictures, and 2,000,000 changes, and parts with their layers, in all | A run opens each once, and every look at the model goes through what they change |
 | Models read to find [one that moved](variants.md#a-model-that-is-not-there-any-more) | Those of the same size. 1 GiB in all for a variant that does not say it | A large project is not read whole for one model |
 | The names of [a part that is gone](changes.md#a-part-that-is-gone) | 1,000 steps of a path, 16 words of a name, 4 likely parts | They are found in sorted names, never by comparing each with each |
 | What an [export](scripts.md#a-model-with-its-changes) makes: the pictures, and the shapes written twice | 2 GiB, counted before it is asked for | The one of a reading. A picture that needs more is said and left out. 16k by 16k passes without transparency |

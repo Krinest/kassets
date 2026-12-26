@@ -78,6 +78,8 @@ pub struct Placed {
     pub changes: Option<Arc<Changes>>,
     /// How many places it changes.
     pub places: u64,
+    /// How many layers it may put on one part.
+    pub layers: u64,
 }
 
 /// Where a model is from.
