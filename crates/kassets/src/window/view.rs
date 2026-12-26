@@ -367,6 +367,12 @@ impl ModelView {
         self.next = (tab != self.tab).then_some((tab, pose));
     }
 
+    /// Whether the picture is still the one of the tab before.
+    #[cfg(test)]
+    pub fn is_turning(&self) -> bool {
+        self.next.is_some()
+    }
+
     /// The model that is there, or asked for, is now the one of another tab: nothing moves. Where it
     /// is looked at from, for both.
     pub fn hand_over(&mut self, to: Id, cx: &mut Context<Self>) -> Pose {
