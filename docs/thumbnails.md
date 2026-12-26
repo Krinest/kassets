@@ -47,7 +47,9 @@ beside them. The folder can be deleted at any time, also while a window is open.
   get their picture, and the others are not made only to be lost.
 - 512 MiB at most, all versions together. Past it the ones used the longest ago go, down to nine tenths.
   The date of a file is the day it was last used.
-- In memory, 96 MiB of pictures at most, unless those in sight take more: they never go.
+- In memory, 96 MiB of pictures at most, unless those in sight take more: they never go. One that is
+  made out of sight is not held there when the disk keeps it: it is read again once it is looked at, as
+  after a new start.
 
 ## When one is made again
 
@@ -95,6 +97,9 @@ On CI, in a build of development, with a driver that draws with the processor:
 
 The files had just been written: a disk that has to look for them takes longer. The time on a graphics
 card, and that no image of the window is late, were not measured: there is no card on CI.
+
+In a folder of five thousand models, a test holds that without a cache only those in sight are made, each of
+them once: see [the large models](window.md#large-models).
 
 ## A model without a picture
 

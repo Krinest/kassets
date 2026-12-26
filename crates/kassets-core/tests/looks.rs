@@ -58,6 +58,7 @@ fn square(material: usize) -> Surface {
         normals: vec![Vec3::Z; 4],
         tangents: Vec::new(),
         uv_sets: vec![corners.to_vec()],
+        colours: Vec::new(),
         triangles: vec![[0, 1, 2], [0, 2, 3]],
     }
 }

@@ -175,7 +175,8 @@ width = 0.62
 | `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
 
 What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
-later `version` is not read, and not touched.
+later `version`, the one of [the changes](changes.md#how-it-is-written), is not read, and not touched: the file it
+says is not exported again until Kassets is updated.
 
 - **It is out of date when `made` is no longer the same.** Only what is saved and kept counts: a text that
   is being written changes no export. Dates are not looked at, as Git does not keep them.
@@ -417,6 +418,8 @@ projects = [
 ]
 ```
 
+`version` is raised for any change that an older Kassets would read as more than what was allowed.
+
 **What is trusted is a path**, as in other tools: the one of [the root of the project](variants.md#the-root-of-the-project),
 once every link is followed, to the letter.
 
@@ -629,11 +632,15 @@ It is kept in `kassets/texts/`, in the state folder of the user (XDG), a file fo
 is TOML: the real path of the script, the model it was typed beside, the whole text, and the SHA-256 of the file it
 was typed over, which tells whether that file changed meanwhile.
 
-- It is written a moment after the last key, whole or not at all, and removed once the text is saved or given up.
+- Its `version` is `1`. It is raised when one of these changes its meaning, and only then.
+- It is written a moment after the last key, and twice a second at least under a hand that does not rest. It is
+  written whole or not at all, and removed once the text is saved or given up. What the disk refuses is [tried
+  again](window.md#what-is-tried-is-not-lost).
 - **None is ever removed for its age**, for a text is work. There are 200 at most: one more is not kept, which is
   said once, and stays in the window. A text has 1 MiB at most, as a script.
 - The file is read as one that anybody could have written: a damaged one is renamed beside and said, one of a
-  later version is left. It gives a text to show, and no right: a text of a project that is not trusted is shown,
+  later version is left, and no other text of that script is kept until Kassets is updated: it is said, and what is
+  typed stays in the window. It gives a text to show, and no right: a text of a project that is not trusted is shown,
   and not run.
 - **One whose script is gone is not lost**: it is [said when the folder is opened](window.md#a-text-without-its-script),
   and `Save` makes the file again, over nothing.
@@ -782,6 +789,9 @@ What is written is what is seen, for the model of a script as for that of a file
 - **A material worn in two ways is two materials.** The one that nothing precise was said of keeps its name; one
   that stands out is `Wood - seat`, after the first part that wears it, then `Wood - seat 2`. A colour that
   changes does not change a name.
+- **The colours of the corners of a model that was read are written** with its shapes, in `COLOR_0` of a GLB and
+  in a `LayerElementColor` of an FBX. Under a tint, or the colour of a texture, only their opacity is left, and
+  nothing when it is whole. A script gives none.
 - **A hidden part is not there**, nor is what held only that. One whose materials are hidden, and which holds
   parts that are seen, is an empty node.
 - **A part that shows nothing and holds nothing is a point**, and is written. Kassets reads it again from a file
@@ -834,6 +844,7 @@ bytes each time.
   X, then Y, then Z, `Lcl Scaling`). A mirror is a negative size. A part that is sheared by more than a tenth of a
   millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
 - **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
+- **The colours of the corners are in sRGB**, in one layer for the mesh: a surface that has none is white there.
 - **A count read in Blender may be lower.** Both FBX importers of Blender 5.3 keep one triangle of those of a mesh
   that have the same three corners, whichever way they face; its GLB importer keeps them all. Two boxes of 1 m
   in one part have 24 triangles: 22 are left when one is on the other, and 12 when they are in the same place.

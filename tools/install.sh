@@ -1,5 +1,6 @@
 #!/bin/sh
-# Installs the latest beta of Kassets into ~/.local/bin, or updates it. No account is needed.
+# Installs the latest stable version of Kassets into ~/.local/bin, or updates what is there in the channel
+# it follows. No account is needed.
 #   curl -fsSL https://raw.githubusercontent.com/Krinest/kassets/main/tools/install.sh | sh
 #   … | sh -s -- --channel next     the latest of another channel (stable, beta, next), kept
 #   … | sh -s -- 0.1.0-beta.11      that version, to go back to it
@@ -79,6 +80,19 @@ tags() {
   done
 }
 
+# The channel an installation follows, as `ka update`: the one that was chosen last, or else the one of the
+# version that is there. The first installation is stable.
+followed() {
+  settings=${XDG_CONFIG_HOME:-$HOME/.config}/kassets/settings.toml
+  kept=$(sed -n 's/^channel *= *"\(stable\|beta\|next\)".*/\1/p' "$settings" 2>/dev/null || true)
+  [ -z "$kept" ] || { echo "$kept"; return; }
+  case $("$bin/ka" --version 2>/dev/null || true) in
+    "kassets "*-beta.*) echo beta ;;
+    "kassets "*-next.*) echo next ;;
+    *) echo stable ;;
+  esac
+}
+
 main() {
   repo=Krinest/kassets
   bin=$HOME/.local/bin
@@ -107,8 +121,9 @@ main() {
     tag=v${1#v}
   else
     tags
-    tag=$(choose "${channel:-beta}" <"$tmp/tags")
-    [ -n "$tag" ] || fail "no version in the ${channel:-beta} channel yet: nothing is installed"
+    from_channel=${channel:-$(followed)}
+    tag=$(choose "$from_channel" <"$tmp/tags")
+    [ -n "$tag" ] || fail "no version in the $from_channel channel yet: nothing is installed"
   fi
 
   archive=kassets-${tag#v}-x86_64-linux.tar.gz
@@ -125,6 +140,10 @@ main() {
   if [ -n "$channel" ] && ! "$bin/ka" update --channel "$channel" >/dev/null; then
     echo "the channel is not kept: run ka update --channel $channel" >&2
   fi
+  # The program writes its own entry in the menu. A version from before it refuses the option, as a
+  # wrong command: it has none.
+  said=$("$bin/ka" update --desktop-entry 2>&1 >/dev/null) || [ $? -eq 2 ] ||
+    echo "Kassets is not written in the menu of the desktop: $said" >&2
   case ":$PATH:" in
     *":$bin:"*) ;;
     *) echo "$bin is not in PATH: add it to run ka" ;;

@@ -1,0 +1,19 @@
+version = 1
+model = "/tmp/kassets-old-project/project/furniture/chair.fbx"
+folder = "/tmp/kassets-old-project/project"
+variant = "blue-seat-2345"
+base = "40f7b45723eec00849304ebe90ae019fa344665bea832194216b15a96f98c855"
+
+[[change]]
+on = { object = "chair_simple", material = "chair_simple" }
+texture = { color = "kassets/textures/weave-fa3ca52d0feae3d6/weave.png" }
+pattern = 0.1
+tint = "#3f6a8c"
+roughness = 0.8
+
+[[change.layer]]
+id = 1
+name = "Dust"
+strength = 0.4
+mask = "everywhere"
+tint = "#c8c8c8"

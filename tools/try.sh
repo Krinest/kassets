@@ -4,7 +4,8 @@
 #                                                it, so many times
 #   tools/try.sh scene <group or scene> [times]  scenes of the window, with what is said to the
 #                                                compositor when one fails
-#   tools/try.sh build <package>                 the binary, as it would be published
+#   tools/try.sh build <package>                 the binary, as it would be published, and what makes the
+#                                                models of tools/measure.sh
 set -euo pipefail
 
 # Goes on after a time that fails: how often it does is what is asked.
@@ -27,7 +28,9 @@ scenes() { # <group or scene>...
 
 action=$1
 case "$action" in
-  build) cargo build --locked --release -p "$2" --bins ;;
+  build)
+    cargo build --locked --release -p "$2" --bins
+    cargo build --locked --release -p kassets-core --example large-models ;;
   scene)
     # As the job `scenes` of ci.yml does.
     cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --test cli --no-run

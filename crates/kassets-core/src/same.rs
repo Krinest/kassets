@@ -51,6 +51,8 @@ pub trait Shape {
     fn triangles(&self) -> &[[u32; 3]];
     fn place(&self, vertex: u32) -> Vec3;
     fn normal(&self, vertex: u32) -> Vec3;
+    /// Its colour and its opacity. White when it has none.
+    fn colour(&self, vertex: u32) -> [u8; 4];
 }
 
 /// An object of a model.

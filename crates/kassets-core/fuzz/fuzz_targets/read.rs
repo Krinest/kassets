@@ -61,6 +61,14 @@ fn check_model(model: &Model) {
         assert_eq!(surface.normals.len(), count);
         assert!(surface.tangents.is_empty() || surface.tangents.len() == count);
         assert!(surface.uv_sets.iter().all(|set| set.len() == count));
+        assert!(surface.colours.is_empty() || surface.colours.len() == count);
+        assert!(
+            surface
+                .colours
+                .iter()
+                .flat_map(|colour| colour.to_array())
+                .all(|value| (0.0..=1.0).contains(&value))
+        );
         assert!(
             surface
                 .material

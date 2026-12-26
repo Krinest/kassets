@@ -817,6 +817,27 @@ fn the_memory_of_the_pictures_is_bounded() {
 }
 
 #[test]
+fn a_picture_made_out_of_sight_waits_on_the_disk() {
+    let home = Home::new();
+    let window = home.window();
+    let models = home.models(&["chair", "lamp", "table"]);
+    // Read just after it was written, a model may be another one: its picture would stay in memory.
+    thread::sleep(Duration::from_millis(50));
+    window.see(&["chair"]);
+    window.settle();
+    window.thumbnails.in_folder(&models);
+    assert_eq!(window.made().len(), 3);
+    let one = u64::from(WIDTH * HEIGHT * 4);
+    assert_eq!(window.thumbnails.shared.lock().held, one);
+    assert_eq!(window.get("table"), None);
+
+    // It is found again, and not made.
+    window.see(&["table"]);
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert!(is_near(window.grey("table"), 100));
+}
+
+#[test]
 fn a_picture_in_sight_is_never_let_go() {
     let home = Home::new();
     let window = home.window_with(u64::from(WIDTH * HEIGHT * 4));

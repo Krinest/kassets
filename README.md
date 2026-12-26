@@ -24,22 +24,26 @@ wrote are still read.
 
 `kassets` and `ka` are the same command.
 
-**State:** being built. The plan is in the milestones.
+**State:** in use, for Linux. What comes next is in the
+[milestones](https://github.com/Krinest/kassets/milestones).
 
 ## Install or update
 
-Each change of the product merged into `main` publishes a beta, for Linux x86_64. This installs the
-latest one in `~/.local/bin`, and updates it when it is there already. It needs `curl`, and no
-account.
+For Linux x86_64. This installs the latest stable version in `~/.local/bin`, and updates what is there
+already. It needs `curl`, and no account.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Krinest/kassets/main/tools/install.sh | sh
 ```
 
-`… | sh -s -- 0.1.0-beta.11` installs that version, `… | sh -s -- --channel next` the latest of
-another channel. `ka --version` says which one is there.
+`… | sh -s -- 0.5.0` installs that version, and `… | sh -s -- --channel beta` what was merged last into
+`main`, then follows it. `ka --version` says which one is there.
 
-Once installed, `ka update` does the same: see [the command line](docs/cli.md#update).
+Once installed, `ka update` does the same: see [the command line](docs/cli.md#update). Kassets is then in the
+menu of the desktop, and a folder can be dropped on it.
+
+`ka remove` takes it away, once it has said what goes and what stays: your projects are never touched, and
+`--all` takes the settings and what was not kept too. See [the command line](docs/cli.md#remove).
 
 ## What it needs
 
