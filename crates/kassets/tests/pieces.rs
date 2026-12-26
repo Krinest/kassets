@@ -52,7 +52,7 @@ return ka.model({
 ";
 
 /// Two rows face to face, a third in a mirror, a lamp under a variant, a file that is placed and
-/// stretched, and a point.
+/// stretched, a part with the name of an occurrence beside it, and a point.
 const STREET: &str = "\
 local row = require('./row')
 local lamp = require('./lamp')
@@ -66,6 +66,10 @@ return ka.model({ version = 1, make = function()
 		one:mirror('x'):move(0, 0, 12):named('mirrored'),
 		lamp:make({}, { variant = 'red-lamp' }):move(20, 0, 0):named('red'),
 		ka.part('benches', { bench:make():move(1, 0, 1):named('bench_door') }),
+		ka.part('yard', {
+			bench:make():move(4, 0, 9):named('bench'),
+			ka.part('bench', { lamp:make():move(0, 0, 1):named('lamp') }):move(6, 0, 9),
+		}),
 		ka.point('entrance'):turn('y', 45):move(0, 0, 8),
 	})
 end })
@@ -91,6 +95,14 @@ fn ten_keys() -> Vec<(String, f64)> {
     (1..=10)
         .map(|i| (format!("lamp_{i}"), 3.0 * f64::from(i)))
         .collect()
+}
+
+/// The street without its benches: their piece is no longer used.
+fn without_benches() -> String {
+    let benches = "\t\tka.part('benches', { bench:make():move(1, 0, 1):named('bench_door') }),\n";
+    let yard = "\t\t\tbench:make():move(4, 0, 9):named('bench'),\n";
+    assert!(STREET.contains(benches) && STREET.contains(yard));
+    STREET.replace(benches, "").replace(yard, "")
 }
 
 /// A project with the lamps and the street, in a home of its own.
@@ -243,9 +255,10 @@ fn rounded(v: Vec3, by: f32) -> [i64; 3] {
     [v.x, v.y, v.z].map(|it| (it * by).round() as i64)
 }
 
-/// Each part of a model by its path, whose first steps may be put in the place of those of the
-/// model, as `world` is put before its own.
-fn placed_parts(model: &Model, root: &str, world: Mat4, into: &mut BTreeMap<String, Placed>) {
+/// Each part of a model by its path, whose first step is put in the place of that of the model, as
+/// `world` is put before its own.
+fn placed_parts(model: &Model, root: &str, world: Mat4) -> Vec<(String, Placed)> {
+    let mut all = Vec::new();
     for (index, part) in model.parts.iter().enumerate() {
         let path = model.part_path(index);
         let rest = path.split_once('/').map(|(_, rest)| rest);
@@ -275,25 +288,56 @@ fn placed_parts(model: &Model, root: &str, world: Mat4, into: &mut BTreeMap<Stri
             corners,
             colours,
         };
-        assert!(into.insert(path.clone(), placed).is_none(), "{path} twice");
+        all.push((path, placed));
     }
+    all
 }
 
-/// The whole model again, from the description and its pieces.
-fn put_together(street: &Street, file: &str) -> BTreeMap<String, Placed> {
+/// The parts of a model by their paths.
+fn by_paths(model: &Model, root: &str) -> BTreeMap<String, Placed> {
+    let mut whole = BTreeMap::new();
+    for (path, placed) in placed_parts(model, root, Mat4::IDENTITY) {
+        assert!(whole.insert(path.clone(), placed).is_none(), "{path} twice");
+    }
+    whole
+}
+
+/// A path without the ranks of its steps: the parts of two pieces under one part do not know each
+/// other, nor which of two of the same name comes first.
+fn bare(path: &str) -> String {
+    let steps = path.split('/').map(|step| match step.rsplit_once('#') {
+        Some((name, rank)) if !rank.is_empty() && rank.bytes().all(|it| it.is_ascii_digit()) => {
+            name
+        }
+        _ => step,
+    });
+    steps.collect::<Vec<_>>().join("/")
+}
+
+/// The whole model again, from the description and its pieces, as a reader puts it together: each
+/// occurrence under the part of the piece of its holder that its `parent` names.
+fn put_together(street: &Street, file: &str) -> Vec<(String, Placed)> {
     let description = street.description(file);
     assert_eq!(description["version"], 1);
     let folder = Path::new(file).parent().unwrap();
-    let mut whole: BTreeMap<String, Placed> = BTreeMap::new();
+    // Each occurrence that is put down: where, and its piece.
+    let mut put: BTreeMap<String, (Mat4, Model)> = BTreeMap::new();
+    let mut whole = Vec::new();
     for occurrence in occurrences(&description) {
         let path = occurrence["path"].as_str().unwrap();
         let holder = occurrence["holder"].as_str();
-        let parent = path.rsplit_once('/').map(|(parent, _)| parent);
-        assert_eq!(parent.is_none(), holder.is_none(), "{path}");
-        if let (Some(holder), Some(parent)) = (holder, parent) {
-            assert!(parent.starts_with(holder), "{path} is held by {holder}");
-        }
-        let at = parent.map_or(Mat4::IDENTITY, |parent| whole[parent].world);
+        let parent = occurrence["parent"].as_str();
+        assert_eq!(holder.is_none(), parent.is_none(), "{occurrence}");
+        assert_eq!(holder.is_none(), !path.contains('/'), "{occurrence}");
+        let at = match (holder, parent) {
+            (Some(holder), Some(parent)) => {
+                let (world, model) = &put[holder];
+                let part = model.part_at(parent);
+                let part = part.unwrap_or_else(|| panic!("{path}: no {parent} in {holder}"));
+                *world * model.parts[part].world
+            }
+            _ => Mat4::IDENTITY,
+        };
         let [x, y, z] = numbers(&occurrence["position"])[..] else {
             panic!("{occurrence}")
         };
@@ -304,6 +348,7 @@ fn put_together(street: &Street, file: &str) -> BTreeMap<String, Placed> {
             panic!("{occurrence}")
         };
         assert!(rw >= 0.0, "{occurrence}");
+        assert!(sx > 0.0 && sy > 0.0 && sz > 0.0, "{occurrence}");
         let place = Mat4::from_scale_rotation_translation(
             Vec3::new(sx, sy, sz),
             Quat::from_xyzw(rx, ry, rz, rw),
@@ -311,7 +356,9 @@ fn put_together(street: &Street, file: &str) -> BTreeMap<String, Placed> {
         );
         let piece = occurrence["piece"].as_str().unwrap();
         let model = street.read(&folder.join(piece).to_string_lossy());
-        placed_parts(&model, path, at * place, &mut whole);
+        let world = at * place;
+        whole.extend(placed_parts(&model, path, world));
+        put.insert(path.to_owned(), (world, model));
     }
     whole
 }
@@ -363,26 +410,19 @@ fn the_pieces_put_together_are_the_model() {
         0,
     );
 
-    let mut whole = BTreeMap::new();
-    placed_parts(
-        &street.read("whole.glb"),
-        "street",
-        Mat4::IDENTITY,
-        &mut whole,
-    );
+    let whole = by_paths(&street.read("whole.glb"), "street");
     let again = put_together(&street, "street-one-green.json");
-    let paths = |all: &BTreeMap<String, Placed>| all.keys().cloned().collect::<Vec<_>>();
-    assert_eq!(paths(&again), paths(&whole));
+    assert_eq!(again.len(), whole.len());
+    let mut left: Vec<&(String, Placed)> = again.iter().collect();
     for (path, placed) in &whole {
-        let other = &again[path];
-        assert!(
-            other.world.abs_diff_eq(placed.world, 1e-4),
-            "{path}: {} and {}",
-            other.world,
-            placed.world
-        );
-        assert_eq!(other.corners, placed.corners, "{path}");
-        assert_eq!(other.colours, placed.colours, "{path}");
+        let at = left.iter().position(|(other, it)| {
+            bare(other) == bare(path)
+                && it.world.abs_diff_eq(placed.world, 1e-4)
+                && it.corners == placed.corners
+                && it.colours == placed.colours
+        });
+        let at = at.unwrap_or_else(|| panic!("{path} is not put together as in the model"));
+        left.remove(at);
     }
     // What is changed on one occurrence, a variant that is placed, a mirror and a file are there.
     assert_ne!(
@@ -396,7 +436,22 @@ fn the_pieces_put_together_are_the_model() {
     assert!(whole.contains_key("street/mirrored/lamp_3/light"));
     assert!(whole.contains_key("street/benches/bench_door/seat"));
     assert!(whole.contains_key("street/entrance"));
+    // The part beside an occurrence of its name is the only one of that name in the piece of the street.
+    assert!(whole.contains_key("street/yard/bench#2/lamp"));
     let description = street.description("street-one-green.json");
+    let lamp = occurrence(&description, "street/yard/bench#2/lamp");
+    let street_piece = Path::new(&piece(&description, "street"))
+        .file_stem()
+        .unwrap()
+        .to_owned();
+    let street_piece = street_piece.to_string_lossy();
+    assert_eq!(lamp["holder"], "street");
+    assert_eq!(lamp["parent"], format!("{street_piece}/yard/bench"));
+    assert_eq!(occurrence(&description, "street")["parent"], Value::Null);
+    assert_eq!(
+        occurrence(&description, "street/north")["parent"],
+        street_piece.as_ref()
+    );
     let first = occurrence(&description, "street/north/lamp_1");
     assert_eq!(first["label"], "Lamp by the door");
     assert_eq!(
@@ -557,9 +612,8 @@ fn a_piece_changed_by_hand_is_left() {
 
     // A piece that is no longer used is taken away when it is as it was written, and left otherwise.
     street.put("lamp.luau", LAMP);
-    let gone = "\t\tka.part('benches', { bench:make():move(1, 0, 1):named('bench_door') }),\n";
-    assert!(STREET.contains(gone));
-    street.put("street.luau", STREET.replace(gone, ""));
+    let without_benches = without_benches();
+    street.put("street.luau", &without_benches);
     fs::remove_file(street.at(&lamp)).unwrap();
     let output = street.run(&["export", "street.luau", "--pieces", "--json"]);
     ended(&output, 0);
@@ -570,7 +624,7 @@ fn a_piece_changed_by_hand_is_left() {
     street.put("street.luau", STREET);
     ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
     street.put(&bench, "mine too");
-    street.put("street.luau", STREET.replace(gone, ""));
+    street.put("street.luau", &without_benches);
     let output = street.run(&["export", "street.luau", "--pieces"]);
     ended(&output, 0);
     assert_eq!(fs::read(street.at(&bench)).unwrap(), b"mine too");
@@ -579,4 +633,371 @@ fn a_piece_changed_by_hand_is_left() {
         "{}",
         text(&output.stderr)
     );
+}
+
+/// The pieces of the description of an export, each by its file with what it holds.
+fn piece_bytes(street: &Street, file: &str) -> BTreeMap<String, Vec<u8>> {
+    let all = pieces(&street.description(file)).into_iter();
+    all.map(|piece| {
+        let bytes = fs::read(street.at(&piece)).unwrap();
+        (piece, bytes)
+    })
+    .collect()
+}
+
+/// The piece of each occurrence.
+fn by_occurrence(description: &Value) -> BTreeMap<String, String> {
+    let all = occurrences(description).iter();
+    all.map(|it| {
+        let path = it["path"].as_str().unwrap().to_owned();
+        (path, it["piece"].as_str().unwrap().to_owned())
+    })
+    .collect()
+}
+
+/// A name that two exports both use holds the same object in both.
+#[track_caller]
+fn no_name_holds_another(before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>) {
+    for (piece, bytes) in before {
+        if let Some(now) = after.get(piece) {
+            assert!(now == bytes, "{piece} holds another object");
+        }
+    }
+}
+
+/// Lamps in a line, each a key, whether it is mirrored.
+fn lamps(keys: &[(&str, bool)]) -> String {
+    let lamps: Vec<String> = keys
+        .iter()
+        .enumerate()
+        .map(|(at, (key, is_mirrored))| {
+            let mirror = if *is_mirrored { ":mirror('x')" } else { "" };
+            format!("\t\tone{mirror}:move({}, 0, 0):named('{key}'),\n", 3 * at)
+        })
+        .collect();
+    format!(
+        "local lamp = require('./lamp')\n\n\
+         return ka.model({{ version = 1, make = function()\n\
+         \tlocal one = lamp:make()\n\
+         \treturn ka.part('line', {{\n{}\t}})\n\
+         end }})\n",
+        lamps.concat()
+    )
+}
+
+#[test]
+fn a_mirrored_occurrence_put_first_renames_no_piece() {
+    let street = Street::new();
+    let plain = [("lamp_1", false), ("lamp_2", false), ("lamp_3", true)];
+    street.put("line.luau", lamps(&plain));
+    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    let before = street.description("line.json");
+    let bytes = piece_bytes(&street, "line.json");
+    // A plain lamp, a mirrored one, and the line.
+    assert_eq!(bytes.len(), 3);
+
+    let first = [("lamp_3", true), ("lamp_1", false), ("lamp_2", false)];
+    street.put("line.luau", lamps(&first));
+    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    let after = street.description("line.json");
+    let mut paths = by_occurrence(&before);
+    paths.remove("line");
+    let mut now = by_occurrence(&after);
+    now.remove("line");
+    assert_eq!(now, paths);
+    no_name_holds_another(&bytes, &piece_bytes(&street, "line.json"));
+}
+
+#[test]
+fn renamed_keys_rename_no_piece() {
+    let street = Street::new();
+    let keys = [("lamp_1", false), ("lamp_2", true), ("lamp_3", false)];
+    street.put("line.luau", lamps(&keys));
+    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    let before = by_occurrence(&street.description("line.json"));
+    let bytes = piece_bytes(&street, "line.json");
+
+    let renamed = [("zinc", false), ("amber", true), ("moss", false)];
+    street.put("line.luau", lamps(&renamed));
+    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    let after = by_occurrence(&street.description("line.json"));
+    for ((old, _), (new, _)) in keys.iter().zip(&renamed) {
+        let [old, new] = [old, new].map(|key| format!("line/{key}"));
+        assert_eq!(after[&new], before[&old], "{old} became {new}");
+    }
+    no_name_holds_another(&bytes, &piece_bytes(&street, "line.json"));
+}
+
+/// A wooden bench whose triangle has no texture coordinates: a texture worn on it is laid along the
+/// axes, and depends on how it is turned.
+fn wooden() -> String {
+    gltf(
+        serde_json::json!([{ "name": "bench", "mesh": 0 }]),
+        serde_json::json!({
+            "materials": [{ "name": "wood" }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "material": 0 }] }],
+        }),
+    )
+}
+
+/// Two wooden benches, one of them turned, in this order.
+fn yard(is_turned_first: bool) -> String {
+    let plain = "\t\tone:named('plain'),\n";
+    let turned = "\t\tone:turn('y', 90):move(3, 0, 0):named('turned'),\n";
+    let both = if is_turned_first {
+        [turned, plain]
+    } else {
+        [plain, turned]
+    };
+    format!(
+        "local bench = ka.file('./wooden.gltf')\n\n\
+         return ka.model({{ version = 1, make = function()\n\
+         \tlocal one = bench:make()\n\
+         \treturn ka.part('yard', {{\n{}\t}})\n\
+         end }})\n",
+        both.concat()
+    )
+}
+
+fn picture() -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(4, 4, |x, y| image::Rgb([40 * x as u8, 40 * y as u8, 90]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    png.into_inner()
+}
+
+impl Street {
+    /// The yard, with a variant that wears oak on its benches.
+    fn with_yard(&self, is_turned_first: bool) {
+        self.put("wooden.gltf", wooden());
+        self.put("oak.png", picture());
+        self.put("yard.luau", yard(is_turned_first));
+        self.put(
+            "kassets/variants/oak-yard.toml",
+            "version = 1\nname = \"Oak yard\"\nmodel = \"yard.luau\"\n\n\
+             [[change]]\non = { material = \"wood\" }\ntexture = { color = \"oak.png\" }\n\
+             pattern = 1\n",
+        );
+    }
+}
+
+#[test]
+fn a_turned_occurrence_put_first_renames_no_piece() {
+    let street = Street::new();
+    street.with_yard(false);
+    let export = ["export", "yard.luau", "--variant", "Oak yard", "--pieces"];
+    ended(&street.run(&export), 0);
+    let before = by_occurrence(&street.description("yard-oak-yard.json"));
+    let bytes = piece_bytes(&street, "yard-oak-yard.json");
+    // The two benches are laid otherwise: they are two pieces.
+    assert_eq!(bytes.len(), 3, "{before:?}");
+
+    street.put("yard.luau", yard(true));
+    ended(&street.run(&export), 0);
+    let after = by_occurrence(&street.description("yard-oak-yard.json"));
+    assert_eq!(after, before);
+    no_name_holds_another(&bytes, &piece_bytes(&street, "yard-oak-yard.json"));
+}
+
+#[test]
+fn a_picture_is_in_its_pieces_in_glb_and_in_fbx() {
+    let street = Street::new();
+    street.with_yard(false);
+    let export = ["export", "yard.luau", "--variant", "Oak yard", "--pieces"];
+    ended(&street.run(&export), 0);
+    let description = street.description("yard-oak-yard.json");
+    let bench = street.read(&piece(&description, "yard/plain"));
+    assert_eq!(bench.textures.len(), 1, "{:?}", bench.textures);
+
+    let fbx = [
+        "export",
+        "yard.luau",
+        "--variant",
+        "Oak yard",
+        "--pieces=fbx",
+        "--to",
+        "fbx.json",
+    ];
+    ended(&street.run(&fbx), 0);
+    let description = street.description("fbx.json");
+    for path in ["yard/plain", "yard/turned"] {
+        let piece = piece(&description, path);
+        let stem = Path::new(&piece).file_stem().unwrap().to_string_lossy();
+        let pictures = street.names_in(&format!("fbx_pieces/{stem}_textures"));
+        assert_eq!(pictures.len(), 1, "{pictures:?}");
+        let bench = street.read(&piece);
+        assert_eq!(bench.textures.len(), 1, "{piece}");
+    }
+}
+
+#[test]
+fn a_variant_placed_on_an_assembly_reaches_its_lamps_wherever_it_is() {
+    let street = Street::new();
+    street.put(
+        "kassets/variants/odd-row.toml",
+        "version = 1\nname = \"Odd row\"\nmodel = \"row.luau\"\n\n\
+         [[change]]\non = { object = \"row/lamp_2\" }\ntint = \"#00aa00\"\n",
+    );
+    street.put(
+        "avenue.luau",
+        "local row = require('./row')\n\n\
+         return ka.model({ version = 1, make = function()\n\
+         \tlocal one = row:make({}, { variant = 'odd-row' })\n\
+         \treturn ka.part('avenue', { one:named('a'), one:move(0, 0, 6):named('b') })\n\
+         end })\n",
+    );
+    ended(&street.run(&["export", "avenue.luau", "--pieces"]), 0);
+    let description = street.description("avenue.json");
+    for lamp in ["lamp_1", "lamp_2", "lamp_3"] {
+        let [a, b] = ["a", "b"].map(|row| piece(&description, &format!("avenue/{row}/{lamp}")));
+        assert_eq!(a, b, "{lamp}");
+    }
+    let [one, two] = ["lamp_1", "lamp_2"].map(|it| piece(&description, &format!("avenue/a/{it}")));
+    assert_ne!(one, two);
+    // The avenue, the row, a lamp and a green one.
+    assert_eq!(pieces(&description).len(), 4);
+}
+
+#[test]
+fn everything_hidden_is_refused() {
+    let street = Street::new();
+    street.put(
+        "kassets/variants/gone-9f8e.toml",
+        "version = 1\nname = \"Gone\"\nmodel = \"street.luau\"\n\n\
+         [[change]]\non = { object = \"street\" }\nhidden = true\n",
+    );
+    let before = street.files();
+    let output = street.run(&["export", "street.luau", "--variant", "Gone", "--pieces"]);
+    assert_ne!(output.status.code(), Some(0));
+    assert!(
+        text(&output.stderr).contains("hidden"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert_eq!(street.files(), before);
+}
+
+#[test]
+fn a_changed_piece_is_said_by_check_and_all() {
+    let street = Street::new();
+    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
+    let lamp = piece(&street.description("street.json"), "street/north/lamp_1");
+    street.put(&lamp, "mine");
+    let before = street.files();
+
+    for args in [
+        &["export", "--all", "--check", "--json"][..],
+        &["export", "--all", "--trust", "--json"][..],
+    ] {
+        let output = street.run(args);
+        assert_ne!(output.status.code(), Some(0));
+        let said = document(&output);
+        let entry = &said["exports"][0];
+        let problem = entry["problem"].as_str().unwrap_or_default();
+        assert!(problem.contains(&lamp), "{entry}");
+        assert_eq!(street.files(), before);
+    }
+    let output = street.run(&["export", "--all", "--check"]);
+    assert!(
+        text(&output.stdout).contains(&lamp),
+        "{}",
+        text(&output.stdout)
+    );
+}
+
+#[test]
+fn all_says_the_pieces_it_takes_away() {
+    let street = Street::new();
+    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
+    let bench = piece(
+        &street.description("street.json"),
+        "street/benches/bench_door",
+    );
+    street.put("street.luau", without_benches());
+    let output = street.run(&["export", "--all", "--trust", "--json"]);
+    ended(&output, 0);
+    assert!(!street.at(&bench).exists());
+    let said = document(&output);
+    assert_eq!(said["exports"][0]["removed"], serde_json::json!([bench]));
+
+    street.put("street.luau", STREET);
+    ended(&street.run(&["export", "--all", "--trust"]), 0);
+    street.put("street.luau", without_benches());
+    let output = street.run(&["export", "--all", "--trust"]);
+    ended(&output, 0);
+    let said = text(&output.stdout);
+    assert!(
+        said.contains(&format!("{bench}: no longer used, taken away")),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_record_that_names_a_file_out_of_its_pieces_is_not_understood() {
+    let street = Street::new();
+    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
+    let bench = piece(
+        &street.description("street.json"),
+        "street/benches/bench_door",
+    );
+    // A record from elsewhere says that a file of the project is one of its pieces, as it is.
+    let records = street.names_in("kassets/exports").into_iter();
+    let records: Vec<String> = records.filter(|it| it.ends_with(".toml")).collect();
+    let record = format!("kassets/exports/{}", records[0]);
+    let said = String::from_utf8(fs::read(street.at(&record)).unwrap()).unwrap();
+    let name = bench.strip_prefix("street_pieces/").unwrap();
+    assert!(said.contains(&format!("\"{bench}\"")), "{said}");
+    for (file, at) in [
+        ("notes.txt", "notes.txt"),
+        ("../notes.txt", "notes.txt"),
+        (
+            &*format!("street_pieces/old/{name}"),
+            &*format!("street_pieces/old/{name}"),
+        ),
+    ] {
+        street.put(at, fs::read(street.at(&bench)).unwrap());
+        street.put(
+            &record,
+            said.replace(&format!("\"{bench}\""), &format!("\"{file}\"")),
+        );
+        street.put("street.luau", without_benches());
+        let output = street.run(&["export", "--all", "--trust", "--json"]);
+        assert_ne!(output.status.code(), Some(0));
+        let unread = document(&output)["unread_records"].clone();
+        assert_eq!(unread[0]["file"], record.as_str(), "{file}: {unread}");
+        assert!(street.at(at).exists(), "{file}");
+        street.put("street.luau", STREET);
+    }
+}
+
+#[test]
+fn a_piece_is_an_export_for_the_library_and_for_ka_file() {
+    let street = Street::new();
+    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
+    let lamp = piece(&street.description("street.json"), "street/north/lamp_1");
+    let output = street.run(&["search", "lamp", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    let exports = found["exports"].as_array().unwrap().iter();
+    let exports: Vec<&str> = exports.map(|it| it["file"].as_str().unwrap()).collect();
+    assert!(exports.contains(&lamp.as_str()), "{found}");
+    assert!(
+        !found["files"].to_string().contains("street_pieces"),
+        "{found}"
+    );
+
+    street.put(
+        "peek.luau",
+        format!(
+            "local lamp = ka.file('./{lamp}')\n\n\
+             return ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('peek', {{ lamp:make() }})\n\
+             end }})\n"
+        ),
+    );
+    let output = street.run(&["export", "peek.luau"]);
+    assert_ne!(output.status.code(), Some(0));
+    let said = text(&output.stderr);
+    assert!(said.contains("is an export of"), "{said}");
 }
