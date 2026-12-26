@@ -7,7 +7,7 @@ use std::fs;
 use kassets_core::Model;
 use kassets_core::changes::{Changes, Look, Looks, Places, Said, Settings, Share, Target, Tint};
 use kassets_core::report::{Finding, FindingKind};
-use kassets_script::{Asked, Made, ScriptErrorKind};
+use kassets_script::{Asked, Made, ScriptError, ScriptErrorKind};
 
 use common::{Project, assert_error};
 
@@ -318,6 +318,8 @@ fn a_variant_behind_a_link_is_not_read() {
     assert_eq!(error.kind, ScriptErrorKind::Unreadable, "{error}");
     let start = "the variant \"other\" of chair.luau: ";
     assert!(error.what.starts_with(start), "{error}");
+    let root = project.folder().root().display().to_string();
+    assert!(!error.what.contains(&root), "{error}");
 }
 
 #[test]
@@ -341,6 +343,39 @@ end)()"
     assert_eq!(error.what, "more than 100 variants are placed");
 }
 
+/// What a hall of so many times this model, each under the variant that says this, ends with.
+fn hall(times: usize, many: &str, says: &str) -> Result<Made, ScriptError> {
+    let hall = format!(
+        "local many = require('./many')
+return ka.model({{ version = 1, make = function()
+	local all = {{}}
+	for i = 1, {times} do table.insert(all, many:make({{}}, {{ variant = 'dusty' }}):named('m' .. i)) end
+	return ka.part('hall', all)
+end }})"
+    );
+    let says = format!("version = 1\nname = \"Dusty\"\nmodel = \"many.luau\"\n\n{says}");
+    let project = Project::new(&[
+        ("hall.luau", &hall),
+        ("many.luau", many),
+        ("kassets/variants/dusty.toml", &says),
+    ]);
+    project.model("hall.luau")
+}
+
+fn assert_too_many(ended: Result<Made, ScriptError>) {
+    let error = ended.unwrap_err();
+    assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory);
+    let what = "the variants that are placed change too many parts";
+    assert_eq!(error.what, what);
+}
+
+/// All that a place may have of them.
+fn layers() -> String {
+    let layer = |id| format!("[[change.layer]]\nid = {id}\nname = \"Dust\"\ntint = \"#aa0000\"\n");
+    let layers: String = (1..=64).map(layer).collect();
+    format!("[[change]]\non = {{ object = \"many\" }}\n{layers}")
+}
+
 /// Each part it is put on has its own of them.
 #[test]
 fn the_layers_of_a_variant_count_for_each_part() {
@@ -351,33 +386,31 @@ return ka.model({ version = 1, make = function()
 	for i = 1, 1000 do table.insert(all, ka.part('p' .. i, { block })) end
 	return ka.part('many', all)
 end })";
-    let layer = |id| format!("[[change.layer]]\nid = {id}\nname = \"Dust\"\ntint = \"#aa0000\"\n");
-    let layers: String = (1..=64).map(layer).collect();
-    let says = format!(
-        "version = 1\nname = \"Dusty\"\nmodel = \"many.luau\"\n\n\
-         [[change]]\non = {{ object = \"many\" }}\n{layers}"
-    );
-    let places = |count: usize| {
-        let hall = format!(
-            "local many = require('./many')
-return ka.model({{ version = 1, make = function()
-	local all = {{}}
-	for i = 1, {count} do table.insert(all, many:make({{}}, {{ variant = 'dusty' }}):named('m' .. i)) end
-	return ka.part('hall', all)
-end }})"
-        );
-        let project = Project::new(&[
-            ("hall.luau", &hall),
-            ("many.luau", many),
-            ("kassets/variants/dusty.toml", &says),
-        ]);
-        project.model("hall.luau")
-    };
-    assert!(places(30).is_ok());
-    let error = places(31).unwrap_err();
-    assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory);
-    assert_eq!(
-        error.what,
-        "the variants that are placed change too many parts"
-    );
+    assert!(hall(30, many, &layers()).is_ok());
+    assert_too_many(hall(31, many, &layers()));
+}
+
+/// So does each material of a part.
+#[test]
+fn the_layers_of_a_variant_count_for_each_material() {
+    let many = "\
+local all = {}
+for i = 1, 1000 do
+	table.insert(all, ka.box(1, 1, 1):paint(ka.material('m' .. i, { roughness = 0.5 })))
+end
+return ka.model({ version = 1, make = function() return ka.part('many', all) end })";
+    assert!(hall(30, many, &layers()).is_ok());
+    assert_too_many(hall(31, many, &layers()));
+}
+
+#[test]
+fn a_variant_of_long_names_counts_for_its_bytes() {
+    let many = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('many', { ka.box(1, 1, 1) })
+end })";
+    let name = "n".repeat(2 << 20);
+    let says = format!("[[change]]\non = {{ object = \"{name}\" }}\nhidden = true\n");
+    assert!(hall(200, many, &says).is_ok());
+    assert_too_many(hall(300, many, &says));
 }

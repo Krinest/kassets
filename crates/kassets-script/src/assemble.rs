@@ -17,11 +17,11 @@ use kassets_core::solids::{Axis, Budget, Place};
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{Lead, Shaped};
-use crate::things::{Content, Held, Look, Noted, Part};
+use crate::things::{Content, Held, Look, Noted, Part, Placed};
 use crate::words::quoted;
 
-/// The places that all the variants change, and the parts they are put on with their layers, each time one
-/// is placed. Every look at the model goes through them.
+/// The places that all the variants change, and the materials of the parts they are put on with their
+/// layers, each time one is placed. Every look at the model goes through them.
 const MOST_DRESSED: u64 = 2_000_000;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
@@ -46,12 +46,12 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
         noted: Vec::new(),
         shaped: HashMap::new(),
         dressed: Vec::new(),
-        dressing: 0,
     };
     assembly.add(root, None, false)?;
+    assembly.weigh_variants()?;
     // Those inside were given first, and what holds them was given with them.
-    assembly.dressed.reverse();
-    assembly.model.dressed = assembly.dressed;
+    let dressed = assembly.dressed.into_iter().map(|(it, _)| it);
+    assembly.model.dressed = dressed.rev().collect();
     Ok((assembly.model, assembly.leads, assembly.noted))
 }
 
@@ -72,9 +72,7 @@ struct Assembly<'a> {
     /// What led to the shapes of a part, which its copies share.
     shaped: HashMap<*const Content, Arc<[Shaped]>>,
     /// Those that hold others first.
-    dressed: Vec<Dressed>,
-    /// The places that the variants change, and the parts and the layers they are on, each time.
-    dressing: u64,
+    dressed: Vec<(Dressed, Rc<Placed>)>,
 }
 
 impl Assembly<'_> {
@@ -141,18 +139,37 @@ impl Assembly<'_> {
             let Some(changes) = &variant.changes else {
                 continue;
             };
-            self.dressing += variant.places + part.content.parts * (1 + variant.layers);
-            if self.dressing > MOST_DRESSED {
-                return Err(Said {
-                    kind: ScriptErrorKind::TooMuchMemory,
-                    ..Said::failed("the variants that are placed change too many parts")
-                });
-            }
             self.bench.keep(128)?;
-            self.dressed.push(Dressed {
+            let dressed = Dressed {
                 part: index,
                 name: given.name.to_string(),
                 changes: Arc::clone(changes),
+            };
+            self.dressed.push((dressed, Rc::clone(variant)));
+        }
+        Ok(())
+    }
+
+    /// Refuses variants that change too much. A part has its layers once for each of its materials.
+    fn weigh_variants(&self) -> Result<(), Said> {
+        if self.dressed.is_empty() {
+            return Ok(());
+        }
+        // What each part shows with all it holds, which comes after it.
+        let mut shown = vec![0_u64; self.model.parts.len()];
+        for (at, part) in self.model.parts.iter().enumerate().rev() {
+            let mesh = part.mesh.map(|mesh| self.model.meshes[mesh].surfaces.len());
+            shown[at] += mesh.unwrap_or_default().max(1) as u64;
+            if let Some(parent) = part.parent {
+                shown[parent] += shown[at];
+            }
+        }
+        let weights = self.dressed.iter();
+        let weights = weights.map(|(it, by)| by.places + shown[it.part] * (1 + by.layers));
+        if weights.sum::<u64>() > MOST_DRESSED {
+            return Err(Said {
+                kind: ScriptErrorKind::TooMuchMemory,
+                ..Said::failed("the variants that are placed change too many parts")
             });
         }
         Ok(())

@@ -445,6 +445,11 @@ fn an_export_is_late_when_its_variant_changes() {
     // Its name is not in the file that is written.
     workshop.put(file, feet("#aa0000").replace("\"Feet\"", "\"Red feet\""));
     workshop.assert_state("up_to_date", 0);
+    // Nor are its zones, which are not put on.
+    let zone = "\n[[change]]\non = { object = \"feet\", zone = \"Front\" }\n\
+        steps = [{ region = [0.0, 0.1, 0.1], reach = 0.3 }]\ntint = \"#0000aa\"\n";
+    workshop.put(file, feet("#aa0000") + zone);
+    workshop.assert_state("up_to_date", 0);
     fs::remove_file(workshop.at(file)).unwrap();
     workshop.assert_state("out_of_date", 1);
 }

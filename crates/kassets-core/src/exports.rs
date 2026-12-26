@@ -1113,15 +1113,19 @@ impl<'a> Contents<'a> {
         Ok(number)
     }
 
-    /// The number of a variant that a script places: that of what it says, and of the model it is of. Its
-    /// name and its comments change nothing of an export. None for any other file, and for one that is
+    /// The number of a variant that a script places: that of what is put on, and of the model it is of. Its
+    /// name, its comments and its zones change nothing of an export. None for any other file, and for one that is
     /// not understood, which goes by its bytes.
     fn of_variant(&self, file: &str) -> Option<String> {
         let name = file.strip_prefix(VARIANTS)?.strip_prefix('/')?;
         let name = name.strip_suffix(".toml")?;
         let variant = Variants::of(self.project).ok()?.open(name).ok()?;
         let model = kept::path_in(self.project.root(), &variant.model);
-        Some(format!("{} {}", variant.number, model.unwrap_or_default()))
+        Some(format!(
+            "{} {}",
+            variant.placed_number(),
+            model.unwrap_or_default()
+        ))
     }
 
     fn number_at(&mut self, real: PathBuf) -> io::Result<String> {

@@ -192,9 +192,11 @@ impl Places {
                 // It was given with those that are inside it already.
                 let known = given.pieces.remove(&whole).unwrap_or_default();
                 let settings = settings.on(&known.settings);
-                let layers = match layers.is_empty() {
-                    true => known.layers,
-                    false => known.layers.iter().chain(layers).cloned().collect(),
+                // Most pieces have those of one variant, which many share.
+                let layers = match (known.layers.is_empty(), looks.layers.get(&piece)) {
+                    (_, None) => known.layers,
+                    (true, Some(stack)) => stack.all.clone(),
+                    (false, Some(_)) => known.layers.iter().chain(layers).cloned().collect(),
                 };
                 if !settings.is_empty() || !layers.is_empty() {
                     let look = GivenLook {

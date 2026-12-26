@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{MAIN_SEPARATOR, Path};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -27,6 +27,9 @@ const MOST_PICTURES: usize = 1_000;
 
 /// The layers that a part is counted for, once a variant is put on it.
 const MOST_LAYERS: usize = 64;
+
+/// The bytes of its file that count as a place that it changes.
+const FOR_A_PLACE: usize = 256;
 
 /// What a variant takes once it is read, for each byte of its file, by excess.
 const FOR_A_BYTE: usize = 16;
@@ -114,7 +117,9 @@ impl Shelf {
             }
             Err(error) => {
                 self.used.variant(&whole);
-                return Err(refused(&error.to_string()));
+                // Not where the project is: the script may read what is wrong.
+                let root = format!("{}{MAIN_SEPARATOR}", self.folder.root().display());
+                return Err(refused(&error.to_string().replace(&root, "")));
             }
         };
         self.used.variant(&whole);
@@ -154,14 +159,15 @@ impl Shelf {
         all.extend(unmet.map(|what| say(FindingKind::SettingUnmet, what)));
         all.extend(left.into_iter().map(|what| say(FindingKind::NotRead, what)));
 
-        let places = changes.iter().count();
+        // A long name is long to look for too.
+        let places = changes.iter().count().max(variant.weight() / FOR_A_PLACE);
         // Those of all the places may be on one part, and each part has its own.
         let layers = changes.layered().map(|(_, it)| it.list.len());
         let layers = layers.sum::<usize>().min(MOST_LAYERS);
         Ok(Rc::new(Placed {
             file: file.to_owned(),
             settings,
-            changes: (places > 0).then(|| Arc::new(changes)),
+            changes: (changes.iter().count() > 0).then(|| Arc::new(changes)),
             places: places as u64,
             layers: layers as u64,
         }))

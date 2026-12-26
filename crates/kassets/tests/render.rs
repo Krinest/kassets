@@ -839,6 +839,35 @@ fn a_variant_is_rendered_by_its_name() {
 }
 
 #[test]
+fn a_variant_that_a_script_places_is_drawn() {
+    let folder = TempDir::new().unwrap();
+    let write = |name: &str, text: &str| {
+        let path = folder.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(
+        "box.luau",
+        "return ka.model({ version = 1, make = function() return ka.part('box', { ka.box(1, 1, 1) }) end })",
+    );
+    write(
+        "shelf.luau",
+        "local box = require('./box')
+        return ka.model({ version = 1, make = function()
+            return ka.part('shelf', { box:make({}, { variant = 'blue' }) })
+        end })",
+    );
+    write(
+        "kassets/variants/blue.toml",
+        "version = 1\nname = \"Blue\"\nmodel = \"box.luau\"\n\n[[change]]\non = \"model\"\ntint = \"#0000dc\"\n",
+    );
+    let args = ["render", "shelf.luau", "--driver", "software", "--size"];
+    let args = [&args[..], &["128x128", "--output", "a.png"]].concat();
+    done(&run(folder.path(), &args));
+    assert_eq!(faces(&picture(&folder.path().join("a.png"))), ["blue"]);
+}
+
+#[test]
 fn two_of_the_same_name_are_told_apart() {
     let (folder, home) = (cube(), TempDir::new().unwrap());
     let from = folder.path();

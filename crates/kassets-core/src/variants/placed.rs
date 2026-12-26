@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use super::Variant;
 use crate::Folder;
-use crate::changes::{Changes, Target, TextureFile};
+use crate::changes::text::number_of;
+use crate::changes::{Changes, TextureFile};
 use crate::folder::FolderError;
 
 /// What a script has of a variant. It reaches nothing out of the project, whatever the file says: it is
@@ -31,8 +32,9 @@ impl Variant {
             .left
             .extend(self.wrong.iter().map(|it| it.to_string()));
 
+        let changes = self.on_parts();
         let mut files: BTreeSet<&TextureFile> = BTreeSet::new();
-        for file in self.changes.pictures() {
+        for file in changes.pictures() {
             files.insert(file);
             if files.len() > most {
                 return None;
@@ -61,18 +63,26 @@ impl Variant {
             let what = format!("{count} {are} out of the project: {they} not worn");
             placed.left.push(what);
         }
-        placed.changes = self.changes.without_pictures(|file| out.contains(file));
-
-        let zones = self.changes.zones();
-        let zones: Vec<Target> = zones.map(|(target, _)| target.clone()).collect();
-        if !zones.is_empty() {
+        if self.changes.zones().next().is_some() {
             let what = "its zones are not put on: only what is set on whole parts is";
             placed.left.push(what.to_owned());
         }
-        for zone in zones {
-            placed.changes.put_zone(zone, None);
-        }
+        placed.changes = changes.without_pictures(|file| out.contains(file));
         Some(placed)
+    }
+
+    /// Its changes without its zones, nor what is set on them.
+    fn on_parts(&self) -> Changes {
+        let mut changes = self.changes.clone();
+        for (zone, _) in self.changes.zones() {
+            changes.put_zone(zone.clone(), None);
+        }
+        changes
+    }
+
+    /// The number of what a script puts on: that of the variant when it has no zone.
+    pub(crate) fn placed_number(&self) -> String {
+        number_of(&self.on_parts())
     }
 
     /// The bytes of its file.

@@ -211,6 +211,8 @@ share nothing. The budget shows it.
   reaches nothing out of its project, by a variant either. One that is not there is waited for.
 - What it hides is hidden, and the assembly does not show it again: `hidden` has no "as opened".
 - Its [layers](changes.md#the-layers) are under those of the assembly, which does not change them.
+- [`ka validate`](cli.md) judges the model as its script gives it, without what a variant puts on: its textures count in
+  what `ka inspect` and an export say.
 - A variant of an assembly may be placed too. It goes over those that the assembly places.
 - It gives no shape: two occurrences with the same values share their meshes, whatever variant each one wears.
 
@@ -380,7 +382,7 @@ may be added later, never taken away.
 
 **What is read again**: a run gives the scripts, the textures, the variants it placed and what it looked for;
 the window watches them, and an export says them in `sources` and is out of date when one changes. A variant counts
-there for what it changes: another name or another comment is not another export. A file that is placed will join
+there for what it changes: another name, another comment or another zone is not another export. A file that is placed will join
 that list. The whole assembly is made again: no part of it is kept from a run to the next, until figures ask for it, as [the speed of a script](scripts.md#speed) says.
 
 **A circle** is an error already: `street.luau asks for itself, in a circle`. A model that makes itself stops
@@ -398,7 +400,7 @@ at 50.
 | Entries of `sources` | One for a part, and 50 at most for one that models gave back to each other: those before are not noted. Their scripts and the texts of their settings count in the 16 MiB of the paths |
 | `ka.random` | A text of 300 letters: a bounded work, between two looks at the stop |
 | A variant that is placed | 8 MiB, read once in a run, through the `Folder` of the project. 100 in a run, with 1,000 pictures in all. What it takes once read is counted in the memory of the run, as 16 times its file |
-| What the variants that are placed change | 2,000,000: the changes of each and the parts it is on, each with its layers, each time it is placed |
+| What the variants that are placed change | 2,000,000: the changes of each, and the materials of the parts it is on with their layers, each time it is placed. 256 bytes of its file count as a change |
 | A file that is placed | [Those of a file](hostile-files.md), in the time of the run. The parts and the triangles of the script hold for it too |
 
 ### Made and shown
