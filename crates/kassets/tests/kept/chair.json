@@ -6,6 +6,7 @@
   "settings": null,
   "detail": null,
   "variant": null,
+  "trial": false,
   "size_m": {
     "width": 0.684489,
     "depth": 0.670917,

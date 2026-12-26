@@ -40,6 +40,9 @@ pub struct Options {
     /// With a variant of the model, by its name or by its file
     #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
     variant: Option<String>,
+    /// With the changes tried in the window on the model, or on the variant
+    #[arg(long)]
+    trial: bool,
 }
 
 #[derive(Serialize)]
@@ -55,6 +58,8 @@ struct Inspection {
     detail: Option<&'static str>,
     /// The one that was asked for.
     variant: Option<Named>,
+    /// What is tried on it was asked for.
+    trial: bool,
     #[serde(flatten)]
     facts: Facts,
     /// On a graphics card.
@@ -120,7 +125,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         folder: options.folder.as_deref(),
         making: &options.making,
         variant: options.variant.as_deref(),
-        trial: false,
+        trial: options.trial,
     })?;
     let findings = &inspection.facts.findings;
     let code = if findings.iter().any(|finding| finding.kind.is_error()) {
@@ -155,7 +160,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     let places = Places::of(&opened.reading.model);
     // Of that one too: a copy that a variant paints otherwise is still a copy.
     let same = Same::of_model(&opened.reading.model);
-    let is_changed = opened.variant.is_some() || asked.making.has_zones();
+    let is_changed = asked.trial || opened.variant.is_some() || asked.making.has_zones();
     let seen = is_changed.then(|| export::seen(asked, &opened));
     let seen = seen.transpose()?;
     let mut sleeping = Sleeping::default();
@@ -190,6 +195,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
             Detail::Light => "light",
         }),
         variant: opened.variant.map(Named::from),
+        trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
         facts,
         memory_bytes: memory(&opened.folder, &reading.model, &Limits::default()),
@@ -273,6 +279,9 @@ fn text(inspection: &Inspection) -> String {
     let mut lines = vec![shown(&inspection.model)];
     if let Some(Named { name, file }) = &inspection.variant {
         lines.push(format!("variant    {} ({})", shown(name), shown(file)));
+    }
+    if inspection.trial {
+        lines.push("trial      with what is tried on it".to_owned());
     }
     if inspection.detail == Some("light") {
         lines.push("detail     light".to_owned());

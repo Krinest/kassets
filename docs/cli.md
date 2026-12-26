@@ -6,7 +6,7 @@
 ka [<folder>]
 ka api [<name>] [--json | --luau]
 ka new <file.luau> [--json]
-ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
+ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--trial] [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
 ka categories [--folder <path>] [--json]
@@ -204,6 +204,7 @@ Two parts of one name in one place are [a warning](#validate), as for `validate`
 | `--folder <path>` | [The folder](#the-opened-folder) that files may be read from |
 | `--set`, `--detail` | With a script, as for [`render`](#the-settings-of-a-script). `--set` also takes [a zone](#a-zone), of any model |
 | `--variant <name or file>` | With a [variant](variants.md) of the model, named as for [`render`](#a-variant) |
+| `--trial` | With what is tried on the model in the window, or on the variant with `--variant`, as for [`render`](#render). It is not kept: nothing is written |
 
 All that is said is then of the model so made: `ka inspect chair.luau --set width=0.62 --detail light` says its size
 and its triangles without an export. The variant and the light detail are said under the name of the model.
@@ -213,6 +214,9 @@ changes, without what is hidden nor the materials that nothing wears any more. I
 others, inside their object. What a file does not hold, as the layers or the labels, is a warning, and so is a part
 that the variant says and that the model does not have any more. A model that is a file is said with its variant in
 the same way.
+
+With `--trial`, it is the same with what is tried, and the settings have the values that are being tried: what was chosen
+in the window is read there, before anybody keeps it. A model without a trial is said as it is, with a warning.
 
 ### The same corners
 
@@ -1052,6 +1056,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
+| `trial` | `true` with `--trial` |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown: a mesh counts for each part that shows it |
 | `unique_triangles` | The same with each mesh once, as the file holds it. With `--variant`, the file that would be written |
@@ -1087,7 +1092,7 @@ something is said of the pictures of the model), `animation_only` (the file hold
 |---|---|
 | `settings[].name` | As `--set` takes it |
 | `settings[].kind` | `length`, `angle`, `number`, `whole`, `switch` or `choice` |
-| `settings[].value` | The one the script was run with, which is as it is written without `--set` nor `--variant`: a number, `true` or `false`, or a word |
+| `settings[].value` | The one the script was run with, which is as it is written without `--set`, `--variant` nor `--trial`: a number, `true` or `false`, or a word |
 | `settings[].min`, `max` | The limits, or `null`: a `whole` may have none, a `switch` and a `choice` never do |
 | `settings[].unit` | `m`, `degrees` or `null` |
 | `settings[].choices` | The words of a `choice`, or `null` |

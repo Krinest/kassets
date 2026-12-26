@@ -12,9 +12,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 
-use kassets_core::Folder;
 use kassets_core::changes::{Changes, Choices, Given, Said, Settings, Target, Tint};
+use kassets_core::trials::Trials;
 use kassets_core::variants::Variants;
+use kassets_core::{Folder, state};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -602,6 +603,99 @@ fn an_inspection_in_light_detail_counts_less() {
     assert_eq!(fine["variant"], Value::Null);
     let report = text(&inspect(&["--detail", "light"]).stdout);
     assert!(report.contains("\ndetail     light\n"), "{report}");
+}
+
+/// Runs `ka inspect` on the bench, in a home that is kept.
+fn inspect_bench(project: &TempDir, home: &TempDir, more: &[&str]) -> Output {
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let mut command = command(binary, project.path(), home);
+    let output = command.args(["inspect", "bench.luau"]).args(more).output();
+    let output = output.expect("kassets starts");
+    ended(&output, 0);
+    output
+}
+
+#[test]
+fn a_trial_is_inspected() {
+    let (project, home) = (project(&[("bench.luau", BENCH)]), TempDir::new().unwrap());
+    let inspect = |more: &[&str]| inspect_bench(&project, &home, more);
+    let settled = document(&inspect(&["--json"]));
+    assert_eq!(settled["trial"], false);
+    let output = inspect(&["--trial", "--json"]);
+    assert!(text(&output.stderr).contains("nothing is changed on this model"));
+    assert_eq!(document(&output)["triangles"], settled["triangles"]);
+
+    let real = fs::canonicalize(project.path()).unwrap();
+    let state = state::path(Some(home.path().as_os_str()), None).unwrap();
+    let trial =
+        Trials::beside(&state).open(&Folder::open(&real).unwrap(), &real.join("bench.luau"));
+    let file = trial.unwrap().file;
+    let mut tried = changes(&[("base", Given::Word("block".into()))], &[]);
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    tried.put(Target::Object("bench/arm".into()), hidden);
+    file.give(tried);
+    file.write().unwrap();
+
+    let base = |found: &Value| {
+        let all = found["settings"].as_array().unwrap();
+        let base = all.iter().find(|it| it["name"] == "base").unwrap();
+        base["value"].clone()
+    };
+    let paths = |found: &Value| {
+        let parts = found["parts"].as_array().unwrap().iter();
+        parts.map(|it| it["path"].clone()).collect::<Vec<_>>()
+    };
+    let found = document(&inspect(&["--trial", "--json"]));
+    assert_eq!(
+        (&found["trial"], base(&found)),
+        (&json!(true), json!("block"))
+    );
+    let there = paths(&found);
+    assert!(there.contains(&json!("bench/base_block")), "{there:?}");
+    assert!(!there.contains(&json!("bench/arm")), "{there:?}");
+    let report = text(&inspect(&["--trial"]).stdout);
+    assert!(
+        report.contains("\ntrial      with what is tried on it\n"),
+        "{report}"
+    );
+    // Only when it is asked for.
+    assert_eq!(document(&inspect(&["--json"])), settled);
+    assert!(!text(&inspect(&[]).stdout).contains("\ntrial "));
+}
+
+#[test]
+fn the_trial_of_a_variant_is_inspected() {
+    let (project, home) = (project(&[("bench.luau", BENCH)]), TempDir::new().unwrap());
+    let real = fs::canonicalize(project.path()).unwrap();
+    let folder = Folder::open(&real).unwrap();
+    let width = |width: f64| changes(&[("width", Given::Number(width))], &[]);
+    let variants = Variants::of(&folder).unwrap();
+    let kept = variants.keep(&real.join("bench.luau"), "Wide", &width(1.5));
+    let kept = kept.unwrap();
+    let state = state::path(Some(home.path().as_os_str()), None).unwrap();
+    let trial = Trials::beside(&state).open_on(&folder, &kept).unwrap().file;
+    trial.give(width(1.8));
+    trial.write().unwrap();
+
+    let said = |more: &[&str]| {
+        let found = document(&inspect_bench(
+            &project,
+            &home,
+            &[more, &["--json"]].concat(),
+        ));
+        let value = found["settings"][0]["value"].as_f64().unwrap();
+        (value, found["variant"]["name"].clone())
+    };
+    assert_eq!(said(&["--variant", "Wide"]), (1.5, json!("Wide")));
+    assert_eq!(
+        said(&["--variant", "Wide", "--trial"]),
+        (1.8, json!("Wide"))
+    );
+    // It is not the one of the model.
+    assert_eq!(said(&["--trial"]), (1.2, Value::Null));
 }
 
 #[test]

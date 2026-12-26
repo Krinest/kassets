@@ -90,6 +90,20 @@ return ka.model({
 - `min` and `max` are what still looks right, not what still runs.
 - What is there or not is a switch, and an `if`.
 
+## A question to settle
+
+Some settings are there for a review: three densities, two handles, and one of them to choose. They are not what the
+person will want to change later.
+
+1. Write it in a group that says so, `group = "To settle"`. When several scripts share the answer, write it in the
+   module they share, and say which scripts those are.
+2. The person tries them in the window. Read what they chose: `ka inspect bench.luau --trial --json` has the values, and
+   `ka render bench.luau --trial --output /tmp/bench-trial.png --force` the picture.
+3. Ask which one it is: what is being tried may not be an answer yet.
+4. Write the answer in the script or the module, and take the setting away with what the others needed. `ka validate`
+   each script that uses it. Draw one again.
+5. A variant that has a value for it says so when it is used: name it to the person.
+
 ## What costs
 
 `ka inspect bench.luau` says the triangles of each part.
