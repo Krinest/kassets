@@ -178,9 +178,10 @@ impl Library {
         self.count_changed(cx);
         // What a script that is running gives is of before.
         let has_script = moved_or_saved(changes).any(|path| is_script(path));
-        // It is made of the variants that it may place too.
+        // It is made of the variants and the files that it may place too.
         let is_of_others = !self.view.read(cx).parts.tree().sources().is_empty();
-        if has_script || (changes.variants && is_of_others) {
+        let has_model = moved_or_saved(changes).any(|path| is_model(path));
+        if has_script || ((changes.variants || has_model) && is_of_others) {
             self.making.saved();
         }
         if has_script || changes.list_again || has_begun {

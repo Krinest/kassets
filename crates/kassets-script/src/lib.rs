@@ -333,6 +333,7 @@ struct Work {
     memory: usize,
     shapes: Budget,
     shown: u64,
+    time: Duration,
     detail: Detail,
     used: Used,
     is_over: Arc<AtomicBool>,
@@ -357,6 +358,7 @@ impl Work {
             memory: limits.memory,
             shapes: limits.shapes.clone(),
             shown: limits.shown,
+            time: limits.time,
             detail,
             used,
             is_over: Arc::default(),
@@ -378,6 +380,7 @@ impl Work {
         };
         let (lua, given) = given::machine(SEED).map_err(not_run)?;
         let bench = Bench::new(self.shapes, self.shown, self.detail, self.is_over);
+        bench.until.set(start.checked_add(self.time));
         let bench = Rc::new(bench);
         let scripts = Scripts::new(
             &lua,

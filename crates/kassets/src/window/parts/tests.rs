@@ -506,6 +506,7 @@ fn street(lamps: usize) -> Arc<Tree> {
             script: script.to_owned(),
             line,
             variant: None,
+            file: None,
             settings,
             by: (at > 0).then_some(0),
             occurrences: count(at),

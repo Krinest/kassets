@@ -464,7 +464,8 @@ fn any_value_given_to_any_function_is_answered() {
 /// One script that calls each function as it is meant to: what the fuzzing starts from.
 #[test]
 fn a_script_that_calls_each_function() {
-    let script = "local leg = ka.model({
+    let script = "local stool = ka.file('./stool.glb')
+    local leg = ka.model({
         version = 1,
         settings = {
             ka.length('high', 0.4, { min = 0.1, max = 1, group = 'Size', note = 'From the floor' }),
@@ -493,7 +494,9 @@ fn a_script_that_calls_each_function() {
         version = 1,
         make = function(s)
             local one = leg:make({ high = 0.5, detail = 'light' })
-            return ka.part('table', { one, one:mirror('z'):named('other'), one:turn('y', 90):move(1, 0, 0) })
+            return ka.part('table', {
+                one, one:mirror('z'):named('other'), one:turn('y', 90):move(1, 0, 0), stool:make():named('stool'),
+            })
         end,
     })";
     for function in FUNCTIONS {
@@ -501,12 +504,18 @@ fn a_script_that_calls_each_function() {
         let called = format!("{before}{}(", function.name);
         assert!(script.contains(&called), "{called}");
     }
-    let model = Project::new(&[("main.luau", script)]).model("main.luau");
+    let project = Project::new(&[("main.luau", script)]);
+    project.write(
+        "stool.glb",
+        include_bytes!("../../kassets-core/tests/projects/0.5.0/project/furniture/stool-low.glb"),
+    );
+    let model = project.model("main.luau");
     let model = model
         .unwrap_or_else(|error| panic!("{error}"))
         .reading
         .model;
-    assert_eq!(model.parts.len(), 7);
+    // The stool has a seat and four legs.
+    assert_eq!(model.parts.len(), 7 + 6);
 }
 
 #[test]

@@ -511,6 +511,25 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::make,
     },
     Function {
+        name: "file",
+        on: On::Ka,
+        group: Group::Model,
+        takes: &[needed(
+            "path",
+            Kind::Text,
+            "A .glb, .gltf or .fbx file of the project, from the folder of the script: ./bench.glb",
+        )],
+        options: &[],
+        gives: Gives::Model,
+        says: "A model of no settings that is a file: its part, as many times as wanted, has the size that the project corrected, and its materials are named after the file.",
+        errors: &[mistake(
+            "ka.file(\"./bench.luau\")",
+            "ka.file reads a .glb, .gltf or .fbx file: a script is asked for with require",
+        )],
+        example: include_str!("api/examples/file.luau"),
+        does: library::file,
+    },
+    Function {
         name: "length",
         on: On::Ka,
         group: Group::Settings,

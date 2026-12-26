@@ -66,6 +66,24 @@ impl Place {
         self.turn.determinant() < 0.0
     }
 
+    /// The place that a matrix of a file says: what it turns may also stretch. None for one that is no
+    /// place, or out of reach.
+    pub fn of_matrix(matrix: Mat4) -> Option<Self> {
+        let matrix = matrix.as_dmat4();
+        let is_affine = matrix.row(3) == glam::DVec4::W;
+        let place = Self {
+            turn: DMat3::from_mat4(matrix),
+            at: matrix.w_axis.truncate(),
+        };
+        let mut numbers = place
+            .turn
+            .to_cols_array()
+            .into_iter()
+            .chain(place.at.to_array());
+        let is_near = numbers.all(|v| v.is_finite() && v.abs() <= super::FARTHEST);
+        (is_affine && is_near).then_some(place)
+    }
+
     /// As [`Part::local`](crate::model::Part::local) holds it.
     pub fn matrix(&self) -> Mat4 {
         glam::DMat4::from_mat3_translation(self.turn, self.at).as_mat4()

@@ -483,6 +483,56 @@ fn a_variant_that_is_placed_is_said_and_written() {
     assert_ne!(written["materials"], plain["materials"]);
 }
 
+/// A room that places a file of the furniture.
+fn room_of(file: &str) -> String {
+    format!(
+        "local bench = ka.file('./{file}')
+return ka.model({{ version = 1, make = function()
+\treturn ka.part('room', {{ bench:make():named('bench_door') }})
+end }})
+"
+    )
+}
+
+#[test]
+fn an_export_of_a_script_is_refused() {
+    let workshop = Workshop::exported();
+    workshop.put("furniture/room.luau", room_of("stool.glb"));
+    let output = workshop.run(&["inspect", "furniture/room.luau"]);
+    assert_ne!(output.status.code(), Some(0));
+    let what = "furniture/stool.glb is an export of furniture/stool.luau: ask for it with require(\"./stool\")";
+    assert!(
+        text(&output.stderr).contains(what),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn an_export_is_late_when_its_placed_file_changes() {
+    let workshop = Workshop::new();
+    let bench = |name: &str| fs::read(demo().join(name)).unwrap();
+    workshop.put("furniture/bench.glb", bench("chair_simple.glb"));
+    workshop.put("furniture/room.luau", room_of("bench.glb"));
+    ended(&workshop.run(&["export", "furniture/room.luau"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    let (_, record) = workshop.record("furniture/room.glb");
+    assert!(record.contains("\"furniture/bench.glb\""), "{record}");
+    let output = workshop.run(&["inspect", "furniture/room.luau", "--json"]);
+    ended(&output, 0);
+    let sources = document(&output)["sources"].clone();
+    let files: Vec<&Value> = sources
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|it| &it["file"])
+        .collect();
+    assert_eq!(files, [&Value::Null, &json!("furniture/bench.glb")]);
+    workshop.assert_state("up_to_date", 0);
+    workshop.put("furniture/bench.glb", bench("chair.glb"));
+    workshop.assert_state("out_of_date", 1);
+}
+
 #[test]
 fn a_date_alone_changes_nothing() {
     let workshop = Workshop::exported();

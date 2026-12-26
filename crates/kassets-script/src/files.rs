@@ -17,7 +17,10 @@ pub struct Files {
     /// The files of the variants that were asked for, whether they are right or not. Their pictures are
     /// among the textures.
     pub variants: Vec<PathBuf>,
-    /// Scripts, textures and variants that were not found: the script may be right once they come.
+    /// The files that [`ka.file`](crate::api) placed, whether they could be read or not. Their pictures
+    /// are among the textures.
+    pub models: Vec<PathBuf>,
+    /// Scripts, textures, variants and files that were not found: the script may be right once they come.
     pub missing: Vec<PathBuf>,
 }
 
@@ -25,7 +28,8 @@ impl Files {
     /// All those that were read, the scripts first.
     pub fn read(&self) -> impl Iterator<Item = &PathBuf> {
         let scripts = self.scripts.iter();
-        scripts.chain(&self.textures).chain(&self.variants)
+        let others = self.textures.iter().chain(&self.variants);
+        scripts.chain(others).chain(&self.models)
     }
 
     /// With those of another run of the same script.
@@ -38,6 +42,9 @@ impl Files {
         }
         for file in &other.variants {
             add(&mut self.variants, file);
+        }
+        for file in &other.models {
+            add(&mut self.models, file);
         }
         for file in &other.missing {
             if self.missing.len() < MOST_MISSING {
@@ -62,6 +69,10 @@ impl Used {
 
     pub fn variant(&self, path: &Path) {
         add(&mut self.lock().variants, path);
+    }
+
+    pub fn model(&self, path: &Path) {
+        add(&mut self.lock().models, path);
     }
 
     pub fn missing(&self, path: &Path) {

@@ -17,7 +17,7 @@ use kassets_core::solids::{Axis, Budget, Place};
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{Lead, Shaped};
-use crate::things::{Content, Held, Look, Noted, Part, Placed};
+use crate::things::{Content, FileModel, Grafted, Held, Look, Noted, Part, Placed};
 use crate::words::quoted;
 
 /// The places that all the variants change, and the materials of the parts they are put on with their
@@ -42,6 +42,9 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
         numbers: HashMap::new(),
         materials: HashMap::new(),
         textures: HashMap::new(),
+        of_files: HashMap::new(),
+        pictures_of_files: HashMap::new(),
+        names: HashMap::new(),
         leads: Vec::new(),
         noted: Vec::new(),
         shaped: HashMap::new(),
@@ -67,6 +70,11 @@ struct Assembly<'a> {
     numbers: HashMap<(String, bool), usize>,
     materials: HashMap<*const Look, usize>,
     textures: HashMap<PathBuf, usize>,
+    /// Those of the files that are placed, by the file and their place in it.
+    of_files: HashMap<(*const FileModel, usize), usize>,
+    pictures_of_files: HashMap<(*const FileModel, usize), usize>,
+    /// How many materials have each name: those of a file may have the name of another.
+    names: HashMap<String, usize>,
     leads: Vec<Lead>,
     noted: Vec<Noted>,
     /// What led to the shapes of a part, which its copies share.
@@ -181,6 +189,35 @@ impl Assembly<'_> {
         if let Some(&known) = self.meshes.get(&key) {
             return Ok(Some(known));
         }
+        let grafted = content.things.iter().find_map(|thing| match thing {
+            Held::Mesh(grafted) => Some(grafted),
+            Held::Shape(_) | Held::Part(_) => None,
+        });
+        let (name, surfaces) = match grafted {
+            Some(grafted) => {
+                let name = grafted.file.model.meshes[grafted.mesh].name.clone();
+                (name, self.grafted(grafted, mirrored)?)
+            }
+            None => (content.name.to_string(), self.surfaces(content, mirrored)?),
+        };
+        if surfaces.is_empty() {
+            return Ok(None);
+        }
+        let mesh = Mesh { name, surfaces };
+        let next = self.model.meshes.len();
+        let index = *self
+            .numbers
+            .entry((mesh.number(), mirrored))
+            .or_insert(next);
+        if index == next {
+            self.model.meshes.push(mesh);
+        }
+        self.meshes.insert(key, index);
+        Ok(Some(index))
+    }
+
+    /// Those of the shapes of a part, one for each material.
+    fn surfaces(&mut self, content: &Content, mirrored: bool) -> Result<Vec<Surface>, Said> {
         let mut surfaces: Vec<Surface> = Vec::new();
         let mut by_material: HashMap<Option<usize>, usize> = HashMap::new();
         for thing in &content.things {
@@ -218,23 +255,103 @@ impl Assembly<'_> {
                 }
             }
         }
-        if surfaces.is_empty() {
-            return Ok(None);
+        Ok(surfaces)
+    }
+
+    /// Those of a mesh of a file, as it was read. Its copy is counted as a shape is.
+    fn grafted(&mut self, grafted: &Grafted, mirrored: bool) -> Result<Vec<Surface>, Said> {
+        let file = &grafted.file;
+        let mesh = &file.model.meshes[grafted.mesh];
+        let triangles = mesh.triangle_count() as u64;
+        let bytes = mesh.surfaces.iter().map(|it| {
+            let uvs: usize = it.uv_sets.iter().map(Vec::len).sum();
+            let points = it.positions.len() * (12 + 12) + it.tangents.len() * 16;
+            points + uvs * 8 + it.colours.len() * 16 + it.triangles.len() * 12
+        });
+        let bytes = bytes.sum::<usize>() as u64;
+        match self.budget.bytes.checked_sub(bytes) {
+            Some(left) if triangles <= self.budget.triangles => {
+                self.budget.bytes = left;
+                self.budget.triangles -= triangles;
+            }
+            _ => {
+                let name = quoted(&mesh.name);
+                return Err(Said {
+                    kind: ScriptErrorKind::TooMuchMemory,
+                    ..Said::failed(format!(
+                        "the mesh {name} of a file makes the model too large"
+                    ))
+                });
+            }
         }
-        let mesh = Mesh {
-            name: content.name.to_string(),
-            surfaces,
+        let mut surfaces = Vec::with_capacity(mesh.surfaces.len());
+        for surface in &mesh.surfaces {
+            self.bench.go_on()?;
+            let material = surface.material.map(|at| self.file_material(file, at));
+            let mut surface = Surface {
+                material,
+                ..surface.clone()
+            };
+            if mirrored {
+                mirror(&mut surface);
+            }
+            surfaces.push(surface);
+        }
+        Ok(surfaces)
+    }
+
+    /// A material of a file, named after it.
+    fn file_material(&mut self, file: &Rc<FileModel>, at: usize) -> usize {
+        let key = (Rc::as_ptr(file), at);
+        if let Some(&known) = self.of_files.get(&key) {
+            return known;
+        }
+        let source = &file.model.materials[at];
+        let name = match source.name.as_str() {
+            "" => file.stem.clone(),
+            name => format!("{name} ({})", file.stem),
         };
-        let next = self.model.meshes.len();
-        let index = *self
-            .numbers
-            .entry((mesh.number(), mirrored))
-            .or_insert(next);
-        if index == next {
-            self.model.meshes.push(mesh);
+        let mut material = Material {
+            rank: self.rank_of(&name),
+            name,
+            ..source.clone()
+        };
+        for map in [
+            &mut material.base_color_map,
+            &mut material.opacity_map,
+            &mut material.metallic_map,
+            &mut material.roughness_map,
+            &mut material.normal_map,
+            &mut material.occlusion_map,
+            &mut material.emissive_map,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            map.texture = self.file_picture(file, map.texture);
         }
-        self.meshes.insert(key, index);
-        Ok(Some(index))
+        let index = self.model.materials.len();
+        self.model.materials.push(material);
+        self.of_files.insert(key, index);
+        index
+    }
+
+    fn file_picture(&mut self, file: &Rc<FileModel>, at: usize) -> usize {
+        let key = (Rc::as_ptr(file), at);
+        if let Some(&known) = self.pictures_of_files.get(&key) {
+            return known;
+        }
+        let index = self.model.textures.len();
+        self.model.textures.push(file.model.textures[at].clone());
+        self.pictures_of_files.insert(key, index);
+        index
+    }
+
+    /// From 1, among the materials of the same name.
+    fn rank_of(&mut self, name: &str) -> usize {
+        let count = self.names.entry(name.to_owned()).or_default();
+        *count += 1;
+        *count
     }
 
     /// What led to the shapes of a part whose mesh is made: its materials are known.
@@ -286,6 +403,7 @@ impl Assembly<'_> {
         };
         let material = Material {
             name: look.name.clone(),
+            rank: self.rank_of(&look.name),
             base_color: match said.tint {
                 Some(tint) => tint.linear(),
                 None if has(Role::Colour) => Vec3::ONE,
@@ -348,4 +466,22 @@ fn join(to: &mut Surface, from: Surface) {
     let triangles = from.triangles.into_iter();
     to.triangles
         .extend(triangles.map(|triangle| triangle.map(|index| index + first)));
+}
+
+/// As in a mirror across X: the corners of the triangles turn the other way.
+fn mirror(surface: &mut Surface) {
+    for point in &mut surface.positions {
+        point.x = -point.x;
+    }
+    for normal in &mut surface.normals {
+        normal.x = -normal.x;
+    }
+    // The bitangent is mirrored too: the cross product of two mirrored vectors is turned round.
+    for tangent in &mut surface.tangents {
+        tangent.x = -tangent.x;
+        tangent.w = -tangent.w;
+    }
+    for triangle in &mut surface.triangles {
+        triangle.swap(1, 2);
+    }
 }

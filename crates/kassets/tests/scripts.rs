@@ -1389,16 +1389,16 @@ end })
     // Two calls that say the same in another order are one, and what is given counts as given, also
     // when the script says the same.
     let expected = json!([
-        {"script": "room.luau", "line": null, "settings": {}, "variant": null, "by": null, "occurrences": 1},
-        {"script": "stool.luau", "line": null, "settings": {}, "variant": null, "by": 0, "occurrences": 1},
-        {"script": "stool.luau", "line": 1, "settings": {}, "variant": null, "by": 1, "occurrences": 4},
+        {"script": "room.luau", "line": null, "settings": {}, "variant": null, "file": null, "by": null, "occurrences": 1},
+        {"script": "stool.luau", "line": null, "settings": {}, "variant": null, "file": null, "by": 0, "occurrences": 1},
+        {"script": "stool.luau", "line": 1, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 4},
         {
-            "script": "stool.luau", "line": null, "variant": null, "by": 0, "occurrences": 2,
+            "script": "stool.luau", "line": null, "variant": null, "file": null, "by": 0, "occurrences": 2,
             "settings": {
                 "height": 0.45, "feet": 3, "wood": "birch", "back": false, "detail": "light",
             },
         },
-        {"script": "stool.luau", "line": null, "settings": {"height": 0.5}, "variant": null, "by": 0, "occurrences": 1},
+        {"script": "stool.luau", "line": null, "settings": {"height": 0.5}, "variant": null, "file": null, "by": 0, "occurrences": 1},
     ]);
     assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
     let expected = [
@@ -1433,7 +1433,7 @@ made of (5)
     // A script that uses no other is made of itself, with what the command gives it.
     let found = inspected(from, &["alone.luau", "--set", "width=0.6"]);
     let expected = json!([{
-        "script": "alone.luau", "line": null, "settings": {"width": 0.6}, "variant": null, "by": null,
+        "script": "alone.luau", "line": null, "settings": {"width": 0.6}, "variant": null, "file": null, "by": null,
         "occurrences": 1,
     }]);
     assert_eq!(found["sources"], expected);
@@ -1474,8 +1474,8 @@ end })
     let project = project(&[("boxes.luau", script)]);
     let found = inspected(project.path(), &["boxes.luau"]);
     let expected = json!([
-        {"script": "boxes.luau", "line": null, "settings": {}, "variant": null, "by": null, "occurrences": 1},
-        {"script": "boxes.luau", "line": 1, "settings": {"width": 2}, "variant": null, "by": 0, "occurrences": 6},
+        {"script": "boxes.luau", "line": null, "settings": {}, "variant": null, "file": null, "by": null, "occurrences": 1},
+        {"script": "boxes.luau", "line": 1, "settings": {"width": 2}, "variant": null, "file": null, "by": 0, "occurrences": 6},
     ]);
     assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
     // Neither what is inside one, nor a part that no `:make` gave.
@@ -1531,9 +1531,9 @@ end })
     // The row is there twice, with five lamps in each.
     let found = inspected(from, &["street.luau"]);
     let expected = json!([
-        {"script": "street.luau", "line": null, "settings": {}, "variant": null, "by": null, "occurrences": 1},
-        {"script": "street.luau", "line": 16, "settings": {"lamps": 6}, "variant": null, "by": 0, "occurrences": 2},
-        {"script": "street.luau", "line": 5, "settings": {}, "variant": null, "by": 1, "occurrences": 10},
+        {"script": "street.luau", "line": null, "settings": {}, "variant": null, "file": null, "by": null, "occurrences": 1},
+        {"script": "street.luau", "line": 16, "settings": {"lamps": 6}, "variant": null, "file": null, "by": 0, "occurrences": 2},
+        {"script": "street.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10},
     ]);
     assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
     let all = occurrences(&found);
@@ -1559,10 +1559,10 @@ made of (3)
     // The lamp that is given back as it is has no occurrence of its own, and is still said.
     let found = inspected(from, &["room.luau"]);
     let expected = json!([
-        {"script": "room.luau", "line": null, "settings": {}, "variant": null, "by": null, "occurrences": 1},
-        {"script": "high.luau", "line": null, "settings": {}, "variant": null, "by": 0, "occurrences": 2},
-        {"script": "lamp.luau", "line": null, "settings": {"high": 2}, "variant": null, "by": 1, "occurrences": 0},
-        {"script": "lamp.luau", "line": 1, "settings": {}, "variant": null, "by": 2, "occurrences": 2},
+        {"script": "room.luau", "line": null, "settings": {}, "variant": null, "file": null, "by": null, "occurrences": 1},
+        {"script": "high.luau", "line": null, "settings": {}, "variant": null, "file": null, "by": 0, "occurrences": 2},
+        {"script": "lamp.luau", "line": null, "settings": {"high": 2}, "variant": null, "file": null, "by": 1, "occurrences": 0},
+        {"script": "lamp.luau", "line": 1, "settings": {}, "variant": null, "file": null, "by": 2, "occurrences": 2},
     ]);
     assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
     let expected = [
@@ -1663,8 +1663,8 @@ return ka.model({
     // The second box is the first one now, and is still the high one.
     let found = inspected(from, &["boxes.luau", "--variant", "One less"]);
     let expected = json!([
-        {"script": "boxes.luau", "line": null, "settings": {"apart": 4}, "variant": null, "by": null, "occurrences": 1},
-        {"script": "boxes.luau", "line": 5, "settings": {}, "variant": null, "by": 0, "occurrences": 1},
+        {"script": "boxes.luau", "line": null, "settings": {"apart": 4}, "variant": null, "file": null, "by": null, "occurrences": 1},
+        {"script": "boxes.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 0, "occurrences": 1},
     ]);
     assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
     assert_eq!(occurrences(&found), [("boxes", 0), ("boxes/box", 1)]);
