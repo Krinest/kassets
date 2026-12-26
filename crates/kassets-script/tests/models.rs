@@ -733,9 +733,11 @@ fn the_same_script_gives_the_same_model_twice() {
     let Files {
         scripts,
         textures,
+        variants,
         missing,
     } = first.2;
-    assert_eq!((scripts.len(), textures.len(), missing.len()), (2, 12, 0));
+    assert_eq!((scripts.len(), textures.len()), (2, 12));
+    assert_eq!((variants.len(), missing.len()), (0, 0));
 }
 
 fn only(made: Result<Made, ScriptError>) -> Model {

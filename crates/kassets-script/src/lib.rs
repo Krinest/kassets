@@ -13,6 +13,7 @@ mod lines;
 mod maths;
 mod scripts;
 mod settings;
+mod shelf;
 mod sleeping;
 mod sources;
 mod things;
@@ -433,7 +434,7 @@ impl Ran<'_> {
             kind: ScriptErrorKind::Refused,
             ..Said::failed(why)
         })?);
-        let (part, values) = library::part_of_model(self.bench, &making, given, None)?;
+        let (part, values) = library::part_of_model(self.bench, &making, given, None, None)?;
         let assembling = Instant::now();
         let (model, leads, noted) = assemble::model(&part, self.bench)?;
         let shapes = self.bench.shaping.get();
@@ -449,8 +450,10 @@ impl Ran<'_> {
         });
         let ran = self.scripts.ran();
         let made_of = sources::made_of(&noted, &ran, self.bench)?;
+        let mut reading = Reading::made(model, self.folder);
+        reading.findings.extend(self.scripts.left());
         Ok(Made {
-            reading: Reading::made(model, self.folder),
+            reading,
             settings: settings.collect(),
             unmet,
             lines: Lines::new(ran, leads),

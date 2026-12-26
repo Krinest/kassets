@@ -186,8 +186,8 @@ the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
 instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
-that becomes an icon. In the narrowest picture the sizes, the light and the middle have no button: S, L,
-Shift I, 0 and the mouse are left.
+that becomes an icon; `Points`, just before it, has no button any more, and Shift P is left. In the narrowest
+picture the sizes, the light and the middle have no button either: S, L, Shift I, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -656,6 +656,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Eye level, or back to where the camera was | The bar | E |
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
+| [Points and pivots](#points-and-pivots), or no longer | The bar | Shift P |
 | [Smooth or sharp textures](#smooth-or-sharp) | The bar | I |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 | [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
@@ -674,6 +675,21 @@ and leaves its roof where it is. It has no direction: the light does not turn me
 
 It is kept with the camera of each tab, and with [a view](#a-view-under-a-name). The small pictures of the list
 are always in the usual light.
+
+### Points and pivots
+
+`Points`, in the bar, or Shift P, shows over the picture where the [points](assemblies.md#points-pivots-what-comes-off-volumes)
+of the model are: a mark, its name, and its three axes, X in red, Y in green and Z in blue. The part that is chosen
+last has a ring at its pivot, with the same axes; a material and a zone have the one of their part.
+
+They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
+with Ctrl it is one more. A part that is hidden takes its points with it.
+
+**Up to 12 points in the model, all have their names.** With more, the names would hide it: only the one under the
+pointer and the one that is chosen are read.
+
+It holds from a model to the next, and is gone with the window. The marks are over the picture and never in it: not
+in one that is written, nor in the small ones, nor beside [a model that is compared](#comparing-two-models).
 
 ### Smooth or sharp
 
@@ -883,13 +899,14 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 - **An occurrence comes folded**, however few parts there are, and so does all that holds none. What holds some is
   unfolded. What a hand unfolds stays so from a shape to the next, and an occurrence that comes meanwhile is folded.
 - **One that is chosen says its source and its settings**, those that it was given, as the command line writes them:
-  `height = 0.4, wide = true`. One that was given none is `As written`. They are read there, not changed: the script of the
+  `height = 0.4, wide = true`. The [variant](assemblies.md#with-settings-a-variant-or-a-file) that it was given comes first:
+  `variant meeting-room-4k2p, height = 0.4`. One that was given none is `As written`. They are read there, not changed: the script of the
   assembly says them, and [`<>`](#from-a-part-to-its-lines-and-back) goes to the line.
 - **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
   then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
   When the script is gone, or is not in the list of the opened folder, a message says so and nothing else happens.
-- **`All 10 of them` are those of one line of `Made of`**: the same source, given the same settings. The same script with
-  other settings is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
+- **`All 10 of them` are those of one line of `Made of`**: the same source, given the same variant and the same settings. The same
+  script with others is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
   done to each, in one step. There is no button when there is only one.
 
 **`Made of`** has a line for each source with its settings, in the order of the parts, the script itself first: how many times

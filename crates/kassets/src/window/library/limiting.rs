@@ -78,7 +78,8 @@ fn weight(facts: &Facts) -> usize {
     let sources = facts.sources.iter().flatten().map(|it| {
         let settings = it.settings.iter();
         let settings = settings.map(|it| size_of_val(it) + it.0.len());
-        size_of::<SourceFacts>() + it.script.len() + settings.sum::<usize>()
+        let variant = it.variant.as_ref().map_or(0, String::len);
+        size_of::<SourceFacts>() + it.script.len() + variant + settings.sum::<usize>()
     });
     let materials = facts.materials.iter();
     let materials = materials.map(|it| size_of::<MaterialFacts>() + it.key.len() + it.name.len());

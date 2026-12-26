@@ -266,7 +266,7 @@ impl Asked<'_> {
             variant,
             changes,
             known,
-            used: files.scripts.into_iter().chain(files.textures).collect(),
+            used: files.read().cloned().collect(),
             missing: files.missing,
             settings: made.settings,
             lines: Some(made.lines),

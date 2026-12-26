@@ -408,3 +408,21 @@ fn the_window_says_that_the_labels_are_lost(cx: &mut TestAppContext) {
     bench.click("export-pill");
     assert_eq!(bench.label("export-lost"), "");
 }
+
+#[gpui_kit::test]
+fn an_assembly_is_new_when_a_variant_is_written(cx: &mut TestAppContext) {
+    let (mut bench, _) = room(cx);
+    let before = bench.read(|library| library.making.texts());
+    bench.variants_changed();
+    assert_ne!(bench.read(|library| library.making.texts()), before);
+}
+
+/// It places none.
+#[gpui_kit::test]
+fn a_script_alone_is_the_same_when_a_variant_is_written(cx: &mut TestAppContext) {
+    let (mut bench, _) = trusted(&[("stool.luau", STOOL)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    let before = bench.read(|library| library.making.texts());
+    bench.variants_changed();
+    assert_eq!(bench.read(|library| library.making.texts()), before);
+}

@@ -336,6 +336,7 @@ fn thousand() -> Model {
         textures: vec![texture("grey", grey)],
         animated: false,
         zones: None,
+        dressed: Vec::new(),
     }
 }
 
@@ -379,6 +380,7 @@ fn apart() -> Model {
         ],
         animated: false,
         zones: None,
+        dressed: Vec::new(),
     }
 }
 

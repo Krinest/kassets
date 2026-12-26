@@ -500,11 +500,13 @@ impl Library {
         let view = self.view.read(cx);
         let changes = view.trials.of(&worn).cloned().unwrap_or_default();
         let has_labels = view.parts.tree().has_labels();
+        let is_dressed = view.trials.as_opened().is_some_and(|it| it.is_dressed());
         let form = &mut self.exporting.form;
         form.is_given_up.store(true, Ordering::Relaxed);
         form.is_given_up = Arc::default();
-        // As it is written, a model has nothing that a file does not hold but its labels.
-        if changes.is_empty() && !has_labels {
+        // As it is written, a model has nothing that a file does not hold but its labels, and the
+        // layers of the variants that are placed.
+        if changes.is_empty() && !has_labels && !is_dressed {
             form.lost.clear();
             return;
         }

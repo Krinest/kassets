@@ -316,6 +316,47 @@ fn a_small_picture_lets_the_model_that_is_looked_at_go_first() {
     assert!(thread.join().unwrap(), "it was not given up");
 }
 
+const RED_BOX: &str = "\
+version = 1
+name = \"Red\"
+model = \"box.luau\"
+
+[settings]
+width = 2.0
+";
+
+const SHELF_OF_ONE: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('shelf', { require('./box'):make({}, { variant = 'red-1a2b' }) })
+end })";
+
+const BOX: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('width', 1, { min = 1, max = 5 }) },
+	make = function(s) return ka.part('box', { ka.box(s.width, 1, 1) }) end,
+})";
+
+#[test]
+fn a_variant_that_is_placed_is_followed() {
+    let bench = Bench::trusted(&[("a.luau", SHELF_OF_ONE), ("box.luau", BOX)]);
+    let file = "kassets/variants/red-1a2b.toml";
+    // It is waited for where it would be.
+    let error = script_error(bench.ask_again("a.luau"));
+    assert_eq!(
+        error.what,
+        "box.luau has no variant \"red-1a2b\": there is none"
+    );
+    fs::create_dir_all(bench.path("kassets/variants")).unwrap();
+    bench.write(file, RED_BOX);
+    let first = bench.ask_again("a.luau").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(first.prepared.bounds.unwrap().size().x, 2.0);
+    let same = bench.ask_again("a.luau").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(same.prepared.id, first.prepared.id);
+    bench.write(file, &RED_BOX.replace("2.0", "3.0"));
+    assert_eq!(width(bench.ask_again("a.luau")), 3.0);
+}
+
 /// What a trial says of the setting `width`.
 fn wide(width: f64) -> With {
     let mut with = With::default();

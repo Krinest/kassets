@@ -313,8 +313,11 @@ impl Scripts {
         };
         let (made, files) = self.run(&script, how.who, &asked, (how.is_stopped, go_on))?;
         *sources = sources_of(files, script.path());
-        let given = made.map(|made| Given {
-            reading: made.reading,
+        let given = made.map(|mut made| Given {
+            reading: {
+                made.reading.model.dressed_for(script.folder(), folder);
+                made.reading
+            },
             textures: script.folder().clone(),
             script: Scripted {
                 with: how.with.clone(),
@@ -536,9 +539,8 @@ impl Inner {
 /// What a run used, as a reader says it.
 pub fn sources_of(files: Files, script: &Path) -> Sources {
     let from = script.parent().unwrap_or(script);
-    let scripts = files.scripts.into_iter().filter(|it| it != script);
     Sources {
-        files: scripts.chain(files.textures).collect(),
+        files: files.read().filter(|it| *it != script).cloned().collect(),
         missing: files
             .missing
             .iter()

@@ -37,7 +37,7 @@ pub struct Source {
 impl Source {
     fn new(facts: &SourceFacts, all: &[SourceFacts]) -> Self {
         let name = shown(&facts.name());
-        let settings = shown(&script::given(&facts.settings));
+        let settings = shown(&script::given(facts));
         let by = facts.by.filter(|_| facts.occurrences == 0);
         Self {
             short: name.rsplit('/').next().unwrap_or(&name).to_owned().into(),

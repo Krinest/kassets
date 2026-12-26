@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use kassets_core::changes::{Changes, Looks, Places};
 use kassets_core::facts::{self, Facts, Size};
 use kassets_core::solids::Detail;
 use kassets_core::{FindingKind, Folder, Limits, ReadErrorKind, Reading, Sources};
@@ -25,7 +26,7 @@ use crate::gpu::until;
 use crate::script::{Given, How, Who};
 use crate::{
     COLOR_FORMAT, Camera, Error, Filter, Picture, Prepared, Renderer, Request, Scripts, Unread,
-    View, With,
+    View, Wardrobe, With,
 };
 
 /// The longest side a texture is kept at. A tile shows most of the model, and a part of a texture
@@ -105,10 +106,12 @@ impl Drawing {
         catch_unwind(AssertUnwindSafe(answers)).is_ok_and(|answer| answer.unwrap_or(false))
     }
 
-    /// None when `go_on` said no on the way.
+    /// None when `go_on` said no on the way. `worn` is what a script put on its model, whose pictures go
+    /// from the folder.
     fn draw(
         &mut self,
         prepared: &Prepared,
+        worn: Option<(&Folder, &Looks)>,
         request: &Request,
         go_on: &dyn Fn() -> bool,
     ) -> Result<Option<Picture>, Error> {
@@ -118,6 +121,7 @@ impl Drawing {
         if self.renderer.as_ref().is_some_and(|(of, _)| *of != device) {
             self.renderer = None;
         }
+        let limits = self.limits.clone();
         // What is wrong here is not told to the window as an error of its own.
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let drawn = (|| {
@@ -130,7 +134,19 @@ impl Drawing {
             let Some(scene) = uploader.upload(prepared, request.light, go_on) else {
                 return Ok(None);
             };
-            renderer.picture(&scene?, request).map(Some)
+            let mut scene = scene?;
+            if let Some((folder, looks)) = worn {
+                match Wardrobe::new(&uploader, limits, 0, || {}) {
+                    Ok(wardrobe) => {
+                        wardrobe.dress_whole(&mut scene, folder, looks);
+                    }
+                    // Without its textures, it still tells what it is of.
+                    Err(_) => {
+                        scene.wear(looks);
+                    }
+                }
+            }
+            renderer.picture(&scene, request).map(Some)
         })();
         let wrong = pollster::block_on(scope.pop());
         // The model is no longer used: its memory is given back now, not with the next one.
@@ -211,6 +227,9 @@ impl Maker for Drawing {
             return Made::Right(Thumbnail::unshown(reason, what), None, sources);
         };
         let prepared = Prepared::small(&files, &reading.model, &self.limits, LONGEST);
+        // A thumbnail is of the model as it is opened.
+        let is_dressed = !reading.model.dressed.is_empty();
+        let looks = is_dressed.then(|| Places::of(&reading.model).looks(&Changes::default()));
         drop(reading);
         let Some(bounds) = prepared.bounds else {
             return Made::Failed("nothing is shown".to_owned());
@@ -223,7 +242,10 @@ impl Maker for Drawing {
         let mut request = Request::new(camera, WIDTH, HEIGHT);
         request.textures = textures;
         // wgpu panics when it asks a device that was just lost whether it is done.
-        let drawn = catch_unwind(AssertUnwindSafe(|| self.draw(&prepared, &request, go_on)));
+        let worn = looks.as_ref().map(|looks| (folder, looks));
+        let drawn = catch_unwind(AssertUnwindSafe(|| {
+            self.draw(&prepared, worn, &request, go_on)
+        }));
         let what = match drawn {
             Ok(Ok(None)) => return Made::GivenUp,
             Ok(Ok(Some(picture))) => {

@@ -125,6 +125,7 @@ fn read_here(
             // Listed even though their curves are not loaded.
             animated: !scene.anim_stacks.is_empty(),
             zones: None,
+            dressed: Vec::new(),
         },
         findings: reader.findings,
         lost: textures.lost,

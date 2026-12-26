@@ -55,7 +55,8 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
             };
             let script = firsts[script];
             let settings = settings_of(given);
-            let in_words = format!("{settings:?}");
+            let variant = given.variant.as_ref().map(|it| it.file.clone());
+            let in_words = format!("{settings:?} {variant:?}");
             // There, and in the source.
             bench.keep(2 * in_words.len())?;
             let next = made_of.sources.len();
@@ -65,6 +66,7 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
                     script: Arc::clone(&paths[script]),
                     line,
                     settings,
+                    variant,
                 });
             }
             known.insert(occurrence, rank);

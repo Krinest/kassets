@@ -160,7 +160,9 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     let places = Places::of(&opened.reading.model);
     // Of that one too: a copy that a variant paints otherwise is still a copy.
     let same = Same::of_model(&opened.reading.model);
-    let is_changed = asked.trial || opened.variant.is_some() || asked.making.has_zones();
+    let is_dressed = !opened.reading.model.dressed.is_empty();
+    let is_changed =
+        asked.trial || opened.variant.is_some() || asked.making.has_zones() || is_dressed;
     let seen = is_changed.then(|| export::seen(asked, &opened));
     let seen = seen.transpose()?;
     let mut sleeping = Sleeping::default();
@@ -387,7 +389,7 @@ fn made_of(lines: &mut Vec<String>, sources: &[SourceFacts]) {
             shown(&source.name()),
             source.occurrences.to_string(),
             by.unwrap_or_default(),
-            shown(&script::given(&source.settings)),
+            shown(&script::given(source)),
         ]
     }));
     section(lines, "made of", sources.len(), table(rows));

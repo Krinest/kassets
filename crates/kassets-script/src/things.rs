@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::Role;
-use kassets_core::changes::Tint;
+use kassets_core::changes::{Changes, Tint};
 use kassets_core::solids::{Detail, Place, Solid};
 use mlua::{
     AnyUserData, Function, Lua, MetaMethod, Result, Table, UserData, UserDataFields,
@@ -63,6 +63,23 @@ pub struct Occurrence {
     pub settings: Vec<(Rc<Setting>, Given)>,
     /// When it was given too.
     pub detail: Option<Detail>,
+    pub variant: Option<Rc<Placed>>,
+    /// The name of the part when `make` gave it back: the changes of the variant go from it.
+    pub name: Rc<str>,
+}
+
+/// A variant that a call was given.
+pub struct Placed {
+    /// The name of its file, without `.toml`.
+    pub file: String,
+    /// Those of the settings that the model takes, by their rank.
+    pub settings: Vec<(usize, Given)>,
+    /// None when it only says settings.
+    pub changes: Option<Arc<Changes>>,
+    /// How many places it changes.
+    pub places: u64,
+    /// How many layers it may put on one part.
+    pub layers: u64,
 }
 
 /// Where a model is from.

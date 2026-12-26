@@ -26,7 +26,7 @@ use crate::kept::{self, Files};
 use crate::own_file::refusal;
 use crate::rewrite::{self, Step, Stopped, Why};
 use crate::solids::Detail;
-use crate::variants::{Variant, VariantError, Variants};
+use crate::variants::{VARIANTS, Variant, VariantError, Variants};
 use crate::{Folder, Limits, Model, fbx, has_extension, is_fbx, project, trials};
 
 pub use crate::kept::KeptError;
@@ -1100,6 +1100,10 @@ impl<'a> Contents<'a> {
         if let Some(known) = self.known.get(file) {
             return Ok(known.clone());
         }
+        if let Some(number) = self.of_variant(file) {
+            self.known.insert(file.to_owned(), Some(number.clone()));
+            return Ok(Some(number));
+        }
         let number = match self.project.locate(&self.project.root().join(file)) {
             Ok(real) => Some(self.number_at(real)?),
             Err(FolderError::Io(error)) => return Err(error),
@@ -1107,6 +1111,21 @@ impl<'a> Contents<'a> {
         };
         self.known.insert(file.to_owned(), number.clone());
         Ok(number)
+    }
+
+    /// The number of a variant that a script places: that of what is put on, and of the model it is of. Its
+    /// name, its comments and its zones change nothing of an export. None for any other file, and for one that is
+    /// not understood, which goes by its bytes.
+    fn of_variant(&self, file: &str) -> Option<String> {
+        let name = file.strip_prefix(VARIANTS)?.strip_prefix('/')?;
+        let name = name.strip_suffix(".toml")?;
+        let variant = Variants::of(self.project).ok()?.open(name).ok()?;
+        let model = kept::path_in(self.project.root(), &variant.model);
+        Some(format!(
+            "{} {}",
+            variant.placed_number(),
+            model.unwrap_or_default()
+        ))
     }
 
     fn number_at(&mut self, real: PathBuf) -> io::Result<String> {

@@ -281,7 +281,8 @@ struct Laid<'a> {
     findings: Vec<Finding>,
     prepared: Prepared,
     bounds: Bounds,
-    /// With its changes, when it has some, and the parts of a variant that it does not have.
+    /// With its changes and those of the variants that its script places, when it has some, and the parts
+    /// of a variant that it does not have.
     changed: Option<(Looks, Vec<Finding>)>,
 }
 
@@ -302,7 +303,9 @@ impl<'a> Laid<'a> {
         let unfound = unfound.unwrap_or_default();
         let prepared = Prepared::new(&opened.folder, &opened.reading.model, limits);
         let bounds = bounds(&prepared, asked.model)?;
-        let is_changed = asked.trial || opened.variant.is_some() || asked.making.has_zones();
+        let is_dressed = !opened.reading.model.dressed.is_empty();
+        let is_changed =
+            asked.trial || opened.variant.is_some() || asked.making.has_zones() || is_dressed;
         let changed = is_changed
             .then(|| changed(&asked, &opened, destination, &unfound))
             .transpose()?;

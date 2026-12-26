@@ -43,6 +43,8 @@ return ka.model({
   settings is another mesh: three kinds of books, not forty.
 - **The name is the key.** What is changed on `bench_3` stays on it when a fifth one comes. For a text to read, give a
   label: `one:named("bench_3", { label = "The one in the shade" })`.
+- **A variant that was kept can be placed**, by the name of its file in `kassets/variants/`, without `.toml`:
+  `chair:make({ width = 0.62 }, { variant = "meeting-room-4k2p" })`. The settings given come over its own.
 - **Chance belongs to a name**: `ka.random(seed, name, min, max)` always gives the same number for the same words. One
   thing less moves no other. `math.random` moves all those that follow.
 - **To make each one different inside**, give it a seed of its own: the model has a `seed` among its settings, and is
