@@ -33,6 +33,9 @@ pub struct MadeOf {
     pub parts: Vec<Option<Arc<[usize]>>>,
     /// For each part of the model, the text to read beside its name.
     pub labels: Vec<Option<Arc<str>>>,
+    /// For each part of the model, whether its shapes are those of a mirror: no part is mirrored
+    /// itself, the mirror goes down into the shapes.
+    pub mirrored: Vec<bool>,
 }
 
 impl MadeOf {
@@ -42,6 +45,7 @@ impl MadeOf {
             sources: self.sources,
             parts: left_of(self.parts, became),
             labels: left_of(self.labels, became),
+            mirrored: left_of(self.mirrored, became),
         }
     }
 }

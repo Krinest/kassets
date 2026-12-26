@@ -3,7 +3,7 @@
 //!
 //! It is cut from the model as it is seen, so that the pieces put together are the one file.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use glam::{Mat4, Vec3, Vec4};
@@ -14,7 +14,7 @@ use crate::export::{Seen, maps_mut};
 use crate::glb::WriteError;
 use crate::kept;
 use crate::made_of::MadeOf;
-use crate::model::{Model, Part};
+use crate::model::{Model, Part, Ranks, TextureSource, key};
 use crate::report::quoted;
 
 /// The one of the description. It is raised when a field changes its meaning, and only then.
@@ -44,12 +44,87 @@ impl Format {
     }
 }
 
-/// The pieces of a model, as they are written.
+/// The pieces of a model, as they are written. Each one is made when it is asked for: they are never
+/// held all together.
 #[derive(Debug)]
-pub struct Pieces {
+pub struct Pieces<'a> {
     pub description: Vec<u8>,
-    /// Each piece once, by its file from the folder of the description, in the order of the names.
-    pub pieces: Vec<(String, Model)>,
+    /// The model as it is seen, which they are cut from.
+    pub(crate) model: &'a Model,
+    /// Each piece once, in the order of their files.
+    pub(crate) pieces: Vec<Piece>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Piece {
+    /// From the folder of the description.
+    pub file: String,
+    pub name: String,
+    pub region: Region,
+}
+
+impl Pieces<'_> {
+    /// Each piece with its file, made in its turn.
+    pub(crate) fn each(&self) -> impl Iterator<Item = (&str, Model)> {
+        let all = self.pieces.iter();
+        all.map(|it| (it.file.as_str(), piece(self.model, &it.region, &it.name)))
+    }
+}
+
+/// The parts of a piece in the model as it is seen, its root first, in their order.
+#[derive(Debug, Default)]
+pub(crate) struct Region {
+    pub parts: Vec<usize>,
+    /// The rank of each among those of its name under the same parent, in the piece: a reader of its
+    /// file counts them so.
+    ranks: Vec<usize>,
+    /// The place of each part in `parts`.
+    index_of: HashMap<usize, usize>,
+}
+
+impl Region {
+    pub(crate) fn of(model: &Model, parts: Vec<usize>) -> Self {
+        let index_of: HashMap<usize, usize> =
+            parts.iter().enumerate().map(|(i, p)| (*p, i)).collect();
+        let mut counted = Ranks::default();
+        let ranks = parts.iter().enumerate().map(|(at, &part)| {
+            let parent = model.parts[part].parent;
+            let parent = parent.and_then(|it| index_of.get(&it).copied());
+            if at == 0 {
+                1
+            } else {
+                counted.next(parent, &model.parts[part].name)
+            }
+        });
+        Self {
+            ranks: ranks.collect(),
+            parts,
+            index_of,
+        }
+    }
+
+    /// The parent of one of its parts, in it. None for the root.
+    fn parent(&self, model: &Model, at: usize) -> Option<usize> {
+        if at == 0 {
+            return None;
+        }
+        let parent = model.parts[self.parts[at]].parent?;
+        self.index_of.get(&parent).copied()
+    }
+
+    /// The path of one of its parts, as a reader of the file of the piece finds it: from the root,
+    /// which has the name of the piece.
+    fn path(&self, model: &Model, part: usize, name: &str) -> Option<String> {
+        let mut steps = Vec::new();
+        let mut at = *self.index_of.get(&part)?;
+        while at > 0 {
+            steps.push(key(&model.parts[self.parts[at]].name, self.ranks[at]));
+            at = self.parent(model, at)?;
+        }
+        steps.push(key(name, 1));
+        steps.reverse();
+        Some(steps.join("/"))
+    }
 }
 
 /// The folder of the pieces, beside the description: `street_pieces`. None when the path names no
@@ -71,9 +146,18 @@ pub struct Of<'a> {
 
 /// Cuts the model as it is seen in pieces. `folder` is that of the pieces, from the folder of the
 /// description. The same model gives the same bytes and the same names.
-pub fn cut(of: &Of, seen: &Seen, folder: &str, format: Format) -> Result<Pieces, WriteError> {
+pub fn cut<'a>(
+    of: &Of,
+    seen: &'a Seen,
+    folder: &str,
+    format: Format,
+) -> Result<Pieces<'a>, WriteError> {
     let model = of.model;
     let shown = &seen.model;
+    if shown.parts.is_empty() {
+        let what = "everything is hidden: there is no piece to write";
+        return Err(WriteError::Model(what.to_owned()));
+    }
     // What each part was in the model, by the part it became.
     let mut was = vec![None; shown.parts.len()];
     for (before, became) in seen.became.iter().enumerate() {
@@ -101,53 +185,67 @@ pub fn cut(of: &Of, seen: &Seen, folder: &str, format: Format) -> Result<Pieces,
     let reached = reached(of, &paths, &owner);
 
     // The occurrences that are there, and the parts of each piece, in the order of the parts.
-    let mut regions: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    let mut parts_of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    let mut region_of = vec![0; shown.parts.len()];
     for (now, before) in was.iter().enumerate() {
         let before = before.ok_or_else(|| WriteError::Model("a part came from nowhere".into()))?;
         let seen_owner = seen.became[owner[before]];
         let seen_owner = seen_owner.ok_or_else(|| {
             WriteError::Model("a part is there without the occurrence that holds it".into())
         })?;
-        regions.entry(seen_owner).or_default().push(now);
+        parts_of.entry(seen_owner).or_default().push(now);
+        region_of[now] = seen_owner;
     }
+    let regions: BTreeMap<usize, Region> = parts_of
+        .into_iter()
+        .map(|(occurrence, parts)| (occurrence, Region::of(shown, parts)))
+        .collect();
 
-    // What makes each piece, then what is in it.
-    let numbers = mesh_numbers(shown);
+    // What makes each piece: its source, whether it is mirrored, and the changes that reach it.
     let mut identities: Vec<(usize, String)> = Vec::new();
     for &occurrence in regions.keys() {
         let before = was[occurrence].unwrap_or_default();
         let mut identity = source_text(of, before);
+        if of.made_of.mirrored.get(before).copied().unwrap_or_default() {
+            identity.push_str("mirrored\n");
+        }
         let reaching: BTreeSet<&str> = reached
             .iter()
             .filter(|(_, reaches)| reaches.contains(&before))
-            .map(|(path, _)| path.as_str())
+            .map(|(said, _)| said.as_str())
             .collect();
-        for path in reaching {
-            identity.push_str(&format!("changed {}\n", one_line(path)));
+        for said in reaching {
+            identity.push_str(&format!("changed {said}\n"));
         }
         identities.push((occurrence, identity));
     }
-    // One that its source does not always give the same is told apart by its first occurrence.
-    let mut contents: HashMap<String, Vec<(Vec<Step>, String)>> = HashMap::new();
-    for (occurrence, identity) in identities.iter_mut() {
-        let occurrence = *occurrence;
-        let content = steps(shown, &regions[&occurrence], &numbers);
-        let known = contents.entry(identity.clone()).or_default();
-        match known.iter().position(|(it, _)| *it == content) {
-            Some(0) => {}
-            Some(at) => identity.push_str(&known[at].1),
-            None if known.is_empty() => known.push((content, String::new())),
-            None => {
-                let first = format!("first {}\n", one_line(&shown.part_path(occurrence)));
-                identity.push_str(&first);
-                known.push((content, first));
-            }
+    // A source that does not always give the same: each of what it gives is told by its content, so
+    // that a name never says another object, whatever the order of the occurrences.
+    let mut contents = Contents::of(shown, of.root);
+    let mut given: HashMap<&str, BTreeSet<String>> = HashMap::new();
+    let mut content_of = Vec::with_capacity(identities.len());
+    for (occurrence, identity) in &identities {
+        let content = contents.of_region(&regions[occurrence]);
+        given
+            .entry(identity.as_str())
+            .or_default()
+            .insert(content.clone());
+        content_of.push(content);
+    }
+    let several: HashSet<String> = given
+        .into_iter()
+        .filter(|(_, contents)| contents.len() > 1)
+        .map(|(identity, _)| identity.to_owned())
+        .collect();
+    for ((_, identity), content) in identities.iter_mut().zip(content_of) {
+        if several.contains(identity.as_str()) {
+            identity.push_str(&format!("content {content}\n"));
         }
     }
 
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     let mut pieces = Vec::new();
-    let mut piece_of: HashMap<usize, String> = HashMap::new();
+    let mut piece_of: HashMap<usize, (String, String)> = HashMap::new();
     for (occurrence, identity) in &identities {
         let before = was[*occurrence].unwrap_or_default();
         let mut number = Number::default();
@@ -163,24 +261,30 @@ pub fn cut(of: &Of, seen: &Seen, folder: &str, format: Format) -> Result<Pieces,
             }
             None => {
                 names.insert(name.clone(), identity.clone());
-                pieces.push((file.clone(), piece(shown, &regions[occurrence], &name)));
+                pieces.push((file.clone(), name.clone(), *occurrence));
             }
         }
-        piece_of.insert(*occurrence, file);
+        piece_of.insert(*occurrence, (file, name));
     }
-    pieces.sort_by(|(a, _), (b, _)| a.cmp(b));
+    pieces.sort_by(|(a, ..), (b, ..)| a.cmp(b));
 
     let mut text = format!("{{\n  \"version\": {VERSION},\n  \"occurrences\": [");
     for (rank, &occurrence) in regions.keys().enumerate() {
         let part = &shown.parts[occurrence];
         let before = was[occurrence].unwrap_or_default();
-        let holder = part.parent.map(|parent| {
-            let mut at = parent;
-            while let (false, Some(parent)) = (regions.contains_key(&at), shown.parts[at].parent) {
-                at = parent;
+        // The piece that holds it, and the part of that piece it is under.
+        let (holder, parent) = match part.parent {
+            Some(parent) => {
+                let holder = region_of[parent];
+                let (_, name) = &piece_of[&holder];
+                let path = regions[&holder].path(shown, parent, name);
+                let path = path.ok_or_else(|| {
+                    WriteError::Model("a part is under no part of the piece that holds it".into())
+                })?;
+                (Some(shown.part_path(holder)), Some(path))
             }
-            shown.part_path(at)
-        });
+            None => (None, None),
+        };
         let label = of.made_of.labels.get(before).cloned().flatten();
         let (position, rotation, scale) = place(part)?;
         let word = |text: Option<&str>| match text {
@@ -190,29 +294,40 @@ pub fn cut(of: &Of, seen: &Seen, folder: &str, format: Format) -> Result<Pieces,
         if rank > 0 {
             text.push(',');
         }
+        let numbers = |numbers: &[f32]| numbers_text(numbers, &part.name);
         text.push_str(&format!(
             "\n    {{\n      \"path\": {},\n      \"key\": {},\n      \"label\": {},\n      \
-             \"piece\": {},\n      \"holder\": {},\n      \"position\": {},\n      \
-             \"rotation\": {},\n      \"scale\": {}\n    }}",
+             \"piece\": {},\n      \"holder\": {},\n      \"parent\": {},\n      \
+             \"position\": {},\n      \"rotation\": {},\n      \"scale\": {}\n    }}",
             word(Some(&shown.part_path(occurrence))),
             word(Some(&part.name)),
             word(label.as_deref()),
-            word(Some(&piece_of[&occurrence])),
+            word(Some(&piece_of[&occurrence].0)),
             word(holder.as_deref()),
-            numbers_text(&position),
-            numbers_text(&rotation),
-            numbers_text(&scale),
+            word(parent.as_deref()),
+            numbers(&position)?,
+            numbers(&rotation)?,
+            numbers(&scale)?,
         ));
     }
     text.push_str("\n  ]\n}\n");
+    let mut regions = regions;
+    let pieces = pieces.into_iter().map(|(file, name, occurrence)| Piece {
+        file,
+        name,
+        region: regions.remove(&occurrence).unwrap_or_default(),
+    });
     Ok(Pieces {
         description: text.into_bytes(),
-        pieces,
+        model: shown,
+        pieces: pieces.collect(),
     })
 }
 
-/// For each path that a change is on, the parts of the model whose pieces it reaches: by their
-/// occurrences, which are the parts that own them.
+/// For each change, as a text, the parts of the model whose pieces it reaches: by their occurrences,
+/// which are the parts that own them. A change of the model is said by its path; one of a variant
+/// placed on an occurrence by its path from there and the source of that occurrence, so that it says
+/// the same wherever the occurrence is.
 fn reached(of: &Of, paths: &[String], owner: &[usize]) -> Vec<(String, BTreeSet<usize>)> {
     let model = of.model;
     let by_path: HashMap<&str, usize> = paths
@@ -221,10 +336,11 @@ fn reached(of: &Of, paths: &[String], owner: &[usize]) -> Vec<(String, BTreeSet<
         .map(|(part, path)| (path.as_str(), part))
         .collect();
     // An object reaches what holds it and what it holds; the material or the zone of one object
-    // reaches its own piece.
-    let mut said: Vec<(String, bool, Option<usize>)> = Vec::new();
+    // reaches its own piece. Each is said with its path, the text that tells it, and the occurrence
+    // that wears it, if it is a placed variant.
+    let mut said: Vec<(String, String, bool, Option<usize>)> = Vec::new();
     let mut targets =
-        |changes: &Changes, rebased: &dyn Fn(&str) -> Option<String>, at: Option<usize>| {
+        |changes: &Changes, within: &dyn Fn(&str) -> Option<String>, dressed: Option<usize>| {
             let all = changes.iter().map(|(target, _)| target.clone());
             let all = all.chain(changes.zones().map(|(target, _)| target.clone()));
             for target in all {
@@ -235,30 +351,43 @@ fn reached(of: &Of, paths: &[String], owner: &[usize]) -> Vec<(String, BTreeSet<
                     }
                     Target::Model | Target::Material(_) => (None, true),
                 };
-                let path = match object {
-                    Some(object) => rebased(object),
-                    None => at.map(|part| paths[part].clone()),
+                // From the part that wears the changes.
+                let relative = match object {
+                    Some(object) => within(object),
+                    None => dressed.map(|_| String::new()),
                 };
-                if let Some(path) = path {
-                    said.push((path, whole, at));
-                }
+                let Some(relative) = relative else {
+                    continue;
+                };
+                let (path, text) = match dressed {
+                    None => (relative.clone(), one_line(&relative)),
+                    Some(part) => {
+                        let base = &paths[part];
+                        let path = match relative.as_str() {
+                            "" => base.clone(),
+                            relative => format!("{base}/{relative}"),
+                        };
+                        let source = one_line(&source_text(of, part));
+                        (path, format!("{} from {source}", one_line(&relative)))
+                    }
+                };
+                said.push((path, text, whole, dressed));
             }
         };
     targets(of.changes, &|object| Some(object.to_owned()), None);
     for dressed in &model.dressed {
-        let base = &paths[dressed.part];
-        let first = crate::model::key(&dressed.name, 1);
-        let rebased = |object: &str| {
+        let first = key(&dressed.name, 1);
+        let within = |object: &str| {
             if dressed.holder {
-                return Some(format!("{base}/{object}"));
+                return Some(object.to_owned());
             }
             if object == first {
-                return Some(base.clone());
+                return Some(String::new());
             }
             let rest = object.strip_prefix(&first)?.strip_prefix('/')?;
-            Some(format!("{base}/{rest}"))
+            Some(rest.to_owned())
         };
-        targets(&dressed.changes, &rebased, Some(dressed.part));
+        targets(&dressed.changes, &within, Some(dressed.part));
     }
 
     // Those under a path are side by side once sorted.
@@ -268,7 +397,7 @@ fn reached(of: &Of, paths: &[String], owner: &[usize]) -> Vec<(String, BTreeSet<
         .collect();
     occurrences.sort_unstable();
     let mut reached: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
-    for (path, whole, dressed) in said {
+    for (path, text, whole, dressed) in said {
         let mut reaches = BTreeSet::new();
         if let Some(&part) = by_path.get(path.as_str()) {
             reaches.insert(owner[part]);
@@ -285,7 +414,7 @@ fn reached(of: &Of, paths: &[String], owner: &[usize]) -> Vec<(String, BTreeSet<
             reaches.remove(&dressed);
         }
         if !reaches.is_empty() {
-            reached.entry(path).or_default().extend(reaches);
+            reached.entry(text).or_default().extend(reaches);
         }
     }
     reached.into_iter().collect()
@@ -345,68 +474,119 @@ fn one_line(text: &str) -> String {
     serde_json::Value::from(text).to_string()
 }
 
-/// The meshes by what they are: two of one number are the same.
-fn mesh_numbers(model: &Model) -> Vec<usize> {
-    let mut known: HashMap<String, usize> = HashMap::new();
-    let all = model.meshes.iter().enumerate();
-    all.map(|(index, mesh)| *known.entry(mesh.number()).or_insert(index))
-        .collect()
+/// What the parts of a piece are, as a number that holds nothing of where its occurrence is, nor of
+/// the order of the model: each is known once.
+struct Contents<'a> {
+    model: &'a Model,
+    root: &'a Path,
+    meshes: HashMap<usize, String>,
+    materials: HashMap<usize, String>,
+    textures: HashMap<usize, String>,
 }
 
-/// A part of a piece, as it tells it from another: what holds it, its name, its place and what it
-/// shows. The root has no name nor place of its own: those are of its occurrence.
-#[derive(PartialEq)]
-struct Step {
-    parent: Option<usize>,
-    name: String,
-    local: [u32; 16],
-    mesh: Option<usize>,
-}
+impl<'a> Contents<'a> {
+    fn of(model: &'a Model, root: &'a Path) -> Self {
+        Self {
+            model,
+            root,
+            meshes: HashMap::new(),
+            materials: HashMap::new(),
+            textures: HashMap::new(),
+        }
+    }
 
-fn steps(model: &Model, region: &[usize], numbers: &[usize]) -> Vec<Step> {
-    let index_of: HashMap<usize, usize> = region.iter().enumerate().map(|(i, p)| (*p, i)).collect();
-    region
-        .iter()
-        .enumerate()
-        .map(|(at, &part)| {
-            let part = &model.parts[part];
-            let is_root = at == 0;
-            Step {
-                parent: part
-                    .parent
-                    .and_then(|parent| index_of.get(&parent).copied()),
-                name: if is_root {
-                    String::new()
-                } else {
-                    part.name.clone()
-                },
-                local: if is_root {
-                    [0; 16]
-                } else {
-                    part.local.to_cols_array().map(f32::to_bits)
-                },
-                mesh: part.mesh.map(|mesh| numbers[mesh]),
+    /// That of a piece. Its root has no name nor place of its own: those are of its occurrence.
+    fn of_region(&mut self, region: &Region) -> String {
+        let mut number = Number::default();
+        for (at, &index) in region.parts.iter().enumerate() {
+            let part = &self.model.parts[index];
+            let mesh = part.mesh.map_or("-".to_owned(), |mesh| self.mesh(mesh));
+            let line = match region.parent(self.model, at) {
+                None => format!("root {mesh}\n"),
+                Some(parent) => {
+                    let local = part.local.to_cols_array().map(f32::to_bits);
+                    let name = one_line(&key(&part.name, region.ranks[at]));
+                    format!("part {parent} {name} {local:?} {mesh}\n")
+                }
+            };
+            number.add(line.as_bytes());
+        }
+        number.digits()
+    }
+
+    fn mesh(&mut self, mesh: usize) -> String {
+        if let Some(known) = self.meshes.get(&mesh) {
+            return known.clone();
+        }
+        // The materials by what they are, and not by their place in the model.
+        let mut bare = self.model.meshes[mesh].clone();
+        let mut materials = Vec::new();
+        for surface in &mut bare.surfaces {
+            let material = surface.material.take();
+            materials.push(material.map_or("-".to_owned(), |it| self.material(it)));
+        }
+        let mut number = Number::default();
+        number.add(bare.number().as_bytes());
+        number.add(materials.join(" ").as_bytes());
+        let digits = number.digits();
+        self.meshes.insert(mesh, digits.clone());
+        digits
+    }
+
+    fn material(&mut self, material: usize) -> String {
+        if let Some(known) = self.materials.get(&material) {
+            return known.clone();
+        }
+        let mut bare = self.model.materials[material].clone();
+        let mut textures = Vec::new();
+        for map in maps_mut(&mut bare).into_iter().flatten() {
+            textures.push(self.texture(map.texture));
+            map.texture = 0;
+        }
+        let mut number = Number::default();
+        number.add(format!("{bare:?} {textures:?}").as_bytes());
+        let digits = number.digits();
+        self.materials.insert(material, digits.clone());
+        digits
+    }
+
+    fn texture(&mut self, texture: usize) -> String {
+        if let Some(known) = self.textures.get(&texture) {
+            return known.clone();
+        }
+        let it = &self.model.textures[texture];
+        let source = match &it.source {
+            TextureSource::Embedded(bytes) => {
+                let mut number = Number::default();
+                number.add(bytes);
+                format!("held {}", number.digits())
             }
-        })
-        .collect()
+            TextureSource::File(path) => {
+                let file = kept::path_in(self.root, path);
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                format!(
+                    "file {}",
+                    one_line(&file.unwrap_or_else(|| name.into_owned()))
+                )
+            }
+            TextureSource::Missing(said) => format!("missing {}", one_line(said)),
+        };
+        let text = format!("{} {source}", one_line(&it.name));
+        self.textures.insert(texture, text.clone());
+        text
+    }
 }
 
 /// The parts of a piece, the root at the origin under the name of the piece, with only what they use.
-fn piece(model: &Model, region: &[usize], name: &str) -> Model {
+fn piece(model: &Model, region: &Region, name: &str) -> Model {
     let mut piece = Model::default();
-    let mut index_of: HashMap<usize, usize> = HashMap::new();
     let mut meshes: HashMap<usize, usize> = HashMap::new();
     let mut materials: HashMap<usize, usize> = HashMap::new();
     let mut textures: HashMap<usize, usize> = HashMap::new();
-    for (at, &index) in region.iter().enumerate() {
+    for (at, &index) in region.parts.iter().enumerate() {
         let part = &model.parts[index];
+        let parent = region.parent(model, at);
         let is_root = at == 0;
-        let parent = if is_root {
-            None
-        } else {
-            part.parent
-                .and_then(|parent| index_of.get(&parent).copied())
-        };
         let local = if is_root { Mat4::IDENTITY } else { part.local };
         let world = parent.map_or(local, |parent| piece.parts[parent].world * local);
         let mesh = part.mesh.map(|mesh| match meshes.get(&mesh) {
@@ -429,13 +609,12 @@ fn piece(model: &Model, region: &[usize], name: &str) -> Model {
             } else {
                 part.name.clone()
             },
-            rank: if is_root { 1 } else { part.rank },
+            rank: region.ranks[at],
             parent,
             local,
             world,
             mesh,
         });
-        index_of.insert(index, piece.parts.len() - 1);
     }
     piece
 }
@@ -468,24 +647,30 @@ fn own_material(
 }
 
 /// Where a part is from the one that holds it: a position, a turn whose last number is not below
-/// 0, and a size. One that is sheared is refused, as in a GLB.
+/// 0, and a size. One that is sheared or mirrored is refused: the mirrors are in the shapes.
 fn place(part: &Part) -> Result<([f32; 3], [f32; 4], [f32; 3]), WriteError> {
-    let wrong = |what: &str| {
-        let name = quoted(&part.name);
-        WriteError::Model(format!("the place of the part {name} {what}"))
-    };
     let local = part.local;
     if !local.is_finite() {
-        return Err(wrong("is not a number"));
+        return Err(not_a_place(&part.name, "is not a number"));
     }
     if !local.row(3).abs_diff_eq(Vec4::W, 1e-5) {
-        return Err(wrong("is not one of a place, a turn and a size"));
+        return Err(not_a_place(
+            &part.name,
+            "is not one of a place, a turn and a size",
+        ));
     }
     let [x, y, z] = [local.x_axis, local.y_axis, local.z_axis].map(Vec4::truncate);
     let across = |a: Vec3, b: Vec3| a.dot(b).abs() <= 1e-4 * a.length() * b.length();
     if [x, y, z].contains(&Vec3::ZERO) || !(across(x, y) && across(y, z) && across(z, x)) {
-        return Err(wrong(
+        return Err(not_a_place(
+            &part.name,
             "is sheared or flattened, which a description cannot say",
+        ));
+    }
+    if x.cross(y).dot(z) < 0.0 {
+        return Err(not_a_place(
+            &part.name,
+            "is mirrored, which a description does not say",
         ));
     }
     let (scale, rotation, position) = local.to_scale_rotation_translation();
@@ -497,12 +682,21 @@ fn place(part: &Part) -> Result<([f32; 3], [f32; 4], [f32; 3]), WriteError> {
     Ok((position.to_array(), rotation.to_array(), scale.to_array()))
 }
 
-/// Numbers in the fewest digits that read them again, without a -0.
-fn numbers_text(numbers: &[f32]) -> String {
-    let all = numbers.iter().map(|&number| {
+fn not_a_place(name: &str, what: &str) -> WriteError {
+    WriteError::Model(format!("the place of the part {} {what}", quoted(name)))
+}
+
+/// Numbers in the fewest digits that read them again, without a -0. One that is not a number, or
+/// that is too large to be one in an f32, is refused.
+fn numbers_text(numbers: &[f32], name: &str) -> Result<String, WriteError> {
+    let mut all = Vec::with_capacity(numbers.len());
+    for &number in numbers {
+        if !number.is_finite() {
+            return Err(not_a_place(name, "is not a number"));
+        }
         let number: f32 = if number == 0.0 { 0.0 } else { number };
         // As an f32, which the shortest digits of its own read again.
-        serde_json::to_string(&number).unwrap_or_default()
-    });
-    format!("[{}]", all.collect::<Vec<_>>().join(", "))
+        all.push(serde_json::to_string(&number).unwrap_or_default());
+    }
+    Ok(format!("[{}]", all.join(", ")))
 }

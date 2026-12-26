@@ -11,7 +11,7 @@ use kassets_core::exports::{
 };
 use kassets_core::facts::{self, Facts};
 use kassets_core::glb::{self, WriteError};
-use kassets_core::pieces::{self, Format, Pieces};
+use kassets_core::pieces::{self, Format};
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
 use kassets_core::{Finding, Folder, Limits, Model, changes::Places, fbx, is_fbx, is_model, zones};
@@ -312,29 +312,16 @@ impl<'a> Made<'a> {
         file: &str,
         before: Option<Export>,
     ) -> Result<Written, ExportError> {
-        let Some(format) = self.pieces else {
+        if self.pieces.is_none() {
             return exports.write(&self.origin, file, before.as_ref(), &self.seen.model);
-        };
-        let pieces = self.cut(exports, opened, file, format)?;
-        exports.write_pieces(&self.origin, file, before.as_ref(), &pieces)
-    }
-
-    fn cut(
-        &self,
-        exports: &Exports,
-        opened: &Opened,
-        file: &str,
-        format: Format,
-    ) -> Result<Pieces, ExportError> {
-        let folder = pieces::folder_of(Path::new(file));
-        let folder = folder.ok_or_else(|| ExportError::Description(file.to_owned()))?;
+        }
         let of = pieces::Of {
             model: &self.changed,
             changes: &opened.changes,
             made_of: &opened.made_of,
             root: exports.root(),
         };
-        pieces::cut(&of, &self.seen, &folder, format).map_err(ExportError::Model)
+        exports.write_in_pieces(&self.origin, file, before.as_ref(), (&of, &self.seen))
     }
 }
 
@@ -487,6 +474,8 @@ struct Entry {
     moved_from: Option<String>,
     /// What is to be looked at by somebody.
     problem: Option<String>,
+    /// The pieces of before that are no longer used and were taken away now.
+    removed: Vec<String>,
     /// Why it could not be made or written again.
     error: Option<output::Error>,
     #[serde(skip)]
@@ -518,6 +507,9 @@ impl Entry {
             Place::Gone => problems.push(
                 "it is nowhere in the project. Export it again, or take its record away".to_owned(),
             ),
+            Place::Piece(piece) => problems.push(format!(
+                "its piece {piece} was changed since it was exported: it is left"
+            )),
         }
         Self {
             file,
@@ -528,6 +520,7 @@ impl Entry {
             written: false,
             moved_from,
             problem: (!problems.is_empty()).then(|| problems.join(". ")),
+            removed: Vec::new(),
             error: None,
             is_unreadable: false,
         }
@@ -546,13 +539,17 @@ impl Entry {
     }
 
     fn line(&self) -> Option<String> {
+        let removed = self.removed.iter();
+        let removed = removed.map(|it| format!("{}: no longer used, taken away\n", shown(it)));
+        let removed: String = removed.collect();
         let mut line = match self.state {
             _ if self.error.is_some() => "error: ",
             State::UpToDate if self.written => "written: ",
             State::OutOfDate => "out of date: ",
             _ if self.problem.is_some() => "warning: ",
             _ if self.moved_from.is_some() => "moved: ",
-            _ => return None,
+            _ if removed.is_empty() => return None,
+            _ => return Some(removed),
         }
         .to_owned();
         line.push_str(&self.file);
@@ -568,7 +565,7 @@ impl Entry {
         } else if let Some(problem) = &self.problem {
             line.push_str(&format!(": {problem}"));
         }
-        Some(format!("{}\n", shown(&line)))
+        Some(format!("{removed}{}\n", shown(&line)))
     }
 }
 
@@ -682,13 +679,14 @@ fn write_again(
         let mut lost = made.lost;
         lost.extend(written.lost);
         say(&given, &made.findings, &lost);
-        Ok(())
+        Ok(written.removed)
     };
     match done() {
-        Ok(()) => {
+        Ok(removed) => {
             entry.state = State::UpToDate;
             entry.written = true;
             entry.problem = None;
+            entry.removed = removed;
         }
         Err(failure) => entry.fail(failure),
     }

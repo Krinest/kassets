@@ -9,6 +9,7 @@ use kassets_core::changes::{Changes, Choices, Places};
 use kassets_core::exports::{
     Checked, Export, ExportError, Exports, Inputs, Listed, Origin, Place, Undo,
 };
+use kassets_core::pieces;
 use kassets_core::project::root_of;
 use kassets_core::solids::Detail;
 use kassets_core::variants::{Variant, Variants};
@@ -59,6 +60,10 @@ impl State {
                 )
             }
             Place::Gone => "It is not in the project any more.".to_owned(),
+            Place::Piece(piece) => format!(
+                "Its piece {} was changed since it was exported: it is left.",
+                shown(piece)
+            ),
         };
         Self::Untold(why)
     }
@@ -364,13 +369,25 @@ pub fn write(
             detail,
             files: &files,
         };
+        // Only the record of an export in pieces makes one: the window writes them again.
+        let in_pieces = match order {
+            Order::Again { row, .. } => row.export.pieces(),
+            Order::New(_) => None,
+        };
         // First: what changes while the pictures are read is then seen.
-        let origin: Origin = exports.origin(&inputs).map_err(said)?;
+        let origin: Origin = match in_pieces {
+            Some(format) => exports.origin_in_pieces(&inputs, format),
+            None => exports.origin(&inputs),
+        };
+        let origin = origin.map_err(said)?;
         let (model, not_there) = zones::on(&made.made.reading.model, &changes);
         let looks = Places::of(&model).looks(&changes);
         let seen = export::as_seen(&model, &looks, &project, &Limits::default());
         let mut seen = seen.map_err(|error| sentence(&error.to_string()))?;
-        seen.say_labels(&made.made.made_of);
+        // The description of the pieces holds them.
+        if in_pieces.is_none() {
+            seen.say_labels(&made.made.made_of);
+        }
         let (file, before) = match order {
             Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone())),
             Order::New(wanted) => {
@@ -386,7 +403,19 @@ pub fn write(
         if !go_on() {
             return Ok(None);
         }
-        let written = exports.write(&origin, &file, before.as_ref(), &seen.model);
+        // By the same door as the command line.
+        let written = match in_pieces {
+            Some(_) => {
+                let of = pieces::Of {
+                    model: &model,
+                    changes: &changes,
+                    made_of: &made.made.made_of,
+                    root: exports.root(),
+                };
+                exports.write_in_pieces(&origin, &file, before.as_ref(), (&of, &seen))
+            }
+            None => exports.write(&origin, &file, before.as_ref(), &seen.model),
+        };
         let written = written.map_err(said)?;
         let mut lost = seen.lost;
         lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
