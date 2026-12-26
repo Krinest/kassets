@@ -88,6 +88,8 @@ impl Marking {
 pub struct Drawn {
     pub points: Vec<DrawnPoint>,
     pub pivot: Option<Point<Pixels>>,
+    /// The row of each volume that is outlined, with its edges that are in the picture, in the window.
+    pub outlines: Vec<(usize, Vec<[Point<Pixels>; 2]>)>,
 }
 
 #[cfg(test)]
@@ -99,8 +101,6 @@ pub struct DrawnPoint {
     /// In the window, with the end of each of its axes.
     pub at: Point<Pixels>,
     pub axes: [Option<Point<Pixels>>; 3],
-    /// The edges of its volume that are in the picture, in the window.
-    pub edges: Vec<[Point<Pixels>; 2]>,
 }
 
 /// A place of the model, in pixels of the interface from the corner of the picture.
@@ -286,8 +286,15 @@ impl ModelView {
                 name: part.map(|part| part.read_shortly().to_string()),
                 at: in_window(mark.at),
                 axes: mark.axes.map(|end| end.map(in_window)),
-                edges: mark.edges.iter().map(|edge| edge.map(in_window)).collect(),
             });
+            #[cfg(test)]
+            {
+                let edges = mark.edges.iter().map(|edge| edge.map(in_window));
+                let edges: Vec<_> = edges.collect();
+                if !edges.is_empty() {
+                    self.marking.drawn.outlines.push((*row, edges));
+                }
+            }
             let Some(part) = part else { continue };
             let name = name_of(part.read_shortly(), cx).opacity(named * shown);
             let mut name = name.into_any_element();
