@@ -49,6 +49,8 @@ pub struct Tree {
     /// What it is made of, the script itself first. Empty for one that is made of itself alone.
     sources: Vec<Source>,
     has_labels: bool,
+    /// The rows of the objects that show nothing and hold nothing.
+    points: Vec<usize>,
     /// How many objects the model has.
     objects: usize,
 }
@@ -224,6 +226,7 @@ impl Tree {
             [root] => Some(root),
             _ => None,
         };
+        let mut points = Vec::new();
         let mut parts = vec![Part {
             name: name.clone(),
             label: None,
@@ -257,6 +260,9 @@ impl Tree {
             let source = object.source.filter(|_| is_assembly && !is_root);
             if let Some(source) = source {
                 sources[source].rows.push(parts.len());
+            }
+            if worn.is_empty() && held[at].is_empty() && !is_root {
+                points.push(parts.len());
             }
             if !is_one && !is_root {
                 parts.push(Part {
@@ -336,6 +342,7 @@ impl Tree {
             root,
             sources,
             has_labels: objects.iter().any(|object| object.label.is_some()),
+            points,
             objects: objects.len(),
         }
     }
@@ -343,6 +350,21 @@ impl Tree {
     /// Whether a part has a label, listed or not.
     pub fn has_labels(&self) -> bool {
         self.has_labels
+    }
+
+    /// The rows of its points: the objects that show nothing and hold nothing.
+    pub fn points(&self) -> &[usize] {
+        &self.points
+    }
+
+    /// The place among the parts of the model of the object that a row is, or that its material or its
+    /// zone is of. None for the whole of a model that has several roots.
+    pub fn object_of(&self, row: usize) -> Option<usize> {
+        let part = self.parts.get(row)?;
+        match part.is_zone() {
+            true => self.object_of(part.up?),
+            false => part.object.or(part.piece.map(|piece| piece.part)),
+        }
     }
 
     /// What the model is made of, the script itself first. Empty for one that is made of itself alone.
@@ -1205,7 +1227,7 @@ impl Parts {
     }
 
     /// The row of the last one chosen is in the list.
-    fn reveal(&mut self) {
+    pub fn reveal(&mut self) {
         let Some(on) = self.on() else { return };
         if self.found.as_ref().is_some_and(|it| !it.contains(&on)) {
             self.search("");

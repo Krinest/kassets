@@ -295,6 +295,13 @@ impl ModelView {
         self.chose_by_hand(cx);
     }
 
+    /// A click on the mark of a point: its row comes in sight, as for a click on the model.
+    pub(super) fn choose_mark(&mut self, row: usize, how: How, cx: &mut Context<Self>) {
+        self.parts.choose(row, how);
+        self.parts.reveal();
+        self.chose_by_hand(cx);
+    }
+
     /// A row is clicked: it takes what a part that is gone had, when that is to be given.
     fn click_part(&mut self, part: usize, how: How, cx: &mut Context<Self>) {
         match self.giving.is_taking() {

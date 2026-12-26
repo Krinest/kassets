@@ -1,0 +1,396 @@
+//! The points of the model, and the pivot of the part that is chosen, over its picture: where each is,
+//! which way its axes go, and the name of a point. As the sizes, they are over the picture and not in it:
+//! no picture that is written has them.
+//!
+//! They are seen through the model, as most of them are inside of it.
+
+use gpui_design_system::motion::HOVER;
+use gpui_design_system::theme::radius;
+use gpui_design_system::{Button, Icon, Type, fade, palette};
+use gpui_kit::{
+    AnyElement, App, AvailableSpace, BorderStyle, Bounds, ContentMask, Context, CursorStyle, Div,
+    Hitbox, HitboxBehavior, Hsla, IntoElement, Keystroke, Modifiers, ParentElement, PathBuilder,
+    Pixels, Point, SharedString, Styled, Window, black, div, point, px, quad, rgb, size,
+    transparent_black, white,
+};
+use kassets_core::glam::Vec2;
+
+use super::ModelView;
+use crate::window::sizes::{Framing, Seen};
+
+/// The key that shows them, or no longer, with Shift.
+const KEY: &str = "p";
+
+/// With more points than this, a name is only there for the one that is chosen and the one that is under
+/// the pointer: they would hide the model.
+const MOST_NAMED: usize = 12;
+
+// The lengths below are in pixels of the interface, whatever the size of the model.
+/// The length of an axis that is seen from its side.
+const AXIS: f32 = 26.0;
+const LINE: f32 = 2.0;
+/// What is around a line, for it to be seen on something dark.
+const HALO: f32 = 4.5;
+/// The width of a point, and of the ring that is a pivot.
+const DOT: f32 = 8.0;
+const RING: f32 = 16.0;
+/// How far from a mark the pointer is on it.
+const REACH: f32 = 10.0;
+/// From a point down to its name, and from a name to the edges of the picture.
+const NAME_UNDER: f32 = 12.0;
+const EDGE: f32 = 8.0;
+/// The width of a name, at most.
+const LONGEST: f32 = 220.0;
+
+/// X, Y and Z, in the colours that every tool gives them. Not colours of the theme: the background of the
+/// picture never changes.
+const COLOURS: [u32; 3] = [0x00d9_3636, 0x003a_9a2f, 0x002f_6fe0];
+
+/// What the view knows of them between two images.
+#[derive(Default)]
+pub struct Marking {
+    /// Of the window: it holds from a model to the next, and is in no file.
+    is_on: bool,
+    /// How much of them is there.
+    shown: f32,
+    /// The object whose pivot is seen, which goes away after the choice, and how much of it is there.
+    pivot: (Option<usize>, f32),
+    /// The row of the point that is under the pointer, or was, and how much of its name is there.
+    over: (Option<usize>, f32),
+    /// Where a click takes a point, in the window: what is over the others comes last.
+    spots: Vec<(Bounds<Pixels>, usize)>,
+    #[cfg(test)]
+    drawn: Drawn,
+}
+
+impl Marking {
+    /// The model is not there any more: its objects and its rows are nothing in the next one.
+    pub fn leave(&mut self) {
+        self.pivot.0 = None;
+        self.over.0 = None;
+        self.spots.clear();
+    }
+
+    /// The row of the point whose mark or name is there.
+    fn at(&self, at: Point<Pixels>) -> Option<usize> {
+        let mut spots = self.spots.iter().rev();
+        spots
+            .find(|(bounds, _)| bounds.contains(&at))
+            .map(|(_, row)| *row)
+    }
+}
+
+/// What was in the last image.
+#[cfg(test)]
+#[derive(Clone, Debug, Default)]
+pub struct Drawn {
+    pub points: Vec<DrawnPoint>,
+    pub pivot: Option<Point<Pixels>>,
+}
+
+#[cfg(test)]
+#[derive(Clone, Debug)]
+pub struct DrawnPoint {
+    pub row: usize,
+    /// None when it is not read.
+    pub name: Option<String>,
+    /// In the window, with the end of each of its axes.
+    pub at: Point<Pixels>,
+    pub axes: [Option<Point<Pixels>>; 3],
+}
+
+/// A place of the model, in pixels of the interface from the corner of the picture.
+struct Mark {
+    at: Vec2,
+    /// The ends of its axes. None for one that goes behind the eye.
+    axes: [Option<Vec2>; 3],
+    /// How far from the eye it is.
+    depth: f32,
+}
+
+/// Placed in the window, ready to be painted.
+pub struct Marks {
+    points: Vec<Mark>,
+    pivot: Option<(Mark, f32)>,
+    names: Vec<AnyElement>,
+    hitboxes: Vec<Hitbox>,
+    shown: f32,
+    /// What may be painted of it.
+    mask: Bounds<Pixels>,
+}
+
+impl ModelView {
+    fn turn_marks(&mut self, cx: &mut Context<Self>) {
+        self.marking.is_on = !self.marking.is_on;
+        cx.notify();
+    }
+
+    /// Whether it was the key that shows them.
+    pub(super) fn marks_key(&mut self, pressed: &Keystroke, cx: &mut Context<Self>) -> bool {
+        let is_it = pressed.key == KEY && pressed.modifiers == Modifiers::shift();
+        if is_it {
+            self.turn_marks(cx);
+        }
+        is_it
+    }
+
+    /// In the bar.
+    pub(super) fn marks_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let has_model = self.shown.is_some();
+        let button = Button::choice("points", "Points", self.marking.is_on && has_model)
+            .icon_only(true)
+            .leading(Icon::Lucide("axis-3d"))
+            .tooltip("Points and pivots (Shift P)")
+            .disabled(!has_model)
+            .on_click(cx.listener(|view, _, _, cx| view.turn_marks(cx)));
+        div().flex_none().child(button).into_any_element()
+    }
+
+    /// Says, before each image, how much of them is there.
+    pub(super) fn settle_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Nothing is around what is compared, and a zone is chosen on the shape alone.
+        let is_there = self.marking.is_on
+            && self.shown.is_some()
+            && !self.comparing.is_on()
+            && !self.choosing.is_open();
+        let on = self.parts.on();
+        let object = on.and_then(|row| self.parts.tree().object_of(row));
+        let over = self.marking.at(window.mouse_position());
+        let marking = &mut self.marking;
+        marking.pivot.0 = object.or(marking.pivot.0);
+        marking.over.0 = over.or(marking.over.0);
+        marking.shown = fade("marks-there", is_there, HOVER, window, cx);
+        marking.pivot.1 = fade("pivot-there", object.is_some(), HOVER, window, cx);
+        marking.over.1 = fade("mark-over", over.is_some(), HOVER, window, cx);
+    }
+
+    /// The pointer moved over the picture. An image is only drawn when it comes on a point, or leaves it.
+    pub(super) fn hover_mark(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let was_over = self.marking.over.0.filter(|_| self.marking.over.1 > 0.0);
+        if self.marking.at(at) != was_over {
+            cx.notify();
+        }
+    }
+
+    /// The row of the point that a click there is for.
+    pub(super) fn mark_at(&self, at: Point<Pixels>) -> Option<usize> {
+        self.marking.at(at)
+    }
+
+    /// Lays them out over a picture that is there in the window.
+    pub(super) fn lay_marks(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Marks> {
+        self.marking.spots.clear();
+        #[cfg(test)]
+        {
+            self.marking.drawn = Drawn::default();
+        }
+        let shown = self.marking.shown;
+        let model = self.shown.as_ref().filter(|_| shown > 0.0)?;
+        self.card.as_ref().filter(|card| card.has(model.id()))?;
+        let read = model.read.as_ref()?.model.clone();
+
+        let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+        let (camera, across) = self.pose.seen(self.now);
+        let cut = self.cut();
+        let across = across + cut.map_or(0.0, |cut| cut.host);
+        let taken = self.taken(window);
+        let seen = Seen::new(&Framing::new((camera, across), bounds.size, taken));
+        // The model only has the columns that it does not leave to another one.
+        let last = cut.map_or(width, |cut| width * cut.line);
+        // What the panel covers is not under the pointer.
+        let free = last.min(width - taken);
+        let mask = Bounds {
+            origin: bounds.origin,
+            size: size(px(last), bounds.size.height),
+        };
+        let growth = self.growth(self.now);
+        let mark = |object: usize| {
+            let world = read.parts.get(object)?.world;
+            let place = growth.to + (world.w_axis.truncate() - growth.from) * growth.by;
+            let at = seen.at(place)?;
+            let is_in = at.cmpge(Vec2::ZERO).all() && at.x <= last && at.y <= height;
+            let long = seen.metres(place, AXIS);
+            let axes = [world.x_axis, world.y_axis, world.z_axis].map(|axis| {
+                let along = axis.truncate().try_normalize()?;
+                seen.at(place + along * long)
+            });
+            let depth = seen.depth(place);
+            is_in.then_some(Mark { at, axes, depth })
+        };
+
+        let tree = self.parts.tree().clone();
+        let looks = self.trials.looks();
+        let (pivot, over) = (self.marking.pivot, self.marking.over);
+        let is_few = tree.points().len() <= MOST_NAMED;
+        let points = tree.points().iter().filter_map(|row| {
+            let object = tree.object_of(*row)?;
+            // What a file has of an object may not be read: it is no point.
+            let is_point = read.parts.get(object)?.mesh.is_none();
+            let is_hidden = looks.is_some_and(|looks| looks.hides(object));
+            let mark = mark(object).filter(|_| is_point && !is_hidden)?;
+            let of = |is_it: bool, shown: f32| if is_it { shown } else { 0.0 };
+            let named = match is_few {
+                true => 1.0,
+                false => of(pivot.0 == Some(object), pivot.1).max(of(over.0 == Some(*row), over.1)),
+            };
+            Some((mark, *row, named))
+        });
+        let mut points: Vec<(Mark, usize, f32)> = points.collect();
+        // The nearest one is over the others.
+        points.sort_by(|one, other| other.0.depth.total_cmp(&one.0.depth));
+        let pivot = pivot.0.filter(|_| pivot.1 > 0.0).and_then(mark);
+        let pivot = pivot.map(|mark| (mark, self.marking.pivot.1));
+
+        let in_window = |at: Vec2| bounds.origin + point(px(at.x), px(at.y));
+        // A part takes what another one had: the points are not for that.
+        let is_taken = !self.giving.is_taking();
+        let (mut names, mut of_names, mut of_marks) = (Vec::new(), Vec::new(), Vec::new());
+        for (mark, row, named) in &points {
+            if mark.at.x <= free && is_taken {
+                let around = size(px(REACH * 2.0), px(REACH * 2.0));
+                of_marks.push((Bounds::centered_at(in_window(mark.at), around), *row));
+            }
+            let part = tree.get(*row).filter(|_| *named > 0.0);
+            #[cfg(test)]
+            self.marking.drawn.points.push(DrawnPoint {
+                row: *row,
+                name: part.map(|part| part.read_shortly().to_string()),
+                at: in_window(mark.at),
+                axes: mark.axes.map(|end| end.map(in_window)),
+            });
+            let Some(part) = part else { continue };
+            let name = name_of(part.read_shortly(), cx).opacity(named * shown);
+            let mut name = name.into_any_element();
+            let any = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+            let room = name.layout_as_root(any, window, cx);
+            let half = Vec2::new(room.width.into(), room.height.into()) / 2.0;
+            let edge = half + EDGE;
+            let middle = mark.at + Vec2::Y * (NAME_UNDER + half.y);
+            let middle = middle.min(Vec2::new(free, height) - edge).max(edge);
+            let origin = in_window(middle - half);
+            window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                name.prepaint_at(origin, window, cx);
+            });
+            if is_taken {
+                of_names.push((Bounds::new(origin, room), *row));
+            }
+            names.push(name);
+        }
+        #[cfg(test)]
+        {
+            self.marking.drawn.pivot = pivot.as_ref().map(|(mark, _)| in_window(mark.at));
+        }
+        of_names.extend(of_marks);
+        self.marking.spots = of_names;
+        let hitboxes = window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+            let spots = self.marking.spots.iter();
+            // What is done on the picture is done there too.
+            spots
+                .map(|(spot, _)| window.insert_hitbox(*spot, HitboxBehavior::Normal))
+                .collect()
+        });
+        Some(Marks {
+            points: points.into_iter().map(|(mark, ..)| mark).collect(),
+            pivot,
+            names,
+            hitboxes,
+            shown,
+            mask,
+        })
+    }
+
+    #[cfg(test)]
+    pub fn marks(&self) -> &Drawn {
+        &self.marking.drawn
+    }
+}
+
+fn name_of(name: SharedString, cx: &App) -> Div {
+    let colors = palette(cx);
+    div()
+        .max_w(px(LONGEST))
+        .px(px(7.0))
+        .py(px(1.0))
+        .rounded(radius::PILL)
+        .bg(colors.card)
+        .border_1()
+        .border_color(colors.line2)
+        .ui_text()
+        .text_size(px(11.5))
+        .text_color(colors.text)
+        .child(div().truncate().child(name))
+}
+
+impl Marks {
+    pub fn paint(mut self, picture: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let mask = ContentMask { bounds: self.mask };
+        window.with_content_mask(Some(mask), |window| {
+            // Under the points: one that is chosen keeps its dot, in its ring.
+            if let Some((mark, shown)) = self.pivot.take() {
+                let shown = shown * self.shown;
+                let at = picture.origin + point(px(mark.at.x), px(mark.at.y));
+                axes(&[mark], shown, picture.origin, window);
+                ring(at, RING + 3.0, 4.5, white().opacity(0.9 * shown), window);
+                ring(at, RING, 1.5, black().opacity(shown), window);
+            }
+            axes(&self.points, self.shown, picture.origin, window);
+            for mark in &self.points {
+                let at = picture.origin + point(px(mark.at.x), px(mark.at.y));
+                disc(at, DOT + 3.0, white().opacity(0.9 * self.shown), window);
+                disc(at, DOT, black().opacity(self.shown), window);
+            }
+            for name in &mut self.names {
+                name.paint(window, cx);
+            }
+            for hitbox in &self.hitboxes {
+                window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+            }
+        });
+    }
+}
+
+/// All those of one colour are one line for the window: there may be hundreds of points.
+fn axes(marks: &[Mark], shown: f32, from: Point<Pixels>, window: &mut Window) {
+    let mut stroke = |only: Option<usize>, width: f32, color: Hsla| {
+        let mut path = PathBuilder::stroke(px(width));
+        let mut is_empty = true;
+        for mark in marks {
+            for (axis, end) in mark.axes.iter().enumerate() {
+                let Some(end) = end.filter(|_| only.is_none_or(|only| only == axis)) else {
+                    continue;
+                };
+                path.move_to(from + point(px(mark.at.x), px(mark.at.y)));
+                path.line_to(from + point(px(end.x), px(end.y)));
+                is_empty = false;
+            }
+        }
+        // A line without a length is not one.
+        if let Some(path) = path.build().ok().filter(|_| !is_empty) {
+            window.paint_path(path, color);
+        }
+    };
+    stroke(None, HALO, white().opacity(0.6 * shown));
+    for (axis, color) in COLOURS.into_iter().enumerate() {
+        stroke(Some(axis), LINE, Hsla::from(rgb(color)).opacity(shown));
+    }
+}
+
+fn disc(at: Point<Pixels>, wide: f32, color: Hsla, window: &mut Window) {
+    ring(at, wide, wide / 2.0, color, window);
+}
+
+fn ring(at: Point<Pixels>, wide: f32, thick: f32, color: Hsla, window: &mut Window) {
+    window.paint_quad(quad(
+        Bounds::centered_at(at, size(px(wide), px(wide))),
+        px(wide / 2.0),
+        transparent_black(),
+        px(thick),
+        color,
+        BorderStyle::default(),
+    ));
+}

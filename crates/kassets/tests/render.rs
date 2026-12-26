@@ -1008,6 +1008,27 @@ fn red_part(picture: &Picture) -> (usize, usize) {
     (across.count(), lowest.expect("something red"))
 }
 
+/// They are for the window, over its picture. A small picture is drawn the same way.
+#[test]
+fn a_point_is_in_no_picture_that_is_written() {
+    let folder = TempDir::new().unwrap();
+    let drawn = |name: &str, point: &str| {
+        let script = format!(
+            "return ka.model({{ version = 1, make = function()
+return ka.part('block', {{ ka.box(1, 1, 1){point} }})
+end }})"
+        );
+        fs::write(folder.path().join("block.luau"), script).unwrap();
+        let mut args = vec!["render", "block.luau", "--driver", "software"];
+        args.extend(["--size", "128x128", "--output", name]);
+        done(&run(folder.path(), &args));
+        picture(&folder.path().join(name))
+    };
+    let without = drawn("without.png", "");
+    let with = drawn("with.png", ", ka.point('top'):move(0.2, 0.3, 0.6)");
+    assert_eq!(without.rgba, with.rgba);
+}
+
 #[test]
 fn a_script_is_drawn_beside_what_it_was_with_other_settings() {
     let folder = TempDir::new().unwrap();

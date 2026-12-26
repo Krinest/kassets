@@ -50,11 +50,12 @@ then makes room on it.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
-    tools/ci-window-smoke.py <binary> <folder of the pictures> [<group or scene>...]
-    tools/ci-window-smoke.py --list
+    tools/ci-window-smoke.py <binary> <folder of the pictures> [<group, scene or share>...]
+    tools/ci-window-smoke.py --list [<group, scene or share>...]
 
-Each scene starts from a home and folders of its own, so that any of them can be asked for. CI runs
-each group in a job of its own: a new scene goes in one of GROUPS, at the end of this file.
+Each scene starts from a home and folders of its own, so that any of them can be asked for. CI shares
+them out between its jobs, whatever their groups: the share `1-of-9` has the first one, the tenth, and
+so on. A group is what `try` runs together: a new scene goes in one of GROUPS, at the end of this file.
 """
 
 import base64
@@ -109,6 +110,7 @@ SCENES = []
 # What WAYLAND_DEBUG writes, and in it what is about the mouse and the keyboard.
 WIRE = re.compile(r"\[ *\d+\.\d+\]")
 SEAT = re.compile(r"wl_(seat|pointer|keyboard)\b")
+SHARE = re.compile(r"([1-9]\d*)-of-([1-9]\d*)")
 
 
 def scene(function):
@@ -740,6 +742,17 @@ def made_of_dark(binary, folder, home, environment, mouse):
 def made_of_light(binary, folder, home, environment, mouse):
     with light(home):
         made_of(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def points_dark(binary, folder, home, environment, mouse):
+    points(binary, folder, home, environment, mouse)
+
+
+@scene
+def points_light(binary, folder, home, environment, mouse):
+    with light(home):
+        points(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2838,7 +2851,7 @@ def pixels(binary, folder, home, environment, mouse, theme=""):
     shutil.copy(ASSETS / "demo/chair.glb", opened / "chair.glb")
     said = opened / "kassets.toml"
     # What keeps it, in the bar of a tab, which is as wide as the window.
-    keep = WIDTH - 475, HEIGHT - BAR // 2
+    keep = WIDTH - 513, HEIGHT - BAR // 2
 
     with Kassets(binary, folder, environment, opened) as window:
         window.model(f"pixels-first{theme}")
@@ -4039,6 +4052,90 @@ def made_of(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+# A lamp and a table that have a point each, and a hook in the wall.
+CORNER = """\
+local lamp = require("./lamp")
+local side_table = require("./side_table")
+
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("corner", {
+			side_table:make():move(0.5, 0, 0.3),
+			lamp:make():named("lamp"),
+			ka.part("wall", { ka.box(1.4, 1.8, 0.05) }):move(0.2, 0.9, -0.3),
+			ka.point("hook"):move(0.6, 1.4, -0.27),
+		})
+	end,
+})
+"""
+# A wall of hooks: their names would hide it.
+HOOKS = """\
+return ka.model({
+	version = 1,
+	make = function()
+		local things: { Thing } = { ka.box(4, 2.4, 0.1) }
+		for row = 1, 10 do
+			for column = 1, 20 do
+				table.insert(things, ka.point(`hook_{row}_{column}`):move(column * 0.19 - 2, row * 0.22 - 1.2, 0.05))
+			end
+		end
+		return ka.part("hooks", things)
+	end,
+})
+"""
+
+
+def points(binary, folder, home, environment, mouse, theme=""):
+    """The points of a model over its picture, the pivot of a part, and two hundred points."""
+    opened = pathlib.Path(home, "points")
+    opened.mkdir()
+    (opened / "a_corner.luau").write_text(CORNER)
+    for name in ["lamp.luau", "side_table.luau"]:
+        shutil.copy(ASSETS / "demo/corner" / name, opened / name)
+    hooks = pathlib.Path(home, "hooks")
+    hooks.mkdir()
+    (hooks / "hooks.luau").write_text(HOOKS)
+    for folder_of_scripts in [opened, hooks]:
+        trust = [binary, "trust", folder_of_scripts]
+        subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
+
+    def shows(what, before, after, least):
+        changed = difference(before, after, COLUMN + 1)
+        print(f"{what}: {changed:.2%} of the picture changed")
+        if changed < least:
+            fail(f"{what}: nothing is seen of it")
+
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        plain = window.model(f"points-none{theme}")
+        window.key("p", "shift")
+        shows("the points", plain, window.shot(f"points-named{theme}"), 0.001)
+        window.is_idle()
+        window.key("Return")
+        window.key("p")
+        whole = window.shot(f"points-tab{theme}")
+        # The whole, the table, then the lamp, whose pivot is under its foot.
+        for _ in range(3):
+            window.key("Down")
+        shows("a pivot", whole, window.shot(f"points-pivot{theme}"), 0.001)
+        window.is_idle()
+        # The bar has less and less room.
+        for wide in [1100, 900]:
+            screen(environment, wide, 700, 1)
+            window.shot(f"points-{wide}{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.key("p", "shift")
+        window.shot(f"points-gone{theme}")
+
+    # More of them than there is room for names.
+    with Kassets(binary, folder, environment, hooks) as window:
+        plain = window.model(f"points-hooks-none{theme}")
+        window.key("p", "shift")
+        shows("two hundred points", plain, window.shot(f"points-hooks{theme}"), 0.005)
+        window.is_idle()
+
+
 # Its two legs have one name.
 TWO_LEGS = """\
 local function leg(x)
@@ -4966,6 +5063,7 @@ GROUPS = {
         new_script_dark,
         same_dark,
         made_of_dark,
+        points_dark,
         findings_dark,
         checks_dark,
         limits_dark,
@@ -4977,6 +5075,7 @@ GROUPS = {
         new_script_light,
         same_light,
         made_of_light,
+        points_light,
         findings_light,
         checks_light,
         limits_light,
@@ -4988,23 +5087,30 @@ GROUPS = {
 
 
 def asked(names):
-    """The scenes of these groups and scenes, or all of them, each once."""
+    """The scenes of these groups, scenes and shares, or all of them, each once."""
     grouped = [play for group in GROUPS.values() for play in group]
     for play in SCENES:
         if grouped.count(play) != 1:
             fail(f"the scene {play.__name__} is in {grouped.count(play)} groups, not in one")
     known = {play.__name__: [play] for play in SCENES} | GROUPS
+    # The two themes of a scene take as long: by name, they are in two shares.
+    ordered = sorted(SCENES, key=lambda play: play.__name__)
     for name in names:
+        share = SHARE.fullmatch(name)
+        if share:
+            at, count = map(int, share.groups())
+            known[name] = ordered[at - 1 :: count] if at <= count else []
+            if not known[name]:
+                fail(f"the share {name} has no scene")
         if name not in known:
             fail(f"no group and no scene is named {name}")
     return list(dict.fromkeys(play for name in names or GROUPS for play in known[name]))
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--list"]:
-        asked([])
-        for name, group in GROUPS.items():
-            print("\n".join(f"{name} {play.__name__}" for play in group))
+    if sys.argv[1:2] == ["--list"]:
+        for name in sys.argv[2:] or GROUPS:
+            print("\n".join(f"{name} {play.__name__}" for play in asked([name])))
     else:
         # What is said comes as it is done, for a run that stops to show where.
         sys.stdout.reconfigure(line_buffering=True)

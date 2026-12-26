@@ -647,7 +647,7 @@ fn changed(before: Seen, after: Seen) -> [bool; 4] {
 fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
     let (view, mut cx) = open_unseen(cx);
     // Wide enough for all the buttons.
-    cx.simulate_resize(around(760.0, 150.0));
+    cx.simulate_resize(around(770.0, 150.0));
     // Nothing to wait for.
     cx.update(|_, cx| cx.set_reduce_motion(true));
     settle(&mut cx);
@@ -687,7 +687,7 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
         (changed, after.0)
     };
 
-    let middle = at(380.0, 75.0);
+    let middle = at(385.0, 75.0);
     for control in &CONTROLS {
         let name = control.name;
         let keys: Vec<_> = (control.keys.iter())
@@ -1160,7 +1160,7 @@ fn the_views_are_in_a_menu_when_there_is_no_room(cx: &mut TestAppContext) {
         assert!(bounds.right() <= px(330.0), "{id}: {bounds:?}");
     }
 
-    cx.simulate_resize(around(760.0, 200.0));
+    cx.simulate_resize(around(770.0, 200.0));
     settle(&mut cx);
     assert!(find("view-back", &mut cx).is_some());
 }
