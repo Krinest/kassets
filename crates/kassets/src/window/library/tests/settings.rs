@@ -460,6 +460,23 @@ const TUBE: &str = "return ka.model({ version = 1, make = function()\n\
     end })";
 
 #[gpui_kit::test]
+fn the_words_of_a_choice_are_read_as_a_name(cx: &mut TestAppContext) {
+    let choices = "ka.choice('leg', 'a_foot', { 'a_foot', 'legs_4' }),\n\
+        ka.choice('wood', 'oiled_oak', { 'raw_pine', 'oiled_oak', 'smoked_oak', 'walnut', 'black_ash' }),\n";
+    let text = STOOL.replace("settings = {\n", &format!("settings = {{\n{choices}"));
+    assert_ne!(text, STOOL);
+    let (mut bench, _) = stool(&text, cx);
+    bench.resize(WIDE, HIGH);
+    assert_eq!(bench.label("setting-leg-legs_4"), "Legs 4");
+    assert_eq!(bench.label("setting-wood"), "Oiled oak");
+    // The word of the script is what is tried.
+    bench.click("setting-leg-legs_4");
+    bench.rests();
+    let said = Given::Word("legs_4".to_owned());
+    assert_eq!(bench.choices().get("leg"), Some(&said));
+}
+
+#[gpui_kit::test]
 fn the_detail_is_with_the_triangles(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(TUBE, cx);
     bench.resize(WIDE, HIGH);

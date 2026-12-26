@@ -134,7 +134,7 @@ pub fn height(room: f32, settings: f32, list: f32, part: f32) -> f32 {
     settings.min(LEAST.max(both - left))
 }
 
-/// `back_height` is read `Back height`.
+/// `back_height` is read `Back height`: the name of a setting, or the word of a choice.
 pub fn title(name: &str) -> SharedString {
     let words = name.replace('_', " ");
     let words = words.trim();

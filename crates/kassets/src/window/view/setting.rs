@@ -635,7 +635,7 @@ impl ModelView {
                     .into_any_element()
             }
             Control::Words(all) => {
-                let options = all.iter().map(|word| (word.clone(), shown(word)));
+                let options = all.iter().map(|word| (word.clone(), title(word)));
                 let at = chosen(&all);
                 Segmented::optional(id, label, options, at)
                     .on_choose(move |at, _, cx| tell(Given::Word(all[at].clone()), true, cx))
@@ -644,7 +644,7 @@ impl ModelView {
             Control::Menu(all) => {
                 let options = all.iter().enumerate();
                 let options =
-                    options.map(|(at, word)| SelectOption::new(at.to_string(), shown(word)));
+                    options.map(|(at, word)| SelectOption::new(at.to_string(), title(word)));
                 let at = chosen(&all).unwrap_or_default();
                 let mut menu = Select::new(id, options, at)
                     .compact()
