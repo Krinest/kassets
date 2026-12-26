@@ -45,6 +45,11 @@ return ka.model({
   label: `one:named("bench_3", { label = "The one in the shade" })`.
 - **Chance belongs to a name**: `ka.random(seed, name, min, max)` always gives the same number for the same words. One
   thing less moves no other. `math.random` moves all those that follow.
+- **To make each one different inside**, give it a seed of its own: the model has a `seed` among its settings, and is
+  asked for with `one:make({ seed = math.floor(ka.random(s.seed, key .. " seed", 0, 10000)) })`. Each seed that changes
+  its shape is another mesh. A few of them, shared by all, often look as good as one for each.
+- **A material is known by its name.** Two that wear other pictures need two names, `wood_worn_1` and `wood_worn_2`: make
+  the few there are, and choose one by a number of chance.
 - **Give each its own room**, rather than against the one before.
 - **A script does not read where another one put its things.** It gives the settings, so it knows: a table made 0.50 m
   high has its top at 0.50. Points, as `tree` above, are for the game that will load the file.
