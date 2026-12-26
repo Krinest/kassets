@@ -220,5 +220,12 @@ hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md)
 
 ## Not now
 
-Assemblies and anchors, scenes, engine adapters. They are in the `Later`
-milestone and nothing is prepared for them in the code.
+Assemblies and anchors, scenes, engine adapters: nothing is prepared for them in the code. What is decided for the
+adapters:
+
+- **They are optional, and apart.** An adapter reads the files that Kassets exports, and holds no code of the crates.
+  Nothing in Kassets needs one, nor knows an engine.
+- **They are MIT**, when the rest is AGPL-3.0-only: see [`licence.md`](licence.md).
+- **What does not need the engine is tested by CI.** Importing, importing again and pictures are tried by hand, when
+  it is needed, in an editor without a window, on a small project made for it, with models of this repository only.
+  No machine is linked to this public repository as a runner, and no licence of an engine is in the CI.
