@@ -239,9 +239,10 @@ two. What is done is done in the order it is written.
   `Oiled oak` in the window, and `oiled_oak` everywhere else. A label beside it would be a second name to keep. `group` is a title over the settings that follow, `note` one line when it is pointed at.
 - A choice may say a colour for some of its words, whatever it is called:
   `ka.choice("wood", "oak", { "oak", "walnut" }, { colours = { oak = "#b98f5d" } })`. A colour is written as for a
-  material. It is only for the eye: the word stays the only name, in the script, in `--set`, in the variants and in
-  the exports, and a colour changes no model. One for a word that is not a choice is an error. The words and their
-  colours are values like the others: a module can give them to many scripts. Kassets has no palette of its own.
+  material. The window shows it before the word, in the field and in the menu. It is only for the eye: the word
+  stays the only name, in the script, in `--set`, in the variants and in the exports, and a colour changes no
+  model. One for a word that is not a choice is an error. The words and their colours are values like the others: a
+  module can give them to many scripts. Kassets has no palette of its own.
 - **A setting that the script did not read is grey by itself.** Without armrests, nobody asked for their
   height. Kassets sees which ones `make` read, so there is no condition to write.
 - `s.widht` is an error that proposes `width`, and not an empty value.

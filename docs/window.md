@@ -323,7 +323,7 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 | `ka.length`, `ka.angle`, `ka.number` | A slider with a mark at the value of the script, and the number, which can be typed. A field, when the limits are so far apart that the slider would jump over what is wanted |
 | `ka.whole` | A field with `−` and `+` |
 | `ka.switch` | A switch |
-| `ka.choice` | The words side by side when there are few, they are short and none has a colour, else a menu; from nine words on, it is searched |
+| `ka.choice` | The words side by side when there are few, they are short and none has a colour, else a menu, where each colour is before its word; from nine words on, it is searched |
 
 - **The model follows the hand.** The script runs away from the window, once at a time: while a slider moves,
   each model that is finished is shown, then the one of the last value. The eyes stay where they are as long as
