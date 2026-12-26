@@ -687,7 +687,7 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
         (changed, after.0)
     };
 
-    let middle = at(380.0, 75.0);
+    let middle = at(385.0, 75.0);
     for control in &CONTROLS {
         let name = control.name;
         let keys: Vec<_> = (control.keys.iter())
