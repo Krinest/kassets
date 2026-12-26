@@ -14,6 +14,7 @@ mod looking;
 mod losing;
 mod luau;
 mod made_of;
+mod marking;
 mod numbers;
 mod panel;
 mod pixels;
@@ -79,6 +80,9 @@ use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use losing::Losing;
 pub use made_of::OpenSource;
+#[cfg(test)]
+pub use marking::{Drawn, DrawnPoint};
+use marking::{Marking, Marks};
 use panel::Panel;
 pub use pixels::KeepPixels;
 use pixels::Pixels as Seeing;
@@ -198,6 +202,8 @@ pub struct ModelView {
     eyeing: Eyeing,
     /// How the textures look from close.
     pixels: Seeing,
+    /// The points and the pivot that are seen over the picture.
+    marking: Marking,
     /// The number of the picture that is typed.
     sizing: Sizing,
     /// The row where the size of several models is typed.
@@ -304,6 +310,7 @@ impl ModelView {
             limiting: Limiting::new(cx),
             eyeing: Eyeing::new(window, cx),
             pixels: Seeing::default(),
+            marking: Marking::default(),
             sizing: Sizing::new(cx),
             scaling: Scaling::new(window, cx),
             comparing: Comparing::new(cx),
@@ -594,6 +601,7 @@ impl ModelView {
         self.comparing.release();
         self.outlined.0.clear();
         self.pointed.0.clear();
+        self.marking.leave();
         self.click = None;
         self.advance(cx);
         cx.notify();
@@ -698,6 +706,7 @@ impl ModelView {
         }
         self.outlined.0 = self.parts.pieces();
         self.pointed.0.clear();
+        self.marking.leave();
         self.zoning.is_worn_still = false;
         self.changing.pointed = None;
         self.click = None;
@@ -924,7 +933,7 @@ impl ModelView {
         if self.eyes_key(&event.keystroke, window, cx) {
             return cx.stop_propagation();
         }
-        if self.pixels_key(&event.keystroke, cx) {
+        if self.pixels_key(&event.keystroke, cx) || self.marks_key(&event.keystroke, cx) {
             return cx.stop_propagation();
         }
         if !event.keystroke.modifiers.modified() && self.guest_key(&event.keystroke.key, cx) {
@@ -970,7 +979,11 @@ impl ModelView {
         if let Some(click) = self.hand.release(event) {
             match self.choosing.is_open() {
                 true => self.click_zone(&click, cx),
-                false => self.click = Some(click),
+                // A mark is over the model: the card knows nothing of it.
+                false => match self.mark_at(click.at) {
+                    Some(row) => self.choose_mark(row, click.how, cx),
+                    None => self.click = Some(click),
+                },
             }
         }
         cx.notify();
@@ -1033,7 +1046,7 @@ impl ModelView {
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Overlay> {
+    ) -> (Vec<Overlay>, Option<Marks>) {
         // What the panel holds was laid out by the height the picture had.
         let is_as_high = bounds.size.height == self.hand.picture.size.height;
         if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
@@ -1096,7 +1109,8 @@ impl ModelView {
                 .map(|bound| Overlay::new(&guest, (&bound, &theirs), None, bounds, window, cx));
             [own].into_iter().chain(guest).collect()
         });
-        overlay.unwrap_or_default()
+        let marks = self.lay_marks(bounds, window, cx);
+        (overlay.unwrap_or_default(), marks)
     }
 
     /// Shows the picture, drawn first if it is not the one that is there.
@@ -1277,6 +1291,7 @@ impl Render for ModelView {
         if self.comparing.is_on() {
             (self.outlined.1, self.pointed.1) = (0.0, 0.0);
         }
+        self.settle_marks(window, cx);
         let hidden = self.all_hidden(window, cx);
         let not_there = self.lost_card(window, cx);
         let unmet = self.unmet(cx);
@@ -1296,6 +1311,7 @@ impl Render for ModelView {
             before,
             keep_pixels: self.pixels_keep(window, cx),
             pixels: self.pixels_button(cx),
+            points: self.marks_button(cx),
             compare,
             references: self.references_in_bar(),
             is_referring: self.laying().is_some(),
@@ -1313,7 +1329,7 @@ impl Render for ModelView {
         };
         let picture = canvas(prepare, {
             let view = view.clone();
-            move |bounds, overlays: Vec<Overlay>, window, cx| {
+            move |bounds, (overlays, marks): (Vec<Overlay>, Option<Marks>), window, cx| {
                 view.update(cx, |this, cx| {
                     this.paint(bounds, window, cx);
                     this.wait_for_layers(window, cx);
@@ -1325,6 +1341,9 @@ impl Render for ModelView {
                 });
                 for overlay in overlays {
                     overlay.paint(bounds, window, cx);
+                }
+                if let Some(marks) = marks {
+                    marks.paint(bounds, window, cx);
                 }
                 end_gestures(view.clone(), window);
                 if is_held {
@@ -1408,6 +1427,7 @@ impl Render for ModelView {
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
                 view.look_again(cx);
                 view.hover_zone(event.position, cx);
+                view.hover_mark(event.position, cx);
             }))
             .on_drag_move(
                 cx.listener(|view, event: &DragMoveEvent<ExternalPaths>, _, cx| {

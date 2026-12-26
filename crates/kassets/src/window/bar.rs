@@ -62,7 +62,8 @@ gpui_kit::assets::icon_assets!(
         Grid2x2,
         Save,
         ListChecks,
-        Target
+        Target,
+        Axis3d
     ]
 );
 
@@ -72,12 +73,13 @@ const NUMBERS: f32 = 740.0;
 /// The same for what the bar has, at its fullest: a view that is worn, something tried on the model,
 /// and the way textures look that is not the one of the project. What gives way first is what keeps
 /// that way, then `Before` and the length of the name of the view, the names of the buttons, the views,
-/// the word that says how textures look, and at last the sizes, the light and the middle: their keys and
-/// the mouse are left.
-const WHOLE: f32 = 1175.0;
-const KEEP: f32 = 1050.0;
-const NAMES: f32 = 905.0;
-const VIEWS: f32 = 730.0;
+/// the points, the word that says how textures look, and at last the sizes, the light and the middle: their
+/// keys and the mouse are left.
+const WHOLE: f32 = 1215.0;
+const KEEP: f32 = 1090.0;
+const NAMES: f32 = 940.0;
+const VIEWS: f32 = 765.0;
+const POINTS: f32 = 550.0;
 const WORD: f32 = 515.0;
 const LEAST: f32 = 480.0;
 /// The letters of the name of a view.
@@ -99,6 +101,8 @@ pub struct Folded {
     names: bool,
     /// The views are in a menu.
     views: bool,
+    /// The points have no button.
+    points: bool,
     /// How textures look is said by an icon.
     word: bool,
     /// The sizes, the light and the middle are not there.
@@ -157,6 +161,7 @@ impl Folded {
             keep: is_under(KEEP),
             names: is_under(NAMES),
             views: is_under(VIEWS),
+            points: is_under(POINTS),
             word: is_under(WORD),
             least: is_under(LEAST),
         }
@@ -174,6 +179,8 @@ pub struct Extras {
     /// How textures look, and what keeps it for the project.
     pub keep_pixels: Option<AnyElement>,
     pub pixels: AnyElement,
+    /// What shows the points and the pivots.
+    pub points: AnyElement,
     pub compare: AnyElement,
     pub is_comparing: bool,
     /// The line of the comparison.
@@ -399,6 +406,7 @@ pub fn bar(
         .child(extras.pixels)
         .child(extras.compare)
         .child(extras.references)
+        .when(!folded.points, |line| line.child(extras.points))
         .when(!folded.least, |line| {
             line.child(sizes)
                 .child(inside)
