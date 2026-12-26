@@ -360,6 +360,27 @@ fn a_picture_stays_on_a_model_that_is_corrected(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_picture_stays_on_a_model_whose_size_is_typed(cx: &mut TestAppContext) {
+    let (mut bench, folder, _) = chair_with(&[("Shop window", OVER)], cx);
+    bench.shows_sizes();
+    let kept = the_only(&folder);
+    bench.looks_by(&kept);
+    let height = bench.numbers()[2].clone();
+    bench.corrects("size-height", "2 m");
+    bench.lets_messages_go();
+    assert_ne!(bench.numbers()[2], height);
+    let rules = fs::read_to_string(folder.join("kassets.toml")).unwrap();
+    let factor = rules.split_once(" = ").unwrap().1.trim().parse().unwrap();
+    assert_eq!(bench.looks().0, Camera::from(kept.stood.at(factor)));
+    assert!(!bench.sees("reference-camera") && !bench.sees("reference-unsaved"));
+
+    bench.press("ctrl-z");
+    bench.wait("the size", |bench| bench.numbers()[2] == height);
+    bench.lets_messages_go();
+    assert_eq!(bench.looks().0, Camera::from(SIGHT));
+}
+
+#[gpui_kit::test]
 fn a_picture_that_is_tried_stays_on_a_model_that_is_corrected(cx: &mut TestAppContext) {
     let (mut bench, folder, file) = chair_with(&[], cx);
     bench.drops(&file);

@@ -54,6 +54,7 @@ one that it says.
   model had, and the camera is the one that is written. `Take this camera`, in the window, writes it.
 - An older Kassets does not know it: it takes the lengths as they are written, which are right for the size of
   then. When it keeps another camera, the key goes with the one of before.
+- It is not written when `kassets.toml` is not understood, for the size of the model is then not known.
 - When it would put the camera farther than any may be, the one that is written is taken.
 
 Nothing is measured between the picture and the model, and the camera is not found from the photograph: it is

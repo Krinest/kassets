@@ -490,13 +490,12 @@ impl ModelView {
             }
             let by = (factor / before) as f32;
             match is_there {
-                true => {
-                    self.stay_in_the_reference(moment(cx).now);
-                    self.pose.resize(bounds, by, moment(cx));
+                true => self.grow(bounds, factor, cx),
+                false => {
+                    self.pose.rescale(bounds, by);
+                    self.pose.factor = Some(factor);
                 }
-                false => self.pose.rescale(bounds, by),
             }
-            self.pose.factor = Some(factor);
             self.sizing.was_guessed();
             if is_tried {
                 self.sizing.guesses();

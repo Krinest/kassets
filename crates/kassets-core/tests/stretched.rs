@@ -497,6 +497,19 @@ fn a_category_has_its_own_stretch() {
     let found = over(Some("pipes"), 4.0);
     let limit = found[0].limit.as_ref().unwrap();
     assert_eq!((limit.category.as_deref(), limit.line), (Some("Pipes"), 6));
+    // One that says the share only is still the one that is gone over.
+    let toml = "[limits]\nstretch = 2\n\n[limits.categories.\"Pipes\"]\nstretch_share = 10\n";
+    let fifth = vec![narrow(3.0), board(Vec2::splat(2.0), Vec2::splat(2.0))];
+    let pipes = self::project(toml);
+    let folder = Folder::open(pipes.path()).unwrap();
+    let limits = project::limits(&folder).unwrap();
+    let reading = reading(stool(fifth, SQUARE));
+    let judged = |category| judged_by(&limits.of(category), &folder, "stool.glb", &reading);
+    assert_eq!(judged(None), [vec![], vec![]]);
+    let [over, _] = judged(Some("pipes"));
+    assert_eq!(over_line(&over), ("stretch_share", 10.0, 20.0));
+    let limit = over[0].limit.as_ref().unwrap();
+    assert_eq!((limit.category.as_deref(), limit.line), (Some("Pipes"), 5));
     // The share is that of the project.
     assert!(
         only(&found)

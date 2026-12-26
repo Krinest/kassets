@@ -395,6 +395,12 @@ impl References {
         Ok(listed)
     }
 
+    /// The real path of the model of a reference, or the one that its file says when it is not there.
+    pub fn model_of(&self, reference: &Reference) -> PathBuf {
+        let real = self.project.locate(&reference.model);
+        real.unwrap_or_else(|_| reference.model.clone())
+    }
+
     /// Whether the model of a reference is there.
     pub fn is_there(&self, reference: &Reference) -> bool {
         self.project.locate(&reference.model).is_ok()

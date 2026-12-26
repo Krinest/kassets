@@ -696,7 +696,8 @@ says it is from a view is from that view. It has the light of that view too, unl
 ### A reference of the model
 
 `--reference` takes the camera of a [reference](references.md) of this model, by its name or by its file, with or
-without `.toml`. The picture is the one that `--camera` gives with its numbers.
+without `.toml`. The picture is the one that `--camera` gives with its numbers, for the
+size that the model [has now](references.md#on-a-model-whose-size-is-corrected).
 
 `--with-reference` puts the picture that is kept with the render, as the window does:
 
@@ -1192,7 +1193,7 @@ After a change, they are what they became, with:
 | Field | |
 |---|---|
 | `folder` | `kassets/references`, by the folder given, or its whole path when it is not in that folder. It may not be there |
-| `references` | By model, then by name: `name`, `file` (as `--reference` takes it), `model` (said as `folder` is), `picture` (its name in `folder`), `camera` (as `--camera` takes it), `place` (`beside` or `over`), `opacity`, `move` and `scale`, as they are [in the file](references.md), `is_there` (whether the model is) and `has_picture` |
+| `references` | By model, then by name: `name`, `file` (as `--reference` takes it), `model` (said as `folder` is), `picture` (its name in `folder`), `camera` (as `--camera` takes it, for the size that the project gives to the model [now](references.md#on-a-model-whose-size-is-corrected)), `place` (`beside` or `over`), `opacity`, `move` and `scale`, as they are [in the file](references.md), `is_there` (whether the model is) and `has_picture` |
 | `unread` | The files that are not understood, of any model: `file` (said as `folder` is) and `message` |
 | `complete` | `false` when there are too many files: some were not looked at |
 

@@ -36,6 +36,14 @@ impl Pose {
         }
     }
 
+    /// The same for where it goes.
+    pub fn goes_to(&self) -> Stood {
+        Stood {
+            sight: self.goal.into(),
+            scale: self.factor,
+        }
+    }
+
     /// Nothing is done to the camera for what covers the view.
     fn hold_in_the_middle(&mut self, at: Moment) {
         (self.aside.home, self.aside.place) = (0.0, Place::Held);
