@@ -2,6 +2,7 @@
 # What the `try` workflow runs, on CI only.
 #   tools/try.sh test <package> [name] [times]   the test of that name, or those whose name contains
 #                                                it, so many times
+#   tools/try.sh lint <package>                  clippy, as ci.yml runs it
 #   tools/try.sh scene <group, scene or share> [times]
 #                                                scenes of the window, with what is said to the
 #                                                compositor when one fails
@@ -32,6 +33,8 @@ case "$action" in
   build)
     cargo build --locked --release -p "$2" --bins
     cargo build --locked --release -p kassets-core --example large-models ;;
+  lint)
+    cargo clippy --locked -p "$2" --all-targets -- -D warnings ;;
   scene)
     # As the job `scenes` of ci.yml does.
     cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --test cli --no-run
@@ -50,5 +53,5 @@ case "$action" in
     [ "${#chosen[@]}" -gt 0 ] || { asked=; mapfile -t chosen < <(grep -F -e "$name" <<<"$all"); }
     [ "${#chosen[@]}" -gt 0 ] || { echo "try: no test of $package is named like \"$name\"" >&2; exit 1; }
     again "$times" tools/crash.sh cargo test --locked -p "$package" -- ${asked:+"$asked"} --show-output --exact "${chosen[@]}" ;;
-  *) echo "usage: try.sh test <package> [name] [times] | scene <name> [times] | build <package>" >&2; exit 2 ;;
+  *) echo "usage: try.sh test <package> [name] [times] | lint <package> | scene <name> [times] | build <package>" >&2; exit 2 ;;
 esac
