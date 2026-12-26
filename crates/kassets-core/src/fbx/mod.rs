@@ -337,8 +337,9 @@ impl Reader<'_> {
     /// The volume that an object carries, when it says one that is right, in the space of its part.
     fn volume(&mut self, node: &Node, place: &str, space: &DMat4) -> Option<Vec3> {
         let said = node.element.props.find_prop(VOLUME)?;
-        if node.mesh.is_some() {
-            let what = "a volume on an object that shows a mesh is left out: a volume is a point";
+        if node.mesh.is_some() || !node.children.is_empty() {
+            let what = "a volume on an object that shows a mesh or holds others is left out: a \
+                        volume is a point";
             self.findings.add(FindingKind::NotRead, place, what);
             return None;
         }

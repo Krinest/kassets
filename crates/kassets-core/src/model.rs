@@ -694,7 +694,7 @@ pub(crate) fn volume_of(size: [f64; 3]) -> Option<Vec3> {
 
 /// Said of a volume that [`volume_of`] refuses.
 pub(crate) const WRONG_VOLUME: &str =
-    "a volume that is not three numbers above 0 is left out: the point stays";
+    "a volume that is not three numbers above 0, none of them too large, is left out";
 
 /// The tree of the parts, with the part that each object became, or the index of the first one whose
 /// place is not a number. `with_points` keeps those that show nothing, unless they are hidden.

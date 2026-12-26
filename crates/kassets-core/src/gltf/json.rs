@@ -2,9 +2,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use serde::Deserialize;
-use serde::de::IgnoredAny;
+use std::fmt;
+
+use serde::de::{self, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,10 +58,10 @@ pub struct Scene {
     pub nodes: Vec<usize>,
 }
 
-#[derive(Deserialize)]
+/// Read by hand for its `extras`: a file that gives them twice was read before they were looked at.
+#[derive(Default)]
 pub struct Node {
     pub name: Option<String>,
-    #[serde(default)]
     pub children: Vec<usize>,
     pub mesh: Option<usize>,
     pub skin: Option<usize>,
@@ -66,11 +69,92 @@ pub struct Node {
     pub translation: Option<[f32; 3]>,
     pub rotation: Option<[f32; 4]>,
     pub scale: Option<[f32; 3]>,
-    #[serde(default)]
     extensions: Value,
-    /// What a tool keeps there is its own: only a volume is read.
-    #[serde(default)]
-    pub extras: Value,
+    /// What a tool keeps there is its own, as it is written: numbers or texts that the parser would
+    /// refuse, or a depth it would not go to. Only a volume is read in it, when it is named there.
+    pub extras: Option<Box<RawValue>>,
+}
+
+#[derive(Deserialize)]
+#[serde(field_identifier, rename_all = "lowercase")]
+enum NodeField {
+    Name,
+    Children,
+    Mesh,
+    Skin,
+    Matrix,
+    Translation,
+    Rotation,
+    Scale,
+    Extensions,
+    Extras,
+    #[serde(other)]
+    Other,
+}
+
+impl<'de> Deserialize<'de> for Node {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(NodeVisitor)
+    }
+}
+
+struct NodeVisitor;
+
+/// The value of a field, which is refused when the field is there twice, as the parser does.
+fn once<'de, A, T>(map: &mut A, slot: &mut Option<T>, name: &'static str) -> Result<(), A::Error>
+where
+    A: MapAccess<'de>,
+    T: Deserialize<'de>,
+{
+    if slot.is_some() {
+        return Err(de::Error::duplicate_field(name));
+    }
+    *slot = Some(map.next_value()?);
+    Ok(())
+}
+
+impl<'de> Visitor<'de> for NodeVisitor {
+    type Value = Node;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("struct Node")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Node, A::Error> {
+        let (mut name, mut children, mut mesh, mut skin) = (None, None, None, None);
+        let (mut matrix, mut translation, mut rotation, mut scale) = (None, None, None, None);
+        let (mut extensions, mut extras) = (None, None);
+        while let Some(field) = map.next_key()? {
+            match field {
+                NodeField::Name => once(&mut map, &mut name, "name")?,
+                NodeField::Children => once(&mut map, &mut children, "children")?,
+                NodeField::Mesh => once(&mut map, &mut mesh, "mesh")?,
+                NodeField::Skin => once(&mut map, &mut skin, "skin")?,
+                NodeField::Matrix => once(&mut map, &mut matrix, "matrix")?,
+                NodeField::Translation => once(&mut map, &mut translation, "translation")?,
+                NodeField::Rotation => once(&mut map, &mut rotation, "rotation")?,
+                NodeField::Scale => once(&mut map, &mut scale, "scale")?,
+                NodeField::Extensions => once(&mut map, &mut extensions, "extensions")?,
+                // The last one is kept, as for a key that is written twice anywhere else.
+                NodeField::Extras => extras = Some(map.next_value()?),
+                NodeField::Other => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(Node {
+            name: name.flatten(),
+            children: children.unwrap_or_default(),
+            mesh: mesh.flatten(),
+            skin: skin.flatten(),
+            matrix: matrix.flatten(),
+            translation: translation.flatten(),
+            rotation: rotation.flatten(),
+            scale: scale.flatten(),
+            extensions: extensions.unwrap_or_default(),
+            extras,
+        })
+    }
 }
 
 impl Node {
