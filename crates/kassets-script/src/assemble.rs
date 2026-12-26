@@ -1,6 +1,6 @@
 //! Makes the model of `kassets-core` from the part a script gave.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -43,6 +43,8 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
         materials: HashMap::new(),
         textures: HashMap::new(),
         of_files: HashMap::new(),
+        file_ranks: HashMap::new(),
+        file_meshes: HashMap::new(),
         pictures_of_files: HashMap::new(),
         names: HashMap::new(),
         leads: Vec::new(),
@@ -52,8 +54,9 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
+    assembly.key_files()?;
     // Those inside were given first, and what holds them was given with them.
-    let dressed = assembly.dressed.into_iter().map(|(it, _)| it);
+    let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
     Ok((assembly.model, assembly.leads, assembly.noted))
 }
@@ -72,6 +75,10 @@ struct Assembly<'a> {
     textures: HashMap<PathBuf, usize>,
     /// Those of the files that are placed, by the file and their place in it.
     of_files: HashMap<(*const FileModel, usize), usize>,
+    /// The ranks of the materials of the files, in the same way: in the order of the file.
+    file_ranks: HashMap<(*const FileModel, usize), usize>,
+    /// The meshes of the files, and whether they are mirrored: several nodes of a file may share one.
+    file_meshes: HashMap<(*const FileModel, usize, bool), usize>,
     pictures_of_files: HashMap<(*const FileModel, usize), usize>,
     /// How many materials have each name: those of a file may have the name of another.
     names: HashMap<String, usize>,
@@ -79,8 +86,8 @@ struct Assembly<'a> {
     noted: Vec<Noted>,
     /// What led to the shapes of a part, which its copies share.
     shaped: HashMap<*const Content, Arc<[Shaped]>>,
-    /// Those that hold others first.
-    dressed: Vec<(Dressed, Rc<Placed>)>,
+    /// Those that hold others first. With the file that the part is, when it is one.
+    dressed: Vec<(Dressed, Rc<Placed>, Option<Rc<FileModel>>)>,
 }
 
 impl Assembly<'_> {
@@ -111,9 +118,15 @@ impl Assembly<'_> {
         let parent = holder.map(|(index, _)| index);
         let index = self.model.parts.len();
         let mesh = self.mesh(&part.content, mirrored)?;
+        // A name of a file has no end, and it is copied for each part.
+        self.bench.keep(part.name.len().saturating_mul(2))?;
+        let rank = match part.content.rank {
+            Some(rank) => rank,
+            None => self.ranks.next(parent, &part.name),
+        };
         self.model.parts.push(ModelPart {
             name: part.name.to_string(),
-            rank: self.ranks.next(parent, &part.name),
+            rank,
             parent,
             local: local.matrix(),
             world: world.matrix(),
@@ -148,12 +161,17 @@ impl Assembly<'_> {
                 continue;
             };
             self.bench.keep(128)?;
+            let file = given.home.file.as_ref();
             let dressed = Dressed {
                 part: index,
                 name: given.name.to_string(),
                 changes: Arc::clone(changes),
+                // Once the materials of the file are all there.
+                keys: Arc::from([]),
+                holder: file.is_some_and(|it| it.holder),
             };
-            self.dressed.push((dressed, Rc::clone(variant)));
+            let file = file.map(|it| Rc::clone(&it.model));
+            self.dressed.push((dressed, Rc::clone(variant), file));
         }
         Ok(())
     }
@@ -173,12 +191,37 @@ impl Assembly<'_> {
             }
         }
         let weights = self.dressed.iter();
-        let weights = weights.map(|(it, by)| by.places + shown[it.part] * (1 + by.layers));
+        let weights = weights.map(|(it, by, _)| by.places + shown[it.part] * (1 + by.layers));
         if weights.sum::<u64>() > MOST_DRESSED {
             return Err(Said {
                 kind: ScriptErrorKind::TooMuchMemory,
                 ..Said::failed("the variants that are placed change too many parts")
             });
+        }
+        Ok(())
+    }
+
+    /// The variants of a file name its materials by the keys they have in it. Those of one file are
+    /// shared by all its occurrences.
+    fn key_files(&mut self) -> Result<(), Said> {
+        let mut known: HashMap<*const FileModel, Arc<[(usize, String)]>> = HashMap::new();
+        for (dressed, _, file) in &mut self.dressed {
+            let Some(file) = file else {
+                continue;
+            };
+            let at = Rc::as_ptr(file);
+            if let Some(keys) = known.get(&at) {
+                dressed.keys = Arc::clone(keys);
+                continue;
+            }
+            let of_file = self.of_files.iter().filter(|((it, _), _)| *it == at);
+            let keys =
+                of_file.map(|((_, material), index)| (*index, file.model.material_key(*material)));
+            let keys: Arc<[(usize, String)]> = keys.collect();
+            let bytes = keys.iter().map(|(_, key)| key.len() + 32).sum::<usize>();
+            self.bench.keep(bytes)?;
+            known.insert(at, Arc::clone(&keys));
+            dressed.keys = keys;
         }
         Ok(())
     }
@@ -193,6 +236,11 @@ impl Assembly<'_> {
             Held::Mesh(grafted) => Some(grafted),
             Held::Shape(_) | Held::Part(_) => None,
         });
+        let of_file = grafted.map(|it| (Rc::as_ptr(&it.file), it.mesh, mirrored));
+        if let Some(&known) = of_file.and_then(|it| self.file_meshes.get(&it)) {
+            self.meshes.insert(key, known);
+            return Ok(Some(known));
+        }
         let (name, surfaces) = match grafted {
             Some(grafted) => {
                 let name = grafted.file.model.meshes[grafted.mesh].name.clone();
@@ -213,6 +261,9 @@ impl Assembly<'_> {
             self.model.meshes.push(mesh);
         }
         self.meshes.insert(key, index);
+        if let Some(of_file) = of_file {
+            self.file_meshes.insert(of_file, index);
+        }
         Ok(Some(index))
     }
 
@@ -306,13 +357,17 @@ impl Assembly<'_> {
         if let Some(&known) = self.of_files.get(&key) {
             return known;
         }
+        if !self.file_ranks.contains_key(&key) {
+            self.rank_file(file);
+        }
         let source = &file.model.materials[at];
-        let name = match source.name.as_str() {
-            "" => file.stem.clone(),
-            name => format!("{name} ({})", file.stem),
+        let name = file_material_name(file, at);
+        let rank = match self.file_ranks.get(&key) {
+            Some(&rank) => rank,
+            None => self.rank_of(&name),
         };
         let mut material = Material {
-            rank: self.rank_of(&name),
+            rank,
             name,
             ..source.clone()
         };
@@ -334,6 +389,19 @@ impl Assembly<'_> {
         self.model.materials.push(material);
         self.of_files.insert(key, index);
         index
+    }
+
+    /// Ranks the materials that the parts of a file wear, in the order of the file: they keep it among
+    /// those of the same name, whichever comes first in the model.
+    fn rank_file(&mut self, file: &Rc<FileModel>) {
+        let model = &file.model;
+        let meshes = model.parts.iter().filter_map(|it| it.mesh);
+        let surfaces = meshes.flat_map(|mesh| &model.meshes[mesh].surfaces);
+        let worn: BTreeSet<usize> = surfaces.filter_map(|it| it.material).collect();
+        for at in worn {
+            let rank = self.rank_of(&file_material_name(file, at));
+            self.file_ranks.insert((Rc::as_ptr(file), at), rank);
+        }
     }
 
     fn file_picture(&mut self, file: &Rc<FileModel>, at: usize) -> usize {
@@ -448,6 +516,14 @@ impl Assembly<'_> {
             uv_transform: Affine2::from_scale(Vec2::splat((1.0 / pattern_of(look)) as f32)),
             wrap: [Wrap::Repeat; 2],
         })
+    }
+}
+
+/// The name of a material of a file, after the file.
+fn file_material_name(file: &FileModel, at: usize) -> String {
+    match file.model.materials[at].name.as_str() {
+        "" => file.stem.clone(),
+        name => format!("{name} ({})", file.stem),
     }
 }
 

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kassets_core::exports::Exports;
 use kassets_core::facts::relative;
@@ -13,8 +14,12 @@ use kassets_core::model::TextureSource;
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::Place;
 use kassets_core::variants::{Placed as Kept, VARIANTS, VariantError, Variants};
-use kassets_core::{Folder, Limits, Model, is_model, project, read_model};
+use kassets_core::{
+    Folder, Limits, Model, ReadError, Reading, Sources, is_fbx, is_model, is_texture, project,
+    read_with_sources,
+};
 
+use crate::bounded;
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::files::Used;
@@ -46,6 +51,9 @@ type Answer = Result<Rc<Placed>, Said>;
 
 type FileAnswer = Result<Rc<Filed>, Said>;
 
+/// A file that a record says was exported, its script and the record.
+type Exported = (PathBuf, PathBuf, PathBuf);
+
 pub struct Shelf {
     folder: Folder,
     used: Used,
@@ -56,9 +64,9 @@ pub struct Shelf {
     known: RefCell<HashMap<(PathBuf, String), Answer>>,
     /// By their real paths, and the same.
     files: RefCell<HashMap<PathBuf, FileAnswer>>,
-    /// The files that the records of the project say were exported, with their scripts, by real paths.
-    /// None when they are not read.
-    exported: OnceCell<Option<Vec<(PathBuf, PathBuf)>>>,
+    /// The files that the records of the project say were exported, with their scripts and their records,
+    /// by real paths. None when they are not read.
+    exported: OnceCell<Option<Vec<Exported>>>,
     pictures: Cell<usize>,
     left: RefCell<Vec<Finding>>,
 }
@@ -231,7 +239,9 @@ impl Shelf {
 
     fn read_file(&self, bench: &Bench, (from, path): (&Path, &Path), calls: &Calls) -> FileAnswer {
         let name = self.name_of(path);
-        if let Some(script) = self.exported(bench, path)? {
+        if let Some((script, record)) = self.exported(bench, path)? {
+            // It may be read once the record is gone.
+            self.used.model(&record);
             let what = format!(
                 "{name} is an export of {}: ask for it with require({:?})",
                 self.name_of(&script),
@@ -252,7 +262,11 @@ impl Shelf {
             triangles: bench.most_shown,
             time: most.time.min(bench.time_left()),
         };
-        let reading = read_model(&self.folder, path, &limits).map_err(|error| {
+        // Its size may change.
+        self.used.project(&project::file_of(&self.folder));
+        let (reading, sources) = self.reading(path, &limits).map_err(refused)?;
+        self.follow(path, &sources);
+        let reading = reading.map_err(|error| {
             let at = if error.place.is_empty() {
                 String::new()
             } else {
@@ -271,8 +285,8 @@ impl Shelf {
             ..said
         })?;
 
-        let sources = model.textures.iter().map(|it| &it.source);
-        let pictures: Vec<&PathBuf> = sources
+        let textures = model.textures.iter().map(|it| &it.source);
+        let pictures: Vec<&PathBuf> = textures
             .filter_map(|source| match source {
                 TextureSource::File(path) => Some(path),
                 TextureSource::Embedded(_) | TextureSource::Missing(_) => None,
@@ -289,6 +303,15 @@ impl Shelf {
         for picture in pictures {
             self.used.texture(picture);
         }
+        let from = path.parent().unwrap_or(self.folder.root());
+        for texture in &model.textures {
+            if let TextureSource::Missing(written) = &texture.source
+                && !written.is_empty()
+                && let Some(file) = self.folder.whole_uri(from, written)
+            {
+                self.used.missing(&file);
+            }
+        }
         let mut left = self.left.borrow_mut();
         for finding in reading.findings {
             let place = match finding.place.as_str() {
@@ -296,7 +319,13 @@ impl Shelf {
                 place => format!("{name}: {place}"),
             };
             let what = self.without_root(&finding.what);
-            left.push(Finding::new(finding.kind, place, what));
+            left.push(Finding {
+                place,
+                what,
+                // Of the file: the model has others.
+                texture: None,
+                ..finding
+            });
         }
         drop(left);
 
@@ -305,16 +334,58 @@ impl Shelf {
             model,
             stem: stem.to_string_lossy().into_owned(),
         });
-        let part = part_of_file(bench, &file, &name, calls)?;
+        let (part, holder) = part_of_file(bench, &file, &name, calls)?;
         Ok(Rc::new(Filed {
             path: path.to_owned(),
             part,
+            model: file,
+            holder,
         }))
     }
 
-    /// The script that a file is an export of, when its record says so. Records out of the folder that the
-    /// scripts may read are not read.
-    fn exported(&self, bench: &Bench, path: &Path) -> Result<Option<PathBuf>, Said> {
+    /// Reads a file. An FBX is read in a thread of its own, for the time that is left to the run: one
+    /// that takes longer is left to itself as a script is, and they are bounded together.
+    fn reading(
+        &self,
+        path: &Path,
+        limits: &Limits,
+    ) -> Result<(Result<Reading, ReadError>, Sources), &'static str> {
+        let (time, in_thread) = (limits.time, is_fbx(path));
+        let limits = Limits {
+            // The thread that waits ends with the one that reads.
+            time: if in_thread { Duration::MAX } else { time },
+            ..limits.clone()
+        };
+        let (folder, path) = (self.folder.clone(), path.to_owned());
+        let read = move || {
+            let mut sources = Sources::default();
+            let reading = read_with_sources(&folder, &path, &limits, &mut sources);
+            (reading, sources)
+        };
+        if in_thread {
+            bounded(time, read)
+        } else {
+            Ok(read())
+        }
+    }
+
+    /// The files that a file is made of: the run may give another model when they change, or come.
+    fn follow(&self, path: &Path, sources: &Sources) {
+        // Its pictures are counted with the others.
+        for file in sources.files.iter().filter(|it| !is_texture(it)) {
+            self.used.model(file);
+        }
+        let from = path.parent().unwrap_or(self.folder.root());
+        for written in sources.missing.iter().filter(|it| !it.is_empty()) {
+            if let Some(file) = self.folder.whole_uri(from, written) {
+                self.used.missing(&file);
+            }
+        }
+    }
+
+    /// The script that a file is an export of, and the record that says so. Records out of the folder that
+    /// the scripts may read are not read.
+    fn exported(&self, bench: &Bench, path: &Path) -> Result<Option<(PathBuf, PathBuf)>, Said> {
         let exported = self.exported.get_or_init(|| {
             let exports = Exports::of(&self.folder).ok()?;
             if exports.root() != self.folder.root() {
@@ -322,16 +393,18 @@ impl Shelf {
             }
             let listed = exports.list().ok()?;
             let root = exports.root();
-            let pairs = listed.exports.iter();
-            let pairs = pairs.map(|it| (root.join(&it.file), root.join(&it.script)));
-            Some(pairs.collect())
+            let all = listed.exports.iter().map(|it| {
+                let record = root.join(it.record_path());
+                (root.join(&it.file), root.join(&it.script), record)
+            });
+            Some(all.collect())
         });
         let Some(exported) = exported else {
             return Ok(None);
         };
         bench.go_on()?;
-        let found = exported.iter().find(|(file, _)| file == path);
-        Ok(found.map(|(_, script)| script.clone()))
+        let found = exported.iter().find(|(file, _, _)| file == path);
+        Ok(found.map(|(_, script, record)| (script.clone(), record.clone())))
     }
 
     /// A text without the place of the project: the script may read what is wrong.
@@ -391,22 +464,28 @@ fn weight_of(model: &Model) -> u64 {
     });
     let pictures = model.textures.iter().map(|it| match &it.source {
         TextureSource::Embedded(bytes) => bytes.len(),
-        TextureSource::File(_) | TextureSource::Missing(_) => 0,
+        TextureSource::Missing(written) => written.len(),
+        TextureSource::File(_) => 0,
     });
     let parts = model.parts.len() * ONE + model.materials.len() * ONE;
-    let all = surfaces.sum::<usize>() + pictures.sum::<usize>() + parts;
+    // A name in a file has no end.
+    let names = model.parts.iter().map(|it| it.name.len());
+    let names = names.chain(model.meshes.iter().map(|it| it.name.len()));
+    let names = names.chain(model.materials.iter().map(|it| it.name.len()));
+    let names = names.chain(model.textures.iter().map(|it| it.name.len()));
+    let all = surfaces.sum::<usize>() + pictures.sum::<usize>() + parts + names.sum::<usize>();
     all as u64
 }
 
 /// The part of a file, made once for all its occurrences: the one at its root, or one of the name of the
-/// file that holds them when there are several. Each part keeps the place, and the stretch, that the file
-/// gives it.
+/// file that holds them when there are several, and whether it is that one. Each part keeps the place, and
+/// the stretch, that the file gives it, and the rank too: the parts that are hidden count.
 fn part_of_file(
     bench: &Bench,
     file: &Rc<FileModel>,
     name: &str,
     calls: &Calls,
-) -> Result<Part, Said> {
+) -> Result<(Part, bool), Said> {
     let model = &file.model;
     let too_far = |part: &str| {
         let what = format!(
@@ -424,6 +503,7 @@ fn part_of_file(
         }
     }
     bench.keep(model.parts.len().saturating_mul(ONE))?;
+    let holder = roots.len() > 1;
     // Each part comes after the one that holds it.
     let mut made: Vec<Option<Part>> = vec![None; model.parts.len()];
     for at in (0..model.parts.len()).rev() {
@@ -446,8 +526,10 @@ fn part_of_file(
             things.push(Held::Part(inside));
         }
         let place = Place::of_matrix(part.local).ok_or_else(|| too_far(&part.name))?;
+        // The root alone is where it is placed.
+        let rank = (part.parent.is_some() || holder).then_some(part.rank);
         made[at] = Some(file_part(
-            &part.name,
+            (&part.name, rank),
             place,
             things,
             calls,
@@ -469,7 +551,7 @@ fn part_of_file(
                 + 1;
             let things = all.into_iter().map(Held::Part).collect();
             file_part(
-                &file.stem,
+                (&file.stem, None),
                 Place::HERE,
                 things,
                 calls,
@@ -489,7 +571,7 @@ fn part_of_file(
             content.triangles
         )
     } else {
-        return Ok(root);
+        return Ok((root, holder));
     };
     Err(Said {
         kind: ScriptErrorKind::TooMuchMemory,
@@ -498,7 +580,7 @@ fn part_of_file(
 }
 
 fn file_part(
-    name: &str,
+    (name, rank): (&str, Option<usize>),
     place: Place,
     things: Vec<Held>,
     calls: &Calls,
@@ -512,6 +594,7 @@ fn file_part(
         parts,
         triangles,
         deep,
+        rank,
     };
     Part {
         name,

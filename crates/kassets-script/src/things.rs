@@ -104,6 +104,10 @@ pub struct Content {
     pub triangles: u64,
     /// The parts inside each other.
     pub deep: usize,
+    /// The rank that a file gives the part among those of its name beside it, those that are hidden
+    /// counted. None for the part of a file that is placed, and for those of a script: their rank is
+    /// that of where they are.
+    pub rank: Option<usize>,
 }
 
 pub enum Held {
@@ -131,6 +135,9 @@ pub struct Filed {
     /// Its real path.
     pub path: PathBuf,
     pub part: Part,
+    pub model: Rc<FileModel>,
+    /// Whether the part holds the roots of the file, which has several.
+    pub holder: bool,
 }
 
 /// A material, as it is said.

@@ -735,10 +735,12 @@ fn the_same_script_gives_the_same_model_twice() {
         textures,
         variants,
         models,
+        project,
         missing,
     } = first.2;
     assert_eq!((scripts.len(), textures.len()), (2, 12));
     assert_eq!((variants.len(), models.len(), missing.len()), (0, 0, 0));
+    assert_eq!(project, None);
 }
 
 fn only(made: Result<Made, ScriptError>) -> Model {

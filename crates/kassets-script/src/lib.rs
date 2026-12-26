@@ -307,6 +307,32 @@ enum Sent<T> {
     Done(Result<T, ScriptError>),
 }
 
+/// Does `work` in a thread of its own, for `time` at most. Past it, the thread is left to itself as a
+/// script that does not stop is, and it keeps scripts from starting with them until it ends.
+pub(crate) fn bounded<T: Send + 'static>(
+    time: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, &'static str> {
+    let failed = "Kassets failed while it read the file";
+    let (sender, receiver) = mpsc::channel();
+    let place = Arc::new(AtomicBool::new(false));
+    let end = End(Arc::clone(&place));
+    let thread = thread::Builder::new().name("bounded".into());
+    let thread = thread.spawn(move || {
+        let _end = end;
+        let _ = sender.send(work());
+    });
+    thread.map_err(|_| failed)?;
+    match receiver.recv_timeout(time) {
+        Ok(done) => Ok(done),
+        Err(RecvTimeoutError::Timeout) => {
+            leave(&place);
+            Err("it takes longer than the time left to the run")
+        }
+        Err(RecvTimeoutError::Disconnected) => Err(failed),
+    }
+}
+
 /// Taken by the thread as it ends, or by whoever leaves it: the second to come knows of the other.
 fn leave(place: &AtomicBool) {
     LEFT.fetch_add(1, Ordering::SeqCst);

@@ -389,6 +389,7 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
             parts,
             triangles,
             deep,
+            rank: None,
         };
         return give(
             lua,

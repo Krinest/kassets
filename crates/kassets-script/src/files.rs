@@ -17,9 +17,13 @@ pub struct Files {
     /// The files of the variants that were asked for, whether they are right or not. Their pictures are
     /// among the textures.
     pub variants: Vec<PathBuf>,
-    /// The files that [`ka.file`](crate::api) placed, whether they could be read or not. Their pictures
-    /// are among the textures.
+    /// The files that [`ka.file`](crate::api) placed, whether they could be read or not, the files that
+    /// hold their data, and the record that refused one as an export. Their pictures are among the
+    /// textures.
     pub models: Vec<PathBuf>,
+    /// The `kassets.toml` that gave its size to a file that was placed: the model is made again when it
+    /// changes. It is not among those that are read: an export counts the sizes alone.
+    pub project: Option<PathBuf>,
     /// Scripts, textures, variants and files that were not found: the script may be right once they come.
     pub missing: Vec<PathBuf>,
 }
@@ -45,6 +49,9 @@ impl Files {
         }
         for file in &other.models {
             add(&mut self.models, file);
+        }
+        if self.project.is_none() {
+            self.project.clone_from(&other.project);
         }
         for file in &other.missing {
             if self.missing.len() < MOST_MISSING {
@@ -73,6 +80,10 @@ impl Used {
 
     pub fn model(&self, path: &Path) {
         add(&mut self.lock().models, path);
+    }
+
+    pub fn project(&self, path: &Path) {
+        self.lock().project = Some(path.to_owned());
     }
 
     pub fn missing(&self, path: &Path) {

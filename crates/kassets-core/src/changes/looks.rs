@@ -178,7 +178,7 @@ impl Places {
     fn given(&self, dressed: &[Dressed]) -> Given {
         let mut given = Given::default();
         for it in dressed {
-            let (alone, materials) = self.alone(it.part, &it.name);
+            let (alone, materials) = self.alone(it);
             let looks = alone.looks(&it.changes);
             let hidden = (0..alone.parents.len()).filter(|&part| looks.hides(part));
             given.hidden.extend(hidden.map(|part| it.part + part));
@@ -212,8 +212,9 @@ impl Places {
     }
 
     /// The places of a part and of all it holds, as they were when it was a model of its own, with the
-    /// rank that each of its materials has here. The part went by `name`.
-    fn alone(&self, root: usize, name: &str) -> (Self, Vec<usize>) {
+    /// rank that each of its materials has here.
+    fn alone(&self, dressed: &Dressed) -> (Self, Vec<usize>) {
+        let root = dressed.part;
         // What a part holds comes just after it.
         let after = self.parents.iter().skip(root + 1);
         let held = after.take_while(|parent| parent.is_some_and(|parent| parent >= root));
@@ -229,10 +230,19 @@ impl Places {
                 .collect()
         };
         let mut names = self.names[parts.clone()].to_vec();
-        names[0] = key(name, 1);
-        let first = HashMap::from([(names[0].clone(), 0)]);
+        names[0] = key(&dressed.name, 1);
+        let first = match dressed.holder {
+            // Alone, the parts that it holds are at the root.
+            true => under(&self.steps[root + 1]),
+            false => HashMap::from([(names[0].clone(), 0)]),
+        };
         let steps = self.steps[parts.start + 1..=parts.end].iter().map(under);
-        let keys: Vec<String> = materials.iter().map(|it| self.keys[*it].clone()).collect();
+        let own: HashMap<usize, &String> =
+            dressed.keys.iter().map(|(at, key)| (*at, key)).collect();
+        let keys = materials
+            .iter()
+            .map(|it| own.get(it).copied().unwrap_or(&self.keys[*it]));
+        let keys: Vec<String> = keys.cloned().collect();
         let parents = self.parents[parts.clone()].iter();
         let worn = parts.clone().map(|part| {
             let worn = of_part(part).map(|material| material.and_then(here));
