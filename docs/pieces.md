@@ -117,9 +117,8 @@ there, a zone is an object of its own, the pictures are those that are seen.
   +Z. An FBX piece says its own centimetres, which its reader converts.
 - **The same model gives the same bytes**, on every machine: no date, no path of the machine nor of the project, no
   order of a folder. The numbers are those of the model, written in the fewest digits that read them again.
-- **A reader keeps what it does not know.** A field that it does not know is left, and so is a value of a known field
-  that it does not know: a later Kassets adds them, and then means nothing else by the others. A description of a
-  later `version` is not read.
+- **A reader passes over a field that it does not know**, wherever it is: a later Kassets may add some, and then means
+  nothing else by the others. A description of a later `version` is not read: what it says may mean something else.
 
 **Put together, the pieces are the model**: each occurrence is its piece, put under the part that holds it, at its
 place, with its key as the name of the root. `the_pieces_put_together_are_the_model` builds the whole again so, and
