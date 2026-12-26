@@ -10,13 +10,13 @@ use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::glam::{Affine2, Mat4, Vec2, Vec3};
-use kassets_core::limits::{Allowed, Kind, Measures, ProjectLimits, has};
+use kassets_core::limits::{Allowed, Kind, Measures, ModelLimits, ProjectLimits, has};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Model, Part, Surface, Texture, TextureSource, Wrap,
 };
 use kassets_core::project;
 use kassets_core::solids::{Budget, Detail, cuboid};
-use kassets_core::{Finding, Folder, Reading};
+use kassets_core::{Finding, Folder, Limits, Reading, read_model};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -299,17 +299,48 @@ fn a_material_left_out_says_nothing() {
     assert_eq!(said_in(&damaged, stool(vec![narrow(1.0)], SQUARE)), []);
 }
 
+/// What goes over the limits of this project, and what the checks say that they do not judge.
+fn judged(toml: &str, surfaces: Vec<Surface>) -> [Vec<Finding>; 2] {
+    let project = project(toml);
+    let folder = Folder::open(project.path()).unwrap();
+    let limits = project::limits(&folder).unwrap().of(None);
+    judged_by(
+        &limits,
+        &folder,
+        "stool.glb",
+        &reading(stool(surfaces, SQUARE)),
+    )
+}
+
+fn judged_by(
+    limits: &ModelLimits,
+    folder: &Folder,
+    file: &str,
+    reading: &Reading,
+) -> [Vec<Finding>; 2] {
+    let file = Path::new(file);
+    let facts = Facts::of(file, reading, folder).unwrap();
+    let is_left = |finding: &&Finding| {
+        let is_of_pictures = ["stretched", "flat_uvs"]
+            .iter()
+            .any(|of| kind(finding) == *of);
+        is_of_pictures && !limits.replaces(finding)
+    };
+    let warnings = facts.findings.iter().filter(is_left).cloned().collect();
+    let over = limits.judge(file, &facts, &reading.model, folder, Memory::default);
+    // The window judges what was measured before.
+    let measures = Measures::of(&reading.model, folder, Memory::default());
+    assert_eq!(limits.judge_measured(file, &facts, &measures), over);
+    [over, warnings]
+}
+
+fn over(toml: &str, surfaces: Vec<Surface>) -> Vec<Finding> {
+    let [over, _] = judged(toml, surfaces);
+    over
+}
+
 #[test]
 fn the_density_is_judged_only_with_a_target() {
-    let over = |toml: &str, surfaces: Vec<Surface>| {
-        let project = project(toml);
-        let folder = Folder::open(project.path()).unwrap();
-        let reading = reading(stool(surfaces, SQUARE));
-        let file = Path::new("stool.glb");
-        let facts = Facts::of(file, &reading, &folder).unwrap();
-        let limits = project::limits(&folder).unwrap().of(None);
-        limits.judge(file, &facts, &reading.model, &folder, Memory::default)
-    };
     // 64 pixels over one metre, then over ten.
     let near = || narrow(1.0);
     let far = |side: f32| board(Vec2::splat(side), Vec2::splat(side / 10.0));
@@ -361,11 +392,237 @@ fn the_density_is_judged_again_without_the_shape() {
             target == [6.0, 64.0] || target == [5.0, 10.0]
         );
     }
-    let has = &has(&facts, &measures)[&Kind::Density];
+    let has = &has(&ModelLimits::default(), &facts, &measures)[&Kind::Density];
     // One part of one material: its surface has 6.4 on 4 square metres, and 64 on 1.
     let has = has.as_array().unwrap();
     assert_eq!(has[0], has[1]);
     assert!((has[0].as_f64().unwrap() - 10.14).abs() < 0.01, "{has:?}");
+}
+
+/// The numbers of the limit that a finding is about, by the name of its line.
+#[track_caller]
+fn over_line(findings: &[Finding]) -> (&str, f64, f64) {
+    let [finding] = findings else {
+        panic!("{findings:?}")
+    };
+    let limit = finding.limit.as_ref().unwrap();
+    let [value, has] = [&limit.value, &limit.has].map(|it| it.as_f64().unwrap());
+    (limit.name, value, (has * 100.0).round() / 100.0)
+}
+
+#[test]
+fn without_a_line_the_stretch_is_judged_as_before() {
+    for toml in ["", "[limits]\nparts = 1\ndensity = [0, 1000]\n"] {
+        let [over, warnings] = judged(toml, vec![narrow(5.0)]);
+        assert_eq!(over, [], "{toml}");
+        assert_eq!(only(&warnings).3, stretched("5", 100), "{toml}");
+        assert_eq!(judged(toml, vec![narrow(3.5)]), [vec![], vec![]], "{toml}");
+    }
+}
+
+#[test]
+fn a_stricter_stretch_is_over_the_limit() {
+    let strict = "[limits]\nstretch = 2\nstretch_share = 10\n";
+    let found = over(
+        strict,
+        vec![narrow(3.0), board(Vec2::splat(2.0), Vec2::splat(2.0))],
+    );
+    let what = "the part \"stool\" has the picture of \"wood\" stretched 3 times on 20% of its \
+                surface, 2 times on 10% at most";
+    assert_eq!(only(&found), (json!("over_limit"), "stool", "wood", what));
+    assert_eq!(over_line(&found), ("stretch", 2.0, 3.0));
+    // What is allowed is right, to the rounding of the file, and so is what is on less of the surface.
+    assert_eq!(over(strict, vec![narrow(2.0)]), []);
+    let wide = board(Vec2::splat(4.0), Vec2::splat(4.0));
+    assert_eq!(over(strict, vec![narrow(3.0), wide]), []);
+    // Any of it, and all of it.
+    let none = "[limits]\nstretch = 1\nstretch_share = 0\n";
+    let wide = || board(Vec2::splat(9.0), Vec2::splat(9.0));
+    assert_eq!(over(none, vec![narrow(1.5), wide()]).len(), 1);
+    assert_eq!(over(none, vec![wide()]), []);
+    let all = "[limits]\nstretch = 1\nstretch_share = 100\n";
+    assert_eq!(over(all, vec![narrow(9.0)]), []);
+}
+
+#[test]
+fn a_looser_stretch_silences_the_warning() {
+    let loose = "[limits]\nstretch = 8\n";
+    assert_eq!(judged(loose, vec![narrow(6.0)]), [vec![], vec![]]);
+    let [found, warnings] = judged(loose, vec![narrow(9.0)]);
+    assert_eq!(
+        (over_line(&found), warnings),
+        (("stretch", 8.0, 9.0), vec![])
+    );
+}
+
+#[test]
+fn one_line_alone_keeps_the_other_number() {
+    // Three times on a fifth, then on half of the surface.
+    let some = |side: f32| vec![narrow(3.0), board(Vec2::splat(side), Vec2::splat(side))];
+    let times = "[limits]\nstretch = 2\n";
+    assert_eq!(over(times, some(2.0)), []);
+    let found = over(times, some(1.0));
+    assert!(
+        only(&found)
+            .3
+            .ends_with("on 50% of its surface, 2 times on 25% at most")
+    );
+
+    let share = "[limits]\nstretch_share = 10\n";
+    assert_eq!(over(share, some(1.0)), []);
+    let wide = board(Vec2::splat(2.0), Vec2::splat(2.0));
+    let found = over(share, vec![narrow(5.0), wide]);
+    assert!(
+        only(&found)
+            .3
+            .ends_with("on 20% of its surface, 4 times on 10% at most")
+    );
+    assert_eq!(over_line(&found), ("stretch_share", 10.0, 20.0));
+}
+
+#[test]
+fn a_category_has_its_own_stretch() {
+    let project = project(
+        "[limits]\nstretch = 2\nstretch_share = 10\n\n[limits.categories.\"Pipes\"]\nstretch = 3\n",
+    );
+    let folder = Folder::open(project.path()).unwrap();
+    let limits = project::limits(&folder).unwrap();
+    let over = |category: Option<&str>, times: f32| {
+        let reading = reading(stool(vec![narrow(times)], SQUARE));
+        let [over, _] = judged_by(&limits.of(category), &folder, "stool.glb", &reading);
+        over
+    };
+    assert_eq!(over_line(&over(None, 2.5)), ("stretch", 2.0, 2.5));
+    assert_eq!(over(Some("pipes"), 2.5), []);
+    let found = over(Some("pipes"), 4.0);
+    let limit = found[0].limit.as_ref().unwrap();
+    assert_eq!((limit.category.as_deref(), limit.line), (Some("Pipes"), 6));
+    // The share is that of the project.
+    assert!(
+        only(&found)
+            .3
+            .ends_with(", 3 times on 10% at most for Pipes")
+    );
+}
+
+#[test]
+fn a_stretch_is_said_once() {
+    for toml in [
+        "[limits]\nstretch = 2\n",
+        "[limits]\nstretch_share = 10\n",
+        "[limits]\nstretch_share = 10\nstretch = 2\n",
+    ] {
+        let [over, warnings] = judged(toml, vec![narrow(5.0)]);
+        assert_eq!((over.len(), warnings), (1, vec![]), "{toml}");
+    }
+    // What is not a stretch is still said.
+    let [over, warnings] = judged("[limits]\nstretch = 2\n", vec![laid_from_the_top()]);
+    assert_eq!((over, kind(&warnings[0])), (vec![], json!("flat_uvs")));
+}
+
+#[test]
+fn a_palette_and_what_is_left_out_are_not_judged_by_a_strict_stretch() {
+    let strict = "[limits]\nstretch = 1\nstretch_share = 0\n";
+    assert_eq!(over(strict, vec![narrow(5.0)]).len(), 1);
+    // Fewer than 16 pixels from side to side, one colour, and a gradient.
+    let small = board(Vec2::ONE, Vec2::new(0.2, 0.05));
+    assert_eq!(over(strict, vec![small]), []);
+    assert_eq!(over(strict, vec![board(Vec2::ONE, Vec2::ZERO)]), []);
+    assert_eq!(
+        over(strict, vec![board(Vec2::ONE, Vec2::new(0.0, 0.5))]),
+        []
+    );
+    let left_out = format!("{strict}\n[checks]\nleave_out = [\"wood\"]\n");
+    assert_eq!(judged(&left_out, vec![narrow(5.0)]), [vec![], vec![]]);
+}
+
+#[test]
+fn a_stretch_below_one_is_not_understood() {
+    for (line, what) in [
+        ("stretch = 0.9", "`stretch` is not a number from 1 up"),
+        ("stretch = \"2\"", "`stretch` is not a number from 1 up"),
+        ("stretch = [1, 2]", "`stretch` is not a number from 1 up"),
+        (
+            "stretch_share = -1",
+            "`stretch_share` is not a number from 0 to 100",
+        ),
+        (
+            "stretch_share = 101",
+            "`stretch_share` is not a number from 0 to 100",
+        ),
+    ] {
+        let project = project(&format!("[limits]\n{line}\n"));
+        let folder = Folder::open(project.path()).unwrap();
+        let error = project::limits(&folder).unwrap_err().to_string();
+        assert!(error.contains(what) && error.contains("line 2"), "{error}");
+    }
+}
+
+#[test]
+fn what_a_model_has_is_the_least_that_lets_it_through() {
+    let surfaces = vec![
+        narrow(3.0),
+        narrow(6.0),
+        board(Vec2::new(2.0, 4.0), Vec2::new(2.0, 4.0)),
+    ];
+    let reading = reading(stool(surfaces, SQUARE));
+    let project = project("");
+    let folder = Folder::open(project.path()).unwrap();
+    let facts = Facts::of(Path::new("stool.glb"), &reading, &folder).unwrap();
+    let measures = Measures::of(&reading.model, &folder, Memory::default());
+    let limits = |lines: &[(Kind, f64)]| {
+        let lines = lines
+            .iter()
+            .map(|(kind, most)| (*kind, Some(Allowed::Most(*most))));
+        ProjectLimits::default()
+            .with(None, &lines.collect())
+            .of(None)
+    };
+    let of = |lines: &[(Kind, f64)]| {
+        let has = has(&limits(lines), &facts, &measures);
+        [Kind::Stretch, Kind::StretchShare].map(|kind| has[&kind].as_f64().unwrap())
+    };
+    let is_near = |has: f64, expected: f64| assert!((has - expected).abs() < 0.01, "{has}");
+    // A tenth of the surface at 3 times, and a tenth at 6: by the checks, none of it matters.
+    let [times, share] = of(&[]);
+    is_near(times, 1.0);
+    is_near(share, 10.0);
+    let [times, share] = of(&[(Kind::StretchShare, 15.0), (Kind::Stretch, 2.0)]);
+    is_near(times, 3.0);
+    is_near(share, 20.0);
+    // With that number it goes through, and with less it does not.
+    for (most, is_over) in [(times, false), (times - 0.1, true)] {
+        let limits = limits(&[(Kind::StretchShare, 15.0), (Kind::Stretch, most)]);
+        let over = limits.judge_measured(Path::new("stool.glb"), &facts, &measures);
+        assert_eq!(!over.is_empty(), is_over, "{most}");
+    }
+}
+
+/// The table of `docs/kassets-toml.md` is measured: a row by how many times, a column by share.
+#[test]
+fn the_demo_chair_goes_over_as_many_times_as_the_page_says() {
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let folder = Folder::open(&root.join("assets/demo")).unwrap();
+    let reading = read_model(
+        &folder,
+        &folder.root().join("chair.glb"),
+        &Limits::default(),
+    );
+    let reading = reading.unwrap();
+    let mut measured = String::new();
+    for times in ["1.5", "2", "3", "4"] {
+        let row = ["5", "10", "25"].map(|share| {
+            let lines = [(Kind::Stretch, times), (Kind::StretchShare, share)];
+            let lines =
+                lines.map(|(kind, most)| (kind, Some(Allowed::Most(most.parse().unwrap()))));
+            let limits = ProjectLimits::default().with(None, &lines.into());
+            let [over, _] = judged_by(&limits.of(None), &folder, "chair.glb", &reading);
+            over.len().to_string()
+        });
+        measured += &format!("| {times} times | {} |\n", row.join(" | "));
+    }
+    let page = fs::read_to_string(root.join("docs/kassets-toml.md")).unwrap();
+    assert!(page.contains(&measured), "the chair gives:\n{measured}");
 }
 
 /// What the part has, in the sentence of the only one.

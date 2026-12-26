@@ -7,6 +7,7 @@ use super::kept::chair;
 use super::line::kept;
 use super::scripts::{a_box, trusted};
 use super::*;
+use crate::validate;
 
 /// The page, the line of a limit and its field.
 const PAGE: &str = "limits-page";
@@ -209,4 +210,38 @@ fn the_limit_and_the_panel_say_the_same_number(cx: &mut TestAppContext) {
     assert_eq!(over, "12 parts, 11 at most");
     assert!(over.starts_with(&bench.label("parts-count")), "{over}");
     assert!(!bench.label("parts-count").is_empty());
+}
+
+#[gpui_kit::test]
+fn the_window_and_the_json_say_the_same_stretch(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    let folder = file.parent().unwrap().to_owned();
+    bench.resize(1280.0, 800.0);
+    bench.press("enter");
+    assert!(!bench.sees("findings"));
+    let limits = "[limits]\nstretch = 2\nstretch_share = 10\n";
+    bench.limits_file_is(&folder, limits);
+    bench.wait("the limit", |bench| bench.things() > 0);
+    bench.settle();
+
+    let said = validate::said(&folder, true);
+    let findings = said["models"][0]["findings"].as_array().unwrap();
+    let over = |finding: &&serde_json::Value| finding["limit"]["name"] == "stretch";
+    let over: Vec<_> = findings.iter().filter(over).collect();
+    assert!(over.len() > 1 && over.len() == findings.len(), "{said:#}");
+    assert_eq!(bench.things(), over.len());
+
+    // They are one line, which opens on them and leads to the limit.
+    bench.click("findings");
+    let all = "finding-OverLimit/stretch";
+    let words = "pictures are stretched more than the project allows";
+    assert_eq!(bench.label(all), format!("{} {words}", over.len()));
+    for finding in over {
+        let [part, material] = ["object", "material"].map(|of| finding[of].as_str().unwrap());
+        let one = format!("{all}/{part}/{material}");
+        if !bench.sees(&one) {
+            bench.click(all);
+        }
+        assert!(bench.sees(&one), "{one}");
+    }
 }

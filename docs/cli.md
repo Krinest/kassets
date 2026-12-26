@@ -313,7 +313,8 @@ by part and material, by the share of that surface, in square metres: tiny faces
 - **`flat_uvs`**: the coordinates hold no surface on more than a quarter of it. Each triangle there is a line of
   the picture, drawn as stripes: the sides of a box whose picture is laid from its top.
 - **`over_limit`**: the pixels by metre are not those of the limit [`density`](kassets-toml.md#limits), on more than
-  a quarter of the surface. Without that line, no density is judged.
+  a quarter of the surface. Without that line, no density is judged. So it is for a picture that is stretched more
+  than [the project allows](kassets-toml.md#how-far-a-picture-may-be-stretched): it then takes the place of `stretched`.
 
 The two first are warnings. Common shapes are under the four times: the sphere of most tools stretches its
 picture twice around its middle, and a thin bar of the demo chair 3.2 times. The poles of a sphere, the bevels and
@@ -510,7 +511,7 @@ Lists what the models of the project [may be](kassets-toml.md#limits), or change
 
 | Command | |
 |---|---|
-| `set <limit> <value>` | `triangles 20000`, `parts`, `materials`, `textures`, `texture_size 2048`, `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
+| `set <limit> <value>` | `triangles 20000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
 | `unset <limit>...` | Takes them back. For a category, the limit of the project then counts, and is said |
 
 With `--category <category>`, it is for the models of that category only. No model has to be in it, and none is

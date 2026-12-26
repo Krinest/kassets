@@ -115,6 +115,8 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 | `triangles`, `parts`, `materials`, `textures` | A whole number: so many at most, counted as `ka inspect` does. A texture that is missing counts |
 | `texture_size` | A whole number: the longest side of each picture, in pixels, at most |
 | `density` | Two numbers, from and to, the two included: `[400, 1200]`. How many pixels of its picture a metre of the surface has, [measured](cli.md#how-a-picture-lies-on-a-surface) by part and material: it is out of the limit when more than a quarter of that surface is |
+| `stretch` | A number from 1 up: how many times longer one way than the other a picture may be on the surface, [measured](cli.md#how-a-picture-lies-on-a-surface) by part and material. 4 without the line, when `stretch_share` is there |
+| `stretch_share` | A number from 0 to 100: the percent of that surface that may be stretched more. 25 without the line, when `stretch` is there |
 | `memory_mb` | A number: what `ka inspect` says that the model takes on a graphics card, in millions of bytes, at most |
 | `width`, `depth`, `height` | Two lengths in metres, from and to, the two included: `[0.4, 1.4]`. It is the [corrected](#scale) size that is judged, to the micrometre |
 | `names` | How the file of the model, without its extension, and its parts are written: `snake_case`, `kebab-case`, `PascalCase` or `camelCase`. Not its materials |
@@ -126,11 +128,47 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 - The pictures and the memory are those of the files as they are read. A picture that cannot be read, and a model
   that shows nothing, have their own warning.
 - **When a line is not understood, no limit is judged**, and it is said with its number: a name that is not one of
-  these, a number below 0, a length or a density from above to, a style that does not exist, or two tables for the same
+  these, a number below 0, a stretch below 1, a share above 100, a length or a density from above to, a style that does not exist, or two tables for the same
   category. So it is when `[categories]` is not understood and a category has limits. The models are then neither
   right nor wrong for it.
 
 `ka limits` [writes it](cli.md#limits).
+
+### How far a picture may be stretched
+
+Without `stretch` nor `stretch_share`, the checks give a warning from 4 times on more than a quarter of a surface.
+With one of them, the project judges: what goes over is an error, and the warning goes away, also where the
+project allows more than 4 times. `ka inspect` knows no limit, and says what the checks say.
+
+```toml
+[limits]
+stretch = 2
+stretch_share = 25
+
+[limits.categories."Pipes"]
+stretch = 3
+```
+
+**Start from 2 times on 25%, by category.** Right shapes stretch their picture too. What geometry alone gives:
+
+- a sphere whose picture is right in its middle is stretched more than 1.5 times on 25% of its surface, and more
+  than 2 times on 13%;
+- a thin cylinder whose picture has to go round a whole number of times is stretched more than 1.5 times over all its
+  side, once its turn is shorter than two thirds of the pattern;
+- a flat chamfer at 45 degrees, laid from one side, is stretched 1.41 times. A quarter round is stretched more than
+  1.5 times on 46% of its bevel.
+
+`assets/demo/chair.glb` is laid with care. How many of its 23 pictures, by part and material, go over each limit:
+
+| `stretch` | `stretch_share` of 5 | 10 | 25 |
+|---|---|---|---|
+| 1.5 times | 17 | 15 | 6 |
+| 2 times | 13 | 6 | 6 |
+| 3 times | 1 | 1 | 1 |
+| 4 times | 0 | 0 | 0 |
+
+On a palette of large cells, each face is put on one colour and how far it is stretched means nothing: put its
+material in [`leave_out`](#checks).
 
 ## `[checks]`
 
@@ -138,7 +176,7 @@ What is left out of the checks of the models. It is written by hand: no command 
 
 | Line | |
 |---|---|
-| `leave_out` | A list of names of materials, `["Decals", "Labels"]`. Nothing is said of how their pictures lie on a surface: neither [stretched, nor without a surface](cli.md#how-a-picture-lies-on-a-surface), nor out of the limit `density` |
+| `leave_out` | A list of names of materials, `["Decals", "Labels"]`. Nothing is said of how their pictures lie on a surface: neither [stretched, nor without a surface](cli.md#how-a-picture-lies-on-a-surface), nor out of the limits `density` and `stretch` |
 
 - A name is compared exactly, to the letter and to the case, with the one that the model gives. All the
   materials of that name are left out, in every model of the project. One that no model has says nothing.

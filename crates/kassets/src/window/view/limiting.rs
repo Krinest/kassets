@@ -492,9 +492,9 @@ impl ModelView {
         let (file, of) = (shown.file.clone(), self.limiting.of.clone());
         let limits = self.limiting.with_trial();
         let judged = cx.background_spawn(async move {
-            let has = has(&facts, &measures);
-            let has = has.iter().map(|(kind, value)| (*kind, said(value)));
             let own = limits.unwrap_or_default().of(of.as_deref());
+            let has = has(&own, &facts, &measures);
+            let has = has.iter().map(|(kind, value)| (*kind, said(value)));
             let over = own.judge_measured(Path::new(&*file), &facts, &measures);
             let over = over.into_iter().filter_map(|finding| finding.limit);
             Seen {
