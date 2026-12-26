@@ -1,7 +1,10 @@
 //! What goes wrong around the window: the card, the disk, the process and the folder. What was tried
 //! or typed is there after each of them.
 
+use super::checks::STOOL;
+use super::grid::easel_bench;
 use super::kept::{BACK, SEAT, copy_all, on_disk};
+use super::scripts::trusted;
 use super::typing::{kept_texts, typing, wide};
 use super::*;
 use crate::window::tests::difference;
@@ -135,6 +138,69 @@ fn a_card_lost_again_and_again_is_said(cx: &mut TestAppContext) {
     // It is counted from the start again.
     bench.loses_the_card();
     assert!(!bench.sees("card-lost"));
+}
+
+/// What OpenGL says of the card where the desktop draws without it.
+const LLVMPIPE: &str = "llvmpipe (LLVM 21.1.6, 256 bits)";
+
+/// The page in the place of the picture.
+const NO_VULKAN: &str = "no-vulkan";
+
+#[gpui_kit::test]
+fn a_window_without_vulkan_says_it_once(cx: &mut TestAppContext) {
+    let (mut bench, easel) = easel_bench(None, cx);
+    easel.allow(100);
+    bench.calm(true);
+    bench.screen.draw_with_opengl(Some(LLVMPIPE));
+    let folder = bench.folder("opened", &[]);
+    for name in ["chair.glb", "other.glb"] {
+        fs::copy(demo().join("chair.glb"), folder.join(name)).unwrap();
+    }
+    assert!(!bench.sees(NO_VULKAN), "there is no model to draw");
+    bench.open(&folder);
+    bench.wait("the chair", |bench| bench.shown().is_some());
+    bench.settle();
+    let said = bench.label("no-vulkan-line-0");
+    assert!(said.contains(LLVMPIPE), "{said}");
+
+    // Neither the model nor its small picture says it in turn, and the next model says no more.
+    bench.click_with(&folder.join("other.glb"), Modifiers::none());
+    bench.wait("the other chair", |bench| {
+        bench.shown().as_deref() == Some("other")
+    });
+    bench.settle();
+    bench.pass(1_000);
+    assert!(bench.sees(NO_VULKAN) && !bench.sees("coming"));
+    assert!(!bench.sees("card-lost") && bench.told().is_none());
+    assert!(bench.toasts().is_empty());
+    assert_eq!((bench.draws(), easel.made()), (0, Vec::new()));
+
+    // A device that has it draws, with nothing to ask for.
+    bench.screen.draw_with_opengl(None);
+    bench.draws_again();
+    bench.settle();
+    assert!(!bench.sees(NO_VULKAN) && bench.draws() > 0);
+}
+
+#[gpui_kit::test]
+fn the_library_and_the_checks_work_without_vulkan(cx: &mut TestAppContext) {
+    let (mut bench, folder) = trusted(&[("stool.luau", STOOL)], cx);
+    bench.screen.draw_with_opengl(Some(LLVMPIPE));
+    bench.wait("the stool", |bench| bench.shown().is_some());
+    bench.draws_again();
+    bench.settle();
+    let draws = bench.draws();
+    assert!(bench.sees(NO_VULKAN));
+
+    // The model is exported, what is tried is written, and the project is checked.
+    bench.exports();
+    assert!(folder.join("stool.glb").exists());
+    bench.tries("stool/top", 0.5);
+    bench.pass(250);
+    assert!(!on_disk(&bench.home, &folder.join("stool.luau")).is_empty());
+    bench.check();
+    bench.until_said("Each of them was read");
+    assert_eq!(bench.draws(), draws, "nothing is drawn");
 }
 
 /// What a disk refuses is a folder that is locked here. The core has one without room, and a scene

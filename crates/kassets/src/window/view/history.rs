@@ -11,7 +11,7 @@ use kassets_render::PieceKey;
 
 use super::{ModelView, TakeBack};
 use crate::window::tabs::LIBRARY;
-use crate::window::trials::Way;
+use crate::window::trials::{History, Way};
 use crate::window::variants::{as_was, as_was_within};
 
 /// The height of the foot of the panel.
@@ -54,6 +54,9 @@ impl ModelView {
     /// Takes the last step back, or does it again, when the history is what is at hand: the panel
     /// is there, or the model is in its tab. Whether it was.
     pub fn travel(&mut self, way: Way, cx: &mut Context<Self>) -> bool {
+        if self.travel_in_zone(way == Way::Undo, cx) {
+            return true;
+        }
         let is_at_hand = self.has_panel() || self.tab != LIBRARY;
         let history = self.trials.history();
         // What was kept is taken back by the window, which has the files.
@@ -195,9 +198,19 @@ impl ModelView {
     /// At the bottom of the panel: the history, all of it at once, and what keeps it.
     pub(super) fn panel_foot(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
-        let history = self.trials.history();
+        let mut history = self.trials.history();
+        let is_just_kept = self.is_just_kept() && !self.is_choosing_a_zone();
+        if let Some([can_undo, can_redo]) = self.choosing.history() {
+            // Those of the zone alone: the rest waits for it.
+            history = History {
+                can_undo,
+                can_redo,
+                is_unkept: false,
+                ..history
+            };
+        }
         let undo = Button::icon("part-undo", Icon::Lucide("undo-2"), "Undo (Ctrl Z)")
-            .disabled(!history.can_undo && !self.is_just_kept())
+            .disabled(!history.can_undo && !is_just_kept)
             .on_click(cx.listener(|view, _, _, cx| {
                 if !view.travel(Way::Undo, cx) {
                     cx.emit(TakeBack);

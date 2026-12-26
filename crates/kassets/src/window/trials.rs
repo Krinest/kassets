@@ -16,6 +16,7 @@ use kassets_core::glam::Vec3;
 use kassets_core::model::Material;
 use kassets_core::sisters::name_of;
 use kassets_core::variants::Variant;
+use kassets_core::zones::Steps;
 use kassets_core::{Folder, Role};
 use kassets_render::PieceKey;
 use kassets_script::Chosen;
@@ -46,6 +47,8 @@ pub struct Opened {
     places: Arc<Places>,
     /// What each material says, then what the surfaces that have none do.
     materials: Vec<Own>,
+    /// The zones that were looked for on it, found or not.
+    zones: Vec<Target>,
 }
 
 /// What is there before anything is said: what a material of the model says, or what is under a
@@ -204,7 +207,13 @@ impl Opened {
         Self {
             places,
             materials: materials.chain([neutral]).collect(),
+            zones: Vec::new(),
         }
+    }
+
+    /// Of a model that was given these zones.
+    pub fn with_zones(self, zones: Vec<Target>) -> Self {
+        Self { zones, ..self }
     }
 
     fn own(&self, piece: PieceKey) -> &Own {
@@ -594,7 +603,9 @@ impl Now {
         let mut unkept = self.tree.unkept(
             |piece| before.of(piece) != now.of(piece) || before.layers(piece) != now.layers(piece),
             |place| {
-                kept.get(place) != tried.get(place) || kept.layers(place) != tried.layers(place)
+                kept.get(place) != tried.get(place)
+                    || kept.layers(place) != tried.layers(place)
+                    || kept.zone(place) != tried.zone(place)
             },
         );
         unkept.settings = other_settings(kept.choices(), tried.choices());
@@ -918,6 +929,17 @@ impl Trials {
         self.moved.remove(of);
     }
 
+    /// The same for all that was done on a model: its files say something else now.
+    pub fn forget_model(&mut self, file: &SharedString) {
+        if self.worn().is_some_and(|worn| worn.file == *file) {
+            self.finish();
+        }
+        self.by_worn.retain(|of, _| of.file != *file);
+        self.changed.retain(|of| of.file != *file);
+        self.moved.retain(|of, _| of.file != *file);
+        self.see();
+    }
+
     /// The variant is gone. What was tried on it is tried on its model, with its steps, unless something
     /// else is already.
     fn leave_to_the_model(&mut self, of: &Of, variant: Arc<Variant>) -> Option<Left> {
@@ -1128,10 +1150,58 @@ impl Trials {
         Some(places.looks(changes.unwrap_or(&Changes::default())))
     }
 
-    /// The changes whose part the model that is shown does not have.
-    pub fn waiting(&self) -> &[Target] {
-        let now = self.now.as_ref();
-        now.map(|now| now.looks.waiting()).unwrap_or_default()
+    /// The changes whose part the model that is shown does not have. A zone that it was not given yet is
+    /// not one of them.
+    pub fn waiting(&self) -> Vec<Target> {
+        let Some(now) = &self.now else {
+            return Vec::new();
+        };
+        let waiting = now.looks.waiting().iter();
+        let waiting = waiting.filter(|place| {
+            !matches!(place, Target::Zone { .. }) || now.opened.zones.contains(*place)
+        });
+        waiting.cloned().collect()
+    }
+
+    /// Makes a zone of the model that is shown, changes what makes it, or takes it away with all that is
+    /// set on it, in one step.
+    pub fn put_zone(&mut self, zone: &Target, steps: Option<Steps>) {
+        self.in_one_step(|trial, _| trial.put_zone(zone.clone(), steps));
+    }
+
+    pub fn rename_zone(&mut self, zone: &Target, name: &str) {
+        self.in_one_step(|trial, _| trial.rename_zone(zone, name));
+    }
+
+    /// The changes of what the model that is shown wears, unless there are none.
+    fn worn_changes(&self) -> Option<&Changes> {
+        self.of(&self.worn()?)
+    }
+
+    /// What makes a zone of the model that is shown.
+    pub fn steps_of(&self, zone: &Target) -> Option<Steps> {
+        self.worn_changes()?.zone(zone).cloned()
+    }
+
+    /// The names of the zones of an object, and how many zones the whole model has.
+    pub fn zones_of(&self, object: &str) -> (Vec<String>, usize) {
+        let zones = self.worn_changes().into_iter().flat_map(Changes::zones);
+        let zones: Vec<&Target> = zones.map(|(zone, _)| zone).collect();
+        let named = zones.iter().filter_map(|zone| match zone {
+            Target::Zone { object: on, zone } if on == object => Some(zone.clone()),
+            _ => None,
+        });
+        (named.collect(), zones.len())
+    }
+
+    /// What the model looks like without one of its zones, which is being corrected.
+    pub fn looks_without(&self, zone: &Target) -> Option<Arc<Looks>> {
+        let mut changes = self.worn_changes()?.clone();
+        let mut settings = changes.get(zone);
+        settings.hidden = true;
+        changes.put(zone.clone(), settings);
+        let places = &self.now.as_ref()?.opened.places;
+        Some(Arc::new(places.looks(&changes)))
     }
 
     /// What the model that is shown looks like now.
@@ -1646,7 +1716,11 @@ fn hidden(changes: &Changes) -> Vec<Target> {
 fn show(trial: &mut Trial, now: &Now, pieces: &[PieceKey]) {
     let places = &now.opened.places;
     let rows = now.tree.places();
-    let wanted: HashSet<PieceKey> = pieces.iter().copied().collect();
+    // A zone is only seen with what it is on.
+    let under = pieces
+        .iter()
+        .filter_map(|piece| now.tree.under_zone(*piece));
+    let wanted: HashSet<PieceKey> = pieces.iter().copied().chain(under).collect();
     let piece = |row: usize| now.tree.get(row).and_then(|part| part.piece);
     let is_wanted = |row: &usize| piece(*row).is_some_and(|it| wanted.contains(&it));
     let mut around = HashSet::new();

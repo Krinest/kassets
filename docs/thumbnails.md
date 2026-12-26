@@ -13,6 +13,24 @@ project says](kassets-toml.md#render).
 The model has the size its file says, also when the project [corrects it](kassets-toml.md#scale): framed
 whole and without a ruler, it gives the same picture. So a correction makes none again.
 
+## The size of the model
+
+A model is read to be drawn, and the size that its file says is kept with its picture:
+`Thumbnails::size` gives it, for a model out of sight too, once its file of the cache was looked at. It is
+the width, the depth and the height in metres, to the micrometre, and never the
+[corrected](kassets-toml.md#scale) one. That of a script is of its light model. What shows nothing has none.
+
+A picture that was kept before sizes were is shown as it is. Its model is read again in the background,
+when its turn comes, only to add the size: nothing is drawn. When it cannot be read, the picture stays
+without a size, and it is tried again when the folder is opened again.
+
+From these sizes, `Sizes::proposed` of `kassets-core` says what to correct for a model that is under 1 cm
+or over 1 km: the highest folder where a quarter of the models are as strange and none has an ordinary
+size, or else the model, and a factor. It reads nothing. An ordinary size is over 50 cm beside what is too
+small, under 5 m beside what is too large. The factor is 100, or 1000 when the middle one of the models
+would still be under 1 cm; 0.01, or 0.001 when it would still be over 20 m. Scripts, which are in metres,
+count in no folder, and a model that is corrected already has nothing proposed.
+
 ## In what order
 
 1. The models in sight, the last ones asked for first. A new request takes the place of the one before.
@@ -123,3 +141,4 @@ and kept in the same place, under the same limits, with the same rules. What is 
 
 A file is refused, and its model made again, unless it is whole, about this very model, inside the
 opened folder and of the one size that is written. That is known before a pixel is decoded.
+A size that makes no sense, negative or without end, is none: the picture stays, and gets another one.

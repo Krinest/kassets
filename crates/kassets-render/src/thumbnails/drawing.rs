@@ -15,9 +15,9 @@ use std::path::Path;
 use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kassets_core::facts::Facts;
+use kassets_core::facts::{self, Facts, Size};
 use kassets_core::solids::Detail;
-use kassets_core::{FindingKind, Folder, Limits, ReadErrorKind, Sources};
+use kassets_core::{FindingKind, Folder, Limits, ReadErrorKind, Reading, Sources};
 use kassets_script::ScriptErrorKind;
 
 use super::{HEIGHT, Made, Maker, Reason, Thumbnail, WIDTH};
@@ -56,6 +56,27 @@ impl Drawing {
     fn given(&self) -> Option<(wgpu::Device, wgpu::Queue)> {
         let given = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         given.clone()
+    }
+
+    /// Reads a model in the size its file says: the picture of one that is corrected is the same, and is
+    /// not to be made again. None when `go_on` said no on the way.
+    fn read(
+        &self,
+        folder: &Folder,
+        path: &Path,
+        sources: &mut Sources,
+        go_on: &dyn Fn() -> bool,
+    ) -> Option<Result<Given, Unread>> {
+        let with = With {
+            detail: Detail::Light,
+            ..With::default()
+        };
+        let how = How {
+            who: Who::Small,
+            with: &with,
+            is_stopped: &|| false,
+        };
+        (self.scripts).read(folder, path, &self.limits, how, sources, go_on)
     }
 
     /// Whether the device still does what it is asked. One that is lost makes nothing, and says it
@@ -115,7 +136,7 @@ impl Drawing {
         // The model is no longer used: its memory is given back now, not with the next one.
         let _ = device.poll(wgpu::PollType::Poll);
         match wrong {
-            Some(error) if drawn.is_ok() => Err(Error::Unsupported(error.to_string())),
+            Some(error) if drawn.is_ok() => Err(Error::unsupported(&error)),
             _ => drawn,
         }
     }
@@ -130,19 +151,7 @@ impl Maker for Drawing {
         go_on: &dyn Fn() -> bool,
     ) -> Made {
         let mut sources = Sources::default();
-        // In the size its file says: the picture of a model that is corrected is the same, and is not
-        // to be made again.
-        let with = With {
-            detail: Detail::Light,
-            ..With::default()
-        };
-        let how = How {
-            who: Who::Small,
-            with: &with,
-            is_stopped: &|| false,
-        };
-        let read = (self.scripts).read(folder, path, &self.limits, how, &mut sources, go_on);
-        let Some(read) = read else {
+        let Some(read) = self.read(folder, path, &mut sources, go_on) else {
             return Made::GivenUp;
         };
         let Given {
@@ -181,13 +190,13 @@ impl Maker for Drawing {
                 if is_unreadable && !all_open {
                     return Made::Failed(what);
                 }
-                return Made::Right(Thumbnail::unshown(Reason::Unreadable, &what), sources);
+                return Made::Right(Thumbnail::unshown(Reason::Unreadable, &what), None, sources);
             }
         };
         if !go_on() {
             return Made::GivenUp;
         }
-        if reading.model.bounds().is_none() {
+        let Some(size) = size(&reading) else {
             let findings = Facts::of(path, &reading, folder).map(|facts| facts.findings);
             let findings = findings.unwrap_or_default();
             let said = findings.iter().find_map(|finding| match finding.kind {
@@ -199,8 +208,8 @@ impl Maker for Drawing {
                 Some((reason, what)) => (reason, what.as_str()),
                 None => (Reason::NothingShown, "nothing is shown"),
             };
-            return Made::Right(Thumbnail::unshown(reason, what), sources);
-        }
+            return Made::Right(Thumbnail::unshown(reason, what), None, sources);
+        };
         let prepared = Prepared::small(&files, &reading.model, &self.limits, LONGEST);
         drop(reading);
         let Some(bounds) = prepared.bounds else {
@@ -218,7 +227,7 @@ impl Maker for Drawing {
         let what = match drawn {
             Ok(Ok(None)) => return Made::GivenUp,
             Ok(Ok(Some(picture))) => {
-                return Made::Right(Thumbnail::Picture(Arc::new(picture)), sources);
+                return Made::Right(Thumbnail::Picture(Arc::new(picture)), Some(size), sources);
             }
             Ok(Err(error)) => error.to_string(),
             Err(_) => "Kassets failed while drawing it".to_owned(),
@@ -232,7 +241,23 @@ impl Maker for Drawing {
         }
     }
 
+    fn measure(
+        &mut self,
+        folder: &Folder,
+        path: &Path,
+        go_on: &dyn Fn() -> bool,
+    ) -> Option<Option<Size>> {
+        let read = self.read(folder, path, &mut Sources::default(), go_on)?;
+        Some(read.ok().and_then(|given| size(&given.reading)))
+    }
+
     fn rest(&mut self) {
         self.renderer = None;
     }
+}
+
+/// None when nothing is shown.
+fn size(reading: &Reading) -> Option<Size> {
+    let bounds = reading.model.bounds()?;
+    Some(facts::size(bounds.size()))
 }

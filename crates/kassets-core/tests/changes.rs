@@ -651,6 +651,7 @@ fn is_in(model: &Model, piece: Piece, on: &[Target]) -> bool {
         Target::Material(material) => *material == key,
         Target::Object(object) => path == *object || path.starts_with(&format!("{object}/")),
         Target::MaterialOf { object, material } => path == *object && *material == key,
+        Target::Zone { object, zone } => path == format!("{object}/{zone}"),
     })
 }
 

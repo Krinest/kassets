@@ -1,6 +1,7 @@
 //! What is said of a model over its picture, or in its place: that it comes, what is missing from
 //! it, and why it cannot be shown.
 
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,9 +16,11 @@ use gpui_kit::{
     App, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, div, px,
 };
+use kassets_core::changes::{Places, Target};
 use kassets_core::facts::Facts;
 use kassets_core::limits::Measures;
-use kassets_core::{ReadError, ReadErrorKind};
+use kassets_core::sizes::Correction;
+use kassets_core::{Model as Geometry, ReadError, ReadErrorKind};
 use kassets_render::{Error, Loaded, Unread, Untrusted};
 use kassets_script::{Lines, ScriptError, ScriptErrorKind};
 
@@ -26,6 +29,7 @@ use super::parts::Tree;
 use super::settings::Settings;
 use super::trials::Opened;
 use super::view::{ModelView, Retry, RunScripts};
+use super::zoned::{Apart, Wanted, Zones};
 use crate::output::shown;
 
 /// The lines of a notice.
@@ -62,6 +66,12 @@ pub struct Model {
     pub lines: Arc<Lines>,
     pub facts: Arc<Facts>,
     pub measures: Arc<Measures>,
+    /// What gave it its size, when it is not the one its file says.
+    pub correction: Option<Correction>,
+    /// What was read, to give it its zones. None for one that a test made.
+    pub read: Option<Loaded>,
+    /// Those it has. None as it was read.
+    pub zones: Option<Arc<Zones>>,
 }
 
 /// What there is to know of what is done to a model, over its picture.
@@ -101,17 +111,62 @@ impl Model {
             file,
             facts: loaded.facts.clone(),
             measures: loaded.measures.clone(),
+            correction: loaded.correction.clone(),
             settings: Arc::new(Settings::of(&loaded.script)),
             lines: loaded.script.lines.clone(),
+            read: Some(loaded.clone()),
+            zones: None,
             ready: Arc::new(loaded),
             parts: Arc::new(parts),
             opened: Arc::new(opened),
         }
     }
 
+    /// So many times the size its file says.
+    pub fn factor(&self) -> f64 {
+        let correction = self.correction.as_ref();
+        correction.map_or(1.0, |correction| correction.factor)
+    }
+
     /// The same number is the same model, already sent.
     pub fn id(&self) -> u64 {
         (*self.ready).as_ref().id
+    }
+
+    /// The same number is the same reading, whatever zones it has.
+    pub fn read_id(&self) -> u64 {
+        let zones = self.zones.as_ref();
+        zones.map_or_else(|| self.id(), |zones| zones.read)
+    }
+
+    /// The zones it was given.
+    pub fn wanted(&self) -> Wanted {
+        let zones = self.zones.as_ref();
+        zones.map(|zones| zones.wanted.clone()).unwrap_or_default()
+    }
+
+    /// Without any zone.
+    pub fn as_read(&self) -> Option<Self> {
+        let loaded = self.read.clone()?;
+        Some(Self::of(self.name.clone(), self.file.clone(), loaded))
+    }
+
+    /// With the zones that `zoned` has, which were `looked` for.
+    pub fn with_zones(
+        &self,
+        zoned: &Geometry,
+        prepared: Apart,
+        (zones, looked): (Zones, Vec<Target>),
+    ) -> Self {
+        let places = Arc::new(Places::of(zoned));
+        let opened = Opened::of(places, &self.facts).with_zones(looked);
+        Self {
+            ready: Arc::new(prepared),
+            parts: Arc::new(Tree::with_zones(&self.name, &self.facts, zoned)),
+            opened: Arc::new(opened),
+            zones: Some(Arc::new(zones)),
+            ..self.clone()
+        }
     }
 }
 
@@ -273,6 +328,10 @@ impl Page {
 
     pub fn of_device(model: &Model, error: &Error) -> Self {
         let is_memory = matches!(error, Error::Memory(_));
+        if let Some(whole) = error.whole() {
+            // Too long for the window. With nowhere to say it, the page still says the cause.
+            let _ = writeln!(io::stderr(), "{whole}");
+        }
         Self::not_drawn(model, &error.to_string(), is_memory)
     }
 }
@@ -437,7 +496,6 @@ pub fn notice(
     cx: &mut Context<ModelView>,
 ) -> impl IntoElement + use<> {
     let colors = palette(cx);
-    let view = cx.entity();
     let paths = notice
         .paths
         .iter()
@@ -458,7 +516,23 @@ pub fn notice(
         .overflow_y_scroll()
         .children(paths)
         .children(sentences);
-    let title = div()
+    let (title, body) = (notice.title.clone(), body.pr(space::SM));
+    unfolding(id, NOTICE, title, body, is_open, on_unfold, cx)
+}
+
+/// A card over the picture whose title unfolds what is under it.
+pub fn unfolding<B: IntoElement>(
+    id: &'static str,
+    width: Pixels,
+    title: SharedString,
+    body: B,
+    is_open: bool,
+    on_unfold: fn(&mut ModelView, bool, &mut Context<ModelView>),
+    cx: &mut Context<ModelView>,
+) -> impl IntoElement + use<B> {
+    let colors = palette(cx);
+    let view = cx.entity();
+    let line = div()
         .flex()
         .items_center()
         .gap(space::SM)
@@ -468,14 +542,14 @@ pub fn notice(
                 .size(px(13.0))
                 .text_color(colors.wait),
         )
-        .child(notice.title.clone());
+        .child(title.clone());
     let lines = Unfolding::new(id, is_open)
-        .label(notice.title.clone())
-        .line(title)
-        .body(body.pr(space::SM))
+        .label(title)
+        .line(line)
+        .body(body)
         .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| on_unfold(view, is_open, cx)));
     floating(cx)
-        .w(NOTICE)
+        .w(width)
         .max_w_full()
         .p(px(3.0))
         // What is done on it is not done on the picture.

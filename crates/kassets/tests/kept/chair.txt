@@ -4,19 +4,14 @@ triangles  29096
 memory     8.4 MB on the card: shapes 1.0 MB, textures 7.3 MB
 
 parts (12)
-  part               triangles  materials
-  chair              0
-    frame            7016       plastic, painted_metal, brushed_metal
-      armrest_left   1620       plastic, painted_metal, rubber
-      armrest_right  1620       plastic, painted_metal, rubber
-      back           4608       fabric, plastic
-      caster_1       1680       plastic, brushed_metal, rubber
-      caster_2       1680       plastic, brushed_metal, rubber
-      caster_3       1680       plastic, brushed_metal, rubber
-      caster_4       1680       plastic, brushed_metal, rubber
-      caster_5       1680       plastic, brushed_metal, rubber
-      gas_lift       1224       plastic, brushed_metal
-      seat           4608       fabric, plastic
+  part              triangles  materials                              the same
+  chair             0
+    frame           7016       plastic, painted_metal, brushed_metal
+      armrest_left  1620       plastic, painted_metal, rubber         ×2: armrest_right (mirrored)
+      back          4608       fabric, plastic
+      caster_1      1680       plastic, brushed_metal, rubber         ×5: caster_2, caster_3, caster_4, caster_5
+      gas_lift      1224       plastic, brushed_metal
+      seat          4608       fabric, plastic
 
 materials (5)
   plastic        textures: colour, metallic, roughness, normal

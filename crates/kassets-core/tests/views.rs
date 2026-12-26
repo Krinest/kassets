@@ -74,7 +74,9 @@ fn a_view_is_kept_and_read_again() {
     // To look writes nothing.
     assert!(!home.path("project/kassets").exists());
 
-    let kept = views.keep(" Across the table ", EYES, -90.0).unwrap();
+    let kept = views
+        .keep(" Across the table ", EYES, -90.0, false)
+        .unwrap();
     assert!(kept.file.starts_with("across-the-table-"), "{}", kept.file);
     assert_eq!(kept.file.len(), "across-the-table-".len() + 4);
     assert_eq!(
@@ -97,7 +99,9 @@ fn a_view_is_kept_and_read_again() {
             distance: value.max(1e-30),
             field_of_view: 1.0 + 1.0 / (value + 1.0),
         };
-        let kept = views.keep(&format!("{at}"), eyes, 725.3 + value).unwrap();
+        let kept = views
+            .keep(&format!("{at}"), eyes, 725.3 + value, false)
+            .unwrap();
         let read = views.open(&kept.file).unwrap();
         assert_eq!((read.eyes, read.direction), (eyes, 725.3 + value));
     }
@@ -109,13 +113,15 @@ fn a_view_is_kept_and_read_again() {
     let read = views.open("table").unwrap();
     assert_eq!(read.eyes.distance, 20.5);
     assert_eq!((read.eyes.height, read.direction), (1.0, 16.0));
-    let same = views.keep_over(&read, read.eyes, read.direction).unwrap();
+    let same = views
+        .keep_over(&read, read.eyes, read.direction, false)
+        .unwrap();
     assert_eq!(home.text(&same), text);
     let eyes = EyeLevel {
         field_of_view: 45.5,
         ..read.eyes
     };
-    let over = views.keep_over(&same, eyes, 35.0).unwrap();
+    let over = views.keep_over(&same, eyes, 35.0, false).unwrap();
     let expected = text.replace("fov=60.0", "fov=45.5").replace("0x10", "35");
     assert_eq!(home.text(&over), expected);
     let named = views.rename(&over, "Bar \"2\"").unwrap();
@@ -126,6 +132,41 @@ fn a_view_is_kept_and_read_again() {
 }
 
 #[test]
+fn a_view_is_kept_with_the_light_of_the_inside() {
+    let home = Home::new();
+    let views = home.views();
+    let kept = views.keep("Room", EYES, 0.0, true).unwrap();
+    let text = home.text(&kept);
+    assert!(
+        text.ends_with("direction = 0\nlight = \"inside\"\n"),
+        "{text}"
+    );
+    assert!(kept.is_inside);
+    assert_eq!(views.open(&kept.file).unwrap(), kept);
+    let usual = views.keep_over(&kept, EYES, 0.0, false).unwrap();
+    assert!(!usual.is_inside);
+    assert_eq!(home.text(&usual), text.replace("inside", "usual"));
+
+    // A line that is not there comes before the others, which keep every byte.
+    let by_hand = "# mine\r\nname = 'Hall' # long\r\nheight = 1.20\r\ndistance = 2.5\r\n\
+                   fov = 45\r\ndirection = 0\r\n";
+    home.by_hand("hall", by_hand);
+    let read = views.open("hall").unwrap();
+    assert!(!read.is_inside);
+    let inside = views.keep_over(&read, EYES, 0.0, true).unwrap();
+    let expected = by_hand.replace("height", "light = \"inside\"\r\nheight");
+    assert_eq!(home.text(&inside), expected);
+
+    // One that is not known is the usual one, and stays as long as nobody chooses another.
+    let later = by_hand.replace("fov", "light = \"dusk\"\r\nfov");
+    home.by_hand("hall", &later);
+    let read = views.open("hall").unwrap();
+    assert!(!read.is_inside);
+    let same = views.keep_over(&read, EYES, 0.0, false).unwrap();
+    assert_eq!(home.text(&same), later);
+}
+
+#[test]
 fn a_view_is_the_same_from_any_folder_of_the_project() {
     let home = Home::new();
     // Without anything of Kassets above, the opened folder is the project.
@@ -133,14 +174,14 @@ fn a_view_is_the_same_from_any_folder_of_the_project() {
     assert_eq!(home.from("project/seats").root(), seats);
 
     // The views alone say where the project is.
-    let kept = home.views().keep("Table", EYES, 0.0).unwrap();
+    let kept = home.views().keep("Table", EYES, 0.0, false).unwrap();
     for folder in ["project", "project/seats", "project/seats/wood"] {
         let views = home.from(folder);
         assert_eq!(views.root(), home.path("project"));
         assert_eq!(views.open(&kept.file).unwrap(), kept);
     }
     home.from("project/seats/wood")
-        .keep("Bar", EYES, 0.0)
+        .keep("Bar", EYES, 0.0, false)
         .unwrap();
     assert_eq!(names(&home.views()), ["Bar", "Table"]);
     assert!(!seats.join("kassets").exists());
@@ -156,8 +197,10 @@ fn a_view_is_the_same_from_any_folder_of_the_project() {
 fn two_views_of_the_same_name_are_told_apart() {
     let home = Home::new();
     let views = home.views();
-    let first = views.keep("Table", EYES, 0.0).unwrap();
-    let second = views.keep("Table", EyeLevel::default(), 0.0).unwrap();
+    let first = views.keep("Table", EYES, 0.0, false).unwrap();
+    let second = views
+        .keep("Table", EyeLevel::default(), 0.0, false)
+        .unwrap();
     assert_ne!(first.file, second.file);
     assert_eq!(names(&views), ["Table", "Table"]);
     assert_eq!(views.open(&first.file).unwrap().eyes, EYES);
@@ -199,7 +242,7 @@ fn a_view_that_makes_no_sense_is_refused() {
         let why = views.open("wrong").unwrap_err().to_string();
         assert!(why.contains(said), "{text}: {why}");
         // It does not stop the others, and is not written over.
-        let kept = views.keep("Other", EYES, 0.0).unwrap();
+        let kept = views.keep("Other", EYES, 0.0, false).unwrap();
         let listed = views.list().unwrap();
         assert_eq!(listed.views, std::slice::from_ref(&kept));
         assert_eq!(listed.unread.len(), 1);
@@ -217,7 +260,7 @@ fn a_view_that_makes_no_sense_is_refused() {
         let text = format!("{text}# mine\n");
         fs::write(&path, &text).unwrap();
         for done in [
-            views.keep_over(&read, EYES, 1.0).map(drop),
+            views.keep_over(&read, EYES, 1.0, false).map(drop),
             views.rename(&read, "Bar").map(drop),
             views.delete(&read).map(drop),
         ] {
@@ -261,11 +304,11 @@ fn a_view_that_makes_no_sense_is_refused() {
         ),
         (EYES, f32::INFINITY),
     ] {
-        let kept = views.keep("Table", eyes, direction);
+        let kept = views.keep("Table", eyes, direction, false);
         assert!(matches!(kept, Err(ViewError::Number(_))), "{kept:?}");
     }
     for name in ["", " \t", "a\nb", long.as_str()] {
-        let kept = views.keep(name, EYES, 0.0);
+        let kept = views.keep(name, EYES, 0.0, false);
         let is_said = matches!(kept, Err(ViewError::Kept(KeptError::NotAName)));
         assert!(is_said, "{kept:?}");
     }
@@ -289,11 +332,11 @@ fn a_view_cannot_take_a_name_of_the_command_line() {
         "Three_Quarters",
     ];
     for name in TAKEN.into_iter().chain(others) {
-        let kept = views.keep(name, EYES, 0.0);
+        let kept = views.keep(name, EYES, 0.0, false);
         assert!(matches!(kept, Err(ViewError::Taken(_))), "{name}: {kept:?}");
     }
     assert!(!home.path("project/kassets").exists());
-    let kept = views.keep("Front desk", EYES, 0.0).unwrap();
+    let kept = views.keep("Front desk", EYES, 0.0, false).unwrap();
     let named = views.rename(&kept, "FRONT");
     assert!(matches!(named, Err(ViewError::Taken("front"))), "{named:?}");
     assert_eq!(views.open(&kept.file).unwrap(), kept);
@@ -309,7 +352,7 @@ fn a_view_cannot_take_a_name_of_the_command_line() {
 fn a_deleted_view_is_put_back() {
     let home = Home::new();
     let views = home.views();
-    let kept = views.keep("Table", EYES, 0.0).unwrap();
+    let kept = views.keep("Table", EYES, 0.0, false).unwrap();
     let odd = format!("# mine\r\n{}", home.text(&kept));
     fs::write(home.file(&kept), &odd).unwrap();
     let read = views.open(&kept.file).unwrap();
@@ -337,17 +380,17 @@ fn what_was_written_last_is_taken_back() {
     let home = Home::new();
     let views = home.views();
     let made = views.not_there();
-    let kept = views.keep("Table", EYES, 0.0).unwrap();
+    let kept = views.keep("Table", EYES, 0.0, false).unwrap();
     // Nothing is left of the first one, nor of its folders.
     views.take_back(&kept, None, &made).unwrap();
     assert!(!home.path("project/kassets").exists());
 
-    let kept = views.keep("Table", EYES, 0.0).unwrap();
+    let kept = views.keep("Table", EYES, 0.0, false).unwrap();
     let odd = format!("# mine\r\n{}", home.text(&kept));
     fs::write(home.file(&kept), &odd).unwrap();
     let read = views.open(&kept.file).unwrap();
     let renamed = views.rename(&read, "Bar").unwrap();
-    let over = views.keep_over(&renamed, EYES, 90.0).unwrap();
+    let over = views.keep_over(&renamed, EYES, 90.0, false).unwrap();
     views.take_back(&over, Some(&renamed), &[]).unwrap();
     assert_eq!(views.open(&kept.file).unwrap(), renamed);
     views.take_back(&renamed, Some(&read), &[]).unwrap();
@@ -369,7 +412,7 @@ fn no_link_is_followed_to_a_view() {
     use std::os::unix::fs::symlink;
     let home = Home::new();
     let views = home.views();
-    let kept = views.keep("Table", EYES, 0.0).unwrap();
+    let kept = views.keep("Table", EYES, 0.0, false).unwrap();
     let is_link = |done: Result<(), ViewError>| {
         let is_said = matches!(done, Err(ViewError::Kept(KeptError::Link(_))));
         assert!(is_said, "{done:?}");
@@ -378,7 +421,7 @@ fn no_link_is_followed_to_a_view() {
     fs::rename(home.file(&kept), &away).unwrap();
     symlink(&away, home.file(&kept)).unwrap();
     is_link(views.open(&kept.file).map(drop));
-    is_link(views.keep_over(&kept, EYES, 9.0).map(drop));
+    is_link(views.keep_over(&kept, EYES, 9.0, false).map(drop));
     is_link(views.delete(&kept).map(drop));
     assert_eq!(views.list().unwrap().unread.len(), 1);
     assert!(fs::read_to_string(&away).unwrap().contains("Table"));
@@ -386,7 +429,7 @@ fn no_link_is_followed_to_a_view() {
     let folder: &Path = &home.path("project").join(VIEWS);
     fs::remove_dir_all(folder).unwrap();
     symlink(home.path("project/seats"), folder).unwrap();
-    is_link(views.keep("Bar", EYES, 0.0).map(drop));
+    is_link(views.keep("Bar", EYES, 0.0, false).map(drop));
     is_link(views.list().map(drop));
     let seats = fs::read_dir(home.path("project/seats")).unwrap();
     assert_eq!(seats.count(), 1);

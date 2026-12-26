@@ -21,7 +21,11 @@ impl ModelView {
         self.panel.said().of?;
         let shown = self.shown.as_ref()?;
         let facts = &shown.facts;
-        let memory = (*shown.ready).as_ref().on_card();
+        // As `ka inspect` counts it: without the zones.
+        let memory = match &shown.read {
+            Some(read) => read.prepared.on_card(),
+            None => (*shown.ready).as_ref().on_card(),
+        };
         let missing = facts.textures.iter().filter(|it| it.source == "missing");
         let textures = match (facts.textures.len(), missing.count()) {
             (0, _) => "None".to_owned(),

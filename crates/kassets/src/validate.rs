@@ -342,13 +342,15 @@ pub fn check(
     let memory = memory(folder, &reading.model, &Limits::default());
     let over = allowed.judge(file, &facts, &reading.model, folder, || memory);
     let mut findings = mem::take(&mut facts.findings);
+    findings.retain(|finding| !allowed.replaces(finding));
     findings.extend(over);
     if !of_model.is_empty() {
         let places = Places::of(&reading.model);
         for (summary, variant) in of_model {
             let name = variants::called(&summary, &variant);
-            let gone = variants::gone(&places, &Known::default(), &variant.changes).into_iter();
-            findings.extend(gone.map(|gone| tries::gone_in(&name, gone)));
+            let known = Known::default();
+            let gone = variants::gone(&reading.model, &places, &known, &variant.changes);
+            findings.extend(gone.into_iter().map(|gone| tries::gone_in(&name, gone)));
         }
     }
     Ok(Found {
@@ -692,8 +694,9 @@ fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
             FindingKind::FlatUvs,
         ];
         let limit = finding.limit.as_ref();
-        let is_density = limit.is_some_and(|limit| limit.name == Kind::Density.name());
-        if !is_density && !of_part.contains(&finding.kind) {
+        let kind = limit.and_then(|limit| Kind::named(limit.name));
+        let is_of_picture = kind.is_some_and(Kind::is_of_pictures);
+        if !is_of_picture && !of_part.contains(&finding.kind) {
             return true;
         }
         parts += 1;

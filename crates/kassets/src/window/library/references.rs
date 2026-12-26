@@ -85,12 +85,12 @@ pub(super) fn write(
             file,
             name,
             picture,
-            sight,
+            stood,
             placed,
         } => {
             let model = model.unwrap_or_else(|| folder.root().join(&*file));
             let made = references.not_there();
-            let now = references.add(&model, &name, &picture, sight, placed)?;
+            let now = references.add(&model, &name, &picture, stood, placed)?;
             Step::Kept {
                 file,
                 now: Arc::new(now),
@@ -100,11 +100,11 @@ pub(super) fn write(
         Writing::Save {
             file,
             over,
-            sight,
+            stood,
             placed,
         } => Step::Saved {
             file,
-            now: Arc::new(references.keep_over(&over, sight, placed)?),
+            now: Arc::new(references.keep_over(&over, stood, placed)?),
             before: over,
         },
         Writing::Rename(before, name) => Step::Renamed {
@@ -390,14 +390,14 @@ impl Library {
             return;
         };
         let is_there = self.view.update(cx, |view, cx| {
-            let sight = view.laying().and_then(|laying| {
+            let stood = view.laying().and_then(|laying| {
                 let kept = laying.kept.as_ref().filter(|it| it.file == reference.file);
-                kept.and(laying.sight)
+                kept.and(laying.stood)
             });
-            if let Some(sight) = sight {
-                view.look_from(file.clone(), sight, cx);
+            if let Some(stood) = stood {
+                view.look_from(file.clone(), stood, cx);
             }
-            sight.is_some()
+            stood.is_some()
         });
         if is_there {
             return;
@@ -412,10 +412,10 @@ impl Library {
                 let title = format!("The picture of {} cannot be read", shown(&reference.name));
                 toast(Toast::failure(title).detail(sentence_of(&why)), cx);
                 // Its camera serves all the same.
-                let sight = reference.sight;
+                let stood = reference.stood;
                 library
                     .view
-                    .update(cx, |view, cx| view.look_from(file, sight, cx));
+                    .update(cx, |view, cx| view.look_from(file, stood, cx));
             }
         };
         self.read_picture(read, then, cx);

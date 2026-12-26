@@ -71,7 +71,7 @@ pub fn lost_but(places: &Places, known: &Known, all: &[&Changes]) -> Vec<Lost> {
     let mut said = Said::default();
     for (rank, changes) in all.iter().enumerate() {
         for (target, whole) in &changes.by_target {
-            if places.has(target) {
+            if places.has(target) || places.waits_for_zones(target) {
                 said.add(places, target);
                 continue;
             }
@@ -182,7 +182,9 @@ fn number_of(place: &Target) -> u64 {
 /// The part that is gone, in a place that is not found.
 fn gone_in(places: &Places, target: &Target) -> Target {
     match target {
-        Target::Object(object) | Target::MaterialOf { object, .. }
+        Target::Object(object)
+        | Target::MaterialOf { object, .. }
+        | Target::Zone { object, .. }
             if places.object(object).is_none() =>
         {
             Target::Object(object.clone())
@@ -233,7 +235,7 @@ type Found = Vec<(Target, Reason)>;
 impl<'a> Names<'a> {
     fn of(places: &'a Places, said: &'a Said) -> Self {
         let steps = places.names().iter().map(|name| plain(name)).collect();
-        let is_free = |part: &usize| !said.parts.contains(part);
+        let is_free = |part: &usize| !said.parts.contains(part) && !places.is_zone(*part);
         let mut names = Self {
             places,
             said,
@@ -266,7 +268,8 @@ impl<'a> Names<'a> {
             Target::Object(path) => self.like_object(path, set),
             Target::Material(key) => self.like_material(key),
             Target::MaterialOf { object, .. } => self.like_worn(object),
-            Target::Model => Found::new(),
+            // A zone is found by its place: no other one may be it.
+            Target::Model | Target::Zone { .. } => Found::new(),
         }
     }
 

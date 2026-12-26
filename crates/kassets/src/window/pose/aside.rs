@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::{COVER, Motion, PANEL};
 use kassets_core::glam::Vec3;
+use kassets_core::model::Bounds;
 use kassets_render::Camera;
 
 use super::{Moment, Pose, ROOM, keep_above};
@@ -153,6 +154,7 @@ impl Pose {
 
     /// Is beside the same thing as another pose, at once.
     pub fn share_room(&mut self, other: &Self) {
+        self.has_grown();
         self.share_company(other);
         let taken = other.aside.taken;
         self.cover(taken, (taken > 0.0) != (self.aside.taken > 0.0));
@@ -188,6 +190,10 @@ impl Pose {
 
     /// Goes where the model has to be, if it does not go there already.
     pub(super) fn glide(&mut self, over: Duration, at: Moment) {
+        if self.is_waiting() {
+            // With the camera, once the model has its size.
+            return;
+        }
         let (across, back) = self.aim();
         for (motion, to) in [
             (&mut self.aside.across, across),
@@ -242,11 +248,15 @@ impl Pose {
 
     /// Whether all of the model is in the picture, the panel left aside.
     pub(super) fn is_whole(&self) -> bool {
-        let camera = self.wanted();
+        self.holds(&self.wanted(), &self.both())
+    }
+
+    /// The same for a camera, and for the box of all that has to be seen.
+    pub(super) fn holds(&self, camera: &Camera, both: &Bounds) -> bool {
         let [right, up, back] = camera.axes();
         let eye = camera.eye();
         let seen = (camera.field_of_view.to_radians() / 2.0).tan();
-        let (both, aspect) = (self.both(), self.part_of(self.aspect));
+        let aspect = self.part_of(self.aspect);
         let across = if self.is_beside() {
             0.0
         } else {
@@ -352,7 +362,6 @@ impl Pose {
 #[cfg(test)]
 mod tests {
     use gpui_design_system::motion::HOVER;
-    use kassets_core::model::Bounds;
     use kassets_render::View;
 
     use super::*;

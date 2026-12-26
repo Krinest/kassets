@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::Bounds;
+use kassets_core::facts::Size;
 use kassets_render::thumbnails::{Cache, HEIGHT, Made, Maker, Reason, Thumbnail, WIDTH};
 use kassets_render::{Filter, Picture};
 
@@ -70,7 +71,13 @@ impl Maker for Painter {
             },
             _ => Thumbnail::Picture(Arc::new(picture)),
         };
-        Made::Right(picture, Sources::default())
+        let is_shown = matches!(picture, Thumbnail::Picture(_));
+        let size = is_shown.then_some(Size {
+            width: 1.0,
+            depth: 1.0,
+            height: 1.0,
+        });
+        Made::Right(picture, size, Sources::default())
     }
 }
 

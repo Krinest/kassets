@@ -15,6 +15,7 @@ no script made are apart, in [`Files`](#the-files). In a folder without a script
 | Several: all those on the way | Shift and click | Shift and the same keys |
 | One more, or one less | Ctrl and click | |
 | All those of the list | | Ctrl A |
+| [`Size…`](#several-at-once) | The right button | The menu key, or Shift F10 |
 | Back to one | Click | Escape |
 | Open it in its own tab | Double click | Enter |
 | From the list to the grid, and back | The button beside the search | G |
@@ -36,6 +37,20 @@ When a folder opens, the model that was looked at last is shown again, or that f
 A file that a script exported is not in the list, nor in `Files`, nor in a category, nor found by a search: it is
 [under its script](#exporting-a-script).
 
+### Without a folder
+
+Started from the menu of the desktop, or by `ka` alone, the window lists the folders that were opened, and reads
+nothing until one is chosen. The last one is the first of the list, with the keyboard on it.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open one | Click | Enter |
+| Another one | | ↑ ↓, Page Up, Page Down, Home, End |
+| Any other folder | `Open folder` | Ctrl O |
+
+Each has its name and its whole path. One that is not there any more is not in the list: what was kept of it stays,
+and it is back with it. There are 20 at most. Without any, the window says that no folder is opened.
+
 ## The files
 
 `Files` is under the categories, with how many there are, when a folder has scripts and files that none of them
@@ -49,7 +64,8 @@ looked at stays so: the list goes where it is. The rules of `kassets.toml` do no
 ## The categories
 
 They are a column at the left of the list, each with how many models it has. `All` is over them, then
-the [favourites](#the-favourites) when there are some, and the lists of both are cut by category. What
+the [favourites](#the-favourites) when there are some, and the lists of both are cut by category, then
+[`Corrected`](#those-that-are-corrected) when the project corrects a size. What
 is chosen in the column is what the list is about. [`Checks`](#checking-the-project) is just over them: its list
 is of what is wrong.
 
@@ -61,7 +77,7 @@ is of what is wrong.
 | Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
 | Rename a category | Two clicks | F2 |
 | Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
-| `Rename`, `As the folders`, [`Limits…`](#the-limits-of-the-project) | The right button, on `All` too | The menu key, or Shift F10 |
+| `Rename`, `As the folders`, [`Limits…`](#the-limits-of-the-project), [`Size…`](#several-at-once) | The right button, on `All` too | The menu key, or Shift F10 |
 | Undo | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 The models that are chosen are carried together, with how many they are. Another one is carried
@@ -169,8 +185,9 @@ The line between the list and the picture goes from the one to the other, and so
 the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
-instead of the name of a view, and `Sizes` a ruler. `Smooth` or `Sharp` is the last word that becomes an
-icon. In the narrowest picture the light and the middle have no button: L, 0 and the mouse are left.
+instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
+that becomes an icon. In the narrowest picture the sizes, the light and the middle have no button: S, L,
+Shift I, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -626,6 +643,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Move | Drag with the right or the middle button, or with Shift | Shift ← → ↑ ↓ |
 | Closer, further | Wheel, toward the pointer | + − |
 | Turn the light | Drag with Ctrl | L, Shift L |
+| [`Inside`](#the-light-of-the-inside): light what is under a roof, or no longer | The bar | Shift I |
 | Centre: the whole model, from the same side | Double click beside the model | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
@@ -640,6 +658,15 @@ the window changes size. Once the model is turned, moved or brought closer by ha
 and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
+
+### The light of the inside
+
+The usual light comes from outside of the model: a closed room is nearly black. `Inside`, in the bar beside the
+light, or Shift I, lights it from every side, as [`ka render --light inside`](cli.md#the-light-of-the-inside) does,
+and leaves its roof where it is. It has no direction: the light does not turn meanwhile, and is found again as it was.
+
+It is kept with the camera of each tab, and with [a view](#a-view-under-a-name). The small pictures of the list
+are always in the usual light.
 
 ### Smooth or sharp
 
@@ -785,7 +812,7 @@ the second click lands where the first one did. Only a model that the list would
 it is in, its material and on how many objects of the model that one is, then [what changes
 it](#changing-a-part).
 
-Of a model of more than 24 parts, the objects come folded and the list has a search, which looks in
+When the list has more than 24 lines to choose, the objects come folded and it has a search, which looks in
 the names of the objects and of the materials. Escape goes from it to the list. When nothing is
 found, it says `“velvet” is not in chair`.
 
@@ -798,6 +825,10 @@ is the same, and what is missed: [`same.md`](same.md).
 
 Two parts of the same name are told apart as in [`changes.md`](changes.md): `leg` and `leg#2`. One
 without a name is `#1`.
+
+**A part is an object**, here as in `ka inspect` and in [the limits](kassets-toml.md#limits): a chair of 12 objects has
+`12 parts`, though the list has a line for each material of those that wear several. Those lines are chosen as the
+others, and are said by their name: `2 parts, 1 material`.
 
 What is chosen is of the model that is shown. It holds when that one is saved by another tool, for the
 parts that keep their names, and goes away with another model.
@@ -869,6 +900,51 @@ hidden.
 **The outline goes away while the pointer is on a control**, or once one was used: a colour is not
 judged with a white line around it. It comes back with the pointer in the picture, or with another
 choice.
+
+## Choosing a zone
+
+A model is often one mesh with one material: its seat is neither an object nor a material. A
+[zone](zones.md) is chosen on the shape, and is then a part like the others.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open the page | The lasso beside the name of the part, or `A zone of it` in the menu of its row | Z |
+| By a region, or with a brush | `Region`, `Brush` | R, B |
+| Take a region | Click on it | Space, on what is in the middle of the picture: a cross shows it |
+| How far it goes | `Reach` | [ and ] |
+| Paint | Drag | Space, for one touch of the brush in the middle |
+| Add, or take away | `Add`, `Take away`; Alt held is the other one | + and −; Alt held is the other one |
+| How large the brush is | `Size` | [ and ] |
+| Take back what was done last, do it again | The two arrows at the bottom of the panel | Ctrl Z; Ctrl Shift Z |
+| Done | `Done` | Enter |
+| Leave, and keep nothing | `Cancel`, or the arrow at the top | Escape |
+| Correct a zone | The lasso, once it is chosen; `Correct the zone` in its menu | Z |
+| Name it | Click twice on its row; `Rename` in its menu | F2 |
+| Remove it, with what is set on it | `Remove` in its menu | Delete, in the list |
+
+**Stripes over the picture say what is taken**, and the model is as it was under them. They are where the zone
+is, with its soft edge. Turning the model goes on: with the brush, by a drag that starts beside the object.
+
+**The region stops at the hollows.** `Reach` goes from nothing to the whole loose piece, and its first value is
+where going further takes the least more. It is the one of the last region, and a region is only added: the
+brush takes away.
+
+**Nothing is changed until it is `Done`**, and then all of it is one step to undo: the regions, the strokes and
+the reach. The zone is called `Zone 1`, or the next number, and is chosen in the list under what it is on.
+Corrected, it keeps its name, its place and all that is set on it.
+
+**It is drawn once the model has it.** That is found away from the window, and until then the stripes stay. A model
+whose changes have zones is shown with them from its first picture; a variant that is chosen, or only
+pointed at, is seen with its own as soon as they are found. While a hand changes the setting of a script, the
+model comes without its zones, and has them again once the hand rests.
+
+A zone that finds nothing any more, or one of whose steps does not, is said in the corner of the picture where
+[the parts that are gone](#a-part-that-is-gone) are, in the words of `ka render`. It is kept.
+
+A model has 64 zones at most, and a zone 1,000 steps and 20,000 places: past that, the page says so and takes no
+more. What makes a zone is about the model as it is, so the page closes, and keeps nothing, when the model is
+saved by another tool, when another variant or another model is chosen, and when a comparison begins. The
+model of a script has no such page: who writes it makes a part instead. The zones that it has are drawn.
 
 ## Putting layers over a part
 
@@ -1111,6 +1187,47 @@ What something else has changed since is neither renamed nor deleted, and it is 
 and a deletion can then be undone later. The last thing that was done is undone first: a step of a trial made
 since comes before.
 
+## A part that is gone
+
+A script that does not make a part any more, or a file that was exported again without it, leaves what was set on
+that part without a place. A line over the picture says how many there are, for what is worn, and unfolds on each:
+its name, struck, what was set on it, and the part that [may be it](changes.md#a-part-that-is-gone).
+
+| | What it does |
+|---|---|
+| `Give to seat_01` | That part takes it. It has its outline in the picture while the button is pointed at |
+| The target, then a click on a part, in the picture or in the list | The one that is clicked takes it. Escape gives up |
+| `Undo`, in the message, or Ctrl Z | All the files are as they were, to the byte |
+
+- **It is given in every variant of the model that lost the same part, and in what is tried on them**, in one step.
+  The message says in how many. When one of their files cannot be written, none is.
+- **Nothing is given before a click.** When several parts are as likely, or when two that are gone may be the same
+  one, they are only named, and the target chooses.
+- What the new part has of its own stays, and what both say otherwise still waits on the one that is gone.
+- With the keys: the target, then the arrows in the list of the parts, then Enter.
+- A part that another setting of the script [brings back](scripts.md#a-part-that-sleeps) is not said.
+- What was tried comes back without its steps: Ctrl Z goes over what was given as a whole.
+
+## A model that is gone
+
+**Its variants stay**, at the end of those of the [library](#the-variants-in-the-library), under its name, struck. They
+keep the picture they had as long as the window is open. The one that is chosen says what became of its model, over
+its last picture or in its place:
+
+- **It is looked for in the project by its [content](variants.md#content-the-number-of-the-model)**, away from the
+  window, again each time a model comes or goes. When one model is the same, `Give to` proposes it. When several are,
+  they are named, and none is proposed. The pictures of its variants are then those of the model that was found.
+- **`Another model`** lists others: those that are the same, those that the search of the library finds, then
+  those whose name is the most like it. There are 60 at most: any other one is reached by typing its name in the
+  search first.
+
+All its variants go to that model together, with what is tried on them, in one step that `Undo` and Ctrl Z take back.
+Nothing goes anywhere before a click. What was tried on the model itself goes with them, unless something else is
+tried on the other one: it then waits, and it is said.
+
+A script whose text was edited is still at its path: it is no other model. `ka variants give` does
+[the same](cli.md#variants).
+
 ## What is tried is not lost
 
 A trial belongs to its model, or to one of its variants, not to a tab nor to the window. It is written
@@ -1126,9 +1243,10 @@ says that something is not kept, and the cross is there again under the pointer 
 same dot is on the model in the list and in the grid.
 
 **A file saved by another tool** takes its trial back: each change finds its part by its names. Those
-of a part that is not in the file any more are not lost. They are said over the picture, in a line
-that unfolds on their places and what was changed there, and they come back with the part. A model
-that is renamed or moved does not find its trial again; the file of the trial stays.
+of a part that is not in the file any more are not lost. They are said over the picture, where they
+can be [given to another part](#a-part-that-is-gone), and they come back with the part. A model
+that is renamed or moved does not find its trial again; the file of the trial stays, and goes with its
+[variants](#a-model-that-is-gone) when they are given.
 
 **What cannot be written is said once**, with why: the disk is full, or it is not allowed there. The
 file that was there is whole, and the trial goes on in the window. It is tried again by itself after two
@@ -1204,9 +1322,10 @@ model: it serves them all, a comparison, and `ka render --view`.
 | Delete it | Its menu | Delete in the list |
 | Undo any of them | `Undo`, in the message | Ctrl Z, as long as the folder is open |
 
-**The button takes the name of the view that is worn**, as long as its numbers and its side are those of the
-view. Turned around, or with another number, it is the eye level again, and `Keep` is back: nothing is
-written before it is asked for. The first line of the list is the usual eye level, from the side that is seen.
+**The button takes the name of the view that is worn**, as long as its numbers, its side and its light, [the one
+of the inside](#the-light-of-the-inside) or not, are those of the view. Turned around, or with another number,
+it is the eye level again, and `Keep` is back: nothing is written before it is asked for. The first line of the
+list is the usual eye level, from the side that is seen.
 The line of a view says its side after its numbers: the name of the nearest one, up to 5° away, or the degrees.
 
 **The name of the view it comes from is proposed**, and `Replace` says that its numbers are the ones that
@@ -1228,6 +1347,89 @@ for both to be seen, but not at eye level, where the numbers hold it.
 The figure is made in the background like the model, and comes with it when another one is chosen.
 
 The lines and the figure are of the window: `ka render` makes the picture of the model alone.
+
+### Correcting the size
+
+A number of the picture is a field: the real length of that side is typed where it is read, and the
+[project corrects](kassets-toml.md#scale) the size of this model, as [`ka size`](cli.md#size) does.
+
+| | Mouse | Keys |
+|---|---|---|
+| Type a length | Click on the number | Tab to it, then Enter |
+| Keep it | | Enter |
+| Give up | Click elsewhere | Escape |
+| The next side, the one before | | Tab, Shift Tab |
+| Take back what this model has of its own | The round arrow, at the end of the field | |
+| Give the model back as its file | `×0.89`, over the picture, then `As its file` | |
+| Undo | `Undo` of the message | Ctrl Z |
+
+- Without a unit, a length is in the one that was read. `77 cm`, `0.8 m` and `770 mm` are understood.
+- The two other numbers follow what is typed. **Only Enter writes**: a field that is left, or another one
+  that is opened, changes nothing.
+- The factor is from what the file says, never from the size already corrected. It has no more digits than
+  it takes for the three sides to read as they were asked, to the millimetre: `0.885`.
+- A length that is not above 0, or out of what `ka size` takes, is refused in the field, which says why.
+- `×0.89` says that the project corrects the model, by its own line or by the one of a folder. When it is a
+  folder, only this model is given back: it has the line `1`, and the others stay as they are.
+- The line is of the project: the variants and what is tried do not change. It is taken back as long as
+  nothing else has changed it since.
+- The numbers of a [script](scripts.md) are only read: it says its size in metres.
+
+**The model takes its size at once**, before its file is read again. When `kassets.toml` is not understood or
+cannot be written, it goes back to the size it had, and it is said why.
+
+**The model changes, then the view.** The camera waits while the model grows or shrinks beside what does not.
+It only goes with a model that would leave the picture, or be lost in it. Then a view that is chosen frames
+the model again, and a camera held by the hand stays, unless it had to move. At eye level, the eyes keep
+their height and their distance, and look at the new middle. A line that something else writes is followed
+in the same way, and a tab that was not shown comes back as it was left.
+
+### Several at once
+
+A folder, or several models, have their size corrected in a row of the bar. It opens from:
+
+- `Correct…`, over the picture of a model that is under a centimetre or over a kilometre;
+- `Size…`, in the menu of a model of the list, of those that are chosen together, or of a category, and in the one
+  of `×100` over the picture.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open the row for what is chosen, or for the category in the column | `Size…` | Shift S |
+| For whom | The list at the start of the row | In the field: ↑ ↓ |
+| How many times, or a length | `×0.01` to `×100`; `Width`, `Depth`, `Height` for a length | `100`, `77 cm` |
+| See the others | Click on them in the list | In the list: ↑ ↓ |
+| Correct | `Correct 271` | Enter, from the field, the list or the picture |
+| Give up | The cross | Escape |
+| Undo | `Undo` of the message | Ctrl Z |
+
+- The row says for whom, what the files say, how many times that, what it gives, and how many models change. For
+  several, the lengths are those of the longest sides, from the least to the most.
+- **What is tried is seen, and not written.** The model takes its size at once, beside something of a known size, and so
+  does each one that is looked at next. Escape gives all back: the size, the view and what was chosen.
+- **For whom** is what is chosen, then each folder that it is in, up to the opened one. Folders that hold the same models
+  are one line, the highest. The row opens on what corrects the model already.
+- **A folder has one line in `kassets.toml`**, for those that are added later too, and **models have a line each**: the
+  row says which of the two it is. A category is a folder when one holds all its models and no other.
+- **A folder takes a factor, never a length**: its models would all have the same one. Several models take a length, and
+  each has its own factor.
+- A model that has its own line keeps it, as those of a folder inside that has one. They are not counted, and the row
+  says how many they are. Models that are chosen themselves are all corrected.
+- A [script](scripts.md) says its own size: it is not counted, and it is said when some are among them.
+- The sizes are those of the small pictures, which are made in the background. The row says how many are not known yet:
+  such a model takes a factor, and no length.
+- For one model whose size is strange, the row proposes a factor, and the highest folder where a quarter of the models
+  are as strange and none has an ordinary size. Not a folder where a size is not known yet. Nothing is written for it.
+- All of it is written at once, and is one step to undo. A line that something else has changed since stays.
+- When `kassets.toml` is not understood, the row does not open, and it is said why. When it cannot be written, the model
+  goes back to the size it had.
+- Another tab, or another change of a size, closes the row and keeps nothing. The model it is
+  [compared](#comparing-two-models) with only changes once it is written.
+
+### Those that are corrected
+
+`Corrected`, under `Favourites`, has the models whose size the project corrects, together by what corrects them: each
+folder with its factor, then those that have a line of their own. It is not there when there is none. A model that a
+line says to be as its file is not in it.
 
 ## Comparing two models
 
@@ -1284,7 +1486,9 @@ window: it is not among what [is not lost](#what-is-tried-is-not-lost).
 
 **Kept, it has the camera with it.** Chosen again, the view goes back there. Turning the model is no change of the
 reference: `Its camera` comes in the line, and goes back. What is changed since, its place, its opacity or its camera
-by `Take this camera`, is `Not saved` until `Save`. All of it is [two files of the project](references.md).
+by `Take this camera`, is `Not saved` until `Save`. The view goes with a model
+[whose size is corrected](references.md#on-a-model-whose-size-is-corrected), and that is no change of the reference.
+All of it is [two files of the project](references.md).
 
 Beside, the model and the picture have half of the view each, as two models that are
 [compared](#comparing-two-models), and a named view is framed for its half. Over, the model is in the middle of the
@@ -1303,6 +1507,13 @@ When the card is lost three times within a minute, without ten seconds of pictur
 the model may be what stops it. A page says so in the place of the picture, and nothing more is drawn there
 before `Try again`, or the next sleep. The list, the panel, the texts and the keys go on, and what is tried
 is kept.
+
+### Without Vulkan
+
+Where a window is refused Vulkan, it is drawn with OpenGL, which lacks what the light of a model needs: the driver
+of the card is not there, or the desktop itself draws without the card. A page says it once in the place of the
+picture, with the name of what draws. No small picture is made, and none says why. The list, the panel, the
+checks and the exports go on.
 
 ## Keyboards
 
@@ -1353,7 +1564,7 @@ What the window holds in the memory of the machine, beside what is on the card:
 | What | Until when |
 |---|---|
 | The decoded pixels of a model: four bytes each, and a third more for the smaller levels | The card has them, or another model is given before they were sent |
-| The files of its textures as they were read, and its shapes | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
+| The files of its textures as they were read, and its shapes: once to be drawn, once to be given [zones](#choosing-a-zone) | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
 | The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
 | The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
 

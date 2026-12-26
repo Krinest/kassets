@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use std::mem;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
@@ -27,6 +28,7 @@ use super::changing::eye;
 use super::knowing::sign;
 use super::script::{NOT_SAVED, NeedsRoom};
 use super::{ModelView, moment};
+use crate::window::card::Ready;
 use crate::window::choice::How;
 use crate::window::parts::{Said, Twins, WHOLE};
 use crate::window::variants::NOT_KEPT;
@@ -251,6 +253,7 @@ impl ModelView {
         }
         let was_there = self.has_parts_keys(window, cx);
         self.shut_textures(cx);
+        self.choosing.leave();
         self.changing.pointed = None;
         self.panel.is_wanted = true;
         if was_there {
@@ -288,6 +291,14 @@ impl ModelView {
         self.chose_by_hand(cx);
     }
 
+    /// A row is clicked: it takes what a part that is gone had, when that is to be given.
+    fn click_part(&mut self, part: usize, how: How, cx: &mut Context<Self>) {
+        match self.giving.is_taking() {
+            true => self.give_to_row(part, cx),
+            false => self.choose_part(part, how, cx),
+        }
+    }
+
     /// By the hand: it stays so, from a model to the next and at the next start.
     pub fn turn_panel(&mut self, is_open: bool, cx: &mut Context<Self>) {
         if is_open {
@@ -296,6 +307,7 @@ impl ModelView {
             self.panel.close();
             // What would bring it back.
             self.parts.clear();
+            self.choosing.leave();
             self.keeping.give_up();
             self.close_limits(cx);
         }
@@ -309,6 +321,9 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.is_choosing_a_zone() {
+            return self.zone_key(pressed, window, cx);
+        }
         if !self.is_typed(window, cx) && self.look_key(pressed, window, cx) {
             return true;
         }
@@ -354,6 +369,10 @@ impl ModelView {
             self.turn_side(false, false, window, cx);
         }
         match pressed.key.as_str() {
+            "enter" if self.giving.is_taking() => match self.parts.on() {
+                Some(part) => self.give_to_row(part, cx),
+                None => return false,
+            },
             "enter" if self.texturing.is_in_list(window) => self.take_hot(window, cx),
             "delete" if self.texturing.is_in_list(window) => match self.hot_look() {
                 Some(file) => self.delete_look(file, cx),
@@ -384,7 +403,9 @@ impl ModelView {
             }
             "u" if self.parts.holder().is_some() => self.widen(cx),
             "n" if self.parts.on().is_some() => self.add_layer(window, cx),
-            "f2" if self.name_chosen(window, cx) => {}
+            "f2" if self.name_chosen(window, cx) || self.name_zone(window, cx) => {}
+            "delete" if self.panel.is_moved_in(window) && self.remove_zone(cx) => {}
+            "z" if self.choose_zone(window, cx) => {}
             "t" if self.parts.on().is_some() => self.open_textures(window, cx),
             "h" if self.can_hide() => self.turn_chosen(cx),
             "m" if self
@@ -422,7 +443,11 @@ impl ModelView {
         let Some(model) = self.shown.as_ref().filter(|_| self.parts.wants_same()) else {
             return;
         };
-        let ready = model.ready.clone();
+        // As it was read: an object is the same as another one whatever zones it has.
+        let ready: Ready = match &model.read {
+            Some(read) => Arc::new(read.clone()),
+            None => model.ready.clone(),
+        };
         if let Some(same) = (*ready).as_ref().known_same() {
             return self.parts.knows_same(same);
         }
@@ -469,6 +494,9 @@ impl ModelView {
                 self.panel.focus(window, cx);
             }
             self.shut_textures(cx);
+        }
+        if !is_there {
+            self.choosing.leave();
         }
         let share = fade("parts-there", is_there, PANEL, window, cx);
         // Over all of it, which is not drawn once the page is whole. Without a model nothing is under it.
@@ -554,7 +582,8 @@ impl ModelView {
         // It takes the place of all that is between the head and the foot, which goes on behind it
         // until it is whole.
         let (covered, page) = self.texture_page(window, cx);
-        let parts = (covered < 1.0).then(|| {
+        let (chosen, zone_page) = self.zone_page(window, cx);
+        let parts = (covered.max(chosen) < 1.0).then(|| {
             let settings = self.settings(window, cx);
             let chosen = self.chosen_part(window, cx);
             div()
@@ -583,7 +612,8 @@ impl ModelView {
                     .min_h_0()
                     .overflow_hidden()
                     .children(parts)
-                    .children(page),
+                    .children(page)
+                    .children(zone_page),
             )
             .child(self.panel_foot(window, cx))
             .child(self.pictures_end(cx))
@@ -593,7 +623,7 @@ impl ModelView {
     /// `script` is how much of the script is there, in the place of the parts.
     fn panel_head(&self, script: f32, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
-        let count = match (self.parts.found(), self.parts.tree().count()) {
+        let count = match (self.parts.found(), self.parts.tree().objects()) {
             (Some(found), _) => format!("{found} found"),
             (None, 1) => "1 part".to_owned(),
             (None, many) => format!("{many} parts"),
@@ -612,15 +642,20 @@ impl ModelView {
         // The room of the count is for the two sides.
         let title = match has_script {
             true => div().flex_1().flex().child(self.sides(cx)),
-            false => div()
-                .flex_1()
-                .min_w_0()
-                .whitespace_nowrap()
-                .ui_text()
-                .text_size(px(13.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text)
-                .child(count),
+            false => {
+                let count = div()
+                    .id("parts-count")
+                    .role(Role::Label)
+                    .aria_label(count.clone())
+                    .whitespace_nowrap()
+                    .ui_text()
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(count)
+                    .test_support();
+                div().flex_1().min_w_0().child(count)
+            }
         };
         div()
             .flex_none()
@@ -756,9 +791,13 @@ impl ModelView {
                     let view = view.clone();
                     move |event, _, cx| {
                         let how = How::held(event.modifiers());
-                        let _ = view.update(cx, |view, cx| view.choose_part(part, how, cx));
+                        let _ = view.update(cx, |view, cx| view.click_part(part, how, cx));
                     }
                 });
+            let field = view.update(cx, |view, cx| view.zone_field(part, cx));
+            if let Some(field) = field.ok().flatten() {
+                row = row.rename(field);
+            }
             let is_changed = unkept.rows.contains(&part);
             let dot = dot(part, is_changed, holding.contains(&part), window, cx);
             let of = of.map(|of| {
@@ -907,6 +946,7 @@ impl ModelView {
                     .children(same)
                     .children(holder)
                     .children(lines)
+                    .children(self.zone_button(cx))
                     .children(self.hide_button(cx)),
             )
             .children(

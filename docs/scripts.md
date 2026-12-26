@@ -84,7 +84,9 @@ has a script, those that none made are apart, in [`Files`](window.md#the-files).
 models.
 
 - **It is a model when its text calls `ka.model`**, outside of comments and strings, unless it gives back a table
-  that it made itself: `return { … }`, or `return M` with `local M = { … }`.
+  or a function that it made itself: `return { … }`, or `return M` with `local M = { … }`; `return function(…) … end`,
+  or `return make` with `local function make(…)` or `local make = function(…)`. A name that is given something else
+  too, wherever it is in the script, does not count.
 - **It is one too when it ends with a call to what another script gives**, and that one calls `ka.model`, or asks for
   one that does: see [a model given through a module](#a-model-given-through-a-module).
 - Other `.luau` files are helpers: they are used by scripts, and are not listed. `ka validate` names them.
@@ -130,6 +132,8 @@ return common.model(function()
 end)
 ```
 
+- A module may give the one function that makes its models: it is a helper too, and `return require("./kit")("crate")`
+  is a model.
 - The call may be `require("./common").model(…)`, and its function or what it gave may be kept in a name first:
   `local stool = common.model(…)`, then `return stool`.
 - A call to the `:make` of a model gives a part: a script that ends so is a helper.
@@ -769,6 +773,7 @@ inside the file. **So is [that of an FBX](#what-an-fbx-asks)**, with its picture
 | Roughness, metal | As they are, in one picture for both | [No place of their own](#what-an-fbx-asks) |
 | A tint over a picture | [A new picture](#a-model-with-its-changes) | A new picture |
 | Layers | Not at first, and it is said before the export | The same |
+| [Zones](zones.md) | An object of their own. Their soft edge is lost, and it is said | The same |
 
 An export is made from what is saved and kept. When something is not, the button says `Save and export` or
 `Keep and export`: a file whose script exists nowhere could never be made again. When both wait it says the first,
@@ -930,7 +935,7 @@ A script that takes too long is said after half a second, with `Stop`.
 | Categories, search | Kept. A setting is not searched |
 | Giving back a part that is gone | Kept, for renames. Much rarer: a script does not rename its parts by accident |
 | [Correcting a size](kassets-toml.md#scale) | **Useless on a script**, which is in metres. Its line does not apply to one, even through its folder, and `Sizes` shows its numbers without a field. Kept for files |
-| [Zones](zones.md) | **Not offered on a script.** They are weights on triangles, which the next setting changes. Who wants a part makes a part. Kept for files |
+| [Zones](zones.md) | Kept as what was done and not as weights, so another setting keeps them. The window does not offer them on a script yet. Who writes the script would rather make a part |
 | [Finding textures by their name](textures.md) | Useless on a script, which writes them. Kept for files |
 | `gltf` and `fbx` readers | Kept. They also read back what is exported |
 | Work on files that came from elsewhere | **It stops being the centre.** What is there stays and is repaired. New work goes to scripts first |

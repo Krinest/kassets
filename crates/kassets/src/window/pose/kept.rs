@@ -23,6 +23,7 @@ impl Pose {
             back: self
                 .has_sizes
                 .then_some((self.free.back.0, self.free.back.1.to_array())),
+            corrected: self.factor,
         };
         let is_usual = camera.field_of_view == FIELD_OF_VIEW;
         let usual = EyeLevel::default();
@@ -36,6 +37,7 @@ impl Pose {
             // else.
             aim: (is_by_hand && is_usual && self.file == *file).then_some(aim),
             light: Some(self.light.target()),
+            is_inside: self.is_inside(),
             has_sizes: self.has_sizes,
             is_at_eye_level: self.is_at_eye_level,
             eyes: Eyes {
@@ -56,6 +58,7 @@ impl Pose {
             ..Self::default()
         };
         pose.light = Motion::settled(look.light.unwrap_or(Light::default().yaw));
+        pose.inside = Motion::settled(f32::from(u8::from(look.is_inside)));
         pose.has_sizes = look.has_sizes;
         pose.sizes = Motion::settled(f32::from(u8::from(look.has_sizes)));
 
@@ -71,6 +74,7 @@ impl Pose {
             Some(aim) => {
                 free.camera.target = aim.target.into();
                 free.camera.distance = aim.distance;
+                pose.factor = aim.corrected;
                 let back = aim.back.map(|(by, moved)| (by, Vec3::from(moved)));
                 free.back = back.unwrap_or(free.back);
             }
@@ -174,9 +178,10 @@ mod tests {
             distance: 4.56,
             field_of_view: 47.0,
         });
-        let cases: [&[Act]; 8] = [
+        let cases: [&[Act]; 9] = [
             &[],
             &[Act::Look(View::Left), Act::Light(-30.0)],
+            &[Act::Light(-30.0), Act::Inside],
             &by_hand,
             &[by_hand[0], by_hand[1], Act::Sizes],
             &[Act::Sizes, by_hand[0], by_hand[1]],
@@ -191,6 +196,7 @@ mod tests {
             assert!(!back.is_moving(now), "{acts:?}");
             assert_eq!(back.camera(now), before.camera(now), "{acts:?}");
             assert_eq!(back.light(now), before.light(now), "{acts:?}");
+            assert_eq!(back.inside(now), before.inside(now), "{acts:?}");
             assert_eq!(back.beside(now), before.beside(now), "{acts:?}");
             assert_eq!(back.named(), before.named(), "{acts:?}");
             assert_eq!(back.eyes(), before.eyes(), "{acts:?}");

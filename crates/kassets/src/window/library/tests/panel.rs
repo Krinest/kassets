@@ -208,3 +208,11 @@ fn a_name_that_is_asked_brings_a_closed_panel(cx: &mut TestAppContext) {
     bench.press("escape");
     assert!(!bench.sees("part-name-field") && !bench.sees("parts-panel"));
 }
+
+/// The chair of the demo has 12 objects, as `ka inspect` says, and 30 lines for the materials on them.
+#[gpui_kit::test]
+fn the_panel_counts_the_parts_as_inspect_does(cx: &mut TestAppContext) {
+    let (mut bench, _) = chair(cx);
+    bench.resize(WIDE, 800.0);
+    assert_eq!(bench.label("parts-count"), "12 parts");
+}

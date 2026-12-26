@@ -264,6 +264,9 @@ impl Library {
             pictures.look_again(&changed);
             // A texture, or a script that others use, may be of any of them.
             let is_any = !changed.iter().all(|path| is_model(path));
+            for path in &changed {
+                self.moving.numbers.forget(path);
+            }
             let shots = &mut self.varying.shots;
             shots.draw_again(|model| is_any || changes.changed.contains(model));
         }
@@ -457,6 +460,7 @@ impl Library {
         if let Some(pictures) = &mut self.pictures {
             pictures.without(&gone);
         }
+        self.models_left(&gone, cx);
         let due = cx.background_executor().now() + PATIENCE;
         for path in gone {
             self.following.absent.entry(path).or_insert(due);
@@ -474,6 +478,7 @@ impl Library {
         }
         let mut paths: Vec<_> = came.iter().map(|row| row.place.path.clone()).collect();
         let is_more = self.rows.add(came);
+        self.models_came(&paths, cx);
         self.follow_files(cx);
         paths.retain(|path| !self.rows.is_export(path));
         if let Some(pictures) = &self.pictures {
@@ -486,6 +491,7 @@ impl Library {
         self.say_count(cx);
         self.choose_first(true, cx);
         self.models_changed();
+        self.corrected_again(cx);
     }
 
     /// The files that are exports are these now: they go under their scripts, and those that are no more
@@ -512,6 +518,7 @@ impl Library {
         self.leave_no_favourite(cx);
         self.choose_first(true, cx);
         self.models_changed();
+        self.corrected_again(cx);
     }
 
     /// The files that are exports no more have just come.
@@ -583,6 +590,7 @@ impl Library {
         self.follow_files(cx);
         self.say_count(cx);
         self.models_changed();
+        self.corrected_again(cx);
     }
 
     /// Whether a model that is still shown is no longer in the folder.

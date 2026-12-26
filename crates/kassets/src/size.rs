@@ -67,20 +67,9 @@ fn factor(text: &str) -> Result<f64, &'static str> {
 
 fn metres(text: &str) -> Result<f64, &'static str> {
     let is_length = |metres: &f64| metres.is_finite() && *metres > 0.0;
-    in_metres(text)
+    sizes::in_metres(text, None)
         .filter(is_length)
         .ok_or("a length is above 0 and has its unit: 77cm, 1.2m or 770mm")
-}
-
-/// A number with its unit, whatever number it is.
-pub(crate) fn in_metres(text: &str) -> Option<f64> {
-    // The longest first: `m` ends them all.
-    let units = [("mm", 1e3), ("cm", 1e2), ("m", 1.0)];
-    let text = text.trim();
-    units.into_iter().find_map(|(unit, in_a_metre)| {
-        let number: f64 = text.strip_suffix(unit)?.trim_end().parse().ok()?;
-        Some(number / in_a_metre)
-    })
 }
 
 #[derive(Serialize)]
@@ -248,7 +237,7 @@ fn given(paths: &[PathBuf], may_be_gone: bool) -> Result<Vec<Given<'_>>, Failure
 }
 
 /// The path of what is not there any more, from the nearest folder that is.
-fn gone(path: &Path) -> Option<PathBuf> {
+pub(crate) fn gone(path: &Path) -> Option<PathBuf> {
     let whole = path::absolute(path).ok()?;
     let there = whole.ancestors().find(|above| above.is_dir())?;
     let rest = whole.strip_prefix(there).ok()?;
