@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: Run tests or scenes of the window, build the binary, or read made-up files
+        description: Run tests or scenes of the window, clippy, build the binary, or read made-up files
         type: choice
-        options: [test, scene, build, fuzz]
+        options: [test, lint, scene, build, fuzz]
       package:
         type: choice
         options: [kassets-core, kassets-script, kassets-render, kassets]
