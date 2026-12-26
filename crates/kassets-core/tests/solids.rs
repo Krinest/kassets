@@ -2,6 +2,7 @@
 //! metres. The numbers that make nothing are refused in words.
 
 use std::collections::HashMap;
+use std::slice;
 use std::time::Instant;
 
 use kassets_core::exports::MADE_BY;
@@ -1492,7 +1493,7 @@ fn the_rims_of_a_hole_are_round() {
     let plate = rectangle([0.0, 0.0], 0.2, 0.2);
     let hole = rectangle([0.0, 0.0], 0.05, 0.05);
     for detail in DETAILS {
-        let solid = extruded(&plate, &[hole.clone()], 0.02, 0.005, detail, budget).unwrap();
+        let solid = extruded(&plate, slice::from_ref(&hole), 0.02, 0.005, detail, budget).unwrap();
         let surface = seen(&solid);
         check("a round plate", &surface);
         assert_eq!(holes(&surface), 0);
@@ -1545,7 +1546,7 @@ fn the_rims_of_a_hole_are_round() {
         "{said}"
     );
     let near = rectangle([0.067, 0.0], 0.05, 0.05);
-    let said = extruded(&plate, &[near.clone()], 0.02, 0.005, Detail::Fine, budget);
+    let said = extruded(&plate, slice::from_ref(&near), 0.02, 0.005, Detail::Fine, budget);
     let said = said.err().map(|refusal| refusal.what).unwrap_or_default();
     assert!(
         said.starts_with("\"round\" is 0.005, and with it hole 1") && said.contains("the outline"),
@@ -1773,7 +1774,7 @@ fn a_wall_of_a_thousand_holes_is_bounded() {
         })
         .collect();
     // As the worst outline that turns in on itself, with a hole at its start.
-    let tooth = |at: usize| if at % 2 == 0 { 0.0 } else { 0.05 };
+    let tooth = |at: usize| if at.is_multiple_of(2) { 0.0 } else { 0.05 };
     let there = (0..498).map(|at| [0.01 * at as f64, 0.0, tooth(at)]);
     let back_again = (0..498)
         .rev()
