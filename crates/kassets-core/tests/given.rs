@@ -438,14 +438,14 @@ fn a_script_that_moved_is_found_and_not_read_twice() {
         });
         found
     };
-    assert_eq!(look(), [to.clone()]);
+    assert_eq!(look(), std::slice::from_ref(&to));
 
     // Another text of the same length and of the same date: only one that is read again tells it.
     let date = fs::metadata(&to).unwrap().modified().unwrap();
     fs::write(&to, script.replace('1', "2")).unwrap();
     let file = fs::File::options().write(true).open(&to).unwrap();
     file.set_modified(date).unwrap();
-    assert_eq!(look(), [to.clone()]);
+    assert_eq!(look(), std::slice::from_ref(&to));
     file.set_modified(date + std::time::Duration::from_secs(1))
         .unwrap();
     assert!(look().is_empty());
