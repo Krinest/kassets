@@ -598,7 +598,7 @@ fn an_export_starts_from_the_detail_that_is_looked_at(cx: &mut TestAppContext) {
     bench.press("escape");
 
     bench.press("p");
-    bench.turns_to(Detail::Light);
+    bench.looks_in_detail(Detail::Light);
     bench.exports();
     let made = records(&folder);
     assert_eq!(made[0].0.file, "stool-light.glb");

@@ -137,7 +137,7 @@ impl Bench {
     }
 
     /// From the numbers of the whole model.
-    pub(super) fn turns_to(&mut self, detail: Detail) {
+    pub(super) fn looks_in_detail(&mut self, detail: Detail) {
         // A second click would let it go.
         if !self.sees("model-detail-light") {
             self.click_row(0);
@@ -435,7 +435,7 @@ fn settings_folded_by_hand_stay_folded(cx: &mut TestAppContext) {
 fn the_detail_is_never_kept(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
     let before = content(&folder);
-    bench.turns_to(Detail::Light);
+    bench.looks_in_detail(Detail::Light);
     assert_eq!(bench.detail(), Detail::Light);
     // It is no trial: nothing is marked, nothing can be undone.
     assert!(bench.choices().is_empty() && !bench.is_dotted(&folder.join("a.luau")));
@@ -469,7 +469,7 @@ fn the_detail_is_with_the_triangles(cx: &mut TestAppContext) {
     let fine = bench.label("model-triangles");
     assert!(!bench.sees("line-light"));
 
-    bench.turns_to(Detail::Light);
+    bench.looks_in_detail(Detail::Light);
     let light = bench.label("model-triangles");
     assert_ne!(light, fine);
     // It stays said without the numbers, and without the panel.
@@ -480,7 +480,7 @@ fn the_detail_is_with_the_triangles(cx: &mut TestAppContext) {
     assert_eq!(bench.label("line-light"), "Light detail");
     bench.press("p");
 
-    bench.turns_to(Detail::Fine);
+    bench.looks_in_detail(Detail::Fine);
     assert_eq!(bench.label("model-triangles"), fine);
     assert!(!bench.sees("line-light"));
 }
