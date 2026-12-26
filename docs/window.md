@@ -910,6 +910,8 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 - **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
   then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
   When the script is gone, or is not in the list of the opened folder, a message says so and nothing else happens.
+  A [file that is placed](assemblies.md#with-settings-a-variant-or-a-file) is opened so too, in its tab: it is the source,
+  and not the line that asks for it.
 - **A part inside an occurrence says it**, on a line under its name, as the row of that occurrence does: the sign, its
   label or its key, and its source, `lamp_2 · lamp.luau`. The source is the last thing that is cut. That line chooses the
   occurrence, which then has `Open` and `All 10 of them`. The nearest one around is said; the one around that one is said

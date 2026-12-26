@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use kassets_core::Role;
 use kassets_core::changes::{Changes, Tint};
 use kassets_core::solids::{Detail, Place, Solid};
+use kassets_core::{Model as FileShapes, Role};
 use mlua::{
     AnyUserData, Function, Lua, MetaMethod, Result, Table, UserData, UserDataFields,
     UserDataMethods, Value,
@@ -88,6 +88,8 @@ pub struct Home {
     pub at: Option<(usize, u32)>,
     /// The first script that gave it back.
     pub given_back: Cell<Option<usize>>,
+    /// The file it is, for one that `ka.file` gives.
+    pub file: Option<Rc<Filed>>,
 }
 
 /// What a part holds. The copies of a part share it, wherever they are.
@@ -102,11 +104,40 @@ pub struct Content {
     pub triangles: u64,
     /// The parts inside each other.
     pub deep: usize,
+    /// The rank that a file gives the part among those of its name beside it, those that are hidden
+    /// counted. None for the part of a file that is placed, and for those of a script: their rank is
+    /// that of where they are.
+    pub rank: Option<usize>,
 }
 
 pub enum Held {
     Shape(Shape),
     Part(Part),
+    /// One of a file that is placed: nothing else is in the part.
+    Mesh(Grafted),
+}
+
+/// A mesh of a file that a script placed, as the reader gave it.
+pub struct Grafted {
+    pub file: Rc<FileModel>,
+    pub mesh: usize,
+}
+
+/// What was read of a file that a script placed, in the size of the project.
+pub struct FileModel {
+    pub model: FileShapes,
+    /// The name of the file without its extension, which its materials are named after.
+    pub stem: String,
+}
+
+/// A file that a script placed: the part of all its occurrences, which share its meshes.
+pub struct Filed {
+    /// Its real path.
+    pub path: PathBuf,
+    pub part: Part,
+    pub model: Rc<FileModel>,
+    /// Whether the part holds the roots of the file, which has several.
+    pub holder: bool,
 }
 
 /// A material, as it is said.
@@ -154,7 +185,8 @@ pub struct Model(pub Rc<Making>);
 /// How a model is made.
 pub struct Making {
     pub settings: Vec<Rc<Setting>>,
-    pub make: Function,
+    /// None for a file, whose part Kassets makes.
+    pub make: Option<Function>,
     pub home: Rc<Home>,
 }
 

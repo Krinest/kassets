@@ -307,6 +307,32 @@ enum Sent<T> {
     Done(Result<T, ScriptError>),
 }
 
+/// Does `work` in a thread of its own, for `time` at most. Past it, the thread is left to itself as a
+/// script that does not stop is, and it keeps scripts from starting with them until it ends.
+pub(crate) fn bounded<T: Send + 'static>(
+    time: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, &'static str> {
+    let failed = "Kassets failed while it read the file";
+    let (sender, receiver) = mpsc::channel();
+    let place = Arc::new(AtomicBool::new(false));
+    let end = End(Arc::clone(&place));
+    let thread = thread::Builder::new().name("bounded".into());
+    let thread = thread.spawn(move || {
+        let _end = end;
+        let _ = sender.send(work());
+    });
+    thread.map_err(|_| failed)?;
+    match receiver.recv_timeout(time) {
+        Ok(done) => Ok(done),
+        Err(RecvTimeoutError::Timeout) => {
+            leave(&place);
+            Err("it takes longer than the time left to the run")
+        }
+        Err(RecvTimeoutError::Disconnected) => Err(failed),
+    }
+}
+
 /// Taken by the thread as it ends, or by whoever leaves it: the second to come knows of the other.
 fn leave(place: &AtomicBool) {
     LEFT.fetch_add(1, Ordering::SeqCst);
@@ -333,6 +359,7 @@ struct Work {
     memory: usize,
     shapes: Budget,
     shown: u64,
+    time: Duration,
     detail: Detail,
     used: Used,
     is_over: Arc<AtomicBool>,
@@ -357,6 +384,7 @@ impl Work {
             memory: limits.memory,
             shapes: limits.shapes.clone(),
             shown: limits.shown,
+            time: limits.time,
             detail,
             used,
             is_over: Arc::default(),
@@ -378,6 +406,7 @@ impl Work {
         };
         let (lua, given) = given::machine(SEED).map_err(not_run)?;
         let bench = Bench::new(self.shapes, self.shown, self.detail, self.is_over);
+        bench.until.set(start.checked_add(self.time));
         let bench = Rc::new(bench);
         let scripts = Scripts::new(
             &lua,

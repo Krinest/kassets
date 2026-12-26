@@ -432,6 +432,16 @@ impl Folder {
         self.find_path(from, &decoded)
     }
 
+    /// The whole path of what a model names by a relative address, whether it is there or not. None
+    /// for an address of another kind, and for one that leaves the opened folder by its name alone.
+    pub fn whole_uri(&self, from: &Path, written: &str) -> Option<PathBuf> {
+        if scheme(written).is_some() {
+            return None;
+        }
+        let decoded = percent_decode_str(written).decode_utf8().ok()?;
+        self.whole(from, &decoded)
+    }
+
     fn find_path(&self, from: &Path, written: &str) -> Result<PathBuf, FolderError> {
         // What leaves the folder by its name alone is refused before the disk is asked: a path can
         // be enough to wake a network drive.
