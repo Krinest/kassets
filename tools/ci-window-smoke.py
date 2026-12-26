@@ -1044,7 +1044,7 @@ def a_killed_window_comes_back_as_it_was(binary, folder, home, environment, mous
         window.key("Right")
         time.sleep(1)
         window.crash()
-    with Kassets(binary, folder, environment, is_again=True) as window:
+    with Kassets(binary, folder, environment, opened, is_again=True) as window:
         until("the model of the tab", 60, window.drawn)
         again = window.shot("killed-again")
         changed = difference(turned, again, 0)
@@ -1248,7 +1248,7 @@ def panel(binary, folder, home, environment, mouse, theme=""):
         window.key("Escape")
         if difference(closed, window.shot(f"panel-part-left{theme}"), COLUMN + 1) > 0.01:
             fail("the panel does not go away with the part")
-    with Kassets(binary, folder, environment, is_again=True) as window:
+    with Kassets(binary, folder, environment, opened, is_again=True) as window:
         if difference(closed, window.model(f"panel-again{theme}"), COLUMN + 1) > 0.01:
             fail("the panel that was closed is there again at the next start")
         turn()
@@ -1463,7 +1463,7 @@ def kept(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"kept-part-away{theme}")
         time.sleep(3)
         window.crash()
-    with Kassets(binary, folder, environment, is_again=True) as window:
+    with Kassets(binary, folder, environment, opened, is_again=True) as window:
         again = window.model(f"kept-back{theme}")
         share = difference(as_opened, again, COLUMN + 1)
         print(f"after a crash: {share:.1%} of the picture is not as opened")
@@ -2281,7 +2281,7 @@ def comes_back(binary, folder, environment):
         print(f"turned from {name}: {changed:.1%} of the picture changed")
         if changed < 0.05:
             fail("the camera did not turn before the window was closed")
-    with Kassets(binary, folder, environment, is_again=True) as window:
+    with Kassets(binary, folder, environment, MODELS, is_again=True) as window:
         until("the model of the tab", 60, window.drawn)
         again = window.shot("back-again")
         window.is_idle()

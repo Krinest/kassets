@@ -136,8 +136,9 @@ impl Bench {
         })
     }
 
-    /// From the numbers of the whole model.
+    /// From the numbers of the whole model, in a window that is high enough for them.
     pub(super) fn looks_in_detail(&mut self, detail: Detail) {
+        self.resize(WIDE, HIGH);
         // A second click would let it go.
         if !self.sees("model-detail-light") {
             self.click_row(0);
@@ -509,8 +510,9 @@ fn the_settings_of_a_script_have_no_detail(cx: &mut TestAppContext) {
     assert!(bench.has_settings());
     // Under the last of them, there is only the list.
     let last = bench.bounds("setting-foot_height-line").bottom();
-    let list = bench.bounds("setting-lines-around").bottom();
-    assert!(list - last < px(20.0), "{last:?} {list:?}");
+    let first = |window: &mut Window, _: &mut App| window.find(("part", 0_usize)).bounds();
+    let list = bench.cx.update(first).top();
+    assert!(list - last < px(24.0), "{last:?} {list:?}");
     assert!(!bench.sees("model-detail-light"));
 }
 
