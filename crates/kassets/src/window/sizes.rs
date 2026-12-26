@@ -123,9 +123,12 @@ pub struct Number {
     pub is_first: bool,
 }
 
+/// Draws one of them.
+pub type Draw = dyn Fn(Number, &mut Window, &mut App) -> AnyElement;
+
 /// The numbers of the model, for who lets them be typed.
 pub struct Numbers {
-    pub element: Box<dyn Fn(Number, &mut Window, &mut App) -> AnyElement>,
+    pub element: Box<Draw>,
     /// The one that is typed: it stays in the picture whatever becomes of its line.
     pub typed: Option<usize>,
     /// The two others are so many times what they measure: they follow what is typed.
