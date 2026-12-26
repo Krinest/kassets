@@ -192,12 +192,12 @@ fn the_library_and_the_checks_work_without_vulkan(cx: &mut TestAppContext) {
     let draws = bench.draws();
     assert!(bench.sees(NO_VULKAN));
 
-    // What is tried is written, what is exported too, and the project is checked.
+    // The model is exported, what is tried is written, and the project is checked.
+    bench.exports();
+    assert!(folder.join("stool.glb").exists());
     bench.tries("stool/top", 0.5);
     bench.pass(250);
     assert!(!on_disk(&bench.home, &folder.join("stool.luau")).is_empty());
-    bench.exports();
-    assert!(folder.join("stool.glb").exists());
     bench.check();
     bench.until_said("Each of them was read");
     assert_eq!(bench.draws(), draws, "nothing is drawn");
