@@ -720,8 +720,8 @@ fn a_shelf_in_twenty_pieces() {
 #[test]
 fn a_cut_is_bounded() {
     let budget = &mut Budget::default();
-    // 2,000 corners round, where it is cut: on a narrower one, some would be on a line to the
-    // micrometre.
+    // 2,000 points round, where it is cut: those that are on a line to the micrometre are not
+    // counted, as they cost nothing.
     let outline = Outline {
         sides: Some(2000.0),
         ..Outline::default()
@@ -732,8 +732,8 @@ fn a_cut_is_bounded() {
     let refusal = column
         .cut([0.0, 0.5, 0.0], [0.0, 1.0, 0.0], 0, budget)
         .unwrap_err();
-    let wanted = "where it is cut, an outline with its holes has 1,000 points at most, all together, and here are 2,000";
-    assert_eq!(refusal.what, wanted);
+    let wanted = "where it is cut, an outline with its holes has 1,000 points at most, all together, and here are ";
+    assert!(refusal.what.starts_with(wanted), "{refusal}");
     assert!(start.elapsed().as_millis() < 500, "{:?}", start.elapsed());
     // It takes from the budget, before it is made.
     let mut small = Budget {
