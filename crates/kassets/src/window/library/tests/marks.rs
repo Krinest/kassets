@@ -307,6 +307,55 @@ fn a_volume_is_outlined_with_the_points(cx: &mut TestAppContext) {
     assert!(bench.marks_drawn().outlines.is_empty());
 }
 
+/// A shelf whose slot is a shape: a box, and a hook of many triangles.
+const SHAPED: &str = "\
+return ka.model({ version = 1, make = function()
+return ka.part('shelf', {
+ka.box(1, 0.1, 0.4),
+ka.volume('slot', ka.box(0.4, 0.3, 0.2):move(0.2, 0.3, 0)),
+ka.volume('hook', ka.turned({ { 0.05, 0 }, { 0.05, 0.3 }, { 0, 0.3 } }):move(-0.3, 0.3, 0)) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_volume_of_any_shape_is_outlined(cx: &mut TestAppContext) {
+    let mut bench = marked(SHAPED, cx);
+    bench.press("shift-p");
+    assert_eq!(bench.names_drawn(), ["hook", "slot"]);
+    let points = bench.marks_drawn().points;
+    let row = |name: &str| {
+        let point = points.iter().find(|it| it.name.as_deref() == Some(name));
+        point.expect(name).row
+    };
+    let outlines = bench.marks_drawn().outlines;
+    let edges = |name: &str| {
+        let found = outlines.iter().find(|(at, _)| *at == row(name));
+        found.map(|(_, edges)| edges.clone()).expect(name)
+    };
+    // A shape of a few triangles has all its edges, from corner to corner of its faces.
+    let slot = edges("slot");
+    assert_eq!(slot.len(), 18);
+    let corners: Vec<Point<Pixels>> = (0..8)
+        .map(|at: usize| {
+            let side = |bit: usize| if (at >> bit) & 1 == 0 { -1.0 } else { 1.0 };
+            let corner = Vec3::new(side(0), side(1), side(2)) * Vec3::new(0.2, 0.15, 0.1);
+            bench.seen_in_window(Vec3::new(0.2, 0.3, 0.0) + corner)
+        })
+        .collect();
+    let nearest = |at: Point<Pixels>| {
+        let away = corners.iter().map(|corner| apart(at, *corner));
+        away.fold(f32::INFINITY, f32::min)
+    };
+    for [from, to] in &slot {
+        assert!(
+            nearest(*from) < 1.0 && nearest(*to) < 1.0,
+            "{from:?} {to:?}"
+        );
+    }
+    // Another one has its edges too, wherever it is.
+    assert!(!edges("hook").is_empty(), "the hook");
+}
+
 /// A stool, and a long volume beside it whose middle is far out of the picture.
 const STOOL: &str = "\
 return ka.model({ version = 1, make = function()

@@ -1893,14 +1893,24 @@ end })
 #[test]
 fn inspect_lists_a_volume() {
     let script = "return ka.model({ version = 1, make = function()
-	return ka.part('shelf', { ka.box(1, 0.1, 0.4), ka.volume('slot', 0.4, 0.3, 0.2):move(0.2, 0.3, 0) })
+	return ka.part('shelf', { ka.box(1, 0.1, 0.4), ka.volume('slot', 0.4, 0.3, 0.2):move(0.2, 0.3, 0),
+		ka.volume('hook', ka.box(0.1, 0.1, 0.1)) })
 end })";
     let project = project(&[("shelf.luau", script)]);
     let found = inspected(project.path(), &["shelf.luau"]);
     let parts = found["parts"].as_array().unwrap();
     let slot = parts.iter().find(|it| it["path"] == "shelf/slot").unwrap();
     assert_eq!(slot["volume"], json!([0.4, 0.3, 0.2]));
+    assert_eq!(slot["volume_triangles"], Value::Null);
     assert_eq!(slot["triangles"], 0);
+    // Another shape says its triangles, which are in no other count.
+    let hook = parts.iter().find(|it| it["path"] == "shelf/hook").unwrap();
+    assert_eq!(hook["volume"], json!([0.1, 0.1, 0.1]));
+    assert_eq!(hook["volume_triangles"], 12);
+    assert_eq!(
+        (hook["triangles"].clone(), found["triangles"].clone()),
+        (json!(0), json!(12))
+    );
     let shelf = parts.iter().find(|it| it["path"] == "shelf").unwrap();
     assert_eq!(shelf["volume"], Value::Null);
 
@@ -1912,6 +1922,14 @@ end })";
         .find(|line| line.trim_start().starts_with("slot"));
     let row = row.unwrap_or_else(|| panic!("{said}"));
     assert!(row.contains("40 cm × 30 cm × 20 cm"), "{said}");
+    let row = said
+        .lines()
+        .find(|line| line.trim_start().starts_with("hook"));
+    let row = row.unwrap_or_else(|| panic!("{said}"));
+    assert!(
+        row.contains("10 cm × 10 cm × 10 cm, 12 triangles"),
+        "{said}"
+    );
 }
 
 /// A wheel that says what it is, and draws.
