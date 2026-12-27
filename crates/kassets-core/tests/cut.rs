@@ -603,8 +603,10 @@ fn two_pieces_of_a_ribbed_sheet_fit() {
 
 /// The surfaces of all the materials of a shape, as one.
 fn seen_all(surfaces: &[(u32, Surface)]) -> Surface {
-    let mut all = Surface::default();
-    all.uv_sets = vec![Vec::new()];
+    let mut all = Surface {
+        uv_sets: vec![Vec::new()],
+        ..Surface::default()
+    };
     for (_, surface) in surfaces {
         let base = all.positions.len() as u32;
         all.positions.extend_from_slice(&surface.positions);
