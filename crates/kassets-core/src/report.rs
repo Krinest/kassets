@@ -172,6 +172,9 @@ pub enum FindingKind {
     SettingUnmet,
     /// Not all the settings of a script were tried.
     NotTried,
+    /// An open skin of a script goes through the flat piece that closes it: its outside may be its
+    /// inside.
+    SideNotSure,
     /// The model goes over a limit of its project.
     OverLimit,
 }
@@ -203,7 +206,8 @@ impl FindingKind {
             | Self::PartGone
             | Self::SameName
             | Self::SettingUnmet
-            | Self::NotTried => false,
+            | Self::NotTried
+            | Self::SideNotSure => false,
             Self::OverLimit => true,
         }
     }
@@ -240,6 +244,7 @@ impl FindingKind {
             | Self::NothingShown
             | Self::SettingUnmet
             | Self::NotTried
+            | Self::SideNotSure
             | Self::OverLimit => return None,
         };
         Some(format!("{count} {what}"))

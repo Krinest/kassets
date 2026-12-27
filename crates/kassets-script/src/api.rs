@@ -912,12 +912,20 @@ pub const FUNCTIONS: &[Function] = &[
             Kind::Rings,
             "From one end to the other, all of as many points, as ka.ring gives",
         )],
-        options: &[or(
-            "open",
-            Kind::Word(&["start", "end", "both"]),
-            Without::Says("both are closed"),
-            "The ends that are left open",
-        )],
+        options: &[
+            or(
+                "open",
+                Kind::Word(&["start", "end", "both"]),
+                Without::Says("both are closed"),
+                "The ends that are left open",
+            ),
+            or(
+                "flip",
+                Kind::Switch,
+                Without::Says("the side that its volume says"),
+                "On a skin left open, true takes its other side as its outside",
+            ),
+        ],
         gives: Gives::Shape,
         says: "A skin over rings.",
         errors: &[mistake(
