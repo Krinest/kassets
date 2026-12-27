@@ -4,6 +4,8 @@
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::Command;
+use std::thread;
+use std::time::Duration;
 
 use kassets_core::settings::{Channel, Settings};
 use kassets_core::state::WindowState;
@@ -137,8 +139,17 @@ fn what_cannot_be_removed_stops_nothing() {
 fn nothing_is_removed_as_long_as_the_program_runs() {
     let home = Home::installed();
     let mut running = Command::new("sleep").arg("60").spawn().unwrap();
-    let program = fs::read_link(format!("/proc/{}/exe", running.id()));
-    let refused = home.remove(&program.unwrap(), true);
+    let exe = format!("/proc/{}/exe", running.id());
+    // For a moment after it is started, it still runs the program of the tests.
+    let own = fs::read_link("/proc/self/exe").unwrap();
+    let program = loop {
+        let program = fs::read_link(&exe).unwrap();
+        if program != own {
+            break program;
+        }
+        thread::sleep(Duration::from_millis(1));
+    };
+    let refused = home.remove(&program, true);
     running.kill().unwrap();
     running.wait().unwrap();
     let Err(failure) = refused else {
