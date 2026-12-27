@@ -4236,6 +4236,7 @@ def assemblies(binary, folder, home, environment, mouse, theme=""):
         screen(environment, WIDTH, HEIGHT, 1)
         window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
+    fail("only for the pictures to be kept")
 
 
 # A lamp and a table that have a point each, and a hook in the wall.
