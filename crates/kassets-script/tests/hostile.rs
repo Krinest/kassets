@@ -487,6 +487,7 @@ fn a_script_that_calls_each_function() {
                     :warp(function(x, y, z) return x, y + x * x, z end):mirror('x'),
             }
             if s.foot then table.insert(things, ka.point('foot')) end
+            table.insert(things, ka.volume('reach', 0.3, s.high, 0.3):move(0, s.high / 2, 0))
             return ka.part(s.form, things)
         end,
     })
@@ -514,8 +515,8 @@ fn a_script_that_calls_each_function() {
         .unwrap_or_else(|error| panic!("{error}"))
         .reading
         .model;
-    // The stool has a seat and four legs.
-    assert_eq!(model.parts.len(), 7 + 6);
+    // Each leg holds its foot and its reach, and the stool has a seat and four legs.
+    assert_eq!(model.parts.len(), 10 + 6);
 }
 
 #[test]

@@ -164,6 +164,7 @@ impl Bench {
             local,
             world: parent.map_or(local, |parent| parts[parent].world * local),
             mesh,
+            volume: None,
         });
         parts.len() - 1
     }

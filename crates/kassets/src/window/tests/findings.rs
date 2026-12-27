@@ -118,6 +118,7 @@ fn a_thousand_findings_are_listed_without_a_wait(cx: &mut TestAppContext) {
             local: Mat4::from_translation(place),
             world: Mat4::from_translation(place),
             mesh: Some(if at < 1_000 { 2 } else { 3 }),
+            volume: None,
         });
     }
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));

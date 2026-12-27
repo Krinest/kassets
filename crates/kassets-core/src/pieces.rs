@@ -614,6 +614,7 @@ fn piece(model: &Model, region: &Region, name: &str) -> Model {
             local,
             world,
             mesh,
+            volume: part.volume,
         });
     }
     piece

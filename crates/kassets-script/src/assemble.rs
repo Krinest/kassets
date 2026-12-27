@@ -131,6 +131,7 @@ impl Assembly<'_> {
             local: local.matrix(),
             world: world.matrix(),
             mesh,
+            volume: part.content.volume,
         });
         let own = part.named.iter().chain([&part.content.calls]);
         let lead = Lead {

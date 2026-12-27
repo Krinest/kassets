@@ -581,6 +581,34 @@ fn a_size_given_by_the_author_stays_on_the_part() {
     assert_same_place(model.parts[0].local, Mat4::from_scale(Vec3::splat(3.0)));
 }
 
+#[test]
+fn a_volume_is_read_through_turned_axes() {
+    // Kassets writes a volume along the axes of its object, in centimetres: in a file whose axes
+    // are Z up, the height of the box is along Z and its depth along Y.
+    type Lay = fn([f64; 3]) -> [f64; 3];
+    let cases: [([i32; 6], Lay, &str); 2] = [
+        (Y_UP, |p| p, "40,30,20"),
+        (Z_UP, |[x, y, z]| [x, -z, y], "40,20,30"),
+    ];
+    let centimetres = |p: [f64; 3]| p.map(|v| v * 100.0);
+    for (axes, lay, sides) in cases {
+        let mut fbx = plate_of(CORNERS.map(|p| centimetres(lay(p))), lay([0.0, 0.0, 1.0]));
+        fbx.creator = "Kassets";
+        fbx.axes = axes;
+        fbx.unit = 1.0;
+        fbx.model(2, 0, "shelf", "").link(PLATE, 2);
+        let volume = format!("P: \"KassetsVolume\", \"Vector3D\", \"Vector\", \"U\",{sides}\n");
+        let body = props(&(moved(centimetres(lay([0.0, 3.0, 1.0]))) + &volume));
+        fbx.object("Model", 3, "slot", "Null", &body).link(3, 2);
+        let model = fbx.model_of();
+        let slot = &model.parts[model.part_at("shelf/slot").expect("the point")];
+        assert_near(slot.volume_size().expect("its volume"), [0.4, 0.3, 0.2]);
+        let corners = slot.volume_corners().unwrap();
+        assert_near(corners[0], [-0.2, 2.85, 0.9]);
+        assert_near(corners[7], [0.2, 3.15, 1.1]);
+    }
+}
+
 // ---------------------------------------------------------------- the place of an object
 
 #[test]

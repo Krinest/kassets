@@ -50,6 +50,7 @@ fn model(mut surface: Surface, objects: &[(&str, Mat4)]) -> Model {
         local: *world,
         world: *world,
         mesh: Some(0),
+        volume: None,
     };
     Model {
         parts: objects.iter().map(part).collect(),
