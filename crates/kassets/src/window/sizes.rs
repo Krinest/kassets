@@ -451,7 +451,7 @@ impl Seen {
     }
 
     /// The part of a line that is in the picture.
-    fn line(&self, from: Vec3, to: Vec3) -> Option<[Vec2; 2]> {
+    pub fn line(&self, from: Vec3, to: Vec3) -> Option<[Vec2; 2]> {
         // A little farther than what is refused, for a rounding.
         let near = self.near * 1.01;
         let depths = [from, to].map(|end| self.depth(end) - near);

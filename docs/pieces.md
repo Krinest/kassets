@@ -56,7 +56,7 @@ there, a zone is an object of its own, the pictures are those that are seen.
   same.
 - **A source that does not always give the same piece**, a `make` that draws numbers or a texture laid along the
   axes of an occurrence that is turned, gives each of its pieces digits that also hold what it is: the names, the
-  places, the shapes, the materials and the pictures of its parts. The first one has them too. Neither the order of
+  places, the shapes, the volumes, the materials and the pictures of its parts. The first one has them too. Neither the order of
   the occurrences nor their paths are in a name: a name never says another object.
 - **A piece is renamed** when what makes it changes: its script moves, the line of a model that stays in its script
   moves, its settings, its variant, a mirror, or the changes that reach it. Its shapes and its materials change no
@@ -101,6 +101,13 @@ there, a zone is an object of its own, the pictures are those that are seen.
       "rotation": [0.0, 0.0, 0.0, 1.0],
       "scale": [1.0, 1.0, 1.0]
     }
+  ],
+  "volumes": [
+    {
+      "piece": "street_pieces/street-c3a1e980.glb",
+      "path": "street-c3a1e980/post",
+      "box": [0.3, 4.0, 0.3]
+    }
   ]
 }
 ```
@@ -118,6 +125,10 @@ there, a zone is an object of its own, the pictures are those that are seen.
 | `position` | Where its origin is, in metres, from the part that holds it |
 | `rotation` | How it is turned from that part, as a quaternion `[x, y, z, w]` whose `w` is not below 0 |
 | `scale` | Its size along each of its three axes, above 0. A mirror is in the shapes of its piece |
+| `volumes` | Each [volume](assemblies.md#points-pivots-what-comes-off-volumes) of each piece, once however many times the piece is placed. Empty without one |
+| `volumes[].piece` | The file of the piece that has it, as in `piece` |
+| `volumes[].path` | The part that carries it, in that piece: its path in the file, as in `parent` |
+| `volumes[].box` | Its width, height and depth in metres, around the origin of that part and along its axes, in its own space: what sizes the part sizes it too |
 
 - **The part that holds an occurrence** is named by `parent` as a reader of the file of the piece of its holder finds
   it: the names from the root, which is the name of the piece, then those of the parts under it, joined by `/`.

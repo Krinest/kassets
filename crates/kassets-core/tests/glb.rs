@@ -263,6 +263,7 @@ impl Tree {
             local,
             world,
             mesh,
+            volume: None,
         });
         self.0.len() - 1
     }

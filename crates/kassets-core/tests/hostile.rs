@@ -81,7 +81,12 @@ fn triangle(uri: Option<&str>) -> Value {
 }
 
 fn glb(document: &Value) -> Vec<u8> {
-    let mut json = document.to_string().into_bytes();
+    glb_of_text(&document.to_string())
+}
+
+/// A GLB of this JSON, which can hold what `serde_json` does not write.
+fn glb_of_text(document: &str) -> Vec<u8> {
+    let mut json = document.as_bytes().to_vec();
     json.resize(json.len().next_multiple_of(4), b' ');
     let binary = triangle_bytes();
     let word = |value: usize| (value as u32).to_le_bytes();
@@ -448,4 +453,188 @@ fn an_error_of_the_library_says_which_check_failed() {
     for word in ["ufbxi_ascii_parse_node", "ufbx.c line "] {
         assert!(error.what.contains(word), "{error}");
     }
+}
+
+// ---------------------------------------------------------------- volumes
+
+/// A file of Kassets with a triangle, and a point that carries what is written as its volume.
+fn with_volume(volume: Value) -> Value {
+    let mut document = triangle(None);
+    document["asset"]["generator"] = json!("Kassets");
+    document["nodes"] = json!([
+        { "name": "shelf", "children": [1, 2] },
+        { "mesh": 0 },
+        { "name": "slot", "extras": { "kassets_volume": volume } },
+    ]);
+    document
+}
+
+/// What is said of it, but that its triangle has no normals.
+fn said(read: &Reading) -> Vec<(FindingKind, &str)> {
+    let findings = read.findings.iter();
+    let findings = findings.filter(|it| it.kind != FindingKind::NoNormals);
+    findings.map(|it| (it.kind, it.place.as_str())).collect()
+}
+
+#[test]
+fn a_hostile_volume_is_a_finding() {
+    let right = read("right.glb", &glb(&with_volume(json!([0.4, 0.3, 0.2])))).unwrap();
+    let slot = right.model.part_at("shelf/slot").expect("the point");
+    let volume = right.model.parts[slot].volume.expect("its volume");
+    assert!(
+        volume.distance(kassets_core::glam::Vec3::new(0.4, 0.3, 0.2)) < 1e-6,
+        "{volume}"
+    );
+    assert_eq!(said(&right), []);
+
+    let many: Vec<f64> = vec![1.0; 100_000];
+    for wrong in [
+        json!([-1.0, 1.0, 1.0]),
+        json!([0.0, 1.0, 1.0]),
+        json!([1.0, 2.0]),
+        json!([1.0, 2.0, 3.0, 4.0]),
+        json!([1e300, 1.0, 1.0]),
+        json!([null, 1.0, 1.0]),
+        json!(["1", 1.0, 1.0]),
+        json!(many),
+        json!("large"),
+        json!({ "width": 1.0 }),
+    ] {
+        let found = read("wrong.glb", &glb(&with_volume(wrong.clone()))).unwrap();
+        // The point stays, without a volume.
+        let slot = found.model.part_at("shelf/slot").expect("the point");
+        assert_eq!(found.model.parts[slot].volume, None, "{wrong}");
+        let said = said(&found);
+        assert_eq!(said, [(FindingKind::Damaged, "nodes[2]")], "{wrong}");
+        let volume = found.findings.iter().any(|it| it.what.contains("volume"));
+        assert!(volume, "{wrong}");
+    }
+
+    // What another tool keeps there is not one.
+    let mut other = with_volume(Value::Null);
+    other["nodes"][2]["extras"] = json!("a lamp");
+    let found = read("other.glb", &glb(&other)).unwrap();
+    assert_eq!(said(&found), []);
+    // One on a mesh is not read: a volume is a point.
+    let mut on_mesh = with_volume(json!([1.0, 1.0, 1.0]));
+    on_mesh["nodes"][1]["extras"] = on_mesh["nodes"][2]["extras"].take();
+    let found = read("mesh.glb", &glb(&on_mesh)).unwrap();
+    assert!(found.model.parts.iter().all(|part| part.volume.is_none()));
+    assert_eq!(said(&found), [(FindingKind::NotRead, "nodes[1]")]);
+    // One on a node that holds others either, whatever is left of them.
+    let mut on_group = with_volume(json!([1.0, 1.0, 1.0]));
+    on_group["nodes"][0]["extras"] = on_group["nodes"][2]["extras"].take();
+    let found = read("group.glb", &glb(&on_group)).unwrap();
+    assert!(found.model.parts.iter().all(|part| part.volume.is_none()));
+    assert_eq!(said(&found), [(FindingKind::NotRead, "nodes[0]")]);
+    let mut on_empty = with_volume(json!([1.0, 1.0, 1.0]));
+    on_empty["asset"]["generator"] = json!("a tool");
+    on_empty["nodes"][2]["children"] = json!([3]);
+    let nodes = on_empty["nodes"].as_array_mut().unwrap();
+    nodes.push(json!({ "name": "nothing" }));
+    let found = read("empty.glb", &glb(&on_empty)).unwrap();
+    assert_eq!(said(&found), [(FindingKind::NotRead, "nodes[2]")]);
+
+    // Thousands of them are as many points.
+    let mut thousands = triangle(None);
+    thousands["asset"]["generator"] = json!("Kassets");
+    let volumes = (0..10_000).map(|_| json!({ "extras": { "kassets_volume": [1.0, 1.0, 1.0] } }));
+    let nodes: Vec<Value> = [json!({ "mesh": 0 })].into_iter().chain(volumes).collect();
+    thousands["nodes"] = json!(nodes);
+    let found = read("thousands.glb", &glb(&thousands)).unwrap();
+    let volumes = found
+        .model
+        .parts
+        .iter()
+        .filter(|part| part.volume.is_some());
+    assert_eq!(volumes.count(), 10_000);
+}
+
+/// A text FBX of Kassets with a mesh, and a point whose property `KassetsVolume` holds what is
+/// written.
+fn fbx_with_volume(volume: &str) -> String {
+    let objects = format!(
+        "\tModel: 3, \"Model::slot\", \"Null\" {{\n\t\tProperties70:  {{\n\
+         \t\t\tP: \"KassetsVolume\", \"Vector3D\", \"Vector\", \"U\",{volume}\n\t\t}}\n\t}}\n"
+    );
+    let text = fbx_of(
+        "0,0,0,1,0,0,0,2,0",
+        "0,1,-3",
+        "",
+        "\tC: \"OO\",2,0\n\tC: \"OO\",3,0\n",
+    );
+    let text = text.replace("\tModel: 3, \"Model::other\", \"Null\" {\n\t}\n", &objects);
+    text.replace(
+        "\tFBXVersion: 7400\n",
+        "\tFBXVersion: 7400\n\tCreator: \"Kassets\"\n",
+    )
+}
+
+#[test]
+fn a_hostile_volume_of_an_fbx_is_a_finding() {
+    let right = read("right.fbx", fbx_with_volume("40,30,20").as_bytes()).unwrap();
+    let slot = right.model.part_at("slot").expect("the point");
+    assert!(right.model.parts[slot].volume.is_some());
+    for wrong in [
+        "-40,30,20",
+        "0,30,20",
+        "40",
+        "40,30",
+        "40,30,20,10",
+        "1e300,1,1",
+        "\"large\"",
+    ] {
+        let found = read("wrong.fbx", fbx_with_volume(wrong).as_bytes()).unwrap();
+        let slot = found.model.part_at("slot").expect("the point");
+        assert_eq!(found.model.parts[slot].volume, None, "{wrong}");
+        let said = said(&found);
+        assert_eq!(said, [(FindingKind::Damaged, "Model \"slot\"")], "{wrong}");
+    }
+
+    // One on an object that holds others is not read: a volume is a point.
+    let inside = "\tModel: 4, \"Model::inside\", \"Null\" {\n\t}\n";
+    let text = fbx_with_volume("40,30,20").replace(
+        "}\nConnections:  {\n",
+        &format!("{inside}}}\nConnections:  {{\n\tC: \"OO\",4,3\n"),
+    );
+    let found = read("group.fbx", text.as_bytes()).unwrap();
+    assert!(found.model.parts.iter().all(|part| part.volume.is_none()));
+    assert_eq!(said(&found), [(FindingKind::NotRead, "Model \"slot\"")]);
+}
+
+/// A file of another tool whose node keeps this in its `extras`, written as it is.
+fn with_extras(extras: &str) -> Vec<u8> {
+    let mut document = triangle(None);
+    document["nodes"][0]["extras"] = json!("@");
+    let text = document.to_string();
+    glb_of_text(&text.replace(r#""extras":"@""#, &format!(r#""extras":{extras}"#)))
+}
+
+#[test]
+fn extras_that_another_tool_keeps_do_not_refuse_the_file() {
+    let deep = "[".repeat(200) + &"]".repeat(200);
+    for extras in [
+        "1e999",
+        r#""\ud800""#,
+        deep.as_str(),
+        r#"{ "lamp": [1e999, "\udc00"], "kassets": 1 }"#,
+        r#"{ "a": 1 }, "extras": { "b": 2 }"#,
+    ] {
+        let found = read("extras.glb", &with_extras(extras)).expect(extras);
+        assert_eq!(said(&found), [], "{extras}");
+    }
+
+    // Beside what they keep, a volume of Kassets is still read.
+    let mut document = with_volume(json!([0.4, 0.3, 0.2]));
+    document["nodes"][2]["extras"]["lamp"] = json!("@");
+    let text = document.to_string().replace(r#""@""#, &deep);
+    let found = read("beside.glb", &glb_of_text(&text)).unwrap();
+    let slot = found.model.part_at("shelf/slot").expect("the point");
+    assert!(found.model.parts[slot].volume.is_some());
+    assert_eq!(said(&found), []);
+    // A volume that cannot be read is one that is wrong.
+    let text = with_volume(json!("@")).to_string();
+    let text = text.replace(r#""@""#, "[1e999, 1, 1]");
+    let found = read("infinite.glb", &glb_of_text(&text)).unwrap();
+    assert_eq!(said(&found), [(FindingKind::Damaged, "nodes[2]")]);
 }
