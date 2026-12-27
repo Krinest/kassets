@@ -669,7 +669,9 @@ impl ModelView {
             }
             Control::Switch => {
                 let is_on = now == Given::Switch(true);
+                // The row has its name already.
                 Switch::new(id, is_on, label)
+                    .unlabelled()
                     .on_click(move |_, _, cx| tell(Given::Switch(!is_on), true, cx))
                     .into_any_element()
             }
