@@ -270,7 +270,7 @@ two. What is done is done in the order it is written.
 | `ka.turned(points, { sides })` | A line of `{ radius, height }`, turned around Y |
 | `ka.swept(points, { side, width, height, round, ends })` | A bar along a line. `side` is the way its width goes. `width` and `height` are numbers, or lists of them along the line |
 | `ka.extruded(ring, height, { holes, round })` | A flat outline, made thick, with its holes |
-| `ka.skin(rings, { open })` | A skin over rings of as many points |
+| `ka.skin(rings, { open, flip })` | A skin over rings of as many points. `flip` takes the other side of [an open one](#the-outside-of-an-open-skin) as its outside |
 | `ka.ring(width, depth, y, { soft, taper, sides })` | The points of a ring: an ellipse when `soft` is 2, a square with round corners above |
 
 | Numbers | |
@@ -337,7 +337,13 @@ that of the triangles that are drawn, its closed ends included.
   rings that are flat, as those of `ka.ring`, when the skin stays on one side of its hole. When the rim itself is
   bent more than the skin rises over it, nothing in its points says which side was meant: make it flat, then
   `:warp` it, or leave it closed.
-- **`:warp` keeps that side.** A function that bends, stretches or turns leaves it out, however far it goes. One
+- **A skin that goes through that flat piece says it**, as a rim that rolls in and goes back out under itself:
+  `ka validate`, its JSON and the window have a warning, `side_not_sure`, with the line of `ka.skin`. Only its
+  triangles are looked at: a dome, a tube, a bell or a bowl whose rim rolls without coming back through say
+  nothing. `flip = true` takes the other side, `flip = false` the one that was found: once it is written, nothing
+  more is said. It is the author who says it, as nothing else guesses: what is right keeps its bytes, and the
+  order of the rings is not used. On a closed skin, `flip` is an error.
+- **`:warp` keeps that side**, the one that `flip` took too, and so do `:mirror` and `:cut`. A function that bends, stretches or turns leaves it out, however far it goes. One
   that mirrors turns the triangles, and the outside stays out. Bent then mirrored is also seen.
 - **The function tells, not the points**: a dome bent into a bowl has the points of the dome in a mirror. So for an
   open skin it is asked for up to 8 points more, beside the skin, after all the others. One that fails there is asked

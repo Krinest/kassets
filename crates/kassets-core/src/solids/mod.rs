@@ -25,7 +25,7 @@ use glam::{DVec3, Vec2, Vec3};
 use mesh::{Cut, ON};
 
 use crate::model::Surface;
-pub use forms::{Bar, Open, Outline, cuboid, extruded, ring, skin, swept, turned};
+pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
 pub use place::{Axis, Place};
 use skin::{Geometry, Source};
 
@@ -289,6 +289,15 @@ impl Solid {
             met.push(0);
         }
         met
+    }
+
+    /// Whether the outside that was found is sure: not on a skin left open that goes through the flat
+    /// piece that closes it, and whose side nobody said.
+    pub fn is_side_sure(&self) -> bool {
+        match &self.geometry.source {
+            Source::Skin(skin) => skin.is_side_sure(),
+            Source::Mesh(_) => true,
+        }
     }
 
     pub fn triangle_count(&self) -> usize {

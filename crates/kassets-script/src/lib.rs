@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use kassets_core::changes::Choices;
 use kassets_core::made_of::MadeOf;
+use kassets_core::report::Finding;
 use kassets_core::solids::{Budget, Detail};
 use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
@@ -481,6 +482,17 @@ impl Ran<'_> {
         let made_of = sources::made_of(&noted, &ran, self.bench)?;
         let mut reading = Reading::made(model, self.folder);
         reading.findings.extend(self.scripts.left());
+        let paths: Vec<PathBuf> = ran.iter().map(|ran| ran.path.clone()).collect();
+        for (kind, said) in self.bench.warnings() {
+            let ScriptError {
+                file, line, what, ..
+            } = said.named(&paths, self.folder.root());
+            let place = match line {
+                Some(line) => format!("{}:{line}", file.display()),
+                None => file.display().to_string(),
+            };
+            reading.findings.push(Finding::new(kind, place, what));
+        }
         Ok(Made {
             reading,
             settings: settings.collect(),

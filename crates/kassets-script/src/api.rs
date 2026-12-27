@@ -927,11 +927,17 @@ pub const FUNCTIONS: &[Function] = &[
             ),
         ],
         gives: Gives::Shape,
-        says: "A skin over rings.",
-        errors: &[mistake(
-            "ka.skin({ ka.ring(1, 1, 0, { sides = 8 }), ka.ring(1, 1, 1, { sides = 12 }) })",
-            "ka.skin: the rings have as many points as each other: the first has 8, and ring 2 has 12",
-        )],
+        says: "A skin over rings, whose outside is the side that its volume says once each open end is closed flat.",
+        errors: &[
+            mistake(
+                "ka.skin({ ka.ring(1, 1, 0, { sides = 8 }), ka.ring(1, 1, 1, { sides = 12 }) })",
+                "ka.skin: the rings have as many points as each other: the first has 8, and ring 2 has 12",
+            ),
+            mistake(
+                "ka.skin({ ka.ring(1, 1, 0), ka.ring(1, 1, 1) }, { flip = true })",
+                "ka.skin: \"flip\" is only for a skin that is left open: the outside of a closed one is that of its volume",
+            ),
+        ],
         example: SKIN_EXAMPLE,
         does: library::skin,
     },

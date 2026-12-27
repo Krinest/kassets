@@ -483,7 +483,7 @@ fn a_script_that_calls_each_function() {
                 ka.swept({ { 0, 0, 0 }, { 0, 0.1, 0, 0.02 }, { 0.1, 0.1, 0 } },
                     { side = { 0, 0, 1 }, width = { 0.01, 0.02, 0.01 }, height = 0.01, round = 0.002, ends = 0.002 }),
                 ka.extruded({ { 0, 0, 0 }, { 0, 0, 0.1 }, { 0.1, 0, 0.1 }, { 0.1, 0, 0 } }, 0.01, { round = 0.002 }),
-                ka.skin({ ka.ring(0.1, 0.1, 0, { soft = s.soft }), ka.ring(0.05, 0.1, 0.1, { taper = 0.1 }) }, { open = 'end' })
+                ka.skin({ ka.ring(0.1, 0.1, 0, { soft = s.soft }), ka.ring(0.05, 0.1, 0.1, { taper = 0.1 }) }, { open = 'end', flip = false })
                     :warp(function(x, y, z) return x, y + x * x, z end):mirror('x'),
             }
             if s.foot then table.insert(things, ka.point('foot')) end
