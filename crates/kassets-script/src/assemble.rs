@@ -142,6 +142,7 @@ impl Assembly<'_> {
         self.noted.push(Noted {
             label: part.label.clone(),
             given_by: part.given_by.clone(),
+            mirrored,
         });
         self.dress(part, index)?;
         for thing in &part.content.things {

@@ -25,6 +25,7 @@ mod memory;
 pub mod model;
 mod own_file;
 pub mod pictures;
+pub mod pieces;
 pub mod pixels;
 pub mod project;
 pub mod references;

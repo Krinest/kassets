@@ -68,6 +68,9 @@ name: it may change, and the changes stay.
 A [variant](variants.md) of a source [is placed](#with-settings-a-variant-or-a-file) by its name, and so is
 [a file](#with-settings-a-variant-or-a-file) of the project: `ka.file("./bench.glb")`.
 
+`ka export --pieces` writes it [in pieces](pieces.md): a file for each source, and a description that says where
+each occurrence goes, with its key, its label and its place.
+
 ## One mesh for one source
 
 **Two meshes of a script that are the same to the last bit are one**: same name, same points, normals,
