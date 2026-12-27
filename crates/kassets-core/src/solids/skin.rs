@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::f64::consts::TAU;
+use std::iter;
+use std::ops::Range;
 
 use glam::{DVec2, DVec3};
 
@@ -27,6 +29,8 @@ pub(super) struct Skin {
     /// first points, of the second… Elsewhere the angle tells.
     round_rings: Vec<bool>,
     round_sides: Vec<bool>,
+    /// Where each loop of a ring ends: the outline, then its holes. Each one goes round by itself.
+    loops: Vec<usize>,
     ends: [End; 2],
     /// Whether an end is a hole. Otherwise the volume says which side is the outside.
     is_open: bool,
@@ -79,6 +83,8 @@ struct Run {
     grows: Option<bool>,
     /// The spot of its first point.
     base: usize,
+    /// The points of the loop it goes round, in each ring.
+    sides: Range<usize>,
 }
 
 /// Things that are found to be one, each named by the first of them.
@@ -112,10 +118,12 @@ impl Skin {
         round_sides: Vec<bool>,
         open: Open,
     ) -> Result<Self, Refusal> {
+        let loops = vec![round_sides.len()];
         let mut skin = Self {
             grid,
             round_rings,
             round_sides,
+            loops,
             ends: [End::Open, End::Open],
             is_open: false,
             outside: None,
@@ -139,6 +147,26 @@ impl Skin {
         Ok(skin)
     }
 
+    /// The same, when each ring is an outline then its holes, all flat, and the last ring is the first
+    /// one moved: its end is cut once. `loops` says where each of them ends in a ring.
+    pub fn holed(
+        grid: Vec<DVec3>,
+        round_rings: Vec<bool>,
+        round_sides: Vec<bool>,
+        loops: Vec<usize>,
+    ) -> Result<Self, Refusal> {
+        let end = caps::close_holed(&grid[..round_sides.len()], &loops)?;
+        Ok(Self {
+            grid,
+            round_rings,
+            round_sides,
+            loops,
+            ends: [end.clone(), end],
+            is_open: false,
+            outside: None,
+        })
+    }
+
     pub fn rings(&self) -> usize {
         self.round_rings.len()
     }
@@ -150,6 +178,29 @@ impl Skin {
     fn ring(&self, ring: usize) -> &[DVec3] {
         let sides = self.sides();
         &self.grid[ring * sides..][..sides]
+    }
+
+    fn is_holed(&self) -> bool {
+        self.loops.len() > 1
+    }
+
+    /// The points of each loop, by their place in a ring.
+    fn loops(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        let starts = iter::once(0).chain(self.loops.iter().copied());
+        starts
+            .zip(self.loops.iter().copied())
+            .map(|(start, end)| start..end)
+    }
+
+    /// The point after this one in its loop.
+    fn next(&self, side: usize) -> usize {
+        let at = self.loops.partition_point(|&end| end <= side);
+        let start = at.checked_sub(1).map_or(0, |before| self.loops[before]);
+        if side + 1 == self.loops[at] {
+            start
+        } else {
+            side + 1
+        }
     }
 
     /// The same with its points elsewhere. Those that are one are asked for once.
@@ -183,6 +234,7 @@ impl Skin {
             outside,
             round_rings: self.round_rings.clone(),
             round_sides: self.round_sides.clone(),
+            loops: self.loops.clone(),
         })
     }
 
@@ -250,7 +302,7 @@ impl Skin {
         };
         for ring in 0..rings {
             for side in 0..sides {
-                join(ring * sides + side, ring * sides + (side + 1) % sides);
+                join(ring * sides + side, ring * sides + self.next(side));
             }
         }
         for ring in 0..rings {
@@ -302,7 +354,7 @@ impl Skin {
         let drawn = |at: usize| self.grid[one[at] as usize];
         for ring in 0..rings - 1 {
             for side in 0..sides {
-                let next = (side + 1) % sides;
+                let next = self.next(side);
                 let [a, b] = [side, next].map(|side| ring * sides + side);
                 let quad = [a, b, b + sides, a + sides];
                 for triangle in split(quad.map(|at| self.grid[at])) {
@@ -413,32 +465,38 @@ impl Dressing<'_> {
     }
 
     fn make_faces(&mut self) {
-        let (rings, sides) = (self.skin.rings(), self.skin.sides());
+        let skin = self.skin;
+        let rings = skin.rings();
         let mut ends_of_runs = [None, None];
-        for run in self.runs() {
-            let end = self.lay(&run);
-            if let Some(end) = end {
-                let ring = if end == 0 { run.first } else { run.last };
-                ends_of_runs[end] = Some(self.spot(&run, ring, 0));
-            }
-            for ring in run.first..run.last {
-                for side in 0..sides {
-                    let corner = |ring: usize, side: usize| {
-                        (self.at(ring, side), self.spot(&run, ring, side))
-                    };
-                    let quad = [
-                        corner(ring, side),
-                        corner(ring, side + 1),
-                        corner(ring + 1, side + 1),
-                        corner(ring + 1, side),
-                    ];
-                    let round = [
-                        self.skin.round_rings[ring],
-                        self.skin.round_sides[(side + 1) % sides],
-                        self.skin.round_rings[ring + 1],
-                        self.skin.round_sides[side],
-                    ];
-                    self.add_quad(quad, round);
+        for sides in skin.loops() {
+            for run in self.runs(sides, self.spots.len()) {
+                let end = self.lay(&run);
+                if let Some(end) = end {
+                    let ring = if end == 0 { run.first } else { run.last };
+                    ends_of_runs[end] = Some(self.spot(&run, ring, 0));
+                }
+                for ring in run.first..run.last {
+                    for side in run.sides.clone() {
+                        let next = skin.next(side);
+                        // Its place in the loop, on the picture.
+                        let at = side - run.sides.start;
+                        let corner = |ring: usize, side: usize, at: usize| {
+                            (self.at(ring, side), self.spot(&run, ring, at))
+                        };
+                        let quad = [
+                            corner(ring, side, at),
+                            corner(ring, next, at + 1),
+                            corner(ring + 1, next, at + 1),
+                            corner(ring + 1, side, at),
+                        ];
+                        let round = [
+                            skin.round_rings[ring],
+                            skin.round_sides[next],
+                            skin.round_rings[ring + 1],
+                            skin.round_sides[side],
+                        ];
+                        self.add_quad(quad, round);
+                    }
                 }
             }
         }
@@ -447,21 +505,21 @@ impl Dressing<'_> {
         }
     }
 
-    /// The rings, cut where the picture has to be laid otherwise.
-    fn runs(&self) -> Vec<Run> {
-        let (rings, sides) = (self.skin.rings(), self.skin.sides());
+    /// The rings of a loop, cut where the picture has to be laid otherwise. Their spots start at
+    /// `base`.
+    fn runs(&self, sides: Range<usize>, mut base: usize) -> Vec<Run> {
+        let rings = self.skin.rings();
         let perimeter = |ring: usize| -> f64 {
-            let ring = self.skin.ring(ring);
+            let ring = &self.skin.ring(ring)[sides.clone()];
             let next = ring.iter().cycle().skip(1);
             ring.iter().zip(next).map(|(p, q)| p.distance(*q)).sum()
         };
         let perimeters: Vec<f64> = (0..rings).map(perimeter).collect();
         let mut runs: Vec<Run> = Vec::new();
-        let mut base = 0;
         for ring in 0..rings - 1 {
             // Around a circle that closes in by 1, the way round loses 2 pi.
             let more = perimeters[ring + 1] - perimeters[ring];
-            let is_flat = more.abs() > TAU * FLAT * self.length(ring);
+            let is_flat = more.abs() > TAU * FLAT * self.length(ring, &sides);
             let grows = is_flat.then_some(more > 0.0);
             match runs.last_mut() {
                 Some(run) if run.grows == grows => run.last = ring + 1,
@@ -470,24 +528,27 @@ impl Dressing<'_> {
                     last: ring + 1,
                     grows,
                     base: 0,
+                    sides: sides.clone(),
                 }),
             }
         }
         for run in &mut runs {
             run.base = base;
-            base += (run.last - run.first + 1) * (sides + 1);
+            base += (run.last - run.first + 1) * (sides.len() + 1);
         }
         runs
     }
 
-    /// The mean way from a ring to the next.
-    fn length(&self, ring: usize) -> f64 {
-        let pairs = self.skin.ring(ring).iter().zip(self.skin.ring(ring + 1));
-        pairs.map(|(p, q)| p.distance(*q)).sum::<f64>() / self.skin.sides() as f64
+    /// The mean way from a ring to the next, along the points of a loop.
+    fn length(&self, ring: usize, sides: &Range<usize>) -> f64 {
+        let [from, to] = [ring, ring + 1].map(|ring| &self.skin.ring(ring)[sides.clone()]);
+        let pairs = from.iter().zip(to);
+        pairs.map(|(p, q)| p.distance(*q)).sum::<f64>() / sides.len() as f64
     }
 
+    /// `side` is the place of the point in the loop of the run, and may be one more.
     fn spot(&self, run: &Run, ring: usize, side: usize) -> usize {
-        let sides = self.skin.sides();
+        let sides = run.sides.len();
         // Laid flat, the last point is the first one. Round the shape, it is a whole turn further.
         let side = if run.grows.is_some() {
             side % sides
@@ -503,22 +564,26 @@ impl Dressing<'_> {
             self.wrap(run);
             return None;
         };
-        let (rings, sides) = (self.skin.rings(), self.skin.sides());
-        // From the smallest ring outwards.
+        let skin = self.skin;
+        let rings = skin.rings();
+        let sides = run.sides.len();
+        let of_loop = move |ring: usize| &skin.ring(ring)[run.sides.clone()];
+        // From the smallest ring outwards. An end with holes has points of other loops: it is laid by
+        // itself.
         let (inner, end) = if grows { (run.first, 0) } else { (run.last, 1) };
-        let is_closed = !matches!(self.skin.ends[end], End::Open);
+        let is_closed = !matches!(skin.ends[end], End::Open) && !skin.is_holed();
         let end = (inner == end * (rings - 1) && is_closed).then_some(end);
 
         let mut normal = DVec3::ZERO;
         for ring in run.first..run.last {
-            let (low, high) = (self.skin.ring(ring), self.skin.ring(ring + 1));
+            let (low, high) = (of_loop(ring), of_loop(ring + 1));
             for side in 0..sides {
                 let next = (side + 1) % sides;
                 normal += (high[next] - low[side]).cross(high[side] - low[next]);
             }
         }
         normal *= self.outside;
-        let seed = self.skin.ring(inner);
+        let seed = of_loop(inner);
         let mut middle = caps::middle(seed.iter().copied());
         let mut is_fan = false;
         if let Some(end) = end {
@@ -542,7 +607,7 @@ impl Dressing<'_> {
         let mut before = inner;
         for step in 0..=run.last - run.first {
             let ring = if grows { inner + step } else { inner - step };
-            let ways = self.skin.ring(before).iter().zip(self.skin.ring(ring));
+            let ways = of_loop(before).iter().zip(of_loop(ring));
             for (side, (uv, (from, to))) in laid.iter_mut().zip(ways).enumerate() {
                 *uv += plane.unroll(*to - *from);
                 let spot = self.spot(run, ring, side);
@@ -555,8 +620,10 @@ impl Dressing<'_> {
 
     /// Lays the picture round the shape, up along it.
     fn wrap(&mut self, run: &Run) {
-        let sides = self.skin.sides();
-        let lengths: Vec<f64> = (run.first..run.last).map(|r| self.length(r)).collect();
+        let sides = run.sides.len();
+        let lengths: Vec<f64> = (run.first..run.last)
+            .map(|r| self.length(r, &run.sides))
+            .collect();
         // One place for each side on all the rings, or the picture would lean: the mean one.
         let mut ways = vec![0.0; sides];
         let mut weights = 0.0;
@@ -565,7 +632,7 @@ impl Dressing<'_> {
             let before = at.checked_sub(1).map_or(0.0, |before| lengths[before]);
             let weight = before + lengths.get(at).copied().unwrap_or(0.0) + 1e-12;
             weights += weight;
-            let ring = self.skin.ring(ring);
+            let ring = &self.skin.ring(ring)[run.sides.clone()];
             let next = ring.iter().cycle().skip(1);
             for (way, (p, q)) in ways.iter_mut().zip(ring.iter().zip(next)) {
                 *way += weight * p.distance(*q);
@@ -593,7 +660,13 @@ impl Dressing<'_> {
             (self.skin.rings() - 1, 1.0)
         };
         let ring = self.skin.ring(ring);
-        caps::area(ring, caps::middle(ring.iter().copied())) * way * self.outside
+        let of_loop = |sides: Range<usize>| {
+            let ring = &ring[sides];
+            caps::area(ring, caps::middle(ring.iter().copied()))
+        };
+        // Those of the holes are against that of the outline.
+        let area = self.skin.loops().map(of_loop).reduce(|a, b| a + b);
+        area.unwrap_or_default() * way * self.outside
     }
 
     /// `laid` is the first spot of its ring when the rings beside it are laid with it.
