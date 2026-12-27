@@ -243,11 +243,9 @@ fn a_placed_model_outside_the_folder_is_refused() {
             ..version(&folder, &path)
         };
         let bytes = bench.cache.written(&folder, &path, &version, &picture(90));
-        fs::write(
-            bench.cache.file(&folder, &path, Filter::Smooth),
-            bytes.unwrap(),
-        )
-        .unwrap();
+        let file = bench.cache.file(&folder, &path, Filter::Smooth);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, bytes.unwrap()).unwrap();
         let found = bench.cache.find(&folder, &path, Filter::Smooth, false);
         assert!(found.is_none(), "{outside}");
         assert_eq!(bench.cache.placed(&folder, &path), None, "{outside}");
