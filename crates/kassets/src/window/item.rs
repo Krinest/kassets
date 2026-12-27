@@ -303,10 +303,7 @@ impl Item<'_> {
     /// their end, and the count stays.
     fn placed_line(&self, id: &str) -> Option<Div> {
         let placed = self.placed.as_ref()?;
-        let names = placed
-            .iter()
-            .take(NAMED)
-            .map(|one| shown(&one.name).into_owned());
+        let names = placed.iter().take(NAMED).map(|one| shown(&one.name));
         let names: Vec<String> = names.collect();
         let names = SharedString::from(names.join(" · "));
         let others = placed.len().saturating_sub(NAMED);
@@ -769,7 +766,7 @@ impl Item<'_> {
 /// What a model places, with how many times each one is when it is more than once: `wheel ×4, handle`.
 fn times(placed: &[Placed]) -> String {
     let each = placed.iter().map(|one| match one.times {
-        1 => shown(&one.name).into_owned(),
+        1 => shown(&one.name),
         times => format!("{} ×{times}", shown(&one.name)),
     });
     each.collect::<Vec<_>>().join(", ")

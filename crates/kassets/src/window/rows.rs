@@ -1016,11 +1016,11 @@ impl Rows {
     /// Looks for the words.
     fn seek(&mut self) {
         self.alone.clear();
+        #[cfg(test)]
+        if self.query.is_some() {
+            self.searches += 1;
+        }
         self.found = self.query.as_ref().map(|query| {
-            #[cfg(test)]
-            {
-                self.searches += 1;
-            }
             // Then those that place what is looked for.
             let mut found = self.index.numbers(query);
             let placing = self.placing_found(query, &found);
