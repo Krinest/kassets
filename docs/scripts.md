@@ -403,16 +403,17 @@ fine: the script says which one it wants with `s.detail`. A sheet of metal can t
 
 - **No crack.** Each side of the shape is cut in as many equal pieces as it takes for none to be longer than half the
   length, and that is decided by the side alone, from the lower of its points, as where a cut crosses it: the two
-  faces on either side have the same points there, to the last bit. Inside a face, the points are on a grid as fine,
-  and the triangles that join them to those of its sides are not longer than the length.
+  faces on either side have the same points there, to the last bit. Inside a face, the points are on rows across it,
+  from the corner in front of its shortest side to that side, each row cut as finely, and the triangles that join two
+  rows are not longer than the length. A long thin face makes few triangles.
 - **The shape does not move**: same surface, same volume, same picture, same seams and same sharp edges. A point that
   is added takes the light and the place on the picture of the side or of the face it is on: a round face does not
   become rounder. What is inside a face stays smooth once it is bent.
 - **What it gives is plain triangles**, as what is left of [a cut](#a-cut): `:warp` and `:cut` take it as they take
   that. Divided, bent then cut, or cut, divided then bent, a closed shape stays closed.
-- **How many triangles it makes is known before**, from the corners of its faces: each face makes two for each point
-  of its grid inside, and as many as the points along its sides, less two. Over [the budget](#the-shapes), it is refused
-  with that number, and nothing is made.
+- **How many triangles it makes is known before**: two rows that follow each other are joined by as many triangles as
+  they have pieces together, less one at each end they share. Over [the budget](#the-shapes), it is refused with that
+  number, and nothing is made; far over, with the number it makes at least, one for each row.
 
 ### A number of chance
 

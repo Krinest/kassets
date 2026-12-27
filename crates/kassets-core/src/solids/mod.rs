@@ -263,24 +263,33 @@ impl Solid {
 
     /// The same shape with points enough for [`Solid::warped`] to bend it: no side of a triangle is
     /// longer than `length`, in metres. It moves nothing, and is plain triangles, as what is left of a
-    /// cut. How many it makes is known from the corners of its faces, and taken from the budget before
-    /// anything is made.
+    /// cut. How many it makes is taken from the budget before anything is made.
     pub fn divided(&self, length: f64, budget: &mut Budget) -> Result<Self, Refusal> {
         let length = size(format_args!("the length"), length)?;
-        let Geometry {
-            vertices,
-            triangles,
-            ..
-        } = &*self.geometry;
-        let faces = triangles
-            .iter()
-            .map(|triangle| triangle.map(|corner| vertices[corner as usize].place));
-        let count = mesh::divided_count(faces, length);
-        budget.take_faces(usize::try_from(count).unwrap_or(usize::MAX))?;
+        let faced;
         let mesh = match &self.geometry.source {
-            Source::Skin(skin) => skin.faces()?,
-            Source::Mesh(mesh) => mesh.clone(),
+            Source::Skin(skin) => {
+                faced = skin.faces()?;
+                &faced
+            }
+            Source::Mesh(mesh) => mesh,
         };
+        // Far over what is left, it is refused at once, before each row of each face is counted.
+        let (least, left) = (
+            mesh.divided_least(length),
+            budget.triangles.min(Budget::MOST),
+        );
+        if least > left {
+            let (least, left) = (grouped(least), grouped(left));
+            return Err(Refusal {
+                what: format!(
+                    "it would make {least} triangles at least, and {left} may still be made"
+                ),
+                over_budget: true,
+            });
+        }
+        let count = mesh.divided_count(length);
+        budget.take_faces(usize::try_from(count).unwrap_or(usize::MAX))?;
         Ok(Self {
             geometry: Arc::new(mesh.divided(length).dress()),
             place: self.place,
