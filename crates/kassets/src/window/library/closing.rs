@@ -916,6 +916,7 @@ impl Library {
         let Some(gone) = self.tabs.close(tab) else {
             return;
         };
+        self.guest_tab_closed(tab, cx);
         if was_shown {
             self.turn_to_shown(window, cx);
         }

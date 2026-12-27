@@ -91,7 +91,7 @@ fn six(detail: Detail) -> Vec<Solid> {
         cuboid([0.18, 0.14, 0.14], 0.015, detail, budget).and_then(|s| s.moved([0.0, 0.07, 0.0])),
         turned(&vase, None, detail, budget),
         swept(&pipe, detail, budget),
-        extruded(&angle, 0.08, 0.008, detail, budget),
+        extruded(&angle, &[], 0.08, 0.008, detail, budget),
         skin(&pad, Open::None, budget),
         turned(&nut, Some(6.0), detail, budget),
     ];

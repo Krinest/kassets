@@ -40,7 +40,8 @@ several parts from one line and to the line of a script, in both themes. Types a
 saves it, reads which model goes over it, and looks at the page of a category and at a file that is not
 understood, in both themes. Checks a project, stops it, goes on, and goes to what it found, with
 scripts that are not run and with nothing wrong, in both themes. Compares a model with another one
-beside it, then under a curtain that is dragged, and with one of its variants, in both themes. Pastes a picture of
+beside it, then under a curtain that is dragged, with one of its variants and with itself as it is now, in
+both themes. Pastes a picture of
 reference beside a model, lays it over, moves it by the key that is held, keeps it with its camera,
 finds that camera again, changes it and saves that, in both themes. Stands in a closed room, and lights
 the inside of it, in both themes. Tries sharp textures on a model,
@@ -2629,7 +2630,7 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
 
 
 def compared(binary, folder, home, environment, mouse, theme=""):
-    """Compares a chair with a bookcase, beside it then under a curtain, then with its variant."""
+    """Compares a chair with a bookcase, beside it then under a curtain, then with its variant and itself."""
     opened = pathlib.Path(home, "compared")
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
     for name in ["chair.luau", "caster.luau"]:
@@ -2647,9 +2648,11 @@ def compared(binary, folder, home, environment, mouse, theme=""):
             act()
             until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
 
-        def chosen_by(key):
-            """Opens the list and chooses the line that a key goes to, in one go as in a field."""
-            command = ["wtype", "-s", "500", "-k", "x", "-s", "1500", "-k", key, "-s", "1000"]
+        def chosen_by(*keys):
+            """Opens the list and chooses the line that keys go to, in one go as in a field."""
+            command = ["wtype", "-s", "500", "-k", "x", "-s", "1500"]
+            for key in keys:
+                command += ["-k", key, "-s", "1000"]
             subprocess.check_call([*command, "-k", "Return", "-s", "500"], env=environment)
 
         window.model(f"compare-first{theme}")
@@ -2715,8 +2718,13 @@ def compared(binary, folder, home, environment, mouse, theme=""):
         window.names(["ctrl"], "Without arms", "-s", "500", "-k", "Return", "-s", "500").wait()
         # The message is over the panel, for four seconds.
         time.sleep(6)
-        drawn_by("the chair as written", lambda: chosen_by("Home"))
+        # The first line is the chair as it is now.
+        drawn_by("the chair as written", lambda: chosen_by("Home", "Down"))
         window.shot(f"compare-variant{theme}")
+        window.is_idle()
+        window.key("x")
+        drawn_by("the chair as it is now", lambda: chosen_by("Home"))
+        window.shot(f"compare-now{theme}")
         window.is_idle()
         if any(path.read_bytes() != bytes for path, bytes in before.items()):
             fail("a comparison changes a file")
