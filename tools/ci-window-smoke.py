@@ -777,6 +777,17 @@ def points_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def volumes_dark(binary, folder, home, environment, mouse):
+    volumes(binary, folder, home, environment, mouse)
+
+
+@scene
+def volumes_light(binary, folder, home, environment, mouse):
+    with light(home):
+        volumes(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def alone_dark(binary, folder, home, environment, mouse):
     alone(binary, folder, home, environment, mouse)
 
@@ -4210,6 +4221,51 @@ def points(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+# A shelf with the room that it carries above it, and the reach of whoever takes from it.
+SHELF = """\
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("shelf", {
+			ka.part("board", { ka.box(1.2, 0.04, 0.35):move(0, 1, 0) }),
+			ka.volume("room", 1.1, 0.3, 0.3):move(0, 1.17, 0),
+			ka.volume("reach", 0.6, 1.2, 0.5):move(0, 0.6, 0.45),
+		})
+	end,
+})
+"""
+SHELF_OF_POINTS = SHELF.replace('ka.volume("room", 1.1, 0.3, 0.3)', 'ka.point("room")').replace(
+    'ka.volume("reach", 0.6, 1.2, 0.5)', 'ka.point("reach")'
+)
+
+
+def volumes(binary, folder, home, environment, mouse, theme=""):
+    """The outlines of the volumes of a model, with its points."""
+    pictures = {}
+    # The same model with points: its marks and names are the same, only the outlines are not.
+    for kind, text in [("volumes", SHELF), ("volumes-as-points", SHELF_OF_POINTS)]:
+        # Folders of the same name: what the window says of them is the same.
+        opened = pathlib.Path(home, kind, "storage")
+        opened.mkdir(parents=True)
+        (opened / "shelf.luau").write_text(text)
+        trust = [binary, "trust", opened]
+        subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
+
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        with Kassets(binary, folder, environment, opened) as window:
+            window.model(f"{kind}-none{theme}")
+            window.key("p", "shift")
+            pictures[kind] = window.shot(f"{kind}-marked{theme}")
+            window.is_idle()
+            if kind == "volumes":
+                window.key("p", "shift")
+                window.shot(f"volumes-gone{theme}")
+    outlined = pixels_apart(pictures["volumes-as-points"], pictures["volumes"], COLUMN + 1)
+    print(f"the volumes: {outlined} pixels of outline")
+    if outlined < 500:
+        fail("the volumes: their outlines are not seen")
+
+
 # A desk with two lamps, which it makes wider than their script does.
 DESK = """\
 local lamp = require("./lamp")
@@ -5135,6 +5191,16 @@ def without_edge(picture, top, bottom):
     return wide - 8, b"".join(rows)
 
 
+def pixels_apart(one, other, left):
+    """How many pixels at the right of a column are not the same, each of them: a line of one pixel
+    may fall between those that [`difference`] looks at."""
+    (wide, pixels), (_, others) = one, other
+    count = len(pixels) // 3
+    return sum(
+        at % wide >= left and abs(pixels[at * 3] - others[at * 3]) > 8 for at in range(count)
+    )
+
+
 def difference(one, other, left):
     """The share of the pixels that are not the same, at the right of a column."""
     pairs = list(zip(reds(one, left), reds(other, left)))
@@ -5235,6 +5301,7 @@ GROUPS = {
         made_of_dark,
         occurrence_around_dark,
         points_dark,
+        volumes_dark,
         alone_dark,
         findings_dark,
         checks_dark,
@@ -5249,6 +5316,7 @@ GROUPS = {
         made_of_light,
         occurrence_around_light,
         points_light,
+        volumes_light,
         alone_light,
         findings_light,
         checks_light,

@@ -12,16 +12,20 @@ use std::path::Path;
 
 use glam::{Affine2, Mat4, Quat, Vec2, Vec3, Vec4};
 use percent_encoding::percent_decode_str;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use self::data::{Data, Fail, data_uri};
 use self::json::{Root, TextureInfo};
 use crate::folder::{Folder, FolderError};
+use crate::glb::VOLUME;
 use crate::glb::disk::GENERATOR;
 use crate::lfs;
 use crate::memory::Memory;
 use crate::model::{
     Channel, DEEPEST, FARTHEST, Found, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface,
-    Texture, TextureSource, Transparency, Wrap, mend_colours, too_deep, tree,
+    Texture, TextureSource, Transparency, WRONG_VOLUME, Wrap, mend_colours, too_deep, tree,
+    volume_of,
 };
 use crate::report::{
     About, FindingKind, Findings, Naming, Problem, ReadErrorKind, quoted, shortened,
@@ -596,6 +600,11 @@ impl Reader<'_> {
                 }
                 None => None,
             };
+            let volume = if hidden {
+                None
+            } else {
+                self.volume(node, &place)
+            };
             let part = raw.len();
             raw.push(RawPart {
                 name: node.name.clone().unwrap_or_default(),
@@ -603,6 +612,7 @@ impl Reader<'_> {
                 local: local(node).map_err(|what| Problem::damaged(&place, what))?,
                 mesh,
                 hidden,
+                volume,
             });
             origin.push(index);
             let children = node.children.iter().rev();
@@ -622,6 +632,23 @@ impl Reader<'_> {
             }
         }
         Ok((parts, meshes))
+    }
+
+    /// The volume that a node carries, when it says one that is right.
+    fn volume(&mut self, node: &json::Node, place: &str) -> Option<Vec3> {
+        let said = said_volume(node.extras.as_deref()?)?;
+        if node.mesh.is_some() || !node.children.is_empty() {
+            let what = "a volume on a node that shows a mesh or holds others is left out: a volume \
+                        is a point";
+            self.findings.add(FindingKind::NotRead, place, what);
+            return None;
+        }
+        let sides = serde_json::from_str::<[f64; 3]>(said.get()).ok();
+        let volume = sides.and_then(volume_of);
+        if volume.is_none() {
+            self.findings.add(FindingKind::Damaged, place, WRONG_VOLUME);
+        }
+        volume
     }
 
     fn roots(&mut self) -> Result<Vec<usize>, Problem> {
@@ -904,6 +931,21 @@ fn same_length<T>(values: &[T], surface: &Surface, place: &str) -> Result<(), Pr
         return Err(Problem::damaged(place, what));
     }
     Ok(())
+}
+
+/// What the `extras` of a node say of a volume, as it is written. What another tool keeps there is
+/// not looked at, and the text is only parsed when it names one: a file may have thousands of nodes.
+fn said_volume(extras: &RawValue) -> Option<Box<RawValue>> {
+    #[derive(Deserialize)]
+    struct Extras {
+        kassets_volume: Option<Box<RawValue>>,
+    }
+    let text = extras.get();
+    if !text.contains(VOLUME) {
+        return None;
+    }
+    let extras: Extras = serde_json::from_str(text).ok()?;
+    extras.kassets_volume
 }
 
 fn local(node: &json::Node) -> Result<Mat4, &'static str> {

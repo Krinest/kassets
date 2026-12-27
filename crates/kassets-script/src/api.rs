@@ -702,6 +702,23 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::point,
     },
     Function {
+        name: "volume",
+        on: On::Ka,
+        group: Group::Parts,
+        takes: &[
+            needed("name", Kind::Name, "Its name"),
+            needed("width", SIZE, "Along X"),
+            needed("height", SIZE, "Along Y"),
+            needed("depth", SIZE, "Along Z"),
+        ],
+        options: &[],
+        gives: Gives::Part,
+        says: "A point that carries a box around it, which is not drawn.",
+        errors: &[],
+        example: PARTS_EXAMPLE,
+        does: library::volume,
+    },
+    Function {
         name: "material",
         on: On::Ka,
         group: Group::Materials,

@@ -1335,6 +1335,7 @@ mod tests {
                 local: glam::Mat4::IDENTITY,
                 world: glam::Mat4::IDENTITY,
                 mesh: None,
+                volume: None,
             }],
             ..Model::default()
         }

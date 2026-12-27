@@ -412,6 +412,7 @@ mod tests {
                 local: world,
                 world,
                 mesh: Some(model.meshes.len()),
+                volume: None,
             });
             model.meshes.push(Mesh {
                 name: String::new(),

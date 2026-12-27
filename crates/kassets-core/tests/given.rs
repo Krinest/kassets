@@ -155,6 +155,7 @@ fn chair() -> Places {
         local: Mat4::IDENTITY,
         world: Mat4::IDENTITY,
         mesh: None,
+        volume: None,
     };
     Places::of(&Model {
         parts: vec![
