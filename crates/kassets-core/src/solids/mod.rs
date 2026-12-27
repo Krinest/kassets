@@ -261,9 +261,30 @@ impl Solid {
         })
     }
 
+    /// The same shape with points enough for [`Solid::warped`] to bend it: no side of a triangle is
+    /// longer than `length`, in metres. It moves nothing, and is plain triangles, as what is left of a
+    /// cut. How many it makes is known from the corners of its faces, and taken from the budget before
+    /// anything is made.
     pub fn divided(&self, length: f64, budget: &mut Budget) -> Result<Self, Refusal> {
-        let _ = (length, budget);
-        Ok(self.clone())
+        let length = size(format_args!("the length"), length)?;
+        let Geometry {
+            vertices,
+            triangles,
+            ..
+        } = &*self.geometry;
+        let faces = triangles
+            .iter()
+            .map(|triangle| triangle.map(|corner| vertices[corner as usize].place));
+        let count = mesh::divided_count(faces, length);
+        budget.take_faces(usize::try_from(count).unwrap_or(usize::MAX))?;
+        let mesh = match &self.geometry.source {
+            Source::Skin(skin) => skin.faces()?,
+            Source::Mesh(mesh) => mesh.clone(),
+        };
+        Ok(Self {
+            geometry: Arc::new(mesh.divided(length).dress()),
+            place: self.place,
+        })
     }
 
     /// One surface for each material, as [`Solid::surface`] gives it, in the order they are first met:

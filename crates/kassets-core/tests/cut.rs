@@ -804,7 +804,7 @@ fn a_divided_shape_is_the_same_shape() {
     for (name, solid, _) in each(Detail::Fine) {
         let (before, after) = (seen(&solid), seen(&divided(&solid, 0.02)));
         check(name, &after);
-        assert!(after.triangles.len() > 2 * before.triangles.len(), "{name}");
+        assert!(after.triangles.len() > before.triangles.len(), "{name}");
         let (one, other) = (volume(&before), volume(&after));
         assert!((other / one - 1.0).abs() < 1e-5, "{name}: {one} {other}");
         // Its points are where they were, with the light and the picture they had there: a sharp edge

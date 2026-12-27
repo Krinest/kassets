@@ -6,6 +6,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::f64::consts::PI;
+use std::iter;
 
 use glam::{DVec2, DVec3, I64Vec3};
 
@@ -200,6 +201,31 @@ impl Mesh {
         Ok(mesh)
     }
 
+    /// The same, with points along its sides and inside its faces, so that no side of a triangle is
+    /// longer than `length`. Each side is cut by what it is alone: the faces on both sides of it have the
+    /// same points there, whatever their order. Inside a face, they are on a grid of its own.
+    pub fn divided(&self, length: f64) -> Self {
+        let mut divider = Divider {
+            length,
+            points: self.points.clone(),
+            vertices: self.vertices.clone(),
+            faces: Vec::with_capacity(self.faces.len()),
+            sides: HashMap::new(),
+            laid: HashMap::new(),
+        };
+        for face in &self.faces {
+            divider.divide(face);
+        }
+        let mut mesh = Self::new(
+            &divider.points,
+            &divider.vertices,
+            divider.faces,
+            self.is_open,
+        );
+        mesh.cuts = self.cuts;
+        mesh
+    }
+
     /// Whether a closed shape holds a volume of the wrong sign.
     fn is_inside_out(&self) -> Result<bool, Refusal> {
         let centre = self.points.iter().sum::<DVec3>() / self.points.len() as f64;
@@ -260,6 +286,201 @@ impl Mesh {
             }
         }
         known.unwrap_or(false)
+    }
+}
+
+/// In how many equal pieces a side is cut: as few as leave none longer than half the length. The
+/// triangles inside a face join the points of its sides to those of a grid as fine: so they are not
+/// longer than the length.
+fn pieces(from: DVec3, to: DVec3, length: f64) -> u64 {
+    // A number too large for it is over any budget.
+    ((from.distance(to) * 2.0 / length).ceil() as u64).max(1)
+}
+
+/// How many triangles faces with these corners make once divided. Each is a polygon of the points of
+/// its sides, with those of its grid inside, and is cut into as many triangles as such a polygon always
+/// is: two for each point inside, and as many as the points along its sides, less two.
+pub(super) fn divided_count(faces: impl Iterator<Item = [DVec3; 3]>, length: f64) -> u64 {
+    let mut count = 0_u64;
+    for [a, b, c] in faces {
+        let sides = [
+            pieces(a, b, length),
+            pieces(b, c, length),
+            pieces(c, a, length),
+        ];
+        let most = sides[0].max(sides[1]).max(sides[2]);
+        let inside = (most - 1).saturating_mul(most.saturating_sub(2)) / 2;
+        let along = sides
+            .iter()
+            .fold(0_u64, |sum, &side| sum.saturating_add(side));
+        let made = along.saturating_add(inside.saturating_mul(2)) - 2;
+        count = count.saturating_add(made);
+    }
+    count
+}
+
+/// What dividing makes, as it goes.
+struct Divider {
+    length: f64,
+    points: Vec<DVec3>,
+    vertices: Vec<Vertex>,
+    faces: Vec<Face>,
+    /// The first of the points that cut a side, by its two points, the lower first. The others follow,
+    /// from the lower one.
+    sides: HashMap<(u32, u32), u32>,
+    /// The first of their vertices, by the vertices of the side in the same order.
+    laid: HashMap<(u32, u32), u32>,
+}
+
+/// A point and its vertex.
+type Drawn = (u32, u32);
+
+impl Divider {
+    /// A face cut into the triangles of a grid of `most` steps along each side. Where a side is cut
+    /// in fewer pieces, each point of the grid on it is the nearest of the points of the side, and the
+    /// triangles that are left with no area go.
+    fn divide(&mut self, face: &Face) {
+        let corners = face.points.map(|point| self.points[point as usize]);
+        let counts =
+            [0, 1, 2].map(|side| pieces(corners[side], corners[(side + 1) % 3], self.length));
+        let most = counts[0].max(counts[1]).max(counts[2]);
+        if most == 1 {
+            self.faces.push(face.clone());
+            return;
+        }
+        // What it makes was taken from the budget: these are small.
+        let most = most as usize;
+        let sides = [0, 1, 2].map(|side| self.side(face, side, counts[side] as usize));
+        // The points inside, row after row: (i, j) is i steps towards the second corner and j towards
+        // the third.
+        let mut starts = Vec::with_capacity(most);
+        let mut inside: Vec<Drawn> = Vec::new();
+        for j in 1..most.saturating_sub(1) {
+            starts.push(inside.len());
+            for i in 1..most - j {
+                inside.push(self.inside(face, [most - i - j, i, j], most));
+            }
+        }
+        // On a side, a step of the grid from its first corner is the nearest point of the side, the
+        // one towards that corner when it is half way: then two sides never pull the same triangle flat.
+        let nearest = |step: usize, count: usize| (2 * step * count + most - 1) / (2 * most);
+        let at = |i: usize, j: usize| -> Drawn {
+            if j == 0 {
+                sides[0][nearest(i, sides[0].len() - 1)]
+            } else if i + j == most {
+                sides[1][nearest(j, sides[1].len() - 1)]
+            } else if i == 0 {
+                sides[2][nearest(most - j, sides[2].len() - 1)]
+            } else {
+                inside[starts[j - 1] + i - 1]
+            }
+        };
+        // The side of the face that both are on, if any.
+        let on = |[i, j]: [usize; 2], [k, l]: [usize; 2]| {
+            let of = |i: usize, j: usize| [j == 0, i + j == most, i == 0];
+            let (one, other) = (of(i, j), of(k, l));
+            (0..3).find(|&side| one[side] && other[side])
+        };
+        for j in 0..most {
+            for i in 0..most - j {
+                let up = [[i, j], [i + 1, j], [i, j + 1]];
+                let down = (i + j + 1 < most).then_some([[i + 1, j], [i + 1, j + 1], [i, j + 1]]);
+                for nodes in iter::once(up).chain(down) {
+                    let drawn = nodes.map(|[i, j]| at(i, j));
+                    let [a, b, c] = drawn.map(|(point, _)| point);
+                    if a == b || b == c || c == a {
+                        continue;
+                    }
+                    // A side inside the face is smooth: there was no edge there.
+                    let round = [0, 1, 2].map(|corner| {
+                        let side = on(nodes[corner], nodes[(corner + 1) % 3]);
+                        side.is_none_or(|side| face.round[side])
+                    });
+                    self.faces.push(Face {
+                        points: drawn.map(|(point, _)| point),
+                        spots: drawn.map(|(_, spot)| spot),
+                        round,
+                        area: DVec3::ZERO,
+                        is_half: false,
+                        cut: face.cut,
+                        mark: face.mark,
+                    });
+                }
+            }
+        }
+    }
+
+    /// The points of a side of a face cut in `count` pieces, from its corner to the next one, both
+    /// included. Those between are made once, from the lower of its points, as where a cut crosses a
+    /// side: both faces have them to the last bit.
+    fn side(&mut self, face: &Face, side: usize, count: usize) -> Vec<Drawn> {
+        let (one, other) = (side, (side + 1) % 3);
+        let is_up = face.points[one] < face.points[other];
+        let (low, high) = if is_up { (one, other) } else { (other, one) };
+        let (p, q) = (face.points[low], face.points[high]);
+        let (s, t) = (face.spots[low], face.spots[high]);
+        let share = |step: usize| step as f64 / count as f64;
+        let first = match self.sides.entry((p, q)) {
+            Entry::Occupied(known) => *known.get(),
+            Entry::Vacant(new) => {
+                let first = self.points.len() as u32;
+                let (from, to) = (self.points[p as usize], self.points[q as usize]);
+                for step in 1..count {
+                    self.points.push(from.lerp(to, share(step)));
+                }
+                *new.insert(first)
+            }
+        };
+        let laid = match self.laid.entry((s, t)) {
+            Entry::Occupied(known) => *known.get(),
+            Entry::Vacant(new) => {
+                let laid = self.vertices.len() as u32;
+                let (s, t) = (self.vertices[s as usize], self.vertices[t as usize]);
+                for step in 1..count {
+                    let share = share(step);
+                    self.vertices.push(Vertex {
+                        place: self.points[first as usize + step - 1],
+                        // That of the side: a point on a round face makes it no rounder.
+                        normal: s.normal.lerp(t.normal, share).normalize_or(s.normal),
+                        uv: s.uv.lerp(t.uv, share),
+                        around: s.around + (t.around - s.around) * share,
+                    });
+                }
+                *new.insert(laid)
+            }
+        };
+        let drawn = |step: usize| -> Drawn {
+            match step {
+                0 => (p, s),
+                _ if step == count => (q, t),
+                _ => (first + step as u32 - 1, laid + step as u32 - 1),
+            }
+        };
+        let steps: Vec<Drawn> = (0..=count).map(drawn).collect();
+        if is_up {
+            steps
+        } else {
+            steps.into_iter().rev().collect()
+        }
+    }
+
+    /// A point inside a face, by the steps of the grid it is from each corner, and its vertex.
+    fn inside(&mut self, face: &Face, weights: [usize; 3], most: usize) -> Drawn {
+        let weights = weights.map(|weight| weight as f64 / most as f64);
+        let corners = face.points.map(|point| self.points[point as usize]);
+        let laid = face.spots.map(|spot| self.vertices[spot as usize]);
+        let mix = |of: [DVec3; 3]| of[0] * weights[0] + of[1] * weights[1] + of[2] * weights[2];
+        let place = mix(corners);
+        self.points.push(place);
+        let normal = mix(laid.map(|vertex| vertex.normal));
+        let uv = mix(laid.map(|vertex| vertex.uv.extend(vertex.around)));
+        self.vertices.push(Vertex {
+            place,
+            normal: normal.normalize_or(laid[0].normal),
+            uv: uv.truncate(),
+            around: uv.z,
+        });
+        (self.points.len() as u32 - 1, self.vertices.len() as u32 - 1)
     }
 }
 
