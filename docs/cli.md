@@ -415,6 +415,9 @@ error: chair.luau
 - What a variant says of the settings and that the script does not take is one too, `setting_unmet`.
 - An open skin that goes through the flat piece that closes it is one, `side_not_sure`, on the line of
   `ka.skin`: [its outside](scripts.md#the-outside-of-an-open-skin) may be its inside, and `flip` says it.
+- A script that [says what it is](assemblies.md#what-a-script-says-it-is) and is not has an error, `wrong_kind`,
+  on the line of its `ka.model`: an assembly that draws, an asset that places another model. It names the first
+  part that is drawn, or the first model that is placed, and how many they are. The code is 1.
 - All these runs take a minute at most for each script, and are 10,000 at most. What was left out is a
   warning, `not_tried`.
 - Only the fine detail is made.
@@ -494,7 +497,8 @@ What a script places is not read again: it is what the window kept with the thum
 while that is still right. A script the window has not shown, or that changed since, is only found by
 its name. What a model found places is said on the error output, `places wheel ×4, handle`, and
 `--json` gives it in `places`, by model: the path of each from the folder (none for a model that
-stays in its script), its name, and how many times it is placed.
+stays in its script), its name, and how many times it is placed. What a script [says it
+is](assemblies.md#what-a-script-says-it-is) is kept in the same way, and is in `kinds`.
 
 ## `categories`
 
@@ -978,7 +982,7 @@ What stays is said: the last projects that were opened, the trials and the texts
 | Code | Meaning |
 |---|---|
 | 0 | Done. Warnings do not change it. For `update`, also a channel without a version, and an answer of no |
-| 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder. For a script: it is not Luau, it fails, it names a file that is not there, or it takes more time or memory than [allowed](closed-scripts.md#what-bounds-it). For `validate`, also when one of its settings breaks it, or when a model goes over a [limit of the project](#a-limit-of-the-project). For `export --all`, an export is out of date once the command ends |
+| 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder. For a script: it is not Luau, it fails, it names a file that is not there, or it takes more time or memory than [allowed](closed-scripts.md#what-bounds-it). For `validate`, also when one of its settings breaks it, or when a model goes over a [limit of the project](#a-limit-of-the-project) or is not what its script [says it is](assemblies.md#what-a-script-says-it-is). For `export --all`, an export is out of date once the command ends |
 | 2 | The command is wrong |
 | 3 | A file cannot be read: it is missing or cannot be opened, or Git LFS did not download it. The model or a file it is made of. Or a file cannot be written. For `validate`, also when the [limits of the project](#a-limit-of-the-project) are not understood |
 | 4 | `render`: no picture can be drawn. Vulkan finds no driver, not the one asked for, or the device fails. Without a command: no window can open |
@@ -989,8 +993,8 @@ a lower version without `--yes` included, and 3 that the settings cannot be read
 For `remove`, 1 means that Kassets is running (nothing is removed), 2 that nobody can be asked, and 3
 that something cannot be read or removed. An answer of no is 0.
 
-A missing texture is a warning: the model is shown without it. Every finding is a warning, but `over_limit`; any
-other error is what stops the model from being shown.
+A missing texture is a warning: the model is shown without it. Every finding is a warning, but `over_limit` and
+`wrong_kind`; any other error is what stops the model from being shown.
 
 A broken file, or one made to do harm, ends with code 1 in a [bounded time and
 memory](hostile-files.md).
@@ -1078,6 +1082,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `correction` | What corrected the size: `factor`, and `place`, the line of `kassets.toml` it comes from. `null` when nothing did |
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
+| `kind` | What the script [says it is](assemblies.md#what-a-script-says-it-is): `asset` or `assembly`. `null` for a file, and for a script that says nothing |
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
@@ -1154,10 +1159,11 @@ something is said of the pictures of the model), `animation_only` (the file hold
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
 message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`,
-which `inspect` says too, `setting_unmet`, `not_tried` and `side_not_sure`, whose `place` is the line of the
-script, `chair.luau:14`: [see above](#validate).
+which `inspect` says too, `setting_unmet`, `not_tried`, `side_not_sure` and `wrong_kind`, whose `place` is the line
+of the script, `chair.luau:14`: [see above](#validate). `wrong_kind` is an error: its `object` is the first part that
+is drawn, or the first occurrence of a model that is placed.
 
-`over_limit` is the only finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
+`over_limit` is the other finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
 `object` the first part whose name is wrong, or the part whose density is, with its `material`, and its `limit` holds:
 
 | Field | |
@@ -1180,6 +1186,7 @@ asked.
 | `exports` | The same for those that a script made, each with `file` and `script` |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 | `places` | What the models found place, by model path, when the window kept it: a list of `path` (from the folder, `null` for a model that stays in its script), `name` and `times`. A model that places nothing, or whose sources are not known, is not in it |
+| `kinds` | What the scripts found say they are, by model path, when the window kept it: `asset` or `assembly`. A script that says nothing, or that was not read, is not in it |
 
 ### `categories`
 

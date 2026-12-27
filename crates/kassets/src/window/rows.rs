@@ -7,12 +7,11 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::SharedString;
 use kassets_core::exports::Filed;
-use kassets_core::made_of::Placed;
+use kassets_core::made_of::Placing;
 use kassets_core::scripts::is_script;
 use kassets_core::search::{Entry, Index, Query};
 
@@ -282,8 +281,8 @@ pub struct Rows {
     corrected: HashMap<usize, usize>,
     /// The variants of each model, by its path.
     named: HashMap<PathBuf, Vec<Named>>,
-    /// What each model places itself, by its path, as far as it is known.
-    placed: HashMap<PathBuf, Arc<[Placed]>>,
+    /// What each model places itself, and what it says it is, by its path, as far as it is known.
+    placed: HashMap<PathBuf, Placing>,
     /// The models that place each one, by its path, from what is known.
     users: HashMap<PathBuf, Vec<PathBuf>>,
     /// What is placed, as it is looked for, and the model that places each one of it.
@@ -599,11 +598,11 @@ impl Rows {
 
     /// What the models of the folder `root` place themselves, by their paths, as far as it is known. The
     /// list follows it, and so does what places each one. It is only made again when this changes.
-    pub fn set_placed(&mut self, root: &Path, placed: HashMap<PathBuf, Arc<[Placed]>>) {
+    pub fn set_placed(&mut self, root: &Path, placed: HashMap<PathBuf, Placing>) {
         let mut users: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
         let (mut searched, mut placing) = (Vec::new(), Vec::new());
         for (user, all) in &placed {
-            for one in all.iter() {
+            for one in all.placed.iter() {
                 if let Some(path) = &one.path {
                     users.entry(root.join(path)).or_default().push(user.clone());
                 }
@@ -625,24 +624,25 @@ impl Rows {
     }
 
     /// What a model places itself, when it is known.
-    pub fn placed_of(&self, path: &Path) -> Option<&Arc<[Placed]>> {
+    pub fn placed_of(&self, path: &Path) -> Option<&Placing> {
         self.placed.get(path)
     }
 
-    /// Whether a model places another one, as far as it is known.
-    fn places_some(&self, number: usize) -> bool {
+    /// Whether a model is an assembly, as far as it is known: as its script says, or else when it places
+    /// another one.
+    fn is_assembly(&self, number: usize) -> bool {
         let row = self.of_number(number);
         let placed = row.and_then(|row| self.placed.get(&row.place.path));
-        placed.is_some_and(|placed| !placed.is_empty())
+        placed.is_some_and(Placing::is_assembly)
     }
 
-    /// Whether a model of the list places another one, found or not.
+    /// Whether a model of the list is an assembly, found or not.
     pub fn has_assembly(&self) -> bool {
         let mut there = self
             .list
             .iter()
             .filter(|row| !row.is_export && !row.is_lost);
-        there.any(|row| self.places_some(row.number) && !self.is_aside(row))
+        there.any(|row| self.is_assembly(row.number) && !self.is_aside(row))
     }
 
     /// The models of the folder that place this one, by name, as far as it is known.
@@ -1065,7 +1065,7 @@ impl Rows {
             let is_favourite = !is_aside && self.are_favourites(&[number]);
             counts.favourites += usize::from(is_favourite);
             let is_shapeless = self.shapeless.contains(&number);
-            let is_assembly = !is_aside && !is_shapeless && self.places_some(number);
+            let is_assembly = !is_aside && !is_shapeless && self.is_assembly(number);
             counts.assemblies += usize::from(is_assembly);
             let is_corrected = !is_shapeless && self.corrected.contains_key(&number);
             counts.corrected += usize::from(is_corrected);
@@ -1107,7 +1107,7 @@ impl Rows {
             let is_aside = self.of_number(model).is_some_and(|row| self.is_aside(row));
             let is_favourite = !is_aside && self.are_favourites(&[model]);
             let is_shapeless = self.shapeless.contains(&model);
-            let is_assembly = !is_aside && !is_shapeless && self.places_some(model);
+            let is_assembly = !is_aside && !is_shapeless && self.is_assembly(model);
             // Those that are found are with the models, after them.
             if is_searched {
                 counts.favourites += usize::from(is_favourite);

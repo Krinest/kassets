@@ -174,6 +174,7 @@ impl Maker for Drawing {
             reading,
             textures: files,
             made_of,
+            kind,
             ..
         } = match read {
             Ok(given) => given,
@@ -211,6 +212,7 @@ impl Maker for Drawing {
             }
         };
         sources.placed = made_of.placed(&reading.model, folder.root());
+        sources.kind = kind;
         if !go_on() {
             return Made::GivenUp;
         }
@@ -275,6 +277,7 @@ impl Maker for Drawing {
         Some(read.ok().map(|given| Measures {
             size: size(&given.reading),
             placed: given.made_of.placed(&given.reading.model, folder.root()),
+            kind: given.kind,
         }))
     }
 

@@ -1913,3 +1913,68 @@ end })";
     let row = row.unwrap_or_else(|| panic!("{said}"));
     assert!(row.contains("40 cm × 30 cm × 20 cm"), "{said}");
 }
+
+/// A wheel that says what it is, and draws.
+const WHEEL: &str = "return ka.model({ version = 1, kind = 'asset', make = function()\n\
+                     return ka.part('wheel', { ka.box(0.1, 0.3, 0.3) })\n\
+                     end })\n";
+
+/// A yard of two wheels, which says `kind` on the line of its `ka.model`, the second one, and puts in
+/// `things` what `more` says.
+fn yard(kind: &str, more: &str) -> TempDir {
+    let yard = format!(
+        "local wheel = require('./wheel')\n\
+         return ka.model({{ version = 1,{kind}\n\
+         settings = {{ ka.switch('shed', false) }},\n\
+         make = function(s)\n\
+         local one = wheel:make()\n\
+         local things = {{ one:named('wheel_1'), one:move(1, 0, 0):named('wheel_2') }}\n\
+         {more}\n\
+         return ka.part('yard', things)\n\
+         end }})\n"
+    );
+    project(&[("yard.luau", &yard), ("wheel.luau", WHEEL)])
+}
+
+#[test]
+fn an_assembly_that_draws_is_an_error() {
+    // It draws a shed only when it is asked for.
+    let shed = "if s.shed then table.insert(things, ka.part('shed', { ka.box(2, 2, 2) })) end";
+    let project = yard(" kind = 'assembly',", shed);
+    let from = project.path();
+
+    let output = run(from, &["validate", "yard.luau", "--json"]);
+    ended(&output, 1);
+    let found = document(&output);
+    println!("{found:#}");
+    let findings = json!([{
+        "kind": "wrong_kind", "place": "yard.luau:2", "count": 1,
+        "message": "with shed = true, the model is said to be an assembly, and draws 1 part itself, \"yard/shed\": an assembly places models and draws nothing",
+        "object": "yard/shed", "material": null, "limit": null, "conflict": null,
+    }]);
+    assert_eq!(found["models"][0]["findings"], findings);
+    assert_eq!(found["counts"]["errors"], 1);
+
+    // As it is written, it is right, and says what it is.
+    let output = run(from, &["inspect", "yard.luau", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    assert_eq!(found["kind"], "assembly");
+    assert_eq!(found["findings"], json!([]));
+    let output = run(from, &["inspect", "wheel.luau", "--json"]);
+    assert_eq!(document(&output)["kind"], "asset");
+}
+
+#[test]
+fn an_export_is_the_same_whatever_the_kind() {
+    let glb = |kind: &str| {
+        let shed = "table.insert(things, ka.part('shed', { ka.box(2, 2, 2) }))";
+        let project = yard(kind, shed);
+        ended(&run(project.path(), &["export", "yard.luau"]), 0);
+        fs::read(project.path().join("yard.glb")).unwrap()
+    };
+    let said_nothing = glb("");
+    // Wrong or right, the word loses nothing.
+    assert_eq!(glb(" kind = 'assembly',"), said_nothing);
+    assert_eq!(glb(" kind = 'asset',"), said_nothing);
+}

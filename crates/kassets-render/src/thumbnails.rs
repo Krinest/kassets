@@ -17,7 +17,7 @@ use std::time::{Duration, SystemTime};
 use std::{io, mem};
 
 use kassets_core::facts::Size;
-use kassets_core::made_of::Placed;
+use kassets_core::made_of::{ModelKind, Placed, Placing};
 use kassets_core::scripts::is_script;
 use kassets_core::{Folder, Limits, Sources};
 
@@ -150,6 +150,8 @@ pub struct Measures {
     pub size: Option<Size>,
     /// What it places itself.
     pub placed: Vec<Placed>,
+    /// What its script says it is.
+    pub kind: Option<ModelKind>,
 }
 
 pub enum Made {
@@ -241,8 +243,8 @@ struct Known {
     version: Option<Arc<Version>>,
     /// The size its file says, with the thumbnail that is there or was let go.
     size: Option<Size>,
-    /// What it places itself, the same. None when it is not known.
-    placed: Option<Arc<[Placed]>>,
+    /// What it places itself, and what it says it is, the same. None when it is not known.
+    placed: Option<Placing>,
     /// It is only for its size that it is to be made: its picture is right.
     to_measure: bool,
     /// When the folder was opened for this time, its size was looked for in vain.
@@ -530,10 +532,10 @@ impl Thumbnails {
         self.shared.lock().known.get(path)?.size
     }
 
-    /// What each model places itself, among those whose thumbnail was looked at or made, by their paths.
-    /// A model that is not there is not known. None when it is what it was the last time, whose `round`
-    /// is given back. Never waits.
-    pub fn placed(&self, round: &mut Option<u64>) -> Option<HashMap<PathBuf, Arc<[Placed]>>> {
+    /// What each model places itself, and what it says it is, among those whose thumbnail was looked at
+    /// or made, by their paths. A model that is not there is not known. None when it is what it was the
+    /// last time, whose `round` is given back. Never waits.
+    pub fn placed(&self, round: &mut Option<u64>) -> Option<HashMap<PathBuf, Placing>> {
         let state = self.shared.lock();
         if *round == Some(state.placed) {
             return None;
@@ -867,7 +869,10 @@ impl Shared {
         let version = measures.map(|measures| {
             let mut version = version.clone();
             version.size = measures.size.or(version.size);
-            version.placed = Some(measures.placed.into());
+            version.placed = Some(Placing {
+                placed: measures.placed.into(),
+                kind: measures.kind,
+            });
             let cache = self.cache.as_ref();
             keeps = cache.map(|cache| cache.keep_measures(folder, path, job.textures, &version));
             Arc::new(version)
@@ -995,8 +1000,8 @@ impl Known {
 impl State {
     /// What a model places is this now. A file places nothing, also when it was kept before that was
     /// said.
-    fn know_placed(&mut self, path: &Model, placed: Option<Arc<[Placed]>>) {
-        let placed = placed.or_else(|| (!is_script(path)).then(|| Arc::from([])));
+    fn know_placed(&mut self, path: &Model, placed: Option<Placing>) {
+        let placed = placed.or_else(|| (!is_script(path)).then(Placing::nothing));
         let known = self.known.entry(path.clone()).or_default();
         if known.placed != placed {
             known.placed = placed;

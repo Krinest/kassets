@@ -11,7 +11,7 @@ use gpui_kit::{RenderImage, SharedString, Window};
 use image::{Frame, RgbaImage};
 use kassets_core::Folder;
 use kassets_core::facts::Size;
-use kassets_core::made_of::Placed;
+use kassets_core::made_of::Placing;
 use kassets_render::thumbnails::{Hold, Reason};
 use kassets_render::{Filter, Picture, Thumbnail, Thumbnails};
 
@@ -125,7 +125,7 @@ impl Pictures {
 
     /// What each model that was read places itself, by its path, when more of it is known than the last
     /// time, or it is another.
-    pub fn placed(&mut self) -> Option<HashMap<PathBuf, Arc<[Placed]>>> {
+    pub fn placed(&mut self) -> Option<HashMap<PathBuf, Placing>> {
         self.thumbnails.placed(&mut self.placed)
     }
 

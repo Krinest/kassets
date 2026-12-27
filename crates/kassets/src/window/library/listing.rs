@@ -287,6 +287,7 @@ impl Library {
             placed: self
                 .rows
                 .placed_of(path)
+                .map(|it| &it.placed)
                 .filter(|placed| variant.is_none() && !placed.is_empty())
                 .cloned(),
             naming,

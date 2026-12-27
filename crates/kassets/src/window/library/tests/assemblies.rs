@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui_design_system::motion::{HOVER, TOOLTIP};
 use kassets_core::facts::Size;
-use kassets_core::made_of::Placed;
+use kassets_core::made_of::{ModelKind, Placed};
 use kassets_render::thumbnails::{Cache, HEIGHT, Made, Maker, Thumbnail, WIDTH};
 use kassets_render::{Filter, Picture};
 
@@ -16,8 +16,8 @@ use super::*;
 
 const UNREADABLE: &str = "-- unreadable";
 
-/// Reads `-- places <path or name> <times>` in a script, and counts the pictures it makes. A script that
-/// says `-- unreadable` cannot be read.
+/// Reads `-- places <path or name> <times>` and `-- kind <word>` in a script, and counts the pictures it
+/// makes. A script that says `-- unreadable` cannot be read.
 struct Placer(Arc<AtomicUsize>);
 
 impl Maker for Placer {
@@ -40,8 +40,10 @@ impl Maker for Placer {
             let times = times.parse().ok()?;
             Some(Placed { path, name, times })
         });
+        let kind = text.lines().find_map(|line| line.strip_prefix("-- kind "));
         let sources = Sources {
             placed: placed.collect(),
+            kind: kind.and_then(ModelKind::of_word),
             ..Sources::default()
         };
         let picture = Picture {
@@ -229,6 +231,29 @@ fn the_assemblies_are_over_the_categories(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_list_shows_the_kind_that_is_said(cx: &mut TestAppContext) {
+    // An assembly that places nothing with its own settings, and an asset that places two wheels.
+    let files = [
+        ("yard.luau", format!("{}\n-- kind assembly", script(&[]))),
+        (
+            "crate.luau",
+            format!("{}\n-- kind asset", script(&["parts/wheel.luau 2"])),
+        ),
+        (WHEEL, script(&[])),
+    ];
+    let (mut bench, folder) = opened(&files, None, cx);
+    bench.knows(&folder.join("crate.luau"));
+    bench.knows(&folder.join(WHEEL));
+    // What is placed is still said, from the reading.
+    assert_eq!(bench.placed_line(&folder, "crate.luau"), "wheel");
+
+    assert!(bench.sees("column-assemblies"));
+    assert_eq!(bench.read(|library| library.rows.counts().assemblies), 1);
+    bench.click("column-assemblies");
+    assert_eq!(bench.names(), ["yard"]);
+}
+
+#[gpui_kit::test]
 fn a_search_finds_an_assembly_by_what_it_places(cx: &mut TestAppContext) {
     let (mut bench, folder) = opened(&trolley(), None, cx);
     bench.wait("the wheel", |bench| {
@@ -273,7 +298,7 @@ fn the_line_goes_when_the_script_places_nothing_any_more(cx: &mut TestAppContext
     bench.changed(&saved(&path));
     let is_empty = |bench: &Bench| {
         let placed = bench.read(|library| library.rows.placed_of(&path).cloned());
-        placed.is_some_and(|placed| placed.is_empty())
+        placed.is_some_and(|placed| placed.placed.is_empty())
     };
     bench.wait("the script read again", is_empty);
     bench.settle();

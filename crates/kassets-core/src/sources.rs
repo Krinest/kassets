@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use crate::made_of::Placed;
+use crate::made_of::{ModelKind, Placed};
 
 /// Filled as far as a reading went, also when it ends with an error.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -19,4 +19,6 @@ pub struct Sources {
     /// The models that it places itself, for a script that was run: see
     /// [`MadeOf::placed`](crate::made_of::MadeOf::placed).
     pub placed: Vec<Placed>,
+    /// What the script says the model is, when it was run and says it.
+    pub kind: Option<ModelKind>,
 }

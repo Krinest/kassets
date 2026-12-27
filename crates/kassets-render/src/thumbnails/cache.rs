@@ -21,7 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use kassets_core::facts::Size;
-use kassets_core::made_of::Placed;
+use kassets_core::made_of::{ModelKind, Placed, Placing};
 use kassets_core::{Folder, Sources, pictures_named};
 
 use super::{HEIGHT, Reason, TEXTURE, Thumbnail, VERSION, WIDTH};
@@ -128,9 +128,9 @@ pub struct Version {
     /// The one that the file of the model says, never the one that the project corrects. None without
     /// a shape, and with a picture that was kept before sizes were.
     pub(super) size: Option<Size>,
-    /// What the model places itself, with its own settings. None for a picture that was kept before
-    /// this was.
-    pub(super) placed: Option<Arc<[Placed]>>,
+    /// What the model places itself, with its own settings, and what its script says it is. None for a
+    /// picture that was kept before both were.
+    pub(super) placed: Option<Placing>,
 }
 
 impl Version {
@@ -165,12 +165,15 @@ impl Version {
             pictures: named(folder, path, &sources.names),
             names: sources.names,
             size: None,
-            placed: Some(sources.placed.into()),
+            placed: Some(Placing {
+                placed: sources.placed.into(),
+                kind: sources.kind,
+            }),
         }
     }
 
-    /// What the model places itself. None when it is not known.
-    pub fn placed(&self) -> Option<&Arc<[Placed]>> {
+    /// What the model places itself, and what it says it is. None when it is not known.
+    pub fn placed(&self) -> Option<&Placing> {
         self.placed.as_ref()
     }
 
@@ -324,9 +327,9 @@ impl Cache {
         Some((version, Some(thumbnail)))
     }
 
-    /// What a model places itself, as it was kept with its picture of either kind, if that is still
-    /// right. No picture is decoded, and nothing is written.
-    pub fn placed(&self, folder: &Folder, path: &Path) -> Option<Arc<[Placed]>> {
+    /// What a model places itself, and what it says it is, as it was kept with its picture of either
+    /// kind, if that is still right. No picture is decoded, and nothing is written.
+    pub fn placed(&self, folder: &Folder, path: &Path) -> Option<Placing> {
         [Filter::Smooth, Filter::Sharp]
             .into_iter()
             .find_map(|textures| {
@@ -579,12 +582,17 @@ impl Cache {
         let [kind] = from.some()?;
         let kept = if kind == PICTURE {
             let jpeg = from.text()?;
-            // It ended here before sizes were kept, then before what a model places was.
+            // It ended here before sizes were kept, then before what a model places was, then before
+            // what it says it is: it is read again for both.
             if !from.0.is_empty() {
                 version.size = from.size()?;
             }
             if !from.0.is_empty() {
-                version.placed = Some(from.placed()?);
+                let placed = from.placed()?;
+                if !from.0.is_empty() {
+                    let kind = from.model_kind()?;
+                    version.placed = Some(Placing { placed, kind });
+                }
             }
             Kept::Picture(jpeg)
         } else {
@@ -600,7 +608,7 @@ impl Cache {
             let what = std::str::from_utf8(from.text()?).ok()?;
             // Nothing is shown of it, and nothing is said to be placed. One that cannot be read may place
             // something.
-            version.placed = (reason != Reason::Unreadable).then(|| Arc::from([]));
+            version.placed = (reason != Reason::Unreadable).then(Placing::nothing);
             Kept::Unshown(Thumbnail::Unshown {
                 reason,
                 what: what.into(),
@@ -644,8 +652,8 @@ fn described(folder: &Folder, path: &Path, version: &Version) -> Vec<u8> {
     to
 }
 
-/// The size comes after the picture, then what the model places, so that a picture kept before they
-/// were is still read. A size that is not known is one that makes no sense.
+/// The size comes after the picture, then what the model places, then what it says it is, so that a
+/// picture kept before they were is still read. A size that is not known is one that makes no sense.
 fn put_picture(to: &mut Vec<u8>, jpeg: &[u8], version: &Version) {
     to.push(PICTURE);
     put(to, jpeg);
@@ -658,7 +666,7 @@ fn put_picture(to: &mut Vec<u8>, jpeg: &[u8], version: &Version) {
     for side in size.unwrap_or([f64::NAN; 3]) {
         to.extend(side.to_le_bytes());
     }
-    if let Some(placed) = &version.placed {
+    if let Some(Placing { placed, kind }) = &version.placed {
         put_count(to, placed.len());
         for one in placed.iter() {
             match &one.path {
@@ -671,6 +679,11 @@ fn put_picture(to: &mut Vec<u8>, jpeg: &[u8], version: &Version) {
             put(to, one.name.as_bytes());
             to.extend(one.times.to_le_bytes());
         }
+        to.push(match kind {
+            None => 0,
+            Some(ModelKind::Asset) => 1,
+            Some(ModelKind::Assembly) => 2,
+        });
     }
 }
 
@@ -746,6 +759,17 @@ impl<'a> Left<'a> {
             placed.push(Placed { path, name, times });
         }
         Some(placed.into())
+    }
+
+    /// What a script says its model is: None inside when it says nothing.
+    fn model_kind(&mut self) -> Option<Option<ModelKind>> {
+        let [kind] = self.some()?;
+        match kind {
+            0 => Some(None),
+            1 => Some(Some(ModelKind::Asset)),
+            2 => Some(Some(ModelKind::Assembly)),
+            _ => None,
+        }
     }
 
     /// None inside when it makes no sense: the picture is right all the same.

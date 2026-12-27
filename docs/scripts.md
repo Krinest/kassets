@@ -259,7 +259,7 @@ two. What is done is done in the order it is written.
 
 | Parts and materials | |
 |---|---|
-| `ka.model({ version, settings, make })` | The model. `make` takes the settings and gives one part |
+| `ka.model({ version, settings, kind, make })` | The model. `make` takes the settings and gives one part. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked |
 | `ka.part(name, list)` | A part, and what it holds: shapes and parts |
 | `ka.point(name)` | A part that holds nothing: a place to attach something to |
 | `ka.volume(name, width, height, depth)` | A point that carries a box around it, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes) |
@@ -964,8 +964,8 @@ model. The corners at the same place are one, the normals and the places on the 
 bytes each time.
 
 - **A place is a move, a turn and a size** (`Lcl Translation` in centimetres, `Lcl Rotation` in degrees around
-  X, then Y, then Z, `Lcl Scaling`). A mirror is a negative size. A part that is sheared by more than a tenth of a
-  millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
+  X, then Y, then Z, `Lcl Scaling`). A mirror is one negative size; half a turn is a turn, not two negative sizes.
+  A part that is sheared by more than a tenth of a millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
 - **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
 - **The colours of the corners are in sRGB**, in one layer for the mesh: a surface that has none is white there.
 - **A count read in Blender may be lower.** Both FBX importers of Blender 5.3 keep one triangle of those of a mesh

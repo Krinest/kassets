@@ -32,8 +32,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::Choices;
-use kassets_core::made_of::MadeOf;
-use kassets_core::report::Finding;
+use kassets_core::made_of::{MadeOf, ModelKind};
+use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::{Budget, Detail};
 use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
@@ -174,6 +174,8 @@ pub struct Made {
     pub lines: Lines,
     /// What each part came from, and its label.
     pub made_of: MadeOf,
+    /// What the script says the model is. None when it says nothing.
+    pub kind: Option<ModelKind>,
     pub took: Took,
 }
 
@@ -480,18 +482,34 @@ impl Ran<'_> {
         });
         let ran = self.scripts.ran();
         let made_of = sources::made_of(&noted, &ran, self.bench)?;
+        let root = self.folder.root();
+        let unlike = making
+            .kind
+            .and_then(|kind| made_of.unlike(kind, &model, root));
         let mut reading = Reading::made(model, self.folder);
         reading.findings.extend(self.scripts.left());
         let paths: Vec<PathBuf> = ran.iter().map(|ran| ran.path.clone()).collect();
-        for (kind, said) in self.bench.warnings() {
+        let found = |kind, said: Said| {
             let ScriptError {
                 file, line, what, ..
-            } = said.named(&paths, self.folder.root());
+            } = said.named(&paths, root);
             let place = match line {
                 Some(line) => format!("{}:{line}", file.display()),
                 None => file.display().to_string(),
             };
-            reading.findings.push(Finding::new(kind, place, what));
+            Finding::new(kind, place, what)
+        };
+        for (kind, said) in self.bench.warnings() {
+            reading.findings.push(found(kind, said));
+        }
+        if let Some((what, part)) = unlike {
+            // On the line of ka.model.
+            let said = Said {
+                at: making.home.at,
+                ..Said::failed(what)
+            };
+            let finding = found(FindingKind::WrongKind, said);
+            reading.findings.push(finding.about(Some(part), None));
         }
         Ok(Made {
             reading,
@@ -499,6 +517,7 @@ impl Ran<'_> {
             unmet,
             lines: Lines::new(ran, leads),
             made_of,
+            kind: making.kind,
             took,
         })
     }

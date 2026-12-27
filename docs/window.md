@@ -165,7 +165,9 @@ one is placed, `wheel ×4, handle`.
   A picture kept before has its script read again in the background, as for [its size](thumbnails.md#the-size-of-the-model).
   The line follows the script that is saved, once its picture is made again, and goes when it places nothing any more.
 
-`Assemblies` is only there when a model places another one, with how many do. It behaves as `Favourites`
+`Assemblies` is only there when a model is an assembly, with how many are: one whose script [says
+it](assemblies.md#what-a-script-says-it-is), whatever its settings, or that places another model and says nothing. One
+that says it is an asset is not, though it places some: its line says them all the same. It behaves as `Favourites`
 and `Variants` do: with the search, the categories, several chosen and the keys, and it is not kept for the next start.
 
 **`Used by`**, in the panel of a whole model, under [`Made of`](#the-occurrences-of-an-assembly), names the models that

@@ -38,10 +38,11 @@ kept with its picture in the same way: `Thumbnails::placed` gives it for every m
 at, and `Cache::placed` reads it without decoding the picture, for [`ka search`](cli.md#search). Each is a path from the
 root of the opened folder, or none for a model that stays in its script, a name, and how many times it is placed. A path
 out of the folder, or that is no path below it, makes the file of the cache wrong: it is made again. A file places
-nothing, and so does a script that shows nothing.
+nothing, and so does a script that shows nothing. What the script [says it is](assemblies.md#what-a-script-says-it-is),
+`asset`, `assembly` or nothing, comes after it, and goes with it everywhere.
 
-A picture of a script kept before that is read again in the background to add it, as for its size. Until then, and for a
-script that could not be read, it is not known: the window says nothing of it.
+A picture of a script kept before that, or before what it says it is, is read again in the background to add both, as
+for its size. Until then, and for a script that could not be read, it is not known: the window says nothing of it.
 
 ## In what order
 
