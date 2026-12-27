@@ -431,6 +431,8 @@ error: stool.luau
 - One line says a limit that several pictures, or the names of several parts, go over: it names the largest
   picture, or the first part, and says how many they are.
 - The density has a line for each part and material.
+- Each group of pieces that [touches nothing](kassets-toml.md#pieces-that-touch-nothing) has a line, with the part of
+  its largest piece. A model too large to be looked at for it has a warning, `not_read`, and no error.
 - An export is a file like another: it is judged as well as its script.
 - When the limits are not understood, it is said once on the error output and in `not_judged`, and no limit is
   judged. The code is then 3, unless a model has errors.
@@ -545,7 +547,7 @@ Lists what the models of the project [may be](kassets-toml.md#limits), or change
 
 | Command | |
 |---|---|
-| `set <limit> <value>` | `triangles 20000`, `unique_triangles 2000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
+| `set <limit> <value>` | `triangles 20000`, `unique_triangles 2000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `apart 2mm`: at most, with its unit. `names snake_case` |
 | `unset <limit>...` | Takes them back. For a category, the limit of the project then counts, and is said |
 
 With `--category <category>`, it is for the models of that category only. No model has to be in it, and none is

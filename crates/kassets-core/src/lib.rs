@@ -1,5 +1,6 @@
 //! Reading, model, variants and checks: no GPU, no window.
 
+mod apart;
 pub mod categories;
 pub mod changes;
 mod checks;

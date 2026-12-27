@@ -14,7 +14,7 @@
 mod bends;
 mod meets;
 mod near;
-mod space;
+pub(crate) mod space;
 
 use std::collections::HashMap;
 use std::f64::consts::FRAC_PI_3;
