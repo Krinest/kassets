@@ -385,13 +385,11 @@ pub fn page(
     let said = EmptyState::new("not-shown", glyph, page.title.clone())
         .line(page.file.clone())
         .action(button);
-    let said = match is_told {
-        true => said,
-        false => said.line(page.why.clone()),
-    };
-    let said = match is_behind && page.of_script && !is_told {
-        true => said.line(BEHIND),
-        false => said,
+    // Under its sentence, in the same line: a page has two at most.
+    let said = match (is_told, is_behind && page.of_script) {
+        (true, _) => said,
+        (false, true) => said.line(format!("{}\n{BEHIND}", page.why)),
+        (false, false) => said.line(page.why.clone()),
     };
     let said = match can_read {
         true => said.action(

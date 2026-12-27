@@ -207,7 +207,8 @@ fn the_error_of_a_script_says_that_the_window_is_behind(cx: &mut TestAppContext)
     bench.press("down");
     bench.wait("the page", |bench| bench.told().is_some());
     bench.settle();
-    assert!(bench.sees("not-shown-line-1") && bench.sees("not-shown-line-2"));
+    let why = bench.label("not-shown-line-1");
+    assert!(why.ends_with(&format!("\n{BEHIND}")), "{why}");
 }
 
 #[gpui_kit::test]
