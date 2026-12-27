@@ -68,6 +68,9 @@ name: it may change, and the changes stay.
 A [variant](variants.md) of a source [is placed](#with-settings-a-variant-or-a-file) by its name, and so is
 [a file](#with-settings-a-variant-or-a-file) of the project: `ka.file("./bench.glb")`.
 
+`ka export --pieces` writes it [in pieces](pieces.md): a file for each source, and a description that says where
+each occurrence goes, with its key, its label and its place.
+
 ## One mesh for one source
 
 **Two meshes of a script that are the same to the last bit are one**: same name, same points, normals,
@@ -302,9 +305,13 @@ repeat is a `for`.
 - **Both are seen in the window**, over the picture, [when it is asked](window.md#points-and-pivots).
 - **What comes off is a part with a name**, as `head` above: it has its node, its pivot, and what it holds.
   Kassets does not mark it: which parts come off is a rule of the game, and a list of names there says it.
-- **A volume** (does not exist yet, and comes last) is a box that is carried and not drawn:
-  `ka.volume(name, width, height, depth)` gives a part, placed as a point is. It is in no budget and has no
-  meaning. Another shape is a mesh, that the author can name as their tool wants: it is drawn and counted.
+- **A volume** is a box that is carried and not drawn: `ka.volume(name, width, height, depth)` gives a point,
+  placed as a point is, with that box around its pivot and along its axes. It is in no budget of triangles,
+  textures or size, takes no room in the size of the model, and has no meaning; it is a part among the
+  [`parts`](kassets-toml.md#limits), as a point is. Its size is that of the file once [the project corrected
+  it](kassets-toml.md#scale), and follows the size of what holds it. `ka inspect` gives it, and the window [draws its
+  outline](window.md#points-and-pivots) with the points. Another shape is a mesh, that the author can name as their
+  tool wants: it is drawn and counted.
 
 ## What the files hold
 
@@ -317,9 +324,11 @@ repeat is a `for`.
 | Key | The name of the node. The path is that of the tree | The same |
 | Point | A node without a mesh | A `Null` |
 | Pivot | The origin of the node | The same |
-| Volume, later | A point, with `kassets_volume = [w, h, d]` in its `extras` | A `Null`, with a property `KassetsVolume` |
+| Volume | A point, with `kassets_volume = [w, h, d]` in its `extras` | A `Null`, with a property `KassetsVolume` of three numbers, in centimetres |
 | Lost | The labels, the source, the settings, the layers | The same, and [what an FBX always loses](scripts.md#what-an-fbx-asks) |
 
+- **What shows nothing in the file of another tool is left out**, and a volume on it with it: only a file of
+  Kassets has points.
 - **What is lost is said as today**, a sentence each. `ka export`, and `ka inspect --variant` before it, say
   `the labels are not written: the parts go by their names`: once for a model, and only when a part that is written has
   one. The window says it too, before an export and after it. The source and the settings are not said.
@@ -453,7 +462,7 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
 
-Later: another variant chosen there for an occurrence; volumes over the picture, when it is asked.
+Later: another variant chosen there for an occurrence.
 
 ## What stays as it is
 
@@ -467,10 +476,9 @@ Later: another variant chosen there for an occurrence; volumes over the picture,
 | | Issue | Tests |
 |---|---|---|
 | 9 | A GLB writes once the points of an occurrence that is changed | `a_tinted_occurrence_shares_its_points` |
-| 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first eight, the tenth and the eleventh are done: [one mesh for one source](#one-mesh-for-one-source), what is
+The first eight, and the tenth to the twelfth, are done: [one mesh for one source](#one-mesh-for-one-source), what is
 unique, counted and [limited](#two-budgets), [more shown than made](#made-and-shown), [the sources](#what-it-is-made-of),
 [`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), [the label](#the-label), [the variant that is
-placed](#with-settings-a-variant-or-a-file), and [the file that is placed](#with-settings-a-variant-or-a-file). 9 waits for a
-file that is too large, and volumes for the first tool that reads one.
+placed](#with-settings-a-variant-or-a-file), [the file that is placed](#with-settings-a-variant-or-a-file), and the points,
+pivots and [volumes](#points-pivots-what-comes-off-volumes). 9 waits for a file that is too large.

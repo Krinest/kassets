@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
+use crate::apart::{self, Apart};
 use crate::categories;
 use crate::checks::percent;
 use crate::facts::{Facts, Memory};
@@ -25,6 +26,9 @@ use crate::{Finding, FindingKind, Folder, has_extension, pictures};
 
 /// Every whole number is exact up to there.
 const LARGEST: f64 = (1_u64 << 53) as f64;
+
+/// The pieces that touch nothing that are said, each with its sentence.
+const MOST_APART: usize = 1000;
 
 /// What is limited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,12 +53,14 @@ pub enum Kind {
     Width,
     Depth,
     Height,
+    /// How far a piece may be from all the others, in metres.
+    Apart,
     /// How the file of the model and its parts are written.
     Names,
 }
 
 impl Kind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Triangles,
         Self::UniqueTriangles,
         Self::Parts,
@@ -68,6 +74,7 @@ impl Kind {
         Self::Width,
         Self::Depth,
         Self::Height,
+        Self::Apart,
         Self::Names,
     ];
 
@@ -87,6 +94,7 @@ impl Kind {
             Self::Width => "width",
             Self::Depth => "depth",
             Self::Height => "height",
+            Self::Apart => "apart",
             Self::Names => "names",
         }
     }
@@ -103,7 +111,7 @@ impl Kind {
             Self::Stretch => "×",
             Self::StretchShare => "%",
             Self::MemoryMb => "MB",
-            Self::Width | Self::Depth | Self::Height => "m",
+            Self::Width | Self::Depth | Self::Height | Self::Apart => "m",
             _ => "",
         }
     }
@@ -118,14 +126,18 @@ impl Kind {
         self == Self::Density || self.is_of_stretch()
     }
 
-    /// What goes over it on several parts, in one sentence. None for what is said of the whole model.
+    /// What goes over it on several parts, or pieces, in one sentence. None for what is said of the
+    /// whole model.
     pub fn of_several(self, count: usize) -> Option<String> {
         let what = match self {
-            Self::Density => "have not the pixels by metre that the project asks",
-            Self::Stretch | Self::StretchShare => "are stretched more than the project allows",
+            Self::Density => "pictures have not the pixels by metre that the project asks",
+            Self::Stretch | Self::StretchShare => {
+                "pictures are stretched more than the project allows"
+            }
+            Self::Apart => "pieces are farther from the others than the project allows",
             _ => return None,
         };
-        Some(format!("{count} pictures {what}"))
+        Some(format!("{count} {what}"))
     }
 
     /// How it is said, which is what it [takes](Self::takes).
@@ -165,6 +177,10 @@ impl Kind {
             Self::MemoryMb => (
                 matches!(said, Some(Allowed::Most(most)) if is_number(most)),
                 "not a number from 0 up",
+            ),
+            Self::Apart => (
+                matches!(said, Some(Allowed::Most(most)) if is_number(most)),
+                "not a length from 0 up",
             ),
             Self::Stretch => (
                 matches!(said, Some(Allowed::Most(most)) if is_number(most) && most >= 1.0),
@@ -367,6 +383,9 @@ pub struct Measures {
     sides: Vec<Option<u32>>,
     laid: Vec<Laid>,
     memory: Memory,
+    /// What holds the pieces of the model together. None when it was not measured: it is only when
+    /// the project asks.
+    apart: Option<Apart>,
 }
 
 impl Measures {
@@ -376,7 +395,19 @@ impl Measures {
             sides: longest_sides(folder, model),
             laid: stretch::laid(model, folder),
             memory,
+            apart: None,
         }
+    }
+
+    /// Measures how far the pieces of the model are from each other too, which [`Measures::of`] does
+    /// not: it takes some time on a large model, and few projects ask for it.
+    pub fn measure_apart(&mut self, model: &Model) {
+        self.apart = Some(apart::measure(model));
+    }
+
+    /// Whether [`Measures::measure_apart`] was called: until then, no piece is said apart.
+    pub fn is_measured_apart(&self) -> bool {
+        self.apart.is_some()
     }
 }
 
@@ -384,9 +415,10 @@ impl Measures {
 /// not. It is what the judge says of a limit that lets nothing through: never another number than his.
 /// For the density, which each part has for each of its materials, it is the least and the most. For how
 /// far a picture is stretched, it is the least that lets all of them through, by the other line of `own`.
+/// For how far a piece is from the others, it is the least that holds the model in one, once measured.
 pub fn has(own: &ModelLimits, facts: &Facts, measures: &Measures) -> BTreeMap<Kind, Value> {
     let nothing = |kind: Kind| {
-        if kind.is_of_stretch() {
+        if kind.is_of_stretch() || kind == Kind::Apart {
             return None;
         }
         let allowed = match kind.form() {
@@ -432,6 +464,8 @@ pub fn has(own: &ModelLimits, facts: &Facts, measures: &Measures) -> BTreeMap<Ki
             .chain(share)
             .map(|(kind, it)| (kind, it.into())),
     );
+    let apart = measures.apart.as_ref().and_then(Apart::farthest);
+    has.extend(apart.map(|farthest| (Kind::Apart, farthest.into())));
     has
 }
 
@@ -485,6 +519,9 @@ impl ModelLimits {
         if is_limited(Kind::MemoryMb) {
             measures.memory = memory();
         }
+        if is_limited(Kind::Apart) {
+            measures.measure_apart(model);
+        }
         self.judge_measured(file, facts, &measures)
     }
 
@@ -506,6 +543,11 @@ impl ModelLimits {
                 Allowed::Most(_) if line.kind.is_of_stretch() => {
                     if of_stretch == Some(line) {
                         findings.extend(line.stretches(self.stretch(), facts, &measures.laid));
+                    }
+                }
+                Allowed::Most(most) if line.kind == Kind::Apart => {
+                    if let Some(apart) = &measures.apart {
+                        findings.extend(line.apart(most, facts, apart));
                     }
                 }
                 Allowed::Most(most) => findings.extend(match line.kind {
@@ -538,6 +580,7 @@ impl Line {
                 Kind::TextureSize => format!("{} pixels at most", grouped(most as u64)),
                 Kind::Stretch => format!("{most} times at most"),
                 Kind::StretchShare => format!("{most}% of a surface at most"),
+                Kind::Apart => format!("{} mm at most", millimetres(most)),
                 _ => format!("{} at most", grouped(most as u64)),
             },
             Allowed::Between(from, to) => match self.kind {
@@ -668,6 +711,39 @@ impl Line {
         })
     }
 
+    /// Each group of pieces that holds apart from the model is said by the part of its largest piece.
+    fn apart(&self, most: f64, facts: &Facts, apart: &Apart) -> Vec<Finding> {
+        if let Some(why) = apart.unseen() {
+            let what = format!("whether a piece touches nothing is not looked at: {why}");
+            return vec![Finding::new(FindingKind::NotRead, "", what)];
+        }
+        let path = |part: usize| facts.parts.get(part).map_or("", |part| part.path.as_str());
+        let floating = apart.floating(most);
+        let count = floating.len();
+        let mut findings = Vec::new();
+        for floating in floating.into_iter().take(MOST_APART) {
+            let part = path(floating.part);
+            let from = match floating.nearest == floating.part {
+                true => "the rest of it".to_owned(),
+                false => format!("the part {}", quoted(path(floating.nearest))),
+            };
+            let what = format!(
+                "a piece of the part {} is {} mm away from {from}, {}{}",
+                quoted(part),
+                beside(floating.far * 1e3, most * 1e3, 1),
+                self.words(),
+                self.whose()
+            );
+            let finding = self.finding(what, floating.far.into());
+            findings.push(finding.about(Some(part.to_owned()), None));
+        }
+        if count > MOST_APART {
+            let what = "the other pieces that touch nothing are not listed";
+            findings.push(Finding::new(FindingKind::NotRead, "", what));
+        }
+        findings
+    }
+
     fn memory(&self, most: f64, memory: Memory) -> Option<Finding> {
         let has = (memory.shapes + memory.textures) as f64 / 1e6;
         if has <= most {
@@ -749,6 +825,11 @@ pub(crate) fn size_in_pixels(folder: &Folder, texture: &Texture) -> Option<(u32,
     Some((header.width, header.height))
 }
 
+/// A length in metres, in millimetres to the micrometre.
+fn millimetres(metres: f64) -> String {
+    ((metres * 1e6).round() / 1e3).to_string()
+}
+
 /// A number with so many digits after the point, or as many more as it takes to tell on which side of
 /// its limit it is.
 fn beside(has: f64, limit: f64, digits: usize) -> String {
@@ -784,6 +865,7 @@ mod tests {
             materials: Vec::new(),
             source: None,
             own_box: None,
+            volume: None,
             is_partly_bare: false,
         };
         let picture = TextureFacts {
@@ -815,6 +897,7 @@ mod tests {
             sides: vec![Some(16)],
             laid: Vec::new(),
             memory,
+            apart: None,
         };
         (facts, measures)
     }
@@ -824,8 +907,10 @@ mod tests {
         let (facts, measures) = stool();
         let has = has(&ModelLimits::default(), &facts, &measures);
         for kind in Kind::ALL {
-            // A name is in a style or not: there is no number to say. No part has a picture.
-            let is_said = kind.form() != Form::Named && !kind.is_of_pictures();
+            // A name is in a style or not: there is no number to say. No part has a picture, and how
+            // far the pieces are from each other was not measured.
+            let is_said =
+                kind.form() != Form::Named && !kind.is_of_pictures() && kind != Kind::Apart;
             assert_eq!(has.contains_key(&kind), is_said);
         }
         assert_eq!(has[&Kind::Triangles], 12);

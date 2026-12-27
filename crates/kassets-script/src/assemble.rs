@@ -131,6 +131,7 @@ impl Assembly<'_> {
             local: local.matrix(),
             world: world.matrix(),
             mesh,
+            volume: part.content.volume,
         });
         let own = part.named.iter().chain([&part.content.calls]);
         let lead = Lead {
@@ -141,6 +142,7 @@ impl Assembly<'_> {
         self.noted.push(Noted {
             label: part.label.clone(),
             given_by: part.given_by.clone(),
+            mirrored,
         });
         self.dress(part, index)?;
         for thing in &part.content.things {

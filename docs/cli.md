@@ -431,6 +431,8 @@ error: stool.luau
 - One line says a limit that several pictures, or the names of several parts, go over: it names the largest
   picture, or the first part, and says how many they are.
 - The density has a line for each part and material.
+- Each group of pieces that [touches nothing](kassets-toml.md#pieces-that-touch-nothing) has a line, with the part of
+  its largest piece. A model too large to be looked at for it has a warning, `not_read`, and no error.
 - An export is a file like another: it is judged as well as its script.
 - When the limits are not understood, it is said once on the error output and in `not_judged`, and no limit is
   judged. The code is then 3, unless a model has errors.
@@ -545,7 +547,7 @@ Lists what the models of the project [may be](kassets-toml.md#limits), or change
 
 | Command | |
 |---|---|
-| `set <limit> <value>` | `triangles 20000`, `unique_triangles 2000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
+| `set <limit> <value>` | `triangles 20000`, `unique_triangles 2000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `apart 2mm`: at most, with its unit. `names snake_case` |
 | `unset <limit>...` | Takes them back. For a category, the limit of the project then counts, and is said |
 
 With `--category <category>`, it is for the models of that category only. No model has to be in it, and none is
@@ -838,6 +840,7 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 |---|---|
 | `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, a GLB beside the script: its name, the one of the variant, and `light` |
 | `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script), but for a zone, which goes in a variant |
+| `--pieces`, `--pieces=fbx` | [In pieces](pieces.md): a GLB or an FBX for each source, in `<name>_pieces/`, and a description that says where each occurrence goes, `<name>.json`. `--to` then names the description |
 
 - A file is replaced only when it is the export of the same script and of the same variant, as it was written.
   Any other is left, and the command is wrong: there is no option to force it. With other settings than the
@@ -1065,6 +1068,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
 | `parts` | `path` (identifies the part, after another export too), `name`, `label` (the text that a script gives [to read beside the name](assemblies.md#the-label), or `null`), `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys), `source` (the place in `sources` of the model that gave it, or `null` for a part that `:make` did not give) |
 | `parts[].box` | The box around its own triangles, in its own coordinates and unit: `min` and `max`, each `[x, y, z]`. `null` without any |
+| `parts[].volume` | The [volume](assemblies.md#points-pivots-what-comes-off-volumes) that it carries: `[width, height, depth]` in metres, to the micrometre, once its size is corrected and with that of what holds it. `null` without one |
 | `sources` | What a script is made of, itself first: see below. `null` for a file |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
@@ -1305,6 +1309,8 @@ After `give`, `variant` and `file` are not there, and these are:
 | `record` | Its record, from the root of the project. `null` when the file is out of it |
 | `project` | The root of the project, a whole path |
 | `variant` | The one that was put on: `name` and `file`. `null` without `--variant` |
+| `pieces` | With `--pieces`, the pieces, from the root of the project. `null` without it |
+| `removed` | The pieces of before that are no longer used and were taken away, from the root of the project |
 | `written` | `false` when the file and its record were the same already |
 | `findings` | Those of the model, as for `inspect` |
 | `lost` | What the file does not hold as the model does: sentences |

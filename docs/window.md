@@ -683,6 +683,10 @@ are always in the usual light.
 of the model are: a mark, its name, and its three axes, X in red, Y in green and Z in blue. The part that is chosen
 last has a ring at its pivot, with the same axes; a material and a zone have the one of their part.
 
+A point that carries a [volume](assemblies.md#points-pivots-what-comes-off-volumes) has the thin outline of its box too,
+in a quiet colour of the theme: it is only there to be found again, and a click on it chooses nothing. What of it
+crosses the picture is drawn even when its point is out of it.
+
 They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
 with Ctrl it is one more. A part that is hidden takes its points with it.
 
@@ -809,8 +813,11 @@ what it has. The file and the rules are those of [`ka limits`](cli.md#limits).
   until it is put right; what was typed waits.
 
 With no limit nothing is judged, and nothing is said. The limits, and the category of the model, are followed without
-reading the model again. A script is judged as it is seen, with the settings that are tried: what goes over only with
-other settings is for `ka validate`.
+reading the model again, but for [`apart`](kassets-toml.md#pieces-that-touch-nothing): how far its pieces are is
+measured only once a line of the project says it, so a model is read again then. Until that line is saved, a model
+has no number for it and a trial of it judges nothing: its line says `once saved` where the number would be. A script
+is judged as it is seen, with the settings that are tried: what goes over only with other settings is for
+`ka validate`.
 
 ## The parts
 

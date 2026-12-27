@@ -50,6 +50,8 @@ const SCOPE: f32 = 158.0;
 const LIT: Duration = Duration::from_secs(2);
 /// The toast of what was typed and given up.
 const LEFT: &str = "limits-left";
+/// What the model beside has of a limit that is measured only once it is saved.
+const ONCE_SAVED: &str = "once saved";
 
 /// Limits of the project, or of one of its categories, each with what it becomes.
 pub type Set = (Option<String>, BTreeMap<Kind, Option<Allowed>>);
@@ -383,14 +385,23 @@ fn said(value: &Value) -> SharedString {
 /// The same for a limit. What has a most is never said less than it is: typed as it is read, it lets the
 /// model through.
 fn said_of(kind: Kind, value: &Value) -> SharedString {
-    match value.as_f64().filter(|_| kind.is_of_stretch()) {
-        Some(number) => {
+    match value.as_f64() {
+        Some(number) if kind.is_of_stretch() => {
             let steps = if number < 10.0 { 100.0 } else { 10.0 };
             // A rounding of the file is not more.
             let above = (number * (1.0 - 1e-5) * steps).ceil() / steps;
             said(&above.into())
         }
-        None => said(value),
+        // Some millimetres, in metres: to the tenth of one.
+        Some(metres) if kind == Kind::Apart => {
+            let above = (metres * (1.0 - 1e-5) * 1e4).ceil() / 1e4;
+            let text = format!("{above:.4}");
+            text.trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned()
+                .into()
+        }
+        _ => said(value),
     }
 }
 
@@ -990,6 +1001,14 @@ impl ModelView {
         let wrong = tried.and_then(|tried| tried.allowed.err());
         let is_set = tried.map_or(now.is_some(), |tried| tried.allowed != Ok(None));
         let has = limiting.seen.has.get(&kind).filter(|_| is_beside).cloned();
+        // The pieces of a model are measured apart only once the project asks it: a trial waits for
+        // its save.
+        let is_unmeasured = self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| kind == Kind::Apart && !shown.measures.is_measured_apart());
+        let waits = is_beside && is_set && is_unmeasured;
+        let has = has.or_else(|| waits.then(|| SharedString::from(ONCE_SAVED)));
         let is_over = is_beside && limiting.seen.over.contains(&kind);
 
         let texts = match tried {
@@ -1008,8 +1027,10 @@ impl ModelView {
         if is_tried {
             said.push_str(", not saved");
         }
-        if let Some(has) = &has {
-            said.push_str(&format!(", it has {has}"));
+        match &has {
+            Some(_) if waits => said.push_str(&format!(", judged {ONCE_SAVED}")),
+            Some(has) => said.push_str(&format!(", it has {has}")),
+            None => {}
         }
         if is_over {
             said.push_str(", over");
@@ -1368,6 +1389,9 @@ mod tests {
             assert_eq!(said(value), expected, "{value}");
         }
         assert_eq!(said_of(Kind::Width, &0.774.into()), "0.77");
+        assert_eq!(said_of(Kind::Apart, &0.004_12.into()), "0.0042");
+        assert_eq!(said_of(Kind::Apart, &0.5.into()), "0.5");
+        assert_eq!(said_of(Kind::Apart, &0.0.into()), "0");
     }
 
     #[test]
@@ -1376,5 +1400,6 @@ mod tests {
         assert_eq!(title(Kind::TextureSize), "Texture size");
         assert_eq!(title(Kind::MemoryMb), "Memory");
         assert_eq!(title(Kind::Width), "Width");
+        assert_eq!(title(Kind::Apart), "Apart");
     }
 }

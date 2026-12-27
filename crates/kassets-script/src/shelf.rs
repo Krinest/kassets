@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use kassets_core::exports::Exports;
 use kassets_core::facts::relative;
+use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::Place;
@@ -393,9 +394,12 @@ impl Shelf {
             }
             let listed = exports.list().ok()?;
             let root = exports.root();
-            let all = listed.exports.iter().map(|it| {
+            // The pieces of an export are exports as its file is.
+            let all = listed.exports.iter().flat_map(|it| {
                 let record = root.join(it.record_path());
-                (root.join(&it.file), root.join(&it.script), record)
+                let files = [it.file.clone()].into_iter().chain(it.piece_files());
+                let script = root.join(&it.script);
+                files.map(move |file| (root.join(file), script.clone(), record.clone()))
             });
             Some(all.collect())
         });
@@ -531,7 +535,7 @@ fn part_of_file(
         made[at] = Some(file_part(
             (&part.name, rank),
             place,
-            things,
+            (things, part.volume),
             calls,
             (parts, triangles, deep + 1),
         ));
@@ -553,7 +557,7 @@ fn part_of_file(
             file_part(
                 (&file.stem, None),
                 Place::HERE,
-                things,
+                (things, None),
                 calls,
                 (parts, triangles, deep),
             )
@@ -582,7 +586,7 @@ fn part_of_file(
 fn file_part(
     (name, rank): (&str, Option<usize>),
     place: Place,
-    things: Vec<Held>,
+    (things, volume): (Vec<Held>, Option<Vec3>),
     calls: &Calls,
     (parts, triangles, deep): (u64, u64, usize),
 ) -> Part {
@@ -595,6 +599,7 @@ fn file_part(
         triangles,
         deep,
         rank,
+        volume,
     };
     Part {
         name,

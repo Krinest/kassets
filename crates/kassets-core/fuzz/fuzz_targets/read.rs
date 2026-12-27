@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use kassets_core::facts::Facts;
+use kassets_core::glam::Vec3;
 use kassets_core::model::Model;
 use kassets_core::{Folder, Limits, read_model};
 use tempfile::TempDir;
@@ -41,6 +42,12 @@ fn check_model(model: &Model) {
         assert!(part.parent.is_none_or(|parent| parent < index));
         assert!(part.mesh.is_none_or(|mesh| mesh < model.meshes.len()));
         assert!(part.world.is_finite());
+        // A volume is of a point, and has a size on each axis.
+        let is_volume = |size: Vec3| size.is_finite() && size.min_element() > 0.0;
+        assert!(
+            part.volume
+                .is_none_or(|size| part.mesh.is_none() && is_volume(size))
+        );
     }
     for surface in model.meshes.iter().flat_map(|mesh| &mesh.surfaces) {
         let count = surface.positions.len();

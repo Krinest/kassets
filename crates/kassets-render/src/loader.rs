@@ -28,7 +28,7 @@ use std::{fs, io, mem, thread};
 
 use kassets_core::changes::Places;
 use kassets_core::facts::Facts;
-use kassets_core::limits::Measures;
+use kassets_core::limits::{Kind, Measures};
 use kassets_core::project::{self, LeftOut};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::{Correction, SaidSize};
@@ -110,7 +110,7 @@ type Read = dyn Fn(
         Who,
         &Folder,
         &Path,
-        (&SaidSize, &With, &dyn Fn() -> bool),
+        (&SaidSize, &With, &dyn Fn() -> bool, bool),
         &mut Sources,
         &dyn Fn() -> bool,
     ) -> Option<Result<Ready, Unread>>
@@ -192,6 +192,9 @@ struct Key {
     /// The materials that the project leaves out of the checks, in the same way: the findings follow
     /// from them.
     left_out: Result<LeftOut, String>,
+    /// Whether the project limits how far a piece may be from the others, in the same way: it is only
+    /// measured then.
+    apart: bool,
     with: With,
 }
 
@@ -230,7 +233,7 @@ impl Loader {
         let read = move |who: Who,
                          folder: &Folder,
                          path: &Path,
-                         as_asked: (&SaidSize, &With, &dyn Fn() -> bool),
+                         as_asked: (&SaidSize, &With, &dyn Fn() -> bool, bool),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
             let how = (&limits, &theirs, &decoded);
@@ -267,7 +270,7 @@ impl Loader {
         let read = move |_: Who,
                          folder: &Folder,
                          path: &Path,
-                         _: (&SaidSize, &With, &dyn Fn() -> bool),
+                         _: (&SaidSize, &With, &dyn Fn() -> bool, bool),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
             let read = read(folder, path, sources, still_wanted);
@@ -443,7 +446,7 @@ fn free(to_free: &Receiver<(Ready, MadeOf)>) {
 fn read(
     (who, folder, path): (Who, &Folder, &Path),
     (limits, scripts, decoded): (&Limits, &Scripts, &Decoded),
-    (size, with, is_stopped): (&SaidSize, &With, &dyn Fn() -> bool),
+    (size, with, is_stopped, apart): (&SaidSize, &With, &dyn Fn() -> bool, bool),
     sources: &mut Sources,
     still_wanted: &dyn Fn() -> bool,
 ) -> Option<Result<Ready, Unread>> {
@@ -476,7 +479,10 @@ fn read(
     };
     Some(facts.map_err(Unread::File).map(|facts| {
         let prepared = Prepared::after(&textures, &reading.model, limits, decoded);
-        let measures = Measures::of(&reading.model, &textures, prepared.on_card());
+        let mut measures = Measures::of(&reading.model, &textures, prepared.on_card());
+        if apart {
+            measures.measure_apart(&reading.model);
+        }
         let places = Places::of(&reading.model);
         let mut model = reading.model;
         model.textures = Vec::new();
@@ -569,7 +575,7 @@ impl Shared {
                         self.who,
                         &ask.folder,
                         &ask.path,
-                        (&key.size, &key.with, &is_stopped),
+                        (&key.size, &key.with, &is_stopped, key.apart),
                         &mut sources,
                         &still_wanted,
                     )
@@ -724,7 +730,10 @@ impl State {
         // What the file was before it changed is of no use, and neither is this one of before.
         let is_other = |seen: &Key| seen.with != key.with;
         let is_as_now = |seen: &Key| {
-            seen.version == key.version && seen.size == key.size && seen.left_out == key.left_out
+            seen.version == key.version
+                && seen.size == key.size
+                && seen.left_out == key.left_out
+                && seen.apart == key.apart
         };
         (self.seen).retain(|(seen, _)| !seen.is_of(key) || is_other(seen) && is_as_now(seen));
         while self.seen.iter().filter(|(seen, _)| seen.is_of(key)).count() >= OF_ONE_FILE {
@@ -793,6 +802,8 @@ impl Key {
             folder: ask.folder.root().to_owned(),
             size: project::size_of(&ask.folder, &file),
             left_out: project::left_out(&ask.folder).map_err(|error| error.to_string()),
+            apart: project::limits(&ask.folder)
+                .is_ok_and(|limits| limits.iter().any(|line| line.kind == Kind::Apart)),
             file,
             version,
             with: ask.with.clone(),

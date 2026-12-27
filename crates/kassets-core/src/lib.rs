@@ -1,5 +1,6 @@
 //! Reading, model, variants and checks: no GPU, no window.
 
+mod apart;
 pub mod categories;
 pub mod changes;
 mod checks;
@@ -25,6 +26,7 @@ mod memory;
 pub mod model;
 mod own_file;
 pub mod pictures;
+pub mod pieces;
 pub mod pixels;
 pub mod project;
 pub mod references;

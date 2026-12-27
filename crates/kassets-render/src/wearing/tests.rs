@@ -28,6 +28,7 @@ fn wall(parts: usize) -> Model {
             local: world,
             world,
             mesh: Some(0),
+            volume: None,
         }
     };
     Model {

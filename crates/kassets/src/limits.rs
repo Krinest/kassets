@@ -30,13 +30,14 @@ enum Change {
     /// Set a limit of the project, or of one of its categories
     Set {
         /// triangles, unique_triangles, parts, materials, textures, texture_size, density, stretch,
-        /// stretch_share, memory_mb, width, depth, height or names
+        /// stretch_share, memory_mb, width, depth, height, apart or names
         #[arg(value_name = "LIMIT", value_parser = kind)]
         limit: Kind,
         /// The most there may be, such as 20000. For a side, the smallest and the largest length,
         /// such as 40cm 1.4m. For the density, the fewest and the most pixels by metre, such as 400
         /// 1200. For the stretch, how many times, such as 2, and for its share a percent, such as 10.
-        /// For the names, snake_case, kebab-case, PascalCase or camelCase
+        /// For how far a piece may be from all the others, a length, such as 2mm. For the names,
+        /// snake_case, kebab-case, PascalCase or camelCase
         #[arg(required = true, num_args = 1..=2, value_name = "VALUE", allow_negative_numbers = true)]
         value: Vec<String>,
         /// For the models of this category only
@@ -73,12 +74,14 @@ fn allowed(kind: Kind, value: &[String]) -> Result<Allowed, Failure> {
             ends.map(|(from, to)| Allowed::Between(from, to))
         }
         [name] if kind == Kind::Names => Style::named(name).map(Allowed::Named),
+        [most] if kind == Kind::Apart => in_metres(most, None).map(Allowed::Most),
         [most] => most.trim().parse().ok().map(Allowed::Most),
         _ => None,
     };
     kind.takes(said).map_err(|what| {
         let such_as = match kind {
             Kind::Density => ": 400 1200",
+            Kind::Apart => ": 2mm",
             _ if is_side => ": 40cm 1.4m",
             _ => "",
         };
