@@ -15,7 +15,7 @@ use kassets_core::glam::{Affine2, EulerRot, Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
 use kassets_core::glb::{self, WriteError};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Model, Part, Ranks, Surface, Texture, TextureSource,
-    Transparency, Wrap,
+    Transparency, Volume, Wrap,
 };
 use kassets_core::solids::{Budget, Detail, cuboid};
 use kassets_core::{Folder, Limits, read_model};
@@ -664,7 +664,7 @@ fn what_is_read_again_is_at_the_same_place() {
         );
         add(&mut model, "point", Some(parent), place, None);
         let at = add(&mut model, "volume", Some(parent), place, None);
-        model.parts[at].volume = Some(volume);
+        model.parts[at].volume = Some(Volume::Box(volume));
     }
 
     let all = every(&written(&model), "Lcl Scaling");
@@ -680,8 +680,8 @@ fn what_is_read_again_is_at_the_same_place() {
     let back = read_back(&model);
     same(&model, &back);
     for (at, (one, other)) in model.parts.iter().zip(&back.parts).enumerate() {
-        let near = match (one.volume, other.volume) {
-            (Some(one), Some(other)) => one.abs_diff_eq(other, 1e-6),
+        let near = match (&one.volume, &other.volume) {
+            (Some(Volume::Box(one)), Some(Volume::Box(other))) => one.abs_diff_eq(*other, 1e-6),
             (one, other) => one == other,
         };
         assert!(near, "{at}: {:?} is now {:?}", one.volume, other.volume);

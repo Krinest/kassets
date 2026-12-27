@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use kassets_core::model::TextureSource;
+use kassets_core::model::{TextureSource, Volume};
 use kassets_core::{FindingKind, Folder, Limits, ReadError, ReadErrorKind, Reading, read_model};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -480,7 +480,9 @@ fn said(read: &Reading) -> Vec<(FindingKind, &str)> {
 fn a_hostile_volume_is_a_finding() {
     let right = read("right.glb", &glb(&with_volume(json!([0.4, 0.3, 0.2])))).unwrap();
     let slot = right.model.part_at("shelf/slot").expect("the point");
-    let volume = right.model.parts[slot].volume.expect("its volume");
+    let Some(Volume::Box(volume)) = right.model.parts[slot].volume else {
+        panic!("its volume");
+    };
     assert!(
         volume.distance(kassets_core::glam::Vec3::new(0.4, 0.3, 0.2)) < 1e-6,
         "{volume}"
@@ -548,6 +550,102 @@ fn a_hostile_volume_is_a_finding() {
         .iter()
         .filter(|part| part.volume.is_some());
     assert_eq!(volumes.count(), 10_000);
+}
+
+/// A file whose mesh is marked as a volume, with what is written as the mark.
+fn with_marked_mesh(mark: Value) -> Value {
+    let mut document = with_volume(Value::Null);
+    document["nodes"][1] =
+        json!({ "name": "col", "mesh": 0, "extras": { "kassets_volume": mark } });
+    document["nodes"][2] = json!({ "name": "slot" });
+    document
+}
+
+#[test]
+fn a_mesh_marked_as_a_volume_is_only_a_file() {
+    // Kassets wrote it, or another tool kept the mark: it is a volume, and its mesh is no mesh of the
+    // model.
+    for generator in ["Kassets", "a tool"] {
+        let mut document = with_marked_mesh(json!(true));
+        document["asset"]["generator"] = json!(generator);
+        let found = read("marked.glb", &glb(&document)).unwrap();
+        let col = found.model.part_at("shelf/col").expect("the volume");
+        let part = &found.model.parts[col];
+        assert_eq!(part.mesh, None, "{generator}");
+        let Some(Volume::Shape(shape)) = &part.volume else {
+            panic!("{generator}: {:?}", part.volume);
+        };
+        assert_eq!(shape.mesh.triangle_count(), 1, "{generator}");
+        assert!(found.model.meshes.is_empty(), "{generator}");
+        assert_eq!(said(&found), [], "{generator}");
+    }
+
+    // Anything else is a finding, and never a volume.
+    for (mark, finding) in [
+        (json!("true"), FindingKind::NotRead),
+        (json!(1), FindingKind::NotRead),
+        (json!({ "mesh": true }), FindingKind::NotRead),
+    ] {
+        let found = read("wrong.glb", &glb(&with_marked_mesh(mark.clone()))).unwrap();
+        assert!(
+            found.model.parts.iter().all(|it| it.volume.is_none()),
+            "{mark}"
+        );
+        assert_eq!(found.model.meshes.len(), 1, "{mark}");
+        assert_eq!(said(&found), [(finding, "nodes[1]")], "{mark}");
+    }
+    // The mark on a point that shows nothing, or on a mesh that holds others.
+    let mut on_point = with_volume(json!(true));
+    on_point["nodes"][1]["name"] = json!("plate");
+    let found = read("point.glb", &glb(&on_point)).unwrap();
+    assert_eq!(said(&found), [(FindingKind::Damaged, "nodes[2]")]);
+    assert!(found.model.parts.iter().all(|it| it.volume.is_none()));
+    let mut holding = with_marked_mesh(json!(true));
+    holding["nodes"][1]["children"] = json!([2]);
+    holding["nodes"][0]["children"] = json!([1]);
+    let found = read("holding.glb", &glb(&holding)).unwrap();
+    assert_eq!(said(&found), [(FindingKind::NotRead, "nodes[1]")]);
+    assert!(found.model.parts.iter().all(|it| it.volume.is_none()));
+
+    // Thousands of nodes that share one marked mesh share one shape.
+    let mut thousands = triangle(None);
+    let marked = (0..10_000).map(|_| json!({ "mesh": 0, "extras": { "kassets_volume": true } }));
+    thousands["nodes"] = json!(marked.collect::<Vec<_>>());
+    let found = read("thousands.glb", &glb(&thousands)).unwrap();
+    let shapes: Vec<_> = found
+        .model
+        .parts
+        .iter()
+        .map(|it| match &it.volume {
+            Some(Volume::Shape(shape)) => std::sync::Arc::as_ptr(shape),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(shapes.len(), 10_000);
+    assert!(shapes.iter().all(|it| *it == shapes[0]));
+    assert!(found.model.meshes.is_empty());
+
+    // In an FBX, the mark is a switch on the object of the mesh.
+    let switch = |value: &str| {
+        let text = fbx_with_volume("40,30,20");
+        let mesh = format!(
+            "\tModel: 2, \"Model::plate\", \"Mesh\" {{\n\t\tProperties70:  {{\n\
+             \t\t\tP: \"KassetsVolume\", \"bool\", \"\", \"U\",{value}\n\t\t}}\n\t}}\n"
+        );
+        text.replace("\tModel: 2, \"Model::plate\", \"Mesh\" {\n\t}\n", &mesh)
+    };
+    let found = read("marked.fbx", switch("1").as_bytes()).unwrap();
+    let plate = found.model.part_at("plate").expect("the volume");
+    assert!(
+        matches!(found.model.parts[plate].volume, Some(Volume::Shape(_))),
+        "{:?}",
+        found.findings
+    );
+    assert!(found.model.meshes.is_empty());
+    let found = read("off.fbx", switch("0").as_bytes()).unwrap();
+    let plate = found.model.part_at("plate").expect("the mesh");
+    assert_eq!(found.model.parts[plate].volume, None);
+    assert_eq!(said(&found), [(FindingKind::NotRead, "Model \"plate\"")]);
 }
 
 /// A text FBX of Kassets with a mesh, and a point whose property `KassetsVolume` holds what is

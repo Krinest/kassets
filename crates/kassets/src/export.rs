@@ -112,14 +112,29 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
     };
     let opened = asked.open_script(&script)?;
     let made = Made::of(&exports, &asked, &opened)?;
+    let volumes = exports.volumes();
+    if volumes == glb::Volumes::Meshes
+        && let Some((at, what)) = made.seen.model.same_volumes()
+    {
+        let error = ExportError::Model(WriteError::Model(what));
+        let before = made.seen.became.iter().position(|it| *it == Some(at));
+        return Err(match before.and_then(|before| line_of(&opened, before)) {
+            Some((script, line)) => refused(&script, &error).on_line(Some(line)),
+            None => refused(model, &error),
+        });
+    }
 
     let mut lost = made.lost.clone();
     let mut parts_gone = Vec::new();
     let (file, record, is_unchanged) = if let (Some(None), Some(to)) = (&to, &options.to) {
         let written = if is_fbx(to) {
-            fbx::write(&made.seen.model, to, false)
+            fbx::write_volumes(&made.seen.model, to, false, volumes)
         } else {
-            glb::write(&made.seen.model, to, &glb::Options::default())
+            let options = glb::Options {
+                volumes,
+                ..glb::Options::default()
+            };
+            glb::write(&made.seen.model, to, &options)
         };
         let written = written.map_err(|error| refused(to, &ExportError::Model(error)))?;
         lost.extend(written.lost);
@@ -189,6 +204,15 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         lost,
     };
     Ok(output::print_document(&report, Code::Done))
+}
+
+/// The script and the line that made a part of the model, before its changes, when they are known.
+fn line_of(opened: &Opened, part: usize) -> Option<(PathBuf, u32)> {
+    let lines = opened.lines.as_ref()?;
+    // The innermost first: the call that made it.
+    let line = *lines.of_part(part).next()?.first()?;
+    let script = lines.scripts().get(line.script as usize)?;
+    Some((script.path.clone(), line.line))
 }
 
 /// The model of a script as it is written.

@@ -1,0 +1,300 @@
+//! What a point carries and nothing draws: a box, or any other shape.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
+
+use glam::Vec3;
+
+use super::{Mesh, Model, Surface};
+use crate::report::quoted;
+
+/// A shape of fewer triangles has all its edges drawn: a few flat faces say little by their sharp
+/// edges alone.
+const FEW_TRIANGLES: usize = 64;
+/// Two faces that meet at more than this angle make an edge that is drawn: the one under which the
+/// faces of a script are smooth.
+const SHARP_DEGREES: f32 = 40.0;
+/// The edges of one outline. Those that bend most are kept: a shape of ten thousand triangles does not
+/// make the window slow.
+const MOST_EDGES: usize = 2_000;
+
+/// What a point carries, in its own space, around its pivot: see
+/// [`Part::volume`](super::Part::volume).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Volume {
+    /// The width, height and depth of a box along the axes of the part.
+    Box(Vec3),
+    /// Any other shape.
+    Shape(Arc<VolumeShape>),
+}
+
+/// A shape that a volume is. Its mesh is among no [`Model::meshes`](super::Model::meshes): what goes
+/// over them, to draw, count or judge the model, never meets it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VolumeShape {
+    /// Its surfaces have no material, no texture coordinates, no tangents and no colours.
+    pub mesh: Mesh,
+    /// The edges that the window draws, in the space of the part: those that are not smooth, and the
+    /// open ones, or all of them for a shape of a few triangles. At most [`MOST_EDGES`].
+    pub outline: Vec<[Vec3; 2]>,
+}
+
+/// How a file holds the volumes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Volumes {
+    /// A box as a point with its sides, which only a reader of Kassets knows. Another shape is a point
+    /// with its name alone, and that is said.
+    #[default]
+    Points,
+    /// Each one as a plain mesh, with a mark that a reader of Kassets knows it by.
+    Meshes,
+}
+
+impl VolumeShape {
+    /// Of a mesh as a script or a file gives it: only its corners and its light are kept.
+    pub fn of(mesh: &Mesh) -> Self {
+        let surfaces = mesh.surfaces.iter().map(|surface| Surface {
+            material: None,
+            positions: surface.positions.clone(),
+            normals: surface.normals.clone(),
+            tangents: Vec::new(),
+            uv_sets: Vec::new(),
+            colours: Vec::new(),
+            triangles: surface.triangles.clone(),
+        });
+        let mesh = Mesh {
+            name: mesh.name.clone(),
+            surfaces: surfaces.collect(),
+        };
+        Self {
+            outline: outline(&mesh),
+            mesh,
+        }
+    }
+}
+
+impl Volume {
+    /// Its width, height and depth in the space of its part: those of the box around a shape.
+    pub fn size(&self) -> Vec3 {
+        match self {
+            Self::Box(size) => *size,
+            Self::Shape(shape) => shape.mesh.bounds().map_or(Vec3::ZERO, |it| it.size()),
+        }
+    }
+
+    /// Those of a shape. None for a box.
+    pub fn triangles(&self) -> Option<usize> {
+        match self {
+            Self::Box(_) => None,
+            Self::Shape(shape) => Some(shape.mesh.triangle_count()),
+        }
+    }
+
+    /// The corners of a box: those of `x` from -1 to 1, then `y`, then `z`, as the bits of their index.
+    pub fn corners(&self) -> Option<[Vec3; 8]> {
+        let Self::Box(size) = self else {
+            return None;
+        };
+        let half = *size / 2.0;
+        Some(std::array::from_fn(|at| {
+            let side = |bit: usize| if (at >> bit) & 1 == 0 { -1.0 } else { 1.0 };
+            half * Vec3::new(side(0), side(1), side(2))
+        }))
+    }
+
+    /// The edges that are drawn of it, in the space of its part.
+    pub fn outline(&self) -> Cow<'_, [[Vec3; 2]]> {
+        match self {
+            Self::Shape(shape) => Cow::Borrowed(&shape.outline),
+            Self::Box(_) => {
+                let corners = self.corners().unwrap_or_default();
+                let mut edges = Vec::with_capacity(12);
+                // Each corner to those that are one side away from it, once.
+                for from in 0..corners.len() {
+                    for side in [1, 2, 4].into_iter().filter(|side| from & side == 0) {
+                        edges.push([corners[from], corners[from | side]]);
+                    }
+                }
+                Cow::Owned(edges)
+            }
+        }
+    }
+
+    /// The plain mesh that a file holds of it, under the name of its part. A box has the twelve
+    /// triangles of its six faces, which look out.
+    pub fn mesh(&self, name: &str) -> Cow<'_, Mesh> {
+        match self {
+            Self::Shape(shape) => Cow::Borrowed(&shape.mesh),
+            Self::Box(size) => Cow::Owned(box_mesh(*size, name)),
+        }
+    }
+}
+
+impl Model {
+    /// The second of two volumes that have one name under one part, and what is said of them: as
+    /// meshes in a file, nothing else tells them apart.
+    pub fn same_volumes(&self) -> Option<(usize, String)> {
+        let mut known: HashSet<(Option<usize>, &str)> = HashSet::new();
+        for (at, part) in self.parts.iter().enumerate() {
+            if part.volume.is_none() || known.insert((part.parent, part.name.as_str())) {
+                continue;
+            }
+            let under = match part.parent {
+                Some(parent) => format!("under {}", quoted(&self.part_path(parent))),
+                None => "at the root".to_owned(),
+            };
+            let name = quoted(&part.name);
+            let what = format!(
+                "two volumes are named {name} {under}: as meshes, only their names tell them apart"
+            );
+            return Some((at, what));
+        }
+        None
+    }
+}
+
+fn box_mesh(size: Vec3, name: &str) -> Mesh {
+    let half = size / 2.0;
+    let axes = [Vec3::X, Vec3::Y, Vec3::Z];
+    let mut surface = Surface::default();
+    for axis in 0..3 {
+        for sign in [-1.0, 1.0] {
+            let normal = axes[axis] * sign;
+            // So that `across × up` is the normal: the corners then turn counter-clockwise outside.
+            let (across, up) = (axes[(axis + 1) % 3] * sign, axes[(axis + 2) % 3]);
+            let first = surface.positions.len() as u32;
+            for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                surface
+                    .positions
+                    .push(half * (normal + across * a + up * b));
+                surface.normals.push(normal);
+            }
+            surface.triangles.push([first, first + 1, first + 2]);
+            surface.triangles.push([first, first + 2, first + 3]);
+        }
+    }
+    Mesh {
+        name: name.to_owned(),
+        surfaces: vec![surface],
+    }
+}
+
+/// An edge between corners at the same place, whatever their vertices.
+struct Edge {
+    ends: [Vec3; 2],
+    /// The normal of the first face it is on.
+    normal: Vec3,
+    /// The cosine of the largest angle between that face and another one.
+    bend: f32,
+    faces: u32,
+}
+
+fn outline(mesh: &Mesh) -> Vec<[Vec3; 2]> {
+    let is_few = mesh.triangle_count() <= FEW_TRIANGLES;
+    // Sorted, so that the same mesh has the same outline.
+    let mut edges: BTreeMap<([u32; 3], [u32; 3]), Edge> = BTreeMap::new();
+    let bits = |point: Vec3| point.to_array().map(f32::to_bits);
+    for surface in &mesh.surfaces {
+        for triangle in &surface.triangles {
+            let corners = triangle.map(|index| surface.positions.get(index as usize).copied());
+            let [Some(a), Some(b), Some(c)] = corners else {
+                continue;
+            };
+            let normal = (b - a).cross(c - a).normalize_or_zero();
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                let (one, other) = (bits(from), bits(to));
+                if one == other {
+                    continue;
+                }
+                let key = if one < other {
+                    (one, other)
+                } else {
+                    (other, one)
+                };
+                let edge = edges.entry(key).or_insert(Edge {
+                    ends: [from, to],
+                    normal,
+                    bend: 1.0,
+                    faces: 0,
+                });
+                edge.faces += 1;
+                if edge.faces > 1 {
+                    edge.bend = edge.bend.min(edge.normal.dot(normal));
+                }
+            }
+        }
+    }
+    let sharp = SHARP_DEGREES.to_radians().cos();
+    let mut kept: Vec<(f32, [Vec3; 2])> = edges
+        .into_values()
+        .filter_map(|edge| {
+            // An open edge is the sharpest of all.
+            let bend = if edge.faces == 1 { -1.0 } else { edge.bend };
+            (is_few || bend < sharp).then_some((bend, edge.ends))
+        })
+        .collect();
+    // Stable: those that bend as much keep their order.
+    kept.sort_by(|one, other| one.0.total_cmp(&other.0));
+    kept.truncate(MOST_EDGES);
+    kept.into_iter().map(|(_, ends)| ends).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_box_looks_out_and_is_outlined_by_its_twelve_edges() {
+        let volume = Volume::Box(Vec3::new(0.4, 0.3, 0.2));
+        let mesh = volume.mesh("col_box");
+        assert_eq!((mesh.name.as_str(), mesh.triangle_count()), ("col_box", 12));
+        let surface = &mesh.surfaces[0];
+        for triangle in &surface.triangles {
+            let [a, b, c] = triangle.map(|index| surface.positions[index as usize]);
+            let middle = (a + b + c) / 3.0;
+            // Outward: the turn of its corners points away from the middle of the box.
+            assert!((b - a).cross(c - a).dot(middle) > 0.0, "{triangle:?}");
+        }
+        let shape = VolumeShape::of(&mesh);
+        assert_eq!(shape.mesh.bounds().unwrap().size(), volume.size());
+        // Few triangles: all their edges, diagonals of the faces included.
+        assert_eq!(shape.outline.len(), 18);
+        assert_eq!(volume.outline().len(), 12);
+    }
+
+    /// A sheet of so many squares, flat or folded at each of them.
+    fn sheet(squares: u32, folded: bool) -> Mesh {
+        let mut surface = Surface::default();
+        let row = squares + 1;
+        for z in 0..row {
+            for x in 0..row {
+                let y = if folded { ((x + z) % 2) as f32 } else { 0.0 };
+                surface.positions.push(Vec3::new(x as f32, y, z as f32));
+                surface.normals.push(Vec3::Y);
+            }
+        }
+        for z in 0..squares {
+            for x in 0..squares {
+                let at = z * row + x;
+                surface.triangles.push([at, at + row, at + 1]);
+                surface.triangles.push([at + 1, at + row, at + row + 1]);
+            }
+        }
+        Mesh {
+            name: String::new(),
+            surfaces: vec![surface],
+        }
+    }
+
+    #[test]
+    fn a_large_shape_is_outlined_by_its_sharp_and_open_edges_and_never_too_many() {
+        // Flat: its rim alone.
+        let flat = VolumeShape::of(&sheet(100, false));
+        assert_eq!(flat.outline.len(), 400);
+        // Folded everywhere: the sharpest ones, as many as may be drawn, the open ones first.
+        let folded = VolumeShape::of(&sheet(100, true));
+        assert_eq!(folded.outline.len(), MOST_EDGES);
+        assert_eq!(folded, VolumeShape::of(&sheet(100, true)));
+    }
+}

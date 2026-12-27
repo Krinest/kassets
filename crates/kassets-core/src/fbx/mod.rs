@@ -29,18 +29,20 @@ use std::{panic, thread};
 use glam::{DMat4, DQuat, DVec3, Vec3};
 use ufbx::{
     Allocator, AllocatorOpts, CoordinateAxes, Element, ElementType, ErrorType, FileFormat,
-    IndexErrorHandling, InheritMode, LoadOpts, MirrorAxis, Node, PivotHandling, PropFlags, Scene,
-    SceneRoot, SpaceConversion, WarningType,
+    IndexErrorHandling, InheritMode, LoadOpts, MirrorAxis, Node, PivotHandling, Prop, PropFlags,
+    Scene, SceneRoot, SpaceConversion, WarningType,
 };
 
 use self::write::VOLUME;
 pub(crate) use self::write::document;
-pub use self::write::write;
+pub use self::write::{write, write_volumes};
 use crate::Limits;
 use crate::folder::Folder;
 use crate::glb::disk::GENERATOR;
 use crate::memory::Memory;
-use crate::model::{DEEPEST, Mesh, Model, Part, RawPart, WRONG_VOLUME, too_deep, tree, volume_of};
+use crate::model::{
+    DEEPEST, Mesh, Model, Part, RawPart, WRONG_VOLUME, take_volumes, too_deep, tree, volume_of,
+};
 use crate::report::{About, FindingKind, Findings, Named, Problem, ReadErrorKind, quoted};
 use crate::textures::Draft;
 
@@ -260,6 +262,8 @@ impl Reader<'_> {
         let mut meshes: Vec<Mesh> = Vec::new();
         let mut known = HashMap::new();
         let mut triangles = 0_u64;
+        // The objects whose mesh is a volume.
+        let mut marked = Vec::new();
 
         // The last one is the next: the children are pushed backwards.
         let mut next: Vec<(&Node, Option<usize>)> = Vec::new();
@@ -297,8 +301,11 @@ impl Reader<'_> {
                 }
                 None => None,
             };
-            let volume = self.volume(node, &here, &space);
+            let (volume, is_volume) = self.volume(node, &here, &space);
             let part = raw.len();
+            if is_volume {
+                marked.push(part);
+            }
             raw.push(RawPart {
                 name: node.element.name.to_string(),
                 parent,
@@ -306,6 +313,7 @@ impl Reader<'_> {
                 mesh,
                 hidden: false,
                 volume,
+                is_volume,
             });
             origin.push(node);
             next.extend(node.children.iter().rev().map(|n| (&**n, Some(part))));
@@ -316,10 +324,11 @@ impl Reader<'_> {
             self.findings.add(FindingKind::Damaged, "Geometry", what);
         }
         // What shows nothing in a file of Kassets was a part when it was written.
-        let (parts, part_of) = tree(raw, is_ours(scene)).map_err(|part| {
+        let (mut parts, part_of) = tree(raw, is_ours(scene)).map_err(|part| {
             let what = "its place is not a number, or is far too large";
             Problem::damaged(place("Model", &origin[part].element), what)
         })?;
+        take_volumes(&mut parts, &mut meshes, &part_of, &marked);
         for (node, part) in origin.into_iter().zip(part_of) {
             let Some(part) = part else { continue };
             let mut name = |kind, element: &Element| {
@@ -334,18 +343,31 @@ impl Reader<'_> {
         Ok((parts, meshes))
     }
 
-    /// The volume that an object carries, when it says one that is right, in the space of its part.
-    fn volume(&mut self, node: &Node, place: &str, space: &DMat4) -> Option<Vec3> {
-        let said = node.element.props.find_prop(VOLUME)?;
-        if node.mesh.is_some() || !node.children.is_empty() {
+    /// The box that an object carries, when it says one that is right, in the space of its part, and
+    /// whether its mesh is a volume.
+    fn volume(&mut self, node: &Node, place: &str, space: &DMat4) -> (Option<Vec3>, bool) {
+        let Some(said) = node.element.props.find_prop(VOLUME) else {
+            return (None, false);
+        };
+        let is_three = said.flags.has_any(PropFlags::VALUE_VEC3);
+        // The mark of a mesh is a switch that is on.
+        let is_mark = !is_three && said.value_int == 1;
+        if !node.children.is_empty() || (node.mesh.is_some() && !is_mark) {
             let what = "a volume on an object that shows a mesh or holds others is left out: a \
                         volume is a point";
             self.findings.add(FindingKind::NotRead, place, what);
-            return None;
+            return (None, false);
         }
+        if is_mark && node.mesh.is_some() {
+            return (None, true);
+        }
+        (self.sides(said, place, space), false)
+    }
+
+    fn sides(&mut self, said: &Prop, place: &str, space: &DMat4) -> Option<Vec3> {
+        let is_three = said.flags.has_any(PropFlags::VALUE_VEC3);
         let value = &said.value_vec4;
         let sides = DVec3::new(value.x, value.y, value.z);
-        let is_three = said.flags.has_any(PropFlags::VALUE_VEC3);
         let is_right = is_three && sides.is_finite() && sides.cmpgt(DVec3::ZERO).all();
         // Along the axes of the object, in the unit of the file, as its shapes: the space of the
         // parts may turn them.

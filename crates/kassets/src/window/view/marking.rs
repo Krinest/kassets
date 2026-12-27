@@ -233,13 +233,11 @@ impl ModelView {
         };
         let outline = |part: &Part| {
             let mut edges = Vec::new();
-            if let Some(corners) = part.volume_corners() {
-                let corners = corners.map(grown);
-                // Each corner to those that are one side away from it, once.
-                for from in 0..corners.len() {
-                    for side in [1, 2, 4].into_iter().filter(|side| from & side == 0) {
-                        edges.extend(seen.line(corners[from], corners[from | side]));
-                    }
+            if let Some(volume) = &part.volume {
+                // Those of a shape are found once, when it is made: their number is bounded.
+                let at = |end: Vec3| grown(part.world.transform_point3(end));
+                for [from, to] in volume.outline().iter() {
+                    edges.extend(seen.line(at(*from), at(*to)));
                 }
             }
             edges

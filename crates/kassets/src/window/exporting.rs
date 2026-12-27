@@ -466,7 +466,10 @@ pub fn lost(
     let mut lost = seen.lost;
     lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
     if go_on() {
-        lost.extend(glb::lost(&seen.model).ok()?);
+        // As the project says its files hold the volumes.
+        let exports = Exports::of(folder);
+        let volumes = exports.map_or(glb::Volumes::default(), |it| it.volumes());
+        lost.extend(glb::lost(&seen.model, volumes).ok()?);
     }
     Some(lost)
 }

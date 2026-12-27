@@ -337,13 +337,22 @@ repeat is a `for`.
 - **Both are seen in the window**, over the picture, [when it is asked](window.md#points-and-pivots).
 - **What comes off is a part with a name**, as `head` above: it has its node, its pivot, and what it holds.
   Kassets does not mark it: which parts come off is a rule of the game, and a list of names there says it.
-- **A volume** is a box that is carried and not drawn: `ka.volume(name, width, height, depth)` gives a point,
-  placed as a point is, with that box around its pivot and along its axes. It is in no budget of triangles,
-  textures or size, takes no room in the size of the model, and has no meaning; it is a part among the
-  [`parts`](kassets-toml.md#limits), as a point is. Its size is that of the file once [the project corrected
-  it](kassets-toml.md#scale), and follows the size of what holds it. `ka inspect` gives it, and the window [draws its
-  outline](window.md#points-and-pivots) with the points. Another shape is a mesh, that the author can name as their
-  tool wants: it is drawn and counted.
+- **A volume** is a shape that is carried and not drawn: `ka.volume(name, shape)` gives a point, placed as a point
+  is, that carries the shape as it was given, in its own space. A shape is what `ka.box`, `ka.turned`, `ka.swept`,
+  `ka.extruded` and `ka.skin` give, [cut](scripts.md#a-cut) or not, moved, turned, mirrored, bent or divided as any.
+  Given three lengths, `ka.volume(name, width, height, depth)`, it is a box around its pivot and along its axes, as
+  before. A part holds as many as it needs: a hook, a bench, a part with a hole have several, or a simpler one.
+  - It is in no budget of triangles, textures or size of the model, has no material, takes no room in the size of the
+    model and is in no picture: the thumbnail, the shadows, the framing, the densities of `ka validate` and every
+    judgment of the meshes pass it by. Its shape is still made, and taken from what a script may make, as a mesh is:
+    a loop of volumes is refused as a loop of parts is. It is a part among the [`parts`](kassets-toml.md#limits), as
+    a point is.
+  - An occurrence that carries one turns it with it. In a mirror, its triangles still look out. A flat or open shape
+    is a volume too: nothing judges whether it is closed.
+  - Its size is that of the file once [the project corrected it](kassets-toml.md#scale), and follows the size of what
+    holds it. `ka inspect` says each one, with its size, that of the box around another shape, and its triangles.
+    The window [draws its outline](window.md#points-and-pivots) with the points.
+  - It has no meaning: what it is for is a rule of the game or of the engine.
 
 ## What the files hold
 
@@ -356,11 +365,19 @@ repeat is a `for`.
 | Key | The name of the node. The path is that of the tree | The same |
 | Point | A node without a mesh | A `Null` |
 | Pivot | The origin of the node | The same |
-| Volume | A point, with `kassets_volume = [w, h, d]` in its `extras` | A `Null`, with a property `KassetsVolume` of three numbers, in centimetres |
+| Volume | A point, with `kassets_volume = [w, h, d]` in its `extras`, for a box. Another shape is a point with its name alone | A `Null`, with a property `KassetsVolume` of three numbers, in centimetres, for a box. Another shape is a `Null` with its name alone |
+| Volume, with [`volumes = "meshes"`](kassets-toml.md#export) | A node with a plain mesh, without a material, and `kassets_volume = true` in its `extras` | An object with a plain mesh, without a material, and a property `KassetsVolume` that is a switch, on |
 | Lost | The labels, the source, the settings, the layers | The same, and [what an FBX always loses](scripts.md#what-an-fbx-asks) |
 
 - **What shows nothing in the file of another tool is left out**, and a volume on it with it: only a file of
   Kassets has points.
+- **A volume that is a mesh is read again as a volume** by Kassets, whoever kept the mark: its mesh is no mesh of the
+  model, and it is not drawn. It is read and bounded as any mesh first: the mark only says what it is. A mark that is
+  not a switch that is on, or one on a mesh that holds others, is a finding, and the mesh is drawn. Any other tool
+  passes over the mark, and reads a plain mesh: an engine without a rule for its name draws it.
+- **Without the line, as before**: a box is a point with its sides, which only Kassets reads, and another shape is a
+  point with its name alone. It is said once, as what is lost is: `a volume that is not a box is written as its name
+  alone`. Nothing more is drawn by another tool. With the line, a box is a mesh of its twelve triangles too.
 - **What is lost is said as today**, a sentence each. `ka export`, and `ka inspect --variant` before it, say
   `the labels are not written: the parts go by their names`: once for a model, and only when a part that is written has
   one. The window says it too, before an export and after it. The source and the settings are not said.

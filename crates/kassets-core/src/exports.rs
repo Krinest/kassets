@@ -23,6 +23,7 @@ use crate::folder::{FolderError, read_at_most};
 use crate::glb::disk::{Document, folder_of};
 use crate::glb::{self, WriteError};
 use crate::kept::{self, Files};
+use crate::model::Volumes;
 use crate::own_file::refusal;
 use crate::project::Exported;
 use crate::rewrite::{self, Step, Stopped, Why};
@@ -78,6 +79,8 @@ pub struct Exports {
     models: Result<Option<Models>, String>,
     /// The format of those models.
     is_fbx: bool,
+    /// How every file of the project holds its volumes.
+    volumes: Volumes,
 }
 
 /// The folder of the models of a project.
@@ -426,12 +429,22 @@ struct Out {
 
 impl Out {
     /// `pictures` is the folder of those of an FBX, beside it.
-    fn of_model(file: &Path, model: &Model, pictures: &str) -> Result<Self, ExportError> {
+    fn of_model(
+        file: &Path,
+        model: &Model,
+        pictures: &str,
+        volumes: Volumes,
+    ) -> Result<Self, ExportError> {
         check_format(file)?;
+        if volumes == Volumes::Meshes
+            && let Some((_, what)) = model.same_volumes()
+        {
+            return Err(ExportError::Model(WriteError::Model(what)));
+        }
         let made = if is_fbx(file) {
-            fbx::document(model, pictures)
+            fbx::document(model, pictures, volumes)
         } else {
-            glb::document(model)
+            glb::document(model, volumes)
         };
         let Document {
             bytes,
@@ -456,12 +469,20 @@ impl Exports {
     pub fn of(opened: &Folder) -> Result<Self, KeptError> {
         let project = project::open(opened)?;
         let whole = |folder: &Folder| folder.root().to_str().map(str::to_owned);
-        let (models, is_fbx) = match project::exported(&project) {
-            Ok(Exported { models, is_fbx }) => {
+        let (models, is_fbx, volumes) = match project::exported(&project) {
+            Ok(Exported {
+                models,
+                is_fbx,
+                volumes,
+            }) => {
                 let models = models.map(|it| models_at(project.root(), &it));
-                (models.transpose(), is_fbx)
+                (models.transpose(), is_fbx, volumes)
             }
-            Err(error) => (Err(format!("{}: {error}", project::FILE)), false),
+            Err(error) => (
+                Err(format!("{}: {error}", project::FILE)),
+                false,
+                Volumes::default(),
+            ),
         };
         Ok(Self {
             root: whole(&project).ok_or(KeptError::NotUtf8)?,
@@ -470,12 +491,18 @@ impl Exports {
             project,
             models,
             is_fbx,
+            volumes,
         })
     }
 
     /// The root of the project.
     pub fn root(&self) -> &Path {
         self.project.root()
+    }
+
+    /// How the project says its files hold the volumes.
+    pub fn volumes(&self) -> Volumes {
+        self.volumes
     }
 
     /// The whole path of a file that a record says: from the root of the project, or in the folder of
@@ -699,6 +726,7 @@ impl Exports {
             &export.settings,
             export.detail,
             &export.sources,
+            self.volumes,
         );
         match made {
             Ok(made) => Ok(made == export.made),
@@ -833,6 +861,7 @@ impl Exports {
             inputs.settings,
             inputs.detail,
             &sources,
+            self.volumes,
         );
         Ok(Origin {
             script: kept::path_in(self.root(), inputs.script).ok_or(KeptError::NotUtf8)?,
@@ -1071,7 +1100,7 @@ impl Exports {
             pictures: beside,
             parts,
             lost,
-        } = Out::of_model(Path::new(file), model, &pictures)?;
+        } = Out::of_model(Path::new(file), model, &pictures, self.volumes)?;
         // From the folder of the file, then from the root of the project.
         let pictures: BTreeSet<String> = beside.iter().map(|(path, _)| path.clone()).collect();
         let from_root = |path: &str| {
@@ -1597,6 +1626,7 @@ fn made(
     settings: &Choices,
     detail: Detail,
     sources: &BTreeSet<String>,
+    volumes: Volumes,
 ) -> Result<String, (String, io::Error)> {
     let mut own = Changes::default();
     own.put_choices(settings.clone());
@@ -1606,8 +1636,10 @@ fn made(
         format!("variant {}", variant.unwrap_or("-")),
         format!("settings {}", text::number_of(&own)),
     ];
+    // Only with the line: the exports of before keep their number.
+    let volumes = (volumes == Volumes::Meshes).then(|| "volumes meshes".to_owned());
     let mut number = Number::default();
-    for line in heading {
+    for line in heading.into_iter().chain(volumes) {
         number.add(line.as_bytes());
         number.add(b"\n");
     }
