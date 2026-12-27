@@ -1449,8 +1449,8 @@ fn a_part_that_goes_is_said() {
     let workshop = repository(&in_models("glb"));
     workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
     let file = "../Assets/Models/parts/Tyre/Tyre.glb";
-    let (record, text) = workshop.record_in_kit(file);
-    assert!(text.contains("\n  \"tread\",\n"), "{text}");
+    let (record, written) = workshop.record_in_kit(file);
+    assert!(written.contains("\n  \"tread\",\n"), "{written}");
 
     let tread = "\t\tka.part('tread', { ka.box(0.6, 0.6, 0.2):paint(rubber) }),\n";
     assert!(TYRE.contains(tread));
@@ -1478,10 +1478,10 @@ fn a_part_that_goes_is_said() {
     // A record without the names says nothing.
     workshop.put("kit/parts/tyre/Tyre.luau", TYRE);
     workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
-    let text = fs::read_to_string(&record).unwrap();
-    let start = text.find("parts = [").unwrap();
-    let end = start + text[start..].find("]\n").unwrap() + 2;
-    fs::write(&record, format!("{}{}", &text[..start], &text[end..])).unwrap();
+    let written = fs::read_to_string(&record).unwrap();
+    let start = written.find("parts = [").unwrap();
+    let end = start + written[start..].find("]\n").unwrap() + 2;
+    fs::write(&record, format!("{}{}", &written[..start], &written[end..])).unwrap();
     workshop.put("kit/parts/tyre/Tyre.luau", TYRE.replace(tread, ""));
     let output = workshop.run_from("kit", &["export", "parts/tyre/Tyre.luau", "--json"]);
     ended(&output, 0);
