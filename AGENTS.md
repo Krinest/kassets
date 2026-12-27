@@ -43,10 +43,11 @@ there. CI builds and tests; the binary to try is downloaded from it.
   (`tools/ci-tested.sh`): merge the base in before the last run.
 - A title corrected after a red run: `gh run rerun <id> --failed`. A title changed after a green one
   is judged by the check `title`.
-- One test, or one binary, from a branch:
+- One test, clippy on a crate, or one binary, from a branch:
 
   ```
   gh workflow run try --ref <branch> -f action=test -f package=kassets-core -f test=<name>
+  gh workflow run try --ref <branch> -f action=lint -f package=kassets-core
   gh workflow run try --ref <branch> -f action=build -f package=kassets
   ```
 - What fails now and then runs again and again with `-f times=20`: tests, or scenes of the window
