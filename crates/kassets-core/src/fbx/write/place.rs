@@ -33,8 +33,19 @@ pub(super) fn place(part: &Part) -> Result<[Record; 3], WriteError> {
     let straight = DVec3::new(x.x, y.y, z.z);
     let is_straight = [x.y, x.z, y.x, y.z, z.x, z.y].iter().all(|&v| v == 0.0);
     let (turn, size) = if is_straight {
-        // Its sizes keep their signs: a turn could say two of them.
-        (DVec3::ZERO, straight)
+        // Two sizes below 0 are half a turn around the third axis, and an engine that reads the turn
+        // alone, as the forward of an object, has to see it. Three are that turn around X, and a
+        // mirror along X, as below. One alone is a mirror, kept along its own axis.
+        let half_turn = match straight.to_array().map(|size| size < 0.0) {
+            [_, true, true] => Some(DVec3::X),
+            [true, false, true] => Some(DVec3::Y),
+            [true, true, false] => Some(DVec3::Z),
+            _ => None,
+        };
+        match half_turn {
+            Some(axis) => (axis * 180.0, straight * (axis * 2.0 - DVec3::ONE)),
+            None => (DVec3::ZERO, straight),
+        }
     } else {
         let [a, b, c] = axes.map(DVec3::normalize_or_zero);
         let across = |a: DVec3, b: DVec3| a.dot(b).abs() <= ACROSS;
