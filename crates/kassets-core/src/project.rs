@@ -3,6 +3,7 @@
 //! write in it: a change touches the lines of its own rules, and no other byte.
 
 mod checks;
+mod export;
 mod limits;
 
 use std::cell::{Cell, RefCell};
@@ -34,6 +35,7 @@ use crate::variants::VARIANTS;
 use crate::views::VIEWS;
 
 pub use checks::LeftOut;
+pub use export::Exported;
 
 pub const FILE: &str = "kassets.toml";
 
@@ -85,7 +87,7 @@ pub struct Kept {
 }
 
 /// In a worktree or a submodule, it is a file.
-const REPOSITORY: &str = ".git";
+pub(crate) const REPOSITORY: &str = ".git";
 
 /// The root of the project the opened folder is in: from it up, the nearest folder where Kassets
 /// keeps something, or else the root of its Git repository, or else itself. A project does not go
@@ -219,6 +221,14 @@ pub fn left_out(folder: &Folder) -> Result<LeftOut, ProjectError> {
     let project = Project::of(folder)?;
     let text = Found::read(&project.folder)?.map(|found| found.text);
     checks::left_out(text.as_deref().unwrap_or_default())
+}
+
+/// Where the project the opened folder is in exports the models that nobody names, and in which
+/// format.
+pub fn exported(folder: &Folder) -> Result<Exported, ProjectError> {
+    let project = Project::of(folder)?;
+    let text = Found::read(&project.folder)?.map(|found| found.text);
+    export::exported(text.as_deref().unwrap_or_default())
 }
 
 /// Sets limits of the project, or of one of its categories, or takes them back. The values are those

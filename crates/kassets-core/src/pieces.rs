@@ -1,5 +1,6 @@
 //! An assembly in pieces: a model for each source, and a description that says where each of its
-//! occurrences goes. `docs/pieces.md` says it for whoever reads it.
+//! occurrences goes. Nothing writes them in a project: it is kept for the adapters of the engines, which
+//! will place them.
 //!
 //! It is cut from the model as it is seen, so that the pieces put together are the one file.
 
@@ -34,14 +35,6 @@ impl Format {
             Self::Fbx => "fbx",
         }
     }
-
-    /// That of a file, by its extension.
-    pub fn of_file(file: &str) -> Option<Self> {
-        let extension = Path::new(file).extension()?.to_str()?;
-        [Self::Glb, Self::Fbx]
-            .into_iter()
-            .find(|it| extension.eq_ignore_ascii_case(it.extension()))
-    }
 }
 
 /// The pieces of a model, as they are written. Each one is made when it is asked for: they are never
@@ -65,7 +58,7 @@ pub(crate) struct Piece {
 
 impl Pieces<'_> {
     /// Each piece with its file, made in its turn.
-    pub(crate) fn each(&self) -> impl Iterator<Item = (&str, Model)> {
+    pub fn each(&self) -> impl Iterator<Item = (&str, Model)> {
         let all = self.pieces.iter();
         all.map(|it| (it.file.as_str(), piece(self.model, &it.region, &it.name)))
     }

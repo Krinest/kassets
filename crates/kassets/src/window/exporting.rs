@@ -9,7 +9,6 @@ use kassets_core::changes::{Changes, Choices, Places};
 use kassets_core::exports::{
     Checked, Export, ExportError, Exports, Inputs, Listed, Origin, Place, Undo,
 };
-use kassets_core::pieces;
 use kassets_core::project::root_of;
 use kassets_core::solids::Detail;
 use kassets_core::variants::{Variant, Variants};
@@ -60,10 +59,6 @@ impl State {
                 )
             }
             Place::Gone => "It is not in the project any more.".to_owned(),
-            Place::Piece(piece) => format!(
-                "Its piece {} was changed since it was exported: it is left.",
-                shown(piece)
-            ),
         };
         Self::Untold(why)
     }
@@ -98,7 +93,7 @@ impl Known {
                     Place::Moved(to) => to.clone(),
                     _ => export.file.clone(),
                 };
-                let known = fs::metadata(exports.root().join(&file));
+                let known = fs::metadata(exports.whole(&file));
                 Row {
                     state: State::of(&checked),
                     when: known.and_then(|known| known.modified()).ok(),
@@ -228,7 +223,7 @@ impl Wanted {
         let name = exports.root().file_name().unwrap_or_default();
         target.project = name.to_string_lossy().into_owned();
         let mut say = |file: &str| {
-            target.is_beside = exports.root().join(file).parent() == script.parent();
+            target.is_beside = exports.whole(file).parent() == script.parent();
             target.file = file.to_owned();
         };
         let file = self.file(&origins, &script)?;
@@ -237,7 +232,7 @@ impl Wanted {
             .target(&origin, &file, self.is_named())
             .map_err(said)?;
         say(&file);
-        let is_there = fs::symlink_metadata(exports.root().join(&file)).is_ok();
+        let is_there = fs::symlink_metadata(exports.whole(&file)).is_ok();
         let Some(before) = before else {
             return match is_there {
                 true => Err(said(ExportError::Foreign(file))),
@@ -269,11 +264,11 @@ impl Wanted {
         let usual = origins
             .exports
             .default_file(script, origins.variant, self.detail);
-        let usual = usual.map_err(|error| sentence(&error.to_string()))?;
+        let usual = usual.map_err(said)?;
         if !self.is_named() {
             return Ok(usual);
         }
-        let usual = origins.exports.root().join(usual);
+        let usual = origins.exports.whole(&usual);
         let folder = self.into.as_deref().or(usual.parent()).unwrap_or(&usual);
         let path = match &self.name {
             // Nobody has to type the end of the name.
@@ -369,27 +364,15 @@ pub fn write(
             detail,
             files: &files,
         };
-        // Only the record of an export in pieces makes one: the window writes them again.
-        let in_pieces = match order {
-            Order::Again { row, .. } => row.export.pieces(),
-            Order::New(_) => None,
-        };
         // First: what changes while the pictures are read is then seen.
-        let origin = match in_pieces {
-            Some(format) => exports.origin_in_pieces(&inputs, format),
-            None => exports.origin(&inputs),
-        };
-        let origin: Origin = origin.map_err(said)?;
+        let origin: Origin = exports.origin(&inputs).map_err(said)?;
         let (model, not_there) = zones::on(&made.made.reading.model, &changes);
         let looks = Places::of(&model).looks(&changes);
         let seen = export::as_seen(&model, &looks, &project, &Limits::default());
         let mut seen = seen.map_err(|error| sentence(&error.to_string()))?;
-        // The description of the pieces holds them.
-        if in_pieces.is_none() {
-            seen.say_labels(&made.made.made_of);
-        }
-        let (file, before) = match order {
-            Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone())),
+        seen.say_labels(&made.made.made_of);
+        let (file, before, is_named) = match order {
+            Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone()), true),
             Order::New(wanted) => {
                 let origins = Origins {
                     exports: &exports,
@@ -397,29 +380,33 @@ pub fn write(
                 };
                 let file = wanted.file(&origins, &made.script)?;
                 let target = exports.target(&origin, &file, wanted.is_named());
-                target.map_err(said)?
+                let (file, before) = target.map_err(said)?;
+                (file, before, wanted.is_named())
             }
         };
         if !go_on() {
             return Ok(None);
         }
         // By the same door as the command line.
-        let written = match in_pieces {
-            Some(_) => {
-                let of = pieces::Of {
-                    model: &model,
-                    changes: &changes,
-                    made_of: &made.made.made_of,
-                    root: exports.root(),
-                };
-                exports.write_in_pieces(&origin, &file, before.as_ref(), (&of, &seen))
-            }
-            None => exports.write(&origin, &file, before.as_ref(), &seen.model),
-        };
+        let written = exports.write(&origin, &file, before.as_ref(), &seen.model);
         let written = written.map_err(said)?;
         let mut lost = seen.lost;
         lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
         lost.extend(written.lost);
+        for name in &written.parts_gone {
+            lost.push(format!(
+                "The part {} is no longer in it: what an engine gave it by its name is lost.",
+                shown(name)
+            ));
+        }
+        if !is_named {
+            for before in exports.elsewhere(&origin, &written.export.file) {
+                lost.push(format!(
+                    "{}, its export of before, stays where it is.",
+                    shown(&before)
+                ));
+            }
+        }
         let project = exports.root().file_name().unwrap_or_default();
         Ok(Some(Exported {
             file: written.export.file,

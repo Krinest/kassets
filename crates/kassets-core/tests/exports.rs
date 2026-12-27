@@ -203,7 +203,8 @@ fn a_record_says_what_went_in() {
     assert!(lines[5].starts_with("made = \"") && lines[6].starts_with("content = \""));
     assert_eq!(lines[7], format!("size = {}", glb.len()));
     let end = "sources = [\n  \"furniture/caster.luau\",\n  \"furniture/chair.luau\",\n  \
-               \"furniture/fabric.png\",\n  \"furniture/gone.png\",\n]\n\n[settings]\nwidth = 0.62\n";
+               \"furniture/fabric.png\",\n  \"furniture/gone.png\",\n]\nparts = [\n  \"chair\",\n]\n\n\
+               [settings]\nwidth = 0.62\n";
     assert!(text.ends_with(end), "{text}");
     // Nothing of the project is in the file.
     let holds = |what: &[u8]| glb.windows(what.len()).any(|it| it == what);
