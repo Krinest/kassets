@@ -266,7 +266,9 @@ fn the_comparison_gives_the_models_first(cx: &mut TestAppContext) {
     });
     let named: Vec<&str> = offers.iter().map(|(file, _)| &**file).collect();
     let files = ["seats/bench.fbx", "lamps/brass.glb", "chair.glb"];
-    assert_eq!(named, [&["tables/desk.luau"][..], &files].concat());
+    // The first one is the chair as it is now.
+    let models = ["seats/chair.luau", "tables/desk.luau"];
+    assert_eq!(named, [&models[..], &files].concat());
     // Each one says that it is a file.
     for (file, line) in &offers {
         assert_eq!(line.starts_with("File · "), !file.ends_with(".luau"));

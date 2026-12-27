@@ -761,11 +761,12 @@ impl ModelView {
     /// A sending has ended, well or not.
     pub fn sent(&mut self, id: u64, sent: Sent, cx: &mut Context<Self>) {
         let Some(card) = &mut self.card else { return };
+        let is_guest = sent.is_guest();
         if let Err(error) = card.receive(id, sent, cx) {
             if card.is_lost() {
                 self.loses(moment(cx).now, cx);
             } else {
-                self.not_sent(id, &error, cx);
+                self.not_sent(id, is_guest, &error, cx);
             }
         }
         self.guest_is_there(cx);
@@ -778,8 +779,9 @@ impl ModelView {
         cx.notify();
     }
 
-    fn not_sent(&mut self, id: u64, error: &Error, cx: &mut Context<Self>) {
-        if self.guest_not_sent(id, error, cx) {
+    fn not_sent(&mut self, id: u64, is_guest: bool, error: &Error, cx: &mut Context<Self>) {
+        if is_guest {
+            self.guest_not_sent(id, error, cx);
             return;
         }
         // Another one was chosen since: nobody waits for this one.

@@ -10,6 +10,7 @@ use super::skin::Skin;
 use super::{
     Budget, Detail, NEAR, Refusal, SMALLEST, Said, Solid, grouped, not_negative, number, size,
 };
+use super::{caps, holes};
 
 /// The most sides of something round, when the script says how many.
 const MOST_SIDES: f64 = 10_000.0;
@@ -209,10 +210,11 @@ pub fn swept(bar: &Bar, detail: Detail, budget: &mut Budget) -> Result<Solid, Re
     Solid::new(Skin::new(grid, round_rings, round_sides, Open::None)?)
 }
 
-/// A flat outline of `[x, y, z]`, made thick upwards from its own height. `round` is the radius of
-/// its edges, below and above.
+/// A flat outline of `[x, y, z]`, made thick upwards from its own height, with holes of the same kind
+/// through it. `round` is the radius of its edges, below and above, and of the rims of its holes.
 pub fn extruded(
     outline: &[[f64; 3]],
+    holes: &[Vec<[f64; 3]>],
     height: f64,
     round: f64,
     detail: Detail,
@@ -222,7 +224,8 @@ pub fn extruded(
     let height = size(format_args!("the height"), height)?;
     let round = rounding(round, height / 2.0)?;
     let rims = rims(round, detail);
-    budget.take_skin(rims.len() * 2, outline.len())?;
+    let points = outline.len() + holes.iter().map(Vec::len).sum::<usize>();
+    budget.take_skin(rims.len() * 2, points)?;
     let points = places(outline)?;
     let floor = points[0].y;
     if let Some(index) = points.iter().position(|p| (p.y - floor).abs() > NEAR) {
@@ -231,6 +234,99 @@ pub fn extruded(
             "the outline is not flat: point 1 is at the height {floor} and point {n} at {y}"
         )));
     }
+    let flat = apart(&points);
+    if flat.len() < 3 {
+        return Err(Refusal::new("the outline has no area"));
+    }
+    let turns = area(&flat);
+    let mut rings = vec![flat];
+    for (index, hole) in holes.iter().enumerate() {
+        let n = index + 1;
+        let in_hole = |refusal: Refusal| Refusal {
+            what: format!("in hole {n}, {}", refusal.what),
+            ..refusal
+        };
+        at_least(3, hole.len(), "points").map_err(in_hole)?;
+        let points = places(hole).map_err(in_hole)?;
+        if let Some(index) = points.iter().position(|p| (p.y - floor).abs() > NEAR) {
+            let (at, y, floor) = (index + 1, Said(points[index].y), Said(floor));
+            return Err(Refusal::new(format!(
+                "hole {n} is not in the plane of the outline: point 1 of the outline is at the height {floor} and point {at} of the hole at {y}"
+            )));
+        }
+        let mut flat = apart(&points);
+        let area = area(&flat);
+        if flat.len() < 3 || area.abs() < NEAR * NEAR {
+            return Err(Refusal::new(format!("hole {n} has no area")));
+        }
+        // The other way from the outline: its faces look into it.
+        if (area > 0.0) == (turns > 0.0) {
+            flat.reverse();
+        }
+        rings.push(flat);
+    }
+    if !holes.is_empty() {
+        caps::at_most_with_holes(rings.iter().map(Vec::len).sum())?;
+    }
+    let mut ways = Vec::with_capacity(rings.len());
+    for (index, ring) in rings.iter().enumerate() {
+        ways.push(match (round > 0.0, index) {
+            (false, _) => vec![DVec2::ZERO; ring.len()],
+            (true, 0) => inwards(ring, round, "the outline", 1.0)?,
+            // Into what is around it: it is wider at its ends.
+            (true, _) => inwards(ring, round, &format!("hole {index}"), -1.0)?,
+        });
+    }
+    let ring = |inset: f64, y: f64| {
+        let points = rings.iter().zip(&ways);
+        let points = points.flat_map(|(ring, ways)| ring.iter().zip(ways));
+        points.map(move |(&(_, at), &inwards)| {
+            let at = at + inwards * inset;
+            DVec3::new(at.x, y, at.y)
+        })
+    };
+    if !holes.is_empty() {
+        let flat = |inset: f64| -> Vec<Vec<DVec2>> {
+            let ring = |(ring, ways): (&Vec<(usize, DVec2)>, &Vec<DVec2>)| -> Vec<DVec2> {
+                let points = ring.iter().zip(ways);
+                points.map(|(&(_, at), &way)| at + way * inset).collect()
+            };
+            rings.iter().zip(&ways).map(ring).collect()
+        };
+        if let Some(wrong) = holes::wrong(&flat(0.0)) {
+            return Err(Refusal::new(wrong));
+        }
+        if round > 0.0
+            && let Some(wrong) = holes::wrong(&flat(round))
+        {
+            let round = Said(round);
+            return Err(Refusal::new(format!(
+                "\"round\" is {round}, and with it {wrong} at the ends"
+            )));
+        }
+    }
+    let low = rims.iter();
+    let low = low.flat_map(|rim| ring(rim.inset, floor + rim.height));
+    let high = rims.iter().rev();
+    let high = high.flat_map(|rim| ring(rim.inset, floor + height - rim.height));
+    let grid: Vec<_> = low.chain(high).collect();
+    let round_rings = vec![round > 0.0; rims.len() * 2];
+    let sides = rings.iter().map(Vec::len).sum();
+    let round_sides = vec![false; sides];
+    if holes.is_empty() {
+        return Solid::new(Skin::new(grid, round_rings, round_sides, Open::None)?);
+    }
+    let loops = rings.iter().scan(0, |end, ring| {
+        *end += ring.len();
+        Some(*end)
+    });
+    let loops = loops.collect();
+    Solid::new(Skin::holed(grid, round_rings, round_sides, loops)?)
+}
+
+/// The points of a flat ring that are apart from the one before, with their numbers from 1, on the
+/// ground.
+fn apart(points: &[DVec3]) -> Vec<(usize, DVec2)> {
     let mut flat: Vec<(usize, DVec2)> = Vec::with_capacity(points.len());
     for (index, at) in points.iter().enumerate() {
         let at = DVec2::new(at.x, at.z);
@@ -244,29 +340,13 @@ pub fn extruded(
     while flat.len() > 1 && flat[flat.len() - 1].1.distance(flat[0].1) < NEAR {
         flat.pop();
     }
-    if flat.len() < 3 {
-        return Err(Refusal::new("the outline has no area"));
-    }
-    let inwards = if round > 0.0 {
-        inwards(&flat, round)?
-    } else {
-        vec![DVec2::ZERO; flat.len()]
-    };
-    let ring = |inset: f64, y: f64| {
-        let points = flat.iter().zip(&inwards);
-        points.map(move |(&(_, at), &inwards)| {
-            let at = at + inwards * inset;
-            DVec3::new(at.x, y, at.y)
-        })
-    };
-    let low = rims.iter();
-    let low = low.flat_map(|rim| ring(rim.inset, floor + rim.height));
-    let high = rims.iter().rev();
-    let high = high.flat_map(|rim| ring(rim.inset, floor + height - rim.height));
-    let grid: Vec<_> = low.chain(high).collect();
-    let round_rings = vec![round > 0.0; rims.len() * 2];
-    let round_sides = vec![false; flat.len()];
-    Solid::new(Skin::new(grid, round_rings, round_sides, Open::None)?)
+    flat
+}
+
+/// Twice the area of a flat ring, more than 0 when it turns one way.
+fn area(ring: &[(usize, DVec2)]) -> f64 {
+    let next = ring.iter().cycle().skip(1);
+    ring.iter().zip(next).map(|(p, q)| p.1.perp_dot(q.1)).sum()
 }
 
 /// A skin over rings of as many points, closed flat where it is not left open.
@@ -633,8 +713,13 @@ fn along(sizes: &[f64], share: f64) -> f64 {
 }
 
 /// How each point of an outline moves when all its sides go in by 1, or why they cannot go in by
-/// `round`.
-fn inwards(outline: &[(usize, DVec2)], round: f64) -> Result<Vec<DVec2>, Refusal> {
+/// `round`. `way` is -1 for them to go out. `name` is that of the outline in a sentence.
+fn inwards(
+    outline: &[(usize, DVec2)],
+    round: f64,
+    name: &str,
+    way: f64,
+) -> Result<Vec<DVec2>, Refusal> {
     let count = outline.len();
     let at = |index: usize| outline[index % count].1;
     let sides = (0..count).map(|index| at(index + 1) - at(index));
@@ -643,7 +728,7 @@ fn inwards(outline: &[(usize, DVec2)], round: f64) -> Result<Vec<DVec2>, Refusal
         .map(|index| at(index).perp_dot(at(index + 1)))
         .sum();
     // To the left of who goes around it anticlockwise.
-    let inside = |side: DVec2| side.normalize().perp() * area.signum();
+    let inside = |side: DVec2| side.normalize().perp() * area.signum() * way;
     let mut ways = Vec::with_capacity(count);
     for (index, &(number, _)) in outline.iter().enumerate() {
         let one = inside(sides[(index + count - 1) % count]);
@@ -651,7 +736,7 @@ fn inwards(outline: &[(usize, DVec2)], round: f64) -> Result<Vec<DVec2>, Refusal
         let shared = 1.0 + one.dot(other);
         if shared < 0.01 {
             return Err(Refusal::new(format!(
-                "the outline goes back on itself at point {number}"
+                "{name} goes back on itself at point {number}"
             )));
         }
         ways.push((one + other) / shared);
@@ -663,7 +748,7 @@ fn inwards(outline: &[(usize, DVec2)], round: f64) -> Result<Vec<DVec2>, Refusal
         if shorter * round > length + 1e-9 {
             let (round, room) = (Said(round), Said(length / shorter));
             return Err(Refusal::new(format!(
-                "\"round\" is {round}, and there is room for {room} at point {number} of the outline"
+                "\"round\" is {round}, and there is room for {room} at point {number} of {name}"
             )));
         }
     }

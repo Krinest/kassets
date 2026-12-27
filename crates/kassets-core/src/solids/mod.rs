@@ -10,6 +10,7 @@
 
 mod caps;
 mod forms;
+mod holes;
 mod lines;
 mod place;
 mod skin;
