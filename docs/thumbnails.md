@@ -24,6 +24,18 @@ A picture that was kept before sizes were is shown as it is. Its model is read a
 when its turn comes, only to add the size: nothing is drawn. When it cannot be read, the picture stays
 without a size, and it is tried again when the folder is opened again.
 
+## What a script places
+
+What a script places itself, the [models it is made of](assemblies.md#what-it-is-made-of) that it places directly, is
+kept with its picture in the same way: `Thumbnails::placed` gives it for every model whose file of the cache was looked
+at, and `Cache::placed` reads it without decoding the picture, for [`ka search`](cli.md#search). Each is a path from the
+root of the opened folder, or none for a model that stays in its script, a name, and how many times it is placed. A path
+out of the folder, or that is no path below it, makes the file of the cache wrong: it is made again. A file places
+nothing, and so does a script that shows nothing.
+
+A picture of a script kept before that is read again in the background to add it, as for its size. Until then, and for a
+script that could not be read, it is not known: the window says nothing of it.
+
 From these sizes, `Sizes::proposed` of `kassets-core` says what to correct for a model that is under 1 cm
 or over 1 km: the highest folder where a quarter of the models are as strange and none has an ordinary
 size, or else the model, and a factor. It reads nothing. An ordinary size is over 50 cm beside what is too

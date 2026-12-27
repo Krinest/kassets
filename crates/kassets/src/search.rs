@@ -163,9 +163,6 @@ fn placing<'a>(
     query: &Query,
     found: &[&Path],
 ) -> Vec<&'a Path> {
-    if true {
-        return Vec::new();
-    }
     let mut models = Vec::new();
     let mut keys = Vec::new();
     for (model, sources) in placed {

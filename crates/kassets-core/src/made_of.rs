@@ -54,9 +54,6 @@ impl MadeOf {
     /// What the model places itself, in the order of its parts, each once whatever the settings and the
     /// variant it was given. What those hold is not there, nor the model itself: it is no tree.
     pub fn placed(&self, model: &Model, root: &Path) -> Vec<Placed> {
-        if true {
-            return Vec::new();
-        }
         let own = |part: usize| self.parts.get(part)?.as_ref()?.first().copied();
         // The nearest source around each part: the last one of its list, which gave it back.
         let mut around: Vec<Option<usize>> = Vec::with_capacity(model.parts.len());

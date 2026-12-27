@@ -600,9 +600,6 @@ impl Rows {
     /// What the models of the folder `root` place themselves, by their paths, as far as it is known. The
     /// list follows it, and so does what places each one. It is only made again when this changes.
     pub fn set_placed(&mut self, root: &Path, placed: HashMap<PathBuf, Arc<[Placed]>>) {
-        if true {
-            return;
-        }
         let mut users: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
         let (mut searched, mut placing) = (Vec::new(), Vec::new());
         for (user, all) in &placed {
