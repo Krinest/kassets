@@ -706,38 +706,26 @@ fn tab_goes_through_the_list_of_the_exports(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn an_export_in_pieces_is_written_again(cx: &mut TestAppContext) {
-    use clap::Parser as _;
-
-    let (mut bench, folder) = stool(cx);
-    let script = folder.join("stool.luau");
-    let script = script.to_string_lossy();
-    let args = ["kassets", "export", &*script, "--pieces", "--json"];
-    let cli = crate::Cli::try_parse_from(args).ok().unwrap();
-    let Some(crate::Command::Export(options)) = cli.command else {
-        panic!("not an export");
-    };
-    assert!(crate::export::run(&options, true).is_ok());
-    let (export, _) = records(&folder).remove(0);
-    let id = export.record.clone();
-    let piece = folder.join(&export.piece_files()[0]);
-    assert!((width_of(&piece) - 1.0).abs() < 1e-4);
-
-    bench.save(&folder.join("stool.luau"), &a_box("2"));
-    bench.wait_for_width(2.0);
-    assert_eq!(bench.exporting(), "Export, 1 out of date");
-    bench.click("export-pill");
-    bench.click(&format!("export-again-{id}"));
-    assert!((width_of(&piece) - 2.0).abs() < 1e-4);
-    assert_eq!(bench.exporting(), "Export");
-    bench.press("escape");
-
-    // A piece that somebody wrote is said, and no click writes over it.
-    fs::write(&piece, "by hand").unwrap();
-    bench.changed(&super::again::saved(&piece));
+fn a_model_goes_in_the_folder_of_the_project(cx: &mut TestAppContext) {
+    let export = "[export]\nmodels = \"models\"\n";
+    let files = [("stool.luau", &*a_box("1")), ("kassets.toml", export)];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
+
+    // Where it goes is said before, and nothing is written for it.
+    let before = all_of(&folder);
     bench.click("export-pill");
-    assert!(!bench.sees(&format!("export-again-{id}")));
-    let why = bench.label(&format!("export-said-{id}"));
-    assert!(why.starts_with("Its piece"), "{why}");
+    assert_eq!(bench.label("export-place"), "In models/stool");
+    assert_eq!(all_of(&folder), before);
+    bench.click("export-do");
+    assert_eq!(bench.toasts(), ["stool.glb exported | In models/stool"]);
+    let (export, checked) = records(&folder).remove(0);
+    assert_eq!(export.file, "models/stool/stool.glb");
+    assert_eq!(checked.is_current, Ok(true));
+    assert!((width_of(&folder.join("models/stool/stool.glb")) - 1.0).abs() < 1e-4);
+
+    // Undone, the folders that were made for it go too.
+    bench.click("toast-1-action");
+    assert_eq!(all_of(&folder), before);
 }
