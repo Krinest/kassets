@@ -139,6 +139,39 @@ of a variant are those of its model.
 
 What is done to them is told in [Renaming, duplicating and deleting](#renaming-duplicating-and-deleting).
 
+## The models that place others
+
+| | Mouse | Keys |
+|---|---|---|
+| Those that place others alone | `Assemblies`, over the categories | In the column: ↑ ↓ |
+| How many of each | Point at the sign of one | |
+| What uses the model that is shown | `Used by`, in the panel, under `Made of` | Tab goes from one to the next |
+| Open one of them | Click on it | Enter |
+
+A script that places [other models](assemblies.md) says which ones in grey under its name, `wheel · handle · +2`: the
+first two, in the order of its parts, then how many others. The names are cut from their end, and the count stays. The
+line takes the place of the folder, which its sign's tooltip says, unless another model has the same name: the folder
+then stays, before the line, and keeps half of the room when both have none. A tile says the same under its name, which
+then has one line. Its sign is beside the count of the variants, with no number: its tooltip says how many times each
+one is placed, `wheel ×4, handle`.
+
+- **It is what the script places itself**: a wheel that places its hub says it, and the trolley that places the wheel
+  does not say the hub. The same model placed with other settings or another variant is said once, with all its times.
+  One that stays in the script is said by the name of the script and its line, `trolley:3`: it opens nothing.
+- **It is the model with its own settings**: a source that is placed only when a setting is on is not said while it is
+  off. A [file that is placed](assemblies.md#with-settings-a-variant-or-a-file) is a source too.
+- **It comes from the thumbnail.** It is read when the picture of the script is made, and kept with it: no script runs
+  for it, a model whose picture is kept has its line at once at the next start, and one that is not read yet has none.
+  A picture kept before has its script read again in the background, as for [its size](thumbnails.md#the-size-of-the-model).
+  The line follows the script that is saved, once its picture is made again, and goes when it places nothing any more.
+
+`Assemblies` is only there when a model places another one, with how many do. It behaves as `Favourites`
+and `Variants` do: with the search, the categories, several chosen and the keys, and it is not kept for the next start.
+
+**`Used by`**, in the panel of a whole model, under [`Made of`](#the-occurrences-of-an-assembly), names the models that
+place it, `trolley`, each a line that opens it in its tab. Under them, `2 models are not read yet` says that others may
+too: their pictures are not made, or could not be. Nothing is said of a model that nobody uses.
+
 ## Checking the project
 
 `Checks`, over the categories, lists what is wrong with every model of the folder, as [`ka
@@ -221,6 +254,9 @@ Only what is in sight is built, and 64 pictures more at most stay on the card.
 The list follows what is typed, as `ka search` does and in the same order: the best first, and the
 letters found stand out in the names. The search goes on while the folder is read, and only another
 folder empties it.
+
+A model that places others is found by them too, after the models found by their names and before the variants:
+`wheel` finds the wheel, then the trolley that places it. What it places is [what its thumbnail read](#the-models-that-place-others).
 
 A variant is found by its name, after the models: one word at least is in its own, the others may be in
 the one of its model, which is then said under it.

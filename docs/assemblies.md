@@ -461,6 +461,9 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 - **Its settings are read there, not changed**: the script of the assembly says them. `<>` goes to the line.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
+- **The list of the library** says under a script what it places itself, `wheel · handle · +2`, and `Assemblies`
+  has those that place something; `Used by`, in the panel, the models that place the one shown. It is read with the
+  thumbnail: see [`window.md`](window.md#the-models-that-place-others).
 
 Later: another variant chosen there for an occurrence.
 
