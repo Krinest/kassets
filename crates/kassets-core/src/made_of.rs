@@ -74,7 +74,10 @@ impl Placing {
 
     /// Whether the list has it among the assemblies: as it says, or else when it places another model.
     pub fn is_assembly(&self) -> bool {
-        !self.placed.is_empty()
+        match self.kind {
+            Some(kind) => kind == ModelKind::Assembly,
+            None => !self.placed.is_empty(),
+        }
     }
 }
 
