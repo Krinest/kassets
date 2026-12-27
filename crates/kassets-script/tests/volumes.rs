@@ -251,13 +251,13 @@ end }})"
     ]);
     project.limits.shown = 1_000;
     project.model("volumes.luau").unwrap();
-    let error = project.model("parts.luau").err().expect("too many shown");
+    let error = project.model("parts.luau").expect_err("too many shown");
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
     // But they are made: they are taken from what may be made, as the meshes are.
     project.limits.shown = u64::MAX;
     project.limits.shapes.triangles = 1_000;
     project.model("points.luau").unwrap();
-    let error = project.model("volumes.luau").err().expect("too many made");
+    let error = project.model("volumes.luau").expect_err("too many made");
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
     assert!(error.what.contains("reach"), "{error}");
 }
@@ -359,7 +359,7 @@ fn a_volume_takes_any_shape() {
         ),
     ] {
         let error = made(&format!("return ka.part('it', {{ {written} }})"));
-        let error = error.err().expect(written);
+        let error = error.expect_err(written);
         assert!(error.what.contains(said), "{written}: {error}");
     }
 }
