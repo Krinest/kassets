@@ -82,6 +82,9 @@ pub(super) struct Face {
     pub mark: u32,
 }
 
+/// The points of a skin, its spots and its faces.
+type Faced = (Vec<DVec3>, Vec<Spot>, Vec<Face>);
+
 /// A place on the picture, and the length of what goes round there.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Spot {
@@ -399,7 +402,7 @@ impl Skin {
 
     /// Its points, as many as there are in its rings and the middles of its ends, its spots and its
     /// faces, turned out.
-    fn faced(&mut self) -> Result<(Vec<DVec3>, Vec<Spot>, Vec<Face>), Refusal> {
+    fn faced(&mut self) -> Result<Faced, Refusal> {
         let one = self.welded();
         let outside = self.outside(&one)?;
         self.outside = Some(outside);
