@@ -27,7 +27,7 @@ use crate::own_file::refusal;
 use crate::rewrite::{self, Step, Stopped, Why};
 use crate::solids::Detail;
 use crate::variants::{VARIANTS, Variant, VariantError, Variants};
-use crate::{Folder, Limits, Model, fbx, has_extension, is_fbx, project, trials};
+use crate::{Folder, Limits, Model, fbx, has_extension, is_fbx, is_model, project, trials};
 
 pub use crate::kept::KeptError;
 
@@ -1128,6 +1128,15 @@ impl<'a> Contents<'a> {
         ))
     }
 
+    /// The factor that the project gives to a model, `-` without one, and `?` when it cannot be read.
+    fn size(&self, file: &str) -> String {
+        match project::size_of(self.project, &self.project.root().join(file)) {
+            Ok(Some(correction)) => correction.factor.to_string(),
+            Ok(None) => "-".to_owned(),
+            Err(_) => "?".to_owned(),
+        }
+    }
+
     fn number_at(&mut self, real: PathBuf) -> io::Result<String> {
         // Before it is read: one that changes meanwhile has another.
         let known = fs::metadata(&real)?;
@@ -1169,8 +1178,14 @@ fn made(
         let content = content.map_err(|error| (source.clone(), error))?;
         let content = content.as_deref().unwrap_or("-");
         // On one line, whatever the name holds.
-        let source = text::on_one_line(source).to_string();
-        number.add(format!("{content}  {}\n", source.trim()).as_bytes());
+        let line = text::on_one_line(source).to_string();
+        number.add(format!("{content}  {}\n", line.trim()).as_bytes());
+        // A file that a script places has the size that the project gives it, and nothing else of
+        // the project goes in the export.
+        if is_model(Path::new(source)) {
+            let size = contents.size(source);
+            number.add(format!("size {size}  {}\n", line.trim()).as_bytes());
+        }
     }
     Ok(number.digits())
 }

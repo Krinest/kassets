@@ -539,8 +539,9 @@ impl Inner {
 /// What a run used, as a reader says it.
 pub fn sources_of(files: Files, script: &Path) -> Sources {
     let from = script.parent().unwrap_or(script);
+    let read = files.read().chain(&files.project);
     Sources {
-        files: files.read().filter(|it| *it != script).cloned().collect(),
+        files: read.filter(|it| *it != script).cloned().collect(),
         missing: files
             .missing
             .iter()

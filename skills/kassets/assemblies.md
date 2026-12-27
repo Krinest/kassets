@@ -45,6 +45,9 @@ return ka.model({
   label: `one:named("bench_3", { label = "The one in the shade" })`.
 - **A variant that was kept can be placed**, by the name of its file in `kassets/variants/`, without `.toml`:
   `chair:make({ width = 0.62 }, { variant = "meeting-room-4k2p" })`. The settings given come over its own.
+- **A model file of the project can be placed**: `ka.file("./bench.glb"):make():named("bench_door")`. It has no
+  settings, keeps the paths of its parts and the size that the project corrected, and its materials are named after it:
+  `wood (bench)`. An export of a script is refused: ask for the script with `require`.
 - **Chance belongs to a name**: `ka.random(seed, name, min, max)` always gives the same number for the same words. One
   thing less moves no other. `math.random` moves all those that follow.
 - **To make each one different inside**, give it a seed of its own: the model has a `seed` among its settings, and is

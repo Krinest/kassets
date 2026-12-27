@@ -72,6 +72,12 @@ pub struct Dressed {
     pub name: String,
     /// Their paths go from that name. Those of their pictures go from the folder the model is read in.
     pub changes: Arc<Changes>,
+    /// For the materials of a file that is placed, by their index here: the key that each one has in
+    /// that file, which its variants name. Empty for a script, whose materials have the same key here.
+    pub keys: Arc<[(usize, String)]>,
+    /// Whether the part is the one that holds the roots of a file that has several: the paths of its
+    /// variants begin under it.
+    pub holder: bool,
 }
 
 /// A zone that was found on the shape of a part. It is a part of its own, after all those of the

@@ -426,3 +426,16 @@ fn a_script_alone_is_the_same_when_a_variant_is_written(cx: &mut TestAppContext)
     bench.variants_changed();
     assert_eq!(bench.read(|library| library.making.texts()), before);
 }
+
+/// The project may give another size to a file that it places.
+#[gpui_kit::test]
+fn an_assembly_is_new_when_the_project_changes(cx: &mut TestAppContext) {
+    let (mut bench, _) = room(cx);
+    let before = bench.read(|library| library.making.texts());
+    bench.changed(&kassets_core::watch::Changes {
+        rules: true,
+        ..kassets_core::watch::Changes::default()
+    });
+    bench.settle();
+    assert_ne!(bench.read(|library| library.making.texts()), before);
+}

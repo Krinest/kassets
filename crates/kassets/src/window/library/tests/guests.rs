@@ -5,7 +5,7 @@ use gpui_design_system::seen::seen;
 use gpui_kit::{Modifiers, MouseButton};
 use kassets_core::changes::Changes;
 
-use super::again::saved;
+use super::again::{paint, saved};
 use super::keeping::variants;
 use super::kept::SEAT;
 use super::scripts::{ENDLESS, a_box, trusted};
@@ -45,6 +45,20 @@ impl Bench {
     pub(super) fn compares(&mut self, file: &str, variant: &str) {
         self.press("x");
         self.click(&format!("compare-with-{file}#{variant}#"));
+    }
+
+    /// Opens the list by the key, and chooses the model as it is now.
+    fn freezes(&mut self, file: &str) {
+        self.press("x");
+        self.click(&format!("compare-with-{file}##now"));
+    }
+
+    /// The number of the reading of the guest that is in the picture.
+    fn guest_reading(&self) -> Option<u64> {
+        self.library.read_with(&self.cx, |library, cx| {
+            let model = library.view.read(cx).guesting.guest()?.model()?;
+            Some(model.id())
+        })
     }
 
     /// Where the middle of the model is in the window, or that of the guest.
@@ -355,4 +369,96 @@ fn a_guest_that_is_saved_again_is_seen_again(cx: &mut TestAppContext) {
     bench.settle();
     assert_eq!(bench.guest_width(), Some(2.5));
     assert!(bench.sees("guest-trouble"));
+}
+
+#[gpui_kit::test]
+fn a_model_is_compared_with_what_it_was(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    bench.drags("width", &[0.4]);
+    let (wide, tried) = (bench.width(), bench.tried());
+    let before = content(&folder);
+    bench.press("x");
+    let first = bench.library.read_with(&bench.cx, |library, cx| {
+        let offers = &library.view.read(cx).guesting.offers;
+        offers.first().map(|offer| offer.name.to_string())
+    });
+    assert_eq!(first.as_deref(), Some("As it is now"));
+    bench.click("compare-with-a.luau##now");
+    bench.wait_for_guest(wide);
+    assert_eq!(
+        bench.label("guest-pill"),
+        "Compared with As it was just now"
+    );
+    assert_eq!(bench.guest_changes(), tried);
+    assert_eq!((bench.width(), bench.tried()), (wide, tried));
+
+    // It goes with the comparison, and nothing of it was written.
+    bench.press("x");
+    assert_eq!(bench.guest_width(), None);
+    assert_eq!(content(&folder), before);
+}
+
+#[gpui_kit::test]
+fn what_is_frozen_does_not_follow_its_script(cx: &mut TestAppContext) {
+    let (mut bench, folder) = three(cx);
+    bench.freezes("a.luau");
+    bench.wait_for_guest(1.0);
+    let frozen = bench.guest_reading();
+    bench.save(&folder.join("a.luau"), &a_box("2"));
+    bench.wait_for_width(2.0);
+    bench.pass(1_000);
+    bench.settle();
+    assert_eq!(bench.guest_width(), Some(1.0));
+    assert_eq!(bench.guest_reading(), frozen);
+    assert!(!bench.sees("guest-ring") && !bench.sees("guest-trouble"));
+}
+
+#[gpui_kit::test]
+fn what_is_frozen_does_not_follow_its_textures(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.draw_whole();
+    bench.calm(true);
+    let folder = plate(&bench);
+    let texture = folder.join("maps/paint.png");
+    paint(&texture, [250, 20, 20]);
+    bench.open(&folder);
+    bench.wait("the picture", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.freezes("plate.gltf");
+    bench.wait("the guest", |bench| bench.guest_width().is_some());
+    bench.settle();
+    let (frozen, reading) = (bench.guest_reading(), bench.reading());
+    let [host, guest] = bench.halves();
+
+    paint(&texture, [20, 20, 250]);
+    bench.changed(&saved(&texture));
+    bench.wait_for_another(reading);
+    let [painted, after] = bench.halves();
+    assert!(difference(&host, &painted) > 0.0);
+    assert_eq!(difference(&guest, &after), 0.0);
+    assert_eq!(bench.guest_reading(), frozen);
+}
+
+#[gpui_kit::test]
+fn the_camera_and_the_trial_stay(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    bench.drags("width", &[0.4]);
+    let (wide, tried) = (bench.width(), bench.tried());
+    bench.freezes("a.luau");
+    bench.wait_for_guest(wide);
+    let (looks, reading) = (bench.looks(), bench.reading());
+
+    // Written again by another tool, the model follows it with its camera and what is tried on it.
+    let other = STOOL.replace("ka.box(0.1, s.foot_height", "ka.box(0.2, s.foot_height");
+    bench.save(&folder.join("a.luau"), &other);
+    bench.wait_for_another(reading);
+    assert_eq!(bench.looks(), looks);
+    assert_eq!((bench.width(), bench.tried()), (wide, tried.clone()));
+    assert_eq!(bench.guest_width(), Some(wide));
+
+    // What is tried since is on the first one only.
+    bench.drags("width", &[0.8]);
+    assert!(bench.width() > wide);
+    assert_eq!(bench.guest_width(), Some(wide));
+    assert_eq!(bench.guest_changes(), tried);
 }

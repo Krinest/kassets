@@ -18,7 +18,7 @@ pub struct Source {
     pub short: SharedString,
     /// Those that it was given, as the command line writes them. None when it was given none.
     pub settings: Option<SharedString>,
-    /// From the opened folder.
+    /// From the opened folder. That of a file is the file.
     pub script: PathBuf,
     /// That of a model that stays in its script.
     pub line: Option<u32>,
@@ -43,8 +43,9 @@ impl Source {
             short: name.rsplit('/').next().unwrap_or(&name).to_owned().into(),
             name: name.into(),
             settings: (!settings.is_empty()).then(|| settings.into()),
-            script: PathBuf::from(&facts.script),
-            line: facts.line,
+            // A file is opened in its tab, as the model of a script.
+            script: PathBuf::from(facts.file.as_ref().unwrap_or(&facts.script)),
+            line: facts.line.filter(|_| facts.file.is_none()),
             given_by: by.map(|by| shown(&all[by].name()).into()),
             times: 0,
             once: 0,

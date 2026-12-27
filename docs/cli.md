@@ -1103,6 +1103,7 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `sources[].line` | Where the model is made in it, or `null` for the one that the script gives back |
 | `sources[].settings` | Those it was given, by their names, also when the script says the same: numbers, `true` or `false`, or words. `detail` is there when it was given to `:make`. For the script itself, those of `--set` and of `--variant` |
 | `sources[].variant` | The [variant](assemblies.md#with-settings-a-variant-or-a-file) that `:make` was given, by its file as `--variant` takes it, or `null`. Its settings are not among those above. `null` for the script itself |
+| `sources[].file` | The [file](assemblies.md#with-settings-a-variant-or-a-file) that the source is, from the opened folder, for one that `ka.file` gives: its `script` and its `line` are then where it is asked for. `null` for the others |
 | `sources[].by` | The place in `sources` of the one that asked for it, which comes before it. `null` for the script itself |
 | `sources[].occurrences` | How many parts have it as their `source`. 0 for one whose part was given back as it is by the one that asked |
 | `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |

@@ -65,9 +65,8 @@ there. So does [the window](#in-the-window), which opens each of them. `ka.rando
 name](#repeating-with-a-chance): a book taken away moves no other. [A label](#the-label) is a text to read beside the
 name: it may change, and the changes stay.
 
-A [variant](variants.md) of a source [is placed](#with-settings-a-variant-or-a-file) by its name.
-
-**What is missing**: a GLB cannot be placed.
+A [variant](variants.md) of a source [is placed](#with-settings-a-variant-or-a-file) by its name, and so is
+[a file](#with-settings-a-variant-or-a-file) of the project: `ka.file("./bench.glb")`.
 
 ## One mesh for one source
 
@@ -216,19 +215,31 @@ share nothing. The budget shows it.
 - A variant of an assembly may be placed too. It goes over those that the assembly places.
 - It gives no shape: two occurrences with the same values share their meshes, whatever variant each one wears.
 
-**A file** (does not exist yet) is a source without settings:
+**A file** is a source without settings:
 `ka.file("./bench.glb"):make():named("bench_door")`.
 
 - `ka.file` gives a model, so that `:make`, its variant and all the rest are the same words.
   `:make({ width = 1 })` is an error: `bench.glb is a file: it has no settings`.
 - Its part is the one at its root, or a part of the name of the file that holds them when there are several.
-  Under it are the parts of the file, by [the paths](changes.md#on-the-place) it has alone.
+  Under it are the parts of the file, by [the paths](changes.md#on-the-place) it has alone, with their ranks:
+  a node that is hidden counts, as it does when the file is opened.
+- A node farther than 1,000 km from what holds it, or stretched more than a million times, is refused:
+  `bench.glb: the part "leg" is too far, or is no place`.
 - It has the size that the project [corrected](kassets-toml.md#scale).
 - Its materials are named after it, always: `wood (bench)`. Kassets cannot ask for another name in a file, and
-  one that depends on what is already there would not last.
+  one that depends on what is already there would not last. Two of one name in the file keep its order:
+  `wood (bench)` and `wood (bench)#2`. Two files of one name in two folders are ranked in the order they are
+  placed.
 - **An export of a script is refused**, when its [record](scripts.md#an-export-and-what-it-was-made-from) says
   so: `chair.glb is an export of chair.luau: ask for it with require("./chair")`. It could be late, or hide a
   circle.
+- Its path is written as one of `require`, with its extension: `.glb`, `.gltf` or `.fbx`. It stays in the project,
+  and one that is not there says the near one: `"./bnch.glb": the file is not found: "bench.glb"?`.
+- It is read once in a run, however many times it is placed, and its occurrences share its meshes, as do
+  its nodes that share one. Its [variants](variants.md) are taken by `:make({}, { variant = "red-1a2b" })`, as
+  those of a script. Their paths and the keys of their materials are those of the file alone: `wood#2`, `legs`
+  for a file of several roots.
+- Its pictures are those that it holds, and those of the project that the reader finds: none from elsewhere.
 
 Left out: `require("./bench.glb")`, which the types of an editor could not tell from a script.
 
@@ -358,7 +369,7 @@ number says both: `triangles  2,140, in 20 meshes`.
 the street and the row:
 
 ```json
-{ "script": "street.luau", "line": 5, "settings": {}, "variant": null, "by": 1, "occurrences": 10 }
+{ "script": "street.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10 }
 ```
 
 - **One entry for each source with its settings**, in the order of the parts. The first is the script itself, with
@@ -378,13 +389,16 @@ the street and the row:
 - A file has no list: `sources` is `null`.
 - **In text**: `made of`, a line for each, 40 at most as for the other lists. Nothing when the script is alone.
 
-`file` comes [with what it says](#with-settings-a-variant-or-a-file): until then it would always be `null`, and a field
-may be added later, never taken away.
+- **`file`** is the file that a source is, for one that [`ka.file`](#with-settings-a-variant-or-a-file) gives, and
+  `null` for the others. Its `script` and its `line` are where it is asked for, and the window opens the file.
 
-**What is read again**: a run gives the scripts, the textures, the variants it placed and what it looked for;
-the window watches them, and an export says them in `sources` and is out of date when one changes. A variant counts
-there for what it changes: another name, another comment or another zone is not another export. A file that is placed will join
-that list. The whole assembly is made again: no part of it is kept from a run to the next, until figures ask for it, as [the speed of a script](scripts.md#speed) says.
+**What is read again**: a run gives the scripts, the textures, the variants and the files it placed and what it
+looked for; the window watches them, and an export says them in `sources` and is out of date when one changes. A variant
+counts there for what it changes: another name, another comment or another zone is not another export. A file that is
+placed counts by its bytes, and by the size that the project gives it: another line of `kassets.toml` is not another
+export, but the window and the thumbnails make the model again. The files that hold its data count too, and what it
+looked for and did not find: a `.bin`, or a picture where the file says it is. A picture that the reader would find
+elsewhere by its name is not followed. When a record refused it as an export, that record is followed. The whole assembly is made again: no part of it is kept from a run to the next, until figures ask for it, as [the speed of a script](scripts.md#speed) says.
 
 **A circle** is an error already: `street.luau asks for itself, in a circle`. A model that makes itself stops
 at 50.
@@ -402,7 +416,7 @@ at 50.
 | `ka.random` | A text of 300 letters: a bounded work, between two looks at the stop |
 | A variant that is placed | 8 MiB, read once in a run, through the `Folder` of the project. 100 in a run, with 1,000 pictures in all. What it takes once read is counted in the memory of the run, as 16 times its file |
 | What the variants that are placed change | 2,000,000: the changes of each, and the materials of the parts it is on with their layers, each time it is placed. 256 bytes of its file count as a change |
-| A file that is placed | [Those of a file](hostile-files.md), in the time of the run. The parts and the triangles of the script hold for it too |
+| A file that is placed | [Those of a file](hostile-files.md), through the `Folder` of the project, with the memory and the triangles that are left to the run. 100 in a run, each read once. Its parts, its names and its triangles count as those of the script, and so do its pictures, with those of the variants. A glTF is read in the thread of the script, bounded by its size and what it unpacks. An FBX is read in a thread of its own, for the time that is left to the run: one that takes longer is left to itself, and counts with the scripts that are left until it ends, two at most |
 
 ### Made and shown
 
@@ -453,11 +467,10 @@ Later: another variant chosen there for an occurrence; volumes over the picture,
 | | Issue | Tests |
 |---|---|---|
 | 9 | A GLB writes once the points of an occurrence that is changed | `a_tinted_occurrence_shares_its_points` |
-| 11 | A file is placed | `a_file_is_an_occurrence`, `a_file_keeps_its_corrected_size`, `a_file_has_no_settings`, `an_export_of_a_script_is_refused` |
 | 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first eight and the tenth are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
-[limited](#two-budgets), [more shown than made](#made-and-shown), [the sources](#what-it-is-made-of),
-[`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), [the label](#the-label), and [the variant that is
-placed](#with-settings-a-variant-or-a-file). 9 waits for a file that is too large, 11 for somebody who needs it, and
-volumes for the first tool that reads one.
+The first eight, the tenth and the eleventh are done: [one mesh for one source](#one-mesh-for-one-source), what is
+unique, counted and [limited](#two-budgets), [more shown than made](#made-and-shown), [the sources](#what-it-is-made-of),
+[`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), [the label](#the-label), [the variant that is
+placed](#with-settings-a-variant-or-a-file), and [the file that is placed](#with-settings-a-variant-or-a-file). 9 waits for a
+file that is too large, and volumes for the first tool that reads one.

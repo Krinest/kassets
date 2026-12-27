@@ -104,6 +104,9 @@ pub struct SourceFacts {
     /// The variant it was given, by the name of its file without `.toml`. Its settings are not among
     /// those above.
     pub variant: Option<String>,
+    /// The file that it is, from the opened folder, for one that a script places. Its script and its line
+    /// are where it is asked for.
+    pub file: Option<String>,
     /// The source whose part holds its first one. None for the script itself.
     pub by: Option<usize>,
     /// How many parts have it as their source.
@@ -111,8 +114,11 @@ pub struct SourceFacts {
 }
 
 impl SourceFacts {
-    /// `chair.luau`, or `street.luau:5` for a model that stays in its script.
+    /// `chair.luau`, or `street.luau:5` for a model that stays in its script, or `bench.glb` for a file.
     pub fn name(&self) -> String {
+        if let Some(file) = &self.file {
+            return file.clone();
+        }
         match self.line {
             Some(line) => format!("{}:{line}", self.script),
             None => self.script.clone(),
@@ -400,20 +406,24 @@ fn sources(
                         line,
                         settings,
                         variant,
+                        file,
                     } = &made_of.sources[source];
                     let script = relative(folder, script);
+                    let file = file.as_ref().map(|file| relative(folder, file));
                     let texts = settings.iter().map(|(name, value)| match value {
                         Given::Word(word) => name.len() + word.len(),
                         Given::Number(_) | Given::Switch(_) => name.len(),
                     });
                     let variant_text = variant.as_ref().map_or(0, String::len);
-                    let texts = script.len() + variant_text + texts.sum::<usize>();
+                    let file_text = file.as_ref().map_or(0, String::len);
+                    let texts = script.len() + variant_text + file_text + texts.sum::<usize>();
                     *left = left.checked_sub(texts)?;
                     all.push(SourceFacts {
                         script,
                         line: *line,
                         settings: settings.clone(),
                         variant: variant.clone(),
+                        file,
                         by,
                         occurrences: 0,
                     });

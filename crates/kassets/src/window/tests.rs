@@ -968,6 +968,7 @@ fn a_render_beside_is_the_picture_of_the_window(cx: &mut TestAppContext) {
     let who = Who {
         of: Of::opened(&small.file),
         is_as_kept: false,
+        is_now: false,
     };
     let changes = Changes::default();
     let name = small.name.clone();
