@@ -4225,7 +4225,10 @@ def assemblies(binary, folder, home, environment, mouse, theme=""):
         # The panel comes with the keyboard on its list: the whole model is its first line.
         window.key("p")
         window.key("Down")
+        # High enough for all that is said of it to be in sight.
+        screen(environment, WIDTH, 1300, 1)
         used = window.shot(f"assemblies-used-by{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
         changed = difference(listed, used, WIDTH - PANEL + 1)
         print(f"the panel of the wheel: {changed:.2%} of it changed")
         window.is_idle()
