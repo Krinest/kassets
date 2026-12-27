@@ -994,6 +994,10 @@ impl Library {
         let Some(answer) = self.loader.take() else {
             return;
         };
+        // Also one that says again what it said: what it asks may be newer than this program.
+        if matches!(answer, Err(Unread::Script(_))) {
+            self.look_at_program(cx);
+        }
         // A hand goes on: what it says now is being made already.
         let goes_on = self.loader.is_awaited();
         self.view.update(cx, |view, cx| view.run_ends(cx));
@@ -1061,9 +1065,6 @@ impl Library {
                     });
                 }
                 self.refused(&error);
-                if matches!(error, Unread::Script(_)) {
-                    self.look_at_program(cx);
-                }
                 // One that waits for a yes has nothing wrong.
                 (!matches!(error, Unread::Untrusted(_))).then_some(Mark::Unreadable)
             }
