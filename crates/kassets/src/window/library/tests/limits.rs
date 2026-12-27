@@ -375,3 +375,27 @@ fn the_window_and_the_json_say_the_same_piece_apart(cx: &mut TestAppContext) {
     let line = bench.label("finding-OverLimit/apart");
     assert!(line.contains("is 1450 mm away from the part"), "{line}");
 }
+
+/// How far the pieces of a model are is only measured once the project asks it: a trial says so.
+#[gpui_kit::test]
+fn a_trial_of_apart_is_judged_once_saved(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("", cx);
+    bench.opens_limits("column-all");
+    bench.limits("limit-apart-0", "0.002");
+    let tried = "Apart: 0.002, not saved, judged once saved";
+    assert_eq!(bench.label("limit-apart"), tried);
+
+    bench.click("limits-save");
+    assert_eq!(kept(&folder).as_deref(), Some("[limits]\napart = 0.002\n"));
+    bench.rules_change();
+    let is_measured = |bench: &Bench| {
+        bench.library.read_with(&bench.cx, |library, cx| {
+            let shown = library.view.read(cx).shown();
+            shown.is_some_and(|model| model.measures.is_measured_apart())
+        })
+    };
+    bench.wait("the measure", is_measured);
+    bench.settle();
+    // The foot goes into the top.
+    assert_eq!(bench.label("limit-apart"), "Apart: 0.002, it has 0");
+}

@@ -50,6 +50,8 @@ const SCOPE: f32 = 158.0;
 const LIT: Duration = Duration::from_secs(2);
 /// The toast of what was typed and given up.
 const LEFT: &str = "limits-left";
+/// What the model beside has of a limit that is measured only once it is saved.
+const ONCE_SAVED: &str = "once saved";
 
 /// Limits of the project, or of one of its categories, each with what it becomes.
 pub type Set = (Option<String>, BTreeMap<Kind, Option<Allowed>>);
@@ -999,6 +1001,14 @@ impl ModelView {
         let wrong = tried.and_then(|tried| tried.allowed.err());
         let is_set = tried.map_or(now.is_some(), |tried| tried.allowed != Ok(None));
         let has = limiting.seen.has.get(&kind).filter(|_| is_beside).cloned();
+        // The pieces of a model are measured apart only once the project asks it: a trial waits for
+        // its save.
+        let is_unmeasured = self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| kind == Kind::Apart && !shown.measures.is_measured_apart());
+        let waits = is_beside && is_set && is_unmeasured;
+        let has = has.or_else(|| waits.then(|| SharedString::from(ONCE_SAVED)));
         let is_over = is_beside && limiting.seen.over.contains(&kind);
 
         let texts = match tried {
@@ -1017,8 +1027,10 @@ impl ModelView {
         if is_tried {
             said.push_str(", not saved");
         }
-        if let Some(has) = &has {
-            said.push_str(&format!(", it has {has}"));
+        match &has {
+            Some(_) if waits => said.push_str(&format!(", judged {ONCE_SAVED}")),
+            Some(has) => said.push_str(&format!(", it has {has}")),
+            None => {}
         }
         if is_over {
             said.push_str(", over");

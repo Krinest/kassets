@@ -404,6 +404,11 @@ impl Measures {
     pub fn measure_apart(&mut self, model: &Model) {
         self.apart = Some(apart::measure(model));
     }
+
+    /// Whether [`Measures::measure_apart`] was called: until then, no piece is said apart.
+    pub fn is_measured_apart(&self) -> bool {
+        self.apart.is_some()
+    }
 }
 
 /// What a model has for each limit that is a number, in the unit of the limit, whether it is limited or
