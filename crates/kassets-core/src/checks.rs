@@ -7,7 +7,8 @@ use crate::Folder;
 use crate::conflicts;
 use crate::faces::{self, Turned};
 use crate::facts::{PartFacts, Size, SourceFacts};
-use crate::model::{Map, Material, Model};
+use crate::limits::header_of;
+use crate::model::{Channel, Map, Material, Model, Transparency};
 use crate::project::FILE;
 use crate::report::{Conflict, Finding, FindingKind, Findings, MOST_NAMES, quoted};
 use crate::solids::grouped;
@@ -48,6 +49,7 @@ pub(crate) fn of(
     inside_out(model, parts, &mut findings);
     in_conflict(model, parts, &mut findings);
     pictures(model, parts, folder, &mut findings);
+    cut_without_holes(model, folder, &mut findings);
     findings.into_vec()
 }
 
@@ -163,6 +165,34 @@ fn pictures(model: &Model, parts: &[PartFacts], folder: &Folder, findings: &mut 
     if let Some(why) = found.not_left_out {
         let what = format!("no material is left out of the checks: {FILE}: {why}");
         findings.add(FindingKind::NotLeftOut, "", what);
+    }
+}
+
+/// The materials cut out by the alpha of a picture that has none. Only the beginning of the picture is
+/// read: a format without alpha says it there.
+fn cut_without_holes(model: &Model, folder: &Folder, findings: &mut Findings) {
+    for (at, material) in model.materials.iter().enumerate() {
+        if !matches!(material.transparency, Transparency::Cutout(_)) {
+            continue;
+        }
+        let holes = material.opacity_map.as_ref();
+        let Some(holes) = holes.filter(|map| map.channel == Channel::Alpha) else {
+            continue;
+        };
+        let texture = model.textures.get(holes.texture);
+        let Some(header) = texture.and_then(|texture| header_of(folder, texture)) else {
+            continue;
+        };
+        if header.alpha {
+            continue;
+        }
+        let key = model.material_key(at);
+        let what = format!(
+            "the material {} is cut out by a picture without alpha: nothing is cut",
+            quoted(&key)
+        );
+        let finding = Finding::new(FindingKind::CutsNothing, "", what);
+        findings.push(finding.about(None, Some(key)));
     }
 }
 

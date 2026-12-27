@@ -513,3 +513,46 @@ fn a_variant_whose_model_is_gone_is_said() {
         assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
     }
 }
+
+/// A picture of 4 by 4 pixels, whose alpha, when it has one, makes a hole of one column in two.
+fn picture(path: &Path, color: png::ColorType) {
+    let file = fs::File::create(path).unwrap();
+    let mut picture = png::Encoder::new(file, 4, 4);
+    picture.set_color(color);
+    let mut picture = picture.write_header().unwrap();
+    let pixels: Vec<u8> = match color {
+        png::ColorType::Rgba => (0..16)
+            .flat_map(|at| [90, 120, 60, if at % 2 == 0 { 0 } else { 255 }])
+            .collect(),
+        _ => [90, 120, 60].repeat(16),
+    };
+    picture.write_image_data(&pixels).unwrap();
+}
+
+#[test]
+fn a_cutout_of_a_picture_without_holes_is_said() {
+    let findings = |file: &str| -> Vec<Value> {
+        let script = format!(
+            "local mesh = ka.material('mesh', {{ texture = {{ color = './{file}' }}, cutout = 0.5 }})\n\
+             return ka.model({{ version = 1, make = function()\n\
+             return ka.part('a', {{ ka.box(1, 1, 1):paint(mesh) }}) end }})\n"
+        );
+        let folder = TempDir::new().unwrap();
+        picture(&folder.path().join("solid.png"), png::ColorType::Rgb);
+        picture(&folder.path().join("holed.png"), png::ColorType::Rgba);
+        fs::write(folder.path().join("mesh.luau"), script).unwrap();
+        let output = run(folder.path(), &["validate", "mesh.luau", "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let found = document(&output);
+        println!("{found:#}");
+        found["models"][0]["findings"].as_array().unwrap().clone()
+    };
+    let found = findings("solid.png");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["kind"], "cuts_nothing");
+    assert_eq!(found[0]["material"], "mesh");
+    let what = found[0]["message"].as_str().unwrap();
+    assert!(what.contains("\"mesh\""), "{what}");
+
+    assert_eq!(findings("holed.png"), Vec::<Value>::new());
+}

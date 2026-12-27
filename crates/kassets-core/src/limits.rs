@@ -18,6 +18,7 @@ use crate::categories;
 use crate::checks::percent;
 use crate::facts::{Facts, Memory};
 use crate::model::{Model, Texture, TextureSource};
+use crate::pictures::Header;
 use crate::project::FILE;
 use crate::report::quoted;
 use crate::solids::grouped;
@@ -812,6 +813,12 @@ fn longest_sides(folder: &Folder, model: &Model) -> Vec<Option<u32>> {
 
 /// The width and the height. None for a picture that is not read, which has a finding of its own.
 pub(crate) fn size_in_pixels(folder: &Folder, texture: &Texture) -> Option<(u32, u32)> {
+    let header = header_of(folder, texture)?;
+    Some((header.width, header.height))
+}
+
+/// What the beginning of a picture says. None for one that is not read.
+pub(crate) fn header_of(folder: &Folder, texture: &Texture) -> Option<Header> {
     let is_tga = |name: &Path| has_extension(name, "tga");
     let header = match &texture.source {
         TextureSource::Missing(_) => return None,
@@ -821,8 +828,7 @@ pub(crate) fn size_in_pixels(folder: &Folder, texture: &Texture) -> Option<(u32,
             pictures::header_in(BufReader::new(file), is_tga(path))
         }
     };
-    let header = header.ok()?;
-    Some((header.width, header.height))
+    header.ok()
 }
 
 /// A length in metres, in millimetres to the micrometre.

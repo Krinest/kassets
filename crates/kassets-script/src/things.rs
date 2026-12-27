@@ -173,6 +173,9 @@ pub struct LookSaid {
     pub tint: Option<Tint>,
     pub roughness: Option<f64>,
     pub metallic: Option<f64>,
+    /// None when it is opaque, as 1 is.
+    pub opacity: Option<f64>,
+    pub cutout: Option<f64>,
 }
 
 impl LookSaid {
@@ -184,6 +187,8 @@ impl LookSaid {
             ("tint", self.tint == other.tint),
             ("roughness", self.roughness == other.roughness),
             ("metallic", self.metallic == other.metallic),
+            ("opacity", self.opacity == other.opacity),
+            ("cutout", self.cutout == other.cutout),
         ]
         .into_iter()
         .find_map(|(name, is_same)| (!is_same).then_some(name))
