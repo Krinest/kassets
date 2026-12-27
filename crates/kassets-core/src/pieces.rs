@@ -310,7 +310,10 @@ pub fn cut<'a>(
             numbers(&scale)?,
         ));
     }
-    text.push_str("\n  ]\n}\n");
+    text.push_str(&format!(
+        "\n  ],\n  \"volumes\": {}\n}}\n",
+        volumes(shown, &regions, &pieces)?
+    ));
     let mut regions = regions;
     let pieces = pieces.into_iter().map(|(file, name, occurrence)| Piece {
         file,
@@ -321,6 +324,35 @@ pub fn cut<'a>(
         description: text.into_bytes(),
         model: shown,
         pieces: pieces.collect(),
+    })
+}
+
+/// The volumes of each piece, once however many times it is placed: the part that carries each, by its
+/// path in the piece, and its box in the space of that part.
+fn volumes(
+    model: &Model,
+    regions: &BTreeMap<usize, Region>,
+    pieces: &[(String, String, usize)],
+) -> Result<String, WriteError> {
+    let mut all = Vec::new();
+    for (file, name, occurrence) in pieces {
+        let region = &regions[occurrence];
+        for &part in &region.parts {
+            let Some(volume) = model.parts[part].volume else {
+                continue;
+            };
+            let path = region.path(model, part, name).unwrap_or_default();
+            all.push(format!(
+                "\n    {{\n      \"piece\": {},\n      \"path\": {},\n      \"box\": {}\n    }}",
+                one_line(file),
+                one_line(&path),
+                numbers_text(&volume.to_array(), &model.parts[part].name)?,
+            ));
+        }
+    }
+    Ok(match all.is_empty() {
+        true => "[]".to_owned(),
+        false => format!("[{}\n  ]", all.join(",")),
     })
 }
 
@@ -501,12 +533,15 @@ impl<'a> Contents<'a> {
         for (at, &index) in region.parts.iter().enumerate() {
             let part = &self.model.parts[index];
             let mesh = part.mesh.map_or("-".to_owned(), |mesh| self.mesh(mesh));
+            let volume = part
+                .volume
+                .map(|volume| volume.to_array().map(f32::to_bits));
             let line = match region.parent(self.model, at) {
-                None => format!("root {mesh}\n"),
+                None => format!("root {mesh} {volume:?}\n"),
                 Some(parent) => {
                     let local = part.local.to_cols_array().map(f32::to_bits);
                     let name = one_line(&key(&part.name, region.ranks[at]));
-                    format!("part {parent} {name} {local:?} {mesh}\n")
+                    format!("part {parent} {name} {local:?} {mesh} {volume:?}\n")
                 }
             };
             number.add(line.as_bytes());
@@ -614,6 +649,7 @@ fn piece(model: &Model, region: &Region, name: &str) -> Model {
             local,
             world,
             mesh,
+            volume: part.volume,
         });
     }
     piece
@@ -646,9 +682,12 @@ fn own_material(
     piece.materials.len() - 1
 }
 
+/// A position, a turn as a quaternion, and a size.
+type Placed = ([f32; 3], [f32; 4], [f32; 3]);
+
 /// Where a part is from the one that holds it: a position, a turn whose last number is not below
 /// 0, and a size. One that is sheared or mirrored is refused: the mirrors are in the shapes.
-fn place(part: &Part) -> Result<([f32; 3], [f32; 4], [f32; 3]), WriteError> {
+fn place(part: &Part) -> Result<Placed, WriteError> {
     let local = part.local;
     if !local.is_finite() {
         return Err(not_a_place(&part.name, "is not a number"));

@@ -27,6 +27,7 @@ fn placed(surfaces: impl IntoIterator<Item = Surface>, world: Mat4) -> Model {
             local: world,
             world,
             mesh: Some(model.meshes.len()),
+            volume: None,
         });
         model.meshes.push(Mesh {
             name: String::new(),

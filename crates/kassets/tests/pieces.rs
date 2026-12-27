@@ -585,6 +585,78 @@ fn the_description_tells_no_path_of_the_machine() {
     assert_eq!(fs::read(one.at("street.json")).unwrap(), bytes);
 }
 
+/// A shelf with the room over it.
+const SHELF: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('shelf', {
+		ka.box(1.2, 0.04, 0.3):move(0, 1, 0),
+		ka.part('over', { ka.volume('room', 1.1, 0.4, 0.3):turn('y', 90):move(0, 1.2, 0) }),
+		ka.point('hook'):move(0, 0.9, 0),
+	})
+end })
+";
+
+const STORE: &str = "\
+local shelf = require('./shelf')
+
+return ka.model({ version = 1, make = function()
+	local one = shelf:make()
+	return ka.part('store', {
+		one:move(-2, 0, 0):named('left'),
+		one:move(2, 0, 0):named('right'),
+		ka.volume('door', 0.9, 2.1, 0.1):move(0, 1.05, 3),
+	})
+end })
+";
+
+#[test]
+fn the_description_says_the_volumes_of_each_piece() {
+    for (option, extension) in [("--pieces", "glb"), ("--pieces=fbx", "fbx")] {
+        let street = Street::new();
+        street.put("shelf.luau", SHELF);
+        street.put("store.luau", STORE);
+        ended(&street.run(&["export", "store.luau", option]), 0);
+        let description = street.description("store.json");
+        let shelf = piece(&description, "store/left");
+        assert_eq!(piece(&description, "store/right"), shelf);
+        let store = piece(&description, "store");
+        let name = |file: &str| {
+            let name = Path::new(file).file_stem().unwrap();
+            name.to_str().unwrap().to_owned()
+        };
+        // Once for a piece, however many times it is placed, by the path of its part there.
+        let expected = [
+            (
+                &shelf,
+                format!("{}/over/room", name(&shelf)),
+                [1.1, 0.4, 0.3],
+            ),
+            (&store, format!("{}/door", name(&store)), [0.9, 2.1, 0.1]),
+        ];
+        let volumes = description["volumes"].as_array().unwrap();
+        assert_eq!(volumes.len(), expected.len(), "{volumes:?}");
+        for (volume, (file, path, sides)) in volumes.iter().zip(&expected) {
+            assert!(file.ends_with(extension), "{file}");
+            assert_eq!(volume["piece"], **file);
+            assert_eq!(volume["path"], *path);
+            assert_eq!(numbers(&volume["box"]), sides);
+            // The part that it names carries that box.
+            let model = street.read(file);
+            let part = &model.parts[model.part_at(path).expect("its part")];
+            let size = part.volume_size().expect("its volume");
+            assert!(size.abs_diff_eq(Vec3::from(*sides), 1e-5), "{size}");
+        }
+    }
+}
+
+#[test]
+fn a_model_without_a_volume_says_none() {
+    let street = Street::new();
+    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
+    let description = street.description("street.json");
+    assert_eq!(description["volumes"], serde_json::json!([]));
+}
+
 #[test]
 fn a_piece_changed_by_hand_is_left() {
     let street = Street::new();
