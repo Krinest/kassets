@@ -19,7 +19,8 @@ namespace Kassets
         // then its step. North and south, two rows of one piece, share the slots of their lamps.
         public string Slot => Parent + "/" + Step;
 
-        public string Tail => Step;
+        // Its path from its holder: its step, after the parts of the holder's piece that hold it.
+        public string Tail => Path.Substring(Holder.Length + 1);
     }
 
     public sealed class Place
@@ -56,6 +57,7 @@ namespace Kassets
         public const int Version = 1;
         public const long MaxBytes = 64L << 20;
         public const int MaxOccurrences = 200000;
+        public const int MaxDepth = 64;
 
         public List<Occurrence> Occurrences = new List<Occurrence>();
         public Occurrence Root => Occurrences[0];
@@ -142,6 +144,9 @@ namespace Kassets
         {
             if (!f.TryGetValue(field, out var value) || !(value is List<object> list) || list.Count != count || !list.All(x => x is double))
                 throw Wrong(name + ": its " + field + " is not " + count + " numbers");
+            // Unity keeps a place in floats: a larger number would be infinite there.
+            if (list.Any(x => Math.Abs((double)x) > float.MaxValue))
+                throw Wrong(name + ": its " + field + " holds a number too large for Unity");
             return list.Select(x => (double)x).ToArray();
         }
 
@@ -170,8 +175,18 @@ namespace Kassets
                 if (o.Parent == null) throw Wrong(o.Path + " has no parent");
                 var first = o.Parent.Split('/')[0];
                 if (first != PieceName(holder.Piece)) throw Wrong(o.Path + ": its parent " + o.Parent + " is not in the piece of its holder, " + holder.Piece);
-                if (!o.Path.StartsWith(o.Holder + "/", StringComparison.Ordinal) || o.Path.IndexOf('/', o.Holder.Length + 1) >= 0)
-                    throw Wrong(o.Path + " is not a step under its holder " + o.Holder);
+                if (!o.Path.StartsWith(o.Holder + "/", StringComparison.Ordinal))
+                    throw Wrong(o.Path + " is not under its holder " + o.Holder);
+                // The parts between the holder and the occurrence are those that hold it in the piece.
+                if (o.Tail.Split('/').Length != o.Parent.Split('/').Length)
+                    throw Wrong(o.Path + " is not under its parent " + o.Parent + " in its holder " + o.Holder);
+            }
+            // A holder's path is shorter than the paths it holds: its depth is known first.
+            var depth = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var o in Occurrences.OrderBy(o => o.Path.Length))
+            {
+                depth[o.Path] = o.Holder == null ? 0 : depth[o.Holder] + 1;
+                if (depth[o.Path] > MaxDepth) throw Wrong(o.Path + " is inside more than " + MaxDepth + " occurrences, one in another");
             }
             // A piece is a prefab built once: what it holds is the same wherever it is.
             var children = Occurrences.Skip(1).GroupBy(o => o.Holder).ToDictionary(g => g.Key, g => g.ToList());

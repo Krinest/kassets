@@ -12,20 +12,18 @@ namespace Kassets
     {
         public string Holder;   // the piece whose prefab holds it
         public string Slot;     // Occurrence.Slot
+        public string Tail;     // Occurrence.Tail, when it was made; without it, the last step of the slot
         public string Source;   // what it is an instance of, as the editor names it
         public Place Given;     // the last place the package gave it
         public Place Now;       // where it is now in that prefab; null when it is gone
         public bool Changed;    // it holds something that the package did not put on it
-        public string Tail, ChangedIn;
-        public bool Unpacked;
     }
 
     public sealed class Change
     {
         public Kind Kind;
-        public string Holder, Slot, Key, Parent, Piece, Source, Note;
+        public string Holder, Slot, Tail, Key, Parent, Piece, Source, Note;
         public Place Place;
-        public bool KeepsItsPlace;
         public List<string> Paths = new List<string>();
 
         public override string ToString()
@@ -45,9 +43,6 @@ namespace Kassets
         public List<string> Holders = new List<string>();     // pieces whose prefab holds others, inner ones first
         public List<Change> Changes = new List<Change>();
         public List<string> Notes = new List<string>();
-        public List<string> Materials = new List<string>(), NormalMaps = new List<string>();
-        public const string SceneWarning = "not written yet";
-        public IEnumerable<string> Lines() => Notes;
 
         public bool Empty => NewPrefabs.Count == 0 && Changes.Count == 0;
 
@@ -102,7 +97,7 @@ namespace Kassets
             foreach (var holder in plan.Holders)
             {
                 var all = byPiece[holder];
-                List<string> PathsOf(string step) => all.Select(o => o.Path + "/" + step).ToList();
+                List<string> PathsOf(string tail) => all.Select(o => o.Path + "/" + tail).ToList();
                 var mine = records.TryGetValue(holder, out var list) ? list : new List<Made>();
                 var bySlot = new Dictionary<string, Made>(ordinal);
                 foreach (var m in mine) bySlot[m.Slot] = m;
@@ -112,8 +107,8 @@ namespace Kassets
                 {
                     var change = new Change
                     {
-                        Holder = holder, Slot = t.Slot, Key = t.Key, Parent = t.Parent, Piece = t.Piece,
-                        Source = source(t.Piece), Place = t.Place, Paths = PathsOf(t.Step),
+                        Holder = holder, Slot = t.Slot, Tail = t.Tail, Key = t.Key, Parent = t.Parent, Piece = t.Piece,
+                        Source = source(t.Piece), Place = t.Place, Paths = PathsOf(t.Tail),
                     };
                     bySlot.TryGetValue(t.Slot, out var m);
                     if (m == null || m.Now == null)
@@ -135,8 +130,8 @@ namespace Kassets
                 }
                 foreach (var m in mine.Where(m => !wanted.Contains(m.Slot)))
                 {
-                    var step = m.Slot.Substring(m.Slot.LastIndexOf('/') + 1);
-                    var change = new Change { Holder = holder, Slot = m.Slot, Source = m.Source, Paths = PathsOf(step), Kind = Kind.Removed };
+                    var tail = m.Tail ?? m.Slot.Substring(m.Slot.LastIndexOf('/') + 1);
+                    var change = new Change { Holder = holder, Slot = m.Slot, Tail = tail, Source = m.Source, Paths = PathsOf(tail), Kind = Kind.Removed };
                     if (m.Now == null) change.Note = "it was already taken away from its prefab";
                     else if (m.Changed || !Place.Near(m.Now, m.Given))
                     {

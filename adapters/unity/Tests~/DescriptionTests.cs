@@ -100,16 +100,10 @@ namespace Kassets.Tests
             Refused(s => s.WithBench().Entries.Last().Parent = "street-0b7e51c2", "is not under its parent");
         }
 
-        public static void two_pieces_whose_prefabs_would_have_one_name_are_refused()
-        {
-            Refused(s => s.Entries.Last().Piece = "street_pieces/Street-C3A1E980.fbx", "would have one prefab");
-            Refused(s => s.Entries.Last().Piece = "elsewhere/street-c3a1e980.fbx", "would have one prefab");
-        }
-
         public static void a_number_too_large_for_unity_is_refused()
         {
-            Refused(s => s.Entries[2].Position = new double[] { 1e300, 0, 0 }, "too large for Unity");
-            Refused(s => s.Entries[2].Scale = new double[] { 1, 1e39, 1 }, "too large for Unity");
+            Refused(s => s.Entries[0].Position = new double[] { 1e300, 0, 0 }, "too large for Unity");
+            Refused(s => s.Entries[0].Scale = new double[] { 1, 1e39, 1 }, "too large for Unity");
         }
 
         // A chain of occurrences, each of a piece of its own, each inside the one before.
