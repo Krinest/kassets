@@ -49,7 +49,8 @@ the inside of it, in both themes. Tries sharp textures on a model,
 keeps them for the project, takes that back and follows what another tool writes, in both themes.
 Reads the texts of three scripts that are gone, makes one again, gives another up and takes that back, in both
 themes. Kills the window a second after a key and finds it as it was. Fills the disk under what is tried,
-then makes room on it.
+then makes room on it. Puts another program in the place of the one a window runs, and fails a script there, in
+both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -544,6 +545,17 @@ def scripts_dark(binary, folder, home, environment, mouse):
 def scripts_light(binary, folder, home, environment, mouse):
     with light(home):
         scripts(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def behind_dark(binary, folder, home, environment, mouse):
+    behind(binary, folder, home, environment, mouse)
+
+
+@scene
+def behind_light(binary, folder, home, environment, mouse):
+    with light(home):
+        behind(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -3314,6 +3326,38 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"script-guest-awaited{theme}")
 
 
+def behind(binary, folder, home, environment, mouse, theme=""):
+    """A script that fails in a window that Kassets was updated under: it says it there, and in a notice."""
+    opened = pathlib.Path(home, "updated")
+    opened.mkdir()
+    stool = opened / "stool.luau"
+    wrong = "local seat = nil\nlocal high = seat.high\nreturn ka.model({})\n"
+    stool.write_text(wrong)
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    # A copy of its own, whose place is taken: the binary of the run stays as it is.
+    program = pathlib.Path(home, "bin/kassets")
+    program.parent.mkdir()
+    shutil.copy(binary, program)
+
+    with Kassets(program, folder, environment, opened) as window:
+        time.sleep(2)
+        before = window.shot(f"behind-before{theme}")
+        # What answers as a newer version would: it is asked nothing else.
+        newer = program.with_name(".kassets.new")
+        newer.write_text('#!/bin/sh\necho "kassets 9.9.9 (stable, 000000000000)"\n')
+        newer.chmod(0o755)
+        newer.rename(program)
+        # Saved again, as editors do: the script fails again, and the file is looked at then.
+        beside = opened / ".stool.tmp"
+        beside.write_text(wrong + "\n")
+        beside.rename(stool)
+        time.sleep(3)
+        changed = difference(before, window.shot(f"behind{theme}"), COLUMN + 1)
+        print(f"updated under the window: {changed:.1%} of the picture changed")
+        if changed == 0:
+            fail("the window does not say that Kassets was updated")
+
+
 def exports(binary, folder, home, environment, mouse, theme=""):
     """The exports of a chair, one that is kept for it and undone, then forty of one script."""
     opened = pathlib.Path(home, "workshop")
@@ -5351,6 +5395,8 @@ GROUPS = {
         layers_light,
         scripts_dark,
         scripts_light,
+        behind_dark,
+        behind_light,
         a_killed_window_comes_back_as_it_was,
     ],
     "parts": [

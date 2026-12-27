@@ -477,6 +477,7 @@ impl Library {
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
+                this.look_at_program(cx);
             }
         });
         let changed = cx.observe(&view, |this, _, cx| {
@@ -1060,6 +1061,9 @@ impl Library {
                     });
                 }
                 self.refused(&error);
+                if matches!(error, Unread::Script(_)) {
+                    self.look_at_program(cx);
+                }
                 // One that waits for a yes has nothing wrong.
                 (!matches!(error, Unread::Untrusted(_))).then_some(Mark::Unreadable)
             }
