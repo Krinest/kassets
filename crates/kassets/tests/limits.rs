@@ -173,6 +173,15 @@ fn a_model_over_a_limit_is_an_error() {
             json!(1.0),
             "1 m high, 0.2 to 0.75 m",
         ),
+        // Its two parts are two triangles, one half a metre behind the other.
+        (
+            "apart",
+            "0.002",
+            "0.5",
+            json!(0.5),
+            "a piece of the part \"seat/leg left\" is 500 mm away from the part \"seat\", 2 mm at \
+             most",
+        ),
     ];
     for (name, wrong, right, has, message) in kinds {
         limit(&folder, &format!("# mine\n[limits]\n{name} = {wrong}\n"));
@@ -448,8 +457,17 @@ fn a_limit_is_written_and_the_rest_keeps_its_bytes() {
     );
     assert!(!from.join("kassets.toml").exists());
 
+    // How far a piece may be is a length, typed with its unit as a side is.
+    assert_eq!(
+        said(from, &["limits", "set", "apart", "2mm"]),
+        "apart: 2 mm at most\nwritten: kassets.toml\n"
+    );
+    assert_eq!(kept(&folder), "[limits]\napart = 0.002\n");
+    said(from, &["limits", "unset", "apart"]);
+    assert!(!from.join("kassets.toml").exists());
+
     // What makes no sense is a wrong command, and nothing is written.
-    let wrong: [&[&str]; 16] = [
+    let wrong: [&[&str]; 18] = [
         &["set", "triangles", "-5"],
         &["set", "triangles", "many"],
         &["set", "triangles", "1.5"],
@@ -461,6 +479,8 @@ fn a_limit_is_written_and_the_rest_keeps_its_bytes() {
         &["set", "height", "1.4m", "40cm"],
         &["set", "height", "1.4m"],
         &["set", "height", "0.4", "1.4"],
+        &["set", "apart", "2"],
+        &["set", "apart", "-1mm"],
         &["set", "names", "Snake_Case"],
         &["set", "legs", "4"],
         &["set", "parts", "4", "--category", " "],

@@ -121,6 +121,7 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 | `stretch_share` | A number from 0 to 100: the percent of that surface that may be stretched more. 25 without the line, when `stretch` is there |
 | `memory_mb` | A number: what `ka inspect` says that the model takes on a graphics card, in millions of bytes, at most |
 | `width`, `depth`, `height` | Two lengths in metres, from and to, the two included: `[0.4, 1.4]`. It is the [corrected](#scale) size that is judged, to the micrometre |
+| `apart` | A length in metres, from 0: `0.002`. How far each [piece](#pieces-that-touch-nothing) of a model may be from all the others |
 | `names` | How the file of the model, without its extension, and its parts are written: `snake_case`, `kebab-case`, `PascalCase` or `camelCase`. Not its materials |
 
 - **A category** has a table of its own, `[limits.categories."Seats"]`, with the same lines. For each limit, its
@@ -171,6 +172,38 @@ stretch = 3
 
 On a palette of large cells, each face is put on one colour and how far it is stretched means nothing: put its
 material in [`leave_out`](#checks).
+
+### Pieces that touch nothing
+
+`apart` says each piece of a model that is farther than that from all the others: a handle that does not reach its
+drawer, the ring of a key beside its shank. Books on a shelf, a door with its play or the links of a chain are apart,
+and right: it is a line for the categories where it makes sense.
+
+```toml
+[limits]
+apart = 0.002
+
+[limits.categories."Chains"]
+apart = 0.02
+```
+
+- **What is looked at is the shape, not the part.** What is joined by its points is one piece, whatever its parts
+  and its materials: two shapes of one part may be two pieces, and two parts that share their points one.
+- **Two pieces nearer than the limit hold together**, and so on from one to the next. So do two pieces whose surfaces
+  cross, and a piece inside a closed one whose surfaces do not cross it: the head of a screw sunk in a wall. It is
+  inside when three rays from one of its corners each go through the other piece an odd number of times. An open
+  shape, a plate or a bowl, holds nothing inside.
+- How far two pieces are is measured between their triangles, not their points: a rod over the middle of a wide plate
+  is as far from the plate as from its face.
+- **What holds together with the most surface is the model**, the first one when two have as much. Each other group
+  is an error, named by the part of its largest piece, with how far it is from the nearest piece and the part of
+  that one. A thousand are said at most.
+- It is the [corrected](#scale) size that is judged, and what is seen: what the file hides is not a part, and a point
+  has no shape. A model that [places others](assemblies.md) is looked at whole, in its own space.
+- A model of more than 4 million triangles or 50,000 pieces, or one that takes too long, is not looked at: it is said,
+  and it is neither right nor wrong. See [hostile files](hostile-files.md).
+- It costs nothing to a project that does not ask: a model is measured only when a line of the project, or of one of
+  its categories, is `apart`. In the window, a model is read again once such a line is added.
 
 ## `[checks]`
 

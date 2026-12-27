@@ -17,7 +17,7 @@ use kassets_core::solids::{Axis, Budget, Place};
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{Lead, Shaped};
-use crate::things::{Content, FileModel, Grafted, Held, Look, Noted, Part, Placed};
+use crate::things::{Content, FileModel, Grafted, Held, Look, Noted, Part, Placed, Shape};
 use crate::words::quoted;
 
 /// The places that all the variants change, and the materials of the parts they are put on with their
@@ -142,6 +142,7 @@ impl Assembly<'_> {
         self.noted.push(Noted {
             label: part.label.clone(),
             given_by: part.given_by.clone(),
+            mirrored,
         });
         self.dress(part, index)?;
         for thing in &part.content.things {
@@ -277,17 +278,19 @@ impl Assembly<'_> {
                 continue;
             };
             self.bench.go_on()?;
-            let look = shape.paint.as_deref();
             // Without a picture its coordinates are metres, as they are.
-            let pattern = look.filter(|look| !look.said.textures.is_empty());
-            let pattern = pattern.map(pattern_of);
+            let pattern = |mark| {
+                let look = look_of(shape, mark);
+                let pattern = look.filter(|look| !look.said.textures.is_empty());
+                pattern.map(pattern_of)
+            };
             let solid = if mirrored {
                 shape.solid.mirrored(Axis::X)
             } else {
                 shape.solid.clone()
             };
-            let surface = solid.surface(pattern, &mut self.budget);
-            let surface = surface.map_err(|refusal| {
+            let made = solid.surfaces(pattern, &mut self.budget);
+            let made = made.map_err(|refusal| {
                 let said = Said::from(refusal);
                 let name = quoted(&content.name);
                 Said {
@@ -295,15 +298,17 @@ impl Assembly<'_> {
                     ..said
                 }
             })?;
-            let material = look.map(|look| self.material(look));
-            match by_material.get(&material) {
-                Some(&at) => join(&mut surfaces[at], surface),
-                None => {
-                    by_material.insert(material, surfaces.len());
-                    surfaces.push(Surface {
-                        material,
-                        ..surface
-                    });
+            for (mark, surface) in made {
+                let material = look_of(shape, mark).map(|look| self.material(look));
+                match by_material.get(&material) {
+                    Some(&at) => join(&mut surfaces[at], surface),
+                    None => {
+                        by_material.insert(material, surfaces.len());
+                        surfaces.push(Surface {
+                            material,
+                            ..surface
+                        });
+                    }
                 }
             }
         }
@@ -435,18 +440,20 @@ impl Assembly<'_> {
             let Held::Shape(shape) = thing else {
                 continue;
             };
-            let material = shape.paint.as_deref().map(|look| self.material(look));
-            // Those that are alike are one: most shapes of a loop end here.
-            if !seen.insert((material, Arc::as_ptr(&shape.calls))) {
-                continue;
-            }
-            let calls = Arc::clone(&shape.calls);
-            match all.iter_mut().find(|it| it.material == material) {
-                Some(known) => known.calls.push(calls),
-                None => all.push(Shaped {
-                    material,
-                    calls: vec![calls],
-                }),
+            for mark in shape.solid.marks() {
+                let material = look_of(shape, mark).map(|look| self.material(look));
+                // Those that are alike are one: most shapes of a loop end here.
+                if !seen.insert((material, Arc::as_ptr(&shape.calls))) {
+                    continue;
+                }
+                let calls = Arc::clone(&shape.calls);
+                match all.iter_mut().find(|it| it.material == material) {
+                    Some(known) => known.calls.push(calls),
+                    None => all.push(Shaped {
+                        material,
+                        calls: vec![calls],
+                    }),
+                }
             }
         }
         let all: Arc<[Shaped]> = all.into();
@@ -526,6 +533,14 @@ fn file_material_name(file: &FileModel, at: usize) -> String {
         "" => file.stem.clone(),
         name => format!("{name} ({})", file.stem),
     }
+}
+
+/// The material of the faces of a mark: those of a cut that was given none are of the shape.
+fn look_of(shape: &Shape, mark: u32) -> Option<&Look> {
+    let inside = mark
+        .checked_sub(1)
+        .and_then(|at| shape.insides.get(at as usize));
+    inside.map(|look| &**look).or(shape.paint.as_deref())
 }
 
 /// How long the pictures of a material are, in metres.

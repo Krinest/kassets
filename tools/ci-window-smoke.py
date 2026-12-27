@@ -210,6 +210,14 @@ class Mouse:
             self.send(self.pointer, 4, b"")
             time.sleep(0.05)
 
+    def further(self, notches):
+        for _ in range(notches):
+            # One notch down.
+            self.send(self.pointer, 5, struct.pack("=I", 0))
+            self.send(self.pointer, 7, struct.pack("=IIii", self.now(), 0, 15 * 256, 1))
+            self.send(self.pointer, 4, b"")
+            time.sleep(0.05)
+
 
 def seat(pixels):
     """The share of the window that is the seat: orange, on a grey background."""
@@ -4720,9 +4728,10 @@ def limits(binary, folder, home, environment, mouse, theme=""):
     place = WIDTH - PANEL + 1
     # In the column: `All`, `Checks`, then after a gap the two categories.
     every, seats = TABS + HEAD + 14, TABS + HEAD + 2 * 28 + 12 + 28 + 14
-    # On the page: the field of the triangles, and the line that counts the models, after three groups.
+    # On the page: the field of the triangles, and the line that counts the models, last once the page is
+    # rolled to its end, over its foot.
     field, triangles = WIDTH - PANEL + 110, TABS + LINE + HEAD + 4 + 29 + 16
-    count = TABS + LINE + HEAD + 4 + 2 * 29 + 14 * 33 + 20 + 15
+    count = HEIGHT - BAR - FOOT - 12 - 6 - 9
 
     def away():
         mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -4769,11 +4778,19 @@ def limits(binary, folder, home, environment, mouse, theme=""):
         page_changed("the limit that is saved", none, saved, 0.003)
         # The message is over that line, and goes away by itself.
         time.sleep(10)
+        # The lines of the limits are more than the page holds.
+        mouse.move(WIDTH - 40, HEIGHT // 2)
+        mouse.further(10)
+        away()
+        time.sleep(1)
         saved = window.shot(f"limits-judged{theme}")
         click(mouse, field, count)
         away()
         page_changed("the models over it", saved, window.shot(f"limits-over{theme}"), 0.003)
         window.is_idle()
+        mouse.move(WIDTH - 40, HEIGHT // 2)
+        mouse.closer(30)
+        away()
 
         # What is said of the chair, then its numbers.
         window.key("Escape")

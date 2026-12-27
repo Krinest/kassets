@@ -31,6 +31,9 @@ pub const DETAIL: &str = "detail";
 pub struct Shape {
     pub solid: Solid,
     pub paint: Option<Rc<Look>>,
+    /// The materials given to its cuts: the faces of a cut of mark 1 are of the first one. Those of
+    /// the cuts that were given none are of `paint`.
+    pub insides: Rc<[Rc<Look>]>,
     /// Where it was made. What is done with it since is the same shape.
     pub calls: Calls,
 }
@@ -51,6 +54,8 @@ pub struct Part {
 pub struct Noted {
     pub label: Option<Arc<str>>,
     pub given_by: GivenBy,
+    /// Its shapes are those of a mirror.
+    pub mirrored: bool,
 }
 
 /// The calls to `:make` that gave a part, shared by its copies: the last one first, then those whose

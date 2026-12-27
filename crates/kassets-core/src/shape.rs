@@ -341,7 +341,7 @@ fn plane(points: &[Vec3], corners: [u32; 3], tolerance: f64) -> Option<(Vec3, f6
 
 /// The points of some surfaces, each once whatever the number of vertices there, the corners of the
 /// triangles among them, and how near two places are the same one.
-fn joined(surfaces: &[(&Surface, Mat4)]) -> (Vec<Vec3>, Vec<[u32; 3]>, f64) {
+pub(crate) fn joined(surfaces: &[(&Surface, Mat4)]) -> (Vec<Vec3>, Vec<[u32; 3]>, f64) {
     let placed = |(surface, world): (&Surface, Mat4), vertex: u32| {
         let place = world.transform_point3(surface.positions[vertex as usize]);
         place.is_finite().then_some(place)
