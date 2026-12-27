@@ -39,7 +39,7 @@ fn volume(surface: &Surface) -> f64 {
 }
 
 /// The sides that no triangle goes along the other way.
-fn holes(surface: &Surface) -> usize {
+fn open_sides(surface: &Surface) -> impl Iterator<Item = (Vec3, Vec3)> {
     let name = |index: usize| surface.positions[index].to_array().map(f32::to_bits);
     let mut ways: HashMap<_, i32> = HashMap::new();
     for triangle in corners(surface) {
@@ -49,7 +49,13 @@ fn holes(surface: &Surface) -> usize {
             *ways.entry((q, p)).or_default() -= 1;
         }
     }
-    ways.values().filter(|&&more| more > 0).count()
+    let place = |name: [u32; 3]| Vec3::from_array(name.map(f32::from_bits));
+    let open = ways.into_iter().filter(|&(_, more)| more > 0);
+    open.map(move |((p, q), _)| (place(p), place(q)))
+}
+
+fn holes(surface: &Surface) -> usize {
+    open_sides(surface).count()
 }
 
 /// Closed, every normal on the side its triangles show, and no triangle that nobody sees.
@@ -215,7 +221,7 @@ fn an_open_skin_stays_open_where_it_is_cut() {
     let dome = skin(&rings, Open::Start, &mut Budget::default()).unwrap();
     let half = cut(&dome, [0.0; 3], [1.0, 0.0, 0.0]).unwrap();
     let surface = seen(&half);
-    assert!(holes(&surface) > holes(&seen(&dome)));
+    assert!(open_sides(&surface).any(|(p, q)| p.x.abs() < 1e-6 && q.x.abs() < 1e-6));
     for triangle in corners(&surface) {
         let on_plane = triangle.map(|index| surface.positions[index].x.abs() < 1e-6);
         assert!(!on_plane.iter().all(|&on| on), "a face where it is cut");
@@ -285,7 +291,8 @@ fn a_cut_pipe_shows_its_thickness() {
         let surface = seen(&half);
         check("across", &surface);
         let (faces, area) = on_plane(&surface, |p| (p.y - 0.25).abs() < 1e-6);
-        assert!((area / wanted - 1.0).abs() < 1e-5, "{area} {wanted}");
+        // Its points are kept to the micrometre.
+        assert!((area / wanted - 1.0).abs() < 1e-4, "{area} {wanted}");
         for [a, b, c] in &faces {
             assert!((*b - *a).cross(*c - *a).y > 0.0);
             let middle = (*a + *b + *c) / 3.0;
@@ -343,7 +350,7 @@ fn a_cut_along_a_face_leaves_no_sliver() {
     let none = cut(&box_, [0.2, 0.1, 0.15], [1.0, 1.0, 1.0]).unwrap();
     assert!(same(&seen(&none), &whole));
     // Through the three corners beside one: its corner is taken, and nothing else.
-    let left = cut(&box_, [-0.2, 0.1, 0.15], [0.2, 0.1, 0.15]).unwrap();
+    let left = cut(&box_, [-0.2, 0.1, 0.15], [3.0, 6.0, 4.0]).unwrap();
     let surface = seen(&left);
     check("three corners", &surface);
     assert!((volume(&surface) / (size * 5.0 / 6.0) - 1.0).abs() < 1e-6);

@@ -17,8 +17,9 @@ pub(super) const ON: f64 = SMALLEST;
 /// The points where a cut is closed, all together. Each outline with its holes is cut in a time that
 /// grows with the cube of its points: this many are ten of the largest ones.
 const MOST_CUT: usize = 10_000;
-/// Nearer to the line between its neighbours than this, a point of a cut is on it.
-const STRAIGHT: f64 = 1e-9;
+/// Nearer to the line between its neighbours than this, a point of a cut is on it: a shape is kept to
+/// the micrometre, and a triangle so thin would have no area there.
+const STRAIGHT: f64 = NEAR;
 /// In how many places a function is looked at, to know whether it mirrors an open shape.
 const PLACES: usize = 8;
 
