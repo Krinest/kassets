@@ -90,6 +90,48 @@ namespace Kassets.Tests
             Refused(s => s.Entries.Single(e => e.Path == "street/south/lamp_4").Position[0] = 40, "hold other things");
         }
 
+        public static void an_occurrence_inside_a_part_is_read()
+        {
+            var d = Street.Make().WithBench().Read();
+            var bench = d.Occurrences.Single(o => o.Key == "bench");
+            Check.Equal("benches/bench", bench.Tail, "its path from its holder");
+            Check.Equal("street-0b7e51c2/benches/bench", bench.Slot, "its slot");
+            Refused(s => s.WithBench().Entries.Last().Path = "street/benches/seats/bench", "is not under its parent");
+            Refused(s => s.WithBench().Entries.Last().Parent = "street-0b7e51c2", "is not under its parent");
+        }
+
+        public static void two_pieces_whose_prefabs_would_have_one_name_are_refused()
+        {
+            Refused(s => s.Entries.Last().Piece = "street_pieces/Street-C3A1E980.fbx", "would have one prefab");
+            Refused(s => s.Entries.Last().Piece = "elsewhere/street-c3a1e980.fbx", "would have one prefab");
+        }
+
+        public static void a_number_too_large_for_unity_is_refused()
+        {
+            Refused(s => s.Entries[2].Position = new double[] { 1e300, 0, 0 }, "too large for Unity");
+            Refused(s => s.Entries[2].Scale = new double[] { 1, 1e39, 1 }, "too large for Unity");
+        }
+
+        // A chain of occurrences, each of a piece of its own, each inside the one before.
+        static Street Chain(int depth)
+        {
+            var s = new Street();
+            s.Entries.Add(new Street.Entry { Path = "o", Key = "o", Piece = "pieces/p-0.fbx" });
+            for (var i = 1; i <= depth; i++)
+                s.Entries.Add(new Street.Entry
+                {
+                    Path = s.Entries[i - 1].Path + "/o", Key = "o", Piece = "pieces/p-" + i + ".fbx",
+                    Holder = s.Entries[i - 1].Path, Parent = "p-" + (i - 1),
+                });
+            return s;
+        }
+
+        public static void more_than_64_occurrences_one_in_another_are_refused()
+        {
+            Check.That(Description.Read(Chain(64).Json(), out var error) != null, "64 are refused: " + error);
+            Refused(Chain(65).Json(), "inside more than 64 occurrences");
+        }
+
         public static void a_file_too_large_is_not_read()
         {
             var file = Path.Combine(Path.GetTempPath(), "kassets-" + System.Guid.NewGuid() + ".json");

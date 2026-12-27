@@ -11,6 +11,7 @@ namespace Kassets.Tests
         public const string StreetPiece = "street_pieces/street-0b7e51c2.fbx";
         public const string RowPiece = "street_pieces/street-5d02a9f4.fbx";
         public const string LampPiece = "street_pieces/street-c3a1e980.fbx";
+        public const string BenchPiece = "street_pieces/street-7e2d4b10.fbx";
 
         public sealed class Entry
         {
@@ -42,6 +43,17 @@ namespace Kassets.Tests
                     });
             }
             return s;
+        }
+
+        // A bench placed inside a part of the street, `benches`, which is not an occurrence.
+        public Street WithBench()
+        {
+            Entries.Add(new Entry
+            {
+                Path = "street/benches/bench", Key = "bench", Piece = BenchPiece, Holder = "street",
+                Parent = "street-0b7e51c2/benches", Position = new double[] { 6, 0, 1 },
+            });
+            return this;
         }
 
         public IEnumerable<Entry> Lamps(int i) => Entries.Where(e => e.Key == "lamp_" + i);

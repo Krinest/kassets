@@ -18,6 +18,8 @@ namespace Kassets
         // What identifies the occurrence inside the piece of its holder: the part that holds it,
         // then its step. North and south, two rows of one piece, share the slots of their lamps.
         public string Slot => Parent + "/" + Step;
+
+        public string Tail => Step;
     }
 
     public sealed class Place

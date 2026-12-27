@@ -16,6 +16,8 @@ namespace Kassets
         public Place Given;     // the last place the package gave it
         public Place Now;       // where it is now in that prefab; null when it is gone
         public bool Changed;    // it holds something that the package did not put on it
+        public string Tail, ChangedIn;
+        public bool Unpacked;
     }
 
     public sealed class Change
@@ -23,6 +25,7 @@ namespace Kassets
         public Kind Kind;
         public string Holder, Slot, Key, Parent, Piece, Source, Note;
         public Place Place;
+        public bool KeepsItsPlace;
         public List<string> Paths = new List<string>();
 
         public override string ToString()
@@ -42,6 +45,9 @@ namespace Kassets
         public List<string> Holders = new List<string>();     // pieces whose prefab holds others, inner ones first
         public List<Change> Changes = new List<Change>();
         public List<string> Notes = new List<string>();
+        public List<string> Materials = new List<string>(), NormalMaps = new List<string>();
+        public const string SceneWarning = "not written yet";
+        public IEnumerable<string> Lines() => Notes;
 
         public bool Empty => NewPrefabs.Count == 0 && Changes.Count == 0;
 
