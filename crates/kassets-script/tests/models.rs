@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 
 use common::{Project, assert_error, holding, made};
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::model::{Channel, Found, Model, TextureSource};
+use kassets_core::model::{Channel, Found, Model, TextureSource, Transparency};
 use kassets_core::report::FindingKind;
 use kassets_core::solids::Detail;
-use kassets_core::{Folder, Limits as ReadLimits, facts, read_model};
+use kassets_core::{Folder, Limits as ReadLimits, facts, glb, read_model};
 use kassets_script::{Asked, Files, Given, Made, ScriptError, ScriptErrorKind, SettingKind};
 
 fn root() -> PathBuf {
@@ -913,6 +913,95 @@ fn a_material_is_what_it_says() {
         let project = Project::new(&[("main.luau", &script), ("wood.png", "")]);
         let error = project.model("main.luau").unwrap_err();
         assert_error(&error, ScriptErrorKind::Failed, Some(1), what);
+    }
+}
+
+/// A pane of glass whose material says these options, and the GLB it is written to.
+fn glass(options: &str) -> (Model, Vec<u8>) {
+    let script = format!(
+        "local glass = ka.material('glass', {{ tint = '#9fb8b4'{options} }})
+        return ka.model({{ version = 1, make = function()
+            return ka.part('pane', {{ ka.box(1, 1, 0.01):paint(glass) }})
+        end }})"
+    );
+    let project = Project::new(&[("main.luau", &script)]);
+    let model = only(project.model("main.luau"));
+    let path = project.folder().root().join("glass.glb");
+    glb::write(&model, &path, &glb::Options::default()).unwrap();
+    (model, fs::read(path).unwrap())
+}
+
+#[test]
+fn an_opacity_of_one_is_opaque() {
+    let (said, said_bytes) = glass(", opacity = 1");
+    let (plain, plain_bytes) = glass("");
+    assert_eq!(said.materials, plain.materials);
+    assert_eq!(said.materials[0].transparency, Transparency::Opaque);
+    assert_eq!(said.material_key(0), plain.material_key(0));
+    assert!(said_bytes == plain_bytes);
+    // So one that says it and one that does not are the same material.
+    holding(
+        "ka.box(1, 1, 1):paint(ka.material('glass', { opacity = 1 })),
+        ka.box(1, 1, 1):paint(ka.material('glass'))",
+    )
+    .unwrap();
+
+    // Nothing at all may be seen of it.
+    let (clear, _) = glass(", opacity = 0");
+    assert_eq!(clear.materials[0].transparency, Transparency::Blend);
+    assert_eq!(clear.materials[0].opacity, 0.0);
+}
+
+/// The error of a script whose first line makes a material of these options, beside `wood.png`.
+fn refused(options: &str) -> ScriptError {
+    let script = format!("ka.material('a', {{ {options} }})");
+    let project = Project::new(&[("main.luau", &script), ("wood.png", "")]);
+    project.model("main.luau").unwrap_err()
+}
+
+#[test]
+fn opacity_and_cutout_together_are_refused() {
+    let error = refused("texture = { color = './wood.png' }, opacity = 0.5, cutout = 0.5");
+    let what = "the material \"a\" has \"opacity\" and \"cutout\"";
+    assert_error(&error, ScriptErrorKind::Failed, Some(1), what);
+
+    // Each is a number, within its limits, as the others.
+    for (options, what) in [
+        (
+            "opacity = 2",
+            "\"opacity\" of ka.material is 2: from 0 to 1",
+        ),
+        ("opacity = 'half'", "a number is asked for"),
+        (
+            "texture = { color = './wood.png' }, cutout = 1.5",
+            "\"cutout\" of ka.material is 1.5: from 0 to 1",
+        ),
+        (
+            "texture = { color = './wood.png' }, cutout = 0",
+            "\"cutout\" of ka.material is 0: it would cut nothing",
+        ),
+    ] {
+        assert_error(&refused(options), ScriptErrorKind::Failed, Some(1), what);
+    }
+    // Two materials of one name that say another opacity.
+    let error = made(
+        "local a = ka.material('glass', { opacity = 0.3 })
+        local b = ka.material('glass', { opacity = 0.4 })
+        return ka.part('a', { ka.box(1, 1, 1):paint(a) })",
+    )
+    .unwrap_err();
+    let what = "\"opacity\" is not the same";
+    assert_error(&error, ScriptErrorKind::Failed, Some(3), what);
+}
+
+#[test]
+fn a_cutout_without_a_picture_is_refused() {
+    for options in [
+        "tint = '#808080', cutout = 0.5",
+        "texture = { normal = './wood.png' }, cutout = 0.5",
+    ] {
+        let what = "the material \"a\" has \"cutout\" and no picture \"color\"";
+        assert_error(&refused(options), ScriptErrorKind::Failed, Some(1), what);
     }
 }
 
