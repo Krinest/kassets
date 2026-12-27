@@ -398,9 +398,7 @@ impl Cutter {
                 continue;
             }
             let edge = if more > 0 { (q, p) } else { (p, q) };
-            for _ in 0..more.unsigned_abs() {
-                edges.push(edge);
-            }
+            edges.extend(std::iter::repeat_n(edge, more.unsigned_abs() as usize));
         }
         if edges.is_empty() {
             return Ok(());
