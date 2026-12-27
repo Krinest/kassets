@@ -85,10 +85,10 @@ fn kept(cache: &Path) -> Vec<u8> {
 }
 
 /// The width, the depth and the height that end a kept file, in metres, before how many models it
-/// places: none for a file.
+/// places and what it says it is: none, and nothing, for a file.
 fn kept_size(file: &[u8]) -> [f64; 3] {
-    let (file, placed) = file.split_at(file.len() - 4);
-    assert_eq!(placed, [0; 4], "a file places nothing");
+    let (file, placed) = file.split_at(file.len() - 5);
+    assert_eq!(placed, [0; 5], "a file places nothing, and says nothing");
     let sides = file[file.len() - 24..].as_chunks::<8>().0;
     [0, 1, 2].map(|side| f64::from_le_bytes(sides[side]))
 }

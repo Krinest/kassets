@@ -465,6 +465,12 @@ pub const FUNCTIONS: &[Function] = &[
                 Without::Says("none"),
                 "What can be chosen",
             ),
+            or(
+                "kind",
+                Kind::Word(&["asset", "assembly"]),
+                Without::Says("either, or both"),
+                "An asset draws and places no other model, an assembly places others and draws nothing: what it is not is an error",
+            ),
             needed(
                 "make",
                 Kind::Function,

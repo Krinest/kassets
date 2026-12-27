@@ -11,7 +11,7 @@ bookcase that is made of books, a table and a lamp. `ka assets/demo` shows it wi
 
 | Question | Answer |
 |---|---|
-| What an assembly is | A script like another. No new kind of file, no new function to declare one |
+| What an assembly is | A script like another. No new kind of file, no new function to declare one. It [may say it](#what-a-script-says-it-is) |
 | Source, occurrence | The source is what is repeated: a model with its settings. An occurrence is a part that `:make` gave, wherever it is then put. Kassets notes what it came from |
 | Its identity | Its name, in the path of the names from the root. It is the key, and it is what a file holds. Two assemblies inside another one may each have a `box_1` |
 | Its label | A text beside the name, that identifies nothing |
@@ -67,9 +67,6 @@ name: it may change, and the changes stay.
 
 A [variant](variants.md) of a source [is placed](#with-settings-a-variant-or-a-file) by its name, and so is
 [a file](#with-settings-a-variant-or-a-file) of the project: `ka.file("./bench.glb")`.
-
-`ka export --pieces` writes it [in pieces](pieces.md): a file for each source, and a description that says where
-each occurrence goes, with its key, its label and its place.
 
 ## One mesh for one source
 
@@ -190,6 +187,41 @@ label kept among the changes, which would differ from a variant to another.
 
 **A change for all the occurrences of a source** is not a new place in `on`. A material wherever it is does
 most of it, and the window [chooses them together](#in-the-window).
+
+## What a script says it is
+
+```lua
+return ka.model({ version = 1, kind = "assembly", make = make })
+```
+
+**`"assembly"` places other models and draws nothing itself. `"asset"` draws, and places no other model.** It is an
+intention, so it is checked: a wheel whose shape was copied into the trolley instead of placed is found.
+
+- **It may be left out.** A script that says nothing is judged by nothing, and the window finds what it is from what
+  it places. One that draws and places, a table with its chairs, is right: it says no kind.
+- **A script that is not what it says has an error**, `wrong_kind`, in [`ka validate`](cli.md#validate), its JSON and
+  the window, on the line of its `ka.model`: the author wrote the word for that, as a limit of the project. It names
+  the first part that is drawn, or the first model that is placed, and how many they are:
+  `the model is said to be an assembly, and draws 2 parts itself, "trolley/deck" first: an assembly places models and draws nothing`.
+- **What is drawn is a part that shows a triangle, outside every occurrence**: none of the sources around it is
+  another model. What a helper draws for the script, a module that gives no model, is of the script. A group, a
+  point, a volume, and a part whose shapes have no triangle are not drawn: an assembly has them.
+- **What is placed is an occurrence that the model places itself**, as [the list of the
+  window](window.md#the-models-that-place-others) says it: one of another script, one that stays in the script and is
+  made there with `:make`, and a file of `ka.file`. A copy of an occurrence is one still. The part that `make` gives
+  back as it is from another model places nothing.
+- An assembly that places nothing with some settings, or an asset that draws nothing, is right.
+- It is judged with each setting and variant that [`ka validate`](cli.md#validate) tries, which says it with them.
+- **What is said is what the window shows**: a script that says `"assembly"` is in `Assemblies`, whatever its
+  settings, and one that says `"asset"` is not. It is known [with the thumbnail](thumbnails.md#what-a-script-places),
+  as what it places is: nothing reads the word in the text.
+- `ka inspect` gives it in `kind`, and [`ka search`](cli.md#search) in `kinds`. `ka api` has the two words, and
+  [`ka new`](cli.md#new) writes `kind = "asset"`.
+- **It changes no export**: what is written follows the shapes and the occurrences alone. A wrong word never loses
+  anything.
+
+Left out: a list of kinds for an engine, or that a project defines; a kind for a file that is no script; a limit by
+kind.
 
 ## With settings, a variant, or a file
 
@@ -462,7 +494,7 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
 - **The list of the library** says under a script what it places itself, `wheel · handle · +2`, and `Assemblies`
-  has those that place something; `Used by`, in the panel, the models that place the one shown. It is read with the
+  has those that place something, or [say that they are assemblies](#what-a-script-says-it-is); `Used by`, in the panel, the models that place the one shown. It is read with the
   thumbnail: see [`window.md`](window.md#the-models-that-place-others).
 
 Later: another variant chosen there for an occurrence.

@@ -461,6 +461,7 @@ fn read(
         textures,
         script,
         made_of,
+        ..
     } = match read {
         Ok(given) => given,
         Err(error) => return Some(Err(error)),

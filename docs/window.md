@@ -165,7 +165,9 @@ one is placed, `wheel ×4, handle`.
   A picture kept before has its script read again in the background, as for [its size](thumbnails.md#the-size-of-the-model).
   The line follows the script that is saved, once its picture is made again, and goes when it places nothing any more.
 
-`Assemblies` is only there when a model places another one, with how many do. It behaves as `Favourites`
+`Assemblies` is only there when a model is an assembly, with how many are: one whose script [says
+it](assemblies.md#what-a-script-says-it-is), whatever its settings, or that places another model and says nothing. One
+that says it is an asset is not, though it places some: its line says them all the same. It behaves as `Favourites`
 and `Variants` do: with the search, the categories, several chosen and the keys, and it is not kept for the next start.
 
 **`Used by`**, in the panel of a whole model, under [`Made of`](#the-occurrences-of-an-assembly), names the models that
@@ -532,9 +534,9 @@ closes.
 - One that nobody can tell is there with its reason and has no button: its file was changed by something else,
   is gone, or what it was made from is gone. It is not in the number.
 - **What the next one is made of**: the variant that is worn, `Fine` or `Light`, the name of the file and
-  its folder, beside the script until another one is chosen. A name without an end is given `.glb`; one that ends with `.fbx`
-  makes an FBX, its pictures beside it. The folder is one of the
-  project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
+  its folder, beside the script, or in [the folder of the models](kassets-toml.md#export) that the project names, until
+  another one is chosen. A name without an end is given `.glb`; one that ends with `.fbx` makes an FBX, its pictures
+  beside it. The folder is one of the project, or that of its models: `ka export --to` writes out of them. Without a window of the desktop to choose a folder, a line says so and the
   name may be a path from there.
 - **`Fine` or `Light` starts as that of the exports of this variant that are there**, when they are all of one, or else as the
   model is looked at. A name that is typed takes that of the export it would replace. One that a hand has chosen stays, and

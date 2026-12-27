@@ -221,9 +221,7 @@ hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md)
 
 ## Not now
 
-Anchors and scenes: nothing is prepared for them in the code. The engine adapters read [an export in
-pieces](pieces.md), which says where each occurrence goes, for any tool: the one for Unity is
-[`unity.md`](unity.md). What is decided for the adapters:
+Anchors and scenes: nothing is prepared for them in the code. What is decided for the engine adapters:
 
 - **They are optional, and apart.** An adapter reads the files that Kassets exports, and holds no code of the crates.
   Nothing in Kassets needs one, nor knows an engine.

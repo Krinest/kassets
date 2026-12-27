@@ -323,7 +323,24 @@ pub(crate) fn not_there(root: &Path, folders: &[&str]) -> Vec<PathBuf> {
     folders.filter(is_new).collect()
 }
 
-/// Takes away folders that [`not_there`] gave, unless something is in them.
+/// The folders that are not there, among these and those that hold them, the outer ones first.
+pub(crate) fn missing(folders: &[PathBuf]) -> Vec<PathBuf> {
+    let mut missing = Vec::new();
+    for folder in folders {
+        for above in folder.ancestors() {
+            if fs::symlink_metadata(above).is_ok() {
+                break;
+            }
+            if !missing.contains(&above.to_owned()) {
+                missing.push(above.to_owned());
+            }
+        }
+    }
+    missing.sort_by_key(|it| it.components().count());
+    missing
+}
+
+/// Takes away folders that [`not_there`] or [`missing`] gave, unless something is in them.
 pub(crate) fn remove_empty(folders: &[PathBuf]) {
     for folder in folders.iter().rev() {
         let _ = fs::remove_dir(folder);

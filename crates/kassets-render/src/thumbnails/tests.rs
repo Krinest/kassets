@@ -164,6 +164,7 @@ impl Maker for Actor {
         Some((!matches!(end, End::Failed)).then(|| Measures {
             size: Some(size_of(path)),
             placed: Vec::new(),
+            kind: None,
         }))
     }
 }
