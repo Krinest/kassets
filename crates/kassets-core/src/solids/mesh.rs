@@ -5,6 +5,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::f64::consts::PI;
 
 use glam::{DVec2, DVec3, I64Vec3};
 
@@ -327,10 +328,10 @@ impl Cutter {
             4 => {
                 let places = [0, 1, 2, 3].map(|corner| self.points[corners[corner].0 as usize]);
                 for triangle in split(places) {
-                    // The side across is inside a flat face.
+                    // The side across is new: whether it is smooth is found again if the face is moved.
                     let along = [0, 1, 2].map(|side| {
                         let (from, to) = (triangle[side], triangle[(side + 1) % 3]);
-                        to != (from + 1) % 4 || round(corners[from].2)
+                        to == (from + 1) % 4 && round(corners[from].2)
                     });
                     add(&mut self.faces, triangle, along);
                 }
@@ -528,10 +529,10 @@ impl Cutter {
             .filter(|&index| loops[index].area > 0.0)
             .collect();
         outlines.sort_by(first);
-        let plane = Plane::facing(way);
+        let mut closing: Vec<[u32; 3]> = Vec::new();
         for index in outlines {
             let group = || iter_group(&loops, index, &holes_of[index]);
-            let size: usize = group().map(|one| one.count).sum();
+            let size: usize = group().map(|one| one.kept.len()).sum();
             at_most_with_holes(size)
                 .map_err(|refusal| Refusal::new(format!("where it is cut, {}", refusal.what)))?;
             let mut points = Vec::with_capacity(size);
@@ -543,83 +544,39 @@ impl Cutter {
                 ends.push(points.len());
             }
             let triangles = cut_holed(&points, &ends).ok_or_else(crossed)?;
-            let mut between: HashMap<(u32, u32), &[u32]> = HashMap::new();
+            let mut made: Vec<[u32; 3]> = triangles
+                .into_iter()
+                .map(|triangle| triangle.map(|corner| named[corner]))
+                .filter(|&[a, b, c]| a != b && b != c && c != a)
+                .collect();
+            // The points left out go back on the side they are on, fanned from the corner across it.
             for one in group() {
-                for (edge, chain) in &one.between {
-                    between.insert(*edge, chain);
+                for ((from, to), chain) in &one.between {
+                    let (from, to) = (*from, *to);
+                    let side = made.iter().enumerate().find_map(|(index, triangle)| {
+                        let corner =
+                            (0..3).find(|&at| triangle[at] == from && triangle[(at + 1) % 3] == to);
+                        corner.map(|corner| (index, corner))
+                    });
+                    let (index, corner) = side.ok_or_else(crossed)?;
+                    let apex = made[index][(corner + 2) % 3];
+                    let mut fan = Vec::with_capacity(chain.len() + 1);
+                    let mut previous = from;
+                    for &point in chain.iter().chain(std::iter::once(&to)) {
+                        fan.push([previous, point, apex]);
+                        previous = point;
+                    }
+                    made[index] = fan[0];
+                    made.extend_from_slice(&fan[1..]);
                 }
             }
-            for triangle in triangles {
-                let [a, b, c] = triangle.map(|corner| named[corner]);
-                if a == b || b == c || c == a {
-                    continue;
-                }
-                self.add_closing([a, b, c], &between, &plane, !is_seen, (cut, mark));
-            }
+            delaunay(&mut made, flat);
+            closing.extend(made);
         }
-        Ok(())
-    }
-
-    /// A face that closes a cut, with the points that were left out of its sides because they are on
-    /// them. Turned the other way when it is `back`.
-    fn add_closing(
-        &mut self,
-        corners: [u32; 3],
-        between: &HashMap<(u32, u32), &[u32]>,
-        plane: &Plane,
-        back: bool,
-        (cut, mark): (u32, u32),
-    ) {
-        let chain = |from: u32, to: u32| -> Vec<u32> {
-            if let Some(chain) = between.get(&(from, to)) {
-                return chain.to_vec();
-            }
-            let back = between.get(&(to, from));
-            back.map(|chain| chain.iter().rev().copied().collect())
-                .unwrap_or_default()
-        };
-        let sides = [0, 1, 2].map(|side| chain(corners[side], corners[(side + 1) % 3]));
-        let full = sides.iter().filter(|chain| !chain.is_empty()).count();
-        let mut ring = Vec::new();
-        for (side, chain) in sides.iter().enumerate() {
-            ring.push(corners[side]);
-            ring.extend_from_slice(chain);
-        }
-        let fans: Vec<[u32; 3]> = match full {
-            0 => vec![corners],
-            // From the corner across the side that has points.
-            1 => {
-                let side = sides
-                    .iter()
-                    .position(|chain| !chain.is_empty())
-                    .unwrap_or(0);
-                let apex = corners[(side + 2) % 3];
-                let start = ring.iter().position(|&point| point == apex).unwrap_or(0);
-                let ring: Vec<u32> = ring[start + 1..]
-                    .iter()
-                    .chain(&ring[..start])
-                    .copied()
-                    .collect();
-                ring.windows(2)
-                    .map(|pair| [pair[0], pair[1], apex])
-                    .collect()
-            }
-            // From a new point in its middle.
-            _ => {
-                let middle = corners.map(|point| self.points[point as usize]);
-                self.points.push((middle[0] + middle[1] + middle[2]) / 3.0);
-                self.sides.push(0.0);
-                let centre = self.points.len() as u32 - 1;
-                let next = ring.iter().cycle().skip(1);
-                ring.iter()
-                    .zip(next)
-                    .map(|(&p, &q)| [p, q, centre])
-                    .collect()
-            }
-        };
-        for [a, b, c] in fans {
-            let points = if back { [a, c, b] } else { [a, b, c] };
-            let spots = points.map(|point| self.closing_vertex(point, plane));
+        let plane = Plane::facing(way);
+        for [a, b, c] in closing {
+            let points = if is_seen { [a, b, c] } else { [a, c, b] };
+            let spots = points.map(|point| self.closing_vertex(point, &plane));
             self.faces.push(Face {
                 points,
                 spots,
@@ -630,6 +587,7 @@ impl Cutter {
                 mark,
             });
         }
+        Ok(())
     }
 
     /// Flat, its picture in metres on the plane of the cut.
@@ -657,8 +615,6 @@ impl Cutter {
 struct Loop {
     kept: Vec<u32>,
     flat: Vec<DVec2>,
-    /// Its points, those that are left out included.
-    count: usize,
     /// Twice its area: more than 0 for an outline, less for a hole.
     area: f64,
     /// The points left out between two that are kept, in the order of the loop.
@@ -704,7 +660,6 @@ impl Loop {
         let mut loop_ = Self {
             kept: Vec::with_capacity(corners.len()),
             flat: Vec::with_capacity(corners.len()),
-            count,
             area: 0.0,
             between: Vec::new(),
         };
@@ -728,6 +683,59 @@ impl Loop {
             .sum();
         (loop_.area.abs() >= NEAR * NEAR).then_some(loop_)
     }
+}
+
+/// Turns the side between two triangles while the two angles across it are more than a half turn
+/// together: the triangles are then as little thin as their points allow. The sides that only one
+/// triangle has, those of the outlines, stay.
+fn delaunay(triangles: &mut [[u32; 3]], place: impl Fn(u32) -> DVec2) {
+    let mut of: HashMap<(u32, u32), usize> = HashMap::with_capacity(triangles.len() * 3);
+    for (index, triangle) in triangles.iter().enumerate() {
+        for at in 0..3 {
+            of.insert((triangle[at], triangle[(at + 1) % 3]), index);
+        }
+    }
+    let mut waiting: Vec<(u32, u32)> = of.keys().copied().filter(|&(a, b)| a < b).collect();
+    waiting.sort_unstable();
+    let angle = |at: u32, a: u32, b: u32| {
+        let (p, q) = (place(a) - place(at), place(b) - place(at));
+        p.perp_dot(q).abs().atan2(p.dot(q))
+    };
+    // Each turn makes them better, so they end: this is only a bound.
+    let mut most = triangles.len().saturating_mul(triangles.len()) + 16;
+    while let Some((a, b)) = waiting.pop() {
+        let (Some(&one), Some(&other)) = (of.get(&(a, b)), of.get(&(b, a))) else {
+            continue;
+        };
+        let (Some(c), Some(d)) = (third(triangles[one], a, b), third(triangles[other], a, b))
+        else {
+            continue;
+        };
+        if c == d || most == 0 || angle(c, a, b) + angle(d, a, b) <= PI + 1e-9 {
+            continue;
+        }
+        let [pa, pb, pc, pd] = [a, b, c, d].map(&place);
+        if (pd - pa).perp_dot(pc - pa) <= 0.0 || (pb - pd).perp_dot(pc - pd) <= 0.0 {
+            continue;
+        }
+        most -= 1;
+        of.remove(&(a, b));
+        of.remove(&(b, a));
+        for (index, triangle) in [(one, [a, d, c]), (other, [d, b, c])] {
+            triangles[index] = triangle;
+            for at in 0..3 {
+                of.insert((triangle[at], triangle[(at + 1) % 3]), index);
+            }
+        }
+        waiting.extend([(a, d), (d, b), (b, c), (c, a)].map(|(p, q)| (p.min(q), p.max(q))));
+    }
+}
+
+/// The corner of a triangle that is neither of two.
+fn third(triangle: [u32; 3], a: u32, b: u32) -> Option<u32> {
+    triangle
+        .into_iter()
+        .find(|&corner| corner != a && corner != b)
 }
 
 /// Which of two points is farther to the left, then lower.

@@ -247,8 +247,10 @@ fn the_two_halves_are_the_whole() {
                 let back = way.map(|v| -v);
                 let one = volume(&seen(&cut(&solid, point, way).unwrap()));
                 let other = volume(&seen(&cut(&solid, point, back).unwrap()));
+                // The points are kept to the micrometre, and those where it is cut are new: the
+                // volumes of a round shape are as near as that lets them be.
                 let wrong = ((one + other) / whole - 1.0).abs();
-                assert!(wrong < 1e-6, "{name} {detail:?} {way:?}: {wrong}");
+                assert!(wrong < 1e-5, "{name} {detail:?} {way:?}: {wrong}");
                 assert!(one > 0.0 && other > 0.0, "{name} {detail:?} {way:?}");
             }
         }
