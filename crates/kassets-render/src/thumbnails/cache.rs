@@ -598,8 +598,9 @@ impl Cache {
                 return None;
             }
             let what = std::str::from_utf8(from.text()?).ok()?;
-            // Nothing is shown of it, and nothing is said to be placed.
-            version.placed = Some(Arc::from([]));
+            // Nothing is shown of it, and nothing is said to be placed. One that cannot be read may place
+            // something.
+            version.placed = (reason != Reason::Unreadable).then(|| Arc::from([]));
             Kept::Unshown(Thumbnail::Unshown {
                 reason,
                 what: what.into(),

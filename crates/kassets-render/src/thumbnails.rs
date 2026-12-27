@@ -97,6 +97,16 @@ impl Thumbnail {
         )
     }
 
+    fn is_unreadable(&self) -> bool {
+        matches!(
+            self,
+            Self::Unshown {
+                reason: Reason::Unreadable,
+                ..
+            }
+        )
+    }
+
     fn memory(&self) -> u64 {
         match self {
             Self::Picture(picture) => picture.rgba.len() as u64,
@@ -774,6 +784,10 @@ impl Shared {
                 Made::Right(thumbnail, size, sources) => {
                     let mut version = Version::new(folder, path, model, sources, began);
                     version.size = size;
+                    if thumbnail.is_unreadable() {
+                        // Nobody can tell what it places: that is not to place nothing.
+                        version.placed = None;
+                    }
                     let cache = self.cache.as_ref();
                     keeps = cache
                         .map(|cache| cache.keep(folder, path, job.textures, &version, &thumbnail));

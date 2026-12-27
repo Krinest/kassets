@@ -24,6 +24,13 @@ A picture that was kept before sizes were is shown as it is. Its model is read a
 when its turn comes, only to add the size: nothing is drawn. When it cannot be read, the picture stays
 without a size, and it is tried again when the folder is opened again.
 
+From these sizes, `Sizes::proposed` of `kassets-core` says what to correct for a model that is under 1 cm
+or over 1 km: the highest folder where a quarter of the models are as strange and none has an ordinary
+size, or else the model, and a factor. It reads nothing. An ordinary size is over 50 cm beside what is too
+small, under 5 m beside what is too large. The factor is 100, or 1000 when the middle one of the models
+would still be under 1 cm; 0.01, or 0.001 when it would still be over 20 m. Scripts, which are in metres,
+count in no folder, and a model that is corrected already has nothing proposed.
+
 ## What a script places
 
 What a script places itself, the [models it is made of](assemblies.md#what-it-is-made-of) that it places directly, is
@@ -35,13 +42,6 @@ nothing, and so does a script that shows nothing.
 
 A picture of a script kept before that is read again in the background to add it, as for its size. Until then, and for a
 script that could not be read, it is not known: the window says nothing of it.
-
-From these sizes, `Sizes::proposed` of `kassets-core` says what to correct for a model that is under 1 cm
-or over 1 km: the highest folder where a quarter of the models are as strange and none has an ordinary
-size, or else the model, and a factor. It reads nothing. An ordinary size is over 50 cm beside what is too
-small, under 5 m beside what is too large. The factor is 100, or 1000 when the middle one of the models
-would still be under 1 cm; 0.01, or 0.001 when it would still be over 20 m. Scripts, which are in metres,
-count in no folder, and a model that is corrected already has nothing proposed.
 
 ## In what order
 

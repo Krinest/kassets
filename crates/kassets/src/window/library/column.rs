@@ -1,8 +1,8 @@
 //! The column at the left of the list: every model, the favourites, the assemblies, those whose size is
-//! corrected, the variants, the checks, the categories with their counts, then the files that are no models and those
-//! that have no shape. One of them is chosen, and the list is about it. The categories are changed here:
-//! they take the models that are dropped on them, go one into another, and are renamed in place. What they
-//! are is said by [`Shelf`](super::shelf::Shelf), and every change goes through `filing`.
+//! corrected, the variants, the checks, the categories with their counts, then the files that are no
+//! models and those that have no shape. One of them is chosen, and the list is about it. The categories are
+//! changed here: they take the models that are dropped on them, go one into another, and are renamed in
+//! place. What they are is said by [`Shelf`](super::shelf::Shelf), and every change goes through `filing`.
 
 use std::cell::Cell;
 use std::collections::HashMap;

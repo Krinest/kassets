@@ -223,6 +223,17 @@ fn what_a_model_places_is_kept_with_its_picture() {
     assert!(cache.keep_measures(&folder, &path, Filter::Smooth, &with(Some(placed.clone()))));
     assert_eq!(cache.placed(&folder, &path), Some(placed.clone()));
 
+    // One that shows nothing places nothing, and one that cannot be read may place something.
+    let unshown = |reason| {
+        let unshown = Thumbnail::unshown(reason, "a sentence");
+        let version = with(Some(Arc::from([])));
+        assert!(cache.keep(&folder, &path, Filter::Smooth, &version, &unshown));
+        cache.placed(&folder, &path)
+    };
+    assert_eq!(unshown(Reason::NothingShown).as_deref(), Some(&[][..]));
+    assert_eq!(unshown(Reason::Unreadable), None);
+    assert!(keep(&with(Some(placed.clone()))));
+
     // A model that changed is not known any more.
     bench.write("trolley.luau", b"return ka.model({ version = 1 })");
     assert_eq!(cache.placed(&bench.folder(), &path), None);
