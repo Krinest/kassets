@@ -20,8 +20,8 @@ reach them because Kassets made, read or wrote them.
 
 ## The adapters for engines
 
-There is none yet. Each will be **MIT**, the one for Unity first, so that a studio may use it and change it in a project
-that is closed.
+Each is **MIT**, so that a studio may use it and change it in a project that is closed. The first is the one for
+Unity, in `adapters/unity` ([how to use it](unity.md#install-and-use)).
 
 - It is in a folder of its own, `adapters/<engine>`, with its `LICENSE`. Each of its files says
   `SPDX-License-Identifier: MIT`, and what is outside of that folder is not concerned.

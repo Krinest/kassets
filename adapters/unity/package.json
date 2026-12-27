@@ -1,0 +1,10 @@
+{
+  "name": "com.kassets.unity",
+  "version": "0.1.0",
+  "displayName": "Kassets",
+  "description": "Turns an assembly that Kassets exported in pieces into prefabs: a prefab for each piece, and one for the assembly, which holds instances of the others. For the editor only.",
+  "unity": "6000.5",
+  "license": "MIT",
+  "documentationUrl": "https://github.com/Krinest/kassets/blob/main/docs/unity.md",
+  "keywords": ["kassets", "prefab", "fbx"]
+}

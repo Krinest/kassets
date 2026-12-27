@@ -5,6 +5,32 @@ assembly, which holds instances of the others. This page says what Unity keeps w
 and not guessed, and so how the package works and what it never does. It is the base of three issues: the prefabs
 (#394), another export over the first (#395), and what an assembly carries beside its shapes (#396).
 
+## Install and use
+
+In Unity 6000.5 or later: **Window › Package Manager › + › Install package from git URL**, then
+`https://github.com/Krinest/kassets.git?path=adapters/unity`. It is for the editor only, under MIT.
+
+1. Export in pieces, as FBX, inside the project of Unity: `ka export street.luau --pieces=fbx`. The folder with
+   `kassets.toml` holds the `Assets` folder, or is inside it.
+2. Right-click `street.json`, then **Kassets › Make the prefabs…**. The window says what is to be done, added, moved,
+   taken away, left as it is, or why nothing can be; **Make the prefabs** does it. Nothing is done when a file
+   changes.
+3. Without a window:
+
+   ```text
+   Unity -batchmode -nographics -projectPath . -executeMethod Kassets.KassetsPrefabs.MakeFromCommandLine \
+     -kassetsDescription Assets/street.json
+   ```
+
+   `-kassetsPlan` only says what would be done; the code is 0 when all went well. From a script of the editor:
+   `KassetsPrefabs.Plan(path)` and `KassetsPrefabs.Make(path)`.
+
+It writes `street.prefab`, the assembly, and beside it `street_prefabs/`: a prefab for each piece and
+`kassets.asset`. In that asset, `replacements` gives a prefab of the project to a piece, by its name, and `materials`
+a material of the project to a name of the script; the next import uses them. **Edit › Project Settings › Kassets**
+gives the filter of the pictures. An export over another one where a prefab was changed by hand takes nothing away
+yet, and says it: [#395](#for-the-issues).
+
 **What is decided, in short**
 
 | Question | Answer |

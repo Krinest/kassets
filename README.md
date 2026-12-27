@@ -83,6 +83,6 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ libr
 - **Kassets is [AGPL-3.0-only](LICENSE)**: the window, the command line, the renderer, and the generators inside it.
 - **What you make with it is yours.** Kassets claims no right on your models, textures, scripts, assemblies, maps
   and exports: you choose their conditions, within those of what you put in them and that others made.
-- **The adapters for engines will be MIT**, to be used and changed in any project.
+- **The adapters for engines are MIT**, to be used and changed in any project.
 
 [What this covers](docs/licence.md), and what comes from others.

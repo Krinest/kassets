@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "occurrences": [
+    {
+      "path": "street",
+      "key": "street",
+      "label": null,
+      "piece": "street_pieces/street-0644fafa.fbx",
+      "holder": null,
+      "parent": null,
+      "position": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/north",
+      "key": "north",
+      "label": null,
+      "piece": "street_pieces/street-9a9610cc.fbx",
+      "holder": "street",
+      "parent": "street-0644fafa",
+      "position": [0.0, 0.0, -5.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/north/lamp_1",
+      "key": "lamp_1",
+      "label": null,
+      "piece": "street_pieces/street-2c3a658b.fbx",
+      "holder": "street/north",
+      "parent": "street-9a9610cc",
+      "position": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/north/lamp_2",
+      "key": "lamp_2",
+      "label": null,
+      "piece": "street_pieces/street-2c3a658b.fbx",
+      "holder": "street/north",
+      "parent": "street-9a9610cc",
+      "position": [12.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/north/lamp_3",
+      "key": "lamp_3",
+      "label": null,
+      "piece": "street_pieces/street-2c3a658b.fbx",
+      "holder": "street/north",
+      "parent": "street-9a9610cc",
+      "position": [24.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/north/lamp_4",
+      "key": "lamp_4",
+      "label": null,
+      "piece": "street_pieces/street-2c3a658b.fbx",
+      "holder": "street/north",
+      "parent": "street-9a9610cc",
+      "position": [36.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/north/lamp_5",
+      "key": "lamp_5",
+      "label": null,
+      "piece": "street_pieces/street-2c3a658b.fbx",
+      "holder": "street/north",
+      "parent": "street-9a9610cc",
+      "position": [48.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/south",
+      "key": "south",
+      "label": null,
+      "piece": "street_pieces/street-9a9610cc.fbx",
+      "holder": "street",
+      "parent": "street-0644fafa",
+      "position": [48.0, 0.0, 5.0],
+      "rotation": [0.0, 0.25881904, 0.0, 0.9659259],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/south/lamp_1",
+      "key": "lamp_1",
+      "label": null,
+      "piece": "street_pieces/street-2c3a658b.fbx",
+      "holder": "street/south",
+      "parent": "street-9a9610cc",
+      "position": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/south/lamp_2",
+      "key": "lamp_2",
+      "label": null,
+      "piece": "street_pieces/street-2c3a658b.fbx",
+      "holder": "street/south",
+      "parent": "street-9a9610cc",
+      "position": [12.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/south/lamp_3",
+      "key": "lamp_3",
+      "label": null,
+      "piece": "street_pieces/street-2c3a658b.fbx",
+      "holder": "street/south",
+      "parent": "street-9a9610cc",
+      "position": [24.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/south/lamp_4",
+      "key": "lamp_4",
+      "label": null,
+      "piece": "street_pieces/street-2c3a658b.fbx",
+      "holder": "street/south",
+      "parent": "street-9a9610cc",
+      "position": [36.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/south/lamp_5",
+      "key": "lamp_5",
+      "label": null,
+      "piece": "street_pieces/street-2c3a658b.fbx",
+      "holder": "street/south",
+      "parent": "street-9a9610cc",
+      "position": [48.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    },
+    {
+      "path": "street/bench",
+      "key": "bench",
+      "label": null,
+      "piece": "street_pieces/street-fd1b4ef4.fbx",
+      "holder": "street",
+      "parent": "street-0644fafa",
+      "position": [6.0, 0.0, 1.0],
+      "rotation": [0.08715575, 0.0, 0.0, 0.9961947],
+      "scale": [1.0, 0.99999994, 0.99999994]
+    }
+  ]
+}

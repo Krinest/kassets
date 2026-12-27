@@ -81,8 +81,15 @@ namespace Kassets
 
         public static Description Read(string text, out string error)
         {
-            error = "not written yet";
-            return null;
+            try
+            {
+                var d = Parse(text);
+                d.Check();
+                error = null;
+                return d;
+            }
+            catch (Json.Error e) { error = e.Message; return null; }
+            catch (Exception e) { error = "the description cannot be read: " + e.Message; return null; }
         }
 
         static Json.Error Wrong(string what) => new Json.Error(what);
