@@ -857,7 +857,12 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 - An export whose file was moved in the project is written where it is now, unless `--to` says another place.
 - When [`kassets.toml` names a folder for the models](kassets-toml.md#export), each script has its own there:
   `parts/tyre/Tyre.luau` goes to `<models>/parts/Tyre/Tyre.fbx`. An export of before, beside the script, stays where
-  it is, and a warning says it. So does one of a script that was moved or renamed.
+  it is, and a warning says it once: when the model goes in the folder of the models the first time, and when the
+  file of before is there.
+- A script that was moved or renamed gives a new model, and the one of before stays: `--all` says that its script is
+  not there any more. One moved so that its model would be the same file, as `parts/tyre/Tyre.luau` to
+  `parts/Tyre/Tyre.luau`, is refused: the file is the export of the script of before, as its record says. To export
+  it there, take that record and the file away first.
 - A part that the file of before had, and that this one has not, is a warning: what an engine gave it by its name
   has nothing left to hold to.
 - Out of the project, there is no record, and a warning says it. A file that Kassets did not write is left there too.

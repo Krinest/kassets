@@ -33,9 +33,9 @@ pub struct Options {
     /// of the project [default: the current one]
     #[arg(long)]
     folder: Option<PathBuf>,
-    /// The file to write, `.glb` or `.fbx`. The pictures of an FBX go beside it, in `<name>_textures`
-    /// [default: in the folder of the models that `kassets.toml` names, or else beside the script, with
-    /// its name and the one of the variant]
+    /// The file to write, `.glb` or `.fbx`. The pictures of an FBX go beside it: in `textures` in the
+    /// folder of the models that `kassets.toml` names, else in `<name>_textures` [default: in that
+    /// folder of the models, or else beside the script, with its name and the one of the variant]
     #[arg(long, value_name = "FILE")]
     to: Option<PathBuf>,
     #[command(flatten)]
@@ -135,10 +135,9 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
                 file.map_err(|error| refused(model, &error))?
             }
         };
-        let written = exports.target(&made.origin, &file, is_named);
-        let written = written.and_then(|(file, before)| {
-            exports.write(&made.origin, &file, before.as_ref(), &made.seen.model)
-        });
+        let target = exports.target(&made.origin, &file, is_named);
+        let (at, before) = target.map_err(|error| refused(Path::new(&file), &error))?;
+        let written = exports.write(&made.origin, &at, before.as_ref(), &made.seen.model);
         let written = written.map_err(|error| refused(Path::new(&file), &error))?;
         let Written {
             export,
@@ -150,7 +149,8 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         lost.extend(of_file);
         say_gone(&export.file, &gone);
         parts_gone = gone;
-        if !is_named {
+        // Said once, when the model goes in the folder of the models.
+        if !is_named && before.is_none() {
             for before in exports.elsewhere(&made.origin, &export.file) {
                 let what = format!(
                     "an export of before of the same script, which stays where it is: the next ones \

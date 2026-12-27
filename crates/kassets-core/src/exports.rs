@@ -747,25 +747,44 @@ impl Exports {
             .filter(|(_, place)| **place == Place::There)
             .map(|(export, _)| export.file.as_str())
             .collect();
-        let models = self.project.listed_again().models();
-        if sizes.is_empty() || models.cut || !models.unread.is_empty() {
+        if sizes.is_empty() {
             return;
         }
-        let mut found: HashMap<String, BTreeSet<String>> = HashMap::new();
-        for model in models.files.iter().filter(|it| check_format(it).is_ok()) {
-            // One that a link leads to is there twice.
-            let Ok(real) = self.project.locate(model) else {
-                continue;
-            };
-            let is_of_size = fs::metadata(&real).is_ok_and(|it| sizes.contains(&it.len()));
-            let Some(file) = kept::path_in(self.root(), &real).filter(|_| is_of_size) else {
-                continue;
-            };
-            if known.contains(file.as_str()) {
-                continue;
+        let mut folders = vec![(self.project.listed_again(), None)];
+        // People move files in an engine: one may be in the folder of the models, out of the project.
+        let models = self.models.as_ref().ok().and_then(Option::as_ref);
+        if let Some(models) = models.filter(|it| it.is_out) {
+            let (entries, depth) = self.project.search_limits();
+            if let Ok(folder) = Folder::open(&models.whole) {
+                folders.push((folder.searching_at_most(entries, depth), Some(models)));
             }
-            if let Ok(Some(number)) = contents.number(&file) {
-                found.entry(number).or_default().insert(file);
+        }
+        let mut found: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for (folder, out) in folders {
+            let listed = folder.models();
+            if listed.cut || !listed.unread.is_empty() {
+                return;
+            }
+            for model in listed.files.iter().filter(|it| check_format(it).is_ok()) {
+                // One that a link leads to is there twice.
+                let Ok(real) = folder.locate(model) else {
+                    continue;
+                };
+                let is_of_size = fs::metadata(&real).is_ok_and(|it| sizes.contains(&it.len()));
+                let file = match out {
+                    None => kept::path_in(self.root(), &real),
+                    Some(models) => kept::path_in(&models.whole, &real)
+                        .map(|it| format!("{}/{it}", models.said)),
+                };
+                let Some(file) = file.filter(|_| is_of_size) else {
+                    continue;
+                };
+                if known.contains(file.as_str()) {
+                    continue;
+                }
+                if let Ok(Some(number)) = contents.number(&file) {
+                    found.entry(number).or_default().insert(file);
+                }
             }
         }
         for (export, place) in listed.exports.iter().zip(places) {
@@ -836,15 +855,7 @@ impl Exports {
         variant: Option<&Variant>,
         detail: Detail,
     ) -> Result<String, ExportError> {
-        let mut name = kept::file_at(script)?.to_owned();
-        if let Some(variant) = variant {
-            name.push('-');
-            name.push_str(&kept::slug(&variant.name, "variant"));
-        }
-        if detail == Detail::Light {
-            name.push_str("-light");
-        }
-        name.push_str(if self.is_fbx { ".fbx" } else { ".glb" });
+        let name = self.default_name(script, variant, detail)?;
         let models = self
             .models
             .as_ref()
@@ -853,14 +864,29 @@ impl Exports {
             let file = script.with_file_name(name);
             return Ok(kept::path_in(self.root(), &file).ok_or(KeptError::NotUtf8)?);
         };
-        let folder = self.model_folder(script)?;
-        let one = one_case(&folder);
         let listed = self.project.listed_again().models_and_scripts().files;
-        for other in listed.iter().filter(|it| is_script(it)) {
+        let scripts: Vec<&PathBuf> = listed.iter().filter(|it| is_script(it)).collect();
+        // A folder that has a script of its name takes the spelling of that script, for all that is
+        // in it: two spellings would be two folders on one disk, and one on another.
+        let mut spellings = HashMap::new();
+        for other in &scripts {
+            let path = kept::path_in(self.root(), other).unwrap_or_default();
+            let (Some((folder, _)), Ok(name)) = (path.rsplit_once('/'), kept::file_at(other))
+            else {
+                continue;
+            };
+            let last = folder.rsplit('/').next().unwrap_or_default();
+            if one_case(last) == one_case(name) {
+                spellings.insert(folder.to_owned(), name.to_owned());
+            }
+        }
+        let folder = self.model_folder(script, &spellings)?;
+        let one = one_case(&folder);
+        for other in scripts {
             let is_same = fs::canonicalize(other).is_ok_and(|it| it == script);
             if !is_same
                 && self
-                    .model_folder(other)
+                    .model_folder(other, &spellings)
                     .is_ok_and(|it| one_case(&it) == one)
             {
                 let path = |it: &Path| kept::path_in(self.root(), it).unwrap_or_default();
@@ -872,13 +898,45 @@ impl Exports {
         Ok(steps.collect::<Vec<_>>().join("/"))
     }
 
-    /// The folder of the models of a script, from that of all the models: those of the script, then one
-    /// of its name, unless the last one has it already, letter case aside.
-    fn model_folder(&self, script: &Path) -> Result<String, KeptError> {
+    /// The name of the file of [`Self::default_file`], without its folder.
+    pub fn default_name(
+        &self,
+        script: &Path,
+        variant: Option<&Variant>,
+        detail: Detail,
+    ) -> Result<String, ExportError> {
+        let mut name = kept::file_at(script)?.to_owned();
+        if let Some(variant) = variant {
+            name.push('-');
+            name.push_str(&kept::slug(&variant.name, "variant"));
+        }
+        if detail == Detail::Light {
+            name.push_str("-light");
+        }
+        name.push_str(if self.is_fbx { ".fbx" } else { ".glb" });
+        Ok(name)
+    }
+
+    /// The folder of the models of a script, from that of all the models: those of the script, each
+    /// with the spelling it is given, then one of its name, unless the last one has it already, letter
+    /// case aside.
+    fn model_folder(
+        &self,
+        script: &Path,
+        spellings: &HashMap<String, String>,
+    ) -> Result<String, KeptError> {
         let name = kept::file_at(script)?;
         let path = kept::path_in(self.root(), script).ok_or(KeptError::NotUtf8)?;
-        let mut steps: Vec<&str> = path.split('/').collect();
-        steps.pop();
+        let mut folders: Vec<&str> = path.split('/').collect();
+        folders.pop();
+        let mut steps = Vec::new();
+        for end in 1..=folders.len() {
+            let folder = folders[..end].join("/");
+            let step = spellings
+                .get(&folder)
+                .map_or(folders[end - 1], String::as_str);
+            steps.push(step);
+        }
         if steps
             .last()
             .is_some_and(|last| one_case(last) == one_case(name))
@@ -894,10 +952,6 @@ impl Exports {
     /// project.
     pub fn file_at(&self, path: &Path) -> Result<Option<String>, ExportError> {
         check_format(path)?;
-        self.path_at(path)
-    }
-
-    fn path_at(&self, path: &Path) -> Result<Option<String>, ExportError> {
         let whole = absolute(path).map_err(KeptError::from)?;
         let (Some(folder), Some(name)) = (whole.parent(), whole.file_name()) else {
             return Err(ExportError::Format(path.to_string_lossy().into_owned()));
@@ -1100,7 +1154,9 @@ impl Exports {
                 .filter(|step| step.before != step.after)
                 .collect();
             rewrite::all_with(&steps, meanwhile)?;
+            // Nothing is said of them when the record cannot hold their names.
             let was = before.and_then(|it| it.parts.as_ref());
+            let was = was.filter(|_| export.parts.is_some());
             let gone = was.into_iter().flatten().filter(|it| !parts.contains(*it));
             Ok(Written {
                 export,
@@ -1137,7 +1193,8 @@ impl Exports {
 
     /// When a model goes in the folder of the models, the exports of before of the same script and
     /// variant, with the same settings, that are elsewhere: beside the script, before the project said
-    /// where its models go. They stay where they are. From the root of the project.
+    /// where its models go. They stay where they are. Only those whose file is there, from the root of
+    /// the project. To be asked when the model goes there the first time: they are said once.
     pub fn elsewhere(&self, origin: &Origin, file: &str) -> Vec<String> {
         if !self.is_in_models(file) {
             return Vec::new();
@@ -1145,6 +1202,7 @@ impl Exports {
         let listed = self.list().unwrap_or_default();
         let others = listed.exports.into_iter();
         let others = others.filter(|it| it.file != file && origin.takes_over(it, false));
+        let others = others.filter(|it| fs::symlink_metadata(self.whole(&it.file)).is_ok());
         others.map(|it| it.file).collect()
     }
 
@@ -1156,12 +1214,36 @@ impl Exports {
             for step in &undo.steps {
                 is_no_link(step.path.parent().unwrap_or(&step.path))?;
             }
-            let steps: Vec<Step> = undo.steps.iter().rev().map(Step::reversed).collect();
+            // In the folder of the models, the pictures are shared: one that another export lists
+            // stays.
+            let used = self.pictures_used(undo)?;
+            let steps = undo.steps.iter().rev();
+            let steps = steps.filter(|step| step.before.is_some() || !used.contains(&step.path));
+            let steps: Vec<Step> = steps.map(Step::reversed).collect();
             rewrite::all(&steps).map_err(ExportError::from)
         })?;
         // Once the lock is no longer held in it. One where something else came stays.
         kept::remove_empty(&undo.folders);
         Ok(())
+    }
+
+    /// The pictures that the records list, by their whole paths, but for those of the records that an
+    /// undo puts back.
+    fn pictures_used(&self, undo: &Undo) -> Result<HashSet<PathBuf>, ExportError> {
+        let listed = self.list()?;
+        if listed.cut {
+            return Err(ExportError::TooMany);
+        }
+        let touched: HashSet<&PathBuf> = undo.steps.iter().map(|it| &it.path).collect();
+        let mut used = HashSet::new();
+        for export in &listed.exports {
+            if touched.contains(&self.files.path_of(&export.record)?) {
+                continue;
+            }
+            let file = self.whole(&export.file);
+            used.extend(export.pictures.iter().map(|it| file.with_file_name(it)));
+        }
+        Ok(used)
     }
 
     /// Says in the record where the file is now, as [`Place::Moved`] gives it. No other byte changes.
@@ -1236,13 +1318,18 @@ impl Origin {
 }
 
 /// The folder of the models that a project names, from its root: in its Git repository, or in it when
-/// it is in none, and reached through no link. Neither the `.git` of the repository nor the folder of
-/// Kassets. It is judged again before each file is written, as a link may come meanwhile.
+/// it is in none, and reached through no link. Neither a folder of Git, nor one of another repository,
+/// nor the folder of Kassets of a project, nor one that holds the project. It is judged again before
+/// each file is written, as a link may come meanwhile.
 fn models_at(root: &Path, written: &str) -> Result<Models, String> {
     let refused = |why: &str| format!("the folder of the models, {written}, {why}");
     let mut whole = root.to_owned();
     for step in Path::new(written).components() {
         match step {
+            // A disk that passes over letter case takes `.GIT` for `.git`.
+            Component::Normal(name) if one_case(&name.to_string_lossy()) == project::REPOSITORY => {
+                return Err(refused("is in a folder of Git"));
+            }
             Component::Normal(name) => whole.push(name),
             Component::CurDir => {}
             // Above the root of the disk is the root: out of the repository all the same.
@@ -1256,9 +1343,8 @@ fn models_at(root: &Path, written: &str) -> Result<Models, String> {
             }
         }
     }
-    let repository = root
-        .ancestors()
-        .find(|at| at.join(project::REPOSITORY).exists());
+    // The same test as for the project: a repository of the home folder is none.
+    let repository = project::repository_of(root);
     let within = repository.unwrap_or(root);
     if !whole.starts_with(within) {
         return Err(refused(match repository {
@@ -1266,21 +1352,53 @@ fn models_at(root: &Path, written: &str) -> Result<Models, String> {
             None => "is out of the project, which is in no Git repository",
         }));
     }
-    if whole.starts_with(within.join(project::REPOSITORY))
-        || whole.starts_with(root.join(kept::FOLDER))
-    {
-        return Err(refused("is a folder of Git or of Kassets"));
+    // One file would have two names, and a record could name what is in `.git`.
+    if root.starts_with(&whole) {
+        return Err(refused(
+            "is the project, or holds it: name a folder of its own, as `models`",
+        ));
     }
-    // What a link leads to is another place, which may be out of the repository by now.
-    let mut at = within.to_owned();
-    for step in whole
+    let name = |step: &Component| one_case(&step.as_os_str().to_string_lossy());
+    let first = whole
+        .strip_prefix(root)
+        .ok()
+        .and_then(|it| it.components().next());
+    if first.is_some_and(|it| name(&it) == kept::FOLDER) {
+        return Err(refused("is in the folder of Kassets of the project"));
+    }
+    let steps: Vec<Component> = whole
         .strip_prefix(within)
         .into_iter()
         .flat_map(Path::components)
-    {
+        .collect();
+    let mut at = within.to_owned();
+    for (rank, step) in steps.iter().enumerate() {
+        let above = at.clone();
         at.push(step);
+        // What a link leads to is another place, which may be out of the repository by now.
         if at.is_symlink() {
             return Err(refused(&format!("goes through a link, {}", at.display())));
+        }
+        if fs::symlink_metadata(at.join(project::REPOSITORY)).is_ok() {
+            return Err(refused(&format!(
+                "is in another Git repository, {}",
+                at.display()
+            )));
+        }
+        // That of another project, whether what it keeps is there yet or not.
+        let next = steps.get(rank + 1).map(name);
+        let is_kept = |next: &str| {
+            project::KEPT
+                .iter()
+                .any(|it| it.ends_with(&format!("/{next}")))
+        };
+        if name(step) == kept::FOLDER
+            && (project::keeps_files(&above) || next.as_deref().is_some_and(is_kept))
+        {
+            return Err(refused(&format!(
+                "is in the folder of Kassets of a project, {}",
+                at.display()
+            )));
         }
     }
     let mut base = root;
@@ -1519,7 +1637,7 @@ fn text_of(
     pictures: &BTreeSet<String>,
     parts: &BTreeSet<String>,
 ) -> Result<String, TextError> {
-    let read = match before {
+    let mut read = match before {
         Some(before) => text::read(utf8(&before.bytes)?)?,
         None => Read::default(),
     };
@@ -1548,16 +1666,37 @@ fn text_of(
         (SIZE, i64::try_from(written.len()).ok().map(Value::from)),
         (SOURCES, Some(sources)),
         (PICTURES, listed),
-        (PARTS, (!parts.is_empty()).then(|| one_by_line(parts))),
+        (PARTS, parts_of(before, parts)),
     ];
     let own = own
         .into_iter()
         .filter_map(|(key, value)| Some((key, value?)));
-    let own: Vec<(&str, Value)> = own.collect();
+    let mut own: Vec<(&str, Value)> = own.collect();
     let mut changes = read.changes.clone();
     changes.put_choices(origin.settings.clone());
-    let text = text::write_whole(&changes, &read.unknown, &own)?;
-    Ok(text::with_ends_of(before.map(|it| &*it.bytes), &text))
+    let mut text = text::write_whole(&changes, &read.unknown, &own);
+    let is_large = match &text {
+        Ok(text) => text.len() > MOST_BYTES,
+        Err(error) => *error == TextError::TooLarge,
+    };
+    // A record that would not be read back goes without the names of the parts: nothing is said of
+    // them then.
+    if is_large && own.iter().any(|(key, _)| *key == PARTS) {
+        own.retain(|(key, _)| *key != PARTS);
+        read.unknown.remove(PARTS);
+        text = text::write_whole(&changes, &read.unknown, &own);
+    }
+    Ok(text::with_ends_of(before.map(|it| &*it.bytes), &text?))
+}
+
+/// The names of the parts in a record. When there are none any more, an empty list takes the place of
+/// those that the record said: they would be said gone again at each export.
+fn parts_of(before: Option<&Export>, parts: &BTreeSet<String>) -> Option<Value> {
+    if !parts.is_empty() {
+        return Some(one_by_line(parts));
+    }
+    let had = before.is_some_and(|it| it.parts.is_some());
+    had.then(|| Array::new().into())
 }
 
 /// So that two people who each add a source change two lines.

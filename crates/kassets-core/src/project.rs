@@ -125,18 +125,25 @@ fn repository(folder: &Folder) -> Option<&Path> {
     if folder.is_project() {
         return None;
     }
-    let mut above = folder.root().ancestors();
-    let root = above.find(|at| at.join(REPOSITORY).exists())?;
+    repository_of(folder.root())
+}
+
+/// The root of the repository a folder is in, as [`root_of`] takes it: None when it is the home
+/// folder, what holds it, or a folder where every user writes.
+pub(crate) fn repository_of(folder: &Path) -> Option<&Path> {
+    let root = folder.ancestors().find(|at| at.join(REPOSITORY).exists())?;
     let home = env::var_os("HOME").map(PathBuf::from);
     let home = fs::canonicalize(home.filter(|home| home.is_absolute())?).ok()?;
     let is_shared = trust::is_shared(&fs::metadata(root).ok()?);
     (!home.starts_with(root) && !is_shared).then_some(root)
 }
 
+/// The folders that Kassets keeps in a project, from its root.
+pub(crate) const KEPT: [&str; 5] = [VARIANTS, VIEWS, LOOKS, REFERENCES, EXPORTS];
+
 /// Whether something was kept there under a name.
-fn keeps_files(root: &Path) -> bool {
-    let mut kept = [VARIANTS, VIEWS, LOOKS, REFERENCES, EXPORTS].iter();
-    kept.any(|it| root.join(it).is_dir())
+pub(crate) fn keeps_files(root: &Path) -> bool {
+    KEPT.iter().any(|it| root.join(it).is_dir())
 }
 
 /// The `kassets.toml` of the project the opened folder is in, whether it is there or not.

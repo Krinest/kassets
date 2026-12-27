@@ -251,29 +251,40 @@ and in which format. It is written by hand: no command writes it.
 | `format` | `"glb"` or `"fbx"`. Without it, a GLB. It counts without `models` too |
 
 - **Each script has a folder of its own** there, after the folders of the scripts: `parts/tyre/Tyre.luau` goes to
-  `<models>/parts/Tyre/Tyre.fbx`. A last folder that has the name of the script, letter case aside, is not repeated,
-  and the one of the script gives the spelling. A variant is in the folder of its model, `Tyre-worn.fbx`, and so is
-  the light detail, `Tyre-light.fbx`.
+  `<models>/parts/Tyre/Tyre.fbx`. A last folder that has the name of the script, letter case aside, is not repeated.
+  A folder that has a script of its name takes the spelling of that script for all that is in it:
+  `parts/tyre/Rim.luau` goes to `<models>/parts/Tyre/Rim/Rim.fbx`, as two spellings would be two folders on one disk
+  and one on another. A variant is in the folder of its model, `Tyre-worn.fbx`, and so is the light detail,
+  `Tyre-light.fbx`.
 - The pictures of an FBX are in `textures/`, beside it, and the models of one folder share it: the name of each holds
   a number of its content, and none takes the place of another.
 - **The folder is in the Git repository of the project**, out of the project or not, and nowhere else: not a whole
-  path, not above the repository, not through a link on the way or at its end, and neither in `.git` nor in
-  `kassets/`. Without a repository, it is in the project. It is judged again just before each file is written. When
+  path, not above the repository, not through a link on the way or at its end. Nor in a `.git`, letter case aside,
+  nor in another repository (a folder on the way or at its end that has a `.git`, a submodule too), nor in the
+  `kassets/` of a project, this one or another. Without a repository, it is in the project, and a repository of the
+  home folder, or of a folder where every user writes, is none, as for [the root](#from-any-folder-of-the-project).
+  The project itself, or a folder that holds it (`.`, `..`), is refused too: the models need a folder of their own.
+  It is judged again just before each file is written. When
   it is not there, it is made, with the folders of the model; when the export is given up, those that were made for
   it go, if nothing else came in them.
 - **Kassets writes only its own files there**: the model and its pictures. What an engine puts beside them, a
   `.meta` or a material, is left. A model that somebody changed is left and said, and `--all` writes the others. A
   file that is no export of the project is left too.
 - **A part that goes is said**: the record keeps the names of the parts that were written, and the next export says
-  those that are no longer in the file, as what an engine gave them by their names is lost.
+  those that are no longer in the file, as what an engine gave them by their names is lost. A model that has no named
+  part any more leaves an empty list. Names that would make the record too large to be read (1 MiB) are left out of
+  it, and nothing is said of the parts then.
 - Two scripts whose models would be in one folder, letter case and the way an accent is stored aside, are refused,
   and both are named: one of them is to be renamed.
 - A script that is moved or renamed gives a model of its new name. The one of before stays: `ka export --all` says
-  that its script is not there any more.
+  that its script is not there any more. A model that somebody moved is looked for in the project, and in the folder
+  of the models when it is out of it, with the same bounds, and through no link.
+- The Undo of the window takes back what an export wrote, but for a picture that the record of another export lists:
+  it stays.
 - `--to` still names any file. Out of the project and of the folder of the models, it has no record.
 - **When the line comes in a project that already exports beside its scripts**, the next `ka export` of a script
-  writes in the folder of the models. The file of before stays where it is, and it is said: nothing is moved, and
-  nothing is taken away. Both have a record, and `--all` keeps both up to date: the file of before goes with its
+  writes in the folder of the models. The file of before stays where it is, and it is said once, when it is there:
+  nothing is moved, and nothing is taken away. Both have a record, and `--all` keeps both up to date: the file of before goes with its
   record once it is no longer used.
 - **When the table is not understood**, a model that nobody names is not written, and it is said with the line: a
   line that is not one of these, a folder that is not a text, or a format that is neither. `--to` still writes, and

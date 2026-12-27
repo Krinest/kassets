@@ -271,6 +271,11 @@ impl Unknown {
         self.item(key)?.as_str()
     }
 
+    /// Takes a key away, with what it holds.
+    pub(crate) fn remove(&mut self, key: &str) {
+        self.document.remove(key);
+    }
+
     /// Whether nothing else than these keys would be written with it, without a change.
     pub(crate) fn holds_only(&self, own: &[(&str, Value)]) -> bool {
         let is_own = |key: &str| key == VERSION_KEY || own.iter().any(|(it, _)| *it == key);

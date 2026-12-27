@@ -2,12 +2,12 @@
 //! knows of the window.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use kassets_core::changes::{Changes, Choices, Places};
 use kassets_core::exports::{
-    Checked, Export, ExportError, Exports, Inputs, Listed, Origin, Place, Undo,
+    Checked, Export, ExportError, Exports, Inputs, Listed, Origin, Place, Undo, check_format,
 };
 use kassets_core::project::root_of;
 use kassets_core::solids::Detail;
@@ -261,24 +261,42 @@ impl Wanted {
 
     /// From the root of the project.
     fn file(&self, origins: &Origins, script: &Path) -> Result<String, String> {
-        let usual = origins
-            .exports
-            .default_file(script, origins.variant, self.detail);
-        let usual = usual.map_err(said)?;
+        let exports = origins.exports;
+        let usual = exports.default_file(script, origins.variant, self.detail);
         if !self.is_named() {
-            return Ok(usual);
+            return usual.map_err(said);
         }
-        let usual = origins.exports.whole(&usual);
-        let folder = self.into.as_deref().or(usual.parent()).unwrap_or(&usual);
-        let path = match &self.name {
+        let name = match &self.name {
             // Nobody has to type the end of the name.
-            Some(name) if Path::new(name).extension().is_none() => {
-                folder.join(format!("{name}.glb"))
-            }
-            Some(name) => folder.join(name),
-            None => folder.join(usual.file_name().unwrap_or_default()),
+            Some(name) if Path::new(name).extension().is_none() => format!("{name}.glb"),
+            Some(name) => name.clone(),
+            None => exports
+                .default_name(script, origins.variant, self.detail)
+                .map_err(said)?,
         };
-        let file = origins.exports.file_at(&path).map_err(said)?;
+        // A place that was chosen does not need the usual one, which may not be: as `--to`.
+        let folder = match (&self.into, &usual) {
+            (Some(into), _) => into.clone(),
+            (None, Ok(usual)) => {
+                let is_alone = matches!(
+                    Path::new(&name).components().collect::<Vec<_>>()[..],
+                    [Component::Normal(_)]
+                );
+                // Its folder, in the folder of the models, may not be there yet.
+                if is_alone {
+                    let file = match usual.rsplit_once('/') {
+                        Some((folder, _)) => format!("{folder}/{name}"),
+                        None => name,
+                    };
+                    check_format(Path::new(&file)).map_err(said)?;
+                    return Ok(file);
+                }
+                let usual = exports.whole(usual);
+                usual.parent().unwrap_or(&usual).to_owned()
+            }
+            (None, Err(_)) => script.parent().unwrap_or(script).to_owned(),
+        };
+        let file = exports.file_at(&folder.join(name)).map_err(said)?;
         file.ok_or_else(|| {
             "It is out of the project, where nothing would say that it is out of date.".to_owned()
         })
@@ -387,6 +405,7 @@ pub fn write(
         if !go_on() {
             return Ok(None);
         }
+        let is_new = before.is_none();
         // By the same door as the command line.
         let written = exports.write(&origin, &file, before.as_ref(), &seen.model);
         let written = written.map_err(said)?;
@@ -399,7 +418,8 @@ pub fn write(
                 shown(name)
             ));
         }
-        if !is_named {
+        // Said once, when the model goes in the folder of the models.
+        if !is_named && is_new {
             for before in exports.elsewhere(&origin, &written.export.file) {
                 lost.push(format!(
                     "{}, its export of before, stays where it is.",
