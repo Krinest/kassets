@@ -112,8 +112,9 @@ namespace Kassets.Tests
         {
             var d = Street.Make();
             var made = Done(Make(d.Read(), new Made[0]));
+            var prefabs = All(d.Read());
             foreach (var e in d.Lamps(1)) e.Piece = "street_pieces/street-11111111.fbx";
-            var plan = Make(d.Read(), made, All(d.Read()));
+            var plan = Make(d.Read(), made, prefabs);
             Check.Equal("street_pieces/street-11111111.fbx", string.Join(",", plan.NewPrefabs), "its prefab is made");
             var c = plan.Changes.Single();
             Check.Equal(Kind.Replaced, c.Kind, "kind");

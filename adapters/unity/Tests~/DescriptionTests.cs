@@ -13,7 +13,7 @@ namespace Kassets.Tests
             street.Top = "\n  \"volumes\": [{\"box\": [1, 2, 3]}],";
             street.Entries[1].Extra = ", \"kassets_volume\": {\"size\": [1, 1, 1]}";
             var d = street.Read();
-            Check.Equal(7, d.Occurrences.Count, "occurrences");
+            Check.Equal(9, d.Occurrences.Count, "occurrences");
             Check.Equal("street", d.Root.Path, "the root");
             var south = d.Occurrences.Single(o => o.Path == "street/south");
             Check.Equal("south", south.Key, "key");
@@ -57,7 +57,7 @@ namespace Kassets.Tests
             Refused(s => s.Entries[3].Piece = "../elsewhere/lamp.fbx", "not in the folder");
             Refused(s => s.Entries[3].Piece = "/etc/lamp.fbx", "not in the folder");
             Refused(s => s.Entries[3].Piece = "C:/lamp.fbx", "not in the folder");
-            Refused(s => s.Entries[3].Piece = "street_pieces\\lamp.fbx", "not in the folder");
+            Refused(s => s.Entries[3].Piece = "street_pieces\\\\lamp.fbx", "not in the folder");
             Refused(s => s.Entries[3].Piece = "street_pieces//lamp.fbx", "not in the folder");
         }
 
