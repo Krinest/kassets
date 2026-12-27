@@ -11,6 +11,7 @@ use gpui_kit::{RenderImage, SharedString, Window};
 use image::{Frame, RgbaImage};
 use kassets_core::Folder;
 use kassets_core::facts::Size;
+use kassets_core::made_of::Placed;
 use kassets_render::thumbnails::{Hold, Reason};
 use kassets_render::{Filter, Picture, Thumbnail, Thumbnails};
 
@@ -46,6 +47,8 @@ pub struct Pictures {
     asked: Option<Vec<PathBuf>>,
     /// The files without a shape that were given last. None when the models are others since.
     shapeless: Option<u64>,
+    /// The same for what the models place.
+    placed: Option<u64>,
     /// Goes up with each image of the window.
     frame: u64,
     /// How many may still be made for this one, and whether some are left for the next.
@@ -79,6 +82,7 @@ impl Pictures {
             were_awaited: HashSet::new(),
             asked: None,
             shapeless: None,
+            placed: None,
             frame: 0,
             left: 0,
             is_behind: false,
@@ -91,6 +95,7 @@ impl Pictures {
     pub fn open(&mut self, folder: &Folder) {
         self.thumbnails.open(folder);
         self.asked = None;
+        self.placed = None;
     }
 
     /// How textures look on them: what the project says. Those that are there stay until the others
@@ -116,6 +121,12 @@ impl Pictures {
     /// The files that have no shape, when others are known than the last time.
     pub fn shapeless(&mut self) -> Option<Vec<PathBuf>> {
         self.thumbnails.shapeless(&mut self.shapeless)
+    }
+
+    /// What each model that was read places itself, by its path, when more of it is known than the last
+    /// time, or it is another.
+    pub fn placed(&mut self) -> Option<HashMap<PathBuf, Arc<[Placed]>>> {
+        self.thumbnails.placed(&mut self.placed)
     }
 
     /// Models that came in the folder, or came back in it.

@@ -2,6 +2,7 @@
 //! the others.
 
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_design_system::color::mix;
@@ -15,14 +16,16 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, FontWeight, HighlightStyle, Hsla,
     InteractiveElement, IntoElement, ObjectFit, ParentElement, Pixels, Role, SharedString, Size,
-    StatefulInteractiveElement, Styled, StyledImage, StyledText, Window, div, img, px, relative,
-    size,
+    StatefulInteractiveElement, Styled, StyledImage, StyledText, TestSupportExt, Window, div, img,
+    px, relative, size,
 };
+use kassets_core::made_of::Placed;
 use kassets_core::search::Query;
 use kassets_render::thumbnails::Reason;
 
 use super::pictures::Shown;
 use super::rows::{Mark, Row};
+use crate::output::shown;
 
 /// The height of a row, and the picture in it.
 pub const ROW: f32 = 46.0;
@@ -37,6 +40,9 @@ const STAR: f32 = 14.0;
 const PAD: f32 = 5.0;
 /// Of a tile under its picture: two lines of a name, or one and what tells it from the same name.
 const UNDER: f32 = 48.0;
+
+/// How many of the models that a model places are named under it, before the count of the others.
+const NAMED: usize = 2;
 
 /// A name goes to its second line after one of these.
 const SEPARATORS: [char; 5] = ['_', '-', '.', '/', ' '];
@@ -91,6 +97,8 @@ pub struct Item<'a> {
     pub is_tried: bool,
     /// It is the one that is shown, where the keys are.
     pub is_current: bool,
+    /// What it places itself, when it places something and that is known.
+    pub placed: Option<Arc<[Placed]>>,
     /// The field in place of its name, while that is typed.
     pub naming: Option<AnyElement>,
     /// A click on how many variants it has.
@@ -124,6 +132,15 @@ impl Item<'_> {
         let naming = self.naming.take();
         let on_count = std::mem::replace(&mut self.on_count, Box::new(|_, _, _| {}));
         let count = self.count(&id, on_count, window, cx);
+        let sign = self.sign(&id, window, cx);
+        // The two pills stand together.
+        let count = match (count, sign) {
+            (None, None) => None,
+            (count, sign) => {
+                let both = div().flex().items_center().gap(px(4.0));
+                Some(both.children(count).children(sign).into_any_element())
+            }
+        };
         let inside = match tiles {
             Some(tiles) => self.tile(&id, tiles, naming, count, window, cx),
             None => self.line(&id, naming, count, window, cx),
@@ -145,6 +162,10 @@ impl Item<'_> {
                 true => ", which is not in the folder any more",
                 false => ", not in the folder any more",
             });
+        }
+        if let Some(placed) = &self.placed {
+            said.push_str(", places ");
+            said.push_str(&times(placed));
         }
         if self.row.is_favourite {
             said.push_str(", favourite");
@@ -238,6 +259,78 @@ impl Item<'_> {
                 .child(many)
         });
         Some(count.into_any_element())
+    }
+
+    /// The sign of a model that places others, as an occurrence has it in the list of the parts. Its
+    /// tooltip says how many times each one is placed, and the folder when the row does not say it.
+    fn sign(&self, id: &str, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+        let colors = palette(cx);
+        let there = SharedString::from(format!("{id}-placed-there"));
+        let there = fade(there, self.placed.is_some(), HOVER, window, cx);
+        let placed = self.placed.as_ref().filter(|_| there > 0.0)?;
+        let mut tip = times(placed);
+        if let Some(folder) = self.row.folder.as_ref().filter(|_| !self.says_folder()) {
+            tip.push('\n');
+            tip.push_str(folder);
+        }
+        let sign = div()
+            .id(SharedString::from(format!("{id}-placed")))
+            .role(Role::Image)
+            .aria_label(SharedString::from(format!("Places {}", times(placed))))
+            .flex_none()
+            .h(px(20.0))
+            .px(px(6.0))
+            .flex()
+            .items_center()
+            .rounded_full()
+            .opacity(there)
+            .bg(colors.card)
+            .child(
+                icon(Icon::Lucide("component"))
+                    .size(px(11.0))
+                    .text_color(colors.mute),
+            );
+        Some(tipped(sign, tip, 20.0, window, cx).into_any_element())
+    }
+
+    /// Whether the folder is said under the name: what a model places takes its place, unless another
+    /// model has the same name.
+    fn says_folder(&self) -> bool {
+        self.placed.is_none() || self.row.apart.is_some()
+    }
+
+    /// What a model places, under its name: the first ones, then how many others. The names are cut from
+    /// their end, and the count stays.
+    fn placed_line(&self, id: &str) -> Option<Div> {
+        let placed = self.placed.as_ref()?;
+        let names = placed.iter().take(NAMED).map(|one| shown(&one.name));
+        let names: Vec<String> = names.collect();
+        let names = SharedString::from(names.join(" · "));
+        let others = placed.len().saturating_sub(NAMED);
+        let line = match others {
+            0 => names.to_string(),
+            others => format!("{names} · +{others}"),
+        };
+        let others = (others > 0).then(|| div().flex_none().child(format!("· +{others}")));
+        let names = div()
+            .id(SharedString::from(format!("{id}-placed-names")))
+            .role(Role::Label)
+            .aria_label(line)
+            .flex_initial()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .child(names)
+            .test_support();
+        Some(
+            div()
+                .flex()
+                .gap(px(4.0))
+                .min_w_0()
+                .child(names)
+                .children(others),
+        )
     }
 
     /// How much of its star is there.
@@ -363,16 +456,24 @@ impl Item<'_> {
     }
 
     /// What a row says under the name: what is `said` of it, then its folder, which is cut in its
-    /// middle when it has no room: two folders may differ at their end only.
+    /// middle when it has no room: two folders may differ at their end only. Then what it places, which
+    /// takes the place of the folder unless another model has the same name: the folder keeps half of
+    /// the line then.
     fn under(&self, id: &str, said: Vec<SharedString>) -> Option<Div> {
         // The model of a variant is over it, but when it is looked for. One that is gone is said to be.
         let is_gone = self.is_variant() && self.row.is_lost;
         let is_over = self.is_variant() && self.query.is_none() && !is_gone;
-        let folder = self.row.folder.clone().filter(|_| !is_over);
+        let folder = self
+            .row
+            .folder
+            .clone()
+            .filter(|_| !is_over && self.says_folder());
         let said = (!said.is_empty()).then(|| SharedString::from(said.join(" · ")));
-        if said.is_none() && folder.is_none() {
+        let placed = self.placed_line(id);
+        if said.is_none() && folder.is_none() && placed.is_none() {
             return None;
         }
+        let has_placed = placed.is_some();
         let has_folder = folder.is_some();
         let said = said.map(|said| {
             div()
@@ -387,11 +488,25 @@ impl Item<'_> {
         let between = (said.is_some() && has_folder).then(|| div().flex_none().child("·"));
         let folder = folder.map(|folder| {
             let cut = CutText::new(SharedString::from(format!("{id}-folder")), folder);
-            let place = div().flex_1().min_w_0().when(is_gone, Styled::line_through);
+            let place = div().min_w_0().when(is_gone, Styled::line_through);
+            // Beside what the model places, it takes no more than it needs.
+            let place = match has_placed {
+                true => place.flex_initial().max_w(relative(0.5)),
+                false => place.flex_1(),
+            };
             place.child(cut)
         });
+        let before = said.is_some() || has_folder;
+        let after = (before && has_placed).then(|| div().flex_none().child("·"));
+        let placed = placed.map(|placed| placed.flex_1());
         let under = div().flex().gap(px(4.0)).children(said);
-        Some(under.children(between).children(folder))
+        Some(
+            under
+                .children(between)
+                .children(folder)
+                .children(after)
+                .children(placed),
+        )
     }
 
     fn tile(
@@ -410,16 +525,30 @@ impl Item<'_> {
         let is_gone = self.is_variant() && self.row.is_lost;
         let model = model.filter(|_| self.is_variant() && self.query.is_some() || is_gone);
         let apart = self.row.apart.clone().or(model);
-        let has_apart = apart.is_some();
+        let placed = self.placed_line(id).filter(|_| !self.is_variant());
+        let has_apart = apart.is_some() || placed.is_some();
         let id_apart = SharedString::from(format!("{id}-apart"));
         let share = fade(id_apart.clone(), has_apart, HOVER, window, cx);
-        // Cut in its middle: where the folders differ is at its start, and the format at its end.
+        // Cut in its middle: where the folders differ is at its start, and the format at its end. What
+        // the model places comes after it, and is cut first.
+        let has_placed = placed.is_some();
         let apart = apart.map(|apart| {
             div()
-                .text_color(palette(cx).mute)
-                .opacity(share)
+                .min_w_0()
+                .when(has_placed, |apart| apart.flex_none().max_w(relative(0.5)))
                 .when(is_gone, Styled::line_through)
                 .child(CutText::new(id_apart, apart))
+        });
+        let between = (apart.is_some() && has_placed).then(|| div().flex_none().child("·"));
+        let apart = has_apart.then(|| {
+            div()
+                .flex()
+                .gap(px(4.0))
+                .text_color(palette(cx).mute)
+                .opacity(share)
+                .children(apart)
+                .children(between)
+                .children(placed.map(|placed| placed.flex_1()))
         });
         let words = match naming {
             Some(field) => field,
@@ -636,6 +765,15 @@ impl Item<'_> {
             None => place.into_any_element(),
         })
     }
+}
+
+/// What a model places, with how many times each one is when it is more than once: `wheel ×4, handle`.
+fn times(placed: &[Placed]) -> String {
+    let each = placed.iter().map(|one| match one.times {
+        1 => shown(&one.name),
+        times => format!("{} ×{times}", shown(&one.name)),
+    });
+    each.collect::<Vec<_>>().join(", ")
 }
 
 /// How much is there of what came then, and whether it is still coming.

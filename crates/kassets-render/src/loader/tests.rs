@@ -364,6 +364,7 @@ fn a_model_is_read_again_when_a_file_it_was_read_from_changes() {
         files: vec![picture.clone()],
         missing: vec!["chair.bin".to_owned()],
         names: vec!["seat".to_owned()],
+        ..Sources::default()
     };
     bench.read_until_known("chair");
     assert!(!bench.is_read_again(&bench.folder, "chair"));

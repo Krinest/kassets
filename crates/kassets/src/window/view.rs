@@ -81,7 +81,7 @@ pub use limiting::{Goes, NoLimits, OnLimits, Set, Would};
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use losing::Losing;
-pub use made_of::OpenSource;
+pub use made_of::{OpenSource, UsedBy};
 #[cfg(test)]
 pub use marking::{Drawn, DrawnPoint};
 use marking::{Marking, Marks};
@@ -188,6 +188,8 @@ pub struct ModelView {
     lonely: Lonely,
     /// The last occurrence that what was chosen was in, still said while its line goes away.
     around: Option<Around>,
+    /// The models of the folder that place the one that is shown.
+    used_by: UsedBy,
     deciding: Deciding,
     scripting: Scripting,
     changing: Changing,
@@ -304,6 +306,7 @@ impl ModelView {
             occurrence: None,
             lonely: Lonely::default(),
             around: None,
+            used_by: UsedBy::default(),
             deciding: Deciding::new(cx),
             scripting: Scripting::default(),
             changing: Changing::new(cx),

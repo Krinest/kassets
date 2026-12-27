@@ -35,7 +35,8 @@ both themes. Starts a first script in an empty folder, lets it run, reads why a 
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
 one, hides them and takes that back, in both themes. Looks at a model that is made of others: its list,
 one of its occurrences, what it is made of, and a narrow window, in both themes. Chooses a part inside an occurrence,
-which says it, in both themes. Reads what there is to know about a model, goes to
+which says it, in both themes. Looks at the models that place others, in the list, the grid, their entry
+and the panel of what they place, and in a narrow list, in both themes. Reads what there is to know about a model, goes to
 several parts from one line and to the line of a script, in both themes. Types a limit of the project,
 saves it, reads which model goes over it, and looks at the page of a category and at a file that is not
 understood, in both themes. Checks a project, stops it, goes on, and goes to what it found, with
@@ -763,6 +764,17 @@ def occurrence_around_dark(binary, folder, home, environment, mouse):
 def occurrence_around_light(binary, folder, home, environment, mouse):
     with light(home):
         occurrence_around(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def assemblies_dark(binary, folder, home, environment, mouse):
+    assemblies(binary, folder, home, environment, mouse)
+
+
+@scene
+def assemblies_light(binary, folder, home, environment, mouse):
+    with light(home):
+        assemblies(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -4137,6 +4149,109 @@ def occurrence_around(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+# Four wheels, one of them wide, a handle that stays in its script, and a pallet.
+TROLLEY = """\
+local wheel = require("./parts/wheel")
+local pallet = require("./pallet")
+local handle = ka.model({ version = 1, make = function()
+	return ka.part("handle", { ka.box(0.05, 0.6, 0.05) })
+end })
+return ka.model({
+	version = 1,
+	make = function()
+		local one = wheel:make()
+		return ka.part("trolley", {
+			ka.part("deck", { ka.box(1, 0.05, 0.6):move(0, 0.2, 0) }),
+			one:move(-0.4, 0, -0.25):named("wheel_1"),
+			one:move(0.4, 0, -0.25):named("wheel_2"),
+			one:move(-0.4, 0, 0.25):named("wheel_3"),
+			wheel:make({ wide = true }):move(0.4, 0, 0.25):named("wheel_4"),
+			handle:make():move(0.5, 0.5, 0),
+			pallet:make():move(0, 0.25, 0),
+		})
+	end,
+})
+"""
+WHEEL = """\
+local hub = require("./hub")
+return ka.model({
+	version = 1,
+	settings = { ka.switch("wide", false) },
+	make = function(s)
+		local tyre = ka.part("tyre", { ka.box(s.wide and 0.2 or 0.1, 0.3, 0.3) })
+		return ka.part("wheel", { tyre, hub:make():named("hub") })
+	end,
+})
+"""
+HUB = """\
+return ka.model({ version = 1, make = function()
+	return ka.part("hub", { ka.box(0.12, 0.1, 0.1) })
+end })
+"""
+PALLET = """\
+return ka.model({ version = 1, make = function()
+	return ka.part("pallet", { ka.box(0.9, 0.12, 0.5) })
+end })
+"""
+
+
+def assemblies(binary, folder, home, environment, mouse, theme=""):
+    """Models that place others: their line in the list and in the grid, their entry in the column,
+    what uses a wheel in the panel, and the list at its narrowest."""
+    opened = pathlib.Path(home, "yard")
+    (opened / "carts/parts").mkdir(parents=True)
+    (opened / "old").mkdir()
+    (opened / "carts/trolley.luau").write_text(TROLLEY)
+    (opened / "carts/parts/wheel.luau").write_text(WHEEL)
+    (opened / "carts/parts/hub.luau").write_text(HUB)
+    (opened / "carts/pallet.luau").write_text(PALLET)
+    # Another one of the same name: the folder of the first stays beside what it places.
+    (opened / "old/trolley.luau").write_text(PALLET)
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    with Kassets(binary, folder, environment, opened) as window:
+        for y in range(420, 600, 12):
+            click(mouse, COLUMN + (WIDTH - COLUMN) // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("a model", 60, window.drawn)
+        # The pictures of the list, and with them what the scripts place.
+        time.sleep(5)
+        listed = window.shot(f"assemblies-list{theme}")
+        window.key("g")
+        window.shot(f"assemblies-grid{theme}")
+        window.key("g")
+        window.is_idle()
+
+        # What uses the wheel, in the panel of its tab.
+        window.find("wheel")
+        window.key("Down")
+        window.key("Return")
+        # The panel comes with the keyboard on its list: the whole model is its first line.
+        window.key("p")
+        window.key("Down")
+        # High enough for all that is said of it to be in sight.
+        screen(environment, WIDTH, 1300, 1)
+        used = window.shot(f"assemblies-used-by{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        changed = difference(listed, used, WIDTH - PANEL + 1)
+        print(f"the panel of the wheel: {changed:.2%} of it changed")
+        window.is_idle()
+
+        # The list at its narrowest, in the lowest window it is made for.
+        click(mouse, 29, TABS // 2)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        screen(environment, 900, 420, 1)
+        time.sleep(1)
+        window.shot(f"assemblies-narrow{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 # A lamp and a table that have a point each, and a hook in the wall.
 CORNER = """\
 local lamp = require("./lamp")
@@ -5300,6 +5415,7 @@ GROUPS = {
         same_dark,
         made_of_dark,
         occurrence_around_dark,
+        assemblies_dark,
         points_dark,
         volumes_dark,
         alone_dark,
@@ -5315,6 +5431,7 @@ GROUPS = {
         same_light,
         made_of_light,
         occurrence_around_light,
+        assemblies_light,
         points_light,
         volumes_light,
         alone_light,
