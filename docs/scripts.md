@@ -283,6 +283,7 @@ two. What is done is done in the order it is written.
 | `:paint(material)`, on a shape | |
 | `:warp(function)`, on a shape | Each point goes where the function says |
 | `:cut(point, way, { inside })`, on a shape | What is on the side that `way` points to is taken off, by the plane through `point`: [a cut](#a-cut). `nil` when nothing is left |
+| `:divided(length)`, on a shape | The same shape, with points enough for `:warp` to bend it: [no side of a triangle is longer](#a-shape-divided) than `length` |
 | `:named(name, { label })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
@@ -393,6 +394,26 @@ Kassets has no word for it.
 
 Twenty pieces of a shelf, each the shelf cut by the planes half way to the ten nearest of twenty points, take
 8 ms on CI, and 25 ms when its edges are round.
+
+#### A shape divided
+
+`shape:divided(length)` gives the same shape, with points enough for `:warp` to bend it: `:warp` moves the points there
+are, and a box has some at its edges only. No side of a triangle is longer than `length`, in metres, in light as in
+fine: the script says which one it wants with `s.detail`. A sheet of metal can then be dented.
+
+- **No crack.** Each side of the shape is cut in as many equal pieces as it takes for none to be longer than half the
+  length, and that is decided by the side alone, from the lower of its points, as where a cut crosses it: the two
+  faces on either side have the same points there, to the last bit. Inside a face, the points are on rows across it,
+  from the corner in front of its shortest side to that side, each row cut as finely, and the triangles that join two
+  rows are not longer than the length. A long thin face makes few triangles.
+- **The shape does not move**: same surface, same volume, same picture, same seams and same sharp edges. A point that
+  is added takes the light and the place on the picture of the side or of the face it is on: a round face does not
+  become rounder. What is inside a face stays smooth once it is bent.
+- **What it gives is plain triangles**, as what is left of [a cut](#a-cut): `:warp` and `:cut` take it as they take
+  that. Divided, bent then cut, or cut, divided then bent, a closed shape stays closed.
+- **How many triangles it makes is known before**: two rows that follow each other are joined by as many triangles as
+  they have pieces together, less one at each end they share. Over [the budget](#the-shapes), it is refused with that
+  number, and nothing is made; far over, with the number it makes at least, one for each row.
 
 ### A number of chance
 

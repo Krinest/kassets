@@ -1138,6 +1138,25 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::cut,
     },
     Function {
+        name: "divided",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[needed(
+            "length",
+            SIZE,
+            "The longest a side of a triangle may be, in metres, whatever s.detail is",
+        )],
+        options: &[],
+        gives: Gives::Shape,
+        says: "The same shape, with points enough for :warp to bend it: no side of a triangle is longer than the length.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):divided(0)",
+            "the length of :divided is 0: from 0.00001 to 1000000 metres",
+        )],
+        example: include_str!("api/examples/divided.luau"),
+        does: library::divided,
+    },
+    Function {
         name: "named",
         on: On::Part,
         group: Group::Things,
@@ -1152,7 +1171,7 @@ pub const FUNCTIONS: &[Function] = &[
         errors: &[
             mistake(
                 "ka.box(1, 1, 1):named(\"lid\")",
-                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\"",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"divided\"",
             ),
             mistake(
                 "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",

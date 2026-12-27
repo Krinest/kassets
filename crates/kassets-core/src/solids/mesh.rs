@@ -200,6 +200,47 @@ impl Mesh {
         Ok(mesh)
     }
 
+    /// How many triangles [`Mesh::divided`] makes at least, known at once: one for each row of each
+    /// face.
+    pub fn divided_least(&self, length: f64) -> u64 {
+        self.faces.iter().fold(0_u64, |sum, face| {
+            sum.saturating_add(Rows::new(&self.points, face.points, length).most())
+        })
+    }
+
+    /// How many triangles [`Mesh::divided`] makes, each row of each face looked at once.
+    pub fn divided_count(&self, length: f64) -> u64 {
+        self.faces.iter().fold(0_u64, |sum, face| {
+            let rows = Rows::new(&self.points, face.points, length);
+            sum.saturating_add(rows.count(&self.points, face.points, length))
+        })
+    }
+
+    /// The same, with points along its sides and inside its faces, so that no side of a triangle is
+    /// longer than `length`. Each side is cut by what it is alone: the faces on both sides of it have the
+    /// same points there, whatever their order. Inside a face, they are on rows of its own.
+    pub fn divided(&self, length: f64) -> Self {
+        let mut divider = Divider {
+            length,
+            points: self.points.clone(),
+            vertices: self.vertices.clone(),
+            faces: Vec::with_capacity(self.faces.len()),
+            sides: HashMap::new(),
+            laid: HashMap::new(),
+        };
+        for face in &self.faces {
+            divider.divide(face);
+        }
+        let mut mesh = Self::new(
+            &divider.points,
+            &divider.vertices,
+            divider.faces,
+            self.is_open,
+        );
+        mesh.cuts = self.cuts;
+        mesh
+    }
+
     /// Whether a closed shape holds a volume of the wrong sign.
     fn is_inside_out(&self) -> Result<bool, Refusal> {
         let centre = self.points.iter().sum::<DVec3>() / self.points.len() as f64;
@@ -260,6 +301,285 @@ impl Mesh {
             }
         }
         known.unwrap_or(false)
+    }
+}
+
+/// In how many equal pieces a side or a row is cut: as few as leave none longer than half the length.
+/// Two rows that follow each other are as near: a triangle between them is not longer than the length.
+fn pieces(from: DVec3, to: DVec3, length: f64) -> u64 {
+    // A number too large for it is over any budget.
+    ((from.distance(to) * 2.0 / length).ceil() as u64).max(1)
+}
+
+/// Where the point is that is `step` pieces from `from` on a side cut in `count`: found from the lower
+/// of its two points, as both faces of the side find it.
+fn on_side(points: &[DVec3], from: u32, to: u32, count: u64, step: u64) -> DVec3 {
+    let (low, high, step) = if from < to {
+        (from, to, step)
+    } else {
+        (to, from, count - step)
+    };
+    let (low, high) = (points[low as usize], points[high as usize]);
+    match step {
+        0 => low,
+        _ if step == count => high,
+        _ => low.lerp(high, step as f64 / count as f64),
+    }
+}
+
+/// How a face is cut: in rows across it, from the corner in front of its shortest side to that side,
+/// each in as many pieces as its length asks. A thin face makes few triangles, as thin as it is.
+struct Rows {
+    /// The corner they start from, then the two others, in the order of the face.
+    corners: [usize; 3],
+    /// The pieces of the sides from the first corner to the second and to the third, then of the side
+    /// across.
+    pieces: [u64; 3],
+}
+
+impl Rows {
+    fn new(points: &[DVec3], face: [u32; 3], length: f64) -> Self {
+        let place = |corner: usize| points[face[corner % 3] as usize];
+        let long = |side: usize| place(side).distance(place(side + 1));
+        let shortest = (0..3).min_by(|&a, &b| long(a).total_cmp(&long(b)));
+        let first = (shortest.unwrap_or(0) + 2) % 3;
+        let corners = [first, (first + 1) % 3, (first + 2) % 3];
+        let [a, b, c] = corners.map(place);
+        Self {
+            corners,
+            pieces: [
+                pieces(a, b, length),
+                pieces(a, c, length),
+                pieces(b, c, length),
+            ],
+        }
+    }
+
+    /// How many rows follow the first corner: as many as the pieces of the side from it that has most.
+    /// Each makes one triangle at least.
+    fn most(&self) -> u64 {
+        self.pieces[0].max(self.pieces[1])
+    }
+
+    /// The steps from the first corner of the two ends of a row, along both sides: never 0, so that no
+    /// row but the last lies along a side.
+    fn ends(&self, row: u64) -> (u64, u64) {
+        let most = self.most();
+        let step = |count: u64| (row * count).div_ceil(most);
+        (step(self.pieces[0]), step(self.pieces[1]))
+    }
+
+    /// How many triangles join the rows: one for each piece of two rows that follow each other, less
+    /// one at each end that they share.
+    fn count(&self, points: &[DVec3], face: [u32; 3], length: f64) -> u64 {
+        let [a, b, c] = self.corners.map(|corner| face[corner]);
+        let most = self.most();
+        let mut count = 0_u64;
+        let mut before = (0, 0, 0);
+        for row in 1..=most {
+            let (i, j) = self.ends(row);
+            let made = if row == most {
+                self.pieces[2]
+            } else {
+                let from = on_side(points, a, b, self.pieces[0], i);
+                let to = on_side(points, a, c, self.pieces[1], j);
+                pieces(from, to, length)
+            };
+            let shared = u64::from(before.0 == i) + u64::from(before.1 == j);
+            count = count.saturating_add((before.2 + made).saturating_sub(shared));
+            before = (i, j, made);
+        }
+        count
+    }
+}
+
+/// What dividing makes, as it goes.
+struct Divider {
+    length: f64,
+    points: Vec<DVec3>,
+    vertices: Vec<Vertex>,
+    faces: Vec<Face>,
+    /// The first of the points that cut a side, by its two points, the lower first. The others follow,
+    /// from the lower one.
+    sides: HashMap<(u32, u32), u32>,
+    /// The first of their vertices, by the vertices of the side in the same order.
+    laid: HashMap<(u32, u32), u32>,
+}
+
+/// A point and its vertex.
+type Drawn = (u32, u32);
+
+/// A point of a row, and the sides of its face that it is on, one bit each.
+type Node = (Drawn, u8);
+
+impl Divider {
+    /// A face cut in its rows, the triangles between them going from one side to the other.
+    fn divide(&mut self, face: &Face) {
+        let rows = Rows::new(&self.points, face.points, self.length);
+        let most = rows.most();
+        if most == 1 && rows.pieces[2] == 1 {
+            self.faces.push(face.clone());
+            return;
+        }
+        let [first, second, third] = rows.corners;
+        // The side from the first corner to the second is that of the first, and so on.
+        let to_second = self.side(face, first, rows.pieces[0] as usize);
+        let mut to_third = self.side(face, third, rows.pieces[1] as usize);
+        to_third.reverse();
+        let across = self.side(face, second, rows.pieces[2] as usize);
+        let bit = |side: usize| 1_u8 << side;
+        let is = |yes: bool, side: usize| if yes { bit(side) } else { 0 };
+        let mut upper: Vec<Node> = vec![(to_second[0], bit(first) | bit(third))];
+        for row in 1..=most {
+            let lower: Vec<Node> = if row == most {
+                let last = across.len() - 1;
+                let on = |step: usize| bit(second) | is(step == 0, first) | is(step == last, third);
+                across
+                    .iter()
+                    .enumerate()
+                    .map(|(step, &drawn)| (drawn, on(step)))
+                    .collect()
+            } else {
+                let (i, j) = rows.ends(row);
+                let (one, other) = (to_second[i as usize], to_third[j as usize]);
+                let [p, q] = [one, other].map(|(point, _)| self.points[point as usize]);
+                let count = pieces(p, q, self.length);
+                let mut lower = Vec::with_capacity(count as usize + 1);
+                lower.push((one, bit(first) | is(i == rows.pieces[0], second)));
+                for step in 1..count {
+                    let drawn = self.between(one, other, step as f64 / count as f64);
+                    lower.push((drawn, 0));
+                }
+                lower.push((other, bit(third) | is(j == rows.pieces[1], second)));
+                lower
+            };
+            self.join(face, &upper, &lower);
+            upper = lower;
+        }
+    }
+
+    /// The triangles between two rows that follow each other: each goes on along the row whose next
+    /// point is the nearer to its start, in shares of the row. Where both rows end at one point, one
+    /// triangle joins it to the next point of each: no triangle has three points of one row. A side of
+    /// the face is round if it was, and one inside it is: there was no edge there.
+    fn join(&mut self, face: &Face, upper: &[Node], lower: &[Node]) {
+        let (ups, downs) = (upper.len() - 1, lower.len() - 1);
+        let point = |node: Node| node.0.0;
+        let mut made: Vec<[Node; 3]> = Vec::with_capacity(ups + downs);
+        let (mut a, mut b) = (0, 0);
+        if point(upper[0]) == point(lower[0]) {
+            made.push([upper[0], lower[1], upper[1]]);
+            (a, b) = (1, 1);
+        }
+        let is_shut = point(upper[ups]) == point(lower[downs]);
+        let (last_up, last_down) = if is_shut {
+            (ups - 1, downs - 1)
+        } else {
+            (ups, downs)
+        };
+        while a < last_up || b < last_down {
+            let is_upper = b == last_down || (a < last_up && (a + 1) * downs <= (b + 1) * ups);
+            if is_upper {
+                made.push([upper[a], lower[b], upper[a + 1]]);
+                a += 1;
+            } else {
+                made.push([upper[a], lower[b], lower[b + 1]]);
+                b += 1;
+            }
+        }
+        if is_shut {
+            made.push([upper[a], lower[b], upper[ups]]);
+        }
+        for nodes in made {
+            let [x, y, z] = nodes.map(point);
+            if x == y || y == z || z == x {
+                continue;
+            }
+            let round = [0, 1, 2].map(|corner| {
+                let common = nodes[corner].1 & nodes[(corner + 1) % 3].1;
+                common == 0 || face.round[common.trailing_zeros() as usize]
+            });
+            self.faces.push(Face {
+                points: nodes.map(point),
+                spots: nodes.map(|((_, spot), _)| spot),
+                round,
+                area: DVec3::ZERO,
+                is_half: false,
+                cut: face.cut,
+                mark: face.mark,
+            });
+        }
+    }
+
+    /// The points of a side of a face cut in `count` pieces, from its corner to the next one, both
+    /// included. Those between are made once, from the lower of its points, as where a cut crosses a
+    /// side: both faces have them to the last bit.
+    fn side(&mut self, face: &Face, side: usize, count: usize) -> Vec<Drawn> {
+        let (one, other) = (side, (side + 1) % 3);
+        let is_up = face.points[one] < face.points[other];
+        let (low, high) = if is_up { (one, other) } else { (other, one) };
+        let (p, q) = (face.points[low], face.points[high]);
+        let (s, t) = (face.spots[low], face.spots[high]);
+        let share = |step: usize| step as f64 / count as f64;
+        let first = match self.sides.entry((p, q)) {
+            Entry::Occupied(known) => *known.get(),
+            Entry::Vacant(new) => {
+                let first = self.points.len() as u32;
+                for step in 1..count {
+                    let place = on_side(&self.points, p, q, count as u64, step as u64);
+                    self.points.push(place);
+                }
+                *new.insert(first)
+            }
+        };
+        let laid = match self.laid.entry((s, t)) {
+            Entry::Occupied(known) => *known.get(),
+            Entry::Vacant(new) => {
+                let laid = self.vertices.len() as u32;
+                let (s, t) = (self.vertices[s as usize], self.vertices[t as usize]);
+                for step in 1..count {
+                    let share = share(step);
+                    self.vertices.push(Vertex {
+                        place: self.points[first as usize + step - 1],
+                        // That of the side: a point on a round face makes it no rounder.
+                        normal: s.normal.lerp(t.normal, share).normalize_or(s.normal),
+                        uv: s.uv.lerp(t.uv, share),
+                        around: s.around + (t.around - s.around) * share,
+                    });
+                }
+                *new.insert(laid)
+            }
+        };
+        let drawn = |step: usize| -> Drawn {
+            match step {
+                0 => (p, s),
+                _ if step == count => (q, t),
+                _ => (first + step as u32 - 1, laid + step as u32 - 1),
+            }
+        };
+        let steps: Vec<Drawn> = (0..=count).map(drawn).collect();
+        if is_up {
+            steps
+        } else {
+            steps.into_iter().rev().collect()
+        }
+    }
+
+    /// A point of a row, at a share of it from one end, and its vertex: the face is flat between them.
+    fn between(&mut self, one: Drawn, other: Drawn, share: f64) -> Drawn {
+        let place = self.points[one.0 as usize].lerp(self.points[other.0 as usize], share);
+        self.points.push(place);
+        let (s, t) = (
+            self.vertices[one.1 as usize],
+            self.vertices[other.1 as usize],
+        );
+        self.vertices.push(Vertex {
+            place,
+            normal: s.normal.lerp(t.normal, share).normalize_or(s.normal),
+            uv: s.uv.lerp(t.uv, share),
+            around: s.around + (t.around - s.around) * share,
+        });
+        (self.points.len() as u32 - 1, self.vertices.len() as u32 - 1)
     }
 }
 

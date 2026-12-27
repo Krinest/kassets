@@ -14,6 +14,8 @@ use super::again::{came, saved};
 use super::scripts::{a_box, running};
 use super::*;
 
+const UNREADABLE: &str = "-- unreadable";
+
 /// Reads `-- places <path or name> <times>` in a script, and counts the pictures it makes. A script that
 /// says `-- unreadable` cannot be read.
 struct Placer(Arc<AtomicUsize>);
@@ -22,7 +24,7 @@ impl Maker for Placer {
     fn make(&mut self, _: &Folder, path: &Path, _: Filter, _: &dyn Fn() -> bool) -> Made {
         self.0.fetch_add(1, Ordering::Relaxed);
         let text = fs::read_to_string(path).unwrap_or_default();
-        if text.contains("-- unreadable") {
+        if text.contains(UNREADABLE) {
             return Made::Failed("it cannot be read".into());
         }
         let lines = text
@@ -104,7 +106,8 @@ fn placing(
     (bench, made)
 }
 
-/// The folder of these scripts, opened, once what the first one places is known.
+/// The folder of these scripts, opened, once what each one places is known, but for those that cannot be
+/// read.
 fn opened(
     files: &[(&str, String)],
     cache: Option<&Path>,
@@ -120,7 +123,9 @@ fn opened(
     }
     let folder = fs::canonicalize(folder).unwrap();
     bench.open(&folder);
-    bench.knows(&folder.join(files[0].0));
+    for (name, _) in files.iter().filter(|(_, text)| !text.contains(UNREADABLE)) {
+        bench.knows(&folder.join(name));
+    }
     (bench, folder)
 }
 
@@ -176,7 +181,7 @@ fn a_model_that_places_others_says_which_ones(cx: &mut TestAppContext) {
     fs::create_dir_all(other.parent().unwrap()).unwrap();
     fs::write(&other, script(&[])).unwrap();
     bench.changed(&came(&other));
-    bench.settle();
+    bench.knows(&other);
     assert_eq!(bench.label(&format!("{row}-folder")), "carts");
     assert_eq!(bench.placed_line(&folder, TROLLEY), "wheel · handle · +2");
 }
@@ -254,7 +259,7 @@ fn no_script_runs_for_the_list(cx: &mut TestAppContext) {
     assert_eq!(bench.placed_line(&folder, TROLLEY), "wheel · handle · +2");
     assert_eq!(made.load(Ordering::Relaxed), 0);
     // Nothing was run: the project is not trusted.
-    assert!(bench.is_asked_to_run());
+    bench.wait("the question", Bench::is_asked_to_run);
 }
 
 #[gpui_kit::test]
@@ -280,7 +285,7 @@ fn the_line_goes_when_the_script_places_nothing_any_more(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn an_open_model_says_what_uses_it(cx: &mut TestAppContext) {
     let mut files = trolley();
-    files.push(("cart.luau", format!("{}\n-- unreadable", a_box("1"))));
+    files.push(("cart.luau", format!("{}\n{UNREADABLE}", a_box("1"))));
     let (mut bench, folder) = opened(&files, None, cx);
     bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
