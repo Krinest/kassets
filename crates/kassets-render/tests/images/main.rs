@@ -1,6 +1,7 @@
 //! Pictures drawn without a window and compared (see docs/image-tests.md).
 
 mod changes;
+mod clear;
 mod colours;
 mod compare;
 mod export;
