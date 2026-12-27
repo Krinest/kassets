@@ -2,10 +2,11 @@
 //! are one is known without looking at how near they are, and its faces keep the picture and the
 //! normals of the shape they were cut from: two pieces of one cut are lit as the whole.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use glam::{DVec2, DVec3};
+use glam::{DVec2, DVec3, I64Vec3};
 
 use super::caps::{at_most_with_holes, cut_holed};
 use super::skin::{Face, Geometry, Plane, Source, Spot, Vertex, finish, split};
@@ -138,6 +139,7 @@ impl Mesh {
             return Ok(Cut::All);
         }
         let cut = self.cuts + 1;
+        cutter.weld();
         if !self.is_open {
             cutter.close(way, cut, mark)?;
         }
@@ -377,6 +379,57 @@ impl Cutter {
         (point, vertex)
     }
 
+    /// Points of the plane nearer to each other than [`NEAR`] are one, the first of them by its number:
+    /// two sides of the shape that are almost one meet the plane almost at one point, and a triangle
+    /// between those would have no area. Both pieces of one cut have the same points there.
+    fn weld(&mut self) {
+        let cell = |at: DVec3| (at / NEAR).floor().as_i64vec3();
+        let mut grid: HashMap<I64Vec3, Vec<u32>> = HashMap::new();
+        let mut one: Vec<u32> = (0..self.points.len() as u32).collect();
+        let mut is_welded = false;
+        for (point, &at) in self.points.iter().enumerate() {
+            if self.sides[point] != 0.0 {
+                continue;
+            }
+            let near = cell(at);
+            let mut found = None;
+            for step in 0..27_i64 {
+                let by = I64Vec3::new(step % 3 - 1, step / 3 % 3 - 1, step / 9 - 1);
+                let Some(known) = grid.get(&(near + by)) else {
+                    continue;
+                };
+                let points = &self.points;
+                found = known
+                    .iter()
+                    .copied()
+                    .find(|&other| points[other as usize].distance(at) < NEAR);
+                if found.is_some() {
+                    break;
+                }
+            }
+            match found {
+                Some(other) => {
+                    one[point] = other;
+                    is_welded = true;
+                }
+                None => grid.entry(near).or_default().push(point as u32),
+            }
+        }
+        if !is_welded {
+            return;
+        }
+        for face in &mut self.faces {
+            face.points = face.points.map(|point| one[point as usize]);
+            for (&spot, &point) in face.spots.iter().zip(&face.points) {
+                self.vertices[spot as usize].place = self.points[point as usize];
+            }
+        }
+        self.faces.retain(|face| {
+            let [a, b, c] = face.points;
+            a != b && b != c && c != a
+        });
+    }
+
     /// Closes what a cut opened with flat faces: the sides of the faces that are kept that no other one
     /// goes along the other way, joined by their points, are outlines and holes.
     fn close(&mut self, way: DVec3, cut: u32, mark: u32) -> Result<(), Refusal> {
@@ -433,22 +486,23 @@ impl Cutter {
             rings.push(ring);
         }
 
-        // Flat, turning anticlockwise when seen from where `way` points to.
-        let across = way.any_orthonormal_vector();
-        let up = way.cross(across);
-        let count = edges.len() as f64;
-        let centre = edges
-            .iter()
-            .map(|edge| self.points[edge.0 as usize])
-            .sum::<DVec3>()
-            / count;
+        // Both pieces of one cut are closed by the same triangles, turned the other way: they are
+        // found seen from the same side of the plane, whichever is kept, and turning anticlockwise
+        // there.
+        let is_seen = way.to_array() > [0.0; 3];
+        let seen = if is_seen { way } else { -way };
+        let across = seen.any_orthonormal_vector();
+        let up = seen.cross(across);
         let flat = |point: u32| {
-            let p = self.points[point as usize] - centre;
+            let p = self.points[point as usize];
             DVec2::new(p.dot(across), p.dot(up))
         };
         let mut loops: Vec<Loop> = Vec::with_capacity(rings.len());
-        for ring in &rings {
-            if let Some(found) = Loop::new(ring, flat) {
+        for mut ring in rings {
+            if !is_seen {
+                ring.reverse();
+            }
+            if let Some(found) = Loop::new(&ring, flat) {
                 loops.push(found);
             }
         }
@@ -465,13 +519,19 @@ impl Cutter {
             let (outline, _) = smallest.ok_or_else(crossed)?;
             holes_of[outline].push(index);
         }
+        let first =
+            |one: &usize, other: &usize| leftmost(loops[*one].flat[0], loops[*other].flat[0]);
+        for holes in &mut holes_of {
+            holes.sort_by(first);
+        }
+        let mut outlines: Vec<usize> = (0..loops.len())
+            .filter(|&index| loops[index].area > 0.0)
+            .collect();
+        outlines.sort_by(first);
         let plane = Plane::facing(way);
-        for (index, outline) in loops.iter().enumerate() {
-            if outline.area <= 0.0 {
-                continue;
-            }
+        for index in outlines {
             let group = || iter_group(&loops, index, &holes_of[index]);
-            let size: usize = group().map(|one| one.kept.len()).sum();
+            let size: usize = group().map(|one| one.count).sum();
             at_most_with_holes(size)
                 .map_err(|refusal| Refusal::new(format!("where it is cut, {}", refusal.what)))?;
             let mut points = Vec::with_capacity(size);
@@ -494,21 +554,21 @@ impl Cutter {
                 if a == b || b == c || c == a {
                     continue;
                 }
-                self.add_closing([a, b, c], &between, &plane, cut, mark);
+                self.add_closing([a, b, c], &between, &plane, !is_seen, (cut, mark));
             }
         }
         Ok(())
     }
 
     /// A face that closes a cut, with the points that were left out of its sides because they are on
-    /// them.
+    /// them. Turned the other way when it is `back`.
     fn add_closing(
         &mut self,
         corners: [u32; 3],
         between: &HashMap<(u32, u32), &[u32]>,
         plane: &Plane,
-        cut: u32,
-        mark: u32,
+        back: bool,
+        (cut, mark): (u32, u32),
     ) {
         let chain = |from: u32, to: u32| -> Vec<u32> {
             if let Some(chain) = between.get(&(from, to)) {
@@ -557,7 +617,8 @@ impl Cutter {
                     .collect()
             }
         };
-        for points in fans {
+        for [a, b, c] in fans {
+            let points = if back { [a, c, b] } else { [a, b, c] };
             let spots = points.map(|point| self.closing_vertex(point, plane));
             self.faces.push(Face {
                 points,
@@ -591,11 +652,13 @@ impl Cutter {
     }
 }
 
-/// The outline or the hole of a cut, without the points that are on the line between their
-/// neighbours.
+/// The outline or the hole of a cut, without the points that are on the line between the corners
+/// around them.
 struct Loop {
     kept: Vec<u32>,
     flat: Vec<DVec2>,
+    /// Its points, those that are left out included.
+    count: usize,
     /// Twice its area: more than 0 for an outline, less for a hole.
     area: f64,
     /// The points left out between two that are kept, in the order of the loop.
@@ -603,52 +666,58 @@ struct Loop {
 }
 
 impl Loop {
-    /// None when nothing of it is left.
+    /// From its leftmost point, which is a corner, each side goes on as long as the points it passes
+    /// stay on it: a point is left out only when it is near the side that is kept. None when nothing
+    /// of it is left.
     fn new(ring: &[u32], flat: impl Fn(u32) -> DVec2) -> Option<Self> {
         let count = ring.len();
         let places: Vec<DVec2> = ring.iter().map(|&point| flat(point)).collect();
-        let is_straight = |at: usize| {
-            let (before, here, after) = (
-                places[(at + count - 1) % count],
-                places[at],
-                places[(at + 1) % count],
-            );
-            let line = after - before;
+        let first = (0..count).min_by(|&a, &b| leftmost(places[a], places[b]))?;
+        let at = |step: usize| (first + step) % count;
+        let goes_through = |from: usize, to: usize| {
+            let start = places[at(from)];
+            let line = places[at(to)] - start;
             let length = line.length();
+            let mut along = 0.0;
             length > 0.0
-                && (here - before).perp_dot(line).abs() <= STRAIGHT * length
-                && (here - before).dot(after - here) > 0.0
+                && (from + 1..to).all(|step| {
+                    let p = places[at(step)] - start;
+                    let now = p.dot(line);
+                    let is_on = p.perp_dot(line).abs() <= STRAIGHT * length
+                        && now > along
+                        && now < length * length;
+                    along = now;
+                    is_on
+                })
         };
-        let straight: Vec<bool> = (0..count).map(is_straight).collect();
-        let first = straight.iter().position(|&is| !is)?;
+        let mut corners = vec![0];
+        let mut from = 0;
+        for step in 2..=count {
+            if !goes_through(from, step) {
+                corners.push(step - 1);
+                from = step - 1;
+            }
+        }
+        if corners.len() < 3 {
+            return None;
+        }
         let mut loop_ = Self {
-            kept: Vec::new(),
-            flat: Vec::new(),
+            kept: Vec::with_capacity(corners.len()),
+            flat: Vec::with_capacity(corners.len()),
+            count,
             area: 0.0,
             between: Vec::new(),
         };
-        let mut left_out = Vec::new();
-        for step in 0..=count {
-            let at = (first + step) % count;
-            if straight[at] {
-                left_out.push(ring[at]);
-                continue;
-            }
-            if let Some(&last) = loop_.kept.last()
-                && !left_out.is_empty()
-            {
+        for (index, &corner) in corners.iter().enumerate() {
+            let next = corners.get(index + 1).copied().unwrap_or(count);
+            loop_.kept.push(ring[at(corner)]);
+            loop_.flat.push(places[at(corner)]);
+            if next > corner + 1 {
+                let left_out = (corner + 1..next).map(|step| ring[at(step)]).collect();
                 loop_
                     .between
-                    .push(((last, ring[at]), std::mem::take(&mut left_out)));
+                    .push(((ring[at(corner)], ring[at(next)]), left_out));
             }
-            if step == count {
-                break;
-            }
-            loop_.kept.push(ring[at]);
-            loop_.flat.push(places[at]);
-        }
-        if loop_.kept.len() < 3 {
-            return None;
         }
         let next = loop_.flat.iter().cycle().skip(1);
         loop_.area = loop_
@@ -659,6 +728,11 @@ impl Loop {
             .sum();
         (loop_.area.abs() >= NEAR * NEAR).then_some(loop_)
     }
+}
+
+/// Which of two points is farther to the left, then lower.
+fn leftmost(one: DVec2, other: DVec2) -> Ordering {
+    one.x.total_cmp(&other.x).then(one.y.total_cmp(&other.y))
 }
 
 /// An outline, then its holes.
