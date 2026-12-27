@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::{Args, ValueEnum};
 use kassets_core::changes::text::read_zone;
 use kassets_core::changes::{Changes, Choices, Given, Known, Places};
-use kassets_core::made_of::MadeOf;
+use kassets_core::made_of::{MadeOf, ModelKind};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
@@ -203,6 +203,8 @@ pub struct Opened {
     pub lines: Option<Lines>,
     /// What the parts of a script came from, before the changes.
     pub made_of: MadeOf,
+    /// What the script says its model is. None for a file, and for a script that says nothing.
+    pub kind: Option<ModelKind>,
 }
 
 impl Opened {
@@ -236,6 +238,7 @@ impl Asked<'_> {
             settings: Vec::new(),
             lines: None,
             made_of: MadeOf::default(),
+            kind: None,
         })
     }
 
@@ -271,6 +274,7 @@ impl Asked<'_> {
             settings: made.settings,
             lines: Some(made.lines),
             made_of: made.made_of,
+            kind: made.kind,
         })
     }
 

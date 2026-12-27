@@ -177,6 +177,8 @@ pub enum FindingKind {
     SideNotSure,
     /// The model goes over a limit of its project.
     OverLimit,
+    /// A script says that its model is an asset, or an assembly, and it is not.
+    WrongKind,
 }
 
 impl FindingKind {
@@ -208,7 +210,7 @@ impl FindingKind {
             | Self::SettingUnmet
             | Self::NotTried
             | Self::SideNotSure => false,
-            Self::OverLimit => true,
+            Self::OverLimit | Self::WrongKind => true,
         }
     }
 
@@ -245,7 +247,8 @@ impl FindingKind {
             | Self::SettingUnmet
             | Self::NotTried
             | Self::SideNotSure
-            | Self::OverLimit => return None,
+            | Self::OverLimit
+            | Self::WrongKind => return None,
         };
         Some(format!("{count} {what}"))
     }

@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use kassets_core::facts::Size;
-use kassets_core::made_of::Placed;
+use kassets_core::made_of::{ModelKind, Placed};
 use kassets_core::{Folder, Sources};
 use kassets_render::thumbnails::{Cache, HEIGHT, Made, Maker, Thumbnail, Thumbnails, WIDTH};
 use kassets_render::{Filter, Picture};
@@ -196,7 +196,8 @@ fn a_closed_pipe_is_not_an_error() {
     assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
 }
 
-/// Says that each script places four wheels, as the window would have read it, without running it.
+/// Says that each script is an assembly that places four wheels, as the window would have read it,
+/// without running it.
 struct Wheels;
 
 impl Maker for Wheels {
@@ -213,6 +214,7 @@ impl Maker for Wheels {
         };
         let sources = Sources {
             placed: vec![wheel],
+            kind: Some(ModelKind::Assembly),
             ..Sources::default()
         };
         let size = Size {
@@ -273,6 +275,7 @@ fn a_search_finds_an_assembly_by_what_it_places() {
     let places =
         json!({"trolley.luau": [{"path": "parts/wheel.luau", "name": "wheel", "times": 4}]});
     assert_eq!(said["places"], places);
+    assert_eq!(said["kinds"], json!({"trolley.luau": "assembly"}));
 
     // Once the script changed, what was kept is no longer what it places.
     let script = "local ka = require('@ka')\nreturn ka.model({ name = 'trolley' })";

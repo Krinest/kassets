@@ -423,7 +423,7 @@ impl Words {
             Some(Worst::Unread)
         } else if !checked.broken.is_empty() {
             Some(Worst::Broken)
-        } else if kinds.any(|kind| kind == FindingKind::OverLimit) {
+        } else if kinds.any(FindingKind::is_error) {
             Some(Worst::OverLimit)
         } else {
             // One that is only an animation is no model, and has its own place in the column.

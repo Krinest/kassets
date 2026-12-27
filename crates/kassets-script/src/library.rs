@@ -10,6 +10,7 @@ use std::sync::Arc;
 use kassets_core::changes::Tint;
 use kassets_core::folder::FolderError;
 use kassets_core::glam::Vec3;
+use kassets_core::made_of::ModelKind;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
 use kassets_core::{Folder, Role, is_texture, unsaved};
@@ -871,8 +872,11 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         given_back: Cell::default(),
         file: None,
     };
+    // The word was checked.
+    let kind = call.text("kind").and_then(ModelKind::of_word);
     let making = Making {
         settings,
+        kind,
         make: Some(make),
         home: Rc::new(home),
     };
@@ -897,6 +901,7 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     let making = Making {
         settings: Vec::new(),
+        kind: None,
         make: None,
         home: Rc::new(home),
     };
