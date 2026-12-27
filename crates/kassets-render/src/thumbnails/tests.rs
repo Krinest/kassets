@@ -153,7 +153,7 @@ impl Maker for Actor {
         _: &Folder,
         path: &Path,
         go_on: &dyn Fn() -> bool,
-    ) -> Option<Option<Size>> {
+    ) -> Option<Option<Measures>> {
         let model = name(path);
         let end = self.stage.pass(&model);
         if !go_on() {
@@ -161,7 +161,10 @@ impl Maker for Actor {
         }
         self.stage.script.lock().unwrap().measured.push(model);
         assert!(!matches!(end, End::Panic), "no luck");
-        Some((!matches!(end, End::Failed)).then(|| size_of(path)))
+        Some((!matches!(end, End::Failed)).then(|| Measures {
+            size: Some(size_of(path)),
+            placed: Vec::new(),
+        }))
     }
 }
 

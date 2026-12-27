@@ -20,6 +20,7 @@ mod line;
 mod listing;
 mod looks;
 mod pixels;
+mod placing;
 mod recent;
 mod references;
 mod retrying;
@@ -482,6 +483,7 @@ impl Library {
             this.keep_references(cx);
             this.follow_settings(cx);
             this.follow_limited(cx);
+            this.tell_users(cx);
         });
         let sized = cx.observe_window_bounds(window, |this, window, cx| this.resized(window, cx));
         let closed = cx.on_release(|this, cx| {
@@ -818,6 +820,7 @@ impl Library {
         self.choose_first(true, cx);
         self.say_count(cx);
         self.sort_shapes(cx);
+        self.follow_placed(cx);
         self.read_categories(cx);
         self.corrected_again(cx);
         self.catch_up(cx);

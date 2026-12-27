@@ -122,7 +122,11 @@ fn a_size_that_makes_no_sense_is_none() {
     let bench = Bench::new();
     let folder = bench.folder();
     let path = bench.write("stool.glb", b"not a model");
-    let old = version(&folder, &path);
+    // As it was before sizes were kept, and what a model places.
+    let old = Version {
+        placed: None,
+        ..version(&folder, &path)
+    };
     let size = Size {
         width: 0.4,
         depth: 0.4,
@@ -143,7 +147,7 @@ fn a_size_that_makes_no_sense_is_none() {
         })));
         assert_eq!(find().size, None, "{wrong}");
         // It gets a right one, without the picture.
-        assert!(cache.keep_size(&folder, &path, Filter::Smooth, &of(size)));
+        assert!(cache.keep_measures(&folder, &path, Filter::Smooth, &of(size)));
         assert_eq!(find().size, Some(size), "{wrong}");
     }
 
@@ -160,12 +164,94 @@ fn a_size_that_makes_no_sense_is_none() {
         model: Stamp { size: 1, date: 1 },
         ..of(size)
     };
-    assert!(cache.keep_size(&folder, &path, Filter::Smooth, &other));
+    assert!(cache.keep_measures(&folder, &path, Filter::Smooth, &other));
     assert_eq!(fs::read(&file).unwrap(), before);
     // Nor is one made of nothing.
     fs::remove_file(&file).unwrap();
-    assert!(cache.keep_size(&folder, &path, Filter::Smooth, &of(size)));
+    assert!(cache.keep_measures(&folder, &path, Filter::Smooth, &of(size)));
     assert!(!file.exists());
+}
+
+fn wheel() -> Placed {
+    Placed {
+        path: Some("parts/wheel.luau".into()),
+        name: "wheel".to_owned(),
+        times: 4,
+    }
+}
+
+#[test]
+fn what_a_model_places_is_kept_with_its_picture() {
+    let bench = Bench::new();
+    let folder = bench.folder();
+    let path = bench.write("trolley.luau", b"return ka.model({})");
+    let handle = Placed {
+        path: None,
+        name: "trolley:3".to_owned(),
+        times: 1,
+    };
+    let placed: Arc<[Placed]> = Arc::from([wheel(), handle]);
+    let with = |placed: Option<Arc<[Placed]>>| Version {
+        placed,
+        ..version(&folder, &path)
+    };
+    let cache = &bench.cache;
+    let keep =
+        |version: &Version| cache.keep(&folder, &path, Filter::Smooth, version, &picture(90));
+    let find = || {
+        cache
+            .find(&folder, &path, Filter::Smooth, false)
+            .map(|(version, _)| version)
+    };
+
+    assert!(keep(&with(Some(placed.clone()))));
+    assert_eq!(find().unwrap().placed, Some(placed.clone()));
+    // The command line reads it without the picture, whichever way the textures look.
+    assert_eq!(cache.placed(&folder, &path), Some(placed.clone()));
+    let file = cache.file(&folder, &path, Filter::Smooth);
+    fs::rename(&file, cache.file(&folder, &path, Filter::Sharp)).unwrap();
+    assert_eq!(cache.placed(&folder, &path), Some(placed.clone()));
+    fs::remove_file(cache.file(&folder, &path, Filter::Sharp)).unwrap();
+
+    // One that places nothing says it, and one from before says nothing: it is not known.
+    assert!(keep(&with(Some(Arc::from([])))));
+    assert_eq!(cache.placed(&folder, &path).as_deref(), Some(&[][..]));
+    assert!(keep(&with(None)));
+    assert!(find().is_some_and(|version| version.placed.is_none()));
+    assert_eq!(cache.placed(&folder, &path), None);
+    // It is given what it places once it is read again, and the picture stays.
+    assert!(cache.keep_measures(&folder, &path, Filter::Smooth, &with(Some(placed.clone()))));
+    assert_eq!(cache.placed(&folder, &path), Some(placed.clone()));
+
+    // A model that changed is not known any more.
+    bench.write("trolley.luau", b"return ka.model({ version = 1 })");
+    assert_eq!(cache.placed(&bench.folder(), &path), None);
+}
+
+#[test]
+fn a_placed_model_outside_the_folder_is_refused() {
+    let bench = Bench::new();
+    let folder = bench.folder();
+    let path = bench.write("trolley.luau", b"return ka.model({})");
+    for outside in ["../models/table.luau", "/dev/null"] {
+        let placed = Placed {
+            path: Some(outside.into()),
+            ..wheel()
+        };
+        let version = Version {
+            placed: Some(Arc::from([placed])),
+            ..version(&folder, &path)
+        };
+        let bytes = bench.cache.written(&folder, &path, &version, &picture(90));
+        fs::write(
+            bench.cache.file(&folder, &path, Filter::Smooth),
+            bytes.unwrap(),
+        )
+        .unwrap();
+        let found = bench.cache.find(&folder, &path, Filter::Smooth, false);
+        assert!(found.is_none(), "{outside}");
+        assert_eq!(bench.cache.placed(&folder, &path), None, "{outside}");
+    }
 }
 
 /// The names of those kept before there was a choice: after the update, none is made again.
@@ -259,6 +345,7 @@ fn a_file_that_is_not_what_was_written_is_not_there() {
             names: Vec::new(),
             pictures: version.pictures,
             size: None,
+            placed: None,
         };
         write(&of(&path, &version, &unshown));
         assert!(!is_there(), "{outside}");
@@ -343,6 +430,7 @@ fn how_long_the_pictures_of_a_folder_take_to_find_again() {
             files: files.clone(),
             missing: Vec::new(),
             names: vec!["wood".to_owned()],
+            ..Sources::default()
         };
         let version = Version::new(&folder, path, Stamp::of(path), sources, later());
         assert!(

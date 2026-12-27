@@ -1,5 +1,5 @@
-//! The column at the left of the list: every model, the favourites, those whose size is corrected, the
-//! variants, the checks, the categories with their counts, then the files that are no models and those
+//! The column at the left of the list: every model, the favourites, the assemblies, those whose size is
+//! corrected, the variants, the checks, the categories with their counts, then the files that are no models and those
 //! that have no shape. One of them is chosen, and the list is about it. The categories are changed here:
 //! they take the models that are dropped on them, go one into another, and are renamed in place. What they
 //! are is said by [`Shelf`](super::shelf::Shelf), and every change goes through `filing`.
@@ -39,6 +39,7 @@ const PLACE: f32 = 36.0;
 
 const NEW: &str = "New category";
 const FAVOURITES: &str = "Favourites";
+const ASSEMBLIES: &str = "Assemblies";
 const FILES: &str = "Files";
 const ANIMATIONS: &str = "Animations";
 const VARIANTS: &str = "Variants";
@@ -51,6 +52,8 @@ pub enum Entry {
     #[default]
     All,
     Favourites,
+    /// The models that place others.
+    Assemblies,
     /// Those whose size the project corrects, by what corrects them.
     Corrected,
     /// Those of every model, together by model.
@@ -151,6 +154,7 @@ impl Library {
             Entry::Category(id) => self.filing.shelf.get(id).map(|kind| kind.name.as_str()),
             Entry::All
             | Entry::Favourites
+            | Entry::Assemblies
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
@@ -174,6 +178,7 @@ impl Library {
     pub(super) fn chosen_name(&self) -> Option<&str> {
         match self.column.chosen {
             Entry::Favourites => Some(FAVOURITES),
+            Entry::Assemblies => Some(ASSEMBLIES),
             Entry::Corrected => Some(CORRECTED),
             Entry::Variants => Some(VARIANTS),
             Entry::Checks => Some(CHECKS),
@@ -218,6 +223,7 @@ impl Library {
         match self.column.chosen {
             Entry::All | Entry::Checks => Part::Models,
             Entry::Favourites => Part::Favourites,
+            Entry::Assemblies => Part::Assemblies,
             Entry::Corrected => Part::Corrected,
             Entry::Variants => Part::Variants,
             Entry::Files => Part::Files,
@@ -262,6 +268,7 @@ impl Library {
         let is_empty = match self.column.chosen {
             Entry::Files => self.rows.files().next().is_none(),
             Entry::Favourites => !self.rows.has_favourite(),
+            Entry::Assemblies => !self.rows.has_assembly(),
             // A script that is started there is on its way.
             Entry::Category(id) if self.rows.are_apart() && self.starting.fresh.is_none() => shelf
                 .index_of(id)
@@ -359,6 +366,13 @@ impl Library {
     /// The list is about every model once there is no favourite any more.
     pub(super) fn leave_no_favourite(&mut self, cx: &mut Context<Self>) {
         if self.column.chosen == Entry::Favourites && !self.rows.has_favourite() {
+            self.look_in(Entry::All, cx);
+        }
+    }
+
+    /// The same once nothing that is known places another model any more.
+    pub(super) fn leave_no_assembly(&mut self, cx: &mut Context<Self>) {
+        if self.column.chosen == Entry::Assemblies && !self.rows.has_assembly() {
             self.look_in(Entry::All, cx);
         }
     }
@@ -489,6 +503,7 @@ impl Library {
                 None => return,
             },
             Entry::Favourites
+            | Entry::Assemblies
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
@@ -554,6 +569,10 @@ impl Library {
         if counts.favourites > 0 || self.column.chosen == Entry::Favourites {
             let favourites = line(Entry::Favourites, FAVOURITES, counts.favourites);
             lines.push(("favourites".to_owned(), favourites));
+        }
+        if counts.assemblies > 0 || self.column.chosen == Entry::Assemblies {
+            let assemblies = line(Entry::Assemblies, ASSEMBLIES, counts.assemblies);
+            lines.push(("assemblies".to_owned(), assemblies));
         }
         if counts.corrected > 0 || self.column.chosen == Entry::Corrected {
             let corrected = line(Entry::Corrected, CORRECTED, counts.corrected);
@@ -714,6 +733,7 @@ impl Library {
         let (id, glyph) = match entry {
             Entry::All => ("column-all".to_owned(), Some("layout-grid")),
             Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
+            Entry::Assemblies => ("column-assemblies".to_owned(), Some("component")),
             Entry::Corrected => ("column-corrected".to_owned(), Some("scaling")),
             Entry::Variants => ("column-variants".to_owned(), Some("bookmark")),
             Entry::Checks => ("column-checks".to_owned(), Some("list-checks")),
@@ -744,7 +764,8 @@ impl Library {
                 let around = div().on_mouse_down(MouseButton::Right, open);
                 return around.child(row).into_any_element();
             }
-            Entry::Corrected
+            Entry::Assemblies
+            | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
             | Entry::Files

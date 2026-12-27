@@ -1,5 +1,6 @@
 //! What the model that is shown is made of: the sign of an occurrence in the list of the parts, what the
-//! one that is chosen came from, and each source under the numbers of the whole model.
+//! one that is chosen came from, and each source under the numbers of the whole model. Under them, the
+//! models of the folder that place it.
 
 use std::path::PathBuf;
 
@@ -28,6 +29,14 @@ const LISTED: usize = 12;
 
 /// The model that a script gives is asked for, in its own tab.
 pub struct OpenSource(pub PathBuf);
+
+/// The models of the folder that place the one that is shown, by name with their paths, as the window
+/// knows them, and how many it does not know yet: they may be among them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UsedBy {
+    pub users: Vec<(SharedString, PathBuf)>,
+    pub unknown: usize,
+}
 
 impl EventEmitter<OpenSource> for ModelView {}
 
@@ -213,6 +222,93 @@ impl ModelView {
             .px(px(14.0))
             .pb(px(10.0));
         Some(block.ui_text().child(title).children(listed).children(more))
+    }
+}
+
+impl ModelView {
+    /// The models that place the one that is shown are these now.
+    pub fn is_used_by(&mut self, used_by: UsedBy, cx: &mut Context<Self>) {
+        if self.used_by != used_by {
+            self.used_by = used_by;
+            cx.notify();
+        }
+    }
+
+    /// `Used by`, under `Made of`: each model that places this one, which it opens. None for a part, and
+    /// for a model that nothing that is known places.
+    pub(super) fn used_by(&self, cx: &mut Context<Self>) -> Option<Div> {
+        self.panel.said().of?;
+        let UsedBy { users, unknown } = &self.used_by;
+        if users.is_empty() && *unknown == 0 {
+            return None;
+        }
+        let colors = palette(cx);
+        let title = div()
+            .id("used-by")
+            .role(Role::Label)
+            .aria_label("Used by")
+            .pb(px(2.0))
+            .text_size(px(12.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text)
+            .child("Used by")
+            .test_support();
+        let lines = users.iter().enumerate().map(|(at, (name, path))| {
+            let id = SharedString::from(format!("used-by-{at}"));
+            let path = path.clone();
+            let line = div()
+                .id(id.clone())
+                .role(Role::Button)
+                .aria_label(SharedString::from(format!("Open {name}")))
+                .tab_index(0)
+                .flex()
+                .items_center()
+                .h(px(LINE))
+                .px(px(4.0))
+                .ml(px(-4.0))
+                .rounded(px(5.0))
+                .cursor_pointer()
+                .text_size(px(12.0))
+                .text_color(colors.text)
+                .focus_visible(|line| line.bg(colors.hover))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(OpenSource(path.clone()))))
+                .child(div().flex_1().min_w_0().child(CutText::new(
+                    SharedString::from(format!("{id}-name")),
+                    name.clone(),
+                )));
+            hoverable(line, move |line, hover| {
+                line.bg(colors.hover.opacity(hover))
+            })
+        });
+        let lines: Vec<_> = lines.collect();
+        let unknown = (*unknown > 0).then(|| {
+            let said = match unknown {
+                1 => "1 model is not read yet".to_owned(),
+                many => format!("{many} models are not read yet"),
+            };
+            div()
+                .id("used-by-unknown")
+                .role(Role::Label)
+                .aria_label(said.clone())
+                .pt(px(4.0))
+                .text_size(px(11.5))
+                .text_color(colors.faint)
+                .child(said)
+                .test_support()
+        });
+        let block = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .px(px(14.0))
+            .pb(px(10.0));
+        Some(
+            block
+                .ui_text()
+                .child(title)
+                .children(lines)
+                .children(unknown),
+        )
     }
 }
 

@@ -484,6 +484,14 @@ a letter or a digit is a wrong command.
 A file that a script exported, and that is as it was written, is neither: its path is not on the standard output.
 It is said on the error output with its script, and `--json` gives it apart. No script is run to know any of it.
 
+A model that places others is found by them too, after the models found by their names, as the
+window finds it: `ka search wheel` gives the scripts named after a wheel, then those that place one.
+What a script places is not read again: it is what the window kept with the thumbnail of the script,
+while that is still right. A script the window has not shown, or that changed since, is only found by
+its name. What a model found places is said on the error output, `places wheel ×4, handle`, and
+`--json` gives it in `places`, by model: the path of each from the folder (none for a model that
+stays in its script), its name, and how many times it is placed.
+
 ## `categories`
 
 Lists the categories of the models of a folder, the current one or `--folder <path>`, with the number
@@ -1155,6 +1163,7 @@ asked.
 | `files` | The same for the files that no script made, in a folder that has scripts |
 | `exports` | The same for those that a script made, each with `file` and `script` |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
+| `places` | What the models found place, by model path, when the window kept it: a list of `path` (from the folder, `null` for a model that stays in its script), `name` and `times`. A model that places nothing, or whose sources are not known, is not in it |
 
 ### `categories`
 
