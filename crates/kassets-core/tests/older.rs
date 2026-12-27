@@ -357,7 +357,7 @@ fn going_back_a_version_loses_nothing() {
         }
 
         // Another model is exported in place of the one that is there: its record says so, and
-        // nothing that was not in the one of before.
+        // nothing that was not in the one of before, but the names of its parts.
         let exports = Exports::of(&folder).unwrap();
         let export = exports.list().unwrap().exports.remove(0);
         let low = variants.open(older.said("low_file")).unwrap();
@@ -376,6 +376,13 @@ fn going_back_a_version_loses_nothing() {
             let numbers = ["made = ", "content = ", "size = "];
             let is_own = |line: &&str| !numbers.iter().any(|number| line.starts_with(number));
             let text = text(bytes);
+            let text = match text.split_once("parts = [\n") {
+                Some((before, after)) => {
+                    let after = after.split_once("]\n").map_or("", |(_, rest)| rest);
+                    format!("{before}{after}")
+                }
+                None => text,
+            };
             text.lines().filter(is_own).map(str::to_owned).collect()
         };
         assert_eq!(own(&fs::read(&record).unwrap()), own(&before[&record]));
