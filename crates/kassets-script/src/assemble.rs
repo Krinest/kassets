@@ -121,6 +121,7 @@ impl Assembly<'_> {
         let parent = holder.map(|(index, _)| index);
         let index = self.model.parts.len();
         let mesh = self.mesh(&part.content, mirrored)?;
+        let volume = self.volume(&part.content, mirrored)?;
         // A name of a file has no end, and it is copied for each part.
         self.bench.keep(part.name.len().saturating_mul(2))?;
         let rank = match part.content.rank {
@@ -134,7 +135,7 @@ impl Assembly<'_> {
             local: local.matrix(),
             world: world.matrix(),
             mesh,
-            volume: self.volume(&part.content, mirrored)?,
+            volume,
         });
         let own = part.named.iter().chain([&part.content.calls]);
         let lead = Lead {
