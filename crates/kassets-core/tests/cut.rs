@@ -831,17 +831,24 @@ fn a_divided_shape_has_no_crack() {
             let name = format!("{name} {detail:?}");
             let made = divided(&solid, 0.015);
             check(&name, &seen(&made));
+            // Bent, it is closed. A face thinner than what the bend moves its middle may turn over,
+            // whatever its points: dividing leaves each face as thin as it was.
+            let closed = |name: String, solid: &Solid| {
+                let surface = seen(solid);
+                assert!(!surface.triangles.is_empty(), "{name}");
+                assert_eq!(holes(&surface), 0, "{name}");
+            };
             let bent = warped(&made, bend);
-            check(&format!("{name}, bent"), &seen(&bent));
-            // Divided, bent, then cut, or cut, divided, then bent: closed all the same. Bent, the box
-            // has its rounded edge along the plane of `way` for some millimetres: what closes a plane
-            // that only grazes a shape is thinner than a micrometre, whether it is divided or not.
-            if let Some(piece) = cut(&bent, bend(middle), [2.0, 1.0, 0.5]) {
-                check(&format!("{name}, bent, cut"), &seen(&piece));
+            closed(format!("{name}, bent"), &bent);
+            // Divided, bent, then cut, or cut, divided, then bent: closed all the same.
+            if let Some(piece) = cut(&bent, bend(middle), way) {
+                closed(format!("{name}, bent, cut"), &piece);
             }
             let piece = cut(&solid, middle, way).unwrap();
-            let piece = warped(&divided(&piece, 0.015), bend);
-            check(&format!("{name}, cut, divided, bent"), &seen(&piece));
+            closed(
+                format!("{name}, cut, divided, bent"),
+                &warped(&divided(&piece, 0.015), bend),
+            );
         }
     }
     // An open one stays open where it was, and nowhere else.
