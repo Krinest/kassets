@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use common::{Project, assert_error, holding, made};
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Channel, Found, Model, TextureSource};
+use kassets_core::report::FindingKind;
 use kassets_core::solids::Detail;
 use kassets_core::{Folder, Limits as ReadLimits, facts, read_model};
 use kassets_script::{Asked, Files, Given, Made, ScriptError, ScriptErrorKind, SettingKind};
@@ -923,4 +924,122 @@ fn a_texture_that_was_not_downloaded_is_a_finding() {
     let made = project.model("main.luau").unwrap();
     assert_eq!(made.reading.findings.len(), 1);
     assert!(made.reading.findings[0].is_not_downloaded());
+}
+
+/// Rings of `{ radius, height }` around Y, and a skin over them with these options, then what is
+/// written after it. `ka.skin` is on line 6.
+fn skin_over(rings: &str, options: &str, then: &str) -> String {
+    format!(
+        "local rings = {{}}
+        for _, at in {{ {rings} }} do
+            table.insert(rings, ka.ring(2 * at[1], 2 * at[1], at[2], {{ sides = 24 }}))
+        end
+        return ka.part('skin', {{ ka.skin(rings, {{ {options} }}){then} }})"
+    )
+}
+
+/// A rim that rolls in and goes back out under itself, through the flat piece that closes its end.
+const ROLLED: &str =
+    "{ 1, 0.5 }, { 0.9, 0.52 }, { 0.7, 0.48 }, { 0.65, 0.45 }, { 0.7, 0.42 }, { 0.96, 0.43 }";
+const DOME: &str = "{ 1, 0 }, { 0.9, 0.3 }, { 0.6, 0.6 }, { 0.2, 0.75 }";
+
+/// Each triangle of the model by its corners, and which way it looks, as long as its area.
+fn faces(made: Result<Made, ScriptError>) -> BTreeMap<[[u32; 3]; 3], Vec3> {
+    let model = only(made);
+    let mut faces = BTreeMap::new();
+    for mesh in &model.meshes {
+        for surface in &mesh.surfaces {
+            for triangle in &surface.triangles {
+                let [a, b, c] = triangle.map(|it| surface.positions[it as usize]);
+                let out = (b - a).cross(c - a);
+                // Its normals go with it.
+                let normal = surface.normals[triangle[0] as usize];
+                assert!(out.length() < 1e-9 || out.dot(normal) > 0.0);
+                let mut corners = [a, b, c].map(|it| it.to_array().map(f32::to_bits));
+                corners.sort_unstable();
+                faces.insert(corners, out);
+            }
+        }
+    }
+    faces
+}
+
+#[test]
+fn a_rolled_rim_says_that_its_side_is_not_sure() {
+    let rolled = made(&skin_over(ROLLED, "open = 'both'", "")).unwrap();
+    let findings = &rolled.reading.findings;
+    let said: Vec<_> = findings.iter().map(|it| (it.kind, &*it.place)).collect();
+    assert_eq!(said, [(FindingKind::SideNotSure, "main.luau:6")]);
+    let what = &findings[0].what;
+    assert!(what.contains("flip = true or flip = false"), "{what}");
+
+    // Once it is said, true or false, nothing more is.
+    for flip in ["true", "false"] {
+        let options = format!("open = 'both', flip = {flip}");
+        let made = made(&skin_over(ROLLED, &options, "")).unwrap();
+        assert_eq!(made.reading.findings, [], "{flip}");
+    }
+    // The same rim that starts at another place, and ends just above the first ring, is right.
+    let other =
+        "{ 0.7, 0.42 }, { 0.96, 0.43 }, { 1, 0.5 }, { 0.9, 0.52 }, { 0.7, 0.48 }, { 0.65, 0.45 }";
+    let made = made(&skin_over(other, "open = 'both'", "")).unwrap();
+    assert_eq!(made.reading.findings, []);
+}
+
+/// What is said holds after what is done to the shape.
+#[test]
+fn the_other_side_is_taken_when_it_is_said() {
+    for then in [
+        "",
+        ":warp(function(x, y, z) return x, y + 0.2 * x * x, z end)",
+        ":mirror('x')",
+        ":warp(function(x, y, z) return -x, y, z end)",
+        ":cut({ 0, 0.47, 0 }, { 0, 1, 0 })",
+    ] {
+        for (rings, open) in [(ROLLED, "'both'"), (DOME, "'start'")] {
+            let shape = |flip: &str| {
+                let options = format!("open = {open}{flip}");
+                faces(made(&skin_over(rings, &options, then)))
+            };
+            let (found, flipped) = (shape(""), shape(", flip = true"));
+            assert_eq!(shape(", flip = false"), found, "{rings} {then}");
+            assert_eq!(flipped.len(), found.len(), "{rings} {then}");
+            for (corners, out) in &found {
+                let other = flipped[corners];
+                let error = (other + *out).length();
+                assert!(
+                    error <= 1e-4 * out.length(),
+                    "{rings} {then}: {out} {other}"
+                );
+            }
+        }
+    }
+}
+
+/// None of them goes through the flat piece that closes it.
+#[test]
+fn a_dome_and_a_tube_say_nothing() {
+    let tube = "{ 0.5, 0 }, { 0.5, 0.5 }, { 0.5, 1 }";
+    let bell = "{ 0.2, 1 }, { 0.3, 0.7 }, { 0.6, 0.2 }, { 0.8, 0 }";
+    // Its rim rolls in, and ends above the skin under it.
+    let bowl = "{ 0.3, 0 }, { 0.8, 0.4 }, { 1, 0.5 }, { 0.97, 0.53 }, { 0.9, 0.5 }";
+    for (rings, open) in [
+        (DOME, "'start'"),
+        (tube, "'both'"),
+        (bell, "'end'"),
+        (bowl, "'end'"),
+    ] {
+        let made = made(&skin_over(rings, &format!("open = {open}"), ""));
+        let made = made.unwrap_or_else(|error| panic!("{rings}: {error}"));
+        assert_eq!(made.reading.findings, [], "{rings}");
+    }
+}
+
+#[test]
+fn the_side_of_a_closed_skin_is_not_asked() {
+    for flip in ["true", "false"] {
+        let error = made(&skin_over(DOME, &format!("flip = {flip}"), "")).unwrap_err();
+        let what = "ka.skin: \"flip\" is only for a skin that is left open";
+        assert_error(&error, ScriptErrorKind::Failed, Some(6), what);
+    }
 }

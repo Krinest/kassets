@@ -351,6 +351,28 @@ fn area(ring: &[(usize, DVec2)]) -> f64 {
 
 /// A skin over rings of as many points, closed flat where it is not left open.
 pub fn skin(rings: &[Vec<[f64; 3]>], open: Open, budget: &mut Budget) -> Result<Solid, Refusal> {
+    Solid::new(skin_of(rings, open, budget)?)
+}
+
+/// The same, with the side its author said: the other one than its volume says when `flip`. Only a
+/// skin that is left open is asked.
+pub fn flipped_skin(
+    rings: &[Vec<[f64; 3]>],
+    open: Open,
+    flip: bool,
+    budget: &mut Budget,
+) -> Result<Solid, Refusal> {
+    let mut skin = skin_of(rings, open, budget)?;
+    if !skin.is_open() {
+        return Err(Refusal::new(
+            "\"flip\" is only for a skin that is left open: the outside of a closed one is that of its volume",
+        ));
+    }
+    skin.flip(flip);
+    Solid::new(skin)
+}
+
+fn skin_of(rings: &[Vec<[f64; 3]>], open: Open, budget: &mut Budget) -> Result<Skin, Refusal> {
     at_least(2, rings.len(), "rings")?;
     let sides = rings[0].len();
     at_least(3, sides, "points in a ring")?;
@@ -370,7 +392,7 @@ pub fn skin(rings: &[Vec<[f64; 3]>], open: Open, budget: &mut Budget) -> Result<
         grid.extend(places(ring).map_err(of_ring)?);
     }
     let round_rings = vec![false; rings.len()];
-    Solid::new(Skin::new(grid, round_rings, vec![false; sides], open)?)
+    Skin::new(grid, round_rings, vec![false; sides], open)
 }
 
 /// How [`ring`] goes around.

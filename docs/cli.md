@@ -413,6 +413,8 @@ error: chair.luau
 - Two parts of one name in one place are a warning, `same_name`: only their order tells them apart. When `:make` gave
   them all, it says [what to do](assemblies.md#the-key).
 - What a variant says of the settings and that the script does not take is one too, `setting_unmet`.
+- An open skin that goes through the flat piece that closes it is one, `side_not_sure`, on the line of
+  `ka.skin`: [its outside](scripts.md#the-outside-of-an-open-skin) may be its inside, and `flip` says it.
 - All these runs take a minute at most for each script, and are 10,000 at most. What was left out is a
   warning, `not_tried`.
 - Only the fine detail is made.
@@ -1142,7 +1144,8 @@ something is said of the pictures of the model), `animation_only` (the file hold
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
 message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`,
-which `inspect` says too, `setting_unmet` and `not_tried`: [see above](#validate).
+which `inspect` says too, `setting_unmet`, `not_tried` and `side_not_sure`, whose `place` is the line of the
+script, `chair.luau:14`: [see above](#validate).
 
 `over_limit` is the only finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
 `object` the first part whose name is wrong, or the part whose density is, with its `material`, and its `limit` holds:

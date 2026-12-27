@@ -37,6 +37,9 @@ pub(super) struct Skin {
     is_open: bool,
     /// As [`Skin::outside`] gives it, once it is known.
     outside: Option<f64>,
+    /// Whether its author said to take the other side than the one its volume says. None when nobody
+    /// said.
+    flipped: Option<bool>,
 }
 
 /// A shape as it is drawn, and what it comes from.
@@ -145,6 +148,7 @@ impl Skin {
             ends: [End::Open, End::Open],
             is_open: false,
             outside: None,
+            flipped: None,
         };
         let last = skin.rings() - 1;
         let mut pairs = skin.ring(0).iter().zip(skin.ring(last));
@@ -182,6 +186,7 @@ impl Skin {
             ends: [end.clone(), end],
             is_open: false,
             outside: None,
+            flipped: None,
         })
     }
 
@@ -200,6 +205,69 @@ impl Skin {
 
     fn is_holed(&self) -> bool {
         self.loops.len() > 1
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.is_open
+    }
+
+    /// Its side, as its author said it: the other one than its volume says when `flip`.
+    pub fn flip(&mut self, flip: bool) {
+        self.flipped = Some(flip);
+    }
+
+    /// Whether the side its volume says is sure: not when the skin goes through a flat piece that
+    /// closes one of its holes, and nobody said its side.
+    pub fn is_side_sure(&self) -> bool {
+        self.flipped.is_some() || !self.crosses_its_holes()
+    }
+
+    /// Whether the skin goes through one of the flat pieces that close its holes for its volume to be
+    /// read. What only touches them, as the skin does along its rim, does not.
+    fn crosses_its_holes(&self) -> bool {
+        if !self.is_open {
+            return false;
+        }
+        let one = self.welded();
+        let (rings, sides) = (self.rings(), self.sides());
+        let mut points = self.grid.clone();
+        let mut drawn = Vec::with_capacity(self.grid.len() * 2);
+        for ring in 0..rings - 1 {
+            for side in 0..sides {
+                let [a, b] = [side, self.next(side)].map(|side| ring * sides + side);
+                let quad = [a, b, b + sides, a + sides];
+                for triangle in split(quad.map(|at| self.grid[at])) {
+                    drawn.push(triangle.map(|corner| one[quad[corner]]));
+                }
+            }
+        }
+        let mut pieces = Vec::new();
+        for (end, ring) in [(0, 0), (1, rings - 1)] {
+            let (middle, triangles, _) = self.end(end);
+            let centre = points.len() as u32;
+            points.push(middle);
+            let corner = |side: usize| match side == sides {
+                true => centre,
+                false => one[ring * sides + side],
+            };
+            let list = match self.ends[end] {
+                End::Open => &mut pieces,
+                _ => &mut drawn,
+            };
+            list.extend(triangles.into_iter().map(|triangle| triangle.map(corner)));
+        }
+        // Those whose corners became one are no triangles.
+        let real = |[a, b, c]: &[u32; 3]| a != b && b != c && c != a;
+        drawn.retain(real);
+        pieces.retain(real);
+        let boxes = Boxes::new(&points, &pieces);
+        let mut stack = Vec::new();
+        drawn.iter().any(|&triangle| {
+            let corners = triangle.map(|at| points[at as usize]);
+            boxes.any(corners, &mut stack, |piece| {
+                crosses(&points, triangle, piece)
+            })
+        })
     }
 
     /// The points of each loop, by their place in a ring.
@@ -250,6 +318,7 @@ impl Skin {
             ends,
             is_open: self.is_open,
             outside,
+            flipped: self.flipped,
             round_rings: self.round_rings.clone(),
             round_sides: self.round_sides.clone(),
             loops: self.loops.clone(),
@@ -397,7 +466,12 @@ impl Skin {
                 "it has no thickness, so nothing says which side is its outside",
             ));
         }
-        Ok(volume.signum())
+        let found = volume.signum();
+        Ok(if self.flipped == Some(true) {
+            -found
+        } else {
+            found
+        })
     }
 
     /// Its points, as many as there are in its rings and the middles of its ends, its spots and its
@@ -904,6 +978,126 @@ pub(super) fn split([a, b, c, d]: [DVec3; 4]) -> [[usize; 3]; 2] {
     } else {
         [[0, 1, 2], [0, 2, 3]]
     }
+}
+
+/// Boxes around triangles, by halves of their list: the whole list, then each half, and so on. Those
+/// that follow each other around a hole are near each other.
+struct Boxes<'a> {
+    points: &'a [DVec3],
+    triangles: &'a [[u32; 3]],
+    /// The whole list first.
+    nodes: Vec<Node>,
+}
+
+/// Some triangles that follow each other, and the box around them.
+struct Node {
+    around: [DVec3; 2],
+    triangles: Range<usize>,
+    /// The places of the nodes of its halves. None when it is not cut in two.
+    halves: Option<[usize; 2]>,
+}
+
+impl<'a> Boxes<'a> {
+    fn new(points: &'a [DVec3], triangles: &'a [[u32; 3]]) -> Self {
+        let mut boxes = Self {
+            points,
+            triangles,
+            nodes: Vec::new(),
+        };
+        if !triangles.is_empty() {
+            boxes.add(0..triangles.len());
+        }
+        boxes
+    }
+
+    fn add(&mut self, range: Range<usize>) -> usize {
+        let at = self.nodes.len();
+        let corners = self.triangles[range.clone()].iter().flatten();
+        let corners = corners.map(|&corner| self.points[corner as usize]);
+        let around = [DVec3::INFINITY, DVec3::NEG_INFINITY];
+        let around = corners.fold(around, |[low, high], p| [low.min(p), high.max(p)]);
+        self.nodes.push(Node {
+            around,
+            triangles: range.clone(),
+            halves: None,
+        });
+        if range.len() > 4 {
+            let middle = range.start + range.len() / 2;
+            let first = self.add(range.start..middle);
+            let second = self.add(middle..range.end);
+            self.nodes[at].halves = Some([first, second]);
+        }
+        at
+    }
+
+    /// Whether one of the triangles whose box meets that of `corners` is such. `stack` is only lent.
+    fn any(
+        &self,
+        corners: [DVec3; 3],
+        stack: &mut Vec<usize>,
+        such: impl Fn([u32; 3]) -> bool,
+    ) -> bool {
+        let [a, b, c] = corners;
+        let (low, high) = (a.min(b).min(c), a.max(b).max(c));
+        stack.clear();
+        if !self.nodes.is_empty() {
+            stack.push(0);
+        }
+        while let Some(at) = stack.pop() {
+            let node = &self.nodes[at];
+            let [from, to] = node.around;
+            if from.cmpgt(high).any() || to.cmplt(low).any() {
+                continue;
+            }
+            match node.halves {
+                Some(halves) => stack.extend(halves),
+                None => {
+                    if self.triangles[node.triangles.clone()]
+                        .iter()
+                        .any(|&it| such(it))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+/// Whether two triangles go through each other: a side of one through the inside of the other. What
+/// only touches, by a corner they share or in a plane, does not.
+fn crosses(points: &[DVec3], one: [u32; 3], other: [u32; 3]) -> bool {
+    let through = |a: [u32; 3], b: [u32; 3]| {
+        let triangle = b.map(|at| points[at as usize]);
+        (0..3).any(|side| {
+            let ends = [a[side], a[(side + 1) % 3]];
+            !ends.iter().any(|end| b.contains(end))
+                && pierces(ends.map(|at| points[at as usize]), triangle)
+        })
+    };
+    through(one, other) || through(other, one)
+}
+
+/// Whether a segment goes through the inside of a triangle, from one side of its plane to the other.
+fn pierces([p, q]: [DVec3; 2], [a, b, c]: [DVec3; 3]) -> bool {
+    let side = |[w, x, y, z]: [DVec3; 4]| -> i8 {
+        let (u, v, t) = (x - w, y - w, z - w);
+        let volume = u.cross(v).dot(t);
+        // What rounding leaves of a point that is in the plane is no side.
+        if volume.abs() <= 1e-10 * u.length() * v.length() * t.length() {
+            0
+        } else if volume > 0.0 {
+            1
+        } else {
+            -1
+        }
+    };
+    if side([a, b, c, p]) * side([a, b, c, q]) >= 0 {
+        return false;
+    }
+    let around = [side([p, q, a, b]), side([p, q, b, c]), side([p, q, c, a])];
+    around[0] != 0 && around.iter().all(|&it| it == around[0])
 }
 
 /// Whether two faces turn by less than 40 degrees. Not when one has no area: it has no direction.
