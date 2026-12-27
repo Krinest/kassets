@@ -534,9 +534,9 @@ closes.
 - One that nobody can tell is there with its reason and has no button: its file was changed by something else,
   is gone, or what it was made from is gone. It is not in the number.
 - **What the next one is made of**: the variant that is worn, `Fine` or `Light`, the name of the file and
-  its folder, beside the script until another one is chosen. A name without an end is given `.glb`; one that ends with `.fbx`
-  makes an FBX, its pictures beside it. The folder is one of the
-  project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
+  its folder, beside the script, or in [the folder of the models](kassets-toml.md#export) that the project names, until
+  another one is chosen. A name without an end is given `.glb`; one that ends with `.fbx` makes an FBX, its pictures
+  beside it. The folder is one of the project, or that of its models: `ka export --to` writes out of them. Without a window of the desktop to choose a folder, a line says so and the
   name may be a path from there.
 - **`Fine` or `Light` starts as that of the exports of this variant that are there**, when they are all of one, or else as the
   model is looked at. A name that is typed takes that of the export it would replace. One that a hand has chosen stays, and

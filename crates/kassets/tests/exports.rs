@@ -4,7 +4,8 @@
 #[allow(dead_code)]
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -1091,4 +1092,582 @@ fn a_new_label_puts_an_export_out_of_date() {
     assert_eq!(text(&output.stderr).matches(NO_LABEL).count(), 1);
     assert!(fs::read(workshop.at(FILE)).unwrap() == before);
     workshop.assert_state("up_to_date", 0);
+}
+
+const TYRE: &str = "\
+local rubber = ka.material('rubber', { texture = { color = 'textures/rubber.png' } })
+local steel = ka.material('steel', { tint = '#888888', metallic = 1 })
+
+return ka.model({ version = 1, make = function()
+	return ka.part('tyre', {
+		ka.part('tread', { ka.box(0.6, 0.6, 0.2):paint(rubber) }),
+		ka.part('wheel', { ka.box(0.4, 0.4, 0.22):paint(steel) }),
+	})
+end })
+";
+
+const RIM: &str = "\
+local steel = ka.material('steel', { tint = '#888888', metallic = 1 })
+
+return ka.model({ version = 1, make = function()
+	return ka.part('rim', { ka.box(0.4, 0.4, 0.1):paint(steel) })
+end })
+";
+
+/// Where the models of [`repository`] go, from its project.
+const MODELS: &str = "../Assets/Models";
+const TYRE_FBX: &str = "../Assets/Models/parts/Tyre/Tyre.fbx";
+
+/// A repository whose project is `kit/`, and whose models go out of it, in `Assets/Models/`, as an
+/// engine wants them.
+fn repository(export: &str) -> Workshop {
+    let workshop = Workshop {
+        project: TempDir::new().unwrap(),
+        home: TempDir::new().unwrap(),
+    };
+    fs::create_dir(workshop.at(".git")).unwrap();
+    workshop.put("kit/kassets.toml", export);
+    workshop.put("kit/parts/tyre/Tyre.luau", TYRE);
+    workshop.put("kit/parts/tyre/textures/rubber.png", picture([30, 30, 30]));
+    workshop.put("kit/parts/Rim.luau", RIM);
+    workshop
+}
+
+fn in_models(format: &str) -> String {
+    format!("[export]\nmodels = \"{MODELS}\"\nformat = \"{format}\"\n")
+}
+
+impl Workshop {
+    /// Exports from the project of [`repository`], and gives what is said.
+    #[track_caller]
+    fn exports_in_kit(&self, args: &[&str], code: i32) -> Value {
+        let output = self.run_from("kit", &[&["export", "--json"][..], args].concat());
+        ended(&output, code);
+        if code == 0 {
+            document(&output)
+        } else {
+            Value::Null
+        }
+    }
+
+    /// What `--all` says in the project of [`repository`].
+    #[track_caller]
+    fn all_in_kit(&self, more: &[&str], code: i32) -> Value {
+        let output = self.run_from("kit", &[&["export", "--all", "--json"][..], more].concat());
+        ended(&output, code);
+        document(&output)
+    }
+
+    /// The text of the only record of the project of [`repository`] that says this file.
+    #[track_caller]
+    fn record_in_kit(&self, file: &str) -> (PathBuf, String) {
+        let says = format!("file = \"{file}\"\n");
+        let records = fs::read_dir(self.at("kit/kassets/exports")).unwrap();
+        let mut found = records.filter_map(|record| {
+            let path = record.unwrap().path();
+            let text = fs::read_to_string(&path).unwrap();
+            text.contains(&says).then_some((path, text))
+        });
+        let one = found.next().expect("it has a record");
+        assert!(found.next().is_none());
+        one
+    }
+}
+
+#[test]
+fn a_model_goes_in_the_folder_of_the_project() {
+    let workshop = repository(&in_models("fbx"));
+    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    assert_eq!(said["file"], TYRE_FBX);
+    let folder = workshop.at("Assets/Models/parts/Tyre");
+    assert!(folder.join("Tyre.fbx").is_file());
+    // Its pictures are in `textures/`, beside it.
+    let pictures = fs::read_dir(folder.join("textures")).unwrap();
+    assert_eq!(pictures.count(), 1);
+    let (record, text) = workshop.record_in_kit(TYRE_FBX);
+    assert_eq!(
+        said["record"],
+        format!(
+            "kassets/exports/{}",
+            record.file_name().unwrap().to_str().unwrap()
+        )
+    );
+    assert!(
+        text.contains("script = \"parts/tyre/Tyre.luau\"\n"),
+        "{text}"
+    );
+    assert!(!workshop.at("kit/parts/tyre/Tyre.fbx").exists());
+
+    // A variant is in the folder of its model.
+    workshop.put(
+        "kit/kassets/variants/worn-1a2b.toml",
+        "version = 1\nname = \"Worn\"\nmodel = \"parts/tyre/Tyre.luau\"\n\n\
+         [[change]]\non = \"model\"\ntint = \"#555555\"\n",
+    );
+    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.luau", "--variant", "Worn"], 0);
+    assert_eq!(said["file"], "../Assets/Models/parts/Tyre/Tyre-worn.fbx");
+    assert!(folder.join("Tyre-worn.fbx").is_file());
+    // Its tint makes another picture: the two share the folder, and none takes the place of another.
+    assert_eq!(fs::read_dir(folder.join("textures")).unwrap().count(), 2);
+
+    // Both are known, and up to date; nothing is written to know it.
+    let before = workshop.files();
+    let all = workshop.all_in_kit(&["--check"], 0);
+    assert_eq!(all["counts"]["up_to_date"], 2, "{all}");
+    assert_eq!(all["unread_records"], json!([]));
+    assert_eq!(workshop.files(), before);
+    // Written again the same, they are as they were.
+    let again = workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    assert_eq!(again["written"], false);
+    assert_eq!(workshop.files(), before);
+
+    // A texture that changes puts it out of date, and `--all` writes it there again.
+    let names = |folder: &Path| -> BTreeSet<OsString> {
+        let all = fs::read_dir(folder).unwrap();
+        all.map(|it| it.unwrap().file_name()).collect()
+    };
+    let pictures = names(&folder.join("textures"));
+    workshop.put("kit/parts/tyre/textures/rubber.png", picture([60, 60, 60]));
+    ended(&workshop.run_from("kit", &["trust"]), 0);
+    let all = workshop.all_in_kit(&[], 0);
+    assert_eq!(all["counts"]["written"], 2, "{all}");
+    // Those of before stay: something else may use them.
+    let now = names(&folder.join("textures"));
+    assert!(
+        now.is_superset(&pictures) && now.len() > pictures.len(),
+        "{now:?}"
+    );
+}
+
+#[test]
+fn the_folder_of_a_script_is_not_repeated() {
+    let workshop = repository(&format!("[export]\nmodels = \"{MODELS}\"\n"));
+    workshop.put("kit/Crate.luau", RIM);
+    workshop.put("kit/parts/wheels/Hub.luau", RIM);
+    for (script, file) in [
+        // Its folder takes the spelling of the script.
+        (
+            "parts/tyre/Tyre.luau",
+            "../Assets/Models/parts/Tyre/Tyre.glb",
+        ),
+        ("parts/Rim.luau", "../Assets/Models/parts/Rim/Rim.glb"),
+        (
+            "parts/wheels/Hub.luau",
+            "../Assets/Models/parts/wheels/Hub/Hub.glb",
+        ),
+        ("Crate.luau", "../Assets/Models/Crate/Crate.glb"),
+    ] {
+        let said = workshop.exports_in_kit(&[script], 0);
+        assert_eq!(said["file"], file, "{script}");
+        let file = file.strip_prefix("../").unwrap();
+        assert!(workshop.at(file).is_file(), "{file}");
+    }
+    assert!(!workshop.at("Assets/Models/parts/tyre").exists());
+}
+
+#[test]
+fn a_folder_out_of_the_repository_is_refused() {
+    use std::os::unix::fs::symlink;
+
+    let outside = TempDir::new().unwrap();
+    let away = fs::canonicalize(outside.path()).unwrap();
+    let away = away.to_str().unwrap();
+    let inside = |workshop: &Workshop| fs::canonicalize(workshop.at("")).unwrap();
+    for (name, line, links) in [
+        ("an absolute path", None, &[][..]),
+        ("above the repository", Some("../../elsewhere"), &[]),
+        ("its .git", Some("../.git/models"), &[]),
+        ("the folder of Kassets", Some("kassets/models"), &[]),
+        ("a link in the middle", Some(MODELS), &[("Assets", "")][..]),
+        ("a link at the end", Some(MODELS), &[("Assets/Models", "")]),
+    ] {
+        let workshop = repository("");
+        let line = match line {
+            Some(line) => line.to_owned(),
+            None => inside(&workshop)
+                .join("Assets/Models")
+                .to_str()
+                .unwrap()
+                .to_owned(),
+        };
+        for (link, _) in links {
+            let at = workshop.at(link);
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            symlink(away, at).unwrap();
+        }
+        workshop.put(
+            "kit/kassets.toml",
+            format!("[export]\nmodels = \"{line}\"\n"),
+        );
+        let before = (
+            workshop.files(),
+            fs::read_dir(outside.path()).unwrap().count(),
+        );
+        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        ended(&output, 3);
+        assert!(text(&output.stderr).contains("models"), "{name}");
+        let after = (
+            workshop.files(),
+            fs::read_dir(outside.path()).unwrap().count(),
+        );
+        assert_eq!(after, before, "{name}: nothing is written");
+    }
+
+    // Without a repository, it is in the project.
+    let workshop = repository(&in_models("glb"));
+    fs::remove_dir(workshop.at(".git")).unwrap();
+    let before = workshop.files();
+    ended(&workshop.run_from("kit", &["export", "parts/Rim.luau"]), 3);
+    assert_eq!(workshop.files(), before);
+
+    // A link that comes after the first export is not followed.
+    let workshop = repository(&in_models("glb"));
+    workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    let rim = workshop.at("Assets/Models/parts/Rim");
+    fs::rename(&rim, outside.path().join("Rim")).unwrap();
+    symlink(outside.path().join("Rim"), &rim).unwrap();
+    workshop.put("kit/parts/Rim.luau", RIM.replace("0.1)", "0.2)"));
+    let before = (
+        workshop.files(),
+        fs::read(outside.path().join("Rim/Rim.glb")).unwrap(),
+    );
+    ended(&workshop.run_from("kit", &["export", "parts/Rim.luau"]), 3);
+    ended(&workshop.run_from("kit", &["trust"]), 0);
+    workshop.all_in_kit(&[], 3);
+    let after = (
+        workshop.files(),
+        fs::read(outside.path().join("Rim/Rim.glb")).unwrap(),
+    );
+    assert_eq!(after, before);
+
+    // A record that says another place out of the folder of the models is not understood, and
+    // nothing is written on its word.
+    let workshop = repository(&in_models("glb"));
+    let said = workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    let file = said["file"].as_str().unwrap().to_owned();
+    let (record, text) = workshop.record_in_kit(&file);
+    fs::copy(
+        workshop.at("Assets/Models/parts/Rim/Rim.glb"),
+        outside.path().join("Rim.glb"),
+    )
+    .unwrap();
+    // Each names the file outside, beside the repository.
+    let repository = fs::canonicalize(workshop.at("")).unwrap();
+    assert_eq!(Path::new(away).parent(), repository.parent());
+    let name = Path::new(away).file_name().unwrap().to_str().unwrap();
+    let above = format!("../../{name}/Rim.glb");
+    let through = format!("../Assets/Models/../../../{name}/Rim.glb");
+    let elsewhere = format!("{away}/Rim.glb");
+    for written in [above.as_str(), through.as_str(), elsewhere.as_str()] {
+        fs::write(&record, text.replace(&file, written)).unwrap();
+        workshop.put("kit/parts/Rim.luau", RIM.replace("0.1)", "0.3)"));
+        ended(&workshop.run_from("kit", &["trust"]), 0);
+        let before = (
+            workshop.files(),
+            fs::read(outside.path().join("Rim.glb")).unwrap(),
+        );
+        let all = workshop.all_in_kit(&[], 3);
+        assert_eq!(all["exports"], json!([]), "{written}");
+        assert_eq!(
+            all["unread_records"].as_array().unwrap().len(),
+            1,
+            "{written}"
+        );
+        let after = (
+            workshop.files(),
+            fs::read(outside.path().join("Rim.glb")).unwrap(),
+        );
+        assert_eq!(after, before, "{written}");
+    }
+}
+
+#[test]
+fn a_folder_in_another_repository_is_refused() {
+    // A path that ends with `/` is a folder, and another one a file, as the `.git` of a submodule.
+    for (line, made) in [
+        ("../vendor/lib/models", &["vendor/lib/.git/"][..]),
+        ("../vendor/lib/models", &["vendor/lib/.git"]),
+        ("../vendor/lib", &["vendor/lib/.git/"]),
+        ("../vendor/lib/.git/hooks", &["vendor/lib/.git/"]),
+        ("../.GIT/models", &[]),
+        ("../other/kassets/exports", &[]),
+        ("../other/kassets/models", &["other/kassets/variants/"]),
+    ] {
+        let workshop = repository(&format!("[export]\nmodels = \"{line}\"\n"));
+        for path in made {
+            match path.strip_suffix('/') {
+                Some(folder) => fs::create_dir_all(workshop.at(folder)).unwrap(),
+                None => workshop.put(path, "gitdir: elsewhere\n"),
+            }
+        }
+        let before = workshop.files();
+        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        ended(&output, 3);
+        assert!(text(&output.stderr).contains("models"), "{line}");
+        assert_eq!(workshop.files(), before, "{line}: nothing is written");
+    }
+}
+
+#[test]
+fn a_repository_at_the_home_folder_is_none() {
+    // A false home, which is a repository for its settings, and holds the project.
+    let home = TempDir::new().unwrap();
+    fs::create_dir(home.path().join(".git")).unwrap();
+    let kit = home.path().join("kit");
+    fs::create_dir_all(kit.join("parts")).unwrap();
+    fs::write(kit.join("parts/Rim.luau"), RIM).unwrap();
+    let export = |line: &str| {
+        let toml = format!("[export]\nmodels = \"{line}\"\n");
+        fs::write(kit.join("kassets.toml"), toml).unwrap();
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let output = command(binary, &kit, &home)
+            .args(["export", "parts/Rim.luau"])
+            .output()
+            .unwrap();
+        println!("{}{}", text(&output.stdout), text(&output.stderr));
+        output
+    };
+    let output = export(MODELS);
+    ended(&output, 3);
+    let said = text(&output.stderr);
+    assert!(said.contains("in no Git repository"), "{said}");
+    assert!(!home.path().join("Assets").exists());
+
+    // In the project, it is written.
+    ended(&export("Models"), 0);
+    assert!(kit.join("Models/parts/Rim/Rim.glb").is_file());
+}
+
+#[test]
+fn a_folder_that_holds_the_project_is_refused() {
+    for line in [".", "./", "..", "../kit"] {
+        let workshop = repository(&format!("[export]\nmodels = \"{line}\"\n"));
+        let before = workshop.files();
+        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        ended(&output, 3);
+        let said = text(&output.stderr);
+        assert!(said.contains("a folder of its own"), "{line}: {said}");
+        assert_eq!(workshop.files(), before, "{line}: nothing is written");
+    }
+}
+
+#[test]
+fn a_folder_takes_the_spelling_of_its_script() {
+    let workshop = repository(&format!("[export]\nmodels = \"{MODELS}\"\n"));
+    workshop.put("kit/parts/tyre/Rim.luau", RIM);
+    let said = workshop.exports_in_kit(&["parts/tyre/Rim.luau"], 0);
+    assert_eq!(said["file"], "../Assets/Models/parts/Tyre/Rim/Rim.glb");
+    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    assert_eq!(said["file"], "../Assets/Models/parts/Tyre/Tyre.glb");
+    assert!(!workshop.at("Assets/Models/parts/tyre").exists());
+}
+
+#[test]
+fn an_export_of_before_is_said_once() {
+    let workshop = repository("");
+    let said = workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    assert_eq!(said["file"], "parts/Rim.glb");
+    workshop.put("kit/kassets.toml", in_models("glb"));
+    let export = |width: &str| {
+        workshop.put("kit/parts/Rim.luau", RIM.replace("0.1)", width));
+        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        ended(&output, 0);
+        text(&output.stderr).contains("stays where it is")
+    };
+    assert!(export("0.1)"));
+    assert!(!export("0.2)"), "it is said again");
+
+    // Not for a file of before that is not there.
+    let file = "../Assets/Models/parts/Rim/Rim.glb";
+    let (record, _) = workshop.record_in_kit(file);
+    fs::remove_file(record).unwrap();
+    fs::remove_file(workshop.at(file.strip_prefix("../").unwrap())).unwrap();
+    fs::remove_file(workshop.at("kit/parts/Rim.glb")).unwrap();
+    assert!(!export("0.3)"), "a file that is not there is said");
+}
+
+#[test]
+fn a_model_moved_in_the_folder_of_the_models_is_found() {
+    let workshop = repository(&in_models("glb"));
+    workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    fs::create_dir_all(workshop.at("Assets/Models/Wheels")).unwrap();
+    fs::rename(
+        workshop.at("Assets/Models/parts/Rim/Rim.glb"),
+        workshop.at("Assets/Models/Wheels/Rim.glb"),
+    )
+    .unwrap();
+    let all = workshop.all_in_kit(&["--check"], 0);
+    let export = &all["exports"][0];
+    assert_eq!(export["file"], "../Assets/Models/Wheels/Rim.glb", "{all}");
+    assert_eq!(export["moved_from"], "../Assets/Models/parts/Rim/Rim.glb");
+    // Its record follows it.
+    workshop.all_in_kit(&[], 0);
+    workshop.record_in_kit("../Assets/Models/Wheels/Rim.glb");
+}
+
+#[test]
+fn what_is_not_of_kassets_is_left() {
+    let workshop = repository(&in_models("fbx"));
+    workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    // What an engine puts beside.
+    let theirs = [
+        ("Assets/Models/parts/Tyre/Tyre.fbx.meta", "guid: 1"),
+        ("Assets/Models/parts/Tyre/Rubber.mat", "a material"),
+        ("Assets/Models/parts/Tyre/textures.meta", "guid: 2"),
+        ("Assets/Models/parts/Tyre/Materials/Steel.mat", "a material"),
+    ];
+    for (file, text) in theirs {
+        workshop.put(file, text);
+    }
+    workshop.put(
+        "kit/parts/tyre/Tyre.luau",
+        TYRE.replace("0.6, 0.6, 0.2", "0.7, 0.7, 0.2"),
+    );
+    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    assert_eq!(said["written"], true);
+    workshop.put("kit/parts/tyre/Tyre.luau", TYRE);
+    ended(&workshop.run_from("kit", &["trust"]), 0);
+    assert_eq!(workshop.all_in_kit(&[], 0)["counts"]["written"], 1);
+    for (file, text) in theirs {
+        assert_eq!(
+            fs::read_to_string(workshop.at(file)).unwrap(),
+            text,
+            "{file}"
+        );
+    }
+
+    // A model that is not of Kassets is left, and the export is refused.
+    workshop.put("Assets/Models/parts/Rim/Rim.fbx", "theirs");
+    let before = workshop.files();
+    let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+    ended(&output, 2);
+    assert!(text(&output.stderr).contains("no export of this project"));
+    assert_eq!(workshop.files(), before);
+}
+
+#[test]
+fn all_writes_the_others_when_one_was_changed() {
+    let workshop = repository(&in_models("fbx"));
+    workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    ended(&workshop.run_from("kit", &["trust"]), 0);
+    workshop.put("kit/parts/tyre/Tyre.luau", format!("{TYRE}\n-- more\n"));
+    let rim = workshop.at("Assets/Models/parts/Rim/Rim.fbx");
+    let rim_before = fs::read(&rim).unwrap();
+    workshop.put("Assets/Models/parts/Tyre/Tyre.fbx", "changed by somebody");
+    // Made again, the tyre would be the same: its file is what tells.
+    workshop.put("kit/parts/Rim.luau", RIM.replace("0.1)", "0.15)"));
+
+    let all = workshop.all_in_kit(&[], 1);
+    let exports = all["exports"].as_array().unwrap();
+    let of = |file: &str| exports.iter().find(|it| it["file"] == file).unwrap();
+    assert_eq!(
+        of("../Assets/Models/parts/Rim/Rim.fbx")["written"],
+        true,
+        "{all}"
+    );
+    let tyre = of(TYRE_FBX);
+    assert_eq!(tyre["written"], false, "{all}");
+    let said = tyre["error"]["message"]
+        .as_str()
+        .or(tyre["problem"].as_str())
+        .unwrap();
+    assert!(said.contains("something else"), "{said}");
+    assert_ne!(fs::read(&rim).unwrap(), rim_before);
+    assert_eq!(
+        fs::read(workshop.at("Assets/Models/parts/Tyre/Tyre.fbx")).unwrap(),
+        b"changed by somebody"
+    );
+}
+
+#[test]
+fn a_part_that_goes_is_said() {
+    let workshop = repository(&in_models("glb"));
+    workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    let file = "../Assets/Models/parts/Tyre/Tyre.glb";
+    let (record, written) = workshop.record_in_kit(file);
+    assert!(written.contains("\n  \"tread\",\n"), "{written}");
+
+    let tread = "\t\tka.part('tread', { ka.box(0.6, 0.6, 0.2):paint(rubber) }),\n";
+    assert!(TYRE.contains(tread));
+    workshop.put("kit/parts/tyre/Tyre.luau", TYRE.replace(tread, ""));
+    let output = workshop.run_from("kit", &["export", "parts/tyre/Tyre.luau", "--json"]);
+    ended(&output, 0);
+    assert_eq!(document(&output)["parts_gone"], json!(["tread"]));
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("tread") && said.contains("no longer"),
+        "{said}"
+    );
+
+    // It is said by `--all` too, once.
+    workshop.put("kit/parts/tyre/Tyre.luau", TYRE);
+    workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    workshop.put("kit/parts/tyre/Tyre.luau", TYRE.replace(tread, ""));
+    ended(&workshop.run_from("kit", &["trust"]), 0);
+    let output = workshop.run_from("kit", &["export", "--all"]);
+    ended(&output, 0);
+    assert_eq!(text(&output.stderr).matches("tread").count(), 1);
+    let output = workshop.run_from("kit", &["export", "--all"]);
+    assert!(!text(&output.stderr).contains("tread"));
+
+    // A record without the names says nothing.
+    workshop.put("kit/parts/tyre/Tyre.luau", TYRE);
+    workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    let written = fs::read_to_string(&record).unwrap();
+    let start = written.find("parts = [").unwrap();
+    let end = start + written[start..].find("]\n").unwrap() + 2;
+    fs::write(&record, format!("{}{}", &written[..start], &written[end..])).unwrap();
+    workshop.put("kit/parts/tyre/Tyre.luau", TYRE.replace(tread, ""));
+    let output = workshop.run_from("kit", &["export", "parts/tyre/Tyre.luau", "--json"]);
+    ended(&output, 0);
+    assert_eq!(document(&output)["parts_gone"], json!([]));
+}
+
+#[test]
+fn two_models_of_one_path_are_refused() {
+    let workshop = repository(&in_models("glb"));
+    for (one, other) in [
+        ("parts/rim.luau", "parts/Rim.luau"),
+        ("parts/tyre.luau", "parts/tyre/Tyre.luau"),
+        ("b\u{e9}ton.luau", "be\u{301}ton/be\u{301}ton.luau"),
+    ] {
+        workshop.put(&format!("kit/{one}"), RIM);
+        if !workshop.at(&format!("kit/{other}")).exists() {
+            workshop.put(&format!("kit/{other}"), RIM);
+        }
+        let before = workshop.files();
+        for script in [one, other] {
+            let output = workshop.run_from("kit", &["export", script]);
+            ended(&output, 2);
+            let said = text(&output.stderr);
+            assert!(said.contains(one) && said.contains(other), "{said}");
+            assert_eq!(workshop.files(), before);
+        }
+        fs::remove_file(workshop.at(&format!("kit/{one}"))).unwrap();
+    }
+}
+
+#[test]
+fn without_the_line_nothing_changes() {
+    let workshop = Workshop::new();
+    fs::create_dir(workshop.at(".git")).unwrap();
+    let before = workshop.files();
+    let output = workshop.run(&["export", "furniture/stool.luau", "--json"]);
+    ended(&output, 0);
+    assert_eq!(document(&output)["file"], FILE);
+    let after = workshop.files();
+    let new: Vec<&PathBuf> = after
+        .keys()
+        .filter(|it| !before.contains_key(*it))
+        .collect();
+    assert_eq!(new.len(), 2, "the file and its record: {new:?}");
+    assert!(after.contains_key(&workshop.at(FILE)));
+    assert!(!workshop.at("models").exists());
+
+    // A table without the line says the format alone.
+    workshop.put("kassets.toml", "[export]\nformat = \"fbx\"\n");
+    let output = workshop.run(&["export", "furniture/stool.luau", "--json"]);
+    ended(&output, 0);
+    assert_eq!(document(&output)["file"], "furniture/stool.fbx");
 }

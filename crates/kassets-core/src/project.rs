@@ -3,6 +3,7 @@
 //! write in it: a change touches the lines of its own rules, and no other byte.
 
 mod checks;
+mod export;
 mod limits;
 
 use std::cell::{Cell, RefCell};
@@ -34,6 +35,7 @@ use crate::variants::VARIANTS;
 use crate::views::VIEWS;
 
 pub use checks::LeftOut;
+pub use export::Exported;
 
 pub const FILE: &str = "kassets.toml";
 
@@ -85,7 +87,7 @@ pub struct Kept {
 }
 
 /// In a worktree or a submodule, it is a file.
-const REPOSITORY: &str = ".git";
+pub(crate) const REPOSITORY: &str = ".git";
 
 /// The root of the project the opened folder is in: from it up, the nearest folder where Kassets
 /// keeps something, or else the root of its Git repository, or else itself. A project does not go
@@ -123,18 +125,25 @@ fn repository(folder: &Folder) -> Option<&Path> {
     if folder.is_project() {
         return None;
     }
-    let mut above = folder.root().ancestors();
-    let root = above.find(|at| at.join(REPOSITORY).exists())?;
+    repository_of(folder.root())
+}
+
+/// The root of the repository a folder is in, as [`root_of`] takes it: None when it is the home
+/// folder, what holds it, or a folder where every user writes.
+pub(crate) fn repository_of(folder: &Path) -> Option<&Path> {
+    let root = folder.ancestors().find(|at| at.join(REPOSITORY).exists())?;
     let home = env::var_os("HOME").map(PathBuf::from);
     let home = fs::canonicalize(home.filter(|home| home.is_absolute())?).ok()?;
     let is_shared = trust::is_shared(&fs::metadata(root).ok()?);
     (!home.starts_with(root) && !is_shared).then_some(root)
 }
 
+/// The folders that Kassets keeps in a project, from its root.
+pub(crate) const KEPT: [&str; 5] = [VARIANTS, VIEWS, LOOKS, REFERENCES, EXPORTS];
+
 /// Whether something was kept there under a name.
-fn keeps_files(root: &Path) -> bool {
-    let mut kept = [VARIANTS, VIEWS, LOOKS, REFERENCES, EXPORTS].iter();
-    kept.any(|it| root.join(it).is_dir())
+pub(crate) fn keeps_files(root: &Path) -> bool {
+    KEPT.iter().any(|it| root.join(it).is_dir())
 }
 
 /// The `kassets.toml` of the project the opened folder is in, whether it is there or not.
@@ -219,6 +228,14 @@ pub fn left_out(folder: &Folder) -> Result<LeftOut, ProjectError> {
     let project = Project::of(folder)?;
     let text = Found::read(&project.folder)?.map(|found| found.text);
     checks::left_out(text.as_deref().unwrap_or_default())
+}
+
+/// Where the project the opened folder is in exports the models that nobody names, and in which
+/// format.
+pub fn exported(folder: &Folder) -> Result<Exported, ProjectError> {
+    let project = Project::of(folder)?;
+    let text = Found::read(&project.folder)?.map(|found| found.text);
+    export::exported(text.as_deref().unwrap_or_default())
 }
 
 /// Sets limits of the project, or of one of its categories, or takes them back. The values are those

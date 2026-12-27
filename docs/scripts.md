@@ -172,7 +172,7 @@ width = 0.62
 
 | Key | Value |
 |---|---|
-| `file` | Where it was written, from the root of the project. The format is its extension |
+| `file` | Where it was written, from the root of the project. The format is its extension. In [a folder of the models](kassets-toml.md#export) out of the project, it starts with `..`, and is understood only under that folder |
 | `script`, `variant` | What it was made from. A variant is said by its file, without `.toml`. Without `variant`, the model as written |
 | `[settings]` | Those given on the command line, when there are, as [a variant says them](#the-settings-in-a-file) |
 | `detail` | `fine` or `light` |
@@ -181,7 +181,7 @@ width = 0.62
 | `size` | The bytes of that file: only those of this size are read to find it |
 | `sources` | The files that went in, by path: the scripts, their textures, those of the project that the variant puts on, the variants and the files that the scripts place. One that the script looked for and did not find is there too |
 | `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
-| `pieces` | Those of an export [in pieces](pieces.md#on-the-disk), whose `file` is the description: the file and the content of each, from its folder |
+| `parts` | The names of the parts that were written, as an engine finds them in the file: the next export says those that are no longer there. A model without names has no such key, nor has a record of 1.1 |
 
 What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
 later `version`, the one of [the changes](changes.md#how-it-is-written), is not read, and not touched: the file it
@@ -205,8 +205,9 @@ says is not exported again until Kassets is updated.
 - An export is under its script, not in `All`: the same chair would be there three times. Its file without
   its record is a file as another. So is one that was changed since, one that several records say is theirs,
   and one whose script is not in the opened folder or may not run: nothing else would show it.
-- By default it is beside the script: `chair.glb`, `chair-meeting-room-light.glb`. Its name does not say the settings
-  of `--set`: an export with others is not written over without `--to`.
+- By default it is beside the script: `chair.glb`, `chair-meeting-room-light.glb`, or in [the folder of the
+  models](kassets-toml.md#export) that the project names. Its name does not say the settings of `--set`: an export
+  with others is not written over without `--to`.
 - **Only the export of the same script and variant is written over**, and only while its file is the one that was
   written. The model of somebody, the export of another variant, or a file that was changed since are left, and
   it is said. So is a name that only differs from another by its case.
@@ -217,7 +218,7 @@ says is not exported again until Kassets is updated.
   machine that stops between the two leaves a record that says another content: exporting the same again mends it.
 - One that was moved is found by its `content`, and its record follows it with `--all`. When several files hold it,
   or none does, it is said and nothing is guessed.
-- `ka export --to` can write out of the project. It then leaves no record, as the path would be the one of
+- `ka export --to` can write out of the project, and out of its folder of the models. It then leaves no record, as the path would be the one of
   a machine: nothing says that such a file is out of date.
 
 ## The functions

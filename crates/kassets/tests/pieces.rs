@@ -1,5 +1,6 @@
-//! `ka export --pieces` through the real binary: a file for each source, and a description that says
-//! where each occurrence goes. `docs/pieces.md` says what is written.
+//! An assembly cut in pieces, from the model of a real script: a model for each source, and a
+//! description that says where each occurrence goes. Nothing writes the pieces in a project any more:
+//! the tests write them, to read them back.
 
 // The models written by hand are of no use here: a script makes them.
 #[allow(dead_code)]
@@ -10,12 +11,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
+use kassets_core::changes::Places;
 use kassets_core::glam::{Mat4, Quat, Vec3};
-use kassets_core::{Folder, Limits, Model, read_model};
+use kassets_core::pieces::{self, Format};
+use kassets_core::trust::Runnable;
+use kassets_core::variants::Variants;
+use kassets_core::{Folder, Limits, Model, export, fbx, glb, read_model, zones};
+use kassets_script::{Asked, Files, Stop};
 use serde_json::Value;
 use tempfile::TempDir;
 
-use common::{command, document, gltf, text};
+use common::{command, gltf, text};
 
 const LAMP: &str = "\
 local iron = ka.material('iron', { tint = '#3a3d40', roughness = 0.5, metallic = 1 })
@@ -97,14 +103,6 @@ fn ten_keys() -> Vec<(String, f64)> {
         .collect()
 }
 
-/// The street without its benches: their piece is no longer used.
-fn without_benches() -> String {
-    let benches = "\t\tka.part('benches', { bench:make():move(1, 0, 1):named('bench_door') }),\n";
-    let yard = "\t\t\tbench:make():move(4, 0, 9):named('bench'),\n";
-    assert!(STREET.contains(benches) && STREET.contains(yard));
-    STREET.replace(benches, "").replace(yard, "")
-}
-
 /// A project with the lamps and the street, in a home of its own.
 struct Street {
     project: TempDir,
@@ -164,7 +162,61 @@ impl Street {
         output
     }
 
-    /// The description that an export wrote.
+    /// Cuts the model of a script in pieces, as an export in pieces did: the description, and each
+    /// piece in `<name>_pieces/` beside it, with its pictures when it is an FBX. The variant is said by
+    /// its file.
+    fn cut(
+        &self,
+        script: &str,
+        variant: Option<&str>,
+        format: Format,
+        description: &str,
+    ) -> Result<(), String> {
+        let folder = Folder::open(self.project.path())
+            .unwrap()
+            .known_as_project();
+        let runnable = Runnable::named(&folder, &folder.root().join(script)).unwrap();
+        let variant = variant.map(|file| Variants::of(&folder).unwrap().open(file).unwrap());
+        let changes = variant.map(|it| it.changes).unwrap_or_default();
+        let asked = Asked {
+            kept: changes.choices().clone(),
+            ..Asked::default()
+        };
+        let limits = kassets_script::Limits::default();
+        let made = kassets_script::model(
+            &runnable,
+            &asked,
+            &limits,
+            &Stop::default(),
+            &mut Files::default(),
+        );
+        let made = made.map_err(|error| error.to_string())?;
+        let (model, _) = zones::on(&made.reading.model, &changes);
+        let looks = Places::of(&model).looks(&changes);
+        let seen = export::as_seen(&model, &looks, &folder, &Limits::default());
+        let seen = seen.map_err(|error| error.to_string())?;
+        let of = pieces::Of {
+            model: &model,
+            changes: &changes,
+            made_of: &made.made_of,
+            root: folder.root(),
+        };
+        let into = pieces::folder_of(Path::new(description)).unwrap();
+        let cut = pieces::cut(&of, &seen, &into, format).map_err(|error| error.to_string())?;
+        self.put(description, &cut.description);
+        for (piece, model) in cut.each() {
+            let path = self.at(description).with_file_name(piece);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let written = match format {
+                Format::Glb => glb::write(&model, &path, &glb::Options::default()),
+                Format::Fbx => fbx::write(&model, &path, false),
+            };
+            written.map_err(|error| format!("{piece}: {error}"))?;
+        }
+        Ok(())
+    }
+
+    /// The description that a cut wrote.
     fn description(&self, file: &str) -> Value {
         serde_json::from_slice(&fs::read(self.at(file)).unwrap()).unwrap()
     }
@@ -369,7 +421,9 @@ fn ten_lamps_are_one_piece_placed_ten_times() {
     let keys = ten_keys();
     let keys: Vec<(&str, f64)> = keys.iter().map(|(key, x)| (key.as_str(), *x)).collect();
     street.put("line.luau", ten(&keys));
-    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    street
+        .cut("line.luau", None, Format::Glb, "line.json")
+        .unwrap();
 
     let description = street.description("line.json");
     assert_eq!(occurrences(&description).len(), 11);
@@ -385,9 +439,10 @@ fn ten_lamps_are_one_piece_placed_ten_times() {
         assert_eq!(numbers(&lamp["position"]), [3.0 * i as f32, 0.0, 0.0]);
     }
 
-    // The same in FBX, where `--to` names the description.
-    let fbx = ["export", "line.luau", "--pieces=fbx", "--to", "in-fbx.json"];
-    ended(&street.run(&fbx), 0);
+    // The same in FBX.
+    street
+        .cut("line.luau", None, Format::Fbx, "in-fbx.json")
+        .unwrap();
     let description = street.description("in-fbx.json");
     let all = pieces(&description);
     assert_eq!(all.len(), 2);
@@ -403,12 +458,20 @@ fn ten_lamps_are_one_piece_placed_ten_times() {
 #[test]
 fn the_pieces_put_together_are_the_model() {
     let street = Street::new();
-    let both = ["export", "street.luau", "--variant", "One green"];
-    ended(&street.run(&[&both[..], &["--pieces"][..]].concat()), 0);
-    ended(
-        &street.run(&[&both[..], &["--to", "whole.glb"][..]].concat()),
-        0,
-    );
+    let green = Some("one-green-1a2b");
+    let description = "street-one-green.json";
+    street
+        .cut("street.luau", green, Format::Glb, description)
+        .unwrap();
+    let whole = [
+        "export",
+        "street.luau",
+        "--variant",
+        "One green",
+        "--to",
+        "whole.glb",
+    ];
+    ended(&street.run(&whole), 0);
 
     let whole = by_paths(&street.read("whole.glb"), "street");
     let again = put_together(&street, "street-one-green.json");
@@ -463,7 +526,9 @@ fn the_pieces_put_together_are_the_model() {
 #[test]
 fn an_assembly_inside_another_keeps_its_own_occurrences() {
     let street = Street::new();
-    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
+    street
+        .cut("street.luau", None, Format::Glb, "street.json")
+        .unwrap();
     let description = street.description("street.json");
     for row in ["north", "south", "mirrored"] {
         let path = format!("street/{row}");
@@ -503,14 +568,11 @@ fn an_assembly_inside_another_keeps_its_own_occurrences() {
 #[test]
 fn a_tinted_occurrence_is_another_piece() {
     let street = Street::new();
-    let export = [
-        "export",
-        "street.luau",
-        "--variant",
-        "One green",
-        "--pieces",
-    ];
-    ended(&street.run(&export), 0);
+    let green = Some("one-green-1a2b");
+    let description = "street-one-green.json";
+    street
+        .cut("street.luau", green, Format::Glb, description)
+        .unwrap();
     let description = street.description("street-one-green.json");
     let tinted = piece(&description, "street/south/lamp_2");
     let plain = piece(&description, "street/south/lamp_1");
@@ -536,7 +598,9 @@ fn one_more_occurrence_renames_no_piece() {
         ten(&keys)
     };
     street.put("line.luau", as_given(&keys));
-    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    street
+        .cut("line.luau", None, Format::Glb, "line.json")
+        .unwrap();
     let before = pieces(&street.description("line.json"));
     let files = street.names_in("line_pieces");
 
@@ -545,7 +609,9 @@ fn one_more_occurrence_renames_no_piece() {
     keys[0].0 = "lamp_first".to_owned();
     keys[1].1 = -2.0;
     street.put("line.luau", as_given(&keys));
-    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    street
+        .cut("line.luau", None, Format::Glb, "line.json")
+        .unwrap();
     let after = street.description("line.json");
     assert_eq!(occurrences(&after).len(), 12);
     assert_eq!(pieces(&after), before);
@@ -556,7 +622,9 @@ fn one_more_occurrence_renames_no_piece() {
 fn the_description_tells_no_path_of_the_machine() {
     let [one, two] = [Street::new(), Street::new()];
     for street in [&one, &two] {
-        ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
+        street
+            .cut("street.luau", None, Format::Glb, "street.json")
+            .unwrap();
     }
     let bytes = fs::read(one.at("street.json")).unwrap();
     assert_eq!(bytes, fs::read(two.at("street.json")).unwrap());
@@ -581,7 +649,8 @@ fn the_description_tells_no_path_of_the_machine() {
         );
     }
     // Written again, it is the same.
-    ended(&one.run(&["export", "street.luau", "--pieces"]), 0);
+    one.cut("street.luau", None, Format::Glb, "street.json")
+        .unwrap();
     assert_eq!(fs::read(one.at("street.json")).unwrap(), bytes);
 }
 
@@ -611,11 +680,13 @@ end })
 
 #[test]
 fn the_description_says_the_volumes_of_each_piece() {
-    for (option, extension) in [("--pieces", "glb"), ("--pieces=fbx", "fbx")] {
+    for (format, extension) in [(Format::Glb, "glb"), (Format::Fbx, "fbx")] {
         let street = Street::new();
         street.put("shelf.luau", SHELF);
         street.put("store.luau", STORE);
-        ended(&street.run(&["export", "store.luau", option]), 0);
+        street
+            .cut("store.luau", None, format, "store.json")
+            .unwrap();
         let description = street.description("store.json");
         let shelf = piece(&description, "store/left");
         assert_eq!(piece(&description, "store/right"), shelf);
@@ -652,59 +723,11 @@ fn the_description_says_the_volumes_of_each_piece() {
 #[test]
 fn a_model_without_a_volume_says_none() {
     let street = Street::new();
-    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
+    street
+        .cut("street.luau", None, Format::Glb, "street.json")
+        .unwrap();
     let description = street.description("street.json");
     assert_eq!(description["volumes"], serde_json::json!([]));
-}
-
-#[test]
-fn a_piece_changed_by_hand_is_left() {
-    let street = Street::new();
-    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
-    let description = street.description("street.json");
-    let lamp = piece(&description, "street/north/lamp_1");
-    let bench = piece(&description, "street/benches/bench_door");
-    street.put(&lamp, "mine");
-    let before = street.files();
-
-    // The lamp is to be written again: nothing is, and it is said.
-    street.put("lamp.luau", LAMP.replace("0.16, 0.08", "0.18, 0.08"));
-    let output = street.run(&["export", "street.luau", "--pieces"]);
-    assert_ne!(output.status.code(), Some(0));
-    assert!(
-        text(&output.stderr).contains(&lamp),
-        "{}",
-        text(&output.stderr)
-    );
-    let mut now = street.files();
-    now.remove(&street.at("lamp.luau"));
-    let mut was = before.clone();
-    was.remove(&street.at("lamp.luau"));
-    assert_eq!(now, was);
-
-    // A piece that is no longer used is taken away when it is as it was written, and left otherwise.
-    street.put("lamp.luau", LAMP);
-    let without_benches = without_benches();
-    street.put("street.luau", &without_benches);
-    fs::remove_file(street.at(&lamp)).unwrap();
-    let output = street.run(&["export", "street.luau", "--pieces", "--json"]);
-    ended(&output, 0);
-    assert!(!street.at(&bench).exists());
-    let removed = document(&output)["removed"].clone();
-    assert_eq!(removed, serde_json::json!([bench]));
-
-    street.put("street.luau", STREET);
-    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
-    street.put(&bench, "mine too");
-    street.put("street.luau", &without_benches);
-    let output = street.run(&["export", "street.luau", "--pieces"]);
-    ended(&output, 0);
-    assert_eq!(fs::read(street.at(&bench)).unwrap(), b"mine too");
-    assert!(
-        text(&output.stderr).contains(&bench),
-        "{}",
-        text(&output.stderr)
-    );
 }
 
 /// The pieces of the description of an export, each by its file with what it holds.
@@ -762,7 +785,9 @@ fn a_mirrored_occurrence_put_first_renames_no_piece() {
     let street = Street::new();
     let plain = [("lamp_1", false), ("lamp_2", false), ("lamp_3", true)];
     street.put("line.luau", lamps(&plain));
-    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    street
+        .cut("line.luau", None, Format::Glb, "line.json")
+        .unwrap();
     let before = street.description("line.json");
     let bytes = piece_bytes(&street, "line.json");
     // A plain lamp, a mirrored one, and the line.
@@ -770,7 +795,9 @@ fn a_mirrored_occurrence_put_first_renames_no_piece() {
 
     let first = [("lamp_3", true), ("lamp_1", false), ("lamp_2", false)];
     street.put("line.luau", lamps(&first));
-    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    street
+        .cut("line.luau", None, Format::Glb, "line.json")
+        .unwrap();
     let after = street.description("line.json");
     let mut paths = by_occurrence(&before);
     paths.remove("line");
@@ -785,13 +812,17 @@ fn renamed_keys_rename_no_piece() {
     let street = Street::new();
     let keys = [("lamp_1", false), ("lamp_2", true), ("lamp_3", false)];
     street.put("line.luau", lamps(&keys));
-    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    street
+        .cut("line.luau", None, Format::Glb, "line.json")
+        .unwrap();
     let before = by_occurrence(&street.description("line.json"));
     let bytes = piece_bytes(&street, "line.json");
 
     let renamed = [("zinc", false), ("amber", true), ("moss", false)];
     street.put("line.luau", lamps(&renamed));
-    ended(&street.run(&["export", "line.luau", "--pieces"]), 0);
+    street
+        .cut("line.luau", None, Format::Glb, "line.json")
+        .unwrap();
     let after = by_occurrence(&street.description("line.json"));
     for ((old, _), (new, _)) in keys.iter().zip(&renamed) {
         let [old, new] = [old, new].map(|key| format!("line/{key}"));
@@ -858,15 +889,22 @@ impl Street {
 fn a_turned_occurrence_put_first_renames_no_piece() {
     let street = Street::new();
     street.with_yard(false);
-    let export = ["export", "yard.luau", "--variant", "Oak yard", "--pieces"];
-    ended(&street.run(&export), 0);
+    let cut = || {
+        street.cut(
+            "yard.luau",
+            Some("oak-yard"),
+            Format::Glb,
+            "yard-oak-yard.json",
+        )
+    };
+    cut().unwrap();
     let before = by_occurrence(&street.description("yard-oak-yard.json"));
     let bytes = piece_bytes(&street, "yard-oak-yard.json");
     // The two benches are laid otherwise: they are two pieces.
     assert_eq!(bytes.len(), 3, "{before:?}");
 
     street.put("yard.luau", yard(true));
-    ended(&street.run(&export), 0);
+    cut().unwrap();
     let after = by_occurrence(&street.description("yard-oak-yard.json"));
     assert_eq!(after, before);
     no_name_holds_another(&bytes, &piece_bytes(&street, "yard-oak-yard.json"));
@@ -876,22 +914,17 @@ fn a_turned_occurrence_put_first_renames_no_piece() {
 fn a_picture_is_in_its_pieces_in_glb_and_in_fbx() {
     let street = Street::new();
     street.with_yard(false);
-    let export = ["export", "yard.luau", "--variant", "Oak yard", "--pieces"];
-    ended(&street.run(&export), 0);
+    let oak = Some("oak-yard");
+    street
+        .cut("yard.luau", oak, Format::Glb, "yard-oak-yard.json")
+        .unwrap();
     let description = street.description("yard-oak-yard.json");
     let bench = street.read(&piece(&description, "yard/plain"));
     assert_eq!(bench.textures.len(), 1, "{:?}", bench.textures);
 
-    let fbx = [
-        "export",
-        "yard.luau",
-        "--variant",
-        "Oak yard",
-        "--pieces=fbx",
-        "--to",
-        "fbx.json",
-    ];
-    ended(&street.run(&fbx), 0);
+    street
+        .cut("yard.luau", oak, Format::Fbx, "fbx.json")
+        .unwrap();
     let description = street.description("fbx.json");
     for path in ["yard/plain", "yard/turned"] {
         let piece = piece(&description, path);
@@ -919,7 +952,9 @@ fn a_variant_placed_on_an_assembly_reaches_its_lamps_wherever_it_is() {
          \treturn ka.part('avenue', { one:named('a'), one:move(0, 0, 6):named('b') })\n\
          end })\n",
     );
-    ended(&street.run(&["export", "avenue.luau", "--pieces"]), 0);
+    street
+        .cut("avenue.luau", None, Format::Glb, "avenue.json")
+        .unwrap();
     let description = street.description("avenue.json");
     for lamp in ["lamp_1", "lamp_2", "lamp_3"] {
         let [a, b] = ["a", "b"].map(|row| piece(&description, &format!("avenue/{row}/{lamp}")));
@@ -939,137 +974,53 @@ fn everything_hidden_is_refused() {
         "version = 1\nname = \"Gone\"\nmodel = \"street.luau\"\n\n\
          [[change]]\non = { object = \"street\" }\nhidden = true\n",
     );
-    let before = street.files();
-    let output = street.run(&["export", "street.luau", "--variant", "Gone", "--pieces"]);
-    assert_ne!(output.status.code(), Some(0));
-    assert!(
-        text(&output.stderr).contains("hidden"),
-        "{}",
-        text(&output.stderr)
-    );
-    assert_eq!(street.files(), before);
+    let cut = street.cut("street.luau", Some("gone-9f8e"), Format::Glb, "street.json");
+    let why = cut.unwrap_err();
+    assert!(why.contains("hidden"), "{why}");
 }
 
-#[test]
-fn a_changed_piece_is_said_by_check_and_all() {
-    let street = Street::new();
-    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
-    let lamp = piece(&street.description("street.json"), "street/north/lamp_1");
-    street.put(&lamp, "mine");
-    let before = street.files();
+/// The record that a beta wrote of an export in pieces, and its files.
+const IN_PIECES: &str = "\
+version = 1
+file = \"street.json\"
+script = \"street.luau\"
+detail = \"fine\"
+made = \"0000000000000000000000000000000000000000000000000000000000000000\"
+content = \"0000000000000000000000000000000000000000000000000000000000000000\"
+size = 2
+sources = [
+  \"street.luau\",
+]
+pieces = [
+  { file = \"street_pieces/street-0b7e51c2.glb\", content = \"0000000000000000000000000000000000000000000000000000000000000000\" },
+]
+";
 
+#[test]
+fn a_record_of_an_export_in_pieces_is_not_understood_and_its_files_are_left() {
+    let street = Street::new();
+    street.put("kassets/exports/street-9d1c.toml", IN_PIECES);
+    street.put("street.json", "{}");
+    street.put("street_pieces/street-0b7e51c2.glb", "a piece");
+    let before = street.files();
     for args in [
         &["export", "--all", "--check", "--json"][..],
         &["export", "--all", "--trust", "--json"][..],
     ] {
         let output = street.run(args);
-        assert_ne!(output.status.code(), Some(0));
-        let said = document(&output);
-        let entry = &said["exports"][0];
-        let problem = entry["problem"].as_str().unwrap_or_default();
-        assert!(problem.contains(&lamp), "{entry}");
+        ended(&output, 3);
+        let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let unread = &said["unread_records"][0];
+        assert_eq!(unread["file"], "kassets/exports/street-9d1c.toml", "{said}");
+        let why = unread["message"].as_str().unwrap();
+        assert!(why.contains("in pieces"), "{why}");
         assert_eq!(street.files(), before);
     }
-    let output = street.run(&["export", "--all", "--check"]);
-    assert!(
-        text(&output.stdout).contains(&lamp),
-        "{}",
-        text(&output.stdout)
-    );
-}
-
-#[test]
-fn all_says_the_pieces_it_takes_away() {
-    let street = Street::new();
-    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
-    let bench = piece(
-        &street.description("street.json"),
-        "street/benches/bench_door",
-    );
-    street.put("street.luau", without_benches());
-    let output = street.run(&["export", "--all", "--trust", "--json"]);
+    // An export of the street goes beside it, and leaves them.
+    let output = street.run(&["export", "street.luau"]);
     ended(&output, 0);
-    assert!(!street.at(&bench).exists());
-    let said = document(&output);
-    assert_eq!(said["exports"][0]["removed"], serde_json::json!([bench]));
-
-    street.put("street.luau", STREET);
-    ended(&street.run(&["export", "--all", "--trust"]), 0);
-    street.put("street.luau", without_benches());
-    let output = street.run(&["export", "--all", "--trust"]);
-    ended(&output, 0);
-    let said = text(&output.stdout);
-    assert!(
-        said.contains(&format!("{bench}: no longer used, taken away")),
-        "{said}"
-    );
-}
-
-#[test]
-fn a_record_that_names_a_file_out_of_its_pieces_is_not_understood() {
-    let street = Street::new();
-    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
-    let bench = piece(
-        &street.description("street.json"),
-        "street/benches/bench_door",
-    );
-    // A record from elsewhere says that a file of the project is one of its pieces, as it is.
-    let records = street.names_in("kassets/exports").into_iter();
-    let records: Vec<String> = records.filter(|it| it.ends_with(".toml")).collect();
-    let record = format!("kassets/exports/{}", records[0]);
-    let said = String::from_utf8(fs::read(street.at(&record)).unwrap()).unwrap();
-    let name = bench.strip_prefix("street_pieces/").unwrap();
-    assert!(said.contains(&format!("\"{bench}\"")), "{said}");
-    for (file, at) in [
-        ("notes.txt", "notes.txt"),
-        ("../notes.txt", "notes.txt"),
-        (
-            &*format!("street_pieces/old/{name}"),
-            &*format!("street_pieces/old/{name}"),
-        ),
-    ] {
-        street.put(at, fs::read(street.at(&bench)).unwrap());
-        street.put(
-            &record,
-            said.replace(&format!("\"{bench}\""), &format!("\"{file}\"")),
-        );
-        street.put("street.luau", without_benches());
-        let output = street.run(&["export", "--all", "--trust", "--json"]);
-        assert_ne!(output.status.code(), Some(0));
-        let unread = document(&output)["unread_records"].clone();
-        assert_eq!(unread[0]["file"], record.as_str(), "{file}: {unread}");
-        assert!(street.at(at).exists(), "{file}");
-        street.put("street.luau", STREET);
-    }
-}
-
-#[test]
-fn a_piece_is_an_export_for_the_library_and_for_ka_file() {
-    let street = Street::new();
-    ended(&street.run(&["export", "street.luau", "--pieces"]), 0);
-    let lamp = piece(&street.description("street.json"), "street/north/lamp_1");
-    let output = street.run(&["search", "lamp", "--json"]);
-    ended(&output, 0);
-    let found = document(&output);
-    let exports = found["exports"].as_array().unwrap().iter();
-    let exports: Vec<&str> = exports.map(|it| it["file"].as_str().unwrap()).collect();
-    assert!(exports.contains(&lamp.as_str()), "{found}");
-    assert!(
-        !found["files"].to_string().contains("street_pieces"),
-        "{found}"
-    );
-
-    street.put(
-        "peek.luau",
-        format!(
-            "local lamp = ka.file('./{lamp}')\n\n\
-             return ka.model({{ version = 1, make = function()\n\
-             \treturn ka.part('peek', {{ lamp:make() }})\n\
-             end }})\n"
-        ),
-    );
-    let output = street.run(&["export", "peek.luau"]);
-    assert_ne!(output.status.code(), Some(0));
-    let said = text(&output.stderr);
-    assert!(said.contains("is an export of"), "{said}");
+    let mut now = street.files();
+    now.retain(|path, _| before.contains_key(path));
+    assert_eq!(now, before);
+    assert!(street.at("street.glb").is_file());
 }

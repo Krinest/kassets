@@ -394,12 +394,9 @@ impl Shelf {
             }
             let listed = exports.list().ok()?;
             let root = exports.root();
-            // The pieces of an export are exports as its file is.
-            let all = listed.exports.iter().flat_map(|it| {
+            let all = listed.exports.iter().map(|it| {
                 let record = root.join(it.record_path());
-                let files = [it.file.clone()].into_iter().chain(it.piece_files());
-                let script = root.join(&it.script);
-                files.map(move |file| (root.join(file), script.clone(), record.clone()))
+                (root.join(&it.file), root.join(&it.script), record)
             });
             Some(all.collect())
         });

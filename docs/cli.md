@@ -852,19 +852,29 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 
 | Option | |
 |---|---|
-| `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, a GLB beside the script: its name, the one of the variant, and `light` |
+| `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, [in the folder of the models](kassets-toml.md#export) when `kassets.toml` names one, or else beside the script: its name, the one of the variant, and `light` |
 | `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script), but for a zone, which goes in a variant |
-| `--pieces`, `--pieces=fbx` | [In pieces](pieces.md): a GLB or an FBX for each source, in `<name>_pieces/`, and a description that says where each occurrence goes, `<name>.json`. `--to` then names the description |
 
 - A file is replaced only when it is the export of the same script and of the same variant, as it was written.
   Any other is left, and the command is wrong: there is no option to force it. With other settings than the
   export that is there, the file is to be named with `--to`.
 - An export whose file was moved in the project is written where it is now, unless `--to` says another place.
+- When [`kassets.toml` names a folder for the models](kassets-toml.md#export), each script has its own there:
+  `parts/tyre/Tyre.luau` goes to `<models>/parts/Tyre/Tyre.fbx`. An export of before, beside the script, stays where
+  it is, and a warning says it once: when the model goes in the folder of the models the first time, and when the
+  file of before is there.
+- A script that was moved or renamed gives a new model, and the one of before stays: `--all` says that its script is
+  not there any more. One moved so that its model would be the same file, as `parts/tyre/Tyre.luau` to
+  `parts/Tyre/Tyre.luau`, is refused: the file is the export of the script of before, as its record says. To export
+  it there, take that record and the file away first.
+- A part that the file of before had, and that this one has not, is a warning: what an engine gave it by its name
+  has nothing left to hold to.
 - Out of the project, there is no record, and a warning says it. A file that Kassets did not write is left there too.
 - The first export of a repository makes `kassets/exports/` at its root, wherever the script is. `--folder` puts it
   in another folder, which is then a project of its own.
-- `--to chair.fbx` writes the pictures too, in `chair_textures/` beside it: the two go together. A picture there that
-  somebody changed is left, and nothing is written. Those of an export of before stay.
+- `--to chair.fbx` writes the pictures too, in `chair_textures/` beside it: the two go together. In the folder of the
+  models, they are in `textures/`, beside the file, and the models there share it. A picture there that somebody
+  changed is left, and nothing is written. Those of an export of before stay.
 - Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
 - What the model holds and the file does not, as the layers or the [labels](assemblies.md#the-label), is a warning. A
   part that the variant says and that the model does not have any more is one too.
@@ -1324,12 +1334,11 @@ After `give`, `variant` and `file` are not there, and these are:
 
 | Field | |
 |---|---|
-| `file` | The file, from the root of the project. A whole path when it is out of it |
+| `file` | The file, from the root of the project, with `..` in [a folder of the models](kassets-toml.md#export) out of it. A whole path when it is out of both |
 | `record` | Its record, from the root of the project. `null` when the file is out of it |
 | `project` | The root of the project, a whole path |
 | `variant` | The one that was put on: `name` and `file`. `null` without `--variant` |
-| `pieces` | With `--pieces`, the pieces, from the root of the project. `null` without it |
-| `removed` | The pieces of before that are no longer used and were taken away, from the root of the project |
+| `parts_gone` | The names of the parts that the file of before had, and this one has not |
 | `written` | `false` when the file and its record were the same already |
 | `findings` | Those of the model, as for `inspect` |
 | `lost` | What the file does not hold as the model does: sentences |
@@ -1350,6 +1359,7 @@ With `--all`:
 | `exports[].written` | Whether it was written now |
 | `exports[].moved_from` | Where it was before somebody moved it, or `null` |
 | `exports[].problem` | What is to be looked at, a sentence, or `null` |
+| `exports[].parts_gone` | As above, for a file that was written now |
 | `exports[].error` | Why it could not be written again, as the `error` above, or `null` |
 
 ### `trust`
