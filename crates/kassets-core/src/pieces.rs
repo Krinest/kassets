@@ -646,9 +646,12 @@ fn own_material(
     piece.materials.len() - 1
 }
 
+/// A position, a turn as a quaternion, and a size.
+type Placed = ([f32; 3], [f32; 4], [f32; 3]);
+
 /// Where a part is from the one that holds it: a position, a turn whose last number is not below
 /// 0, and a size. One that is sheared or mirrored is refused: the mirrors are in the shapes.
-fn place(part: &Part) -> Result<([f32; 3], [f32; 4], [f32; 3]), WriteError> {
+fn place(part: &Part) -> Result<Placed, WriteError> {
     let local = part.local;
     if !local.is_finite() {
         return Err(not_a_place(&part.name, "is not a number"));
