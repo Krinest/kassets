@@ -33,6 +33,7 @@ jobs:
       statuses: read
     outputs:
       build: ${{ steps.scope.outputs.build }}
+      adapters: ${{ steps.scope.outputs.adapters }}
       tree: ${{ steps.scope.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,6 +58,7 @@ jobs:
           {
             echo "tree=$(git rev-parse 'HEAD^{tree}')"
             [ "$scope" = all ] && echo build=true || echo build=false
+            [ "$scope" = none ] && echo adapters=false || echo adapters=true
           } >>"$GITHUB_OUTPUT"
       - name: Pull request title
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
@@ -130,6 +132,19 @@ jobs:
       # What each script made to hurt took is for the eye to read.
       - name: Tests
         run: cargo test --locked -p kassets-script -- --show-output
+
+  # The adapters for engines, without the engines: what reads the description, with the dotnet of the
+  # runner.
+  adapters:
+    needs: quick
+    if: needs.quick.outputs.adapters == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/adapters.sh
 
   # The tests of the window and of the renderer, then the script that drives the window, each shared
   # out between jobs that build for themselves: a pull request waits for the longest of them only.
@@ -272,7 +287,7 @@ jobs:
           if-no-files-found: ignore
 
   verify:
-    needs: [quick, core, script, window, scenes, pictures]
+    needs: [quick, core, script, adapters, window, scenes, pictures]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -306,6 +321,8 @@ jobs:
           CORE: ${{ needs.core.result }}
           SCRIPT: ${{ needs.script.result }}
           BUILD_NEEDED: ${{ needs.quick.outputs.build }}
+          ADAPTERS: ${{ needs.adapters.result }}
+          ADAPTERS_NEEDED: ${{ needs.quick.outputs.adapters }}
           WINDOW: ${{ needs.window.result }}
           SCENES: ${{ needs.scenes.result }}
           PICTURES: ${{ needs.pictures.result }}
@@ -320,6 +337,7 @@ jobs:
           check quick "$QUICK" true
           check core "$CORE" "$BUILD_NEEDED"
           check script "$SCRIPT" "$BUILD_NEEDED"
+          check adapters "$ADAPTERS" "$ADAPTERS_NEEDED"
           check window "$WINDOW" "$BUILD_NEEDED"
           check scenes "$SCENES" "$BUILD_NEEDED"
           check pictures "$PICTURES" "$BUILD_NEEDED"
@@ -327,7 +345,7 @@ jobs:
       # For tools/ci-tested.sh, once it is merged. From a fork nothing can be written: the merge is
       # then tested again.
       - name: Files that were tested
-        if: always() && github.event_name == 'pull_request' && needs.quick.outputs.build == 'true'
+        if: always() && github.event_name == 'pull_request' && needs.quick.outputs.adapters == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

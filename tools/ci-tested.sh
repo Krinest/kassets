@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Says whether a commit pushed to a base branch has to be tested again: none or all.
-#   tools/ci-tested.sh <none|all> <before> <head>
-# The first word is what tools/ci-scope.sh found between the two commits. The answer goes to the
-# standard output, its reason to the error output. Whatever is not known for sure is tested.
+#   tools/ci-tested.sh <none|adapters|all> <before> <head>
+# The first word is what tools/ci-scope.sh found between the two commits: what is not none is
+# checked as all. The answer goes to the standard output, its reason to the error output. Whatever
+# is not known for sure is tested.
 # In the environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_REF, GITHUB_RUN_ATTEMPT.
 set -euo pipefail
 scope=$1 before=$2 head=$(git rev-parse "$3^{commit}")

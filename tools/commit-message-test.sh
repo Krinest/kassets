@@ -16,6 +16,8 @@ long() { printf "fix(core): %0$(($1 - 11))d" 0 | tr 0 a; }
 
 message 'fix(core): read a file twice'
 expect accepted 'a message in the right form' "$check" "$tmp/message"
+message 'feat(unity): make a prefab of each piece'
+expect accepted 'the scope of the package for unity' "$check" "$tmp/message"
 message 'Read a file twice'
 expect refused 'a message without a type' "$check" "$tmp/message"
 message "$(long 72)"

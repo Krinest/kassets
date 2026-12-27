@@ -1,13 +1,13 @@
-# One test, one scene of the window, one binary to download, or the fuzzing of the readers, from any branch: started by hand (see AGENTS.md, Building).
+# One test, one scene of the window, one binary to download, the fuzzing of the readers, or the tests of the adapters, from any branch: started by hand (see AGENTS.md, Building).
 name: try
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: Run tests or scenes of the window, clippy, build the binary, or read made-up files
+        description: Run tests or scenes of the window, clippy, build the binary, read made-up files, or test the adapters
         type: choice
-        options: [test, lint, scene, build, fuzz]
+        options: [test, lint, scene, build, fuzz, adapters]
       package:
         type: choice
         options: [kassets-core, kassets-script, kassets-render, kassets]
@@ -40,7 +40,7 @@ env:
 
 jobs:
   try:
-    if: inputs.action != 'fuzz'
+    if: inputs.action != 'fuzz' && inputs.action != 'adapters'
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
@@ -102,3 +102,13 @@ jobs:
         env:
           FORMAT: ${{ inputs.format }}
           MINUTES: ${{ inputs.minutes }}
+
+  adapters:
+    if: inputs.action == 'adapters'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/adapters.sh
