@@ -37,15 +37,16 @@ check 'a next branch of another form' "$(plan next/soon)" 'publish=false'
 change 'docs(repo): more' docs/design.md docs/mockups/a.html README.md
 change 'ci(repo): workflow' .github/workflows/ci.yml .githooks/pre-push tools/a.sh .gitignore
 change 'test(cli): more' crates/kassets/tests/cli.rs
-check 'documents, mockups, workflows and tests publish nothing' "$(plan main)" 'publish=false'
+change 'feat(unity): package' adapters/unity/Editor/a.cs
+check 'documents, mockups, workflows, tests and adapters publish nothing' "$(plan main)" 'publish=false'
 change 'fix(core): two' crates/kassets-core/src/lib.rs
-check 'a change of the product publishes' "$(plan main)" 'publish=true channel=beta version=0.1.0-beta.6'
+check 'a change of the product publishes' "$(plan main)" 'publish=true channel=beta version=0.1.0-beta.7'
 check 'the notes are the subjects since the previous beta' "$(notes)" \
-  '- fix(core): two|- test(cli): more|- ci(repo): workflow|- docs(repo): more'
+  '- fix(core): two|- feat(unity): package|- test(cli): more|- ci(repo): workflow|- docs(repo): more'
 change 'docs(repo): after' README.md
-check 'a product change not yet published still publishes' "$(plan main)" 'publish=true channel=beta version=0.1.0-beta.7'
+check 'a product change not yet published still publishes' "$(plan main)" 'publish=true channel=beta version=0.1.0-beta.8'
 for path in Cargo.lock rust-toolchain.toml LICENSE something/new; do
-  git tag -f v0.1.0-beta.7 >/dev/null
+  git tag -f v0.1.0-beta.8 >/dev/null
   change "build(repo): $path" "$path"
   check "$path is of the product" "$(plan main | cut -d' ' -f1)" 'publish=true'
 done
@@ -56,11 +57,11 @@ check 'documents after a stable tag' "$(plan main)" 'publish=false'
 
 git switch -q -c next/0.2
 change 'feat(gui): window' crates/kassets/src/window.rs
-check 'the next channel' "$(plan next/0.2)" 'publish=true channel=next version=0.2.0-next.13'
-git tag v0.2.0-next.13
+check 'the next channel' "$(plan next/0.2)" 'publish=true channel=next version=0.2.0-next.14'
+git tag v0.2.0-next.14
 change 'fix(gui): window' crates/kassets/src/window.rs
 check 'the notes of next count from its previous beta' "$(plan next/0.2) $(notes)" \
-  'publish=true channel=next version=0.2.0-next.14 - fix(gui): window'
+  'publish=true channel=next version=0.2.0-next.15 - fix(gui): window'
 
 git switch -q main
 change 'chore(repo): bad' crates/a 
