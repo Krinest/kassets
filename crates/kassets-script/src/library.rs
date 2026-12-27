@@ -335,6 +335,18 @@ pub fn cut(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     }
 }
 
+pub fn divided(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Some(shape) = held::<Shape>(&call.this) else {
+        return Err(lost());
+    };
+    let length = call.number("length");
+    let solid = desk.bench.shape(|budget, _| {
+        let made = shape.solid.divided(length, budget);
+        made.map_err(|refusal| call.failed(refusal.into()))
+    })?;
+    give(lua, Shape { solid, ..shape })
+}
+
 // Where a shape or a part is.
 
 fn placed(

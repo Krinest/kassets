@@ -1,5 +1,6 @@
 //! A shape cut by a plane: closed, as much on both sides as the whole, with a face of its own material
-//! where it is cut, and its picture where it was.
+//! where it is cut, and its picture where it was. A shape divided, which is plain triangles as what is
+//! left of a cut: the same shape, with points enough to be bent.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -7,8 +8,8 @@ use std::time::Instant;
 use kassets_core::glam::{DVec3, Vec2, Vec3};
 use kassets_core::model::Surface;
 use kassets_core::solids::{
-    Axis, Bar, Budget, Detail, Open, Outline, Refusal, Solid, cuboid, extruded, ring, skin, swept,
-    turned,
+    Axis, Bar, Budget, Detail, Open, Outline, Refusal, Solid, cuboid, extruded, grouped, ring,
+    skin, swept, turned,
 };
 
 fn seen(solid: &Solid) -> Surface {
@@ -769,4 +770,177 @@ fn a_shape_that_crosses_itself_is_cut_or_refused() {
         }
     }
     assert!(start.elapsed().as_secs() < 2, "{:?}", start.elapsed());
+}
+
+fn divided(solid: &Solid, length: f64) -> Solid {
+    let divided = solid.divided(length, &mut Budget::default());
+    divided.unwrap_or_else(|refusal| panic!("{length}: {refusal}"))
+}
+
+/// Each place of a vertex, and the normals and the places on the picture that it has there.
+fn drawn_at(surface: &Surface) -> HashMap<[u32; 3], HashSet<[u32; 5]>> {
+    let mut at: HashMap<_, HashSet<_>> = HashMap::new();
+    for (index, place) in surface.positions.iter().enumerate() {
+        let [x, y, z] = surface.normals[index].to_array();
+        let [u, v] = surface.uv_sets[0][index].to_array();
+        let drawn = [x, y, z, u, v].map(f32::to_bits);
+        at.entry(place.to_array().map(f32::to_bits))
+            .or_default()
+            .insert(drawn);
+    }
+    at
+}
+
+fn longest(surface: &Surface) -> f32 {
+    let sides = corners(surface).flat_map(|triangle| {
+        let [a, b, c] = triangle.map(|index| surface.positions[index]);
+        [a.distance(b), b.distance(c), c.distance(a)]
+    });
+    sides.fold(0.0, f32::max)
+}
+
+#[test]
+fn a_divided_shape_is_the_same_shape() {
+    for (name, solid, _) in each(Detail::Fine) {
+        let (before, after) = (seen(&solid), seen(&divided(&solid, 0.02)));
+        check(name, &after);
+        assert!(after.triangles.len() > before.triangles.len(), "{name}");
+        let (one, other) = (volume(&before), volume(&after));
+        assert!((other / one - 1.0).abs() < 1e-5, "{name}: {one} {other}");
+        // Its points are where they were, with the light and the picture they had there: a sharp edge
+        // has as many normals as before.
+        let (was, is) = (drawn_at(&before), drawn_at(&after));
+        for (place, drawn) in &was {
+            assert_eq!(is.get(place), Some(drawn), "{name}");
+        }
+        assert!(!picture(&after).1, "{name}");
+    }
+    // What is flat stays flat: the new points of a sharp box look the way of its faces.
+    let sharp = cuboid([0.4, 0.2, 0.3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+    for normal in &seen(&divided(&sharp, 0.02)).normals {
+        assert!(normal.abs().max_element() == 1.0, "{normal}");
+    }
+}
+
+#[test]
+fn a_divided_shape_has_no_crack() {
+    let bend = |[x, y, z]: [f64; 3]| [x, y + 2.0 * x * x, z + 0.5 * x * y];
+    let way = [1.0, 2.0, 0.5];
+    for detail in [Detail::Fine, Detail::Light] {
+        for (name, solid, middle) in each(detail) {
+            let name = format!("{name} {detail:?}");
+            let made = divided(&solid, 0.015);
+            check(&name, &seen(&made));
+            // Bent, it is closed. A face thinner than what the bend moves its middle may turn over,
+            // whatever its points: dividing leaves each face as thin as it was.
+            let closed = |name: String, solid: &Solid| {
+                let surface = seen(solid);
+                assert!(!surface.triangles.is_empty(), "{name}");
+                assert_eq!(holes(&surface), 0, "{name}");
+            };
+            let bent = warped(&made, bend);
+            closed(format!("{name}, bent"), &bent);
+            // Divided, bent, then cut, or cut, divided, then bent: closed all the same.
+            if let Some(piece) = cut(&bent, bend(middle), way) {
+                closed(format!("{name}, bent, cut"), &piece);
+            }
+            let piece = cut(&solid, middle, way).unwrap();
+            closed(
+                format!("{name}, cut, divided, bent"),
+                &warped(&divided(&piece, 0.015), bend),
+            );
+        }
+    }
+    // An open one stays open where it was, and nowhere else.
+    let rings = [1.0, 0.95, 0.8, 0.5, 0.2].map(|size| {
+        let y = 0.03 * (1.0 - size * size);
+        ring(0.4 * size, 0.3 * size, y, Outline::default(), Detail::Fine).unwrap()
+    });
+    let dome = skin(&rings, Open::Start, &mut Budget::default()).unwrap();
+    let surface = seen(&warped(&divided(&dome, 0.01), bend));
+    let open: Vec<_> = open_sides(&surface).collect();
+    assert!(!open.is_empty());
+    for (p, q) in open {
+        let rim = |at: Vec3| (at.y - 2.0 * at.x * at.x).abs() < 1e-5;
+        assert!(rim(p) && rim(q), "{p} {q}");
+    }
+}
+
+#[test]
+fn no_side_is_longer_than_asked() {
+    for (name, solid, _) in each(Detail::Light) {
+        for length in [0.05, 0.011] {
+            let longest = longest(&seen(&divided(&solid, length)));
+            // The places are kept to the micrometre.
+            assert!(
+                f64::from(longest) <= length + 2e-6,
+                "{name} {length}: {longest}"
+            );
+        }
+        // Where it is now: a turn changes no length.
+        let placed = solid.turned(Axis::Z, 30.0).unwrap();
+        let placed = placed.moved([1.0, 2.0, 3.0]).unwrap();
+        let longest = longest(&seen(&divided(&placed, 0.02)));
+        assert!(f64::from(longest) <= 0.02 + 2e-6, "{name}: {longest}");
+    }
+}
+
+/// A sheet of metal has points at its edges only: once divided, a warp dents its middle.
+#[test]
+fn a_sheet_is_dented() {
+    let sheet = cuboid([1.0, 0.002, 1.0], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+    let dent = |[x, y, z]: [f64; 3]| [x, y - 0.05 * (-(x * x + z * z) / 0.02).exp(), z];
+    let lowest = |solid: &Solid| {
+        let surface = seen(solid);
+        surface
+            .positions
+            .iter()
+            .map(|p| p.y)
+            .fold(f32::MAX, f32::min)
+    };
+    let flat = lowest(&warped(&sheet, dent));
+    assert!(flat > -0.0011, "{flat}");
+    let dented = warped(&divided(&sheet, 0.04), dent);
+    let surface = seen(&dented);
+    check("dented", &surface);
+    assert!(lowest(&dented) < -0.045, "{}", lowest(&dented));
+    // Its slope is smooth: what was one face has no edge inside.
+    let tilted = surface.normals.iter().filter(|normal| {
+        let up = normal.y.abs();
+        up > 0.5 && up < 0.999
+    });
+    assert!(tilted.count() > 50);
+}
+
+#[test]
+fn too_small_a_length_is_refused_before_it_is_made() {
+    let sheet = cuboid([1.0, 0.002, 1.0], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+    // As many as it makes, said before it is made.
+    let made = divided(&sheet, 0.1).triangle_count() as u64;
+    let mut short = Budget {
+        triangles: made - 1,
+        ..Budget::default()
+    };
+    let refusal = sheet.divided(0.1, &mut short).unwrap_err();
+    assert!(refusal.over_budget, "{refusal}");
+    let wanted = format!("it would make {} triangles", grouped(made));
+    assert!(refusal.what.starts_with(&wanted), "{refusal}");
+    assert_eq!(short.triangles, made - 1, "nothing is taken");
+    let mut enough = Budget {
+        triangles: made,
+        ..Budget::default()
+    };
+    assert!(sheet.divided(0.1, &mut enough).is_ok());
+    // A hundredth of a millimetre on a metre would make billions: refused at once.
+    let start = Instant::now();
+    let refusal = sheet.divided(0.000_01, &mut Budget::default()).unwrap_err();
+    assert!(refusal.over_budget, "{refusal}");
+    assert!(start.elapsed().as_millis() < 100, "{:?}", start.elapsed());
+    let refusal = sheet
+        .divided(0.000_001, &mut Budget::default())
+        .unwrap_err();
+    assert!(
+        refusal.what.contains("under a hundredth of a millimetre"),
+        "{refusal}"
+    );
 }

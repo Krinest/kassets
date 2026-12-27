@@ -45,6 +45,8 @@ pub enum Worst {
     Unread,
     /// Its script fails with other settings.
     Broken,
+    /// It is not the asset, or the assembly, that its script says.
+    WrongKind,
     OverLimit,
     Warned,
 }
@@ -54,6 +56,7 @@ impl Worst {
         match self {
             Self::Unread => "Cannot be read",
             Self::Broken => "Fail with some settings",
+            Self::WrongKind => "Not what they say",
             Self::OverLimit => "Over a limit",
             Self::Warned => "To look at",
         }
@@ -418,12 +421,14 @@ impl Words {
             said.push(of_error(&what, &what, &broken.error, root));
         }
         let findings = &checked.findings;
-        let mut kinds = findings.iter().map(|finding| finding.kind);
+        let has = |kind| findings.iter().any(|finding| finding.kind == kind);
         let worst = if checked.error.is_some() {
             Some(Worst::Unread)
         } else if !checked.broken.is_empty() {
             Some(Worst::Broken)
-        } else if kinds.any(FindingKind::is_error) {
+        } else if has(FindingKind::WrongKind) {
+            Some(Worst::WrongKind)
+        } else if has(FindingKind::OverLimit) {
             Some(Worst::OverLimit)
         } else {
             // One that is only an animation is no model, and has its own place in the column.
