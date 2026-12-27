@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use crate::made_of::Placed;
+
 /// Filled as far as a reading went, also when it ends with an error.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sources {
@@ -14,4 +16,7 @@ pub struct Sources {
     /// The names pictures were looked for by, sorted: the answer is still the same as long as
     /// [`pictures_named`](crate::pictures_named) gives the same files.
     pub names: Vec<String>,
+    /// The models that it places itself, for a script that was run: see
+    /// [`MadeOf::placed`](crate::made_of::MadeOf::placed).
+    pub placed: Vec<Placed>,
 }

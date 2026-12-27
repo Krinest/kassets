@@ -114,6 +114,7 @@ impl Library {
         self.guest_answered(cx);
         self.hear_checks(cx);
         self.sort_shapes(cx);
+        self.follow_placed(cx);
         let changes = self.again.watcher.as_ref().and_then(Watcher::take);
         if let Some(changes) = changes {
             self.changed(&changes, cx);

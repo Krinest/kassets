@@ -1,10 +1,20 @@
 //! `ka search`: the models of a folder, by their name and by the folders they are in, then its files.
-//! A model is a script, or a file in a folder that has no script.
+//! A model is a script, or a file in a folder that has no script. A model that places others is
+//! found by them too, after those found by their names: what it places is read from the thumbnails
+//! kept by the window, and a model that the window has not read is not found that way.
 
+use std::collections::{BTreeMap, HashSet};
+use std::env;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
 
+use kassets_core::Folder;
+use kassets_core::made_of::Placed;
+use kassets_core::scripts::is_script;
 use kassets_core::search::{Index, Query};
+use kassets_render::thumbnails::Cache;
 use serde::Serialize;
 
 use crate::apart::{Apart, Exported, Kind};
@@ -21,6 +31,16 @@ struct Search {
     exports: Vec<Exported>,
     /// Whether every folder was looked into.
     complete: bool,
+    /// What the models found place themselves, by their paths, when it is known.
+    places: BTreeMap<String, Vec<Source>>,
+}
+
+#[derive(Serialize)]
+struct Source {
+    /// From the folder searched; none for a model that stays in the script that places it.
+    path: Option<String>,
+    name: String,
+    times: u32,
 }
 
 pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, Failure> {
@@ -33,6 +53,7 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
     let index = Index::new(listed.files.iter().filter_map(|file| below(file).ok()));
     let apart = Apart::of(&folder, &listed.files);
     let (mut models, mut files, mut exports) = (Vec::new(), Vec::new(), Vec::new());
+    let placed = placed(&folder, &listed.files, &apart);
     for file in index.search(&query) {
         let whole = folder.root().join(file);
         match apart.kind(&whole) {
@@ -49,6 +70,19 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
             }
         }
     }
+    models.extend(placing(&placed, &query, &models));
+    let places: BTreeMap<String, Vec<Source>> = models
+        .iter()
+        .filter_map(|model| {
+            let sources = placed.get(model).filter(|sources| !sources.is_empty())?;
+            let sources = sources.iter().map(|it| Source {
+                path: it.path.as_ref().map(|path| path.to_string_lossy().into()),
+                name: it.name.clone(),
+                times: it.times,
+            });
+            Some((model.to_string_lossy().into(), sources.collect()))
+        })
+        .collect();
     let unseen = unseen(&folder, &listed);
     for what in &unseen {
         output::message_line("warning", None, None, what);
@@ -60,6 +94,7 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
             files: files.iter().map(|m| m.to_string_lossy().into()).collect(),
             exports,
             complete: unseen.is_empty(),
+            places,
         };
         return Ok(output::print_document(&search, Code::Done));
     }
@@ -68,13 +103,17 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
         let what = format!("an export of {script}");
         output::message_line("note", Some(file), None, &what);
     }
+    for (model, sources) in &places {
+        let what = format!("places {}", said(sources));
+        output::message_line("note", Some(model), None, &what);
+    }
     if models.is_empty() && files.is_empty() && exports.is_empty() {
         output::message_line("note", None, None, "no model is found");
         return Ok(Code::Done);
     }
     let terminal = io::stdout().is_terminal();
     let mut lines = Vec::new();
-    for model in models.into_iter().chain(files) {
+    for model in models.iter().copied().chain(files) {
         let bytes = model.as_os_str().as_encoded_bytes();
         if terminal {
             lines.extend_from_slice(shown(&model.to_string_lossy()).as_bytes());
@@ -90,4 +129,65 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
         lines.push(b'\n');
     }
     Ok(output::print_bytes(&lines, Code::Done))
+}
+
+/// What each script of the folder places, by its path from the folder, for those whose thumbnail is
+/// kept and still right.
+fn placed<'a>(
+    folder: &Folder,
+    files: &'a [PathBuf],
+    apart: &Apart,
+) -> BTreeMap<&'a Path, Arc<[Placed]>> {
+    let cache = Cache::folder(
+        env::var_os("XDG_CACHE_HOME").as_deref(),
+        env::var_os("HOME").as_deref(),
+    );
+    let Some(cache) = cache else {
+        return BTreeMap::new();
+    };
+    // Only read: the limit is never reached.
+    let cache = Cache::new(cache, u64::MAX, SystemTime::now);
+    let scripts = files.iter().filter(|file| is_script(file));
+    let scripts = scripts.filter(|file| apart.kind(file) == Kind::Model);
+    scripts
+        .filter_map(|file| {
+            let inside = file.strip_prefix(folder.root()).ok()?;
+            Some((inside, cache.placed(folder, file)?))
+        })
+        .collect()
+}
+
+/// The models that place what is looked for and are not among `found`, the best first.
+fn placing<'a>(
+    placed: &BTreeMap<&'a Path, Arc<[Placed]>>,
+    query: &Query,
+    found: &[&Path],
+) -> Vec<&'a Path> {
+    let mut models = Vec::new();
+    let mut keys = Vec::new();
+    for (model, sources) in placed {
+        for source in sources.iter() {
+            models.push(*model);
+            keys.push(
+                source
+                    .path
+                    .clone()
+                    .unwrap_or_else(|| source.name.clone().into()),
+            );
+        }
+    }
+    let index = Index::new(keys);
+    let mut had: HashSet<&Path> = found.iter().copied().collect();
+    let numbers = index.numbers(query).into_iter();
+    let placing = numbers.filter_map(|number| models.get(number).copied());
+    placing.filter(|model| had.insert(model)).collect()
+}
+
+/// As the window says it: `wheel ×4, handle`.
+fn said(sources: &[Source]) -> String {
+    let each = sources.iter().map(|source| match source.times {
+        1 => shown(&source.name),
+        times => format!("{} ×{times}", shown(&source.name)),
+    });
+    each.collect::<Vec<_>>().join(", ")
 }

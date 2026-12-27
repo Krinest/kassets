@@ -770,6 +770,7 @@ impl Library {
             is_tried: self.kept.unkept(path).is_some(),
             is_chosen: is_on,
             is_current: is_on,
+            placed: None,
             naming: None,
             on_count: Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.list_variants_of(&place, cx);

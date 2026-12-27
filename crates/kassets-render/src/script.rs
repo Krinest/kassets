@@ -548,6 +548,7 @@ pub fn sources_of(files: Files, script: &Path) -> Sources {
             .filter_map(|it| address(from, it))
             .collect(),
         names: Vec::new(),
+        placed: Vec::new(),
     }
 }
 
