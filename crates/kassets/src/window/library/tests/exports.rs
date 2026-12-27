@@ -729,3 +729,36 @@ fn a_model_goes_in_the_folder_of_the_project(cx: &mut TestAppContext) {
     bench.click("toast-1-action");
     assert_eq!(all_of(&folder), before);
 }
+
+#[gpui_kit::test]
+fn a_name_is_typed_for_the_folder_of_the_project(cx: &mut TestAppContext) {
+    let export = "[export]\nmodels = \"models\"\n";
+    let files = [("stool.luau", &*a_box("1")), ("kassets.toml", export)];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+
+    // Its folder is not there yet.
+    bench.click("export-pill");
+    bench.click("export-file");
+    bench.press("ctrl-a");
+    bench.write("seat");
+    assert_eq!(bench.label("export-place"), "In models/stool");
+    bench.press("enter");
+    assert!(folder.join("models/stool/seat.glb").is_file());
+    assert_eq!(records(&folder)[0].0.file, "models/stool/seat.glb");
+
+    // A table that is wrong leaves a folder that is chosen, as `--to` does.
+    fs::write(
+        folder.join("kassets.toml"),
+        "[export]\nmodels = \"/models\"\n",
+    )
+    .unwrap();
+    let out = folder.join("out");
+    fs::create_dir(&out).unwrap();
+    bench.click("export-pill");
+    bench.goes_in(out.clone());
+    assert_eq!(bench.label("export-place"), "In out");
+    bench.click("export-do");
+    assert!(out.join("stool.glb").is_file());
+}

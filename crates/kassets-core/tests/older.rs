@@ -385,7 +385,11 @@ fn going_back_a_version_loses_nothing() {
             };
             text.lines().filter(is_own).map(str::to_owned).collect()
         };
-        assert_eq!(own(&fs::read(&record).unwrap()), own(&before[&record]));
+        let after = fs::read(&record).unwrap();
+        assert_eq!(own(&after), own(&before[&record]));
+        let parts = "\nparts = [\n  \"stool\",\n]\n";
+        assert!(text(&after).contains(parts), "{}", text(&after));
+        assert!(!text(&before[&record]).contains("parts"));
     }
 }
 

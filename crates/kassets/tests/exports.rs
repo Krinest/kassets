@@ -1351,12 +1351,14 @@ fn a_folder_out_of_the_repository_is_refused() {
         outside.path().join("Rim.glb"),
     )
     .unwrap();
+    // Each names the file outside, beside the repository.
+    let repository = fs::canonicalize(workshop.at("")).unwrap();
+    assert_eq!(Path::new(away).parent(), repository.parent());
+    let name = Path::new(away).file_name().unwrap().to_str().unwrap();
+    let above = format!("../../{name}/Rim.glb");
+    let through = format!("../Assets/Models/../../../{name}/Rim.glb");
     let elsewhere = format!("{away}/Rim.glb");
-    for written in [
-        "../../Rim.glb",
-        "../Assets/Models/../../Rim.glb",
-        elsewhere.as_str(),
-    ] {
+    for written in [above.as_str(), through.as_str(), elsewhere.as_str()] {
         fs::write(&record, text.replace(&file, written)).unwrap();
         workshop.put("kit/parts/Rim.luau", RIM.replace("0.1)", "0.3)"));
         ended(&workshop.run_from("kit", &["trust"]), 0);
@@ -1377,6 +1379,130 @@ fn a_folder_out_of_the_repository_is_refused() {
         );
         assert_eq!(after, before, "{written}");
     }
+}
+
+#[test]
+fn a_folder_in_another_repository_is_refused() {
+    // A path that ends with `/` is a folder, and another one a file, as the `.git` of a submodule.
+    for (line, made) in [
+        ("../vendor/lib/models", &["vendor/lib/.git/"][..]),
+        ("../vendor/lib/models", &["vendor/lib/.git"]),
+        ("../vendor/lib", &["vendor/lib/.git/"]),
+        ("../vendor/lib/.git/hooks", &["vendor/lib/.git/"]),
+        ("../.GIT/models", &[]),
+        ("../other/kassets/exports", &[]),
+        ("../other/kassets/models", &["other/kassets/variants/"]),
+    ] {
+        let workshop = repository(&format!("[export]\nmodels = \"{line}\"\n"));
+        for path in made {
+            match path.strip_suffix('/') {
+                Some(folder) => fs::create_dir_all(workshop.at(folder)).unwrap(),
+                None => workshop.put(path, "gitdir: elsewhere\n"),
+            }
+        }
+        let before = workshop.files();
+        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        ended(&output, 3);
+        assert!(text(&output.stderr).contains("models"), "{line}");
+        assert_eq!(workshop.files(), before, "{line}: nothing is written");
+    }
+}
+
+#[test]
+fn a_repository_at_the_home_folder_is_none() {
+    // A false home, which is a repository for its settings, and holds the project.
+    let home = TempDir::new().unwrap();
+    fs::create_dir(home.path().join(".git")).unwrap();
+    let kit = home.path().join("kit");
+    fs::create_dir_all(kit.join("parts")).unwrap();
+    fs::write(kit.join("parts/Rim.luau"), RIM).unwrap();
+    let export = |line: &str| {
+        let toml = format!("[export]\nmodels = \"{line}\"\n");
+        fs::write(kit.join("kassets.toml"), toml).unwrap();
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let output = command(binary, &kit, &home)
+            .args(["export", "parts/Rim.luau"])
+            .output()
+            .unwrap();
+        println!("{}{}", text(&output.stdout), text(&output.stderr));
+        output
+    };
+    let output = export(MODELS);
+    ended(&output, 3);
+    let said = text(&output.stderr);
+    assert!(said.contains("in no Git repository"), "{said}");
+    assert!(!home.path().join("Assets").exists());
+
+    // In the project, it is written.
+    ended(&export("Models"), 0);
+    assert!(kit.join("Models/parts/Rim/Rim.glb").is_file());
+}
+
+#[test]
+fn a_folder_that_holds_the_project_is_refused() {
+    for line in [".", "./", "..", "../kit"] {
+        let workshop = repository(&format!("[export]\nmodels = \"{line}\"\n"));
+        let before = workshop.files();
+        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        ended(&output, 3);
+        let said = text(&output.stderr);
+        assert!(said.contains("a folder of its own"), "{line}: {said}");
+        assert_eq!(workshop.files(), before, "{line}: nothing is written");
+    }
+}
+
+#[test]
+fn a_folder_takes_the_spelling_of_its_script() {
+    let workshop = repository(&format!("[export]\nmodels = \"{MODELS}\"\n"));
+    workshop.put("kit/parts/tyre/Rim.luau", RIM);
+    let said = workshop.exports_in_kit(&["parts/tyre/Rim.luau"], 0);
+    assert_eq!(said["file"], "../Assets/Models/parts/Tyre/Rim/Rim.glb");
+    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    assert_eq!(said["file"], "../Assets/Models/parts/Tyre/Tyre.glb");
+    assert!(!workshop.at("Assets/Models/parts/tyre").exists());
+}
+
+#[test]
+fn an_export_of_before_is_said_once() {
+    let workshop = repository("");
+    let said = workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    assert_eq!(said["file"], "parts/Rim.glb");
+    workshop.put("kit/kassets.toml", in_models("glb"));
+    let export = |width: &str| {
+        workshop.put("kit/parts/Rim.luau", RIM.replace("0.1)", width));
+        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        ended(&output, 0);
+        text(&output.stderr).contains("stays where it is")
+    };
+    assert!(export("0.1)"));
+    assert!(!export("0.2)"), "it is said again");
+
+    // Not for a file of before that is not there.
+    let file = "../Assets/Models/parts/Rim/Rim.glb";
+    let (record, _) = workshop.record_in_kit(file);
+    fs::remove_file(record).unwrap();
+    fs::remove_file(workshop.at(file.strip_prefix("../").unwrap())).unwrap();
+    fs::remove_file(workshop.at("kit/parts/Rim.glb")).unwrap();
+    assert!(!export("0.3)"), "a file that is not there is said");
+}
+
+#[test]
+fn a_model_moved_in_the_folder_of_the_models_is_found() {
+    let workshop = repository(&in_models("glb"));
+    workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    fs::create_dir_all(workshop.at("Assets/Models/Wheels")).unwrap();
+    fs::rename(
+        workshop.at("Assets/Models/parts/Rim/Rim.glb"),
+        workshop.at("Assets/Models/Wheels/Rim.glb"),
+    )
+    .unwrap();
+    let all = workshop.all_in_kit(&["--check"], 0);
+    let export = &all["exports"][0];
+    assert_eq!(export["file"], "../Assets/Models/Wheels/Rim.glb", "{all}");
+    assert_eq!(export["moved_from"], "../Assets/Models/parts/Rim/Rim.glb");
+    // Its record follows it.
+    workshop.all_in_kit(&[], 0);
+    workshop.record_in_kit("../Assets/Models/Wheels/Rim.glb");
 }
 
 #[test]
