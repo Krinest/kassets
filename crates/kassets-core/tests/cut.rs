@@ -720,12 +720,13 @@ fn a_shelf_in_twenty_pieces() {
 #[test]
 fn a_cut_is_bounded() {
     let budget = &mut Budget::default();
-    // 2,000 points round, where it is cut.
+    // 2,000 corners round, where it is cut: on a narrower one, some would be on a line to the
+    // micrometre.
     let outline = Outline {
         sides: Some(2000.0),
         ..Outline::default()
     };
-    let wide = ring(0.5, 0.5, 0.0, outline, Detail::Fine).unwrap();
+    let wide = ring(2.0, 2.0, 0.0, outline, Detail::Fine).unwrap();
     let column = extruded(&wide, &[], 1.0, 0.0, Detail::Fine, budget).unwrap();
     let start = Instant::now();
     let refusal = column
