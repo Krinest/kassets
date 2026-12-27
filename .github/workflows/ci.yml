@@ -345,7 +345,7 @@ jobs:
       # For tools/ci-tested.sh, once it is merged. From a fork nothing can be written: the merge is
       # then tested again.
       - name: Files that were tested
-        if: always() && github.event_name == 'pull_request' && needs.quick.outputs.adapters == 'true'
+        if: always() && github.event_name == 'pull_request' && needs.quick.outputs.build == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
