@@ -409,7 +409,7 @@ fn outlines(edges: &[[Vec2; 2]], shown: f32, from: Point<Pixels>, window: &mut W
         path.line_to(from + point(px(end.x), px(end.y)));
     }
     if let Some(path) = path.build().ok().filter(|_| !edges.is_empty()) {
-        window.paint_path(path, Hsla::from(palette(cx).mute).opacity(shown));
+        window.paint_path(path, palette(cx).mute.opacity(shown));
     }
 }
 
