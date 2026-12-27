@@ -316,7 +316,7 @@ impl Item<'_> {
             .id(SharedString::from(format!("{id}-placed-names")))
             .role(Role::Label)
             .aria_label(line)
-            .flex_1()
+            .flex_initial()
             .min_w_0()
             .overflow_hidden()
             .whitespace_nowrap()
@@ -488,8 +488,12 @@ impl Item<'_> {
         let between = (said.is_some() && has_folder).then(|| div().flex_none().child("·"));
         let folder = folder.map(|folder| {
             let cut = CutText::new(SharedString::from(format!("{id}-folder")), folder);
-            let place = div().flex_1().min_w_0().when(is_gone, Styled::line_through);
-            let place = place.when(has_placed, |place| place.max_w(relative(0.5)));
+            let place = div().min_w_0().when(is_gone, Styled::line_through);
+            // Beside what the model places, it takes no more than it needs.
+            let place = match has_placed {
+                true => place.flex_initial().max_w(relative(0.5)),
+                false => place.flex_1(),
+            };
             place.child(cut)
         });
         let before = said.is_some() || has_folder;

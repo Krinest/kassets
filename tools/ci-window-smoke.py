@@ -4222,14 +4222,17 @@ def assemblies(binary, folder, home, environment, mouse, theme=""):
         window.find("wheel")
         window.key("Down")
         window.key("Return")
+        # The panel comes with the keyboard on its list: the whole model is its first line.
         window.key("p")
+        window.key("Down")
         used = window.shot(f"assemblies-used-by{theme}")
         changed = difference(listed, used, WIDTH - PANEL + 1)
         print(f"the panel of the wheel: {changed:.2%} of it changed")
         window.is_idle()
 
         # The list at its narrowest, in the lowest window it is made for.
-        window.key("Escape")
+        click(mouse, 29, TABS // 2)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
         screen(environment, 900, 420, 1)
         time.sleep(1)
         window.shot(f"assemblies-narrow{theme}")

@@ -138,7 +138,11 @@ impl Bench {
 
     /// The line under the name of a model, as a screen reader has it. Empty without one.
     fn placed_line(&mut self, folder: &Path, file: &str) -> String {
-        self.label(&format!("{}-placed-names", id(folder, file)))
+        let line = format!("{}-placed-names", id(folder, file));
+        match self.sees(&line) {
+            true => self.label(&line),
+            false => String::new(),
+        }
     }
 
     fn hover(&mut self, id: &str) {
@@ -288,6 +292,9 @@ fn an_open_model_says_what_uses_it(cx: &mut TestAppContext) {
         bench.shown().as_deref() == Some("wheel")
     });
     bench.settle();
+    // In its tab, chosen whole: the panel says its numbers, and what it is made of.
+    bench.press("enter");
+    bench.click_row(0);
     assert!(bench.sees("used-by"), "nothing says what uses the wheel");
     assert_eq!(bench.label("used-by-0"), "Open trolley");
     assert!(!bench.sees("used-by-1"));
