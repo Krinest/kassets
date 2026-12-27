@@ -78,6 +78,7 @@ fn every_word_is_found_in_the_name_or_the_folders() {
         "exports": [],
         "complete": true,
         "places": {},
+        "kinds": {},
     });
     assert_eq!(document(&output), expected);
 }
@@ -102,6 +103,7 @@ fn the_search_finds_a_script() {
         "exports": [],
         "complete": true,
         "places": {},
+        "kinds": {},
     });
     assert_eq!(document(&output), expected);
 }
