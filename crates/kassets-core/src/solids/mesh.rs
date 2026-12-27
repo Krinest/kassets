@@ -459,24 +459,39 @@ impl Divider {
     }
 
     /// The triangles between two rows that follow each other: each goes on along the row whose next
-    /// point is the nearer to its start, in shares of the row. A side of the face is round if it was,
-    /// and one inside it is: there was no edge there.
+    /// point is the nearer to its start, in shares of the row. Where both rows end at one point, one
+    /// triangle joins it to the next point of each: no triangle has three points of one row. A side of
+    /// the face is round if it was, and one inside it is: there was no edge there.
     fn join(&mut self, face: &Face, upper: &[Node], lower: &[Node]) {
         let (ups, downs) = (upper.len() - 1, lower.len() - 1);
+        let point = |node: Node| node.0.0;
+        let mut made: Vec<[Node; 3]> = Vec::with_capacity(ups + downs);
         let (mut a, mut b) = (0, 0);
-        while a < ups || b < downs {
-            let is_upper = b == downs || (a < ups && (a + 1) * downs <= (b + 1) * ups);
-            let nodes = if is_upper {
-                [upper[a], lower[b], upper[a + 1]]
-            } else {
-                [upper[a], lower[b], lower[b + 1]]
-            };
+        if point(upper[0]) == point(lower[0]) {
+            made.push([upper[0], lower[1], upper[1]]);
+            (a, b) = (1, 1);
+        }
+        let is_shut = point(upper[ups]) == point(lower[downs]);
+        let (last_up, last_down) = if is_shut {
+            (ups - 1, downs - 1)
+        } else {
+            (ups, downs)
+        };
+        while a < last_up || b < last_down {
+            let is_upper = b == last_down || (a < last_up && (a + 1) * downs <= (b + 1) * ups);
             if is_upper {
+                made.push([upper[a], lower[b], upper[a + 1]]);
                 a += 1;
             } else {
+                made.push([upper[a], lower[b], lower[b + 1]]);
                 b += 1;
             }
-            let [x, y, z] = nodes.map(|((point, _), _)| point);
+        }
+        if is_shut {
+            made.push([upper[a], lower[b], upper[ups]]);
+        }
+        for nodes in made {
+            let [x, y, z] = nodes.map(point);
             if x == y || y == z || z == x {
                 continue;
             }
@@ -485,7 +500,7 @@ impl Divider {
                 common == 0 || face.round[common.trailing_zeros() as usize]
             });
             self.faces.push(Face {
-                points: nodes.map(|((point, _), _)| point),
+                points: nodes.map(point),
                 spots: nodes.map(|((_, spot), _)| spot),
                 round,
                 area: DVec3::ZERO,
