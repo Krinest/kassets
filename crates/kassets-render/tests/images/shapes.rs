@@ -24,6 +24,7 @@ pub fn model(things: impl IntoIterator<Item = (Surface, Material)>) -> Model {
             local: Mat4::IDENTITY,
             world: Mat4::IDENTITY,
             mesh: Some(index),
+            volume: None,
         });
     }
     model

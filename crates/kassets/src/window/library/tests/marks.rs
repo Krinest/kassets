@@ -1,5 +1,7 @@
 //! The points of a model and the pivot of a part, over the picture.
 
+use gpui_kit::Bounds;
+
 use super::scripts::trusted;
 use super::*;
 use crate::window::tests::difference;
@@ -90,6 +92,12 @@ impl Bench {
             let down = -away.dot(up) / far * height;
             picture.center() + point(px(across), px(down))
         })
+    }
+
+    /// Where the picture is, in the window.
+    fn picture_of_marks(&self) -> Bounds<Pixels> {
+        self.library
+            .read_with(&self.cx, |library, cx| library.view.read(cx).picture())
     }
 
     fn is_marked_at(&self, at: Point<Pixels>, place: Vec3) {
@@ -244,4 +252,89 @@ fn the_marks_are_not_in_the_picture(cx: &mut TestAppContext) {
     // The card draws nothing for them.
     assert_eq!(bench.draws(), draws);
     assert_eq!(difference(&before, &bench.screen.picture()), 0.0);
+}
+
+/// A shelf with the slot that it carries, and a point beside it.
+const SHELF: &str = "\
+return ka.model({ version = 1, make = function()
+return ka.part('shelf', {
+ka.box(1, 0.1, 0.4),
+ka.volume('slot', 0.4, 0.3, 0.2):move(0.2, 0.3, 0),
+ka.point('plug'):move(-0.5, 0, 0) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_volume_is_outlined_with_the_points(cx: &mut TestAppContext) {
+    let mut bench = marked(SHELF, cx);
+    assert!(bench.marks_drawn().points.is_empty(), "nobody asked");
+    bench.press("shift-p");
+    assert_eq!(bench.names_drawn(), ["plug", "slot"]);
+    let points = bench.marks_drawn().points;
+    let slot = points
+        .iter()
+        .find(|point| point.name.as_deref() == Some("slot"));
+    let slot = slot.expect("the slot");
+    bench.is_marked_at(slot.at, Vec3::new(0.2, 0.3, 0.0));
+    // Its twelve edges, from corner to corner.
+    let half = Vec3::new(0.2, 0.15, 0.1);
+    let corners: Vec<Point<Pixels>> = (0..8)
+        .map(|at: usize| {
+            let side = |bit: usize| if (at >> bit) & 1 == 0 { -1.0 } else { 1.0 };
+            let corner = Vec3::new(side(0), side(1), side(2)) * half;
+            bench.seen_in_window(Vec3::new(0.2, 0.3, 0.0) + corner)
+        })
+        .collect();
+    // The plug has none.
+    let outlines = bench.marks_drawn().outlines;
+    let rows: Vec<usize> = outlines.iter().map(|(row, _)| *row).collect();
+    assert_eq!(rows, [slot.row]);
+    let edges = &outlines[0].1;
+    assert_eq!(edges.len(), 12);
+    let nearest = |at: Point<Pixels>| {
+        let away = corners.iter().map(|corner| apart(at, *corner));
+        away.fold(f32::INFINITY, f32::min)
+    };
+    for [from, to] in edges {
+        assert!(
+            nearest(*from) < 1.0 && nearest(*to) < 1.0,
+            "{from:?} {to:?}"
+        );
+    }
+
+    bench.press("shift-p");
+    assert!(bench.marks_drawn().points.is_empty());
+    assert!(bench.marks_drawn().outlines.is_empty());
+}
+
+/// A stool, and a long volume beside it whose middle is far out of the picture.
+const STOOL: &str = "\
+return ka.model({ version = 1, make = function()
+return ka.part('stool', { ka.box(0.4, 0.5, 0.4):move(0, 0.25, 0),
+ka.volume('bench', 40, 0.3, 0.3):move(-20.3, 0.15, 0) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_volume_is_outlined_when_its_middle_is_out_of_the_picture(cx: &mut TestAppContext) {
+    let mut bench = marked(STOOL, cx);
+    bench.press("shift-p");
+    let drawn = bench.marks_drawn();
+    // Its point is not seen: no mark, no name.
+    assert!(drawn.points.is_empty(), "{:?}", drawn.points);
+    let middle = bench.seen_in_window(Vec3::new(-20.3, 0.15, 0.0));
+    let picture = bench.picture_of_marks();
+    assert!(!picture.contains(&middle), "{middle:?} is in {picture:?}");
+    // Its edges that cross the picture are drawn, and only in it.
+    let [(_, edges)] = drawn.outlines.as_slice() else {
+        panic!("one outline is wanted: {:?}", drawn.outlines);
+    };
+    assert!(edges.len() >= 4, "{edges:?}");
+    let inside = picture.dilate(px(1.0));
+    for [from, to] in edges {
+        assert!(
+            inside.contains(from) && inside.contains(to),
+            "{from:?} {to:?} out of {picture:?}"
+        );
+    }
 }

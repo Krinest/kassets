@@ -1,5 +1,6 @@
 --!strict
--- A cupboard with two doors. A part is found by its name, and a point is a place to attach something.
+-- A cupboard with two doors. A part is found by its name, a point is a place to attach something, and a
+-- volume is a box that is carried and not drawn.
 
 local white = ka.material("white", { tint = "#e6e4df", roughness = 0.5 })
 local THICK = 0.018
@@ -24,6 +25,7 @@ return ka.model({
 		-- Nothing is changed by what is done to it: the right door is still there.
 		local left = right:mirror("x"):named("door_left")
 
-		return ka.part("cupboard", { ka.part("body", { body }), right, left })
+		local inside = ka.volume("inside", s.width - 0.04, s.height - 0.04, 0.26):move(0, s.height / 2, 0)
+		return ka.part("cupboard", { ka.part("body", { body }), right, left, inside })
 	end,
 })

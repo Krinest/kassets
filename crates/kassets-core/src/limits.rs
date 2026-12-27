@@ -784,6 +784,7 @@ mod tests {
             materials: Vec::new(),
             source: None,
             own_box: None,
+            volume: None,
             is_partly_bare: false,
         };
         let picture = TextureFacts {
