@@ -271,7 +271,7 @@ two. What is done is done in the order it is written.
 | `ka.turned(points, { sides })` | A line of `{ radius, height }`, turned around Y |
 | `ka.swept(points, { side, width, height, round, ends })` | A bar along a line. `side` is the way its width goes. `width` and `height` are numbers, or lists of them along the line |
 | `ka.extruded(ring, height, { holes, round })` | A flat outline, made thick, with its holes |
-| `ka.skin(rings, { open })` | A skin over rings of as many points |
+| `ka.skin(rings, { open, flip })` | A skin over rings of as many points. `flip` takes the other side of [an open one](#the-outside-of-an-open-skin) as its outside |
 | `ka.ring(width, depth, y, { soft, taper, sides })` | The points of a ring: an ellipse when `soft` is 2, a square with round corners above |
 
 | Numbers | |
@@ -284,6 +284,7 @@ two. What is done is done in the order it is written.
 | `:paint(material)`, on a shape | |
 | `:warp(function)`, on a shape | Each point goes where the function says |
 | `:cut(point, way, { inside })`, on a shape | What is on the side that `way` points to is taken off, by the plane through `point`: [a cut](#a-cut). `nil` when nothing is left |
+| `:divided(length)`, on a shape | The same shape, with points enough for `:warp` to bend it: [no side of a triangle is longer](#a-shape-divided) than `length` |
 | `:named(name, { label })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
@@ -338,7 +339,13 @@ that of the triangles that are drawn, its closed ends included.
   rings that are flat, as those of `ka.ring`, when the skin stays on one side of its hole. When the rim itself is
   bent more than the skin rises over it, nothing in its points says which side was meant: make it flat, then
   `:warp` it, or leave it closed.
-- **`:warp` keeps that side.** A function that bends, stretches or turns leaves it out, however far it goes. One
+- **A skin that goes through that flat piece says it**, as a rim that rolls in and goes back out under itself:
+  `ka validate`, its JSON and the window have a warning, `side_not_sure`, with the line of `ka.skin`. Only its
+  triangles are looked at: a dome, a tube, a bell or a bowl whose rim rolls without coming back through say
+  nothing. `flip = true` takes the other side, `flip = false` the one that was found: once it is written, nothing
+  more is said. It is the author who says it, as nothing else guesses: what is right keeps its bytes, and the
+  order of the rings is not used. On a closed skin, `flip` is an error.
+- **`:warp` keeps that side**, the one that `flip` took too, and so do `:mirror` and `:cut`. A function that bends, stretches or turns leaves it out, however far it goes. One
   that mirrors turns the triangles, and the outside stays out. Bent then mirrored is also seen.
 - **The function tells, not the points**: a dome bent into a bowl has the points of the dome in a mirror. So for an
   open skin it is asked for up to 8 points more, beside the skin, after all the others. One that fails there is asked
@@ -388,6 +395,26 @@ Kassets has no word for it.
 
 Twenty pieces of a shelf, each the shelf cut by the planes half way to the ten nearest of twenty points, take
 8 ms on CI, and 25 ms when its edges are round.
+
+#### A shape divided
+
+`shape:divided(length)` gives the same shape, with points enough for `:warp` to bend it: `:warp` moves the points there
+are, and a box has some at its edges only. No side of a triangle is longer than `length`, in metres, in light as in
+fine: the script says which one it wants with `s.detail`. A sheet of metal can then be dented.
+
+- **No crack.** Each side of the shape is cut in as many equal pieces as it takes for none to be longer than half the
+  length, and that is decided by the side alone, from the lower of its points, as where a cut crosses it: the two
+  faces on either side have the same points there, to the last bit. Inside a face, the points are on rows across it,
+  from the corner in front of its shortest side to that side, each row cut as finely, and the triangles that join two
+  rows are not longer than the length. A long thin face makes few triangles.
+- **The shape does not move**: same surface, same volume, same picture, same seams and same sharp edges. A point that
+  is added takes the light and the place on the picture of the side or of the face it is on: a round face does not
+  become rounder. What is inside a face stays smooth once it is bent.
+- **What it gives is plain triangles**, as what is left of [a cut](#a-cut): `:warp` and `:cut` take it as they take
+  that. Divided, bent then cut, or cut, divided then bent, a closed shape stays closed.
+- **How many triangles it makes is known before**: two rows that follow each other are joined by as many triangles as
+  they have pieces together, less one at each end they share. Over [the budget](#the-shapes), it is refused with that
+  number, and nothing is made; far over, with the number it makes at least, one for each row.
 
 ### A number of chance
 

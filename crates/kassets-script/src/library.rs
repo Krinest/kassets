@@ -10,6 +10,7 @@ use std::sync::Arc;
 use kassets_core::changes::Tint;
 use kassets_core::folder::FolderError;
 use kassets_core::glam::Vec3;
+use kassets_core::report::FindingKind;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
 use kassets_core::{Folder, Role, is_texture, unsaved};
 use mlua::{Lua, Result, Table, Value};
@@ -215,9 +216,27 @@ pub fn skin(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         Some("both") => Open::Both,
         _ => Open::None,
     };
-    shape(lua, desk, &call, |budget, _| {
-        solids::skin(call.rings("rings"), open, budget)
-    })
+    let flip = call.value("flip").as_boolean();
+    let is_sure = Cell::new(true);
+    let made = shape(lua, desk, &call, |budget, _| {
+        let rings = call.rings("rings");
+        let made = match flip {
+            None => solids::skin(rings, open, budget),
+            Some(flip) => solids::flipped_skin(rings, open, flip, budget),
+        };
+        is_sure.set(made.as_ref().is_ok_and(solids::Solid::is_side_sure));
+        made
+    })?;
+    if !is_sure.get() {
+        let kind = FindingKind::SideNotSure;
+        desk.bench.warn(kind, Said {
+            at: place_in(lua),
+            ..Said::failed(
+                "the skin goes through the flat piece that closes it, so its outside may be on the wrong side: look at it, then write flip = true or flip = false in its options",
+            )
+        });
+    }
+    Ok(made)
 }
 
 pub fn ring(lua: &Lua, desk: &Desk, call: Call) -> Answer {
@@ -313,6 +332,18 @@ pub fn cut(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         // What is cut by chance may leave nothing, and it is no mistake.
         None => Ok(Value::Nil),
     }
+}
+
+pub fn divided(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Some(shape) = held::<Shape>(&call.this) else {
+        return Err(lost());
+    };
+    let length = call.number("length");
+    let solid = desk.bench.shape(|budget, _| {
+        let made = shape.solid.divided(length, budget);
+        made.map_err(|refusal| call.failed(refusal.into()))
+    })?;
+    give(lua, Shape { solid, ..shape })
 }
 
 // Where a shape or a part is.

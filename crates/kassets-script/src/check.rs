@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail, Refusal, grouped};
 use mlua::{Lua, Table, Value};
 
@@ -43,6 +44,9 @@ pub struct Bench {
     pub shaping: Cell<Duration>,
     /// When the run has to end. None when nobody said.
     pub until: Cell<Option<Instant>>,
+    /// What is to be known of what was made, where it was made, each once: the model is made all the
+    /// same.
+    warnings: RefCell<Vec<(FindingKind, Said)>>,
 }
 
 impl Bench {
@@ -58,7 +62,23 @@ impl Bench {
             is_over,
             shaping: Cell::default(),
             until: Cell::default(),
+            warnings: RefCell::default(),
         }
+    }
+
+    /// Says something once for each place: a loop makes as many shapes as it likes on one line.
+    pub fn warn(&self, kind: FindingKind, said: Said) {
+        let mut warnings = self.warnings.borrow_mut();
+        let is_known = warnings
+            .iter()
+            .any(|(_, it)| it.at == said.at && it.what == said.what);
+        if !is_known {
+            warnings.push((kind, said));
+        }
+    }
+
+    pub fn warnings(&self) -> Vec<(FindingKind, Said)> {
+        self.warnings.borrow().clone()
     }
 
     /// What is left for the shapes.

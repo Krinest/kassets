@@ -912,18 +912,32 @@ pub const FUNCTIONS: &[Function] = &[
             Kind::Rings,
             "From one end to the other, all of as many points, as ka.ring gives",
         )],
-        options: &[or(
-            "open",
-            Kind::Word(&["start", "end", "both"]),
-            Without::Says("both are closed"),
-            "The ends that are left open",
-        )],
+        options: &[
+            or(
+                "open",
+                Kind::Word(&["start", "end", "both"]),
+                Without::Says("both are closed"),
+                "The ends that are left open",
+            ),
+            or(
+                "flip",
+                Kind::Switch,
+                Without::Says("the side that its volume says"),
+                "On a skin left open, true takes its other side as its outside",
+            ),
+        ],
         gives: Gives::Shape,
-        says: "A skin over rings.",
-        errors: &[mistake(
-            "ka.skin({ ka.ring(1, 1, 0, { sides = 8 }), ka.ring(1, 1, 1, { sides = 12 }) })",
-            "ka.skin: the rings have as many points as each other: the first has 8, and ring 2 has 12",
-        )],
+        says: "A skin over rings, whose outside is the side that its volume says once each open end is closed flat.",
+        errors: &[
+            mistake(
+                "ka.skin({ ka.ring(1, 1, 0, { sides = 8 }), ka.ring(1, 1, 1, { sides = 12 }) })",
+                "ka.skin: the rings have as many points as each other: the first has 8, and ring 2 has 12",
+            ),
+            mistake(
+                "ka.skin({ ka.ring(1, 1, 0), ka.ring(1, 1, 1) }, { flip = true })",
+                "ka.skin: \"flip\" is only for a skin that is left open: the outside of a closed one is that of its volume",
+            ),
+        ],
         example: SKIN_EXAMPLE,
         does: library::skin,
     },
@@ -1124,6 +1138,25 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::cut,
     },
     Function {
+        name: "divided",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[needed(
+            "length",
+            SIZE,
+            "The longest a side of a triangle may be, in metres, whatever s.detail is",
+        )],
+        options: &[],
+        gives: Gives::Shape,
+        says: "The same shape, with points enough for :warp to bend it: no side of a triangle is longer than the length.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):divided(0)",
+            "the length of :divided is 0: from 0.00001 to 1000000 metres",
+        )],
+        example: include_str!("api/examples/divided.luau"),
+        does: library::divided,
+    },
+    Function {
         name: "named",
         on: On::Part,
         group: Group::Things,
@@ -1138,7 +1171,7 @@ pub const FUNCTIONS: &[Function] = &[
         errors: &[
             mistake(
                 "ka.box(1, 1, 1):named(\"lid\")",
-                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\"",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"divided\"",
             ),
             mistake(
                 "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",
