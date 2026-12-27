@@ -261,6 +261,11 @@ impl Solid {
         })
     }
 
+    pub fn divided(&self, length: f64, budget: &mut Budget) -> Result<Self, Refusal> {
+        let _ = (length, budget);
+        Ok(self.clone())
+    }
+
     /// One surface for each material, as [`Solid::surface`] gives it, in the order they are first met:
     /// that of the shape is 0, that of a cut its mark.
     pub fn surfaces(
