@@ -135,7 +135,8 @@ impl ModelView {
             true => said::last_model(cx).into_any_element(),
             false => {
                 let is_open = !self.stale.is_folded;
-                said::wrong(wrong, is_open, Self::unfold_wrong, cx).into_any_element()
+                said::wrong(wrong, (is_open, self.is_behind), Self::unfold_wrong, cx)
+                    .into_any_element()
             }
         };
         let card = enter(("wrong-way", u64::from(is_beside)), 0, card);

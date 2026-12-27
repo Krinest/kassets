@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use super::super::ModelView;
 use super::{Scripting, name_of, names};
-use crate::window::said::Wrong;
+use crate::window::said::{self, Wrong};
 
 /// The height of the message, with its border.
 const MESSAGE: f32 = 37.0;
@@ -165,7 +165,11 @@ impl ModelView {
             .text_size(px(12.5))
             .text_color(colors.text)
             .child(head)
-            .child(presence("script-wrong-open", is_whole, words(wrong, cx)))
+            .child(presence(
+                "script-wrong-open",
+                is_whole,
+                words(wrong, self.is_behind, cx),
+            ))
     }
 }
 
@@ -180,8 +184,8 @@ fn cut(what: SharedString) -> impl IntoElement {
         .child(what)
 }
 
-/// All of it, to be read and copied.
-fn words(wrong: &Wrong, cx: &App) -> impl IntoElement + use<> {
+/// All of it, to be read and copied. Under it, that Kassets was updated under the window.
+fn words(wrong: &Wrong, is_behind: bool, cx: &App) -> impl IntoElement + use<> {
     let what = SelectableText::new("script-wrong-what", wrong.what.clone());
     let what = what.selection_color(palette(cx).sel);
     div()
@@ -195,5 +199,6 @@ fn words(wrong: &Wrong, cx: &App) -> impl IntoElement + use<> {
                 .line_height(px(18.0))
                 .child(what),
         )
+        .children(is_behind.then(|| said::behind("script-wrong-behind", cx)))
         .test_support()
 }
