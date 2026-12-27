@@ -7,11 +7,10 @@ use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::SystemTime;
 
 use kassets_core::Folder;
-use kassets_core::made_of::Placed;
+use kassets_core::made_of::{ModelKind, Placing};
 use kassets_core::scripts::is_script;
 use kassets_core::search::{Index, Query};
 use kassets_render::thumbnails::Cache;
@@ -33,6 +32,8 @@ struct Search {
     complete: bool,
     /// What the models found place themselves, by their paths, when it is known.
     places: BTreeMap<String, Vec<Source>>,
+    /// What the scripts found say their models are, by their paths, when it is known and said.
+    kinds: BTreeMap<String, ModelKind>,
 }
 
 #[derive(Serialize)]
@@ -74,13 +75,21 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
     let places: BTreeMap<String, Vec<Source>> = models
         .iter()
         .filter_map(|model| {
-            let sources = placed.get(model).filter(|sources| !sources.is_empty())?;
+            let sources = placed.get(model).map(|it| &it.placed);
+            let sources = sources.filter(|sources| !sources.is_empty())?;
             let sources = sources.iter().map(|it| Source {
                 path: it.path.as_ref().map(|path| path.to_string_lossy().into()),
                 name: it.name.clone(),
                 times: it.times,
             });
             Some((model.to_string_lossy().into(), sources.collect()))
+        })
+        .collect();
+    let kinds: BTreeMap<String, ModelKind> = models
+        .iter()
+        .filter_map(|model| {
+            let kind = placed.get(model)?.kind?;
+            Some((model.to_string_lossy().into(), kind))
         })
         .collect();
     let unseen = unseen(&folder, &listed);
@@ -95,6 +104,7 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
             exports,
             complete: unseen.is_empty(),
             places,
+            kinds,
         };
         return Ok(output::print_document(&search, Code::Done));
     }
@@ -133,11 +143,7 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
 
 /// What each script of the folder places, by its path from the folder, for those whose thumbnail is
 /// kept and still right.
-fn placed<'a>(
-    folder: &Folder,
-    files: &'a [PathBuf],
-    apart: &Apart,
-) -> BTreeMap<&'a Path, Arc<[Placed]>> {
+fn placed<'a>(folder: &Folder, files: &'a [PathBuf], apart: &Apart) -> BTreeMap<&'a Path, Placing> {
     let cache = Cache::folder(
         env::var_os("XDG_CACHE_HOME").as_deref(),
         env::var_os("HOME").as_deref(),
@@ -159,14 +165,14 @@ fn placed<'a>(
 
 /// The models that place what is looked for and are not among `found`, the best first.
 fn placing<'a>(
-    placed: &BTreeMap<&'a Path, Arc<[Placed]>>,
+    placed: &BTreeMap<&'a Path, Placing>,
     query: &Query,
     found: &[&Path],
 ) -> Vec<&'a Path> {
     let mut models = Vec::new();
     let mut keys = Vec::new();
     for (model, sources) in placed {
-        for source in sources.iter() {
+        for source in sources.placed.iter() {
             models.push(*model);
             keys.push(
                 source

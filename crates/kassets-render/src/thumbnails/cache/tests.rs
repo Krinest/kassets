@@ -190,8 +190,11 @@ fn what_a_model_places_is_kept_with_its_picture() {
         name: "trolley:3".to_owned(),
         times: 1,
     };
-    let placed: Arc<[Placed]> = Arc::from([wheel(), handle]);
-    let with = |placed: Option<Arc<[Placed]>>| Version {
+    let placed = Placing {
+        placed: Arc::from([wheel(), handle]),
+        kind: None,
+    };
+    let with = |placed: Option<Placing>| Version {
         placed,
         ..version(&folder, &path)
     };
@@ -214,8 +217,8 @@ fn what_a_model_places_is_kept_with_its_picture() {
     fs::remove_file(cache.file(&folder, &path, Filter::Sharp)).unwrap();
 
     // One that places nothing says it, and one from before says nothing: it is not known.
-    assert!(keep(&with(Some(Arc::from([])))));
-    assert_eq!(cache.placed(&folder, &path).as_deref(), Some(&[][..]));
+    assert!(keep(&with(Some(Placing::nothing()))));
+    assert_eq!(cache.placed(&folder, &path), Some(Placing::nothing()));
     assert!(keep(&with(None)));
     assert!(find().is_some_and(|version| version.placed.is_none()));
     assert_eq!(cache.placed(&folder, &path), None);
@@ -226,17 +229,59 @@ fn what_a_model_places_is_kept_with_its_picture() {
     // One that shows nothing places nothing, and one that cannot be read may place something.
     let unshown = |reason| {
         let unshown = Thumbnail::unshown(reason, "a sentence");
-        let version = with(Some(Arc::from([])));
+        let version = with(Some(Placing::nothing()));
         assert!(cache.keep(&folder, &path, Filter::Smooth, &version, &unshown));
         cache.placed(&folder, &path)
     };
-    assert_eq!(unshown(Reason::NothingShown).as_deref(), Some(&[][..]));
+    assert_eq!(unshown(Reason::NothingShown), Some(Placing::nothing()));
     assert_eq!(unshown(Reason::Unreadable), None);
     assert!(keep(&with(Some(placed.clone()))));
 
     // A model that changed is not known any more.
     bench.write("trolley.luau", b"return ka.model({ version = 1 })");
     assert_eq!(cache.placed(&bench.folder(), &path), None);
+}
+
+#[test]
+fn what_a_script_says_it_is_is_kept_with_its_picture() {
+    let bench = Bench::new();
+    let folder = bench.folder();
+    let path = bench.write("trolley.luau", b"return ka.model({})");
+    let cache = &bench.cache;
+    for kind in [None, Some(ModelKind::Asset), Some(ModelKind::Assembly)] {
+        let version = Version {
+            placed: Some(Placing {
+                placed: Arc::from([wheel()]),
+                kind,
+            }),
+            ..version(&folder, &path)
+        };
+        assert!(cache.keep(&folder, &path, Filter::Smooth, &version, &picture(90)));
+        let placed = cache.placed(&folder, &path);
+        assert_eq!(placed.map(|it| it.kind), Some(kind));
+    }
+
+    // One kept before it was said is not known, and is read again: what it places with it.
+    let version = Version {
+        placed: Some(Placing {
+            placed: Arc::from([wheel()]),
+            kind: Some(ModelKind::Assembly),
+        }),
+        ..version(&folder, &path)
+    };
+    let bytes = cache
+        .written(&folder, &path, &version, &picture(90))
+        .unwrap();
+    // The magic words and the hash, then all but the last byte.
+    let before = &bytes[MAGIC.len() + 16..bytes.len() - 1];
+    fs::write(
+        cache.file(&folder, &path, Filter::Smooth),
+        whole(before).unwrap(),
+    )
+    .unwrap();
+    let found = cache.find(&folder, &path, Filter::Smooth, false);
+    assert!(found.is_some_and(|(version, _)| version.placed.is_none()));
+    assert_eq!(cache.placed(&folder, &path), None);
 }
 
 #[test]
@@ -250,7 +295,10 @@ fn a_placed_model_outside_the_folder_is_refused() {
             ..wheel()
         };
         let version = Version {
-            placed: Some(Arc::from([placed])),
+            placed: Some(Placing {
+                placed: Arc::from([placed]),
+                kind: None,
+            }),
             ..version(&folder, &path)
         };
         let bytes = bench.cache.written(&folder, &path, &version, &picture(90));

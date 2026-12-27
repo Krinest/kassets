@@ -10,6 +10,7 @@ use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
+use kassets_core::made_of::ModelKind;
 use kassets_core::project;
 use kassets_core::same::Same;
 use kassets_core::scripts::is_script;
@@ -56,6 +57,8 @@ struct Inspection {
     settings: Option<Vec<Chosen>>,
     /// `fine` or `light`. None for a file.
     detail: Option<&'static str>,
+    /// What the script says the model is. None for a file, and for a script that says nothing.
+    kind: Option<ModelKind>,
     /// The one that was asked for.
     variant: Option<Named>,
     /// What is tried on it was asked for.
@@ -196,6 +199,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
             Detail::Fine => "fine",
             Detail::Light => "light",
         }),
+        kind: opened.kind,
         variant: opened.variant.map(Named::from),
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),

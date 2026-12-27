@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use kassets_core::changes::{Changes, Tint};
 use kassets_core::glam::Vec3;
+use kassets_core::made_of::ModelKind;
 use kassets_core::solids::{Detail, Place, Solid};
 use kassets_core::{Model as FileShapes, Role};
 use mlua::{
@@ -193,6 +194,8 @@ pub struct Model(pub Rc<Making>);
 /// How a model is made.
 pub struct Making {
     pub settings: Vec<Rc<Setting>>,
+    /// What its script says it is. None for a file, and for a script that says nothing.
+    pub kind: Option<ModelKind>,
     /// None for a file, whose part Kassets makes.
     pub make: Option<Function>,
     pub home: Rc<Home>,

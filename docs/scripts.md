@@ -258,7 +258,7 @@ two. What is done is done in the order it is written.
 
 | Parts and materials | |
 |---|---|
-| `ka.model({ version, settings, make })` | The model. `make` takes the settings and gives one part |
+| `ka.model({ version, settings, kind, make })` | The model. `make` takes the settings and gives one part. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked |
 | `ka.part(name, list)` | A part, and what it holds: shapes and parts |
 | `ka.point(name)` | A part that holds nothing: a place to attach something to |
 | `ka.volume(name, width, height, depth)` | A point that carries a box around it, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes) |
