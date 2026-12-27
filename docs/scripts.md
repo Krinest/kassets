@@ -267,7 +267,7 @@ two. What is done is done in the order it is written.
 | `ka.box(width, height, depth, { round })` | A box around its middle, with round edges |
 | `ka.turned(points, { sides })` | A line of `{ radius, height }`, turned around Y |
 | `ka.swept(points, { side, width, height, round, ends })` | A bar along a line. `side` is the way its width goes. `width` and `height` are numbers, or lists of them along the line |
-| `ka.extruded(ring, height, { round })` | A flat outline, made thick |
+| `ka.extruded(ring, height, { holes, round })` | A flat outline, made thick, with its holes |
 | `ka.skin(rings, { open })` | A skin over rings of as many points |
 | `ka.ring(width, depth, y, { soft, taper, sides })` | The points of a ring: an ellipse when `soft` is 2, a square with round corners above |
 
@@ -318,7 +318,7 @@ In Rust, `kassets_core::solids`. Every one of them is a skin over rings.
 | Ends | `turned`, `swept`, `extruded` and `skin` are closed flat. `open` leaves the `"start"`, the `"end"` or `"both"`. A skin whose last ring is its first one, or a `turned` line that comes back to where it starts, has no end |
 | `turned` | `sides` is found from the largest radius: at least 8, by fours. When it is written, the angle tells whether its sides are seen: 6 of them are a nut |
 | `swept` | The section stays across the line, its width towards `side`, which cannot be the way of the line. A corner without a radius is cut as the corner of a picture frame, up to 150 degrees. The lists go from the start to the end by regular steps. `ends` rounds both ends, which go past the line by as much |
-| `extruded` | From the height of the outline up. It may turn in on itself, as an L does (1,000 points at most) |
+| `extruded` | From the height of the outline up. It may turn in on itself, as an L does. `holes` are rings in its plane, whichever way they turn, that go through it: a hole is 0.01 mm at least from the outline and from the others, and in no other one. `round` rounds their rims too, so a hole is wider at its ends. An outline that turns in on itself has 1,000 points at most, and one with holes as many, its holes included |
 | `ring` | 64 points, 20 in light, closer to each other in the corners: rings of any size match. `soft` goes from 1 to 100. `taper` is the share by which it is wider in front |
 | Size | A side is 0.01 mm at least, a number 1,000 km at most. Points of a ring under 0.002 mm apart are one |
 | Budget | 2,000,000 triangles and 1 GiB for what a run makes, taken before each shape is made. A shape that is thrown away does not give them back. What a model shows has [a limit of its own](closed-scripts.md#what-bounds-it) |
@@ -348,7 +348,7 @@ strong bend can push a wide flat end through the skin, and the volume may then s
 **How the picture lies.** Where the skin goes along, the picture goes round it, up along the rings. Where it
 closes in by more than 50 degrees, and on the ends, it is laid flat, its right as near as it can be to +X. It
 is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched so
-that it holds a whole number of times, by a half at most: no seam is seen there. **When less than three
+that it holds a whole number of times, by a half at most: no seam is seen there. Round a hole too, by itself. **When less than three
 quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
 together: a cone is laid in one way from end to end.
