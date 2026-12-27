@@ -157,7 +157,7 @@ impl MadeOf {
                     mesh.is_some_and(|mesh| mesh.triangle_count() > 0)
                 };
                 let mut drawn = model.parts.iter().enumerate().filter(|(at, part)| {
-                    around.get(*at).copied().flatten() == Some(itself) && shows(*part)
+                    around.get(*at).copied().flatten() == Some(itself) && shows(part)
                 });
                 let (first, _) = drawn.next()?;
                 let count = 1 + drawn.count();
