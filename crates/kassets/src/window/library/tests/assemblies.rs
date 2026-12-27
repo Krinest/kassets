@@ -244,7 +244,10 @@ fn a_search_finds_an_assembly_by_what_it_places(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn no_script_runs_for_the_list(cx: &mut TestAppContext) {
     let cache = tempfile::tempdir().unwrap();
-    let (bench, folder) = opened(&trolley(), Some(cache.path()), cx);
+    let (mut bench, folder) = opened(&trolley(), Some(cache.path()), cx);
+    for (name, _) in trolley() {
+        bench.knows(&folder.join(name));
+    }
     let home = bench.close();
 
     // Another start: what was kept is enough, and no picture is made again.
