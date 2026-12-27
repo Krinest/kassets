@@ -9,8 +9,8 @@ use kassets_core::Model;
 use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::model::{
-    Dressed, Found, Map, Material, Mesh, Part as ModelPart, Ranks, Surface, Texture, TextureSource,
-    Wrap,
+    Channel, Dressed, Found, Map, Material, Mesh, Part as ModelPart, Ranks, Surface, Texture,
+    TextureSource, Transparency, Wrap,
 };
 use kassets_core::solids::{Axis, Budget, Place};
 
@@ -492,6 +492,22 @@ impl Assembly<'_> {
             metallic: number(said.metallic, Role::Metallic, neutral.metallic),
             metallic_map: self.map(look, Role::Metallic),
             occlusion_map: self.map(look, Role::Occlusion),
+            opacity: said
+                .opacity
+                .map_or(neutral.opacity, |opacity| opacity as f32),
+            // The holes are in the alpha of the picture of the colour, laid as it is.
+            opacity_map: said.cutout.and_then(|_| {
+                let colour = self.map(look, Role::Colour)?;
+                Some(Map {
+                    channel: Channel::Alpha,
+                    ..colour
+                })
+            }),
+            transparency: match (said.opacity, said.cutout) {
+                (_, Some(cutout)) => Transparency::Cutout(cutout as f32),
+                (Some(_), None) => Transparency::Blend,
+                (None, None) => Transparency::Opaque,
+            },
             ..neutral
         };
         let index = self.model.materials.len();

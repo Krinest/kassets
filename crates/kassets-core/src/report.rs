@@ -175,6 +175,8 @@ pub enum FindingKind {
     /// An open skin of a script goes through the flat piece that closes it: its outside may be its
     /// inside.
     SideNotSure,
+    /// A material is cut out by the alpha of a picture that has none: nothing is cut.
+    CutsNothing,
     /// The model goes over a limit of its project.
     OverLimit,
 }
@@ -207,7 +209,8 @@ impl FindingKind {
             | Self::SameName
             | Self::SettingUnmet
             | Self::NotTried
-            | Self::SideNotSure => false,
+            | Self::SideNotSure
+            | Self::CutsNothing => false,
             Self::OverLimit => true,
         }
     }
@@ -245,6 +248,7 @@ impl FindingKind {
             | Self::SettingUnmet
             | Self::NotTried
             | Self::SideNotSure
+            | Self::CutsNothing
             | Self::OverLimit => return None,
         };
         Some(format!("{count} {what}"))

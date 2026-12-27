@@ -528,6 +528,9 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         pattern: call.maybe("pattern"),
         roughness: call.maybe("roughness"),
         metallic: call.maybe("metallic"),
+        // The same material as one that says nothing, under the same key and in the same bytes.
+        opacity: call.maybe("opacity").filter(|opacity| *opacity != 1.0),
+        cutout: call.maybe("cutout"),
         ..LookSaid::default()
     };
     if let Some(tint) = call.text("tint") {
@@ -562,6 +565,7 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         }
     }
     said_twice(name, &said)?;
+    seen_through(name, &said)?;
 
     let at = place_in(lua);
     let mut looks = desk.bench.looks.borrow_mut();
@@ -609,6 +613,28 @@ fn said_twice(name: &str, said: &LookSaid) -> std::result::Result<(), Said> {
         ))),
         None => Ok(()),
     }
+}
+
+/// A material is seen through or cut out, and what is cut out is its picture of the colour.
+fn seen_through(name: &str, said: &LookSaid) -> std::result::Result<(), Said> {
+    let Some(cutout) = said.cutout else {
+        return Ok(());
+    };
+    let name = quoted(name);
+    let what = if cutout == 0.0 {
+        "\"cutout\" of ka.material is 0: it would cut nothing, it is over 0".to_owned()
+    } else if said.opacity.is_some() {
+        format!(
+            "the material {name} has \"opacity\" and \"cutout\": it is seen through or cut out, keep one of them"
+        )
+    } else if !said.textures.contains_key(&Role::Colour) {
+        format!(
+            "the material {name} has \"cutout\" and no picture \"color\": the alpha of that picture is what is cut out"
+        )
+    } else {
+        return Ok(());
+    };
+    Err(Said::failed(what))
 }
 
 /// The real path of a picture, by the one a script writes.

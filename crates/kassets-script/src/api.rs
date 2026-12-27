@@ -764,6 +764,17 @@ pub const FUNCTIONS: &[Function] = &[
                 Without::Number(0.0),
                 "1 is a metal, when it has no picture for it",
             ),
+            or(
+                "opacity",
+                SHARE,
+                Without::Says("opaque"),
+                "How much of what is behind it is hidden, the same all over",
+            ),
+            may(
+                "cutout",
+                SHARE,
+                "Over 0: a point is there when the alpha of the picture color is at least this",
+            ),
         ],
         gives: Gives::Material,
         says: "What a shape is painted with.",

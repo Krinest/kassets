@@ -262,7 +262,7 @@ two. What is done is done in the order it is written.
 | `ka.part(name, list)` | A part, and what it holds: shapes and parts |
 | `ka.point(name)` | A part that holds nothing: a place to attach something to |
 | `ka.volume(name, width, height, depth)` | A point that carries a box around it, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes) |
-| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic` |
+| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout` |
 
 | Shapes | |
 |---|---|
@@ -305,6 +305,14 @@ two. What is done is done in the order it is written.
   `occlusion_roughness_metallic` for three in one. A picture and a value for the same thing, as `tint` with
   `color`, is an error: one of them would be lost. Without either, a colour is a light grey, `roughness` is 0.7
   and `metallic` 0. `pattern` is 1 when it is absent.
+- **`opacity`**, from 0 to 1, is how much of what is behind is hidden, the same all over: `BLEND` in a GLB. 1 is
+  the same as saying nothing. With the picture `color`, its alpha is then not looked at. **`cutout`**, over 0
+  and up to 1: a point is there when the alpha of the picture `color` is at least that number, and is not there
+  at all otherwise: `MASK` in a GLB. Nothing is sorted, so it costs an engine much less. One or the other, and
+  `cutout` needs the picture `color`; one without alpha cuts nothing, which `ka validate` says. A pane is
+  `opacity`, better drawn as a thin closed box than as an open skin: it is seen from both sides, once from
+  each. A wire mesh or a worn mark on a floor is `cutout`. A hole one can put a hand in is a hole of
+  `ka.extruded`.
 - The function of `:warp` only gives back numbers. A shape, a part or a material that is made in it is an error.
 - Options and lists are plain ones: a name that is not known, a hole in a list or a metatable is an error.
 
