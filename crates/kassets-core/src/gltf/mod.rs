@@ -618,7 +618,6 @@ impl Reader<'_> {
                 mesh,
                 hidden,
                 volume,
-                is_volume,
             });
             origin.push(index);
             let children = node.children.iter().rev();

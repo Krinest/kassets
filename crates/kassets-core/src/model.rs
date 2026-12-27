@@ -683,8 +683,6 @@ pub(crate) struct RawPart {
     /// It is left out. What is under it has to be hidden too.
     pub hidden: bool,
     pub volume: Option<Vec3>,
-    /// Its mesh is marked as a volume.
-    pub is_volume: bool,
 }
 
 /// The size of a volume that a file gives, once in the space of its part. None for one that is not

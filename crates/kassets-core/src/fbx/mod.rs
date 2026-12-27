@@ -313,7 +313,6 @@ impl Reader<'_> {
                 mesh,
                 hidden: false,
                 volume,
-                is_volume,
             });
             origin.push(node);
             next.extend(node.children.iter().rev().map(|n| (&**n, Some(part))));
