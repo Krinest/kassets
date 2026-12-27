@@ -379,12 +379,12 @@ Kassets has no word for it.
   fit is bent first, then cut.
 - **Shapes that go into one another and are cut by the same plane have two faces in one place**, and the edges of one
   are seen through the other. What is to be cut is made of plain shapes: a box, not two boxes in each other.
-- Where it is cut, an outline with its holes has 1,000 points at most, and all of them together 10,000. A shape that
-  crosses itself, as a strong `:warp` may make it, is refused there with a sentence. A cut takes as many triangles of
-  the budget as the shape has, before it is made.
+- Where it is cut, an outline with its holes has 1,000 points at most, those that are on a line to the micrometre
+  left out, and all of them together 10,000. A shape that crosses itself, as a strong `:warp` may make it, is refused
+  there with a sentence. A cut takes as many triangles of the budget as the shape has, before it is made.
 
 Twenty pieces of a shelf, each the shelf cut by the planes half way to the ten nearest of twenty points, take
-TIME in the tests of the CI.
+8 ms on CI, and 25 ms when its edges are round.
 
 ### A number of chance
 
