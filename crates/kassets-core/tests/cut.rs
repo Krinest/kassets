@@ -833,8 +833,10 @@ fn a_divided_shape_has_no_crack() {
             check(&name, &seen(&made));
             let bent = warped(&made, bend);
             check(&format!("{name}, bent"), &seen(&bent));
-            // Divided, bent, then cut, or cut, divided, then bent: closed all the same.
-            if let Some(piece) = cut(&bent, bend(middle), way) {
+            // Divided, bent, then cut, or cut, divided, then bent: closed all the same. Bent, the box
+            // has its rounded edge along the plane of `way` for some millimetres: what closes a plane
+            // that only grazes a shape is thinner than a micrometre, whether it is divided or not.
+            if let Some(piece) = cut(&bent, bend(middle), [2.0, 1.0, 0.5]) {
                 check(&format!("{name}, bent, cut"), &seen(&piece));
             }
             let piece = cut(&solid, middle, way).unwrap();
