@@ -1007,7 +1007,8 @@ impl Exports {
     ) -> Result<Written, ExportError> {
         // Beside each model, in the folder of the models, the pictures of all of them are in one: their
         // names hold a number of their content, and none takes the place of another.
-        let pictures = match self.is_in_models(file) {
+        let is_in_models = self.is_in_models(file);
+        let pictures = match is_in_models {
             true => TEXTURES.to_owned(),
             false => folder_of(Path::new(file)).unwrap_or_default(),
         };
@@ -1025,7 +1026,10 @@ impl Exports {
         };
         let path = self.whole(file);
         let mut folders = vec![self.root().join(EXPORTS)];
-        folders.extend(path.parent().map(Path::to_owned));
+        // Only the folder of the models is made: another file goes in a folder that is there.
+        if is_in_models {
+            folders.extend(path.parent().map(Path::to_owned));
+        }
         for (name, _) in &beside {
             folders.extend(self.whole(&from_root(name)?).parent().map(Path::to_owned));
         }
@@ -1036,6 +1040,9 @@ impl Exports {
             self.is_still(before, file)?;
             if let Some(other) = before.filter(|it| !origin.is_of(it)) {
                 return Err(ExportError::Taken(Box::new(other.clone())));
+            }
+            if !is_in_models {
+                is_no_link(path.parent().unwrap_or(&path))?;
             }
             for folder in &folders[1..] {
                 self.make_folder(folder)?;

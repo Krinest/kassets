@@ -4,7 +4,8 @@
 #[allow(dead_code)]
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -1221,12 +1222,21 @@ fn a_model_goes_in_the_folder_of_the_project() {
     assert_eq!(workshop.files(), before);
 
     // A texture that changes puts it out of date, and `--all` writes it there again.
+    let names = |folder: &Path| -> BTreeSet<OsString> {
+        let all = fs::read_dir(folder).unwrap();
+        all.map(|it| it.unwrap().file_name()).collect()
+    };
+    let pictures = names(&folder.join("textures"));
     workshop.put("kit/parts/tyre/textures/rubber.png", picture([60, 60, 60]));
     ended(&workshop.run_from("kit", &["trust"]), 0);
     let all = workshop.all_in_kit(&[], 0);
     assert_eq!(all["counts"]["written"], 2, "{all}");
     // Those of before stay: something else may use them.
-    assert_eq!(fs::read_dir(folder.join("textures")).unwrap().count(), 4);
+    let now = names(&folder.join("textures"));
+    assert!(
+        now.is_superset(&pictures) && now.len() > pictures.len(),
+        "{now:?}"
+    );
 }
 
 #[test]
