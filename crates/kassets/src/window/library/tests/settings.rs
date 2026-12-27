@@ -240,6 +240,32 @@ fn only_the_last_value_is_awaited(cx: &mut TestAppContext) {
     bench.rests();
 }
 
+/// What each kind of control says to a screen reader is longer then, and the row keeps its height.
+#[gpui_kit::test]
+fn a_setting_that_changes_nothing_stays_in_its_row(cx: &mut TestAppContext) {
+    let settings = "ka.length('width', 1, { min = 0.5, max = 3 }),\n\
+        ka.whole('boards', 4, { min = 2, max = 8 }),\n\
+        ka.whole('screws', 4),\n\
+        ka.switch('tied', false),\n\
+        ka.choice('leg', 'a_foot', { 'a_foot', 'legs_4' }),\n\
+        ka.choice('wood', 'oak', { 'pine', 'oak', 'walnut', 'ash', 'beech' }),\n";
+    let text = STOOL.replace("ka.length('width', 1, { min = 0.5, max = 3 }),\n", settings);
+    let (mut bench, _) = stool(&text, cx);
+    bench.resize(WIDE, HIGH);
+    for name in ["boards", "screws", "tied", "leg", "wood"] {
+        let control = format!("setting-{name}");
+        let row = bench.bounds(&format!("{control}-line"));
+        let control = bench.bounds(&control);
+        // The field of a number is a little higher than its row, read or not.
+        let over = px(2.0);
+        assert!(
+            control.top() >= row.top() - over && control.bottom() <= row.bottom() + over,
+            "{name}: {control:?} is out of {row:?}"
+        );
+    }
+    assert_eq!(bench.label("setting-tied"), "Tied, changes nothing for now");
+}
+
 #[gpui_kit::test]
 fn a_setting_that_was_not_read_is_grey(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
