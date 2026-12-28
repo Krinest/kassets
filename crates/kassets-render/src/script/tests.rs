@@ -12,7 +12,7 @@ use kassets_core::glam::Vec3;
 use tempfile::TempDir;
 
 use super::*;
-use crate::{COLOR_FORMAT, Driver, Gpu, Loaded, Loader, Renderer, Scene};
+use crate::{COLOR_FORMAT, Driver, Gpu, Loaded, Loader, Renderer, Scene, Times};
 
 const TOO_LONG: Duration = Duration::from_secs(60);
 const ENDLESS: &str = "while true do end return ka.model({})";
@@ -495,6 +495,106 @@ fn the_chair_is_made_with_another_width() {
             println!(
                 "a width of the chair, {detail:?}: {whole:?}, of which {took:?}, and {rest:?} to prepare"
             );
+        }
+    }
+}
+
+/// A door that a setting opens: its leaf and the handle on it turn, its frame stays.
+const DOOR: &str = "return ka.model({ version = 1,
+    settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+    make = function(s)
+        local wood = ka.material('wood', { tint = '#8a6a4a', roughness = 0.6 })
+        local steel = ka.material('steel', { tint = '#8d9096', roughness = 0.35, metallic = 1 })
+        local side = ka.box(0.06, 2.1, 0.12, { round = 0.005 }):paint(wood)
+        local frame = ka.part('frame', {
+            side:move(-0.48, 1.05, 0),
+            side:move(0.48, 1.05, 0),
+            ka.box(1.02, 0.06, 0.12, { round = 0.005 }):move(0, 2.13, 0):paint(wood),
+        })
+        local handle = ka.part('handle', { ka.box(0.12, 0.02, 0.03, { round = 0.008 }):paint(steel) })
+        local leaf = ka.part('leaf', {
+            ka.box(0.9, 2.05, 0.04, { round = 0.003 }):move(0.45, 1.025, 0):paint(wood),
+            handle:move(0.8, 1.0, 0.035),
+        })
+        return ka.part('door', { frame, leaf:turn('y', -s.open):move(-0.45, 0, 0) })
+    end })";
+
+/// The same door in a building of a hundred parts that do not move.
+const BUILDING: &str = "local door = require('./door')
+return ka.model({ version = 1,
+    settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+    make = function(s)
+        local stone = ka.material('stone', { tint = '#b8b2a7', roughness = 0.8 })
+        local glass = ka.material('glass', { tint = '#9fb4c0', roughness = 0.1, opacity = 0.4 })
+        local bar = ka.box(1.2, 0.08, 0.2, { round = 0.01 }):paint(stone)
+        local side = ka.box(0.08, 1.2, 0.2, { round = 0.01 }):paint(stone)
+        local pane = ka.box(1.1, 1.1, 0.02):paint(glass)
+        local parts = { door:make({ open = s.open }):named('door'):move(0, 0, 0.3) }
+        for floor = 1, 4 do
+            for at = 1, 24 do
+                local frame = { bar:move(0, -0.6, 0), bar:move(0, 0.6, 0), side:move(-0.6, 0, 0), side:move(0.6, 0, 0), pane }
+                local window = ka.part('window_' .. floor .. '_' .. at, frame)
+                table.insert(parts, window:move((at - 12.5) * 1.6, floor * 3, 0.1))
+            end
+        end
+        table.insert(parts, ka.part('wall', { ka.box(40, 14, 0.2):move(0, 7, 0):paint(stone) }))
+        return ka.part('building', parts)
+    end })";
+
+fn opened(degrees: f64) -> With {
+    let mut with = With::default();
+    (with.kept).put("open", Some(Value::Number(degrees)), &["open"]);
+    with
+}
+
+/// Where the time of a pose goes, as the window says it with `KASSETS_TIMES`, of a door alone and of the
+/// same door in its building: the figures that say what may wait for the hand. The project asks how far
+/// the pieces are from each other, so that the gaps are measured too.
+#[test]
+fn a_door_is_timed_alone_and_in_its_building() {
+    let bench = Bench::trusted(&[
+        ("door.luau", DOOR),
+        ("building.luau", BUILDING),
+        ("kassets.toml", "[limits]\napart = 0.002\n"),
+    ]);
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let ms = |time: Duration| time.as_secs_f64() * 1e3;
+    for (name, parts) in [("door.luau", 4), ("building.luau", 102)] {
+        let path = bench.path(name);
+        for degrees in [0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0] {
+            let start = Instant::now();
+            bench.loader.follow(&bench.folder, &path, &opened(degrees));
+            let loaded = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+            let made = start.elapsed();
+            assert_eq!(loaded.script.with, opened(degrees));
+            assert_eq!(loaded.model.parts.len(), parts, "{name}");
+            assert!(loaded.measures.is_measured_apart());
+            let scene = Scene::new(&renderer.common, &loaded.prepared, 16, &|| true);
+            let scene = scene.unwrap_or_else(|_| panic!("it is not sent"));
+            let all = start.elapsed();
+            let times = Times {
+                took: loaded.script.took,
+                spent: loaded.spent,
+                sent: all - made,
+                all,
+            };
+            let (took, spent) = (times.took, times.spent);
+            let parts = [
+                took.script,
+                took.shapes,
+                spent.meshes,
+                spent.pictures,
+                spent.facts,
+                spent.measures,
+                spent.gaps,
+                times.sent,
+            ];
+            let counted: Duration = parts.iter().sum();
+            assert!(counted <= all, "{times}");
+            let rest = ms(all - counted);
+            println!("{name} open {degrees}: {times}, of which {rest:.1} said by none");
+            scene.free();
         }
     }
 }

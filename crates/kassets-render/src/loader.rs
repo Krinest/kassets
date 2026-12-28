@@ -18,12 +18,13 @@
 
 use std::any::Any;
 use std::collections::VecDeque;
+use std::fmt;
 use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use std::{fs, io, mem, thread};
 
 use kassets_core::changes::Places;
@@ -33,6 +34,7 @@ use kassets_core::project::{self, LeftOut};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::{Correction, SaidSize};
 use kassets_core::{Folder, Limits, Model, ReadError, ReadErrorKind, Sources, same_pictures};
+use kassets_script::Took;
 
 use crate::decoded::Decoded;
 use crate::freed;
@@ -75,6 +77,55 @@ pub struct Ready {
     /// What its zones are put on, away from who draws. Without its textures, whose pictures are in what is
     /// prepared.
     pub model: Arc<Model>,
+    /// Where the time of the reading went, after that of its script.
+    pub spent: Spent,
+}
+
+/// Where the time of a reading goes once its script has given its model: see [`Scripted::took`] for
+/// that of the script.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Spent {
+    /// The shapes laid out for the card.
+    pub meshes: Duration,
+    /// The pictures read and decoded, those that were not already.
+    pub pictures: Duration,
+    pub facts: Duration,
+    /// What the limits ask of it beside its facts.
+    pub measures: Duration,
+    /// How far its pieces are from each other, when the project asks.
+    pub gaps: Duration,
+}
+
+/// Where the time of a pose went, from the value that was asked to its first image: the line that
+/// `KASSETS_TIMES` writes. A model that was kept made nothing again, and spent nothing to be made.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Times {
+    pub took: Took,
+    pub spent: Spent,
+    /// To the card.
+    pub sent: Duration,
+    pub all: Duration,
+}
+
+impl fmt::Display for Times {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ms = |time: Duration| time.as_secs_f64() * 1e3;
+        let (took, spent) = (self.took, self.spent);
+        write!(
+            f,
+            "script {:.1}, shapes {:.1}, meshes {:.1}, pictures {:.1}, facts {:.1}, measures {:.1}, \
+             gaps {:.1}, sent {:.1}, in all {:.1} ms",
+            ms(took.script),
+            ms(took.shapes),
+            ms(spent.meshes),
+            ms(spent.pictures),
+            ms(spent.facts),
+            ms(spent.measures),
+            ms(spent.gaps),
+            ms(self.sent),
+            ms(self.all),
+        )
+    }
 }
 
 /// A model that was read. Cloning and dropping it cost nothing: the last one that holds it leaves
@@ -474,15 +525,29 @@ fn read(
     if !still_wanted() {
         return None;
     }
+    let mut start = Instant::now();
+    // The time since the last step.
+    let mut lap = || {
+        let now = Instant::now();
+        now - mem::replace(&mut start, now)
+    };
     let facts = match is_script(path) {
         true => Facts::of_script(path, &reading, folder, &made_of),
         false => Facts::of(path, &reading, folder),
     };
+    let mut spent = Spent {
+        facts: lap(),
+        ..Spent::default()
+    };
     Some(facts.map_err(Unread::File).map(|facts| {
-        let prepared = Prepared::after(&textures, &reading.model, limits, decoded);
+        let (prepared, pictures) = Prepared::after(&textures, &reading.model, limits, decoded);
+        spent.meshes = lap().saturating_sub(pictures);
+        spent.pictures = pictures;
         let mut measures = Measures::of(&reading.model, &textures, prepared.on_card());
+        spent.measures = lap();
         if apart {
             measures.measure_apart(&reading.model, &facts);
+            spent.gaps = lap();
         }
         let places = Places::of(&reading.model);
         let mut model = reading.model;
@@ -495,6 +560,7 @@ fn read(
             correction,
             script,
             model: Arc::new(model),
+            spent,
         }
     }))
 }

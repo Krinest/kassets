@@ -757,3 +757,77 @@ fn the_chair_follows_a_hand(cx: &mut TestAppContext) {
     bench.rests();
     assert_eq!((bench.told(), bench.wrong()), (None, None));
 }
+
+impl Bench {
+    /// Whether the times are written, as `KASSETS_TIMES` asks: the environment is shared by the tests.
+    fn times_asked(&mut self, is_on: bool) {
+        self.library.update(&mut self.cx, |library, cx| {
+            library.view.update(cx, |view, _| view.timing.is_on = is_on);
+        });
+    }
+
+    /// The lines that the times wrote.
+    fn times(&self) -> Vec<String> {
+        self.library.read_with(&self.cx, |library, cx| {
+            library.view.read(cx).timing.lines.clone()
+        })
+    }
+
+    /// A hand takes the width, moves it, and lets it go once a new shape was seen.
+    fn widens(&mut self) {
+        let first = self.reading();
+        self.takes("width", 0.2);
+        self.moves("width", 0.6);
+        self.wait("a new shape", |bench| bench.reading() != first);
+        self.lets_go("width", 0.6);
+        self.rests();
+    }
+}
+
+/// What a line of the times says, in its order, each before its number.
+const TIMES: [&str; 9] = [
+    "script", "shapes", "meshes", "pictures", "facts", "measures", "gaps", "sent", "in all",
+];
+
+#[gpui_kit::test]
+fn the_times_of_a_pose_are_said_when_asked(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    bench.times_asked(true);
+    bench.widens();
+    let lines = bench.times();
+    assert!(!lines.is_empty());
+    let root = folder.to_string_lossy();
+    for line in &lines {
+        assert!(!line.contains(&*root), "{line}");
+        let said = line
+            .strip_prefix("a.luau: ")
+            .and_then(|it| it.strip_suffix(" ms"));
+        let said = said.unwrap_or_else(|| panic!("{line}"));
+        let said: Vec<(&str, f64)> = said
+            .split(", ")
+            .map(|it| {
+                let (word, number) = it.rsplit_once(' ').unwrap_or_else(|| panic!("{line}"));
+                (word, number.parse().unwrap_or_else(|_| panic!("{line}")))
+            })
+            .collect();
+        let words: Vec<&str> = said.iter().map(|(word, _)| *word).collect();
+        assert_eq!(words, TIMES, "{line}");
+        assert!(said.iter().all(|(_, number)| *number >= 0.0), "{line}");
+        // Each is rounded to a tenth.
+        let counted: f64 = said[..8].iter().map(|(_, number)| number).sum();
+        assert!(counted <= said[8].1 + 0.5, "{line}");
+    }
+    // One line for each pose that is shown, and none while nothing moves.
+    bench.settle();
+    assert_eq!(bench.times(), lines);
+}
+
+#[gpui_kit::test]
+fn nothing_is_said_of_the_times_unless_asked(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.times_asked(false);
+    bench.widens();
+    assert_eq!(bench.times(), Vec::<String>::new());
+    let holds = |library: &Library, cx: &App| library.view.read(cx).timing.holds_nothing();
+    assert!(bench.library.read_with(&bench.cx, holds));
+}

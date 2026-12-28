@@ -29,6 +29,7 @@ mod setting;
 mod sizing;
 mod stacking;
 mod texturing;
+mod timing;
 mod zoning;
 
 use std::mem;
@@ -110,6 +111,7 @@ use sizing::Sizing;
 use stacking::Stacking;
 use texturing::Texturing;
 pub use texturing::Trouble;
+use timing::Timing;
 use zoning::Zoning;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
@@ -244,6 +246,8 @@ pub struct ModelView {
     /// The time of the image that is being drawn, the same for the picture and what is over it.
     now: Instant,
     beat: Option<Beat>,
+    /// Where the time of each pose goes, when it is asked.
+    pub timing: Timing,
     /// The pictures drawn since the start.
     #[cfg(test)]
     pub draws: usize,
@@ -343,6 +347,7 @@ impl ModelView {
             fields: cx.focus_handle(),
             now: cx.background_executor().now(),
             beat: None,
+            timing: Timing::default(),
             #[cfg(test)]
             draws: 0,
             #[cfg(test)]
@@ -478,6 +483,7 @@ impl ModelView {
             return self.tell(Page::nothing(&model), cx);
         };
         let is_same = |coming: &Coming| coming.model.file == model.file;
+        self.timing.comes(&model);
         self.after = None;
         let is_read_again = self.shown.as_ref().map(Model::read_id) != Some(model.read_id());
         if is_read_again {
@@ -774,6 +780,9 @@ impl ModelView {
     pub fn sent(&mut self, id: u64, sent: Sent, cx: &mut Context<Self>) {
         let Some(card) = &mut self.card else { return };
         let is_guest = sent.is_guest();
+        if !is_guest {
+            self.timing.sent(id, sent.took());
+        }
         if let Err(error) = card.receive(id, sent, cx) {
             if card.is_lost() {
                 self.loses(moment(cx).now, cx);
@@ -1258,6 +1267,7 @@ impl ModelView {
                 if let Some(beat) = &mut self.beat {
                     beat.leave_out(measuring);
                 }
+                self.timing.drawn(id);
             });
             #[cfg(test)]
             {
