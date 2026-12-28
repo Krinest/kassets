@@ -1,7 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <!-- A box seen in three quarters. The white rim is what is seen of it on a dark background. -->
-  <path d="M32 4 57 18v28L32 60 7 46V18z" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
-  <path d="M32 4 57 18v28L32 60 7 46V18z" fill="#000" stroke="#000" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M32 9 51.5 20 32 31 12.5 20z" fill="#fff"/>
-  <path d="M12 26 29 35.5V53L12 43.5z" fill="#999"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+  <title>Kassets</title>
+  <!-- A chair, seen as the window shows a model: made of boxes, each with a lit face. -->
+  <rect width="200" height="200" rx="44" fill="#14120f"/>
+  <path d="M100 87.1L84.4 96.1L100 105.1L115.6 96.1z" fill="#8d877c" stroke="#8d877c" stroke-width=".6"/>
+  <path d="M115.6 124.4L100 133.4L100 105.1L115.6 96.1z" fill="#ece5d8" stroke="#ece5d8" stroke-width=".6"/>
+  <path d="M84.4 124.4L100 133.4L100 105.1L84.4 96.1z" fill="#57524a" stroke="#57524a" stroke-width=".6"/>
+  <path d="M60 110.3L44.4 119.3L60 128.3L75.5 119.3z" fill="#8d877c" stroke="#8d877c" stroke-width=".6"/>
+  <path d="M75.5 147.4L60 156.5L60 128.3L75.5 119.3z" fill="#ece5d8" stroke="#ece5d8" stroke-width=".6"/>
+  <path d="M44.4 147.4L60 156.5L60 128.3L44.4 119.3z" fill="#57524a" stroke="#57524a" stroke-width=".6"/>
+  <path d="M140 110.3L124.5 119.3L140 128.3L155.6 119.3z" fill="#8d877c" stroke="#8d877c" stroke-width=".6"/>
+  <path d="M155.6 147.4L140 156.5L140 128.3L155.6 119.3z" fill="#ece5d8" stroke="#ece5d8" stroke-width=".6"/>
+  <path d="M124.5 147.4L140 156.5L140 128.3L124.5 119.3z" fill="#57524a" stroke="#57524a" stroke-width=".6"/>
+  <path d="M100 133.4L84.4 142.3L100 151.3L115.6 142.3z" fill="#8d877c" stroke="#8d877c" stroke-width=".6"/>
+  <path d="M115.6 170.6L100 179.6L100 151.3L115.6 142.3z" fill="#ece5d8" stroke="#ece5d8" stroke-width=".6"/>
+  <path d="M84.4 170.6L100 179.6L100 151.3L84.4 142.3z" fill="#57524a" stroke="#57524a" stroke-width=".6"/>
+  <path d="M100 71.7L44.4 103.9L100 135.9L155.6 103.9z" fill="#8d877c" stroke="#8d877c" stroke-width=".6"/>
+  <path d="M155.6 119.3L100 151.3L100 135.9L155.6 103.9z" fill="#ece5d8" stroke="#ece5d8" stroke-width=".6"/>
+  <path d="M44.4 119.3L100 151.3L100 135.9L44.4 103.9z" fill="#57524a" stroke="#57524a" stroke-width=".6"/>
+  <path d="M100 20.4L44.4 52.6L58.9 60.8L114.5 28.8z" fill="#8d877c" stroke="#8d877c" stroke-width=".6"/>
+  <path d="M114.5 80.1L58.9 112.2L58.9 60.8L114.5 28.8z" fill="#ece5d8" stroke="#ece5d8" stroke-width=".6"/>
+  <path d="M44.4 103.9L58.9 112.2L58.9 60.8L44.4 52.6z" fill="#57524a" stroke="#57524a" stroke-width=".6"/>
 </svg>
