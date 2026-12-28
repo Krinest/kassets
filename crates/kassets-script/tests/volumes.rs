@@ -493,6 +493,36 @@ end }})"
 }
 
 #[test]
+fn a_file_counts_the_shapes_of_its_volumes() {
+    // A file whose meshes are all volumes: they are kept, and counted as any mesh of a file.
+    let cols = model_of(
+        "return ka.part('cols', {
+	ka.volume('col_box', ka.box(1, 1, 1)),
+	ka.volume('col_ring', ka.extruded(ka.ring(0.3, 0.2, 0), 0.1)),
+})",
+    );
+    let mut project = Project::new(&[(
+        "street.luau",
+        "local cols = ka.file('./cols.glb')
+return ka.model({ version = 1, make = function()
+	return ka.part('street', { ka.box(1, 1, 1), cols:make() })
+end })",
+    )]);
+    written_as(&cols, project.folder().root(), "cols.glb", Volumes::Meshes);
+    project
+        .model("street.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    // Room for the box of the street, not for the shapes of the file.
+    project.limits.shapes.triangles = 20;
+    let error = project
+        .model("street.luau")
+        .expect_err("too many triangles");
+    assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
+    assert!(error.what.contains("cols.glb"), "{error}");
+    assert!(error.what.contains("triangles"), "{error}");
+}
+
+#[test]
 fn a_volume_follows_its_occurrence() {
     let project = Project::new(&[(
         "room.luau",

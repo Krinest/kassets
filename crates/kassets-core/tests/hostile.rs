@@ -86,9 +86,13 @@ fn glb(document: &Value) -> Vec<u8> {
 
 /// A GLB of this JSON, which can hold what `serde_json` does not write.
 fn glb_of_text(document: &str) -> Vec<u8> {
+    glb_with(document, &triangle_bytes())
+}
+
+/// A GLB of this JSON and these data.
+fn glb_with(document: &str, binary: &[u8]) -> Vec<u8> {
     let mut json = document.as_bytes().to_vec();
     json.resize(json.len().next_multiple_of(4), b' ');
-    let binary = triangle_bytes();
     let word = |value: usize| (value as u32).to_le_bytes();
     let length = 12 + 8 + json.len() + 8 + binary.len();
     [
@@ -100,7 +104,7 @@ fn glb_of_text(document: &str) -> Vec<u8> {
         &json,
         &word(binary.len()),
         b"BIN\0",
-        &binary,
+        binary,
     ]
     .concat()
 }
@@ -646,6 +650,197 @@ fn a_mesh_marked_as_a_volume_is_only_a_file() {
     let plate = found.model.part_at("plate").expect("the mesh");
     assert_eq!(found.model.parts[plate].volume, None);
     assert_eq!(said(&found), [(FindingKind::NotRead, "Model \"plate\"")]);
+}
+
+#[test]
+fn the_outline_of_marked_meshes_is_bounded() {
+    // A sheet of 100 × 100 squares, flat, as positions then corners.
+    let row = 101_u32;
+    let positions = (0..row * row).flat_map(|at| [(at % row) as f32, 0.0, (at / row) as f32]);
+    let mut binary: Vec<u8> = positions.flat_map(f32::to_le_bytes).collect();
+    let corners_at = binary.len();
+    for z in 0..row - 1 {
+        for x in 0..row - 1 {
+            let at = z * row + x;
+            let corners = [at, at + row, at + 1, at + 1, at + row, at + row + 1];
+            binary.extend(corners.iter().flat_map(|it| it.to_le_bytes()));
+        }
+    }
+    let sheet = json!({ "attributes": { "POSITION": 0 }, "indices": 1 });
+    let document = json!({
+        "asset": { "version": "2.0" },
+        "nodes": [
+            { "name": "large", "mesh": 0, "extras": { "kassets_volume": true } },
+            { "name": "small", "mesh": 1, "extras": { "kassets_volume": true } },
+        ],
+        // Each sheet is read: 51 of them are more triangles than the outlines of a model may have.
+        "meshes": [
+            { "primitives": vec![sheet; 51] },
+            { "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 2 }] },
+        ],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": row * row, "type": "VEC3" },
+            { "bufferView": 1, "componentType": 5125, "count": 60_000, "type": "SCALAR" },
+            { "bufferView": 1, "componentType": 5125, "count": 3, "type": "SCALAR" },
+        ],
+        "bufferViews": [
+            { "buffer": 0, "byteLength": corners_at },
+            { "buffer": 0, "byteOffset": corners_at, "byteLength": binary.len() - corners_at },
+        ],
+        "buffers": [{ "byteLength": binary.len() }],
+    });
+    let found = read("outlined.glb", &glb_with(&document.to_string(), &binary)).unwrap();
+    let shape = |name: &str| {
+        let part = found.model.part_at(name).expect(name);
+        match &found.model.parts[part].volume {
+            Some(Volume::Shape(shape)) => shape.clone(),
+            other => panic!("{name}: {other:?}"),
+        }
+    };
+    let large = shape("large");
+    assert_eq!(large.mesh.triangle_count(), 51 * 20_000);
+    // Its edges are not sought: those of the box around it.
+    assert_eq!(large.outline.len(), 12);
+    let ends = large.outline.iter().flatten();
+    let far = kassets_core::glam::Vec3::new(100.0, 0.0, 100.0);
+    assert!(
+        ends.clone().any(|it| it.distance(far) < 1e-3),
+        "{:?}",
+        large.outline
+    );
+    let part = &found.model.parts[found.model.part_at("large").unwrap()];
+    let size = part.volume_size().unwrap();
+    assert!(size.distance(far) < 1e-3, "{size}");
+    // A small one has its own.
+    assert_eq!(shape("small").outline.len(), 3);
+}
+
+/// A GLB of a triangle that two nodes show, the second with this in its `extras`.
+fn shown_twice(extras: &str) -> Vec<u8> {
+    let mut document = triangle(None);
+    document["nodes"] = json!([{ "name": "plate", "mesh": 0 }, { "name": "col", "mesh": 0 }]);
+    let text = document.to_string();
+    let text = text.replace(
+        r#""name":"col""#,
+        &format!(r#""name":"col","extras":{extras}"#),
+    );
+    glb_of_text(&text)
+}
+
+#[test]
+fn the_copy_of_a_mesh_that_a_volume_shares_is_counted() {
+    // The same bytes, but for one letter: the second node is drawn too, or is a volume.
+    let drawn = shown_twice(r#"{"kassets_volumx":true}"#);
+    let marked = shown_twice(r#"{"kassets_volume":true}"#);
+    assert_eq!(drawn.len(), marked.len());
+    let bench = Bench::new();
+    let within = |bytes: &[u8], memory: u64| {
+        let limits = Limits {
+            memory,
+            ..Limits::default()
+        };
+        bench.read_within("shared.glb", bytes, &limits)
+    };
+    // The least memory that the drawn one reads in.
+    let (mut refused, mut read) = (0, Limits::default().memory);
+    while read - refused > 1 {
+        let middle = (refused + read) / 2;
+        match within(&drawn, middle) {
+            Ok(_) => read = middle,
+            Err(_) => refused = middle,
+        }
+    }
+    let found = within(&marked, read + 1_000).unwrap();
+    let col = found.model.part_at("col").expect("the volume");
+    assert!(matches!(
+        found.model.parts[col].volume,
+        Some(Volume::Shape(_))
+    ));
+    assert_eq!(found.model.meshes.len(), 1);
+    // Its copy is taken from what the model may have.
+    let error = within(&marked, read).expect_err("the copy is counted");
+    assert_eq!(
+        (error.kind, error.place.as_str()),
+        (ReadErrorKind::TooLarge, "col")
+    );
+}
+
+#[test]
+fn meshes_are_numbered_again_once_volumes_are_taken_out() {
+    // The mesh of two triangles is only a volume, and comes first; the triangle is drawn and is a
+    // volume.
+    let mut document = triangle(None);
+    let once = json!({ "attributes": { "POSITION": 0 } });
+    let twice = [once.clone(), once.clone()];
+    document["meshes"] = json!([{ "primitives": twice }, { "primitives": [once] }]);
+    document["nodes"] = json!([
+        { "name": "col", "mesh": 0, "extras": { "kassets_volume": true } },
+        { "name": "plate", "mesh": 1 },
+        { "name": "shared", "mesh": 1, "extras": { "kassets_volume": true } },
+    ]);
+    let from_glb = read("numbered.glb", &glb(&document)).unwrap();
+
+    let quad = "\tGeometry: 5, \"Geometry::quad\", \"Mesh\" {\n\
+                \t\tVertices: *12 {\n\t\t\ta: 0,0,0,1,0,0,1,1,0,0,1,0\n\t\t}\n\
+                \t\tPolygonVertexIndex: *4 {\n\t\t\ta: 0,1,2,-4\n\t\t}\n\t}\n";
+    let marked = |id: u32, name: &str| {
+        format!(
+            "\tModel: {id}, \"Model::{name}\", \"Mesh\" {{\n\t\tProperties70:  {{\n\
+             \t\t\tP: \"KassetsVolume\", \"bool\", \"\", \"U\",1\n\t\t}}\n\t}}\n"
+        )
+    };
+    let objects = format!("{quad}{}{}", marked(6, "col"), marked(7, "shared"));
+    let links =
+        "\tC: \"OO\",5,6\n\tC: \"OO\",6,0\n\tC: \"OO\",2,0\n\tC: \"OO\",1,7\n\tC: \"OO\",7,0\n";
+    let text = fbx_of("0,0,0,1,0,0,0,2,0", "0,1,-3", "", links);
+    let text = text.replace("\tModel: 3, \"Model::other\", \"Null\" {\n\t}\n", &objects);
+    let from_fbx = read("numbered.fbx", text.as_bytes()).unwrap();
+
+    for (file, found) in [("glb", from_glb), ("fbx", from_fbx)] {
+        let model = &found.model;
+        let triangles = |name: &str| {
+            let part = &model.parts[model.part_at(name).expect(name)];
+            assert_eq!(part.mesh, None, "{file} {name}");
+            match &part.volume {
+                Some(Volume::Shape(shape)) => shape.mesh.triangle_count(),
+                other => panic!("{file} {name}: {other:?}"),
+            }
+        };
+        assert_eq!((triangles("col"), triangles("shared")), (2, 1), "{file}");
+        assert_eq!(model.meshes.len(), 1, "{file}");
+        let plate = &model.parts[model.part_at("plate").expect("plate")];
+        assert_eq!(plate.mesh, Some(0), "{file}");
+        assert_eq!(model.meshes[0].triangle_count(), 1, "{file}");
+        assert_eq!(plate.volume, None, "{file}");
+    }
+}
+
+#[test]
+fn a_number_is_no_mark_in_an_fbx_as_in_a_glb() {
+    let with = |kind: &str| {
+        let mesh = format!(
+            "\tModel: 2, \"Model::plate\", \"Mesh\" {{\n\t\tProperties70:  {{\n\
+             \t\t\tP: \"KassetsVolume\", {kind}, \"\", \"U\",1\n\t\t}}\n\t}}\n"
+        );
+        text_fbx().replace("\tModel: 2, \"Model::plate\", \"Mesh\" {\n\t}\n", &mesh)
+    };
+    let found = read("switch.fbx", with("\"bool\"").as_bytes()).unwrap();
+    let plate = found.model.part_at("plate").expect("the volume");
+    assert!(matches!(
+        found.model.parts[plate].volume,
+        Some(Volume::Shape(_))
+    ));
+    for kind in ["\"int\"", "\"double\"", "\"KString\""] {
+        let found = read("number.fbx", with(kind).as_bytes()).unwrap();
+        let plate = found.model.part_at("plate").expect("the mesh");
+        let part = &found.model.parts[plate];
+        assert_eq!((part.volume.as_ref(), part.mesh), (None, Some(0)), "{kind}");
+        assert_eq!(
+            said(&found),
+            [(FindingKind::NotRead, "Model \"plate\"")],
+            "{kind}"
+        );
+    }
 }
 
 /// A text FBX of Kassets with a mesh, and a point whose property `KassetsVolume` holds what is
