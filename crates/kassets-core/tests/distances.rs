@@ -31,7 +31,12 @@ fn sized(sides: [f32; 3]) -> Mesh {
                 spots.push(Vec2::new(place[a] + half[a], place[b] + half[b]));
             }
             let [p, q, r, s] = [0, 1, 2, 3].map(|at| first + at);
-            surface.triangles.extend([[p, q, r], [p, r, s]]);
+            // Turned the other way to a clock, seen from outside.
+            if sign > 0.0 {
+                surface.triangles.extend([[p, q, r], [p, r, s]]);
+            } else {
+                surface.triangles.extend([[p, r, q], [p, s, r]]);
+            }
         }
     }
     surface.uv_sets = vec![spots];
@@ -224,7 +229,7 @@ fn each_face_of_a_mesh_has_its_own_place_for_its_distances() {
     let setting = &distances.settings[0];
     assert_eq!(setting.meshes.len(), 1);
     // The box around each face, from its two triangles.
-    let mut boxes = vec![[DVec2::MAX, DVec2::MIN]; 6];
+    let mut boxes = [[DVec2::MAX, DVec2::MIN]; 6];
     for (_, _, t, corners) in faces(&distances, setting) {
         let [low, high] = &mut boxes[t / 2];
         for corner in corners {

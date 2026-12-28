@@ -135,16 +135,26 @@ pub fn reach(models: &[&Model]) -> f32 {
 /// its coordinates are not in metres, and may go over each other. Said in place of the picture, by
 /// whatever lays it.
 pub fn placed_file(model: &Model, made_of: &MadeOf) -> Option<String> {
-    let shown = model.parts.iter().zip(&made_of.parts);
-    let given = shown.filter(|(part, _)| part.mesh.is_some());
-    let sources = given.filter_map(|(_, ranks)| ranks.as_deref());
-    let file = sources
-        .flatten()
-        .find_map(|&rank| made_of.sources.get(rank)?.file.as_deref())?;
-    let name = file.file_name().unwrap_or(file.as_os_str());
+    let of_part = |part: usize| {
+        let ranks = made_of.parts.get(part)?.as_deref()?;
+        let file = ranks
+            .iter()
+            .find_map(|&rank| made_of.sources.get(rank)?.file.as_deref());
+        file.map(|file| file.file_name().unwrap_or(file.as_os_str()))
+    };
+    // The parts inside the one a file gives are no occurrences: they hold its source through it.
+    let mut files = Vec::with_capacity(model.parts.len());
+    for (at, part) in model.parts.iter().enumerate() {
+        let above = part
+            .parent
+            .and_then(|parent| files.get(parent).copied().flatten());
+        files.push(of_part(at).or(above));
+    }
+    let shown = model.parts.iter().zip(files);
+    let (_, name) = shown.find(|(part, file)| part.mesh.is_some() && file.is_some())?;
     Some(format!(
         "{} is placed with ka.file: one picture takes only what a script made, in metres",
-        name.to_string_lossy()
+        name?.to_string_lossy()
     ))
 }
 
