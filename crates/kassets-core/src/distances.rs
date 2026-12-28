@@ -150,7 +150,7 @@ pub fn placed_file(model: &Model, made_of: &MadeOf) -> Option<String> {
             .and_then(|parent| files.get(parent).copied().flatten());
         files.push(of_part(at).or(above));
     }
-    let shown = model.parts.iter().zip(files);
+    let mut shown = model.parts.iter().zip(files);
     let (_, name) = shown.find(|(part, file)| part.mesh.is_some() && file.is_some())?;
     Some(format!(
         "{} is placed with ka.file: one picture takes only what a script made, in metres",
