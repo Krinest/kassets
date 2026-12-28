@@ -69,7 +69,100 @@ pub fn paint(
     limits: &Limits,
     still_wanted: &dyn Fn() -> bool,
 ) -> Result<Painted, String> {
-    todo!("one picture")
+    let layout = picture.layout.as_ref().map_err(ToString::to_string)?;
+    let (width, height) = (layout.width as usize, layout.height as usize);
+    let texels = width as u64 * height as u64;
+    let needed = texels.saturating_mul(BYTES_BY_TEXEL);
+    let left = limits.memory.checked_sub(needed).ok_or_else(|| {
+        format!(
+            "its pictures of {} x {} texels need more memory than allowed",
+            layout.width, layout.height
+        )
+    })?;
+    let mut sources = Sources {
+        limits,
+        left,
+        decoded: HashMap::new(),
+        known: HashMap::new(),
+        lost: Vec::new(),
+    };
+    let mut painted = Painted {
+        width: layout.width,
+        height: layout.height,
+        colour: vec![[0; 3]; width * height],
+        normals: vec![[0; 3]; width * height],
+        orm: vec![[0; 4]; width * height],
+        has_numbers: false,
+        lost: Vec::new(),
+    };
+    let mut known = vec![false; width * height];
+    // Each rectangle, by its first island: those that lie there are the same texels.
+    let mut firsts: BTreeMap<[u32; 2], (usize, usize)> = BTreeMap::new();
+    for (rank, run) in runs.iter().enumerate() {
+        for at in run.islands.clone() {
+            let place = &layout.places[at];
+            firsts.entry(place.at).or_insert((rank, at));
+        }
+    }
+    let mut painters: HashMap<(String, u64), Rc<Painter>> = HashMap::new();
+    let mut glowing = Vec::new();
+    for (rank, at) in firsts.into_values() {
+        if !still_wanted() {
+            return Err("it is not wanted any more".to_owned());
+        }
+        let island: &Island = &picture.islands[at];
+        let place = &layout.places[at];
+        let model = runs[rank].model;
+        let material = island_material(model, island);
+        let key = (island.material.clone(), place.by_metre.to_bits());
+        let painter = match painters.get(&key) {
+            Some(painter) => Rc::clone(painter),
+            None => {
+                let number = numbers.get(&island.material).copied();
+                let painter = Rc::new(Painter::new(
+                    model,
+                    rank,
+                    material,
+                    number,
+                    place.by_metre,
+                    &mut sources,
+                ));
+                painters.insert(key, Rc::clone(&painter));
+                painter
+            }
+        };
+        painted.has_numbers |= painter.number.is_some();
+        if material.emissive != Vec3::ZERO && !glowing.contains(&material.name) {
+            glowing.push(material.name.clone());
+        }
+        let moved = DVec2::new(place.moved[0] as f64, place.moved[1] as f64);
+        let [x0, y0] = place.at.map(|it| it as usize);
+        let [wide, tall] = place.size.map(|it| it as usize);
+        for y in y0..(y0 + tall).min(height) {
+            for x in x0..(x0 + wide).min(width) {
+                // Its middle, in metres: the margin is what comes next on the surface.
+                let middle = DVec2::new(x as f64 + 0.5, y as f64 + 0.5);
+                let metres = ((middle - moved) / place.by_metre).as_vec2();
+                let (colour, normal, orm) = painter.at(metres);
+                let at = y * width + x;
+                painted.colour[at] = colour;
+                painted.normals[at] = normal;
+                painted.orm[at] = orm;
+                known[at] = true;
+            }
+        }
+    }
+    for name in glowing {
+        painted.lost.push(format!(
+            "the light that the material {} gives off is not in one picture",
+            quoted(&name)
+        ));
+    }
+    fill(&mut painted.colour, width, height, &known);
+    fill(&mut painted.normals, width, height, &known);
+    fill(&mut painted.orm, width, height, &known);
+    painted.lost.extend(sources.lost);
+    Ok(painted)
 }
 
 impl Painted {

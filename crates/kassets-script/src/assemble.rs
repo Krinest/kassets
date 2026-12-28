@@ -55,7 +55,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
         dressed: Vec::new(),
         volumes: HashMap::new(),
         outlined: 0,
-        numbers: BTreeMap::new(),
+        engines: BTreeMap::new(),
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
@@ -67,7 +67,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
         assembly.model,
         assembly.leads,
         assembly.noted,
-        assembly.numbers,
+        assembly.engines,
     ))
 }
 
@@ -107,7 +107,7 @@ struct Assembly<'a> {
     /// [`MOST_OUTLINED`](kassets_core::model::MOST_OUTLINED).
     outlined: usize,
     /// What its materials are for the engine, by their keys.
-    numbers: BTreeMap<String, f32>,
+    engines: BTreeMap<String, f32>,
 }
 
 impl Assembly<'_> {
@@ -649,7 +649,7 @@ impl Assembly<'_> {
             ..neutral
         };
         if let Some(number) = said.engine {
-            self.numbers.insert(material.key(), number as f32);
+            self.engines.insert(material.key(), number as f32);
         }
         let index = self.model.materials.len();
         self.model.materials.push(material);

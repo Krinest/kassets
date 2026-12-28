@@ -22,7 +22,56 @@ pub const SETS: usize = 3;
 ///
 /// The islands shown in `picture` are those of this run, and `setting` its distances.
 pub fn in_picture(model: &Model, picture: &Picture, layout: &Layout, setting: &Setting) -> Model {
-    todo!("one picture")
+    let size = DVec2::new(f64::from(layout.width), f64::from(layout.height));
+    // Each vertex is in one island: its triangles are those that share their corners.
+    let mut spots: Vec<Vec<Vec<Option<Vec2>>>> = model
+        .meshes
+        .iter()
+        .map(|mesh| {
+            let surfaces = mesh.surfaces.iter();
+            surfaces.map(|it| vec![None; it.positions.len()]).collect()
+        })
+        .collect();
+    let shown = picture.shown.clone();
+    let places = layout.places.get(shown.clone()).unwrap_or_default();
+    for (island, place) in picture.islands[shown].iter().zip(places) {
+        let surface = &model.meshes[island.mesh].surfaces[island.surface];
+        let Some(metres) = surface.uv_sets.first() else {
+            continue;
+        };
+        let spots = &mut spots[island.mesh][island.surface];
+        for &triangle in &island.triangles {
+            for corner in surface.triangles[triangle as usize] {
+                let at = corner as usize;
+                spots[at] = Some((place.of(metres[at]) / size).as_vec2());
+            }
+        }
+    }
+    let meshes = setting.meshes.iter().map(|written| {
+        let mesh = &model.meshes[written.mesh];
+        let surfaces = mesh.surfaces.iter().zip(&written.corners);
+        let surfaces = surfaces.zip(&spots[written.mesh]);
+        Mesh {
+            name: mesh.name.clone(),
+            surfaces: surfaces
+                .map(|((surface, corners), spots)| laid(surface, corners, spots))
+                .collect(),
+        }
+    });
+    let parts = model.parts.iter().zip(&setting.parts);
+    let parts = parts.map(|(part, mesh)| Part {
+        mesh: *mesh,
+        ..part.clone()
+    });
+    Model {
+        parts: parts.collect(),
+        meshes: meshes.collect(),
+        materials: model.materials.clone(),
+        textures: model.textures.clone(),
+        animated: model.animated,
+        zones: None,
+        dressed: model.dressed.clone(),
+    }
 }
 
 /// A surface with its three sets. A vertex is written once for each place that its triangles give it

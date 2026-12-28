@@ -193,7 +193,7 @@ impl Picture {
     pub fn laid(mut asked: Asked, mut islands: Vec<Island>) -> Self {
         let wanted = asked.density;
         let mut layout = lay(&islands);
-        while matches!(layout, Err(NotLaid::TooLarge)) && asked.density > 1 && false {
+        while matches!(layout, Err(NotLaid::TooLarge)) && asked.density > 1 {
             asked.density /= 2;
             for island in &mut islands {
                 if let Texels::ByMetre(by_metre) = &mut island.texels {
@@ -214,9 +214,6 @@ impl Picture {
     /// Says that the texels by metre were halved, of a model of this name.
     pub fn halved(&self, name: &str) -> Option<String> {
         let wanted = self.halved_from?;
-        if wanted > 0 {
-            return None;
-        }
         Some(format!(
             "{name}: painted at {} texels by metre, not {wanted}: {LONGEST} is the most on a side",
             self.asked.density
