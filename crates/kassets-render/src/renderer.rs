@@ -460,7 +460,7 @@ impl Renderer {
             self.beside = Some(Companion::new(&self.common, &beside)?);
         }
         let common = &*self.common;
-        scene.stand_on(common, None);
+        scene.stand_on(common, request.ground);
         let (light, is_exact) = if is_bounded {
             scene.follow(common, request.light)
         } else {

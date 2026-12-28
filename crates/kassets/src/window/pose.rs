@@ -255,7 +255,7 @@ impl Pose {
     pub fn reshape(&mut self, bounds: Bounds) {
         self.growing = None;
         self.bounds = bounds;
-        self.ground = bounds.min.y;
+        self.ground = self.ground.min(bounds.min.y);
         self.was_whole = None;
         if self.free.named.is_some() {
             self.frame();
@@ -271,13 +271,13 @@ impl Pose {
     pub fn hold(&mut self, bounds: Bounds) {
         self.was_whole.get_or_insert(self.is_whole());
         self.bounds = bounds;
-        self.ground = bounds.min.y;
+        self.ground = self.ground.min(bounds.min.y);
     }
 
     /// The same model has another shape, for its script is typed: nothing moves.
     pub fn stay(&mut self, bounds: Bounds) {
         self.bounds = bounds;
-        self.ground = bounds.min.y;
+        self.ground = self.ground.min(bounds.min.y);
     }
 
     /// The ground is the lowest point of the model as it is now, as when it was framed first: what
