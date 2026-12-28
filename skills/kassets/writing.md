@@ -84,7 +84,8 @@ return ka.model({
 - `ka.point("light")` is a place without a shape, where a game will attach something. The window shows it with
   Shift P; no picture of `ka render` does. `ka.volume("reach", 0.6, 1.2, 0.5)` is the same with a box around it, for
   whatever the game makes of it: it is never drawn, and counts in no budget of triangles, textures or size; it is a
-  part among the `parts` of `[limits]`, as a point is.
+  part among the `parts` of `[limits]`, as a point is. Given a shape, it carries that shape, or with
+  `{ convex = true }` the convex form around it, of 255 corners at most, for an engine that asks for one.
 
 ## Settings
 

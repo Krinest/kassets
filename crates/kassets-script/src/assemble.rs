@@ -9,15 +9,16 @@ use kassets_core::Model;
 use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::model::{
-    Channel, Dressed, Found, Map, Material, Mesh, Part as ModelPart, Ranks, Surface, Texture,
-    TextureSource, Transparency, Wrap,
+    BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
+    Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
+    Wrap, convex,
 };
 use kassets_core::solids::{Axis, Budget, Place};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{Lead, Shaped};
-use crate::things::{Content, FileModel, Grafted, Held, Look, Noted, Part, Placed, Shape};
+use crate::things::{Carried, Content, FileModel, Grafted, Held, Look, Noted, Part, Placed, Shape};
 use crate::words::quoted;
 
 /// The places that all the variants change, and the materials of the parts they are put on with their
@@ -51,6 +52,8 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
         noted: Vec::new(),
         shaped: HashMap::new(),
         dressed: Vec::new(),
+        volumes: HashMap::new(),
+        outlined: 0,
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
@@ -88,6 +91,11 @@ struct Assembly<'a> {
     shaped: HashMap<*const Content, Arc<[Shaped]>>,
     /// Those that hold others first. With the file that the part is, when it is one.
     dressed: Vec<(Dressed, Rc<Placed>, Option<Rc<FileModel>>)>,
+    /// What the points carry, as the meshes are kept: the copies of a part share one.
+    volumes: HashMap<(*const Content, bool), Volume>,
+    /// The triangles of the shapes of the volumes that were outlined: see
+    /// [`MOST_OUTLINED`](kassets_core::model::MOST_OUTLINED).
+    outlined: usize,
 }
 
 impl Assembly<'_> {
@@ -118,6 +126,7 @@ impl Assembly<'_> {
         let parent = holder.map(|(index, _)| index);
         let index = self.model.parts.len();
         let mesh = self.mesh(&part.content, mirrored)?;
+        let volume = self.volume(&part.content, mirrored)?;
         // A name of a file has no end, and it is copied for each part.
         self.bench.keep(part.name.len().saturating_mul(2))?;
         let rank = match part.content.rank {
@@ -131,7 +140,7 @@ impl Assembly<'_> {
             local: local.matrix(),
             world: world.matrix(),
             mesh,
-            volume: part.content.volume,
+            volume,
         });
         let own = part.named.iter().chain([&part.content.calls]);
         let lead = Lead {
@@ -267,6 +276,118 @@ impl Assembly<'_> {
             self.file_meshes.insert(of_file, index);
         }
         Ok(Some(index))
+    }
+
+    /// What a point carries. A shape is made as those of a mesh are, from what may be made, and a
+    /// mirror turns it as it turns them: its triangles still look out. A box is its own mirror.
+    fn volume(&mut self, content: &Rc<Content>, mirrored: bool) -> Result<Option<Volume>, Said> {
+        let Some(carried) = &content.volume else {
+            return Ok(None);
+        };
+        let key = (Rc::as_ptr(content), mirrored);
+        if let Some(known) = self.volumes.get(&key) {
+            return Ok(Some(known.clone()));
+        }
+        self.bench.go_on()?;
+        let name = quoted(&content.name);
+        let mesh = match carried {
+            Carried::Given(given @ Volume::Box(_)) => return Ok(Some(self.keep(key, given))),
+            Carried::Given(given @ Volume::Shape(_)) if !mirrored => {
+                return Ok(Some(self.keep(key, given)));
+            }
+            Carried::Given(Volume::Shape(shape)) => {
+                let mesh = &shape.mesh;
+                let bytes = mesh
+                    .surfaces
+                    .iter()
+                    .map(|it| it.positions.len() * (12 + 12) + it.triangles.len() * 12);
+                let bytes = bytes.sum::<usize>() as u64;
+                let triangles = mesh.triangle_count() as u64;
+                match self.budget.bytes.checked_sub(bytes) {
+                    Some(left) if triangles <= self.budget.triangles => {
+                        self.budget.bytes = left;
+                        self.budget.triangles -= triangles;
+                    }
+                    _ => {
+                        return Err(Said {
+                            kind: ScriptErrorKind::TooMuchMemory,
+                            ..Said::failed(format!(
+                                "the volume {name} of a file makes the model too large"
+                            ))
+                        });
+                    }
+                }
+                let mut mesh = mesh.clone();
+                mesh.surfaces.iter_mut().for_each(mirror);
+                mesh
+            }
+            Carried::Shape { shape, is_convex } => {
+                let solid = if mirrored {
+                    shape.solid.mirrored(Axis::X)
+                } else {
+                    shape.solid.clone()
+                };
+                let made = solid.surfaces(|_| None, &mut self.budget);
+                let made = made.map_err(|refusal| {
+                    let said = Said::from(refusal);
+                    Said {
+                        what: format!("the volume {name}: {}", said.what),
+                        ..said
+                    }
+                })?;
+                let mut surfaces = made.into_iter().map(|(_, surface)| surface);
+                let mut first = surfaces.next().unwrap_or_default();
+                surfaces.for_each(|surface| join(&mut first, surface));
+                let mesh = Mesh {
+                    name: content.name.to_string(),
+                    surfaces: vec![first],
+                };
+                if *is_convex {
+                    self.convex(&mesh, &name)?
+                } else {
+                    mesh
+                }
+            }
+        };
+        let volume = Volume::Shape(Arc::new(VolumeShape::new(mesh, &mut self.outlined)));
+        Ok(Some(self.keep(key, &volume)))
+    }
+
+    /// The convex form around a shape, made from what may be made: a mirror makes it after the
+    /// shape is turned, so that its triangles look out.
+    fn convex(&self, mesh: &Mesh, name: &str) -> Result<Mesh, Said> {
+        let points = mesh.surfaces.iter().map(|it| it.positions.len() as u64);
+        let bytes = points.sum::<u64>().saturating_mul(BYTES_A_POINT);
+        if bytes > self.budget.bytes {
+            return Err(Said {
+                kind: ScriptErrorKind::TooMuchMemory,
+                ..Said::failed(format!(
+                    "the convex form of the volume {name} needs more memory than allowed"
+                ))
+            });
+        }
+        let mut stopped = None;
+        let made = convex(mesh, || match self.bench.go_on() {
+            Ok(()) => true,
+            Err(said) => {
+                stopped = Some(said);
+                false
+            }
+        });
+        made.map_err(|why| match why {
+            NotConvex::Flat => Said::failed(format!(
+                "the volume {name} is flat, or nearly: it has no convex form. Give the shape some thickness, or leave out convex"
+            )),
+            NotConvex::TooManyCorners(count) => Said::failed(format!(
+                "the convex form of the volume {name} has {count} corners, and an engine takes {MOST_CORNERS} at most: give the shape fewer sides"
+            )),
+            NotConvex::Stopped => stopped.take().unwrap_or_else(|| Said::failed("it is stopped")),
+        })
+    }
+
+    fn keep(&mut self, key: (*const Content, bool), volume: &Volume) -> Volume {
+        self.volumes.insert(key, volume.clone());
+        volume.clone()
     }
 
     /// Those of the shapes of a part, one for each material.
@@ -503,6 +624,11 @@ impl Assembly<'_> {
                     ..colour
                 })
             }),
+            // The colour of a light is written as a tint is: it is linear in the model.
+            emissive: match said.glow {
+                Some(glow) => glow.linear() * said.strength.map_or(1.0, |it| it as f32),
+                None => neutral.emissive,
+            },
             transparency: match (said.opacity, said.cutout) {
                 (_, Some(cutout)) => Transparency::Cutout(cutout as f32),
                 (Some(_), None) => Transparency::Blend,

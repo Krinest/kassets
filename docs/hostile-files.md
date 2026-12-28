@@ -17,6 +17,7 @@ means a file that is broken, or made to do harm.
 | A factor of [`[scale]`](kassets-toml.md#scale) | From 0.000001 to 1000000, and no part farther than a file may put it | A micrometre taken for a metre, or the contrary |
 | Values inside each other in that file, and in those Kassets keeps for itself | 200 | Far more than any file has. The TOML library lets through some 6,000, under 80 names each: each is read with a stack of 64 MiB, of its own, so that a refused one ends nothing |
 | Triangles shown | 50 million | A mesh counts each time it is used. A script [has less](closed-scripts.md#what-bounds-it) |
+| The outlines of the [volumes](assemblies.md#points-pivots-what-comes-off-volumes) that are meshes | 1,000,000 triangles of shapes for a model, read or made by a script, and 2,000 edges for a shape | Their edges are sought in some 300 bytes a triangle for a moment, by estimate. Past them, a shape is outlined by the box around it. The copy of a mesh that a part draws and a volume is too is counted in the memory of the model |
 | Objects inside each other | 1,000 | A skeleton goes to some tens |
 | Time, for an FBX | 60 seconds | See below |
 | Different findings | 100,000 | The rest is counted, not listed |

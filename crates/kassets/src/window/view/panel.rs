@@ -465,7 +465,7 @@ impl ModelView {
             return self.parts.knows_same(same);
         }
         // One at a time, and none for the models that come and go under a hand.
-        if self.panel.is_comparing || self.trials.is_choosing() {
+        if self.panel.is_comparing || self.is_setting_moved() {
             return;
         }
         self.panel.is_comparing = true;

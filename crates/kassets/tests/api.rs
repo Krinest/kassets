@@ -165,7 +165,7 @@ fn api_json_has_the_limits_and_the_units() {
     for function in functions() {
         for entry in ["takes", "options"].map(|it| function[it].as_array().unwrap()) {
             for entry in entry {
-                let is_number = ["number", "numbers", "whole"]
+                let is_number = ["number", "numbers", "whole", "shape or size"]
                     .iter()
                     .any(|it| entry["kind"] == *it);
                 assert_eq!(entry["min"].is_number(), is_number, "{entry:#}");
@@ -174,6 +174,18 @@ fn api_json_has_the_limits_and_the_units() {
             }
         }
     }
+}
+
+#[test]
+fn the_api_says_which_way_a_point_faces() {
+    let said = text(&api(&["ka.point"]).stdout);
+    assert!(
+        said.contains("faces +Z, as the front of a model does"),
+        "{said}"
+    );
+    let output = api(&["ka.point", "--json"]);
+    let says = document(&output)["functions"][0]["says"].clone();
+    assert!(says.as_str().unwrap().contains("faces +Z"), "{says}");
 }
 
 #[test]

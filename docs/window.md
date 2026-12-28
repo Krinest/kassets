@@ -404,6 +404,32 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 - **The model without a variant is `As written`**, everywhere a file says `As opened`: in the list of the
   variants, on the round arrow, on `Before` and among the textures.
 
+### Playing a setting
+
+**A setting that is a number can be played**: the triangle on its line makes it go from its `min` to its `max`
+and back, and again, until it is stopped. It is how a movement is judged: by looking at the model, not at the
+slider. The script says nothing more than its limits.
+
+| | Mouse | Keys |
+|---|---|---|
+| Play one, or stop it | The triangle at the end of its line, then the square in its place | Space, on its line |
+| Stop it | Its slider, `Stop` under the picture | |
+
+- **2 seconds each way, slow at both ends.** How long a movement takes in a game is said by the game.
+- **It is looked at, and never kept.** The trial, the dot of the tab, the history, what is written for the next
+  opening, an export, a picture and a variant are as if it did not move. The slider shows the value that is
+  played. **Once it is stopped, the setting is where it was**, and so is the model.
+- **The model follows as it follows a hand**: the script runs once at a time, each model that is finished is
+  shown, and one that takes long gives fewer steps, not a longer movement. The camera and what is chosen stay;
+  the exact light, the zones and the small pictures wait for the end. Nothing runs while the window is not
+  drawn.
+- **One setting at a time.** Taking its slider, choosing another model, saving the script, `Stop`, or the same
+  button or key stops it. So does a value that the script refuses: the model goes back where it was, with what
+  is wrong over it, as when a hand goes there.
+- A setting without both limits has no triangle, and the lines of the others keep their place.
+- Where the desktop asks for less movement, it plays all the same: somebody asked for it.
+- [`ka render`](cli.md#render) makes a picture at a value with `--set`: the command line has nothing more.
+
 ### The script beside its model
 
 [The panel](#the-panel) has two sides: `Parts | Script`. Only a model that comes from a script has the switch.
@@ -735,9 +761,21 @@ are always in the usual light.
 of the model are: a mark, its name, and its three axes, X in red, Y in green and Z in blue. The part that is chosen
 last has a ring at its pivot, with the same axes; a material and a zone have the one of their part.
 
+A point faces +Z, [as the front of a model does](scripts.md#the-functions), and a short arrow goes from it that way, in the
+colour that the theme has for what is chosen, with the line of the theme around it. It is as long on the screen
+whatever the size of the model or the matrix of the point is: the turn and the mirror of the point are in it, and the
+size is not. It is longer than the axes, which it goes beyond, and has a head: it is told from the blue axis that it is
+along. A volume has none. When the way comes straight at the eye, or goes straight away from it, an arrow would be a
+stain: a ring takes its place, with a dot in it for the first and a cross for the second, and the two fade into each
+other as the camera turns.
+
 A point that carries a [volume](assemblies.md#points-pivots-what-comes-off-volumes) has the thin outline of its box too,
 in a quiet colour of the theme: it is only there to be found again, and a click on it chooses nothing. What of it
-crosses the picture is drawn even when its point is out of it.
+crosses the picture is drawn even when its point is out of it. Of another shape, the outline is its edges that are not
+smooth, and those that are open; all of them for a shape of 64 triangles at most. They are found once, when the shape
+is made, and 2,000 at most are drawn, those that bend most. A picture draws 20,000 edges of volumes at most: past them,
+and past a million triangles of shapes in one model, a shape has the box around it. Hundreds of dense volumes do not make
+the window slow.
 
 They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
 with Ctrl it is one more. A part that is hidden takes its points with it.

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <!-- A box seen in three quarters. The white rim is what is seen of it on a dark background. -->
-  <path d="M32 4 57 18v28L32 60 7 46V18z" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
-  <path d="M32 4 57 18v28L32 60 7 46V18z" fill="#000" stroke="#000" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M32 9 51.5 20 32 31 12.5 20z" fill="#fff"/>
-  <path d="M12 26 29 35.5V53L12 43.5z" fill="#999"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+  <title>Kassets</title>
+  <!-- Two pieces that hold each other: the second is the first, turned by half a circle. -->
+  <rect width="200" height="200" rx="44" fill="#14120f"/>
+  <path d="M28 28H91V71H127V91H55V147H91V172H28z" fill="#4f74ff"/>
+  <path d="M172 172H109V129H73V109H145V53H109V28H172z" fill="#ece5d8"/>
 </svg>

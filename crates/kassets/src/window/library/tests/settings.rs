@@ -78,7 +78,7 @@ impl Bench {
     }
 
     /// A hand takes a slider at a share of its line. It is not let go.
-    fn takes(&mut self, setting: &str, share: f32) {
+    pub(super) fn takes(&mut self, setting: &str, share: f32) {
         let at = self.along(&format!("setting-{setting}-track"), share);
         self.cx.simulate_mouse_move(at, None, Modifiers::none());
         self.cx
@@ -93,7 +93,7 @@ impl Bench {
         self.cx.run_until_parked();
     }
 
-    fn lets_go(&mut self, setting: &str, share: f32) {
+    pub(super) fn lets_go(&mut self, setting: &str, share: f32) {
         let at = self.along(&format!("setting-{setting}-track"), share);
         self.cx
             .simulate_mouse_up(at, MouseButton::Left, Modifiers::none());

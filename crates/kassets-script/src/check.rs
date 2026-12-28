@@ -224,16 +224,24 @@ impl Call {
         let called = of.called();
         let mut taken = Vec::new();
         let mut given = given.iter();
+        let mut early = None;
         for entry in of.takes {
             let value = given.next().unwrap_or(&Value::Nil);
             if value.is_nil() && !entry.needed {
                 continue;
             }
+            // The options may come where a number that may be left out would be, and the others are
+            // left out: ka.volume(name, shape, { convex = true }).
+            let is_number = matches!(entry.kind, Kind::Number { .. } | Kind::Whole { .. });
+            if value.is_table() && is_number && !entry.needed && !of.options.is_empty() {
+                early = Some(value);
+                break;
+            }
             let what = format!("the {} of {called}", entry.name);
             taken.push((entry.name, take(&entry.kind, value, &what, bench)?));
         }
         if !of.options.is_empty() {
-            let options = given.next().unwrap_or(&Value::Nil);
+            let options = early.or_else(|| given.next()).unwrap_or(&Value::Nil);
             take_options(of, options, &called, bench, &mut taken)?;
         }
         if given.any(|value| !value.is_nil()) {
@@ -513,6 +521,11 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             }
             Taken::Value(value.clone())
         }
+        Kind::ShapeOrSize { min, max } => match number_of(value) {
+            Some(number) => Taken::Number(within(number, Unit::Metres, *min, *max, what)?),
+            None if kind_of(value) == "a shape" => Taken::Value(value.clone()),
+            None => return Err(wrong()),
+        },
         Kind::Things
         | Kind::Settings
         | Kind::Words
