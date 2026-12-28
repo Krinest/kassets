@@ -12,7 +12,7 @@ const NO_WIDER: &str = "make = function(s)\nassert(s.width < 2, 'too wide')\n";
 
 impl Bench {
     /// The button on the line of a setting: no time goes by.
-    fn plays(&mut self, setting: &str) {
+    pub(super) fn plays(&mut self, setting: &str) {
         let id = SharedString::from(format!("setting-{setting}-play"));
         self.cx.update(|window, cx| window.click(id, cx));
         self.cx.run_until_parked();
@@ -25,13 +25,13 @@ impl Bench {
     }
 
     /// So long goes by, and the model of then is there.
-    fn plays_on(&mut self, milliseconds: u64) {
+    pub(super) fn plays_on(&mut self, milliseconds: u64) {
         self.pass(milliseconds);
         self.made();
     }
 
     /// Until the model that was asked for last is there. No time of the window goes by.
-    fn made(&mut self) {
+    pub(super) fn made(&mut self) {
         self.wait("the model of now", |bench| {
             bench.read(|library| !library.is_awaiting() && !library.loader.is_awaited())
         });

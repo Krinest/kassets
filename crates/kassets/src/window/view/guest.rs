@@ -569,7 +569,7 @@ impl ModelView {
     /// The box of the guest, where the model is.
     pub(super) fn guest_bounds(&self) -> Option<kassets_core::model::Bounds> {
         let company = self.guesting.guest.as_ref()?.size()?;
-        Some(company.bounds(self.pose.bounds()))
+        Some(company.bounds(&self.pose.standing()))
     }
 
     /// The name of the model that is shown, beside that of the guest.

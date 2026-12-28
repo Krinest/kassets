@@ -397,10 +397,12 @@ impl Renderer {
         theirs.beside = None;
         theirs.growth = Growth::default();
         theirs.aside = guest.aside;
+        // On the ground of the first one, which is where its own is.
+        theirs.ground = None;
         // The camera is where it is for the first one: it is the guest that is brought there.
         let growth = &request.growth;
-        let stands_at = scene.stands_at() - growth.from + growth.to;
-        theirs.camera.target += guest.scene.stands_at() - stands_at;
+        let stands_at = scene.stands_at(request.ground) - growth.from + growth.to;
+        theirs.camera.target += guest.scene.stands_at(None) - stands_at;
         let sides = [
             (scene, request, outline, 0..line),
             (guest.scene, &theirs, &Outline::default(), line..width),
@@ -458,6 +460,7 @@ impl Renderer {
             self.beside = Some(Companion::new(&self.common, &beside)?);
         }
         let common = &*self.common;
+        scene.stand_on(common, None);
         let (light, is_exact) = if is_bounded {
             scene.follow(common, request.light)
         } else {
