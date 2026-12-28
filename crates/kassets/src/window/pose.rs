@@ -159,8 +159,8 @@ pub struct Pose {
     /// not known.
     pub factor: Option<f64>,
     bounds: Bounds,
-    /// The lowest point of all the shapes the model had since it was framed: what stands on the ground
-    /// stands there, and the ground does not go up with a part.
+    /// The lowest point of all the shapes a hand gave the model since it was framed: what stands on
+    /// the ground stands there, and the ground does not go up with a part.
     ground: f32,
     /// The width of the picture over its height.
     aspect: f32,
@@ -255,7 +255,7 @@ impl Pose {
     pub fn reshape(&mut self, bounds: Bounds) {
         self.growing = None;
         self.bounds = bounds;
-        self.ground = self.ground.min(bounds.min.y);
+        self.ground = bounds.min.y;
         self.was_whole = None;
         if self.free.named.is_some() {
             self.frame();

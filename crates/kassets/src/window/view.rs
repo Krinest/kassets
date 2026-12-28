@@ -661,7 +661,7 @@ impl ModelView {
         };
         let light = pose.light(moment(cx).now);
         let has_sizes = pose.has_sizes();
-        let grounded = (pose.file.clone(), pose.ground());
+        let ground = pose.ground();
         let is_held = self.is_setting_moved();
         let guest = self.guesting.wanted();
         let card = self
@@ -681,9 +681,14 @@ impl ModelView {
             }
             None => bounds.map(|_| *self.pose.bounds()),
         };
-        // On the ground that the model will have.
-        let ground = |bounds: &Bounds3| match model.file == grounded.0 {
-            true => grounded.1.min(bounds.min.y),
+        // On the ground that the model will have: only a hand on a setting keeps the one of before.
+        let is_by_hand = self.shown.as_ref().is_some_and(|shown| {
+            let (before, with) = (&shown.settings.with, &model.settings.with);
+            shown.file == model.file && before != with && before.typed == with.typed
+        });
+        let keeps_ground = self.coming.is_none() || (is_by_hand && self.next.is_none());
+        let ground = |bounds: &Bounds3| match keeps_ground {
+            true => ground.min(bounds.min.y),
             false => bounds.min.y,
         };
         let beside = standing.filter(|_| has_sizes).map(|bounds| {

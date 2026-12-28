@@ -9,11 +9,12 @@ use super::*;
 use crate::window::tests::difference;
 
 /// A bar, and an arm that hangs from its middle down to -1 and goes up under it as it is raised: the
-/// whole lamp stays in a picture that frames the first one.
+/// whole lamp stays in a picture that frames the first one. The arm is beside its joint, on the side
+/// that goes up: no corner of it goes under -1 on the way.
 const LAMP: &str = "return ka.model({ version = 1,\n\
     settings = { ka.angle('raise', 0, { min = 0, max = 80 }) },\n\
     make = function(s)\n\
-    local arm = ka.part('arm', { ka.box(0.1, 1, 0.1):move(0, -0.5, 0) })\n\
+    local arm = ka.part('arm', { ka.box(0.1, 1, 0.1):move(0.05, -0.5, 0) })\n\
     return ka.part('lamp', { ka.part('bar', { ka.box(2, 0.3, 0.3) }), arm:turn('z', s.raise) })\n\
     end })";
 
