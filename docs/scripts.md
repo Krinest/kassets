@@ -265,11 +265,11 @@ two. What is done is done in the order it is written.
 
 | Parts and materials | |
 |---|---|
-| `ka.model({ version, settings, kind, picture, make })` | The model. `make` takes the settings and gives one part. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it and `ka validate` judges it, and no export writes it yet. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
+| `ka.model({ version, settings, kind, picture, make })` | The model. `make` takes the settings and gives one part. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it, `ka validate` judges it, and a GLB is written in it, with the picture of its distances beside; an FBX does not hold it yet. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
 | `ka.part(name, list)` | A part, and what it holds: shapes and parts |
 | `ka.point(name)` | A part that holds nothing: a place to attach something to |
 | `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it |
-| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength` |
+| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength`, `engine` |
 
 | Shapes | |
 |---|---|
@@ -326,6 +326,9 @@ two. What is done is done in the order it is written.
   error. A material that says no `glow` is the same as before, to the byte. The light is its own: it does not fall
   on what is around, and there is no halo, nor a picture that says where it glows. A lamp that is on or off is a
   setting, `ka.switch("lit", false)`, that gives its part one material or the other.
+- **`engine`**, from 0 to 1, is [a number for the shader of an engine](one-picture.md#a-number-for-the-engine), that
+  Kassets writes and never reads: in the alpha of the picture of occlusion, roughness and metal of [one
+  picture](one-picture.md). An export without `picture` has no place for it, and says so.
 - The function of `:warp` only gives back numbers. A shape, a part or a material that is made in it is an error.
 - Options and lists are plain ones: a name that is not known, a hole in a list or a metatable is an error.
 

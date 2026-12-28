@@ -4,10 +4,12 @@ A model in **one picture and one material**, for an engine to draw it at once, a
 the same picture. This page decides how, says what [a trial](#what-was-measured) measured, and [in which
 order](#in-which-order) it is built. A script lays its islands and those of its settings, which `ka inspect` says and
 `ka validate` judges, and paints [its distances](#how-far-from-an-edge-and-a-hollow), those of all its settings: `ka
-inspect` says their size and reach. Nothing is exported yet.
+inspect` says their size and reach. A GLB is written in it, with the picture of its distances beside; an FBX does not
+hold it yet.
 
 What Kassets leaves in an engine is native: a mesh, PNG pictures, ordinary materials. Whoever uses the engine knows
-nothing of Kassets: no file beside, no shader, no format of our own.
+nothing of Kassets: no file that only Kassets reads, no shader, no format of our own. The picture of the distances,
+beside a GLB, is a plain PNG for the shader of an engine; the GLB looks right without it.
 
 **What is decided, in short**
 
@@ -123,7 +125,8 @@ the shape. So the texels of an island depend on its material and its rectangle i
   the byte, and an FBX the same files beside it ([named by their content](kassets-toml.md#export)).
 - **Another setting**, of a variant or of `--set`, which is not in the list, has a picture of its own, laid in the
   same way from itself, and it is said: `chair (width=0.6) is not among picture.settings: it has a picture of its own`.
-  So has a variant that changes a material: a texture or a tint is other texels.
+  A variant that changes a material, a zone or a layer is not in the picture: it is painted as the script made it,
+  and it is said.
 - In an engine, the parts of each export wear materials of the same name and the same pictures. The [importer of Unity
   maps a material to one of the project by its name](https://docs.unity3d.com/Manual/FBXImporter-Materials.html) when it
   is asked (read and not tried): the settings are then one material, which [static batching](https://docs.unity3d.com/Manual/static-batching.html)
@@ -167,10 +170,10 @@ back over its first turn, is cut in two, and its two corners at the fold are wri
 
 | Picture | Channels | |
 |---|---|---|
-| Colour | sRGB, and the opacity in its alpha | The tint times the picture of the material, at its metres |
+| Colour | sRGB. The opacity will be in its alpha, once [a material seen through keeps its own](#materials-apart) | The tint times the picture of the material, at its metres |
 | Normals | As in glTF (OpenGL) | Copied, as no island is turned |
 | Occlusion, roughness, metal | Red, green, blue, linear | As glTF reads them, from one picture. Its alpha is [the number for the engine](#a-number-for-the-engine), when a material has one |
-| Distances | Red the edge, green the hollow, linear | [Below](#how-far-from-an-edge-and-a-hollow) |
+| Distances | Red the edge, green the hollow, linear. Beside the GLB, as the pictures of an FBX are | [Below](#how-far-from-an-edge-and-a-hollow) |
 
 A picture of the material is read at the level that has about one pixel for each texel: without it, a fabric of 512
 pixels for 12.8 cm, painted at 512 texels by metre, became squares (the first run of the trial). A material without a
@@ -222,6 +225,11 @@ the corners cannot hold it: all those of a box are on an edge.
   then move by one. Not seen, not proven.
 - **Its margin** is the mean of the texels painted around, four times outwards: a distance has no material to be read
   at its metres.
+- **It is a plain PNG beside the GLB**, where the pictures of an FBX go: in `textures/` in the folder of the models, or
+  in `<name>_textures` beside the file. glTF has no place for it in a material, and a place of our own would be read
+  by nobody. Its name holds a number of its content and ends in `_distances`, `chair-1a2b3c4d5e6f_distances.png`:
+  every setting that shares the picture writes the same file. It is in the record of the export, and taken back with
+  it.
 
 ## Materials apart
 

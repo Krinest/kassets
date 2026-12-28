@@ -485,7 +485,7 @@ pub const FUNCTIONS: &[Function] = &[
             may(
                 "picture",
                 Kind::Picture,
-                "One picture for all its materials, of so many texels by metre, from 16 to 4096, shared by the script as written and by settings, 16 at most: ka inspect lays it and ka validate judges it. distances, from 1 to 4096, are the texels by metre of the picture of how far each place is from an edge and a hollow, shared the same way: a quarter of density without it. No export writes them yet",
+                "One picture for all its materials, of so many texels by metre, from 16 to 4096, shared by the script as written and by settings, 16 at most: ka inspect lays it and ka validate judges it. distances, from 1 to 4096, are the texels by metre of the picture of how far each place is from an edge and a hollow, shared the same way: a quarter of density without it. A GLB is written in it, with the picture of the distances beside; an FBX does not hold it yet",
             ),
             needed(
                 "make",
