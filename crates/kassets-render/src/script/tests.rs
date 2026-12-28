@@ -548,8 +548,8 @@ fn opened(degrees: f64) -> With {
 }
 
 /// Where the time of a pose goes, as the window says it with `KASSETS_TIMES`, of a door alone and of the
-/// same door in its building: the figures that say what may wait for the hand. The project asks how far
-/// the pieces are from each other, so that the gaps are measured too.
+/// same door in its building. The project asks how far the pieces are from each other: that waits for the
+/// hand, and is measured after, on the model that is there.
 #[test]
 fn a_door_is_timed_alone_and_in_its_building() {
     let bench = Bench::trusted(&[
@@ -569,7 +569,7 @@ fn a_door_is_timed_alone_and_in_its_building() {
             let made = start.elapsed();
             assert_eq!(loaded.script.with, opened(degrees));
             assert_eq!(loaded.model.parts.len(), parts, "{name}");
-            assert!(loaded.measures.is_measured_apart());
+            assert!(loaded.gaps_wait && !loaded.measures.is_measured_apart());
             let scene = Scene::new(&renderer.common, &loaded.prepared, 16, &|| true);
             let scene = scene.unwrap_or_else(|_| panic!("it is not sent"));
             let all = start.elapsed();
@@ -593,7 +593,13 @@ fn a_door_is_timed_alone_and_in_its_building() {
             let counted: Duration = parts.iter().sum();
             assert!(counted <= all, "{times}");
             let rest = ms(all - counted);
-            println!("{name} open {degrees}: {times}, of which {rest:.1} said by none");
+            let start = Instant::now();
+            let mut measures = (*loaded.measures).clone();
+            measures.measure_apart(&loaded.model, &loaded.facts);
+            let gaps = ms(start.elapsed());
+            println!(
+                "{name} open {degrees}: {times}, of which {rest:.1} said by none; then at rest, gaps {gaps:.1} ms"
+            );
             scene.free();
         }
     }

@@ -229,6 +229,7 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
         script: Scripted::default(),
         model: Arc::default(),
         spent: Default::default(),
+        gaps_wait: false,
     }
 }
 

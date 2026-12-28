@@ -1325,6 +1325,7 @@ impl Render for ModelView {
         let is_held = self.hand.is_holding() || self.is_dragging_reference() || is_painting;
         self.trials.settle();
         self.settle_zones(cx);
+        self.settle_gaps(cx);
         self.pose.end_growth(moment(cx));
         self.settle_known();
         self.settle_sought(window, cx);

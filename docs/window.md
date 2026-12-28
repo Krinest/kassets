@@ -368,7 +368,9 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 - **The model follows the hand.** The script runs away from the window, once at a time: while a slider moves,
   each model that is finished is shown, then the one of the last value. The eyes stay where they are as long as
   the hand is on the control. They step back at the end, only if the model left the picture. The exact light and
-  the layers on the edges and in the hollows come once the hand rests; nothing else moves then.
+  the layers on the edges and in the hollows come once the hand rests; nothing else moves then. So does how far
+  each piece is from the others, when [the project asks it](kassets-toml.md#pieces-that-touch-nothing): until
+  then, what there is to know and the limits say what they said of the model before.
 - **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
   `Not kept`, one gesture is one step of the history, and only `Keep` writes it in a file, a variant. A variant
   is seen with its own settings, also when it is only pointed at, in the small pictures of the list, and in the
@@ -421,7 +423,7 @@ slider. The script says nothing more than its limits.
   played. **Once it is stopped, the setting is where it was**, and so is the model.
 - **The model follows as it follows a hand**: the script runs once at a time, each model that is finished is
   shown, and one that takes long gives fewer steps, not a longer movement. The camera and what is chosen stay;
-  the exact light, the zones and the small pictures wait for the end. Nothing runs while the window is not
+  the exact light, the zones, the small pictures and how far each piece is from the others wait for the end. Nothing runs while the window is not
   drawn.
 - **One setting at a time.** Taking its slider, choosing another model, saving the script, `Stop`, or the same
   button or key stops it. So does a value that the script refuses: the model goes back where it was, with what
@@ -1751,6 +1753,11 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.
+- `pose: door.luau: script 1.9, shapes 0.6, meshes 0.8, pictures 0.0, facts 0.3, measures 0.1, gaps 0.4,
+  sent 1.2, in all 14.0 ms`: each model of a setting that is shown, by a hand or played, from the value to its
+  first picture, and where that time went: the script and its shapes, what is prepared for the card, what is
+  judged of the model, and the sending. One that was made before says 0 for what it did not make again. Only
+  the name of the script is said, never its folder: the line can be sent as it is with an issue.
 
 ### Large models
 

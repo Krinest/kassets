@@ -678,6 +678,7 @@ fn a_box(folder: &Folder) -> Ready {
         script: Scripted::default(),
         model: Arc::new(reading.model),
         spent: Default::default(),
+        gaps_wait: false,
     }
 }
 

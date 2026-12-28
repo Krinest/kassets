@@ -79,6 +79,9 @@ pub struct Ready {
     pub model: Arc<Model>,
     /// Where the time of the reading went, after that of its script.
     pub spent: Spent,
+    /// The project asks how far its pieces are from each other, and that was left to whoever shows it:
+    /// it may take seconds, and a hand that moves a setting does not wait for it.
+    pub gaps_wait: bool,
 }
 
 /// Where the time of a reading goes once its script has given its model: see [`Scripted::took`] for
@@ -226,6 +229,8 @@ struct Ask {
     with: With,
     /// Something changed on the disk, maybe not for this model.
     is_again: bool,
+    /// A hand moves a setting, or it is played: what is only judged of the model waits.
+    is_held: bool,
 }
 
 /// What makes two readings the same.
@@ -388,6 +393,7 @@ impl Loader {
             path: path.to_owned(),
             with: with.clone(),
             is_again: false,
+            is_held: true,
         };
         let mut state = self.shared.lock();
         let is_running = match state.want {
@@ -434,6 +440,7 @@ impl Loader {
             path: path.to_owned(),
             with: with.clone(),
             is_again,
+            is_held: false,
         };
         let mut state = self.shared.lock();
         if is_again {
@@ -561,6 +568,7 @@ fn read(
             script,
             model: Arc::new(model),
             spent,
+            gaps_wait: false,
         }
     }))
 }
@@ -642,7 +650,7 @@ impl Shared {
                         self.who,
                         &ask.folder,
                         &ask.path,
-                        (&key.size, &key.with, &is_stopped, key.apart),
+                        (&key.size, &key.with, &is_stopped, key.apart && !ask.is_held),
                         &mut sources,
                         &still_wanted,
                     )
@@ -659,7 +667,10 @@ impl Shared {
                         folder: ask.folder.clone(),
                     };
                     match result {
-                        Ok(ready) => Ok(self.hold(ready, made_of)),
+                        Ok(mut ready) => {
+                            ready.gaps_wait = key.apart && !ready.measures.is_measured_apart();
+                            Ok(self.hold(ready, made_of))
+                        }
                         Err(error) => Err((Arc::new(made_of), error)),
                     }
                 });
