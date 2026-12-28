@@ -162,6 +162,7 @@ impl Assembly<'_> {
         self.leads.push(lead);
         self.noted.push(Noted {
             label: part.label.clone(),
+            apart: part.apart,
             given_by: part.given_by.clone(),
             mirrored,
         });

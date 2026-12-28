@@ -40,6 +40,9 @@ pub struct MadeOf {
     /// For each part of the model, whether its shapes are those of a mirror: no part is mirrored
     /// itself, the mirror goes down into the shapes.
     pub mirrored: Vec<bool>,
+    /// For each part of the model, how far a piece that it draws, or that what it holds draws, may be
+    /// from the nearest one, in metres, when its script says so. The model of a file has none.
+    pub apart: Vec<Option<f64>>,
 }
 
 /// A model that another one places itself, as the list of the window says it.
@@ -231,6 +234,7 @@ impl MadeOf {
             parts: left_of(self.parts, became),
             labels: left_of(self.labels, became),
             mirrored: left_of(self.mirrored, became),
+            apart: left_of(self.apart, became),
         }
     }
 }

@@ -125,7 +125,7 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 | `stretch_share` | A number from 0 to 100: the percent of that surface that may be stretched more. 25 without the line, when `stretch` is there |
 | `memory_mb` | A number: what `ka inspect` says that the model takes on a graphics card, in millions of bytes, at most |
 | `width`, `depth`, `height` | Two lengths in metres, from and to, the two included: `[0.4, 1.4]`. It is the [corrected](#scale) size that is judged, to the micrometre |
-| `apart` | A length in metres, from 0: `0.002`. How far each [piece](#pieces-that-touch-nothing) of a model may be from all the others |
+| `apart` | A length in metres, from 0: `0.002`. How far each [piece](#pieces-that-touch-nothing) of a model may be from all the others. A part of a script may [say its own](#pieces-that-touch-nothing) |
 | `names` | How the file of the model, without its extension, and its parts are written: `snake_case`, `kebab-case`, `PascalCase` or `camelCase`. Not its materials |
 
 - **A category** has a table of its own, `[limits.categories."Seats"]`, with the same lines. For each limit, its
@@ -203,6 +203,24 @@ apart = 0.02
   first one when two have as much. Each other group of its pieces is an error, named by the part of its largest
   piece, with how far it is from the nearest piece of the object and the part of that one. A thousand are said at
   most.
+- **A part of a script may say how far its pieces may be**, where the gap is made: `ka.part("wheel", { … }, { apart = 0.03 })`,
+  in metres. It follows the part when it is renamed, and may follow a setting. A list of parts in `kassets.toml` would
+  break at the first name that changes.
+  - It is a length, not a switch: a wheel that drifts by 10 cm is still said, with the length it is judged by,
+    `more than the 30 mm that its part allows`. The rest of the model keeps the limit of the project.
+  - It bears on the gap between a piece and the nearest one, when the part draws that piece, or a part it holds
+    does. The nearest part around that says a length wins; a part that says none follows what holds it; at the top,
+    the limit of the project. A length smaller than that of the project is allowed too, and is then the one that
+    judges. A piece that several parts draw, as two of them may share their points, is allowed what the longest of them
+    says.
+  - **A gap is allowed when either of its pieces allows it**: the wheel says it, not the car. When both say, the longer
+    holds, whichever part comes first. The one that says it is named when it is not the part that is said.
+  - Only the nearest pieces are looked at, as above: what a part allows holds a piece to the ones that are nearest
+    to it, not to every piece within that length.
+  - A part that is placed several times, or by another script, brings its length with it, and a gap is still said once
+    for each source, with how many places it is in.
+  - No file says it: it changes nothing in an export. It says nothing without a line `apart` in the project, and
+    a file without a script has no part to say it: its category has a limit of its own.
 - It is the [corrected](#scale) size that is judged, and what is seen: what the file hides is not a part, and a point
   has no shape.
 - **In a model that [places others](assemblies.md), each object is looked at in itself.** An object is what one

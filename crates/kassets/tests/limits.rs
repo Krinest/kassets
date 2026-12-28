@@ -644,3 +644,43 @@ fn a_list_of_materials_that_is_not_understood_is_said_once() {
     let mut kinds = findings.as_array().unwrap().iter().map(|it| &it["kind"]);
     assert!(kinds.any(|kind| kind == "not_left_out"), "{findings:#}");
 }
+
+/// A body of a metre, and a wheel that is `OFFSET` along X, which says what `WHEEL` says.
+const CAR: &str = "return ka.model({ version = 1, make = function()\n\
+    return ka.part('car', {\n\
+    ka.part('body', { ka.box(1, 0.3, 1) }),\n\
+    ka.part('wheel', { ka.box(0.1, 0.4, 0.4):move(OFFSET, 0, 0) }WHEEL),\n\
+    })\n\
+    end })\n";
+
+#[test]
+fn a_part_says_how_far_its_pieces_may_be() {
+    let car = |offset: &str, wheel: &str| CAR.replace("OFFSET", offset).replace("WHEEL", wheel);
+    let folder = folder(&[("car.luau", &car("0.57", ""))]);
+    let from = folder.path();
+    limit(&folder, "[limits]\napart = 0.002\n");
+    let away = "a piece of the part \"car/wheel\" is";
+    let judged = |car: String| {
+        fs::write(from.join("car.luau"), car).unwrap();
+        let output = run(from, &["validate", "--json", ".", "--trust"]);
+        let found = document(&output);
+        let said: Vec<String> = over(&found["models"][0])
+            .iter()
+            .map(|it| it["message"].as_str().unwrap().to_owned())
+            .collect();
+        (output.status.code(), said)
+    };
+    // The wheel is 2 cm from the body, and the project says 2 mm.
+    let (code, said) = judged(car("0.57", ""));
+    let what = format!("{away} 20 mm away from the part \"car/body\", 2 mm at most");
+    assert_eq!((code, said), (Some(1), vec![what]));
+    // The wheel says 3 cm.
+    let allowing = ", { apart = 0.03 }";
+    assert_eq!(judged(car("0.57", allowing)), (Some(0), Vec::new()));
+    // Farther than it says, it is said by what the wheel says.
+    let (code, said) = judged(car("0.6", allowing));
+    let what = format!(
+        "{away} 50 mm away from the part \"car/body\", more than the 30 mm that its part allows"
+    );
+    assert_eq!((code, said), (Some(1), vec![what]));
+}

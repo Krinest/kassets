@@ -19,6 +19,11 @@
 //! what it places. The nearest piece of the same object is asked for, and the shortest way out of a
 //! group may go through another object: the shortest ways that join the pieces of each object are kept
 //! too, found the same way, among them alone.
+//!
+//! A part of a script may say how far its pieces may be from the nearest one. A piece is judged by what
+//! the parts that draw it say, each by the nearest part around it that says a length: the longest of them,
+//! or else the project. A way holds when either of its two pieces allows it, and only the shortest ways are
+//! looked at: the nearest piece is what a part speaks of.
 
 use std::collections::{HashMap, HashSet};
 use std::iter;
@@ -69,6 +74,18 @@ struct Piece {
     area: f64,
     /// The occurrence whose part it is, by the first part of it, or NONE for a model of no script.
     object: u32,
+    /// How far it may be from the nearest piece, when a part that draws it says so, or one around it:
+    /// the longest of them.
+    allows: Option<Allows>,
+}
+
+/// A length that a part says, in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Allows {
+    far: f64,
+    /// The part that says it: the one that draws, or the nearest one around it. The first one when two
+    /// say the same.
+    by: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,6 +112,10 @@ pub(crate) struct Floating {
     pub nearest: usize,
     /// The first part of the occurrence they are of. None for a model of no script.
     pub object: Option<usize>,
+    /// The longest gap that holds, in metres: the limit of the project, or what a part says.
+    pub allowed: f64,
+    /// The part that says it. None when it is the project.
+    pub by: Option<usize>,
 }
 
 impl Apart {
@@ -105,13 +126,17 @@ impl Apart {
         }
     }
 
-    /// The least distance under which each object holds in one: the model, when it places nothing. None
-    /// for one that shows nothing, or that was not looked at.
+    /// The least limit of the project under which each object holds in one: the model, when it places
+    /// nothing. What a part allows is not asked of the project. None for one that shows nothing, or that
+    /// was not looked at.
     pub fn farthest(&self) -> Option<f64> {
         if self.unseen.is_some() || self.pieces.is_empty() {
             return None;
         }
-        let longest = self.ways.iter().map(|way| way.far).fold(0.0, f64::max);
+        // Those of an object that the first ones do not hold count too: a part may allow one of them.
+        let ways = self.ways.iter().chain(self.own.iter().flatten());
+        let mut ways: Vec<(f64, Way)> = ways.map(|way| (self.cost(way), *way)).collect();
+        let longest = ways.iter().map(|(cost, _)| *cost).fold(0.0, f64::max);
         if self.own.is_none() {
             return Some(longest);
         }
@@ -127,9 +152,8 @@ impl Apart {
         let mut objects: Vec<HashSet<u32>> =
             self.pieces.iter().map(|it| [it.object].into()).collect();
         let mut groups = Groups::new(self.pieces.len());
-        let mut ways = self.ways.clone();
-        ways.sort_by(|a, b| a.far.total_cmp(&b.far));
-        for way in ways {
+        ways.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (cost, way) in ways {
             let [one, other] = way.pieces.map(|piece| groups.root(piece).0);
             if one == other {
                 continue;
@@ -151,10 +175,32 @@ impl Apart {
             }
             objects[first] = kept;
             if split.is_empty() {
-                return Some(way.far);
+                return Some(cost);
             }
         }
         Some(longest)
+    }
+
+    /// What a way takes of the limit of the project, to be held: its length, unless a part allows it,
+    /// which takes nothing.
+    fn cost(&self, way: &Way) -> f64 {
+        let allows = way.pieces.map(|piece| self.pieces[piece as usize].allows);
+        let longest = allows.into_iter().flatten().map(|allows| allows.far);
+        match way.far <= longest.fold(0.0, f64::max) {
+            true => 0.0,
+            false => way.far,
+        }
+    }
+
+    /// The longest gap that holds between two pieces, with the part that says it, when it is not the
+    /// project, whose limit is `most`: either piece may allow it, and what the longer of them says holds.
+    fn reach(&self, pieces: [u32; 2], most: f64) -> (f64, Option<usize>) {
+        let reach = |piece: u32| match self.pieces[piece as usize].allows {
+            Some(allows) => (allows.far, Some(allows.by as usize)),
+            None => (most, None),
+        };
+        let [first, second] = pieces.map(reach);
+        if second.0 > first.0 { second } else { first }
     }
 
     /// Why it was not looked at.
@@ -172,13 +218,19 @@ impl Apart {
         })
     }
 
-    /// What holds apart from its object when the pieces that are not farther than `most` from each other
-    /// hold together, whatever their objects: what does so with the most surface of an object is the
-    /// object, the first one when two have as much. By their first piece.
+    /// What holds apart from its object when the pieces that are not farther than they are allowed from
+    /// each other hold together, whatever their objects, `most` being what the project allows: what does
+    /// so with the most surface of an object is the object, the first one when two have as much. By their
+    /// first piece.
     pub(crate) fn floating(&self, most: f64) -> Vec<Floating> {
         let mut groups = Groups::new(self.pieces.len());
-        for way in self.ways.iter().filter(|way| way.far <= most) {
-            groups.join(way.pieces[0], way.pieces[1], false);
+        // A way of an object that the first ones do not hold may be allowed by a part: the pieces it
+        // joins are not apart from each other.
+        let own = self.own.as_deref().unwrap_or_default();
+        for way in self.ways.iter().chain(own) {
+            if way.far <= self.reach(way.pieces, most).0 {
+                groups.join(way.pieces[0], way.pieces[1], false);
+            }
         }
         let mut root = |piece: u32| groups.root(piece).0;
         // The pieces of one object in one group, in the order of their first piece.
@@ -234,11 +286,14 @@ impl Apart {
         let floating = held.iter().enumerate().filter_map(|(at, one)| {
             let object = self.pieces[one.largest as usize].object;
             let way = one.out.filter(|_| whole[&object] != at)?;
+            let (allowed, by) = self.reach(way.pieces, most);
             Some(Floating {
                 part: part(one.largest),
                 far: way.far,
                 nearest: part(way.pieces[1]),
                 object: (object != NONE).then_some(object as usize),
+                allowed,
+                by,
             })
         });
         floating.collect()
@@ -269,9 +324,28 @@ fn objects(model: &Model, facts: &Facts) -> Vec<u32> {
     objects
 }
 
-/// `facts` say what each part came from.
+/// The length that each part allows: what it says, or else what the nearest part around it says. The
+/// parents come before their parts.
+fn allowed(model: &Model, facts: &Facts) -> Vec<Option<Allows>> {
+    let mut allowed: Vec<Option<Allows>> = Vec::with_capacity(model.parts.len());
+    for (index, part) in model.parts.iter().enumerate() {
+        let own = facts.parts.get(index).and_then(|it| it.apart);
+        let own = own.map(|far| Allows {
+            far,
+            by: index as u32,
+        });
+        let around = part
+            .parent
+            .and_then(|parent| allowed.get(parent).copied().flatten());
+        allowed.push(own.or(around));
+    }
+    allowed
+}
+
+/// `facts` say what each part came from, and how far the pieces of a part may be from each other.
 pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
     let objects = objects(model, facts);
+    let allowed = allowed(model, facts);
     // A zone is a part over the triangles of another one.
     let zones: HashSet<usize> = model.zones.iter().flatten().map(|zone| zone.part).collect();
     let mut surfaces = Vec::new();
@@ -327,6 +401,7 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
             part: NONE,
             area: 0.0,
             object: NONE,
+            allows: None,
         };
         count
     ];
@@ -341,6 +416,17 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
         if surface > most[piece] {
             most[piece] = surface;
             pieces[piece].part = parts[face as usize];
+        }
+        if let Some(says) = allowed
+            .get(parts[face as usize] as usize)
+            .copied()
+            .flatten()
+        {
+            let known = &mut pieces[piece].allows;
+            // The longest wins, whichever part comes first; the part named is the first of two that say as much.
+            if known.is_none_or(|it| (says.far, it.by) > (it.far, says.by)) {
+                *known = Some(says);
+            }
         }
     }
     for piece in &mut pieces {
