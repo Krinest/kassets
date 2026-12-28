@@ -34,8 +34,52 @@ impl Shared {
         detail: Detail,
         mut run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
     ) -> Self {
-        let _ = (wanted, sharing, detail, &mut run, LONGEST);
-        todo!()
+        let start = Instant::now();
+        let mut islands = Vec::new();
+        let mut runs: Vec<(Vec<Given>, Range<usize>)> = Vec::new();
+        let unmade = |why: String| Self {
+            picture: Picture {
+                asked: wanted,
+                islands: Vec::new(),
+                layout: Err(NotLaid::Unmade(why)),
+                shown: 0..0,
+            },
+            runs: Vec::new(),
+        };
+        let written = BTreeMap::new();
+        for (at, settings) in [&written].into_iter().chain(sharing).enumerate() {
+            let name = match at {
+                0 => "the script as written".to_owned(),
+                _ => format!("picture.settings ({})", values(settings)),
+            };
+            if start.elapsed() >= LONGEST {
+                let longest = LONGEST.as_secs();
+                return unmade(format!(
+                    "{name}: not made, the others took {longest} s already"
+                ));
+            }
+            let asked = Asked {
+                settings: settings.clone(),
+                detail,
+                ..Asked::default()
+            };
+            let made = match run(&asked) {
+                Ok(made) => made,
+                Err(error) => return unmade(format!("{name}: no model, {error}")),
+            };
+            let chosen = chosen(&made.settings);
+            // Made the same, it is the same islands.
+            if runs.iter().any(|(values, _)| *values == chosen) {
+                continue;
+            }
+            let from = islands.len();
+            islands.extend(layout::islands(&made.reading.model, wanted));
+            runs.push((chosen, from..islands.len()));
+        }
+        Self {
+            picture: Picture::laid(wanted, islands),
+            runs,
+        }
     }
 
     /// The picture of a model that the script made with these settings at the same detail, its

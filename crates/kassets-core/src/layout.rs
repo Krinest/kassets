@@ -507,8 +507,13 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
 
 /// The first of those with texels of their own on the cell of its origin whose texels hold its own.
 fn holder(cells: &Cells<'_>, found: &[Texelled<'_>], it: &Texelled<'_>) -> Option<usize> {
-    let _ = (cells, found, it, MOST_HOLDERS);
-    None
+    let cell = it.low.map(|texel| texel.div_euclid(CELL));
+    let near = cells.get(&(it.own.material, it.own.by_metre, cell))?;
+    let mut near = near.iter().take(MOST_HOLDERS).copied();
+    near.find(|&other| {
+        let other = &found[other];
+        (0..2).all(|axis| other.low[axis] <= it.low[axis] && it.high[axis] <= other.high[axis])
+    })
 }
 
 /// Where each rectangle starts, in their order: each where it ends lowest over those before, then the
