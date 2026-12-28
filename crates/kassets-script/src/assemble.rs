@@ -9,8 +9,9 @@ use kassets_core::Model;
 use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::model::{
-    Channel, Dressed, Found, Map, Material, Mesh, Part as ModelPart, Ranks, Surface, Texture,
-    TextureSource, Transparency, Volume, VolumeShape, Wrap,
+    BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
+    Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
+    Wrap, convex,
 };
 use kassets_core::solids::{Axis, Budget, Place};
 
@@ -320,7 +321,7 @@ impl Assembly<'_> {
                 mesh.surfaces.iter_mut().for_each(mirror);
                 mesh
             }
-            Carried::Shape(shape) => {
+            Carried::Shape { shape, is_convex } => {
                 let solid = if mirrored {
                     shape.solid.mirrored(Axis::X)
                 } else {
@@ -337,14 +338,51 @@ impl Assembly<'_> {
                 let mut surfaces = made.into_iter().map(|(_, surface)| surface);
                 let mut first = surfaces.next().unwrap_or_default();
                 surfaces.for_each(|surface| join(&mut first, surface));
-                Mesh {
+                let mesh = Mesh {
                     name: content.name.to_string(),
                     surfaces: vec![first],
+                };
+                if *is_convex {
+                    self.convex(&mesh, &name)?
+                } else {
+                    mesh
                 }
             }
         };
         let volume = Volume::Shape(Arc::new(VolumeShape::new(mesh, &mut self.outlined)));
         Ok(Some(self.keep(key, &volume)))
+    }
+
+    /// The convex form around a shape, made from what may be made: a mirror makes it after the
+    /// shape is turned, so that its triangles look out.
+    fn convex(&self, mesh: &Mesh, name: &str) -> Result<Mesh, Said> {
+        let points = mesh.surfaces.iter().map(|it| it.positions.len() as u64);
+        let bytes = points.sum::<u64>().saturating_mul(BYTES_A_POINT);
+        if bytes > self.budget.bytes {
+            return Err(Said {
+                kind: ScriptErrorKind::TooMuchMemory,
+                ..Said::failed(format!(
+                    "the convex form of the volume {name} needs more memory than allowed"
+                ))
+            });
+        }
+        let mut stopped = None;
+        let made = convex(mesh, || match self.bench.go_on() {
+            Ok(()) => true,
+            Err(said) => {
+                stopped = Some(said);
+                false
+            }
+        });
+        made.map_err(|why| match why {
+            NotConvex::Flat => Said::failed(format!(
+                "the volume {name} is flat, or nearly: it has no convex form. Give the shape some thickness, or leave out convex"
+            )),
+            NotConvex::TooManyCorners(count) => Said::failed(format!(
+                "the convex form of the volume {name} has {count} corners, and an engine takes {MOST_CORNERS} at most: give the shape fewer sides"
+            )),
+            NotConvex::Stopped => stopped.take().unwrap_or_else(|| Said::failed("it is stopped")),
+        })
     }
 
     fn keep(&mut self, key: (*const Content, bool), volume: &Volume) -> Volume {

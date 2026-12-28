@@ -441,6 +441,10 @@ pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
                 let what = "a box is given its width, its height and its depth";
                 return Err(call.failed(Said::failed(what)));
             };
+            if call.value("convex").as_boolean().is_some() {
+                let what = "\"convex\" is only for a shape: a box is convex already";
+                return Err(call.failed(Said::failed(what)));
+            }
             let size = Vec3::new(width as f32, height as f32, depth as f32);
             Carried::Given(Volume::Box(size))
         }
@@ -449,7 +453,9 @@ pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
                 let what = "a shape is given alone: its height and its depth are its own";
                 return Err(call.failed(Said::failed(what)));
             }
-            Carried::Shape(held::<Shape>(&call.value("shape")).ok_or_else(lost)?)
+            let shape = held::<Shape>(&call.value("shape")).ok_or_else(lost)?;
+            let is_convex = call.value("convex").as_boolean() == Some(true);
+            Carried::Shape { shape, is_convex }
         }
     };
     part_of(lua, desk, name, Vec::new(), Some(carried))

@@ -350,9 +350,31 @@ repeat is a `for`.
   - An occurrence that carries one turns it with it. In a mirror, its triangles still look out. A flat or open shape
     is a volume too: nothing judges whether it is closed.
   - Its size is that of the file once [the project corrected it](kassets-toml.md#scale), and follows the size of what
-    holds it. `ka inspect` says each one, with its size, that of the box around another shape, and its triangles.
-    The window [draws its outline](window.md#points-and-pivots) with the points.
+    holds it. `ka inspect` says each one, with its size, that of the box around another shape, its triangles and its
+    corners. The window [draws its outline](window.md#points-and-pivots) with the points.
   - It has no meaning: what it is for is a rule of the game or of the engine.
+
+### The convex form
+
+`ka.volume(name, shape, { convex = true })` carries the convex form around the shape in place of the shape: the
+smallest that holds all its points, whatever the shape is, open or with hollows. A tank, a slope or a rounded hull
+needs few faces around it, and an engine that asks for a convex shape refuses the others, or makes its own out of it.
+
+- **It is a volume as any other**: carried and not drawn, in no budget, turned and mirrored with its part, its triangles
+  looking out. It is written as a volume is, a plain mesh [when the project says so](kassets-toml.md#export), whose
+  normals are those of its faces. Nothing in the file says it is convex: an engine sees it.
+- **255 corners at most**, the most that an engine usually takes. More is an error that says how many there are:
+  `the convex form of the volume "hull" has 400 corners, and an engine takes 255 at most: give the shape fewer sides`.
+- **A face that is flat makes no corner in its middle**: a box is 8 corners however it was divided or turned. The
+  points are put on a grid of 2^24 steps from the pivot to the farthest coordinate of the shape, as many as an `f32`
+  tells apart there, and a point 64 steps from the form or nearer is on it: 4 to 8 millionths of that coordinate, 4 to
+  8 µm for a shape that reaches 1 m from its pivot. A point of the shape is outside the form by no more, and half a
+  step. A shape that thin is flat, and a flat shape has no convex form: `the volume "flat" is flat, or nearly: it has
+  no convex form`.
+- **The same shape gives the same bytes**, on every machine and whatever order its points come in: on the grid, the
+  side of a face that a point is on is found exactly, with whole numbers.
+- **It is for a shape**: with three lengths, `convex` is an error, as a box is convex already. Cutting a shape with
+  hollows into several convex ones is the work of several volumes.
 
 ## What the files hold
 
