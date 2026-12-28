@@ -121,7 +121,7 @@ fn moves(a: &Picture, b: &Picture) -> impl Iterator<Item = u8> {
 }
 
 /// Black where nothing moved. A difference of 1 is made visible.
-fn map(expected: &Picture, obtained: &Picture) -> Picture {
+pub fn map(expected: &Picture, obtained: &Picture) -> Picture {
     let grey = |moved: u8| {
         if moved == 0 {
             0
