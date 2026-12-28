@@ -525,8 +525,8 @@ fn the_colours_of_a_choice_are_in_the_field_and_the_menu(cx: &mut TestAppContext
 fn the_detail_is_with_the_triangles(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(TUBE, cx);
     bench.resize(WIDE, HIGH);
-    // It is of the whole model.
-    assert!(!bench.sees("model-detail-light"));
+    // It is of the whole model, which the panel is of as the model opens.
+    assert!(bench.sees("model-detail-light"));
     bench.click_row(0);
     let fine = bench.label("model-triangles");
     assert!(!bench.sees("line-light"));
@@ -552,12 +552,12 @@ fn the_settings_of_a_script_have_no_detail(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     bench.resize(WIDE, HIGH);
     assert!(bench.has_settings());
-    // Under the last of them, there is only the list.
+    // It is not one of them: it is with the numbers, under the last of them.
+    assert!(!bench.sees("setting-detail-line"));
     let last = bench.bounds("setting-foot_height-line").bottom();
-    let first = |window: &mut Window, _: &mut App| window.find(("part", 0_usize)).bounds();
-    let list = bench.cx.update(first).top();
-    assert!(list - last < px(24.0), "{last:?} {list:?}");
-    assert!(!bench.sees("model-detail-light"));
+    let numbers = bench.bounds("numbers").top();
+    assert!(last <= numbers, "{last:?} {numbers:?}");
+    assert!(bench.sees("model-detail-light"));
 }
 
 #[gpui_kit::test]

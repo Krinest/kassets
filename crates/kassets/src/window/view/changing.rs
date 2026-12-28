@@ -312,7 +312,7 @@ impl ModelView {
         let reached = reach
             .as_ref()
             .and_then(|key| worn.iter().find(|it| it.key == *key));
-        let reach_line = self.reach_line(&worn, reach.as_deref(), values, cx);
+        let reach_line = self.reach_line(&worn, reach.as_deref(), cx);
         let said = match reached {
             _ if worn.len() < 2 => None,
             Some(material) => Some(format!(
@@ -342,9 +342,8 @@ impl ModelView {
         let said = said.map(|said| {
             div()
                 .flex()
-                .items_center()
-                .flex_wrap()
-                .gap_x(space::SM)
+                .flex_col()
+                .items_start()
                 .px(space::SM)
                 .pb(px(4.0))
                 .child(sentence("look-reach-said", said, cx))
@@ -380,46 +379,30 @@ impl ModelView {
                     cx.notify();
                 }
             }))
-            .child(reach_line)
+            .children(reach_line)
             .children(said)
             .child(controls)
             .children(mixed);
         Some(around.into_any_element())
     }
 
-    /// What the look changes: one material, said by its colour and its name, or a choice of all of
-    /// them or one.
+    /// What the look changes, when it has several materials: all of them, or one. A single one is said
+    /// by the row of the stack, by its colour and its name.
     fn reach_line(
         &mut self,
         worn: &[Material],
         reach: Option<&str>,
-        values: Values,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let colors = palette(cx);
+    ) -> Option<Div> {
+        if worn.len() < 2 {
+            return None;
+        }
         let line = div()
             .flex()
             .items_center()
             .gap(space::SM)
             .min_h(px(LINE))
             .px(space::SM);
-        if worn.len() < 2 {
-            let name = worn.first().map(|it| it.name.clone()).unwrap_or_default();
-            let material = div()
-                .id("look-material")
-                .role(Role::Label)
-                .aria_label(name.clone())
-                .flex()
-                .items_center()
-                .gap(space::SM)
-                .min_w_0()
-                .text_size(px(12.5))
-                .text_color(colors.text)
-                .child(swatch(colour_of(values.tint.value), cx))
-                .child(name)
-                .test_support();
-            return line.child(material);
-        }
         // Each with its colour as it is now.
         let colour = |material: &Material| {
             let values = self.trials.values(&material.pieces, None);
@@ -446,7 +429,7 @@ impl ModelView {
                 let _ = view.update(cx, |view, cx| view.narrow_look(key, cx));
             },
         );
-        line.child(div().flex_1().min_w_0().child(select))
+        Some(line.child(div().flex_1().min_w_0().child(select)))
     }
 
     /// The look changes one of its materials, or all of them again. What is chosen stays, and so does
@@ -843,9 +826,13 @@ fn pattern_word(pattern: &Shown<Length>) -> Option<SharedString> {
 /// What a number of the look that is mixed stands for, under the controls: the first of them that
 /// is. `many` is how many things a value given goes to.
 fn mixed_said(values: &Values, many: usize) -> Option<String> {
-    let pattern = values.pattern.as_ref().filter(|it| it.spread.is_some());
+    // Only values that are not alike are said by their ends: a picture is no value.
+    let pattern = values.pattern.as_ref();
+    let pattern = pattern.filter(|it| it.spread.is_some_and(|it| it.low != it.high));
     let shares = [values.roughness, values.metallic];
-    let share = shares.into_iter().find(|it| it.spread.is_some());
+    let share = shares
+        .into_iter()
+        .find(|it| it.spread.is_some_and(|it| it.low != it.high));
     let word = match pattern {
         Some(pattern) => pattern_word(pattern),
         None => share.as_ref().and_then(share_word),
@@ -874,17 +861,6 @@ fn sentence(id: &'static str, said: String, cx: &App) -> impl IntoElement {
         .text_color(palette(cx).mute)
         .child(said)
         .test_support()
-}
-
-/// The colour of a material, beside its name.
-fn swatch(colour: Hsla, cx: &App) -> Div {
-    div()
-        .flex_none()
-        .size(px(12.0))
-        .rounded_full()
-        .bg(colour)
-        .border_1()
-        .border_color(palette(cx).line)
 }
 
 /// The key of a material among the options of the reach: one that is no material has a word.

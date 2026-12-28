@@ -53,10 +53,11 @@ fn the_look_says_how_many_materials_it_changes(cx: &mut TestAppContext) {
         label("look-reach-said", &mut cx),
         "What is changed here goes to all 2 materials, on 2 parts."
     );
-    // A part of one material says it, and no more.
+    // A part of one material says it by the row of its stack, and no more.
     click_row(RIGHT, &mut cx);
     assert!(!has("look-reach", &mut cx));
-    assert_eq!(label("look-material", &mut cx), "Wood");
+    assert!(!has("look-reach-said", &mut cx));
+    assert_eq!(label("layer-material", &mut cx), "Wood");
 }
 
 #[gpui_kit::test]

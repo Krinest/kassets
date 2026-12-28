@@ -11,7 +11,7 @@ use gpui_design_system::{FollowFocus, Icon, ScrollArea, fade, hoverable, icon, p
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, FontWeight, InteractiveElement,
     ParentElement, Pixels, Role, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, Transformation, Window, canvas, div, point, px, radians,
+    Styled, TestSupportExt, Transformation, Window, canvas, div, point, px, radians,
 };
 
 use super::{ModelView, moment, setting};
@@ -276,7 +276,8 @@ impl ModelView {
                     .child(measure)
                     // The place of its title, which is drawn over.
                     .child(div().flex_none().h(px(TITLE)))
-                    .child(body),
+                    .child(body)
+                    .test_support(),
             );
             let top = laid.borrow().top(section).unwrap_or(at as f32 * TITLE);
             let place = self.sections.place(at, count, top);
