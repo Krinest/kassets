@@ -3,11 +3,11 @@
 
 local pine = ka.material("pine", {
 	texture = {
-		color = "./textures/plastic_basecolor.png",
-		normal = "./textures/plastic_normal.png",
-		roughness = "./textures/plastic_roughness.png",
+		color = "./textures/fabric_basecolor.png",
+		normal = "./textures/fabric_normal.png",
+		roughness = "./textures/fabric_roughness.png",
 	},
-	pattern = 0.25,
+	pattern = 0.128,
 })
 local raw = ka.material("raw", { tint = "#c8a070", roughness = 0.8 })
 

@@ -179,39 +179,49 @@ impl Rect {
     }
 }
 
-/// Where each rectangle is in a picture of `width` x `height`, on shelves, the highest first. None
-/// when it would be wider or higher than `LONGEST`.
+/// Where each rectangle is in a picture of `width` x `height`: the highest first, each where it ends
+/// lowest over those before, then leftmost. Of the widths that are powers of two, the one that gives
+/// the smallest picture. None when it would be wider or higher than `LONGEST`.
 fn pack(sizes: &[(i32, i32)]) -> Option<(Vec<(i32, i32)>, u32, u32)> {
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by_key(|&at| (-sizes[at].1, -sizes[at].0, at));
-    let area: i64 = sizes
-        .iter()
-        .map(|&(w, h)| i64::from(w) * i64::from(h))
-        .sum();
     let widest = sizes.iter().map(|s| s.0).max().unwrap_or(BLOCK);
-    let mut side = ((area as f64).sqrt() as u32)
-        .max(widest as u32)
-        .max(BLOCK as u32)
-        .next_power_of_two();
+    let mut side = (widest as u32).max(BLOCK as u32).next_power_of_two();
+    let mut best: Option<(Vec<(i32, i32)>, u32, u32)> = None;
     while side <= LONGEST {
+        let columns = (side as i32 / BLOCK) as usize;
+        let mut tops = vec![0i32; columns];
         let mut places = vec![(0, 0); sizes.len()];
-        let (mut x, mut y, mut shelf) = (0, 0, 0);
         for &at in &order {
             let (w, h) = sizes[at];
-            if x + w > side as i32 {
-                (x, y, shelf) = (0, y + shelf, 0);
+            let wide = (w / BLOCK) as usize;
+            let mut chosen = (i32::MAX, 0);
+            for x in 0..=columns - wide {
+                let y = *tops[x..x + wide].iter().max().unwrap();
+                if y < chosen.0 {
+                    chosen = (y, x);
+                }
             }
-            places[at] = (x, y);
-            x += w;
-            shelf = shelf.max(h);
+            let (y, x) = chosen;
+            tops[x..x + wide].fill(y + h);
+            places[at] = (x as i32 * BLOCK, y);
         }
-        let height = ((y + shelf) as u32).next_power_of_two();
-        if height <= side {
-            return Some((places, side, height));
+        let height = (*tops.iter().max().unwrap_or(&0) as u32)
+            .max(1)
+            .next_power_of_two();
+        let area = u64::from(side) * u64::from(height);
+        let better = best
+            .as_ref()
+            .is_none_or(|(_, w, h)| area < u64::from(*w) * u64::from(*h));
+        if height <= LONGEST && better {
+            best = Some((places, side, height));
+        }
+        if height < side {
+            break;
         }
         side *= 2;
     }
-    None
+    best
 }
 
 /// The islands of several runs in one picture.
@@ -304,37 +314,69 @@ fn lay(runs: &[(&Model, Vec<Island>)], density: f32) -> Option<Laid> {
     })
 }
 
-/// A decoded picture, 4 bytes a pixel.
+/// A decoded picture and its levels, each half the one before, as a card makes them.
 struct Source {
-    width: u32,
-    height: u32,
-    rgba: Vec<u8>,
+    levels: Vec<(u32, u32, Vec<Vec4>)>,
 }
 
 impl Source {
-    /// Mixed between the four nearest pixels, repeated past its edges.
-    fn at(&self, uv: Vec2) -> Vec4 {
-        let (w, h) = (self.width as f32, self.height as f32);
+    fn new(width: u32, height: u32, rgba: &[u8]) -> Self {
+        let first: Vec<Vec4> = rgba
+            .chunks_exact(4)
+            .map(|p| Vec4::from_array(std::array::from_fn(|c| f32::from(p[c]) / 255.0)))
+            .collect();
+        let mut levels = vec![(width, height, first)];
+        while let Some(&(w, h, ref last)) = levels.last()
+            && (w > 1 || h > 1)
+        {
+            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+            let at = |x: u32, y: u32| last[(y.min(h - 1) * w + x.min(w - 1)) as usize];
+            let next = (0..nw * nh)
+                .map(|i| {
+                    let (x, y) = (i % nw * 2, i / nw * 2);
+                    (at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0
+                })
+                .collect();
+            levels.push((nw, nh, next));
+        }
+        Self { levels }
+    }
+
+    /// Mixed between the four nearest pixels of the two nearest levels, repeated past its edges.
+    fn at(&self, uv: Vec2, lod: f32) -> Vec4 {
+        let lod = lod.clamp(0.0, (self.levels.len() - 1) as f32);
+        let low = lod.floor() as usize;
+        let high = (low + 1).min(self.levels.len() - 1);
+        self.level(low, uv)
+            .lerp(self.level(high, uv), lod - low as f32)
+    }
+
+    fn level(&self, level: usize, uv: Vec2) -> Vec4 {
+        let (width, height, pixels) = &self.levels[level];
+        let (w, h) = (*width as f32, *height as f32);
         let (x, y) = (uv.x * w - 0.5, uv.y * h - 0.5);
         let (x0, y0) = (x.floor(), y.floor());
         let (fx, fy) = (x - x0, y - y0);
         let texel = |x: f32, y: f32| {
-            let x = (x as i64).rem_euclid(i64::from(self.width)) as usize;
-            let y = (y as i64).rem_euclid(i64::from(self.height)) as usize;
-            let at = (y * self.width as usize + x) * 4;
-            Vec4::from_array(std::array::from_fn(|c| f32::from(self.rgba[at + c])))
+            let x = (x as i64).rem_euclid(i64::from(*width)) as usize;
+            let y = (y as i64).rem_euclid(i64::from(*height)) as usize;
+            pixels[y * *width as usize + x]
         };
         let top = texel(x0, y0).lerp(texel(x0 + 1.0, y0), fx);
         let bottom = texel(x0, y0 + 1.0).lerp(texel(x0 + 1.0, y0 + 1.0), fx);
-        top.lerp(bottom, fy) / 255.0
+        top.lerp(bottom, fy)
     }
 }
+
+/// A picture of a material, how it lies on the metres, its channel, and the level that has a pixel
+/// for each texel of the one picture.
+type Sampled = (Rc<Source>, Affine2, Channel, f32);
 
 #[derive(Default)]
 struct Sources(HashMap<PathBuf, Option<Rc<Source>>>);
 
 impl Sources {
-    fn of(&mut self, model: &Model, map: Option<&Map>) -> Option<(Rc<Source>, Affine2, Channel)> {
+    fn of(&mut self, model: &Model, map: Option<&Map>, density: f32) -> Option<Sampled> {
         let map = map?;
         let TextureSource::File(path) = &model.textures[map.texture].source else {
             panic!("a script names its pictures by their files");
@@ -343,13 +385,13 @@ impl Sources {
             let bytes = fs::read(path).ok()?;
             let header = pictures::header(&bytes, false).ok()?;
             let rgba = pictures::decode(&bytes, &header).ok()?;
-            Some(Rc::new(Source {
-                width: header.width,
-                height: header.height,
-                rgba,
-            }))
+            Some(Rc::new(Source::new(header.width, header.height, &rgba)))
         });
-        Some((source.clone()?, map.uv_transform, map.channel))
+        let source = source.clone()?;
+        let (w, h, _) = &source.levels[0];
+        let per_metre = map.uv_transform.matrix2.x_axis.length() * *w.max(h) as f32;
+        let lod = (per_metre / density).max(1.0).log2();
+        Some((source, map.uv_transform, map.channel, lod))
     }
 }
 
@@ -387,29 +429,29 @@ fn channel(v: Vec4, channel: Channel) -> f32 {
 /// occlusion, roughness and metal.
 struct Painter {
     material: Material,
-    color: Option<(Rc<Source>, Affine2, Channel)>,
-    normal: Option<(Rc<Source>, Affine2, Channel)>,
-    roughness: Option<(Rc<Source>, Affine2, Channel)>,
-    metallic: Option<(Rc<Source>, Affine2, Channel)>,
+    color: Option<Sampled>,
+    normal: Option<Sampled>,
+    roughness: Option<Sampled>,
+    metallic: Option<Sampled>,
 }
 
 impl Painter {
-    fn new(model: &Model, material: Option<usize>, sources: &mut Sources) -> Self {
+    fn new(model: &Model, material: Option<usize>, sources: &mut Sources, density: f32) -> Self {
         let material = material.map_or_else(Material::default, |at| model.materials[at].clone());
         Self {
-            color: sources.of(model, material.base_color_map.as_ref()),
-            normal: sources.of(model, material.normal_map.as_ref()),
-            roughness: sources.of(model, material.roughness_map.as_ref()),
-            metallic: sources.of(model, material.metallic_map.as_ref()),
+            color: sources.of(model, material.base_color_map.as_ref(), density),
+            normal: sources.of(model, material.normal_map.as_ref(), density),
+            roughness: sources.of(model, material.roughness_map.as_ref(), density),
+            metallic: sources.of(model, material.metallic_map.as_ref(), density),
             material,
         }
     }
 
     fn at(&self, metres: Vec2) -> [[u8; 4]; 3] {
         let m = &self.material;
-        let sample = |map: &Option<(Rc<Source>, Affine2, Channel)>| {
-            map.as_ref().map(|(source, place, channel)| {
-                (source.at(place.transform_point2(metres)), *channel)
+        let sample = |map: &Option<Sampled>| {
+            map.as_ref().map(|(source, place, channel, lod)| {
+                (source.at(place.transform_point2(metres), *lod), *channel)
             })
         };
         let mut colour = m.base_color.extend(m.opacity);
@@ -449,7 +491,7 @@ fn paint(runs: &[(&Model, Vec<Island>)], laid: &Laid, density: f32) -> Painted {
         let (model, islands) = &runs[r];
         let island = &islands[i];
         let material = model.meshes[island.mesh].surfaces[island.surface].material;
-        let painter = Painter::new(model, material, &mut sources);
+        let painter = Painter::new(model, material, &mut sources, density);
         let rect = laid.rects[r][i];
         let spot = laid.places[r][i];
         // Every texel of the rectangle, its margin too, is the material at its metres: the margin is
