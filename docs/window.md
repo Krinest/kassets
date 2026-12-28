@@ -406,14 +406,15 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 
 ### Playing a setting
 
-**A setting that is a number can be played**: the triangle on its line makes it go from its `min` to its `max`
-and back, and again, until it is stopped. It is how a movement is judged: by looking at the model, not at the
-slider. The script says nothing more than its limits.
+**A setting that is a number with both its limits can be played**: it goes from its `min` to its `max` and back,
+and again, until it is stopped. It is how a movement is judged: by looking at the model, not at the slider. The
+script says nothing more than its limits. Nothing on the line offers it at rest: it is in the menu of the line,
+for any number that has both limits, whatever it is for.
 
 | | Mouse | Keys |
 |---|---|---|
-| Play one, or stop it | The triangle at the end of its line, then the square in its place | Space, on its line |
-| Stop it | Its slider, `Stop` under the picture | |
+| Play one, or stop it | `Play over its range` (`Stop` while it plays), in the menu of its line: the right button on the line | Space, on its line; the menu key or Shift F10, with the keyboard in the line |
+| Stop it | The square at the end of its line, its slider, `Stop` under the picture | |
 
 - **2 seconds each way, slow at both ends.** How long a movement takes in a game is said by the game.
 - **It is looked at, and never kept.** The trial, the dot of the tab, the history, what is written for the next
@@ -426,7 +427,9 @@ slider. The script says nothing more than its limits.
 - **One setting at a time.** Taking its slider, choosing another model, saving the script, `Stop`, or the same
   button or key stops it. So does a value that the script refuses: the model goes back where it was, with what
   is wrong over it, as when a hand goes there.
-- A setting without both limits has no triangle, and the lines of the others keep their place.
+- **The square that stops it** is at the end of its line, and comes and goes as the arrow beside it does. Its place
+  is always kept, so no line moves.
+- A setting without both limits has no such menu, and Space does nothing on its line.
 - Where the desktop asks for less movement, it plays all the same: somebody asked for it.
 - [`ka render`](cli.md#render) makes a picture at a value with `--set`: the command line has nothing more.
 
@@ -745,6 +748,13 @@ the window changes size. Once the model is turned, moved or brought closer by ha
 and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
+
+**While a model is looked at, its ground never goes up.** It starts at the lowest point of the first image,
+goes down when a setting takes the model lower, by a hand or [played](#playing-a-setting), and stays there:
+from the second time a setting is played, nothing moves but the model. The shadow, what is beside, the model
+that is compared and the eyes at a height stand on that ground; the camera does not move for it. It starts
+again from the model when another one is opened, another variant is worn, or the text of the script changes
+or is saved. One picture of `ka render`, a small picture, a view and an export have their lowest point.
 
 ### The light of the inside
 

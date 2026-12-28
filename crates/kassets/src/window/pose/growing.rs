@@ -56,6 +56,8 @@ impl Pose {
 
         let moved = foot(&bounds) - foot(&self.bounds);
         self.bounds = bounds;
+        // Another size: what was tried in the one before is gone.
+        self.ground = bounds.min.y;
         self.was_whole = None;
         for held in [
             &mut camera,
@@ -100,6 +102,7 @@ impl Pose {
         self.growing = None;
         self.was_whole = None;
         self.bounds = bounds;
+        self.ground = bounds.min.y;
         if self.free.named.is_some() {
             self.frame();
         } else {
@@ -118,6 +121,7 @@ impl Pose {
         back.shape(self.aspect);
         back.share_room(self);
         back.bounds = self.bounds;
+        back.ground = self.ground;
         back.come_from(self, at);
         let growing = self.growing.take();
         back.growing = growing.map(|growing| Growing {
@@ -211,7 +215,7 @@ impl Pose {
 
     /// What is beside the model, which goes away from it as it grows.
     pub(super) fn stands_beside(&self, now: Instant) -> Beside {
-        let mut beside = Beside::of(&self.bounds);
+        let mut beside = self.on_ground(Beside::of(&self.bounds));
         beside.place.x += self.bounds.size().x / 2.0 * (1.0 - self.size(now));
         beside
     }

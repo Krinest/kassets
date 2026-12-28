@@ -94,7 +94,7 @@ impl Bench {
     }
 
     /// Another model is chosen with the mouse, and is there.
-    fn goes_to(&mut self, folder: &Path, file: &str) {
+    pub(super) fn goes_to(&mut self, folder: &Path, file: &str) {
         self.click(&model(&folder.join(file)));
         let name = Path::new(file).file_stem().unwrap().to_str();
         self.wait(file, |bench| bench.shown().as_deref() == name);
