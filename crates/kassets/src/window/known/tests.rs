@@ -108,6 +108,7 @@ fn a_limit_is_said_with_whose_it_is() {
             line: 2,
             value: 2.into(),
             has: has.into(),
+            nearest: None,
         })),
         ..Finding::new(
             FindingKind::OverLimit,

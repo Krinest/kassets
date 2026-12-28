@@ -91,8 +91,9 @@ open nor in a project of theirs. The pull request says what was run, and in whic
 
 - Work happens on a branch, `feat/…` or `fix/…`, and is squashed into its base through a pull
   request. The base is `main`, unless the issue says otherwise.
-- **The maintainer validates each version.** When every issue of a milestone is merged, its version
-  waits for that trial on `main`, which then takes fixes only. The next version goes on meanwhile
+- **The maintainer validates each version**, by a trial of their own or by that of an agent on real
+  models. When every issue of a milestone is merged, its version waits for that trial on `main`, which
+  then takes fixes only. What the trial did not cover is said with the version. The next version goes on meanwhile
   on `next/X.Y`, started from `main`; `main` is merged forward into it after each fix, by a merge
   commit. Once the version is accepted, `next/X.Y` becomes `main` and is deleted.
 - Nobody commits or pushes to `main` or `next/X.Y` directly.
