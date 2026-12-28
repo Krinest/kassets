@@ -831,3 +831,55 @@ fn nothing_is_said_of_the_times_unless_asked(cx: &mut TestAppContext) {
     let holds = |library: &Library, cx: &App| library.view.read(cx).timing.holds_nothing();
     assert!(bench.library.read_with(&bench.cx, holds));
 }
+
+impl Bench {
+    /// Whether how far the pieces of the model that is shown are from each other is measured.
+    fn is_measured_apart(&self) -> bool {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            view.shown().expect("a model").measures.is_measured_apart()
+        })
+    }
+
+    fn to_know(&self) -> usize {
+        self.library
+            .read_with(&self.cx, |library, cx| library.view.read(cx).to_know())
+    }
+}
+
+#[gpui_kit::test]
+fn what_is_judged_waits_for_the_hand(cx: &mut TestAppContext) {
+    // A tag far from the stool, in a project that asks how far each piece may be from the others.
+    let tag = "table.insert(parts, ka.part('tag', { ka.box(0.1, 0.1, 0.1):move(5, 0, 0) }))\n\
+               return ka.part('stool', parts)";
+    let tagged = STOOL.replace("return ka.part('stool', parts)", tag);
+    let files = [
+        ("a.luau", &*tagged),
+        ("b.luau", &*tagged),
+        ("kassets.toml", "[limits]\napart = 0.002\n"),
+    ];
+    let (mut bench, _) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.press("p");
+    bench.wait("the tag", |bench| bench.to_know() > 0);
+    assert!(bench.is_measured_apart());
+    let known = bench.to_know();
+
+    // Under the hand, what was said stays as it was.
+    bench.stays(0.5);
+    assert!(!bench.is_measured_apart(), "measured under the hand");
+    assert_eq!(bench.to_know(), known);
+    bench.moves("width", 0.6);
+    bench.rests();
+    assert!(!bench.is_measured_apart(), "measured under the hand");
+    assert_eq!(bench.to_know(), known);
+
+    // At rest, the model that is there is measured, and it is not made again.
+    let reading = bench.reading();
+    bench.lets_go("width", 0.6);
+    bench.wait("the gaps", Bench::is_measured_apart);
+    bench.rests();
+    assert_eq!(bench.reading(), reading);
+    assert_eq!(bench.to_know(), known);
+}
