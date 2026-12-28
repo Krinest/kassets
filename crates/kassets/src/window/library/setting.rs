@@ -163,6 +163,9 @@ impl Library {
     /// only played.
     pub(super) fn follow_settings(&mut self, cx: &mut Context<Self>) {
         self.run_with_settings(cx);
+        if !self.is_awaiting() {
+            self.view.update(cx, |view, _| view.returned());
+        }
         self.rest(cx);
     }
 

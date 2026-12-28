@@ -102,18 +102,20 @@ fn what_is_played_is_neither_tried_nor_kept(cx: &mut TestAppContext) {
 fn it_goes_back_where_it_was(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     bench.drags("width", &[0.6]);
-    let (width, tried) = (bench.width(), bench.choices());
-    // Away from where it is played to.
-    assert!((width - 1.75).abs() > 0.2, "{width}");
+    let (width, tried, camera) = (bench.width(), bench.choices(), bench.looks());
     bench.plays("width");
-    bench.plays_on(1000);
-    assert!(played_at(bench.width(), 1.75), "{}", bench.width());
+    // Far out of the picture.
+    bench.plays_on(2000);
+    assert!(played_at(bench.width(), 3.0), "{}", bench.width());
     // The same button stops it.
     bench.plays("width");
     assert!(!bench.is_played("width"));
     bench.made();
     assert!(near(bench.width(), width), "{}", bench.width());
     assert_eq!(bench.choices(), tried);
+    // The eyes did not step back for a model that was only on its way.
+    bench.settle();
+    assert_eq!(bench.looks(), camera);
     // It stays there.
     bench.plays_on(1000);
     assert!(near(bench.width(), width), "{}", bench.width());

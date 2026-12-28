@@ -998,6 +998,7 @@ impl Library {
             self.goes_on(cx);
         }
         if !self.is_awaiting() {
+            self.view.update(cx, |view, _| view.returned());
             self.pictures_go_on(cx);
         }
         self.look_if_due(cx);
