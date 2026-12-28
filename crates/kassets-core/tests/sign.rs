@@ -169,12 +169,16 @@ fn a_sign_is_part_of_the_surface() {
     assert!((volume(&after) - volume(&before)).abs() < 1e-6);
     assert!((area(&after) - area(&before)).abs() < 1e-6);
 
-    let sign = of_sign(&laid);
-    assert!((area(&sign) - 0.02).abs() < 1e-6, "{}", area(&sign));
-    whole_image("signed", &sign);
+    let laid_sign = of_sign(&laid);
+    assert!(
+        (area(&laid_sign) - 0.02).abs() < 1e-6,
+        "{}",
+        area(&laid_sign)
+    );
+    whole_image("signed", &laid_sign);
     // Seen from its way, its top is up and its right is to the right.
-    for (index, place) in sign.positions.iter().enumerate() {
-        let image = sign.uv_sets[1][index];
+    for (index, place) in laid_sign.positions.iter().enumerate() {
+        let image = laid_sign.uv_sets[1][index];
         assert!((place.z - 0.2).abs() < 1e-6, "{place}");
         assert!(
             (image.x - (place.x + 0.1) / 0.2).abs() < 1e-4,
@@ -206,12 +210,16 @@ fn a_sign_goes_around_a_drum() {
     check("drum", &after);
     assert!((volume(&after) - volume(&before)).abs() < 1e-6);
 
-    let sign = of_sign(&laid);
-    whole_image("drum", &sign);
-    assert!((area(&sign) - 0.03).abs() < 3e-4, "{}", area(&sign));
+    let laid_sign = of_sign(&laid);
+    whole_image("drum", &laid_sign);
+    assert!(
+        (area(&laid_sign) - 0.03).abs() < 3e-4,
+        "{}",
+        area(&laid_sign)
+    );
     let mut widest: f32 = 0.0;
-    for (index, place) in sign.positions.iter().enumerate() {
-        let image = sign.uv_sets[1][index];
+    for (index, place) in laid_sign.positions.iter().enumerate() {
+        let image = laid_sign.uv_sets[1][index];
         let out = Vec2::new(place.x, place.z).length();
         assert!(out < 0.2 + 1e-5 && out > 0.19, "{place}");
         assert!(place.z > 0.0, "{place}");
@@ -245,16 +253,16 @@ fn a_sign_follows_a_dent() {
     let dented = fine.warped(&mut Budget::default(), dent).unwrap();
     check("dented", &seen(&dented));
 
-    let sign = of_sign(&dented);
-    whole_image("dented", &sign);
-    let deepest = sign
+    let laid_sign = of_sign(&dented);
+    whole_image("dented", &laid_sign);
+    let deepest = laid_sign
         .positions
         .iter()
         .map(|place| place.z)
         .fold(1.0, f32::min);
     assert!(deepest < 0.175, "{deepest}");
-    for (index, place) in sign.positions.iter().enumerate() {
-        let image = sign.uv_sets[1][index];
+    for (index, place) in laid_sign.positions.iter().enumerate() {
+        let image = laid_sign.uv_sets[1][index];
         assert!(
             (image.x - (place.x + 0.1) / 0.2).abs() < 1e-4,
             "{place} {image}"
