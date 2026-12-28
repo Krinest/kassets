@@ -474,6 +474,59 @@ impl Painter {
     }
 }
 
+/// What no island has takes the mean of what is near, from nearer and nearer, so that no level of a
+/// card mixes an island with a colour that is not of the model.
+fn fill(rgba: &mut [u8], w: usize, h: usize, painted: &[bool]) {
+    let mut levels: Vec<(usize, usize, Vec<Vec4>, Vec<bool>)> = Vec::new();
+    let first = rgba
+        .chunks_exact(4)
+        .map(|p| Vec4::from_array(std::array::from_fn(|c| f32::from(p[c]))))
+        .collect();
+    levels.push((w, h, first, painted.to_vec()));
+    while let Some((lw, lh, colours, known)) = levels.last()
+        && (*lw > 1 || *lh > 1)
+    {
+        let (nw, nh) = ((lw / 2).max(1), (lh / 2).max(1));
+        let mut next = vec![Vec4::ZERO; nw * nh];
+        let mut has = vec![false; nw * nh];
+        for y in 0..nh {
+            for x in 0..nw {
+                let (mut sum, mut count) = (Vec4::ZERO, 0.0);
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (sx, sy) = ((x * 2 + dx).min(lw - 1), (y * 2 + dy).min(lh - 1));
+                    if known[sy * lw + sx] {
+                        sum += colours[sy * lw + sx];
+                        count += 1.0;
+                    }
+                }
+                if count > 0.0 {
+                    next[y * nw + x] = sum / count;
+                    has[y * nw + x] = true;
+                }
+            }
+        }
+        levels.push((nw, nh, next, has));
+    }
+    for level in (0..levels.len() - 1).rev() {
+        let (upper, lower) = levels.split_at_mut(level + 1);
+        let (lw, lh, colours, known) = &mut upper[level];
+        let (nw, nh, coarse, _) = &lower[0];
+        for y in 0..*lh {
+            for x in 0..*lw {
+                if !known[y * *lw + x] {
+                    colours[y * *lw + x] = coarse[(y / 2).min(nh - 1) * nw + (x / 2).min(nw - 1)];
+                    known[y * *lw + x] = true;
+                }
+            }
+        }
+    }
+    for (pixel, colour) in rgba.chunks_exact_mut(4).zip(&levels[0].2) {
+        for c in 0..4 {
+            pixel[c] = colour[c].round() as u8;
+        }
+    }
+}
+
 /// The colour, the normals, and occlusion, roughness and metal in one picture each.
 struct Painted {
     width: u32,
@@ -487,6 +540,7 @@ fn paint(runs: &[(&Model, Vec<Island>)], laid: &Laid, density: f32) -> Painted {
     let (w, h) = (laid.width as usize, laid.height as usize);
     let mut pictures: [Vec<u8>; 3] = std::array::from_fn(|_| vec![0; w * h * 4]);
     let mut sources = Sources::default();
+    let mut painted = vec![false; w * h];
     for &(r, i) in &laid.owners {
         let (model, islands) = &runs[r];
         let island = &islands[i];
@@ -503,12 +557,17 @@ fn paint(runs: &[(&Model, Vec<Island>)], laid: &Laid, density: f32) -> Painted {
                     (rect.origin.1 + y) as f32 + 0.5,
                 ) / density;
                 let texels = painter.at(metres);
-                let at = ((spot.1 + y) as usize * w + (spot.0 + x) as usize) * 4;
+                let at = (spot.1 + y) as usize * w + (spot.0 + x) as usize;
+                painted[at] = true;
+                let at = at * 4;
                 for (picture, texel) in pictures.iter_mut().zip(texels) {
                     picture[at..at + 4].copy_from_slice(&texel);
                 }
             }
         }
+    }
+    for picture in &mut pictures {
+        fill(picture, w, h, &painted);
     }
     let mut covered = vec![false; w * h];
     for (r, (model, islands)) in runs.iter().enumerate() {
@@ -967,6 +1026,18 @@ fn one_picture_trial() {
                     format!("{} x {}", one.width, one.height)
                 })
                 .collect();
+            let turned = {
+                let sizes: Vec<(i32, i32)> = laid
+                    .owners
+                    .iter()
+                    .map(|&(r, i)| {
+                        let (a, b) = laid.rects[r][i].size;
+                        (a.max(b), a.min(b))
+                    })
+                    .collect();
+                pack(&sizes).map_or("none".to_owned(), |(_, w, h)| format!("{w} x {h}"))
+            };
+            say(format!("  with islands turned to lie: {turned}"));
             say(format!(
                 "- {density} texels/m: {} x {}, {:.1} % of it on a triangle, {:.1} % in islands; {} islands, \
                  {} the same as one before, {} inside one before, {} with texels of their own; laid in {}, \
