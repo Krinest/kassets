@@ -874,8 +874,7 @@ fn slider(id: SharedString, label: SharedString, value: f64, how: Number) -> Sli
 fn tip(setting: &Setting, words: &SharedString, is_read: bool) -> SharedString {
     let note = setting.note.as_deref().map(shown);
     let idle = (!is_read).then(|| "It changes nothing with the others as they are.".to_owned());
-    let plays = playing::ends(setting).map(|_| "Space or the right button: play it.".to_owned());
-    let all = [Some(words.to_string()), note, idle, plays];
+    let all = [Some(words.to_string()), note, idle];
     all.into_iter()
         .flatten()
         .collect::<Vec<_>>()
