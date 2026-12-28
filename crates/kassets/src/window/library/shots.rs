@@ -170,7 +170,7 @@ enum Made {
 impl Library {
     /// Makes the next picture of a variant, if one is due and nobody waits for something else.
     pub(super) fn shots_go_on(&mut self, cx: &mut Context<Self>) {
-        let is_held = self.view.read(cx).trials.is_choosing() || self.is_awaiting();
+        let is_held = self.view.read(cx).is_setting_moved() || self.is_awaiting();
         if self.varying.shots.making.is_some() || is_held || self.pictures.is_none() {
             return;
         }

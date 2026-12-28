@@ -151,7 +151,7 @@ impl Bench {
         pixels.filter(is_green).count()
     }
 
-    fn can_undo(&self) -> bool {
+    pub(super) fn can_undo(&self) -> bool {
         self.in_view(|view| view.trials.history().can_undo)
     }
 

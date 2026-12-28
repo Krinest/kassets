@@ -7,9 +7,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::changes::{Changes, Tint};
-use kassets_core::glam::Vec3;
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
+use kassets_core::model::Volume;
 use kassets_core::solids::{Detail, Place, Solid};
 use kassets_core::{Model as FileShapes, Role};
 use mlua::{
@@ -116,8 +116,16 @@ pub struct Content {
     /// counted. None for the part of a file that is placed, and for those of a script: their rank is
     /// that of where they are.
     pub rank: Option<usize>,
-    /// The box that it carries, in its own space: see [`kassets_core::model::Part::volume`].
-    pub volume: Option<Vec3>,
+    /// What it carries, in its own space: see [`kassets_core::model::Part::volume`].
+    pub volume: Option<Carried>,
+}
+
+/// What a point carries.
+pub enum Carried {
+    /// A box, or what a file that is placed gives.
+    Given(Volume),
+    /// A shape of the script, made with the meshes, or the convex form around it.
+    Shape { shape: Shape, is_convex: bool },
 }
 
 pub enum Held {
@@ -169,6 +177,10 @@ pub struct LookSaid {
     /// None when it is opaque, as 1 is.
     pub opacity: Option<f64>,
     pub cutout: Option<f64>,
+    /// The colour of the light it gives off.
+    pub glow: Option<Tint>,
+    /// None when it is 1, as it is without saying it. Only with a glow.
+    pub strength: Option<f64>,
 }
 
 impl LookSaid {
@@ -182,6 +194,8 @@ impl LookSaid {
             ("metallic", self.metallic == other.metallic),
             ("opacity", self.opacity == other.opacity),
             ("cutout", self.cutout == other.cutout),
+            ("glow", self.glow == other.glow),
+            ("strength", self.strength == other.strength),
         ]
         .into_iter()
         .find_map(|(name, is_same)| (!is_same).then_some(name))

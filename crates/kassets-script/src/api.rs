@@ -204,6 +204,11 @@ pub enum Kind {
     /// Files, by what they are for: see [`TEXTURES`].
     Textures,
     Material,
+    /// A shape, or the first side of a box, in metres.
+    ShapeOrSize {
+        min: f64,
+        max: f64,
+    },
     Function,
     /// Values for the settings of a model, by their names, and `detail`.
     Values,
@@ -245,6 +250,7 @@ impl Kind {
             Self::Colours => "colours by word, as { oak = \"#b98f5d\" }",
             Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
             Self::Material => "a material",
+            Self::ShapeOrSize { .. } => "a shape, or a number",
             Self::Function => "a function",
             Self::Values => "a list of settings, as { width = 0.5 }",
             Self::Picture => "{ density = 512, settings = { { lid = true } } }",
@@ -257,7 +263,7 @@ impl Kind {
                 unit
             }
             // Those of `ka.skin`.
-            Self::Rings => Unit::Metres,
+            Self::Rings | Self::ShapeOrSize { .. } => Unit::Metres,
             _ => Unit::None,
         }
     }
@@ -267,7 +273,8 @@ impl Kind {
         match *self {
             Self::Number { min, max, .. }
             | Self::Numbers { min, max, .. }
-            | Self::Whole { min, max } => Some((min, max)),
+            | Self::Whole { min, max }
+            | Self::ShapeOrSize { min, max } => Some((min, max)),
             _ => None,
         }
     }
@@ -306,6 +313,7 @@ impl Kind {
                 Unit::Degrees => "degrees, or a list of them",
                 Unit::None => self.says(),
             },
+            Self::ShapeOrSize { .. } => "a shape, or metres",
             Self::Word(all) => {
                 let all: Vec<_> = all.iter().map(|word| format!("{word:?}")).collect();
                 return all.join(" or ");
@@ -717,7 +725,7 @@ pub const FUNCTIONS: &[Function] = &[
         takes: &[needed("name", Kind::Name, "Its name")],
         options: &[],
         gives: Gives::Part,
-        says: "A part that holds nothing: a place to attach something to.",
+        says: "A part that holds nothing: a place to attach something to. It faces +Z, as the front of a model does.",
         errors: &[],
         example: PARTS_EXAMPLE,
         does: library::point,
@@ -727,15 +735,50 @@ pub const FUNCTIONS: &[Function] = &[
         on: On::Ka,
         group: Group::Parts,
         takes: &[
-            needed("name", Kind::Name, "Its name"),
-            needed("width", SIZE, "Along X"),
-            needed("height", SIZE, "Along Y"),
-            needed("depth", SIZE, "Along Z"),
+            needed("name", Kind::Name, "Its name, as a file holds it"),
+            needed(
+                "shape",
+                Kind::ShapeOrSize {
+                    min: SMALLEST,
+                    max: FAR,
+                },
+                "A shape, or the width of a box along X",
+            ),
+            or(
+                "height",
+                SIZE,
+                Without::Says("only for a box"),
+                "Of a box, along Y",
+            ),
+            or(
+                "depth",
+                SIZE,
+                Without::Says("only for a box"),
+                "Of a box, along Z",
+            ),
         ],
-        options: &[],
+        options: &[or(
+            "convex",
+            Kind::Switch,
+            Without::Says("the shape as it is"),
+            "true carries the smallest convex form around the shape, of 255 corners at most, as an engine asks for",
+        )],
         gives: Gives::Part,
-        says: "A point that carries a box around it, which is not drawn.",
-        errors: &[],
+        says: "A point that carries a shape, or a box around it when it is given three lengths, which is not drawn.",
+        errors: &[
+            mistake(
+                "ka.volume(\"reach\", 1, 2, 3, { convex = true })",
+                "ka.volume: \"convex\" is only for a shape: a box is convex already",
+            ),
+            mistake(
+                "ka.volume(\"reach\", 1, 2)",
+                "ka.volume: a box is given its width, its height and its depth",
+            ),
+            mistake(
+                "ka.volume(\"reach\", ka.box(1, 1, 1), 2)",
+                "ka.volume: a shape is given alone: its height and its depth are its own",
+            ),
+        ],
         example: PARTS_EXAMPLE,
         does: library::volume,
     },
@@ -792,6 +835,22 @@ pub const FUNCTIONS: &[Function] = &[
                 "cutout",
                 SHARE,
                 "Over 0: a point is there when the alpha of the picture color is at least this",
+            ),
+            may(
+                "glow",
+                Kind::Colour,
+                "The colour of the light it gives off, as a lamp or a screen does",
+            ),
+            or(
+                "strength",
+                Kind::Number {
+                    unit: Unit::None,
+                    min: 0.0,
+                    max: 1000.0,
+                },
+                // Not a number that is the same as saying nothing: it is an error without a glow.
+                Without::Says("1"),
+                "How strong that light is, over 1 for one that dazzles: only with glow",
             ),
         ],
         gives: Gives::Material,

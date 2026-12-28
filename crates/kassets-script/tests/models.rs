@@ -8,8 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::{Project, assert_error, holding, made};
+use kassets_core::changes::Tint;
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::model::{Channel, Found, Model, TextureSource, Transparency};
+use kassets_core::model::{Channel, Found, Material, Model, TextureSource, Transparency};
 use kassets_core::report::FindingKind;
 use kassets_core::solids::Detail;
 use kassets_core::{Folder, Limits as ReadLimits, facts, glb, read_model};
@@ -1003,6 +1004,111 @@ fn a_cutout_without_a_picture_is_refused() {
         let what = "the material \"a\" has \"cutout\" and no picture \"color\"";
         assert_error(&refused(options), ScriptErrorKind::Failed, Some(1), what);
     }
+}
+
+#[test]
+fn a_strength_without_a_glow_is_refused() {
+    // Even the one that says nothing: the light it is the strength of is not there.
+    for options in [
+        "strength = 2",
+        "strength = 1",
+        "tint = '#808080', strength = 0.5",
+    ] {
+        let what = "the material \"a\" has \"strength\" and no \"glow\"";
+        assert_error(&refused(options), ScriptErrorKind::Failed, Some(1), what);
+    }
+
+    // Each is within its limits, as the others, and says what it is.
+    for (options, what) in [
+        (
+            "glow = '#ff9a20', strength = 1001",
+            "\"strength\" of ka.material is 1001: from 0 to 1000",
+        ),
+        (
+            "glow = '#ff9a20', strength = -1",
+            "\"strength\" of ka.material is -1: from 0 to 1000",
+        ),
+        (
+            "glow = '#ff9a20', strength = 'high'",
+            "a number is asked for",
+        ),
+        (
+            "glow = 'orange'",
+            "\"glow\" of ka.material is \"orange\": a colour is written \"#ff9a20\"",
+        ),
+    ] {
+        assert_error(&refused(options), ScriptErrorKind::Failed, Some(1), what);
+    }
+
+    // Two materials of one name that give off another light.
+    for (a, b, what) in [
+        (
+            "glow = '#ff9a20'",
+            "glow = '#ff9a21'",
+            "\"glow\" is not the same",
+        ),
+        (
+            "glow = '#ff9a20', strength = 2",
+            "glow = '#ff9a20', strength = 3",
+            "\"strength\" is not the same",
+        ),
+    ] {
+        let error = made(&format!(
+            "local a = ka.material('lamp', {{ {a} }})
+            local b = ka.material('lamp', {{ {b} }})
+            return ka.part('a', {{ ka.box(1, 1, 1):paint(a) }})"
+        ))
+        .unwrap_err();
+        assert_error(&error, ScriptErrorKind::Failed, Some(3), what);
+    }
+}
+
+/// A box whose material says these options, and the GLB it is written to.
+fn lamp(options: &str) -> (Model, Vec<u8>) {
+    let script = format!(
+        "local lamp = ka.material('lamp', {{ tint = '#402000'{options} }})
+        return ka.model({{ version = 1, make = function()
+            return ka.part('lamp', {{ ka.box(1, 1, 1):paint(lamp) }})
+        end }})"
+    );
+    let project = Project::new(&[("main.luau", &script)]);
+    let model = only(project.model("main.luau"));
+    let path = project.folder().root().join("lamp.glb");
+    glb::write(&model, &path, &glb::Options::default()).unwrap();
+    (model, fs::read(path).unwrap())
+}
+
+#[test]
+fn a_material_without_glow_is_the_same_as_before() {
+    let (plain, bytes) = lamp("");
+    // Nothing of a light is in the material, nor in its file: the bytes are those of a model made
+    // before there was a word for it.
+    let wanted = Material {
+        name: "lamp".into(),
+        base_color: Tint([0x40, 0x20, 0x00]).linear(),
+        ..Material::default()
+    };
+    assert_eq!(plain.materials, [wanted]);
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        !text.contains("emissive") && !text.contains("Emissive"),
+        "{text}"
+    );
+
+    // A strength of 1 is the one that is there without it: one material, and the same bytes.
+    let (said, said_bytes) = lamp(", glow = '#ff9a20', strength = 1");
+    let (glowing, glowing_bytes) = lamp(", glow = '#ff9a20'");
+    assert_eq!(said.materials, glowing.materials);
+    assert_eq!(said.material_key(0), glowing.material_key(0));
+    assert!(said_bytes == glowing_bytes);
+    holding(
+        "ka.box(1, 1, 1):paint(ka.material('lamp', { glow = '#ff9a20', strength = 1 })),
+        ka.box(1, 1, 1):paint(ka.material('lamp', { glow = '#ff9a20' }))",
+    )
+    .unwrap();
+    // And it is not the one that gives off nothing.
+    assert_ne!(said.materials, plain.materials);
+    assert!(said_bytes != bytes);
 }
 
 /// A picture that Git LFS did not bring is said, and the model is shown: as for a file.

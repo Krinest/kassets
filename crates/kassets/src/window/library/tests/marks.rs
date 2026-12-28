@@ -5,7 +5,7 @@ use gpui_kit::Bounds;
 use super::scripts::trusted;
 use super::*;
 use crate::window::tests::difference;
-use crate::window::view::{Drawn, DrawnPoint};
+use crate::window::view::{ARROW, Drawn, DrawnPoint, Face};
 
 /// A lamp whose light is inside of its head, which hides it, and a plug beside its foot.
 const LAMP: &str = "\
@@ -307,6 +307,55 @@ fn a_volume_is_outlined_with_the_points(cx: &mut TestAppContext) {
     assert!(bench.marks_drawn().outlines.is_empty());
 }
 
+/// A shelf whose slot is a shape: a box, and a hook of many triangles.
+const SHAPED: &str = "\
+return ka.model({ version = 1, make = function()
+return ka.part('shelf', {
+ka.box(1, 0.1, 0.4),
+ka.volume('slot', ka.box(0.4, 0.3, 0.2):move(0.2, 0.3, 0)),
+ka.volume('hook', ka.turned({ { 0.05, 0 }, { 0.05, 0.3 }, { 0, 0.3 } }):move(-0.3, 0.3, 0)) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_volume_of_any_shape_is_outlined(cx: &mut TestAppContext) {
+    let mut bench = marked(SHAPED, cx);
+    bench.press("shift-p");
+    assert_eq!(bench.names_drawn(), ["hook", "slot"]);
+    let points = bench.marks_drawn().points;
+    let row = |name: &str| {
+        let point = points.iter().find(|it| it.name.as_deref() == Some(name));
+        point.expect(name).row
+    };
+    let outlines = bench.marks_drawn().outlines;
+    let edges = |name: &str| {
+        let found = outlines.iter().find(|(at, _)| *at == row(name));
+        found.map(|(_, edges)| edges.clone()).expect(name)
+    };
+    // A shape of a few triangles has all its edges, from corner to corner of its faces.
+    let slot = edges("slot");
+    assert_eq!(slot.len(), 18);
+    let corners: Vec<Point<Pixels>> = (0..8)
+        .map(|at: usize| {
+            let side = |bit: usize| if (at >> bit) & 1 == 0 { -1.0 } else { 1.0 };
+            let corner = Vec3::new(side(0), side(1), side(2)) * Vec3::new(0.2, 0.15, 0.1);
+            bench.seen_in_window(Vec3::new(0.2, 0.3, 0.0) + corner)
+        })
+        .collect();
+    let nearest = |at: Point<Pixels>| {
+        let away = corners.iter().map(|corner| apart(at, *corner));
+        away.fold(f32::INFINITY, f32::min)
+    };
+    for [from, to] in &slot {
+        assert!(
+            nearest(*from) < 1.0 && nearest(*to) < 1.0,
+            "{from:?} {to:?}"
+        );
+    }
+    // Another one has its edges too, wherever it is.
+    assert!(!edges("hook").is_empty(), "the hook");
+}
+
 /// A stool, and a long volume beside it whose middle is far out of the picture.
 const STOOL: &str = "\
 return ka.model({ version = 1, make = function()
@@ -336,5 +385,123 @@ fn a_volume_is_outlined_when_its_middle_is_out_of_the_picture(cx: &mut TestAppCo
             inside.contains(from) && inside.contains(to),
             "{from:?} {to:?} out of {picture:?}"
         );
+    }
+}
+
+/// How the arrow of a mark goes in the window, from its point: its length, and how much it goes along a
+/// way of the model, from 1 for the same way to -1 for the other.
+fn arrow_of(bench: &Bench, mark: &DrawnPoint, place: Vec3, way: Vec3) -> (f32, f32) {
+    let Some(Face::Arrow(end)) = mark.face else {
+        panic!(
+            "{:?} is wanted to have an arrow: {:?}",
+            mark.name, mark.face
+        );
+    };
+    let of = |way: Point<Pixels>| (f32::from(way.x), f32::from(way.y));
+    let (x, y) = of(end - mark.at);
+    let (across, down) = of(bench.seen_in_window(place + way * 0.1) - mark.at);
+    let same = (x * across + y * down) / (x.hypot(y) * across.hypot(down));
+    (x.hypot(y), same)
+}
+
+#[gpui_kit::test]
+fn a_point_shows_which_way_it_faces(cx: &mut TestAppContext) {
+    let mut bench = marked(LAMP, cx);
+    bench.press("shift-p");
+    // From its right, the way the front of the lamp faces goes across the picture.
+    bench.press("3");
+    bench.settle();
+    let mut lengths = Vec::new();
+    for (row, place) in [(LIGHT, LIGHT_AT), (PLUG, PLUG_AT)] {
+        let mark = bench.mark_of(row);
+        let (length, same) = arrow_of(&bench, &mark, place, Vec3::Z);
+        assert!(same > 0.99, "{row}: {same}");
+        assert!((length - ARROW).abs() < 0.5, "{row}: {length}");
+        // It goes past the blue axis that it is along: the two are not taken one for the other.
+        let axis = mark.axes[2].expect("its Z axis");
+        let axis = f32::from((axis - mark.at).x).hypot(f32::from((axis - mark.at).y));
+        assert!(length > axis + 10.0, "{row}: {length} against {axis}");
+        lengths.push(length);
+    }
+    // It has the same size when the window is smaller, as the dot of the point has.
+    bench.resize(900.0, 700.0);
+    bench.settle();
+    let mark = bench.mark_of(PLUG);
+    let (length, same) = arrow_of(&bench, &mark, PLUG_AT, Vec3::Z);
+    assert!(same > 0.99 && (length - lengths[1]).abs() < 0.5, "{length}");
+
+    // A volume has none.
+    let mut bench = marked(SHELF, cx);
+    bench.press("shift-p");
+    bench.press("3");
+    bench.settle();
+    let faces: Vec<(Option<String>, bool)> = bench
+        .marks_drawn()
+        .points
+        .into_iter()
+        .map(|point| (point.name, matches!(point.face, Some(Face::Arrow(_)))))
+        .collect();
+    assert!(
+        faces.contains(&(Some("plug".to_owned()), true)),
+        "{faces:?}"
+    );
+    assert!(
+        faces.contains(&(Some("slot".to_owned()), false)),
+        "{faces:?}"
+    );
+}
+
+/// A point that is turned up, one that is mirrored along Z and one that is mirrored along X, at three heights of a
+/// tall box: the camera frames the box, and not the points.
+const TURNED: &str = "\
+return ka.model({ version = 1, make = function()
+return ka.part('rig', {
+ka.box(0.4, 1, 0.4):move(0, 0.5, 0),
+ka.point('up'):turn('x', -90):move(0, 0.1, 0),
+ka.point('flipped'):mirror('z'):move(0, 0.5, 0),
+ka.point('aside'):mirror('x'):move(0, 0.9, 0) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_point_that_is_turned_or_mirrored_shows_it(cx: &mut TestAppContext) {
+    let mut bench = marked(TURNED, cx);
+    bench.press("shift-p");
+    bench.press("3");
+    bench.settle();
+    let points = bench.marks_drawn().points;
+    let found = |name: &str| {
+        let point = points.iter().find(|it| it.name.as_deref() == Some(name));
+        point
+            .unwrap_or_else(|| panic!("{name}: {points:?}"))
+            .clone()
+    };
+    // Where the matrix of each puts its +Z: up, back, and still forward as only its X is mirrored.
+    for (name, at, way) in [
+        ("up", 0.1, Vec3::Y),
+        ("flipped", 0.5, -Vec3::Z),
+        ("aside", 0.9, Vec3::Z),
+    ] {
+        let mark = found(name);
+        let (length, same) = arrow_of(&bench, &mark, Vec3::new(0.0, at, 0.0), way);
+        assert!(same > 0.99, "{name}: {same}");
+        // Up is a little short of it: the camera is a little above, and nearer to the top.
+        assert!(
+            length > ARROW * 0.95 && length < ARROW * 1.05,
+            "{name}: {length}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn a_point_that_comes_at_the_eye_has_a_sign_and_not_a_stain(cx: &mut TestAppContext) {
+    let mut bench = marked(LAMP, cx);
+    bench.press("shift-p");
+    // The front of the lamp comes at the camera, and goes away from it when seen from behind.
+    for (key, face) in [("2", Face::Toward), ("4", Face::Away)] {
+        bench.press(key);
+        bench.settle();
+        // The light is where the camera looks at: the plug is beside it, and perspective makes its way lean.
+        assert_eq!(bench.mark_of(LIGHT).face, Some(face), "{key}");
     }
 }

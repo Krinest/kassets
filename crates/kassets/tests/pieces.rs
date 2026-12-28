@@ -721,6 +721,41 @@ fn the_description_says_the_volumes_of_each_piece() {
 }
 
 #[test]
+fn a_source_that_draws_nothing_has_a_file_for_its_volumes() {
+    let street = Street::new();
+    street.put(
+        "marks.luau",
+        "return ka.model({ version = 1, make = function()
+	return ka.part('marks', { ka.volume('col_door', ka.box(0.9, 2.1, 0.1):move(0, 1.05, 0)) })
+end })
+",
+    );
+    street.put(
+        "hall.luau",
+        "local marks = require('./marks')
+return ka.model({ version = 1, make = function()
+	return ka.part('hall', { ka.box(4, 0.1, 4), marks:make():move(0, 0, 2) })
+end })
+",
+    );
+    street
+        .cut("hall.luau", None, Format::Glb, "hall.json")
+        .unwrap();
+    let description = street.description("hall.json");
+    let marks = piece(&description, "hall/marks");
+    assert_ne!(marks, piece(&description, "hall"));
+    // Its volume is in it, under the part that holds it, with its name.
+    let model = street.read(&marks);
+    let path = format!(
+        "{}/col_door",
+        Path::new(&marks).file_stem().unwrap().to_str().unwrap()
+    );
+    assert!(model.part_at(&path).is_some(), "{path}: {:?}", model.parts);
+    // A shape is in the file alone: the description says the boxes.
+    assert_eq!(description["volumes"], serde_json::json!([]));
+}
+
+#[test]
 fn a_model_without_a_volume_says_none() {
     let street = Street::new();
     street
