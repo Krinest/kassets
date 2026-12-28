@@ -182,12 +182,15 @@ impl Rect {
 /// Where each rectangle is in a picture of `width` x `height`: the highest first, each where it ends
 /// lowest over those before, then leftmost. Of the widths that are powers of two, the one that gives
 /// the smallest picture. None when it would be wider or higher than `LONGEST`.
-fn pack(sizes: &[(i32, i32)]) -> Option<(Vec<(i32, i32)>, u32, u32)> {
+/// Where each rectangle starts, and the width and the height of the picture.
+type Packed = (Vec<(i32, i32)>, u32, u32);
+
+fn pack(sizes: &[(i32, i32)]) -> Option<Packed> {
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by_key(|&at| (-sizes[at].1, -sizes[at].0, at));
     let widest = sizes.iter().map(|s| s.0).max().unwrap_or(BLOCK);
     let mut side = (widest as u32).max(BLOCK as u32).next_power_of_two();
-    let mut best: Option<(Vec<(i32, i32)>, u32, u32)> = None;
+    let mut best: Option<Packed> = None;
     while side <= LONGEST {
         let columns = (side as i32 / BLOCK) as usize;
         let mut tops = vec![0i32; columns];
@@ -322,7 +325,9 @@ struct Source {
 impl Source {
     fn new(width: u32, height: u32, rgba: &[u8]) -> Self {
         let first: Vec<Vec4> = rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| Vec4::from_array(std::array::from_fn(|c| f32::from(p[c]) / 255.0)))
             .collect();
         let mut levels = vec![(width, height, first)];
@@ -479,7 +484,9 @@ impl Painter {
 fn fill(rgba: &mut [u8], w: usize, h: usize, painted: &[bool]) {
     let mut levels: Vec<(usize, usize, Vec<Vec4>, Vec<bool>)> = Vec::new();
     let first = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| Vec4::from_array(std::array::from_fn(|c| f32::from(p[c]))))
         .collect();
     levels.push((w, h, first, painted.to_vec()));
@@ -520,7 +527,7 @@ fn fill(rgba: &mut [u8], w: usize, h: usize, painted: &[bool]) {
             }
         }
     }
-    for (pixel, colour) in rgba.chunks_exact_mut(4).zip(&levels[0].2) {
+    for (pixel, colour) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(&levels[0].2) {
         for c in 0..4 {
             pixel[c] = colour[c].round() as u8;
         }
