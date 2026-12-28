@@ -713,7 +713,7 @@ pub const FUNCTIONS: &[Function] = &[
         takes: &[needed("name", Kind::Name, "Its name")],
         options: &[],
         gives: Gives::Part,
-        says: "A part that holds nothing: a place to attach something to.",
+        says: "A part that holds nothing: a place to attach something to. It faces +Z, as the front of a model does.",
         errors: &[],
         example: PARTS_EXAMPLE,
         does: library::point,
