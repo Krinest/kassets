@@ -1401,8 +1401,9 @@ impl Parts {
         let mut rows: HashMap<PieceKey, usize> = HashMap::new();
         for row in &self.chosen {
             let end = self.tree.parts.get(*row).map_or(*row, |it| it.end);
-            for at in *row..end {
-                for piece in self.tree.parts[at].own() {
+            let held = self.tree.parts.iter().enumerate().take(end).skip(*row);
+            for (at, part) in held {
+                for piece in part.own() {
                     rows.entry(piece).or_insert(at);
                 }
             }
