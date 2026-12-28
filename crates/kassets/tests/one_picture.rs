@@ -61,8 +61,8 @@ impl Project {
 
     fn run(&self, args: &[&str]) -> Output {
         let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
-        let output = command(binary, self.folder.path(), &self.home).args(args);
-        output.output().unwrap()
+        let mut command = command(binary, self.folder.path(), &self.home);
+        command.args(args).output().unwrap()
     }
 
     /// The pictures inside a GLB, in their order.
