@@ -43,6 +43,8 @@ pub struct Tree {
     /// Each one is followed by those it holds. The first is the whole model.
     parts: Vec<Part>,
     materials: Vec<SharedString>,
+    /// The key of each material, as the changes say it.
+    keys: Vec<String>,
     /// The path of the object that all the others are in, when there is one: it has no row, for it
     /// is the whole model under another name.
     root: Option<String>,
@@ -339,6 +341,7 @@ impl Tree {
         Self {
             parts,
             materials,
+            keys: facts.materials.iter().map(|it| it.key.clone()).collect(),
             root,
             sources,
             has_labels: objects.iter().any(|object| object.label.is_some()),
@@ -467,6 +470,12 @@ impl Tree {
     fn of_material(&self, material: Option<usize>) -> impl Iterator<Item = PieceKey> + '_ {
         self.pieces(0)
             .filter(move |piece| piece.material == material)
+    }
+
+    /// The key of a material, as the changes say it: empty for the surfaces that have none.
+    fn key_of(&self, material: Option<usize>) -> &str {
+        let key = material.and_then(|material| self.keys.get(material));
+        key.map_or("", String::as_str)
     }
 
     /// How many pieces the model has.
@@ -790,6 +799,15 @@ pub struct Occurrence {
     pub is_line: bool,
 }
 
+/// A material of what the look is of, with the pieces that have it there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Material {
+    /// As the changes say it: empty for the surfaces that have none.
+    pub key: String,
+    pub name: SharedString,
+    pub pieces: Vec<PieceKey>,
+}
+
 /// How many times an object is there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Twins {
@@ -824,6 +842,9 @@ pub struct Parts {
     same: Option<Arc<Same>>,
     /// What was said of the part that was chosen when its file was read again.
     same_before: Option<(Target, Twins)>,
+    /// The material that the look of what is chosen is narrowed to, by its key. What is chosen does
+    /// not change for it.
+    reach: Option<String>,
 }
 
 impl Parts {
@@ -856,6 +877,8 @@ impl Parts {
             if let Some(key) = before.material {
                 self.take_material(key);
             }
+            // It is gone with its material, if it is.
+            self.reach = before.reach;
             self.search(&before.words);
         } else if self.is_many() || !self.tree.sources.is_empty() {
             self.folded = self.tree.folded_at_first();
@@ -951,6 +974,7 @@ impl Parts {
         }
         self.clicked = None;
         self.material = None;
+        self.reach = None;
         match how {
             How::Alone => self.chosen = vec![part],
             How::Also => match self.chosen.iter().position(|one| *one == part) {
@@ -1042,6 +1066,22 @@ impl Parts {
         }
     }
 
+    /// Chooses the material that the look is narrowed to, wherever it is.
+    pub fn choose_reached(&mut self) {
+        if let Some(key) = self.reach().map(str::to_owned) {
+            self.take_material(key);
+        }
+    }
+
+    /// How many pieces of the model have the material the look is narrowed to.
+    pub fn reached_everywhere(&self) -> usize {
+        let Some(key) = self.reach() else { return 0 };
+        let pieces = self.tree.pieces(0);
+        pieces
+            .filter(|piece| self.tree.key_of(piece.material) == key)
+            .count()
+    }
+
     /// Whether the objects have to be compared for what is chosen to be said.
     pub fn wants_same(&self) -> bool {
         self.same.is_none() && matches!(self.chosen[..], [one] if one > 0)
@@ -1115,6 +1155,7 @@ impl Parts {
 
     /// Chooses other rows with the one that is chosen: the keys of the list stay on it.
     fn choose_with(&mut self, on: usize, others: Vec<usize>) {
+        self.reach = None;
         self.chosen = others;
         self.chosen.push(on);
         self.from = Some(on);
@@ -1181,6 +1222,7 @@ impl Parts {
         self.from = self.on();
         self.clicked = None;
         self.material = Some(key);
+        self.reach = None;
     }
 
     /// Chooses what these pieces are, and unfolds what holds them: the row that is just them, else
@@ -1209,6 +1251,7 @@ impl Parts {
                     self.from = self.on();
                     self.clicked = None;
                     self.material = None;
+                    self.reach = None;
                 }
             }
         }
@@ -1228,6 +1271,7 @@ impl Parts {
         self.from = self.on();
         self.clicked = None;
         self.material = None;
+        self.reach = None;
         self.unfold_chosen();
         self.reveal();
     }
@@ -1267,6 +1311,105 @@ impl Parts {
         self.from = None;
         self.clicked = None;
         self.material = None;
+        self.reach = None;
+    }
+
+    /// The rows that the look is of: what is chosen, or the whole model when nothing is.
+    fn looked_rows(&self) -> &[usize] {
+        match self.chosen.is_empty() {
+            true => &[0],
+            false => &self.chosen,
+        }
+    }
+
+    /// Whether the look is of the whole model.
+    pub fn looks_whole(&self) -> bool {
+        self.chosen.is_empty() || self.chosen.contains(&0)
+    }
+
+    /// The materials of what the look is of, in the order of their first piece.
+    pub fn worn(&self) -> Vec<Material> {
+        let mut seen = HashSet::new();
+        let rows = self.looked_rows().iter();
+        let pieces = rows.flat_map(|row| self.tree.pieces(*row));
+        let mut worn: Vec<Material> = Vec::new();
+        // A model has many pieces and few materials: each is found by its key.
+        let mut at: HashMap<&str, usize> = HashMap::new();
+        for piece in pieces.filter(|piece| seen.insert(*piece)) {
+            let key = self.tree.key_of(piece.material);
+            match at.get(key) {
+                Some(it) => worn[*it].pieces.push(piece),
+                None => {
+                    at.insert(key, worn.len());
+                    worn.push(Material {
+                        key: key.to_owned(),
+                        name: named(&self.tree.materials, piece.material),
+                        pieces: vec![piece],
+                    });
+                }
+            }
+        }
+        worn
+    }
+
+    /// The key of the material that the look is narrowed to, while what it is of has it.
+    pub fn reach(&self) -> Option<&str> {
+        let key = self.reach.as_deref()?;
+        let rows = self.looked_rows().iter();
+        let mut pieces = rows.flat_map(|row| self.tree.pieces(*row));
+        pieces
+            .any(|piece| self.tree.key_of(piece.material) == key)
+            .then_some(key)
+    }
+
+    /// Narrows the look to a material, or gives it all of them again. Nothing else is chosen.
+    pub fn narrow(&mut self, key: Option<String>) {
+        self.reach = key;
+    }
+
+    /// The pieces that the look changes: those of what is chosen, or of the whole model, that have
+    /// the material it is narrowed to.
+    pub fn looked(&self) -> Vec<PieceKey> {
+        let reach = self.reach();
+        let mut seen = HashSet::new();
+        let rows = self.looked_rows().iter();
+        let pieces = rows.flat_map(|row| self.tree.pieces(*row));
+        let pieces = pieces.filter(|piece| seen.insert(*piece));
+        let is_reached =
+            |piece: &PieceKey| reach.is_none_or(|key| self.tree.key_of(piece.material) == key);
+        pieces.filter(is_reached).collect()
+    }
+
+    /// What a change of the look is said of. Narrowed on the whole model, it is the material wherever
+    /// it is; on some parts, that material on each of them.
+    pub fn look_targets(&self) -> Vec<Target> {
+        let Some(key) = self.reach() else {
+            return match self.chosen.is_empty() {
+                true => vec![Target::Model],
+                false => self.targets(),
+            };
+        };
+        if self.looks_whole() {
+            return vec![Target::Material(key.to_owned())];
+        }
+        // The row of each piece, among those of what is chosen.
+        let mut rows: HashMap<PieceKey, usize> = HashMap::new();
+        for row in &self.chosen {
+            let end = self.tree.parts.get(*row).map_or(*row, |it| it.end);
+            for at in *row..end {
+                for piece in self.tree.parts[at].own() {
+                    rows.entry(piece).or_insert(at);
+                }
+            }
+        }
+        let mut targets = Vec::new();
+        for piece in self.looked() {
+            let target = rows.get(&piece).map(|row| &self.tree.parts[*row].target);
+            if let Some(target) = target.filter(|it| !targets.contains(*it)) {
+                targets.push(target.clone());
+            }
+        }
+        targets
     }
 
     /// The row of the last one chosen is in the list.
@@ -1277,6 +1420,17 @@ impl Parts {
         }
         for up in self.tree.above(on) {
             self.folded.remove(&up);
+        }
+    }
+
+    /// What is said of the whole model while nothing is chosen: the panel is of it.
+    pub fn whole(&self) -> Said {
+        let name = self.tree.get(0).map(|it| it.name.clone());
+        Said {
+            name: WHOLE.into(),
+            of: Some(name.unwrap_or_default()),
+            what: self.tree.counted(&[0]).into(),
+            ..Said::default()
         }
     }
 

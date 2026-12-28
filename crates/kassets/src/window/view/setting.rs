@@ -1,21 +1,19 @@
-//! The settings of a script, over the list of the parts: a control for each. What they say is tried,
-//! as the changes of a part are, and the model follows the hand. They fold to their title when the
-//! panel is too low for them and the part that is chosen, unless a hand said otherwise.
+//! The settings of a script, the first section of the whole model: a control for each. What they say
+//! is tried, as the changes of a part are, and the model follows the hand.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
-    Button, FollowFocus, Icon, Menu, NumberChange, NumberField, ScrollArea, Segmented, Select,
-    SelectOption, Slider, Switch, Tooltip, Type, enter, fade, hoverable, icon, look, palette,
-    presence, space,
+    Button, Icon, Menu, NumberChange, NumberField, Segmented, Select, SelectOption, Slider, Switch,
+    Tooltip, enter, fade, look, palette, space,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, FocusHandle, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div, px, radians,
+    MouseDownEvent, ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement, Styled,
+    TestSupportExt, Window, div, px,
 };
 use kassets_core::changes::Choices;
 use kassets_core::solids::Detail;
@@ -23,25 +21,21 @@ use kassets_render::With;
 use kassets_script::{Given, Setting};
 
 use super::changing::{self, ink};
-use super::history::FOOT;
-use super::panel::{self, HEAD, ROW};
+use super::panel;
 use super::playing;
 use super::script::WriteSettings;
+use super::sections::{Drawn as Sectioned, Section};
 use super::{Model, ModelView};
 use crate::output::shown;
 use crate::window::parts::Unkept;
 use crate::window::said::{self, MOST_LINES, NOTICE};
-use crate::window::settings::{self, Control, LINE, Line, Number, Settings, control, title, value};
+use crate::window::settings::{Control, LINE, Line, Number, Settings, control, title, value};
 
-/// The height of their title.
-const TITLE: f32 = 36.0;
 /// The width of a name, and of the field of a number.
 const LABEL: f32 = 76.0;
 const FIELD: f32 = 118.0;
 /// At both ends of a line.
 const SIDE: f32 = 14.0;
-/// The lines between them, the list and the part.
-const EDGES: f32 = 2.0;
 /// How far out of sight the lines are drawn, for the next stops of the keyboard to be there.
 const AROUND: f32 = 3.0 * LINE;
 /// What is left of a setting that changes nothing for now.
@@ -63,12 +57,7 @@ pub struct Deciding {
     title: FocusHandle,
     /// Around the controls.
     focus: FocusHandle,
-    scroll: ScrollHandle,
     menu: Entity<Menu>,
-    /// Unfolded or folded by hand, for as long as the model is there.
-    by_hand: Option<bool>,
-    /// The part that is chosen leaves enough for them, if there is one.
-    has_room: bool,
     /// How the model is made to be looked at. It is of no trial.
     detail: Detail,
     /// Of the lines that are drawn: around each, and of its menu.
@@ -131,10 +120,7 @@ impl Deciding {
         Self {
             title: cx.focus_handle().tab_stop(true),
             focus: cx.focus_handle(),
-            scroll: ScrollHandle::new(),
             menu,
-            by_hand: None,
-            has_room: true,
             detail: Detail::Fine,
             lines: HashMap::new(),
             plays: HashMap::new(),
@@ -155,9 +141,8 @@ impl Deciding {
         self.has_keys(window, cx) && is_field()
     }
 
-    /// Another model is there: nothing was folded by hand in it.
+    /// Another model is there.
     pub fn let_go(&mut self) {
-        self.by_hand = None;
         self.held = None;
     }
 
@@ -221,55 +206,6 @@ impl ModelView {
                 unkept: self.trials.unkept(),
             },
         })
-    }
-
-    fn are_settings_open(&self) -> bool {
-        self.deciding.by_hand.unwrap_or(self.deciding.has_room)
-    }
-
-    fn turn_settings(&mut self, is_open: bool, cx: &mut Context<Self>) {
-        self.deciding.by_hand = Some(is_open);
-        if is_open && self.parts.on().is_some() {
-            // It may only be there for the part.
-            self.panel.open();
-        }
-        cx.notify();
-    }
-
-    /// What is under their title, down to the foot of the panel.
-    fn under_title(&self) -> f32 {
-        let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
-        height - HEAD - FOOT - TITLE - EDGES
-    }
-
-    /// Whether they are still open once a part is chosen. Its height is known an image after it is.
-    fn make_room(&mut self, settings: f32) {
-        let room = self.under_title();
-        let had_room = self.deciding.has_room;
-        let has_room = |part| settings::has_room(room, settings, part, had_room);
-        self.deciding.has_room = match self.parts.on() {
-            None => true,
-            Some(on) => match self.changing.measured(on) {
-                Some(part) => has_room(part),
-                None => had_room && has_room(changing::SHORTEST),
-            },
-        };
-    }
-
-    /// The most that the controls of a part take while the settings are open beside it, by the height
-    /// of what is over them. None without settings, or when they are folded.
-    pub(super) fn beside_settings(&self, head: f32) -> Option<f32> {
-        let settings = &self.shown.as_ref()?.settings;
-        if settings.chosen.is_empty() || !self.are_settings_open() {
-            return None;
-        }
-        let least = settings.height.min(settings::LEAST);
-        // Unfolded by hand where there is no room, they only leave a row to the list.
-        let list = match self.deciding.has_room {
-            true => settings::PARTS,
-            false => ROW + 12.0,
-        };
-        Some(self.under_title() - least - list - head)
     }
 
     /// What a control says. The model follows.
@@ -361,48 +297,20 @@ impl ModelView {
         cx.notify();
     }
 
-    /// Over the list of the parts. None for a model that has none.
-    pub(super) fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+    /// The first section of the whole model. None for a model that has none.
+    pub(super) fn settings_section(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Sectioned> {
         let drawn = self.drawn_settings()?;
-        let settings = drawn.settings.clone();
-        if settings.chosen.is_empty() {
+        if drawn.settings.chosen.is_empty() {
             return None;
         }
-        let colors = palette(cx);
-        self.make_room(settings.height);
-        let is_open = self.are_settings_open();
+        let is_open = self.sections.is_open(Section::Settings, true);
         if !is_open && self.deciding.has_keys(window, cx) {
             self.panel.focus(window, cx);
         }
-        // They get lower as the part comes.
-        let is_chosen = self.parts.on().is_some();
-        let part = fade("part-under-settings", is_chosen, PANEL, window, cx);
-        let part = part * self.changing.tall();
-        let list = self.parts.rows().len() as f32 * ROW + 12.0;
-        let needed = settings.height;
-        let height = settings::height(self.under_title(), needed, list, part);
-        let body = self.setting_lines(&drawn, height, window, cx);
-        let block = div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .border_b_1()
-            .border_color(colors.line)
-            .ui_text()
-            .text_color(colors.text)
-            .child(self.settings_title(&drawn, is_open, window, cx))
-            .child(presence("settings-body", is_open, body));
-        Some(block)
-    }
-
-    fn settings_title(
-        &mut self,
-        drawn: &Drawn,
-        is_open: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let colors = palette(cx);
         let choices = &drawn.choices;
         // What the script does not have is said over the picture, and has no line here.
         let names = drawn.settings.chosen.iter().map(|it| &it.setting.name);
@@ -417,85 +325,39 @@ impl ModelView {
         });
         let there = fade("settings-changed-there", count > 0, HOVER, window, cx);
         let is_unkept = !drawn.unkept.settings.is_empty();
-        let dotted = fade("settings-dot-there", is_unkept, HOVER, window, cx);
-        let turned = fade("settings-turned", is_open, PANEL, window, cx);
+        let dot = fade("settings-dot-there", is_unkept, HOVER, window, cx);
         let changed = SharedString::from(format!("{} changed", self.deciding.changed));
-        let chevron = icon(Icon::Chevron)
-            .size(px(12.0))
-            .text_color(colors.faint)
-            .with_transformation(Transformation::rotate(radians(
-                -std::f32::consts::FRAC_PI_2 * (1.0 - turned),
-            )));
-        let line = div()
-            .id("settings")
-            .role(Role::Button)
-            .aria_label(match count {
-                0 => "Settings".into(),
-                _ => SharedString::from(format!("Settings, {changed}")),
-            })
-            .aria_expanded(is_open)
-            .track_focus(&self.deciding.title)
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(5.0))
-            .h(px(28.0))
-            .px(px(6.0))
-            .rounded(px(7.0))
-            .text_size(px(12.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .cursor_pointer()
-            .on_click(cx.listener(move |view, _, _, cx| view.turn_settings(!is_open, cx)))
-            .child(chevron)
-            .child(div().flex_1().child("Settings"))
-            .children((dotted > 0.0).then(|| dot("settings-dot".into(), dotted, cx)))
-            .children((there > 0.0).then(|| {
-                div()
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::NORMAL)
-                    .text_color(colors.faint)
-                    .opacity(there)
-                    .child(changed)
-            }));
-        let has_keys = self.deciding.title.is_focused(window) && window.last_input_was_keyboard();
-        let ring = fade("settings-ring", has_keys, HOVER, window, cx);
-        let line = hoverable(line, move |line, hover| {
-            line.bg(colors.hover.opacity(hover))
-                .children((ring > 0.0).then(|| {
-                    let frame = div().absolute().inset_0().rounded(px(7.0));
-                    frame.border_2().border_color(colors.text.opacity(ring))
-                }))
+        let label = (count > 0).then(|| SharedString::from(format!("Settings, {changed}")));
+        let beside = (there > 0.0).then(|| {
+            let menu = div().flex_none().opacity(there);
+            menu.child(self.deciding.menu.clone()).into_any_element()
         });
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .h(px(TITLE))
-            .pl(px(5.0))
-            .pr(px(9.0))
-            .child(line)
-            .children((there > 0.0).then(|| {
-                div()
-                    .flex_none()
-                    .opacity(there)
-                    .child(self.deciding.menu.clone())
-            }))
+        let body = self.setting_lines(&drawn, window, cx);
+        Some(Sectioned {
+            section: Section::Settings,
+            note: Some((changed, there)),
+            label,
+            dot,
+            beside,
+            focus: self.deciding.title.clone(),
+            body,
+        })
     }
 
     /// Only the lines in sight are there, and the one that has the keyboard or is under a hand.
     fn setting_lines(
         &mut self,
         drawn: &Drawn,
-        height: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let settings = &drawn.settings;
-        let scrolled = -f32::from(self.deciding.scroll.offset().y);
-        let seen = settings.between(scrolled - AROUND, scrolled + height + AROUND);
+        // Before they are laid out, as many as a window shows.
+        let (top, bottom) = self
+            .sections
+            .seen(Section::Settings)
+            .unwrap_or((0.0, 2000.0));
+        let seen = settings.between(top - AROUND, bottom + AROUND);
         let mut lines = seen.to_vec();
         let has_keys = |rank: &&usize| {
             let line = &self.deciding.lines[*rank];
@@ -535,18 +397,16 @@ impl ModelView {
             rows.push(row.absolute().top(px(top)).left_0().right_0());
         }
         let all = div()
+            .id("setting-lines")
             .relative()
             .flex_none()
             .h(px(settings.height))
             .children(rows);
-        let scroll = &self.deciding.scroll;
-        let area = ScrollArea::new("setting-lines", scroll, px(height)).fading(palette(cx).side);
-        let area = FollowFocus::new("setting-lines", scroll, area.child(all));
         div()
             .id("setting-lines-around")
             .track_focus(&self.deciding.focus)
-            .h(px(height))
-            .child(area)
+            .text_color(palette(cx).text)
+            .child(all)
             .into_any_element()
     }
 
@@ -906,7 +766,7 @@ fn group(name: SharedString, cx: &App) -> Div {
 }
 
 /// What is not kept, as the tab says it.
-fn dot(id: ElementId, there: f32, cx: &App) -> AnyElement {
+pub(super) fn dot(id: ElementId, there: f32, cx: &App) -> AnyElement {
     div()
         .id(id)
         .role(Role::Image)

@@ -436,7 +436,7 @@ impl ModelView {
     /// What is worn at the place the line and the page are about: what is chosen in the stack.
     fn worn_there(&self) -> Option<Wearing> {
         let on = self.stacking.on();
-        self.trials.wearing(&self.parts.pieces(), on)
+        self.trials.wearing(&self.parts.looked(), on)
     }
 
     /// Tells what is worn there. None is what the model has, and nothing for a layer.
@@ -545,7 +545,7 @@ impl ModelView {
 
     /// Shows the page over the list of the parts. Something has to be chosen.
     pub(super) fn open_textures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.texturing.is_open || self.parts.pieces().is_empty() {
+        if self.texturing.is_open || self.parts.looked().is_empty() {
             return;
         }
         self.texturing.is_open = true;
@@ -862,7 +862,11 @@ impl ModelView {
         let colors = palette(cx);
         let wearing = self.texturing.wearing.clone()?;
         let (name, words) = match &wearing.texture {
-            _ if wearing.kinds > 1 && wearing.has_none => ("Mixed".into(), None),
+            // What is mixed says how: so many textures, and some places without.
+            _ if wearing.kinds > 1 && wearing.has_none => match wearing.kinds - 1 {
+                1 => ("1 texture, some without".into(), None),
+                many => (format!("{many} textures, some without").into(), None),
+            },
             _ if wearing.kinds > 1 => (format!("{} textures", wearing.kinds).into(), None),
             Some(texture) => (texture.name(), Some(texture.words())),
             None => (SharedString::from("No texture"), None),

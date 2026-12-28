@@ -336,43 +336,31 @@ fn one_gesture_is_one_undo(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_settings_stay_beside_a_part_when_there_is_room(cx: &mut TestAppContext) {
+fn the_settings_are_those_of_the_whole_model(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     bench.resize(WIDE, HIGH);
+    // Nothing is chosen: the panel is of the whole model, whose look is folded.
     assert!(bench.has_settings() && !bench.has_part());
-    bench.choose_a_part();
-    let chosen = bench.chosen_pieces();
-    assert!(!chosen.is_empty());
-    assert!(bench.has_settings() && bench.has_part());
-    // The part is whole: its last control is over the foot.
-    let foot = bench.over_the_foot();
-    assert!(bench.along("part-metal-track", 0.5).y < foot);
-
-    // They work, and the part stays chosen.
+    assert!(bench.chosen_pieces().is_empty());
     bench.drags("width", &[0.4]);
     assert!(bench.width() > 1.0);
-    assert!(!bench.chosen_pieces().is_empty());
-    assert!(bench.has_settings() && bench.has_part());
+    assert!(bench.has_settings());
 
-    // The script and back: each is as it was.
+    // The script and back: they are as they were.
     bench.press("ctrl-e");
     assert!(!bench.has_settings());
     bench.press("ctrl-e");
-    assert!(bench.has_settings() && bench.has_part());
+    assert!(bench.has_settings());
 
-    // Nothing blinks when the part comes and goes.
+    // A part has none, and they are back at once without it.
+    bench.choose_a_part();
+    assert!(!bench.has_settings() && bench.has_part());
     bench.calm(false);
     bench.tap("escape");
     for _ in 0..40 {
         assert!(bench.has_settings());
         bench.pass(16);
     }
-    bench.tap("down");
-    for _ in 0..40 {
-        assert!(bench.has_settings());
-        bench.pass(16);
-    }
-    assert!(bench.has_part());
 }
 
 #[gpui_kit::test]
@@ -414,48 +402,26 @@ fn what_paints_is_in_the_look_of_what_is_chosen(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_low_window_still_folds_the_settings(cx: &mut TestAppContext) {
-    let (mut bench, folder) = stool(STOOL, cx);
-    assert!(bench.has_settings() && !bench.has_part());
-    bench.choose_a_part();
-    assert!(!bench.has_settings() && bench.has_part());
-    // They are back without the part.
-    bench.press("escape");
-    assert!(bench.has_settings() && !bench.has_part());
-    bench.choose_a_part();
-
-    // They come as the window gets higher, and go as it gets lower: once each, not at one height.
-    let mut turns = Vec::new();
-    let heights: Vec<u16> = (600..=900).step_by(4).collect();
-    for height in heights.iter().chain(heights.iter().rev()) {
-        let before = bench.has_settings();
-        bench.resize(WIDE, f32::from(*height));
-        assert!(bench.has_part());
-        if bench.has_settings() != before {
-            turns.push(*height);
+fn a_low_window_keeps_every_title_in_sight(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let bounds =
+        |bench: &mut Bench, id: &'static str| bench.cx.update(|window, _| window.find(id).bounds());
+    for height in [600.0, 700.0, 900.0] {
+        bench.press("escape");
+        bench.resize(WIDE, height);
+        let foot = bench.over_the_foot();
+        // Each title is over the foot, whole.
+        for id in ["settings", "look", "numbers"] {
+            let title = bounds(&mut bench, id);
+            assert!(title.bottom() <= foot, "{id} at {height}: {title:?}");
         }
+        // The look of a part has all its controls in sight.
+        bench.choose_a_part();
+        let metal = bounds(&mut bench, "part-metal-track");
+        assert!(metal.bottom() <= foot, "at {height}: {metal:?}");
+        let list = bounds(&mut bench, "parts");
+        assert!(list.size.height >= px(28.0), "at {height}: {list:?}");
     }
-    let [comes, goes] = turns[..] else {
-        panic!("{turns:?}");
-    };
-    assert!(comes > goes + 4, "{turns:?}");
-
-    // A script that has fewer of them needs less.
-    bench.resize(WIDE, f32::from(goes));
-    assert!(!bench.has_settings());
-    let text = STOOL
-        .replace("ka.switch('foot', true),\n", "")
-        .replace(
-            "ka.length('foot_height', 0.5, { min = 0.2, max = 1 }),\n",
-            "",
-        )
-        .replace("if s.foot then", "if true then")
-        .replace("s.foot_height", "0.5");
-    let (first, file) = (bench.reading(), folder.join("a.luau"));
-    bench.save(&file, &text);
-    bench.wait("the new script", |bench| bench.reading() != first);
-    bench.rests();
-    assert!(bench.has_settings() && bench.has_part());
 }
 
 #[gpui_kit::test]
@@ -469,26 +435,16 @@ fn settings_folded_by_hand_stay_folded(cx: &mut TestAppContext) {
     bench.press("escape");
     assert!(!bench.has_settings() && !bench.has_part());
 
-    // Unfolded by hand, they stay so too, and the part with them, where there is little room.
+    // Unfolded by hand, they stay so too.
+    bench.click("settings");
+    assert!(bench.has_settings());
     bench.choose_a_part();
+    bench.press("escape");
+    assert!(bench.has_settings());
     bench.click("settings");
-    assert!(bench.has_settings() && bench.has_part());
-    bench.resize(1000.0, 600.0);
-    assert!(bench.has_settings() && bench.has_part());
-    // Both are over the foot, and the list has a row left.
-    let foot = bench.over_the_foot();
-    let bounds =
-        |bench: &mut Bench, id: &'static str| bench.cx.update(|window, _| window.find(id).bounds());
-    let (settings, part) = (
-        bounds(&mut bench, "setting-lines"),
-        bounds(&mut bench, "part-controls"),
-    );
-    assert!(settings.bottom() + px(28.0) < part.top());
-    assert!(part.bottom() <= foot && part.size.height > px(60.0));
-    bench.click("settings");
-    assert!(!bench.has_settings() && bench.has_part());
+    assert!(!bench.has_settings());
 
-    // Another model is as the window has room for.
+    // Another model has its own.
     bench.library.update(&mut bench.cx, |library, cx| {
         library.show(1, How::Alone, cx);
     });

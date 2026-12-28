@@ -1,38 +1,34 @@
-//! What changes the parts that are chosen: the controls under their names, and what is hidden.
+//! What changes the parts that are chosen: their look, which says first what it changes, the
+//! controls in it, and what is hidden.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::slice;
 
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
-    Button, ColourChange, ColourRow, FollowFocus, Icon, NumberChange, ScrollArea, Select,
-    SelectOption, Slider, fade, look, palette, presence, space,
+    Button, ColourChange, ColourRow, Icon, NumberChange, Select, SelectOption, Slider, fade, look,
+    palette, presence, space,
 };
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Pixels, Rgba, ScrollHandle, Stateful,
-    StatefulInteractiveElement, Styled, Window, canvas, div, px, rgb,
+    IntoElement, KeyDownEvent, ParentElement, Pixels, Rgba, Role, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas, div, px, rgb,
 };
 use kassets_core::changes::{LayerChange, Length, Mask, Said, Setting, Share, Target, Tint};
 
 use super::ModelView;
-use super::history::FOOT;
-use super::made_of::{AROUND, OCCURRENCE};
-use super::panel::{HEAD, ROW};
+use super::sections::{Drawn, Section};
+use crate::window::parts::Material;
 use crate::window::said::floating;
-use crate::window::trials::{Change, LayerValues, Shown, Values, hundredths, of_hundredths};
+use crate::window::trials::{
+    Change, LayerValues, Shown, Spread, Values, hundredths, of_hundredths,
+};
 
-/// The rows that the list of the parts keeps when the controls take all they can, and its edges.
-const LIST: f32 = 4.0 * ROW + 12.0;
-/// The lines that say what is chosen.
-const SAID: f32 = 60.0;
-/// The least the controls take: those of a material are all there when none is unfolded.
-const LEAST: f32 = 126.0 + super::texturing::ROW + super::stacking::LEAST;
-/// What is chosen is never lower: the line of its name, then its controls.
-pub const SHORTEST: f32 = 36.0 + LEAST;
-/// The least its controls scroll in, under settings that a hand unfolded.
-const SQUEEZED: f32 = 2.0 * LINE;
+/// The key of the reach of a look that has all its materials, and that of a surface without one.
+const ALL_MATERIALS: &str = "all-materials";
+const NO_MATERIAL: &str = "no-material";
 /// The height of a control, and the width of its name.
 const LINE: f32 = 34.0;
 const LABEL: f32 = 68.0;
@@ -44,24 +40,13 @@ const MASK: f32 = 128.0;
 const PATTERN: (f64, f64) = (0.01, 10.0);
 const PATTERN_STEP: f64 = 0.0251;
 
-/// The heights of what is chosen in the panel, with what is scrolled away.
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Tall {
-    /// The part they are of.
-    of: Option<usize>,
-    head: f32,
-    controls: f32,
-}
-
 pub struct Changing {
     /// Around the controls.
     focus: FocusHandle,
-    scroll: ScrollHandle,
     /// The colour is unfolded.
     is_picking: bool,
-    tall: Rc<Cell<Tall>>,
-    /// The most the controls took under open settings. It stays while those fold away.
-    beside: f32,
+    /// The height of what says what is chosen, over its sections.
+    head: Rc<Cell<f32>>,
     /// What the controls show, and whether what is chosen can be hidden. It stays while they fold
     /// away.
     held: Option<(Values, bool)>,
@@ -85,10 +70,8 @@ impl Changing {
     pub fn new(cx: &mut Context<ModelView>) -> Self {
         Self {
             focus: cx.focus_handle(),
-            scroll: ScrollHandle::new(),
             is_picking: false,
-            tall: Rc::default(),
-            beside: 0.0,
+            head: Rc::default(),
             held: None,
             pattern: None,
             layer: None,
@@ -100,16 +83,9 @@ impl Changing {
         }
     }
 
-    /// The height of what is chosen, once it was drawn for this part.
-    pub fn measured(&self, part: usize) -> Option<f32> {
-        let is_known = self.tall.get().of == Some(part);
-        is_known.then(|| self.tall())
-    }
-
-    /// The same, or that of the part before.
-    pub fn tall(&self) -> f32 {
-        let Tall { head, controls, .. } = self.tall.get();
-        (head + controls).max(SHORTEST)
+    /// The height of what says what is chosen, as it was last drawn.
+    pub fn head(&self) -> f32 {
+        self.head.get()
     }
 
     /// What is unfolded folds: the controls are of something else.
@@ -151,11 +127,17 @@ fn tint_of(colour: Hsla) -> Tint {
 }
 
 impl ModelView {
-    /// Reads what the controls have to show, as long as something is chosen.
+    /// Reads what the controls have to show. Those of the whole model are only read while its look is
+    /// open: a large model has many pieces.
     pub(super) fn hold_values(&mut self) {
-        if self.parts.on().is_some() {
+        let is_whole = self.panel.said().of.is_some();
+        let is_seen = !is_whole
+            || self.sections.is_open(Section::Look, true)
+            || self.texturing.is_open()
+            || self.changing.held.is_none();
+        if is_seen {
             let on = self.stacking.on();
-            let values = self.trials.values(&self.parts.pieces(), on);
+            let values = self.trials.values(&self.parts.looked(), on);
             self.changing.held = values.map(|values| (values, self.can_hide()));
             let pattern = values.and_then(|values| values.pattern);
             self.changing.pattern = pattern.or(self.changing.pattern);
@@ -170,7 +152,7 @@ impl ModelView {
         self.changing.is_judged = true;
         let parts = &self.parts;
         let on = self.stacking.on();
-        self.trials.change(change, on, || parts.targets());
+        self.trials.change(change, on, || parts.look_targets());
         cx.notify();
     }
 
@@ -280,46 +262,206 @@ impl ModelView {
         Some(corner.opacity(shown).child(card))
     }
 
-    /// Measures the head of what is chosen, or its controls: the next image shares the panel by it.
-    pub(super) fn measure_part(&self, is_head: bool) -> impl IntoElement + use<> {
-        let (tall, on) = (self.changing.tall.clone(), self.parts.on());
+    /// Measures what says what is chosen: the next image shares the panel by it.
+    pub(super) fn measure_part(&self) -> impl IntoElement + use<> {
+        let head = self.changing.head.clone();
         let measure = move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
             let height = f32::from(bounds.size.height);
-            let before = tall.get();
-            let mut now = before;
-            match is_head {
-                true => now.head = height,
-                // They are the last of the two.
-                false => (now.controls, now.of) = (height, on),
-            }
-            if now != before {
-                tall.set(now);
+            if head.replace(height) != height {
                 window.request_animation_frame();
             }
         };
         canvas(measure, |_, (), _, _| {}).absolute().size_full()
     }
 
-    /// The same for every part of any model. They scroll when the panel is low.
-    pub(super) fn part_controls(
+    /// The look of what is chosen, or of the whole model: what it changes, then its controls.
+    pub(super) fn look_section(
         &mut self,
+        is_whole: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Drawn {
+        let body = self.look_body(is_whole, window, cx);
+        Drawn {
+            section: Section::Look,
+            note: None,
+            label: None,
+            dot: 0.0,
+            beside: None,
+            focus: self.sections.title(Section::Look, cx),
+            body: body.unwrap_or_else(|| div().into_any_element()),
+        }
+    }
+
+    fn look_body(
+        &mut self,
+        is_whole: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (values, _) = self.changing.held?;
-        let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
-        let is_occurrence = self.panel.said().occurrence.is_some();
-        let there = fade("part-occurrence", is_occurrence, PANEL, window, cx);
-        let is_around = self.panel.said().around.is_some();
-        let around = fade("part-around", is_around, PANEL, window, cx);
-        let said = SAID + OCCURRENCE * there + AROUND * around;
-        let most = (height - HEAD - LIST - said - FOOT).max(LEAST);
-        let beside = self.beside_settings(self.changing.tall.get().head);
-        let squeezed = fade("part-squeezed", beside.is_some(), PANEL, window, cx);
-        if let Some(beside) = beside {
-            self.changing.beside = beside.max(SQUEEZED).min(most);
+        let worn = self.parts.worn();
+        let looked = self.parts.looked();
+        let parts = looked.iter().map(|piece| piece.part);
+        let parts = parts.collect::<HashSet<_>>().len();
+        let reach = self.parts.reach().map(str::to_owned);
+        let reached = reach
+            .as_ref()
+            .and_then(|key| worn.iter().find(|it| it.key == *key));
+        let reach_line = self.reach_line(&worn, reach.as_deref(), values, cx);
+        let said = match reached {
+            _ if worn.len() < 2 => None,
+            Some(material) => Some(format!(
+                "Only {} is changed, on {}.",
+                material.name,
+                parts_said(parts)
+            )),
+            None => Some(format!(
+                "What is changed here goes to all {} materials, on {}.",
+                worn.len(),
+                parts_said(parts)
+            )),
+        };
+        // Those that have it elsewhere are one click away.
+        let elsewhere = self.parts.reached_everywhere();
+        let everywhere = (reached.is_some() && !is_whole && elsewhere > looked.len()).then(|| {
+            Button::quiet(
+                "look-reach-everywhere",
+                format!("All {elsewhere} that have it"),
+            )
+            .tooltip("Choose them (M)")
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.parts.choose_reached();
+                view.chose_by_hand(cx);
+            }))
+        });
+        let said = said.map(|said| {
+            div()
+                .flex()
+                .items_center()
+                .flex_wrap()
+                .gap_x(space::SM)
+                .px(space::SM)
+                .pb(px(4.0))
+                .child(sentence("look-reach-said", said, cx))
+                .children(everywhere)
+        });
+        // A value given goes to all that the look changes.
+        let many = match reached.is_none() && worn.len() > 1 {
+            true => worn.len(),
+            false => parts,
+        };
+        let mixed = self
+            .stacking
+            .on()
+            .is_none()
+            .then(|| mixed_said(&values, many))
+            .flatten()
+            .map(|said| {
+                let line = div().px(space::SM).pt(px(4.0));
+                line.child(sentence("look-mixed-said", said, cx))
+            });
+        let controls = self.look_controls(values, window, cx);
+        let around = div()
+            .id("part-controls-around")
+            .track_focus(&self.changing.focus)
+            .flex()
+            .flex_col()
+            .px(px(6.0))
+            .pt(px(4.0))
+            .pb(px(10.0))
+            .on_hover(cx.listener(|view, is_there, _, cx| {
+                if *is_there && !view.changing.is_judged {
+                    view.changing.is_judged = true;
+                    cx.notify();
+                }
+            }))
+            .child(reach_line)
+            .children(said)
+            .child(controls)
+            .children(mixed);
+        Some(around.into_any_element())
+    }
+
+    /// What the look changes: one material, said by its colour and its name, or a choice of all of
+    /// them or one.
+    fn reach_line(
+        &mut self,
+        worn: &[Material],
+        reach: Option<&str>,
+        values: Values,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = palette(cx);
+        let line = div()
+            .flex()
+            .items_center()
+            .gap(space::SM)
+            .min_h(px(LINE))
+            .px(space::SM);
+        if worn.len() < 2 {
+            let name = worn.first().map(|it| it.name.clone()).unwrap_or_default();
+            let material = div()
+                .id("look-material")
+                .role(Role::Label)
+                .aria_label(name.clone())
+                .flex()
+                .items_center()
+                .gap(space::SM)
+                .min_w_0()
+                .text_size(px(12.5))
+                .text_color(colors.text)
+                .child(swatch(colour_of(values.tint.value), cx))
+                .child(name)
+                .test_support();
+            return line.child(material);
         }
-        let most = px(most + (self.changing.beside - most) * squeezed);
+        // Each with its colour as it is now.
+        let colour = |material: &Material| {
+            let values = self.trials.values(&material.pieces, None);
+            values.map(|values| colour_of(values.tint.value))
+        };
+        let mut options = vec![SelectOption::new(
+            ALL_MATERIALS,
+            format!("All {} materials", worn.len()),
+        )];
+        for material in worn {
+            let option = SelectOption::new(option_key(&material.key), material.name.clone());
+            options.push(match colour(material) {
+                Some(colour) => option.swatch(colour),
+                None => option,
+            });
+        }
+        let at = reach.and_then(|key| worn.iter().position(|it| it.key == key));
+        let keys: Vec<String> = worn.iter().map(|it| it.key.clone()).collect();
+        let view = cx.weak_entity();
+        let select = Select::new("look-reach", options, at.map_or(0, |at| at + 1)).on_choose(
+            move |at, _, cx| {
+                let key = at.checked_sub(1).and_then(|at| keys.get(at).cloned());
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| view.narrow_look(key, cx));
+            },
+        );
+        line.child(div().flex_1().min_w_0().child(select))
+    }
+
+    /// The look changes one of its materials, or all of them again. What is chosen stays, and so does
+    /// the camera.
+    fn narrow_look(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        self.parts.narrow(key);
+        self.changing.fold();
+        self.stack_of_another();
+        self.textures_of_another(cx);
+        cx.notify();
+    }
+
+    /// The layers, the texture and the numbers of a look.
+    fn look_controls(
+        &mut self,
+        values: Values,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let as_opened = Said::AsOpened;
         let is_dressed = self.texturing.wearing.as_ref();
         let is_dressed = is_dressed.is_some_and(|wearing| wearing.is_changed);
@@ -362,14 +504,11 @@ impl ModelView {
             window,
             cx,
         );
-        let controls = div()
+        div()
             .relative()
             .flex_none()
             .flex()
             .flex_col()
-            .px(px(6.0))
-            .pt(px(4.0))
-            .pb(px(10.0))
             .child(stack)
             .child(presence("part-layer-there", values.layer.is_some(), layer))
             .child(
@@ -431,30 +570,6 @@ impl ModelView {
                         .child(metal_back),
                     ),
             )
-            .child(self.measure_part(false));
-        let scroll = &self.changing.scroll;
-        let area = ScrollArea::new("part-controls", scroll, most).fading(palette(cx).side);
-        // The numbers scroll with the controls: in a low panel, they take nothing from them. They
-        // are not measured with them either, or the settings would fold for numbers.
-        let inside = div()
-            .flex()
-            .flex_col()
-            .child(controls)
-            .children(self.numbers(cx))
-            .children(self.made_of(cx))
-            .children(self.used_by(cx));
-        let area = FollowFocus::new("part-controls", scroll, area.child(inside));
-        let around = div()
-            .id("part-controls-around")
-            .track_focus(&self.changing.focus)
-            .on_hover(cx.listener(|view, is_there, _, cx| {
-                if *is_there && !view.changing.is_judged {
-                    view.changing.is_judged = true;
-                    cx.notify();
-                }
-            }))
-            .child(area);
-        Some(around.into_any_element())
     }
 
     /// What only a layer has: its strength, and where it is on the shape.
@@ -532,7 +647,7 @@ impl ModelView {
             // The view may be closed.
             let _ = view.update(cx, |view, cx| view.measure_pattern(change, cx));
         });
-        if let Some(word) = pattern.word {
+        if let Some(word) = pattern_word(&pattern) {
             slider = slider.mixed(word);
         }
         self.put_back_by_key("part-pattern-line", Setting::Pattern(Said::AsOpened), cx)
@@ -559,7 +674,8 @@ impl ModelView {
     fn put_back(&mut self, setting: Setting, cx: &mut Context<Self>) {
         self.changing.is_judged = true;
         let on = self.stacking.on();
-        self.trials.put_back(&self.parts.targets(), on, setting);
+        self.trials
+            .put_back(&self.parts.look_targets(), on, setting);
         cx.notify();
     }
 
@@ -633,7 +749,12 @@ impl ModelView {
                 };
                 let _ = told.update(cx, |view, cx| view.tell_change(change, cx));
             });
-        if let Some(word) = tint.word {
+        // Its colours are said by how many there are.
+        let word = match tint.spread {
+            Some(Spread { kinds, .. }) if kinds > 1 => Some(format!("{kinds} colours").into()),
+            _ => tint.word.map(SharedString::from),
+        };
+        if let Some(word) = word {
             row = row.mixed(word);
         }
         row
@@ -686,10 +807,88 @@ fn share_row(
     if let Some(opened) = share.opened {
         slider = slider.mark(hundredths(opened));
     }
-    if let Some(word) = share.word {
+    if let Some(word) = share_word(&share) {
         slider = slider.mixed(word);
     }
     control_line(label, share.is_changed, slider, cx)
+}
+
+/// What a slider says for a share: both its ends when its values are not alike, `0.35–0.95` read
+/// as `35–95 %`.
+fn share_word(share: &Shown<Share>) -> Option<SharedString> {
+    match share.spread {
+        Some(Spread { low, high, .. }) if low != high => {
+            Some(format!("{:.0}–{:.0} %", hundredths(low), hundredths(high)).into())
+        }
+        _ => share.word.map(SharedString::from),
+    }
+}
+
+/// The same for a pattern: `0.30–1.00 m`.
+fn pattern_word(pattern: &Shown<Length>) -> Option<SharedString> {
+    match pattern.spread {
+        Some(Spread { low, high, .. }) if low != high => {
+            let low = metres_said(low);
+            let low = low.trim_end_matches(" m");
+            Some(format!("{low}–{}", metres_said(high)).into())
+        }
+        _ => pattern.word.map(SharedString::from),
+    }
+}
+
+/// What a number of the look that is mixed stands for, under the controls: the first of them that
+/// is. `many` is how many things a value given goes to.
+fn mixed_said(values: &Values, many: usize) -> Option<String> {
+    let pattern = values.pattern.as_ref().filter(|it| it.spread.is_some());
+    let shares = [values.roughness, values.metallic];
+    let share = shares.into_iter().find(|it| it.spread.is_some());
+    let word = match pattern {
+        Some(pattern) => pattern_word(pattern),
+        None => share.as_ref().and_then(share_word),
+    }?;
+    Some(format!(
+        "{word} says that they are not alike. A value given there goes to all {many}."
+    ))
+}
+
+/// `1 part`, `3 parts`.
+fn parts_said(count: usize) -> String {
+    match count {
+        1 => "1 part".to_owned(),
+        many => format!("{many} parts"),
+    }
+}
+
+/// A faint line that says something of the look.
+fn sentence(id: &'static str, said: String, cx: &App) -> impl IntoElement {
+    div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label(SharedString::from(said.clone()))
+        .text_size(px(11.5))
+        .line_height(px(16.0))
+        .text_color(palette(cx).mute)
+        .child(said)
+        .test_support()
+}
+
+/// The colour of a material, beside its name.
+fn swatch(colour: Hsla, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .size(px(12.0))
+        .rounded_full()
+        .bg(colour)
+        .border_1()
+        .border_color(palette(cx).line)
+}
+
+/// The key of a material among the options of the reach: one that is no material has a word.
+fn option_key(key: &str) -> SharedString {
+    match key {
+        "" => NO_MATERIAL.into(),
+        key => key.to_owned().into(),
+    }
 }
 
 /// The name of a setting, then what changes it.
