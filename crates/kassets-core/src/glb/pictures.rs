@@ -285,6 +285,7 @@ impl<'a> Images<'a> {
         let mut sources: HashMap<usize, Rgba16Image> = HashMap::new();
         let mut deep = false;
         let mut first = None;
+        let mut without_alpha = None;
         for from in channels {
             let Source::Of { texture, .. } = from else {
                 continue;
@@ -300,43 +301,55 @@ impl<'a> Images<'a> {
                 self.lost.push(what);
                 return Ok(None);
             };
+            let [red, green, blue] = Source::colour(texture, Channel::Rgb);
+            if channels == [red, green, blue, Source::Whole]
+                && times.by == [1.0; 4]
+                && matches!(decoded, DynamicImage::ImageRgba8(_))
+            {
+                // Nothing to work out, and the one picture of a model is too large to be held in 16 bits.
+                without_alpha = Some(DynamicImage::ImageRgb8(decoded.into_rgb8()));
+                break;
+            }
             let color = decoded.color();
             deep |= color.bytes_per_pixel() / color.channel_count() > 1;
             sources.insert(texture, decoded.into_rgba16());
         }
-        let width = sources.values().map(|s| s.width()).max().unwrap_or(1);
-        let height = sources.values().map(|s| s.height()).max().unwrap_or(1);
-        let tables = [0, 1, 2, 3].map(|channel| times.table(channel));
-        let value = |from: Source, x: u32, y: u32| {
-            match from {
-                Source::Whole => u16::MAX,
-                Source::Of { texture, channel } => {
-                    let source = &sources[&texture];
-                    // The nearest pixel: no value is made up.
-                    let near = |at: u32, here: u32, there: u32| {
-                        (u64::from(at) * u64::from(there) / u64::from(here)) as u32
-                    };
-                    let x = near(x, width, source.width());
-                    let y = near(y, height, source.height());
-                    source.get_pixel(x, y).0[channel]
+        let worked_out = || {
+            let width = sources.values().map(|s| s.width()).max().unwrap_or(1);
+            let height = sources.values().map(|s| s.height()).max().unwrap_or(1);
+            let tables = [0, 1, 2, 3].map(|channel| times.table(channel));
+            let value = |from: Source, x: u32, y: u32| {
+                match from {
+                    Source::Whole => u16::MAX,
+                    Source::Of { texture, channel } => {
+                        let source = &sources[&texture];
+                        // The nearest pixel: no value is made up.
+                        let near = |at: u32, here: u32, there: u32| {
+                            (u64::from(at) * u64::from(there) / u64::from(here)) as u32
+                        };
+                        let x = near(x, width, source.width());
+                        let y = near(y, height, source.height());
+                        source.get_pixel(x, y).0[channel]
+                    }
                 }
+            };
+            let pixels: Rgba16Image = ImageBuffer::from_fn(width, height, |x, y| {
+                Rgba([0, 1, 2, 3].map(|at| {
+                    let value = value(channels[at], x, y);
+                    let table = tables[at].as_ref();
+                    table.map_or(value, |table| table[usize::from(value)])
+                }))
+            });
+            let picture = DynamicImage::ImageRgba16(pixels);
+            let is_whole = channels[3] == Source::Whole && times.by[3] == 1.0;
+            match (deep, is_whole) {
+                (false, false) => DynamicImage::ImageRgba8(picture.to_rgba8()),
+                (false, true) => DynamicImage::ImageRgb8(picture.to_rgb8()),
+                (true, false) => picture,
+                (true, true) => DynamicImage::ImageRgb16(picture.to_rgb16()),
             }
         };
-        let pixels: Rgba16Image = ImageBuffer::from_fn(width, height, |x, y| {
-            Rgba([0, 1, 2, 3].map(|at| {
-                let value = value(channels[at], x, y);
-                let table = tables[at].as_ref();
-                table.map_or(value, |table| table[usize::from(value)])
-            }))
-        });
-        let picture = DynamicImage::ImageRgba16(pixels);
-        let is_whole = channels[3] == Source::Whole && times.by[3] == 1.0;
-        let picture = match (deep, is_whole) {
-            (false, false) => DynamicImage::ImageRgba8(picture.to_rgba8()),
-            (false, true) => DynamicImage::ImageRgb8(picture.to_rgb8()),
-            (true, false) => picture,
-            (true, true) => DynamicImage::ImageRgb16(picture.to_rgb16()),
-        };
+        let picture = without_alpha.unwrap_or_else(worked_out);
         let Some(bytes) = png(&picture) else {
             let what = "a picture could not be made".to_owned();
             return Err(WriteError::Model(what));

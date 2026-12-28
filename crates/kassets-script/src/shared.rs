@@ -11,10 +11,10 @@ use kassets_core::export::one::{self, Pictures};
 use kassets_core::export::painting::{self, Contents, Run};
 use kassets_core::layout::{self, Picture};
 use kassets_core::made_of::MadeOf;
-use kassets_core::model::{Model, TextureSource, Transparency};
+use kassets_core::model::{Model, TextureSource};
 use kassets_core::solids::Detail;
 
-use crate::words::{plain, quoted};
+use crate::words::plain;
 use crate::{Asked, Chosen, Given, Made};
 
 /// How long the runs of the settings of one picture may take together: as long as those that
@@ -228,26 +228,6 @@ impl Shared {
         };
         let layout = picture.layout.as_ref();
         let layout = layout.map_err(|why| format!("one picture is not laid: {why}"))?;
-        // Refused before anything is painted.
-        for (model, islands) in models.iter().zip(&ranges) {
-            for island in &picture.islands[islands.clone()] {
-                let surface = &model.meshes[island.mesh].surfaces[island.surface];
-                let material = surface.material.and_then(|at| model.materials.get(at));
-                let Some(material) = material else {
-                    continue;
-                };
-                let what = match material.transparency {
-                    Transparency::Blend => "seen through",
-                    Transparency::Cutout(_) => "cut out",
-                    Transparency::Opaque if material.transmission > 0.0 => "seen through",
-                    Transparency::Opaque => continue,
-                };
-                let material = quoted(&material.name);
-                return Err(format!(
-                    "the material {material} is {what}: one picture does not hold it yet"
-                ));
-            }
-        }
         said.extend(picture.halved(name));
         let distances = Distances::of(&models, picture.asked, still_wanted);
         let distances = distances.map_err(|why| format!("its distances are not painted: {why}"))?;
