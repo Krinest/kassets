@@ -41,7 +41,8 @@ impl Pose {
     /// The box of both models, or of the one that is there.
     pub(super) fn both(&self) -> Bounds {
         match &self.company {
-            Some(company) => company.both(&self.bounds),
+            // On the ground of the model, which is not always its lowest point.
+            Some(company) => self.bounds.and(company.bounds(&self.standing())),
             None => self.framed_bounds(),
         }
     }

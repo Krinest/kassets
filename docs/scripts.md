@@ -1094,8 +1094,8 @@ were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
 2. **What did not change is not made again**: a picture whose file is the same, by its real path, its date and its
    size, is neither read, nor decoded, nor sent to the card again, as long as a model that has it is there. It
    leaves with the last of them.
-3. **What is known to change is not computed during the gesture**: the small pictures and the masks of the layers
-   wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
+3. **What is known to change is not computed during the gesture**: the small pictures, the masks of the layers
+   and how far each piece is from the others wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
    and the others come over the images that follow.
 4. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
    shape: a wheel does not change when the back leans. `:warp` is left out, as its function cannot be
@@ -1105,6 +1105,9 @@ were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
 6. Small pictures of the library are made from the light one, once the project is trusted.
 
 A script that takes too long is said after half a second, with `Stop`.
+
+**A model that follows the hand by jerks says why** with `KASSETS_TIMES=1` in the environment: the window then
+writes [one line for each pose](window.md#the-times) on its error output, step by step, to send with an issue.
 
 ## What becomes of what exists
 

@@ -64,6 +64,8 @@ pub enum OnLimits {
     Count,
     /// This model has to be shown.
     LookAt(PathBuf),
+    /// The model that is shown was measured again once nothing moved.
+    Judged,
 }
 
 impl EventEmitter<OnLimits> for ModelView {}

@@ -159,6 +159,9 @@ pub struct Pose {
     /// not known.
     pub factor: Option<f64>,
     bounds: Bounds,
+    /// The lowest point of all the shapes a hand gave the model since it was framed: what stands on
+    /// the ground stands there, and the ground does not go up with a part.
+    ground: f32,
     /// The width of the picture over its height.
     aspect: f32,
     free: Free,
@@ -202,6 +205,7 @@ impl Default for Pose {
             file: SharedString::default(),
             factor: None,
             bounds,
+            ground: bounds.min.y,
             aspect: 1.0,
             free: Free {
                 camera,
@@ -238,6 +242,7 @@ impl Pose {
         self.growing = None;
         self.alone = None;
         self.bounds = bounds;
+        self.ground = bounds.min.y;
         self.was_whole = None;
         self.frame();
         self.goal = self.wanted();
@@ -250,6 +255,7 @@ impl Pose {
     pub fn reshape(&mut self, bounds: Bounds) {
         self.growing = None;
         self.bounds = bounds;
+        self.ground = bounds.min.y;
         self.was_whole = None;
         if self.free.named.is_some() {
             self.frame();
@@ -265,11 +271,24 @@ impl Pose {
     pub fn hold(&mut self, bounds: Bounds) {
         self.was_whole.get_or_insert(self.is_whole());
         self.bounds = bounds;
+        self.ground = self.ground.min(bounds.min.y);
     }
 
     /// The same model has another shape, for its script is typed: nothing moves.
     pub fn stay(&mut self, bounds: Bounds) {
         self.bounds = bounds;
+        self.ground = self.ground.min(bounds.min.y);
+    }
+
+    /// The ground is the lowest point of the model as it is now, as when it was framed first: what
+    /// was tried before is gone.
+    pub fn stand_anew(&mut self) {
+        self.ground = self.bounds.min.y;
+    }
+
+    /// The height of the ground.
+    pub fn ground(&self) -> f32 {
+        self.ground
     }
 
     /// The hand is away. The camera steps back when the model left the picture, from the same side;
@@ -684,7 +703,8 @@ impl Pose {
         }
         // The same as `ka render --view eye-level`.
         let eyes = self.eyes();
-        Camera::at_eye_level(
+        Camera::at_eye_level_over(
+            self.ground,
             &self.bounds,
             self.eyes.yaw,
             eyes.height,
@@ -734,7 +754,9 @@ impl Pose {
     fn around(&self) -> Bounds {
         // The other model is what tells the size: nobody stands beside the two.
         match self.has_sizes && self.company.is_none() {
-            true => self.bounds.and(Beside::of(&self.bounds).bounds()),
+            true => self
+                .bounds
+                .and(self.on_ground(Beside::of(&self.bounds)).bounds()),
             false => self.both(),
         }
     }
@@ -743,13 +765,27 @@ impl Pose {
         let around = self.around();
         let (middle, far) = (middle(&around), Vec3::splat(radius(&around) * ASIDE));
         let mut target = target.clamp(middle - far, middle + far);
-        target.y = target.y.max(self.bounds.min.y);
+        target.y = target.y.max(self.ground);
         target
     }
 
     /// The least height of the eye.
     fn lowest(&self) -> f32 {
-        self.bounds.min.y + radius(&self.bounds) * ABOVE_GROUND
+        self.ground + radius(&self.bounds) * ABOVE_GROUND
+    }
+
+    /// The same thing, on the ground.
+    fn on_ground(&self, mut beside: Beside) -> Beside {
+        beside.place.y = self.ground;
+        beside
+    }
+
+    /// The box of the model, down to the ground.
+    pub fn standing(&self) -> Bounds {
+        Bounds {
+            min: self.bounds.min.with_y(self.ground),
+            max: self.bounds.max,
+        }
     }
 }
 
@@ -1294,6 +1330,41 @@ mod tests {
             self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             low + (high - low) * (self.0 >> 8) as f32 / (1 << 24) as f32
         }
+    }
+
+    #[test]
+    fn what_is_beside_stands_on_the_same_ground() {
+        // An arm that hangs from a joint, then is raised by a hand.
+        let down = Bounds {
+            min: Vec3::new(-0.15, -1.0, -0.15),
+            max: Vec3::new(0.15, 0.15, 0.15),
+        };
+        let up = Bounds {
+            min: Vec3::new(-0.15, -0.2, -0.15),
+            max: Vec3::new(1.0, 0.15, 0.15),
+        };
+        let (mut pose, at) = pose(down);
+        pose.act(Act::Sizes, Duration::ZERO, at);
+        pose.hold(up);
+        pose.step_back(at);
+        assert_eq!(pose.ground(), -1.0);
+        let later = after(at, Duration::from_secs(5));
+        // The reference.
+        let beside = pose.beside(later.now).expect("sizes");
+        assert_eq!(beside.place.y, -1.0);
+        // The model that is compared.
+        let company = Company {
+            size: Vec3::splat(0.5),
+            is_beside: true,
+        };
+        pose.keep_company(Some(company), later);
+        assert_eq!(pose.standing().min.y, -1.0);
+        assert_eq!(pose.both().min.y, -1.0);
+        // The eyes, at their height above it.
+        pose.act(Act::EyeLevel, Duration::ZERO, later);
+        let eye = pose.camera(after(later, Duration::from_secs(5)).now).eye();
+        let height = pose.eyes().height;
+        assert!((eye.y - (height - 1.0)).abs() < 1e-4, "{eye}");
     }
 
     #[test]

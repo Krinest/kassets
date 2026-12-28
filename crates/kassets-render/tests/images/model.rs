@@ -672,6 +672,32 @@ fn a_picture_that_is_slid_is_the_same_beside() {
 }
 
 #[test]
+fn a_ground_that_is_given_is_the_one_of_the_shadow() {
+    let block = block(Vec3::new(-0.3, 0.5, -0.3), Vec3::new(0.3, 1.0, 0.3));
+    let prepared = prepare(&model([(block, grey(0.5))]));
+    let camera = Camera::framing(&prepared.bounds.unwrap(), 25.0, 25.0, 1.5);
+    let own = Request::new(camera, 240, 160);
+    let lower = Request {
+        ground: Some(0.0),
+        ..own
+    };
+    let same = Request {
+        ground: Some(0.5),
+        ..own
+    };
+    // One scene, from a ground to the other and back.
+    let pictures = draw_each(&prepared, [lower, own, lower, same]);
+    let [lower, own, again, same] = &pictures[..] else {
+        unreachable!()
+    };
+    let changed = |one: &Picture, other: &Picture| Difference::between(one, other).unwrap().changed;
+    assert!(changed(lower, own) > 100, "{}", changed(lower, own));
+    assert_eq!(changed(lower, again), 0);
+    // Its own lowest point is the ground it has without one.
+    assert_eq!(changed(own, same), 0);
+}
+
+#[test]
 fn what_is_beside_a_model_does_not_change_it() {
     for (side, reference) in [(1.0, Reference::Person), (0.1, Reference::Can)] {
         let low = Vec3::new(-0.5, 0.0, -0.5) * side;

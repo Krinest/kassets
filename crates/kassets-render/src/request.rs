@@ -16,8 +16,11 @@ pub struct Request {
     pub inside: f32,
     pub background: Background,
     pub textures: Filter,
-    /// The shadow of the model on the ground, which is at its lowest point.
+    /// The shadow of the model on the ground, which is at its lowest point unless `ground` says.
     pub shadow: bool,
+    /// The height of the ground, in the space of the model as it is drawn. None for its lowest point:
+    /// a window keeps a ground lower than that while the model moves, which one picture never does.
+    pub ground: Option<f32>,
     /// Lines on the ground every 10 cm, stronger every metre.
     pub grid: bool,
     /// Something of a known size, with its own shadow. The model is drawn as without it.
@@ -40,6 +43,7 @@ impl Request {
             background: Background::Studio,
             textures: Filter::Smooth,
             shadow: true,
+            ground: None,
             grid: false,
             beside: None,
             growth: Growth::default(),

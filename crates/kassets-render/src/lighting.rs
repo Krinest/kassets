@@ -5,6 +5,7 @@
 //! comes back is lit already.
 
 use std::cell::RefCell;
+use std::mem::offset_of;
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable, bytes_of};
@@ -110,6 +111,8 @@ struct State {
     /// Whether its maps were drawn before a piece was hidden, or shown again.
     is_old: bool,
     making: Option<Making>,
+    /// The one a picture gave it, else its own.
+    ground: Option<f32>,
 }
 
 /// A light whose maps are being drawn, and what comes next: a triangle of a piece, in a map.
@@ -259,6 +262,23 @@ impl Lighting {
     #[cfg(test)]
     pub fn forget_asked(&self) -> usize {
         self.asked.take()
+    }
+
+    /// What the model hides of the light of the ground, then its shadow, as `lights` says.
+    fn draw_ground(&self, common: &Common) -> Option<wgpu::SubmissionIndex> {
+        let mut encoder = common.device.create_command_encoder(&Default::default());
+        let mut pass = whole_pass(&mut encoder, "hidden", &self.hidden);
+        pass.set_pipeline(&common.pipelines.hidden);
+        pass.set_bind_group(0, &self.lights_group, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        let mut pass = whole_pass(&mut encoder, "ground", &self.ground);
+        pass.set_pipeline(&common.pipelines.ground);
+        pass.set_bind_group(0, &self.lights_group, &[]);
+        pass.set_bind_group(1, &self.hidden_group, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        common.queue.submit([encoder.finish()])
     }
 
     /// Pieces were hidden, or shown again: every map has to be drawn again. Until then the ones
@@ -519,7 +539,7 @@ impl Scene {
         let Light { yaw, pitch } = main.light;
         let mut lights = LightsValues::zeroed();
         lights.center = self.half_map();
-        lights.ground = self.ground;
+        lights.ground = state.ground.unwrap_or(self.ground);
         lights.reach = self.radius * GROUND_REACH;
         // A pixel and a half of a map: less, and a surface would be in its own shadow.
         lights.lift = 1.5 * 2.0 * lights.center[3] / lighting.side as f32;
@@ -540,25 +560,33 @@ impl Scene {
         for (map, ray) in main.rays(state.around) {
             lights.rays[map] = RayValues::of(&ray);
         }
-        let queue = &common.queue;
-        queue.write_buffer(&lighting.lights, 0, bytes_of(&lights));
-
-        let mut encoder = common.device.create_command_encoder(&Default::default());
-        let mut pass = whole_pass(&mut encoder, "hidden", &lighting.hidden);
-        pass.set_pipeline(&common.pipelines.hidden);
-        pass.set_bind_group(0, &lighting.lights_group, &[]);
-        pass.draw(0..3, 0..1);
-        drop(pass);
-        let mut pass = whole_pass(&mut encoder, "ground", &lighting.ground);
-        pass.set_pipeline(&common.pipelines.ground);
-        pass.set_bind_group(0, &lighting.lights_group, &[]);
-        pass.set_bind_group(1, &lighting.hidden_group, &[]);
-        pass.draw(0..3, 0..1);
-        drop(pass);
-        let step = queue.submit([encoder.finish()]);
+        common
+            .queue
+            .write_buffer(&lighting.lights, 0, bytes_of(&lights));
+        let step = lighting.draw_ground(common);
         state.is_old = false;
         state.shown = Some(main);
         step
+    }
+
+    /// Stands on this ground from now on, or on its lowest point with None. The light of the ground is
+    /// drawn again for it; the maps of the model stay as they are.
+    pub(crate) fn stand_on(&self, common: &Common, ground: Option<f32>) {
+        let ground = ground.filter(|ground| *ground != self.ground);
+        let state = &mut *self.lighting.state.borrow_mut();
+        if state.ground == ground {
+            return;
+        }
+        state.ground = ground;
+        // A light that has yet to be shown, or whose maps are being drawn, takes it when it is shown.
+        if state.shown.is_none() || state.making.is_some() {
+            return;
+        }
+        let height = ground.unwrap_or(self.ground);
+        let place = offset_of!(LightsValues, ground) as u64;
+        let lights = &self.lighting.lights;
+        common.queue.write_buffer(lights, place, bytes_of(&height));
+        self.lighting.draw_ground(common);
     }
 
     /// Draws the next maps, up to so many triangles: a map of a huge model takes several goes. Gives

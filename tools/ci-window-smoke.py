@@ -2576,16 +2576,17 @@ def settings(binary, folder, home, environment, mouse, theme=""):
 
 
 def play(binary, folder, home, environment, mouse, theme=""):
-    """Plays the setting of the barrier of the documents: the button at rest, the arm on its way, then
-    where it was once it is stopped."""
+    """Plays the setting of the barrier of the documents: its line at rest, its menu, the arm on its way,
+    then where it was once it is stopped."""
     opened = pathlib.Path(home, "play")
     opened.mkdir()
     shutil.copy(ASSETS.parent / "docs/scripts/barrier.luau", opened / "barrier.luau")
     before = (opened / "barrier.luau").read_bytes()
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     trials = pathlib.Path(home, "kassets/trials")
-    # Its only line, under the head of the panel and the title of the settings, and its button: before the
-    # arrow that gives a setting back, each of them as wide as a button of an icon, between gaps of 8.
+    # Its only line, under the head of the panel and the title of the settings, and the square that stops it:
+    # before the arrow that gives a setting back, each of them as wide as a button of an icon, between gaps
+    # of 8.
     button = (WIDTH - 14 - 28 - 8 - 14, 163 + 15)
     with Kassets(binary, folder, environment, opened, has_panel=True) as window:
         window.key("Down")
@@ -2603,7 +2604,14 @@ def play(binary, folder, home, environment, mouse, theme=""):
         rest = window.shot(f"play-rest{theme}")
         window.is_idle()
 
-        click(mouse, *button)
+        # Nothing on the line offers it: its menu does, by the right button.
+        name = WIDTH - PANEL + 40, button[1]
+        mouse.move(*name)
+        mouse.right()
+        time.sleep(1)
+        window.glance(f"play-menu{theme}")
+        # Its only entry, right under the pointer.
+        click(mouse, name[0] + 30, name[1] + 22)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         drawn = len(window.drawn())
         until("the arm on its way", 60, lambda: len(window.drawn()) > drawn + 2)
@@ -2863,7 +2871,7 @@ def references(binary, folder, home, environment, mouse, theme=""):
     row, over, keep = HEIGHT - BAR - 23, 95, WIDTH - 34
 
     def files():
-        return {path: path.read_bytes() for path in opened.glob("kassets/references/*")}
+        return {path: path.read_bytes() for path in opened.glob("kassets/references/[!.]*")}
 
     def text():
         return next(iter(opened.glob("kassets/references/*.toml"))).read_text()

@@ -94,6 +94,14 @@ fn weight(facts: &Facts) -> usize {
 }
 
 impl Limiting {
+    /// What was measured of a model since it was kept, known by its facts.
+    fn judged(&mut self, (facts, measures): (Arc<Facts>, Arc<Measures>)) {
+        let known = self.models.iter_mut();
+        if let Some(known) = known.rev().find(|it| Arc::ptr_eq(&it.facts, &facts)) {
+            known.measures = measures;
+        }
+    }
+
     fn keep(&mut self, known: Known) {
         if let Some(at) = self.models.iter().position(|it| it.path == known.path) {
             let before = self.models.remove(at);
@@ -319,7 +327,18 @@ impl Library {
             OnLimits::Save(sets) => self.save_limits(sets.clone(), cx),
             OnLimits::Count => self.count_over(cx),
             OnLimits::LookAt(path) => self.look_at(path, window, cx),
+            OnLimits::Judged => self.judged(cx),
         }
+    }
+
+    /// What is known of the model that is shown is what was measured of it once nothing moved.
+    fn judged(&mut self, cx: &mut Context<Self>) {
+        let shown = self.view.read(cx).shown();
+        let Some(shown) = shown.map(|shown| (shown.facts.clone(), shown.measures.clone())) else {
+            return;
+        };
+        self.limiting.judged(shown);
+        self.count_over(cx);
     }
 
     /// Counts the models that go over what the page says now. The count of what it said before is

@@ -131,8 +131,20 @@ impl Camera {
         distance: f32,
         field_of_view: f32,
     ) -> Self {
+        Self::at_eye_level_over(bounds.min.y, bounds, yaw, height, distance, field_of_view)
+    }
+
+    /// The same over a ground that is lower than the model.
+    pub fn at_eye_level_over(
+        ground: f32,
+        bounds: &Bounds,
+        yaw: f32,
+        height: f32,
+        distance: f32,
+        field_of_view: f32,
+    ) -> Self {
         let target = center(bounds);
-        let above = bounds.min.y + height - target.y;
+        let above = ground + height - target.y;
         Self {
             target,
             yaw,
