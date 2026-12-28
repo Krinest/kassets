@@ -3626,7 +3626,7 @@ def inscribed(binary, folder, home, environment, mouse, theme=""):
         window.key("p")
         window.shot(f"inscribed-written{theme}")
         drawn_by("a wider chair", lambda: click(mouse, line + 50, width))
-        drawn_by("a chair that leans", lambda: click(mouse, line + 70, lean))
+        drawn_by("a chair that leans", lambda: click(mouse, line + 60, lean))
         drawn_by("a chair without arms", lambda: click(mouse, line + 15, arms))
         mouse.move(WIDTH // 2, 120)
         window.shot(f"inscribed-tried{theme}")

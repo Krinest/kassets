@@ -741,6 +741,8 @@ impl ModelView {
             div()
                 .flex_none()
                 .size(look().sizes.icon_button)
+                // Its icon has room around it already: what is saved goes to the slider.
+                .mx(-space::SM)
                 .child(button),
         )
     }
