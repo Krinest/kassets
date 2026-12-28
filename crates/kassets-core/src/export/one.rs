@@ -2,6 +2,7 @@
 //! are written as their distances ask, with three sets of coordinates: the picture, the distances and
 //! the metres.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use glam::{Affine2, DVec2, Vec2, Vec3, Vec4};
@@ -11,7 +12,7 @@ use super::Seen;
 use crate::distances::Setting;
 use crate::layout::{Layout, Picture};
 use crate::model::{
-    Channel, Map, Material, Mesh, Model, Part, Surface, Texture, TextureSource, Wrap,
+    Channel, Map, Material, Mesh, Model, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
 
 /// The sets of coordinates of a mesh in one picture, in this order.
@@ -127,13 +128,74 @@ fn laid(surface: &Surface, corners: &[Option<[Vec2; 3]>], spots: &[Option<Vec2>]
 }
 
 /// The pictures of one material, as PNG files: the colour, the normals, then occlusion, roughness and
-/// metal, and the distances, which no material of glTF reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// metal, and the distances, which no material of glTF reads. With them, how the materials painted in
+/// them are drawn: each way is a material of its own, which reads the same pictures.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Pictures {
     pub colour: Vec<u8>,
     pub normals: Vec<u8>,
     pub orm: Vec<u8>,
     pub distances: Vec<u8>,
+    pub drawn: Vec<Drawn>,
+}
+
+/// How a material is drawn in one picture. A material seen through or cut out keeps a material of its
+/// own: in the one material, the whole model would be sorted and drawn as glass, or each of its pixels
+/// tested.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drawn {
+    Opaque,
+    SeenThrough,
+    /// By this threshold of the opacity.
+    CutOut(f32),
+}
+
+impl Drawn {
+    pub fn of(material: &Material) -> Self {
+        match material.transparency {
+            Transparency::Opaque => Self::Opaque,
+            Transparency::Blend => Self::SeenThrough,
+            Transparency::Cutout(threshold) => Self::CutOut(threshold),
+        }
+    }
+
+    /// The order their materials are written in, which never changes: the opaque one, the one seen
+    /// through, then those cut out from the lowest threshold.
+    pub fn order(&self, other: &Self) -> Ordering {
+        let rank = |drawn: &Self| match drawn {
+            Self::Opaque => (0, 0.0),
+            Self::SeenThrough => (1, 0.0),
+            Self::CutOut(threshold) => (2, *threshold),
+        };
+        let ((one, at), (other, other_at)) = (rank(self), rank(other));
+        one.cmp(&other).then(at.total_cmp(&other_at))
+    }
+
+    /// The material that draws so, from the one material of the model, `chair`: `chair - seen
+    /// through`, `chair - cut out 0.5`. The opacity is in the alpha of the picture of its colour.
+    fn material(self, one: &Material) -> Material {
+        let through = || {
+            let colour = one.base_color_map.clone()?;
+            Some(Map {
+                channel: Channel::Alpha,
+                ..colour
+            })
+        };
+        let (what, transparency) = match self {
+            Self::Opaque => return one.clone(),
+            Self::SeenThrough => ("seen through".to_owned(), Transparency::Blend),
+            Self::CutOut(threshold) => (
+                format!("cut out {threshold}"),
+                Transparency::Cutout(threshold),
+            ),
+        };
+        Material {
+            name: format!("{} - {what}", one.name),
+            opacity_map: through(),
+            transparency,
+            ..one.clone()
+        }
+    }
 }
 
 /// The name of the picture of the distances, beside the file, by its content: every export of the
@@ -150,8 +212,10 @@ pub fn distances_file(name: &str, bytes: &[u8]) -> String {
 }
 
 /// Gives the model as it is seen its one material, named `name`, which reads the pictures: they are
-/// moved into it, those of the distances left out. The surfaces of each mesh become one: it is drawn
-/// at once.
+/// moved into it, those of the distances left out. A material seen through or cut out is one of its
+/// own beside it, with the same pictures, and every file of the picture has the same materials. The
+/// surfaces of each mesh become one for each material: it is drawn at once, or in as few draws as
+/// they are.
 pub fn dress(seen: &mut Seen, name: &str, pictures: Pictures) {
     let map = |texture, channel| {
         Some(Map {
@@ -181,16 +245,39 @@ pub fn dress(seen: &mut Seen, name: &str, pictures: Pictures) {
         source: TextureSource::Embedded(bytes),
         found: None,
     };
+    let mut drawn = pictures.drawn;
+    if drawn.is_empty() {
+        drawn.push(Drawn::Opaque);
+    }
+    // What each material of the model becomes: the first when it is not painted.
+    let becomes = |at: Option<usize>| {
+        let material = super::material_of(&seen.model, at);
+        drawn
+            .iter()
+            .position(|it| *it == Drawn::of(material))
+            .unwrap_or(0)
+    };
+    let meshes = seen.model.meshes.iter().map(|mesh| {
+        let surfaces = mesh.surfaces.iter();
+        surfaces.map(|it| becomes(it.material)).collect::<Vec<_>>()
+    });
+    let becoming: Vec<Vec<usize>> = meshes.collect();
     let model = &mut seen.model;
-    model.materials = vec![one];
+    model.materials = drawn.iter().map(|it| it.material(&one)).collect();
     model.textures = vec![
         texture("colour", pictures.colour),
         texture("normals", pictures.normals),
         texture("occlusion roughness metal", pictures.orm),
     ];
-    for mesh in &mut model.meshes {
-        let surfaces = std::mem::take(&mut mesh.surfaces);
-        mesh.surfaces = joined(surfaces).into_iter().collect();
+    for (mesh, becoming) in model.meshes.iter_mut().zip(becoming) {
+        let mut surfaces: Vec<Vec<Surface>> = vec![Vec::new(); drawn.len()];
+        let taken = std::mem::take(&mut mesh.surfaces);
+        for (surface, material) in taken.into_iter().zip(becoming) {
+            surfaces[material].push(surface);
+        }
+        let surfaces = surfaces.into_iter().enumerate();
+        let joined = surfaces.filter_map(|(material, surfaces)| joined(surfaces, material));
+        mesh.surfaces = joined.collect();
     }
 }
 
@@ -216,8 +303,8 @@ pub(crate) fn kept_whole(material: &Material) -> Option<&Map> {
     is_it.then_some(map)
 }
 
-/// The surfaces of a mesh in one, of the one material. None when it has none.
-fn joined(surfaces: Vec<Surface>) -> Option<Surface> {
+/// The surfaces of a mesh in one, of the material `material`. None when it has none.
+fn joined(surfaces: Vec<Surface>, material: usize) -> Option<Surface> {
     let has_colours = surfaces.iter().any(|it| !it.colours.is_empty());
     let has_tangents = surfaces.iter().all(|it| !it.tangents.is_empty());
     let mut surfaces = surfaces.into_iter();
@@ -231,7 +318,7 @@ fn joined(surfaces: Vec<Surface>) -> Option<Surface> {
         }
     };
     fill(&mut one);
-    one.material = Some(0);
+    one.material = Some(material);
     for mut surface in surfaces {
         fill(&mut surface);
         let first = one.positions.len() as u32;
