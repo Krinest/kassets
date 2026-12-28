@@ -553,7 +553,7 @@ impl ModelLimits {
             measures.memory = memory();
         }
         if is_limited(Kind::Apart) {
-            measures.measure_apart(model);
+            measures.measure_apart(model, facts);
         }
         let mut findings = self.judge_measured(file, facts, &measures);
         match &picture.layout {
