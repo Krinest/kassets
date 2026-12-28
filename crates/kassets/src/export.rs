@@ -20,7 +20,7 @@ use crate::asked::{Asked, Making, Opened};
 use crate::inspect::counted;
 use crate::named::{ENDING, Named};
 use crate::output::{self, Code, Failure, shown};
-use crate::picture::{self, Runs};
+use crate::picture::{self, Beside, Runs};
 use crate::script::Script;
 use crate::trust;
 use crate::validate::listable;
@@ -147,7 +147,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
                 volumes,
                 ..glb::Options::default()
             };
-            glb::write(&made.seen.model, to, &options)
+            glb::write_beside(&made.seen.model, to, &options, &made.beside)
         };
         let written = written.map_err(|error| refused(to, &ExportError::Model(error)))?;
         lost.extend(written.lost);
@@ -165,7 +165,8 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         };
         let target = exports.target(&made.origin, &file, is_named);
         let (at, before) = target.map_err(|error| refused(Path::new(&file), &error))?;
-        let written = exports.write(&made.origin, &at, before.as_ref(), &made.seen.model);
+        let model = &made.seen.model;
+        let written = exports.write_beside(&made.origin, &at, before.as_ref(), model, &made.beside);
         let written = written.map_err(|error| refused(Path::new(&file), &error))?;
         let Written {
             export,
@@ -232,6 +233,8 @@ fn line_of(opened: &Opened, part: usize) -> Option<(PathBuf, u32)> {
 struct Made {
     origin: Origin,
     seen: Seen,
+    /// What goes beside the file: the distances of one picture.
+    beside: Beside,
     findings: Vec<Finding>,
     lost: Vec<String>,
 }
@@ -278,7 +281,7 @@ impl Made {
         }
 
         let findings = Facts::of(asked.model, &opened.reading, &opened.folder)?.findings;
-        let seen = match runs {
+        let (seen, beside) = match runs {
             Some(runs) => in_picture(asked, opened, runs)?,
             None => {
                 let mut seen = seen(asked, opened)?;
@@ -287,21 +290,22 @@ impl Made {
                 } else if !opened.numbers.is_empty() {
                     seen.lost.push(picture::NO_NUMBERS.to_owned());
                 }
-                seen
+                (seen, Beside::new())
             }
         };
         Ok(Self {
             origin,
             lost: seen.lost.clone(),
             seen,
+            beside,
             findings,
         })
     }
 }
 
-/// The model with its changes in its one picture, as a file holds it. The parts that they say and
-/// that are gone are said on the error output.
-fn in_picture(asked: &Asked, opened: &Opened, runs: Runs) -> Result<Seen, Failure> {
+/// The model with its changes in its one picture, as a file holds it, and what goes beside it. The
+/// parts that they say and that are gone are said on the error output.
+fn in_picture(asked: &Asked, opened: &Opened, runs: Runs) -> Result<(Seen, Beside), Failure> {
     let model = &opened.reading.model;
     let places = Places::of(model);
     for gone in variants::gone(model, &places, &opened.known, &opened.changes) {
@@ -666,7 +670,8 @@ fn write_again(
         let opened = asked.open_script(&script)?;
         let to_fbx = is_fbx(Path::new(&entry.file));
         let made = Made::of(exports, &asked, (&script, &opened), to_fbx)?;
-        let written = exports.write(&made.origin, &entry.file, Some(export), &made.seen.model);
+        let (model, beside) = (&made.seen.model, &made.beside);
+        let written = exports.write_beside(&made.origin, &entry.file, Some(export), model, beside);
         let written = written.map_err(|error| refused(Path::new(&entry.file), &error))?;
         let mut lost = made.lost;
         lost.extend(written.lost);

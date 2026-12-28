@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use glam::{Affine2, DVec2, Vec2, Vec3, Vec4};
+use sha2::{Digest, Sha256};
 
 use super::Seen;
 use crate::distances::Setting;
@@ -133,6 +134,19 @@ pub struct Pictures {
     pub normals: Vec<u8>,
     pub orm: Vec<u8>,
     pub distances: Vec<u8>,
+}
+
+/// The name of the picture of the distances, beside the file, by its content: every export of the
+/// script `name` that shares the picture names it the same, `chair-1a2b3c4d5e6f_distances.png`.
+pub fn distances_file(name: &str, bytes: &[u8]) -> String {
+    let kept = |c: char| match c.is_ascii_alphanumeric() || c == '-' {
+        true => c,
+        false => '_',
+    };
+    let name: String = name.chars().take(48).map(kept).collect();
+    let number = Sha256::digest(bytes);
+    let number: String = number.iter().take(6).map(|b| format!("{b:02x}")).collect();
+    format!("{name}-{number}_distances.png")
 }
 
 /// Gives the model as it is seen its one material, named `name`, which reads the pictures. The

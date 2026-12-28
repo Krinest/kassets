@@ -429,10 +429,10 @@ struct Out {
 }
 
 impl Out {
-    /// `pictures` is the folder of those of an FBX, beside it.
+    /// `pictures` is the folder of those of an FBX, beside it, where the files of `beside` go too.
     fn of_model(
         file: &Path,
-        model: &Model,
+        (model, more): (&Model, &[(String, Vec<u8>)]),
         pictures: &str,
         volumes: Volumes,
     ) -> Result<Self, ExportError> {
@@ -452,6 +452,12 @@ impl Out {
             beside,
             lost,
         } = made.map_err(ExportError::Model)?;
+        let mut beside = beside;
+        for (name, bytes) in more {
+            if beside.iter().all(|(known, _)| known != name) {
+                beside.push((name.clone(), bytes.clone()));
+            }
+        }
         let beside = beside.into_iter();
         let beside = beside.map(|(name, bytes)| (format!("{pictures}/{name}"), bytes));
         // The writers keep the names as they are, those that two parts share too.
@@ -1090,7 +1096,20 @@ impl Exports {
         before: Option<&Export>,
         model: &Model,
     ) -> Result<Written, ExportError> {
-        self.write_with(origin, file, before, model, |_| {})
+        self.write_with(origin, file, before, model, &[], |_| {})
+    }
+
+    /// The same, with these files among its pictures beside it, by their names: the distances of
+    /// one picture, which a GLB does not hold.
+    pub fn write_beside(
+        &self,
+        origin: &Origin,
+        file: &str,
+        before: Option<&Export>,
+        model: &Model,
+        beside: &[(String, Vec<u8>)],
+    ) -> Result<Written, ExportError> {
+        self.write_with(origin, file, before, model, beside, |_| {})
     }
 
     /// `meanwhile` is what happens just before a file takes its place: nothing, but for a test.
@@ -1100,6 +1119,7 @@ impl Exports {
         file: &str,
         before: Option<&Export>,
         model: &Model,
+        beside: &[(String, Vec<u8>)],
         meanwhile: impl FnMut(&Path),
     ) -> Result<Written, ExportError> {
         // Beside each model, in the folder of the models, the pictures of all of them are in one: their
@@ -1114,7 +1134,12 @@ impl Exports {
             pictures: beside,
             parts,
             lost,
-        } = Out::of_model(Path::new(file), model, &pictures, self.volumes_of(model)?)?;
+        } = Out::of_model(
+            Path::new(file),
+            (model, beside),
+            &pictures,
+            self.volumes_of(model)?,
+        )?;
         // From the folder of the file, then from the root of the project.
         let pictures: BTreeSet<String> = beside.iter().map(|(path, _)| path.clone()).collect();
         let from_root = |path: &str| {
@@ -1907,7 +1932,7 @@ mod tests {
             let before = exports.before(origin, "chair.glb", true).unwrap();
             let mut placed = 0;
             let cut = catch_unwind(AssertUnwindSafe(|| {
-                exports.write_with(origin, "chair.glb", before.as_ref(), model, |_| {
+                exports.write_with(origin, "chair.glb", before.as_ref(), model, &[], |_| {
                     placed += 1;
                     assert!(placed <= rank, "cut");
                 })
@@ -1958,7 +1983,7 @@ mod tests {
         };
         let origin = exports.origin(&inputs).unwrap();
         let file = root.join("chair.glb");
-        let written = exports.write_with(&origin, "chair.glb", None, &named("one"), |_| {
+        let written = exports.write_with(&origin, "chair.glb", None, &named("one"), &[], |_| {
             fs::write(&file, "mine").unwrap();
         });
         assert!(
@@ -1977,7 +2002,7 @@ mod tests {
         let before = fs::read(&file).unwrap();
         let record = root.join(one.record_path());
         let two = named("two");
-        let written = exports.write_with(&origin, "chair.glb", Some(&one), &two, |path| {
+        let written = exports.write_with(&origin, "chair.glb", Some(&one), &two, &[], |path| {
             if path == record {
                 fs::write(path, "mine").unwrap();
             }

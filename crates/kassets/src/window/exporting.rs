@@ -410,7 +410,7 @@ pub fn write(
         };
         // First: what changes while the pictures are read is then seen.
         let origin: Origin = exports.origin(&inputs).map_err(said)?;
-        let (seen, not_there) = match runs {
+        let (seen, not_there, beside) = match runs {
             Some(runs) => {
                 let name = made
                     .script
@@ -422,7 +422,8 @@ pub fn write(
                 if !go_on() {
                     return Ok(None);
                 }
-                (seen.map_err(|why| sentence(&why))?, Vec::new())
+                let (seen, beside) = seen.map_err(|why| sentence(&why))?;
+                (seen, Vec::new(), beside)
             }
             None => {
                 let (model, not_there) = zones::on(&made.made.reading.model, &changes);
@@ -435,7 +436,7 @@ pub fn write(
                 } else if !made.made.numbers.is_empty() {
                     seen.lost.push(sentence(picture::NO_NUMBERS));
                 }
-                (seen, not_there)
+                (seen, not_there, picture::Beside::new())
             }
         };
         let (file, before) = match order {
@@ -447,7 +448,7 @@ pub fn write(
         }
         let is_new = before.is_none();
         // By the same door as the command line.
-        let written = exports.write(&origin, &file, before.as_ref(), &seen.model);
+        let written = exports.write_beside(&origin, &file, before.as_ref(), &seen.model, &beside);
         let written = written.map_err(said)?;
         let mut lost = seen.lost;
         lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));

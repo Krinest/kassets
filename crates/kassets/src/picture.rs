@@ -20,6 +20,9 @@ pub const NOT_IN_FBX: &str =
 pub const NO_NUMBERS: &str =
     "a number for the engine is written in one picture only: `picture` in ka.model asks for it";
 
+/// The files that go beside a GLB, in the folder of its pictures, by their names.
+pub type Beside = Vec<(String, Vec<u8>)>;
+
 /// The runs of the settings that share the picture of a script, before anything is painted.
 pub struct Runs {
     shared: Shared,
@@ -57,7 +60,8 @@ impl Runs {
     }
 
     /// The model `shown` as a file holds it: in the picture, with its changes, in one material named
-    /// `name`. What it does not hold is in its `lost`. Takes seconds for a large model: away from the
+    /// `name`, and the picture of its distances, which goes beside it. What it does not hold is in its
+    /// `lost`. Takes seconds for a large model: away from the
     /// window. An error says in a sentence why it is not made.
     pub fn seen(
         mut self,
@@ -66,7 +70,7 @@ impl Runs {
         changes: &Changes,
         folder: &Folder,
         still_wanted: &dyn Fn() -> bool,
-    ) -> Result<Seen, String> {
+    ) -> Result<(Seen, Beside), String> {
         let limits = Limits::default();
         let laid = self.shared.in_picture(shown, name, &limits, still_wanted)?;
         let mut said = laid.said;
@@ -114,6 +118,8 @@ impl Runs {
         one::dress(&mut seen, name, &laid.pictures);
         said.append(&mut seen.lost);
         seen.lost = said;
-        Ok(seen)
+        let distances = laid.pictures.distances;
+        let file = one::distances_file(name, &distances);
+        Ok((seen, vec![(file, distances)]))
     }
 }

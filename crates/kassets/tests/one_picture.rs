@@ -260,3 +260,44 @@ fn inspect_and_export_say_that_the_density_is_halved() {
         text(&output.stderr)
     );
 }
+
+#[test]
+fn the_distances_are_a_picture_beside_the_glb() {
+    let project = Project::new();
+    let output = project.run(&["export", "crate.luau", "--json"]);
+    ended(&output, 0);
+    let record = document(&output)["record"].as_str().unwrap().to_owned();
+    let beside = |folder: &str| {
+        let names = fs::read_dir(project.at(folder)).unwrap();
+        let names = names.map(|it| it.unwrap().file_name().to_string_lossy().into_owned());
+        names.collect::<Vec<_>>()
+    };
+    let names = beside("crate_textures");
+    assert_eq!(names.len(), 1, "{names:?}");
+    let name = &names[0];
+    assert!(
+        name.starts_with("crate-") && name.ends_with("_distances.png"),
+        "{name}"
+    );
+    let path = format!("crate_textures/{name}");
+    let picture = image::open(project.at(&path)).unwrap();
+    assert_eq!(picture.color(), image::ColorType::Rgb8);
+    // A plain picture that the GLB does not name: it looks right without it.
+    assert_eq!(project.images("crate.glb").len(), 3);
+    let record = fs::read_to_string(project.at(&record)).unwrap();
+    assert!(record.contains(&path), "{record}");
+
+    // Every setting that shares the picture has the same distances.
+    let output = project.run(&[
+        "export",
+        "crate.luau",
+        "--set",
+        "lid=true",
+        "--to",
+        "lid.glb",
+    ]);
+    ended(&output, 0);
+    assert_eq!(beside("lid_textures"), names);
+    let bytes = |path: &str| fs::read(project.at(path)).unwrap();
+    assert_eq!(bytes(&format!("lid_textures/{name}")), bytes(&path));
+}
