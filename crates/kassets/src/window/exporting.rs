@@ -468,7 +468,8 @@ pub fn lost(
     if go_on() {
         // As the project says its files hold the volumes.
         let exports = Exports::of(folder);
-        let volumes = exports.map_or(glb::Volumes::default(), |it| it.volumes());
+        let volumes = exports.ok().and_then(|it| it.volumes().ok());
+        let volumes = volumes.unwrap_or_default();
         lost.extend(glb::lost(&seen.model, volumes).ok()?);
     }
     Some(lost)

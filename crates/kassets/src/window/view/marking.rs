@@ -32,6 +32,8 @@ const AXIS: f32 = 26.0;
 const LINE: f32 = 2.0;
 /// That of the outline of a volume, which is only there to be found again.
 const OUTLINE: f32 = 1.0;
+/// The edges of the outlines of the volumes in one picture: past them, a shape has the box around it.
+const MOST_OUTLINED: usize = 20_000;
 /// What is around a line, for it to be seen on something dark.
 const HALO: f32 = 4.5;
 /// The width of a point, and of the ring that is a pivot.
@@ -231,17 +233,27 @@ impl ModelView {
             let depth = seen.depth(place);
             is_in.then_some(Mark { at, axes, depth })
         };
-        let outline = |part: &Part| {
+        let outline = |part: &Part, left: &mut usize| {
             let mut edges = Vec::new();
             if let Some(volume) = &part.volume {
-                // Those of a shape are found once, when it is made: their number is bounded.
+                // Those of a shape are found once, when it is made: their number is bounded, and so is
+                // that of all the shapes of a picture.
+                let own = volume.outline();
+                let own = match left.checked_sub(own.len()) {
+                    Some(now) => {
+                        *left = now;
+                        own
+                    }
+                    None => volume.box_outline(),
+                };
                 let at = |end: Vec3| grown(part.world.transform_point3(end));
-                for [from, to] in volume.outline().iter() {
+                for [from, to] in own.iter() {
                     edges.extend(seen.line(at(*from), at(*to)));
                 }
             }
             edges
         };
+        let mut left = MOST_OUTLINED;
 
         let tree = self.parts.tree().clone();
         let looks = self.trials.looks();
@@ -266,7 +278,7 @@ impl ModelView {
             }
             // Its edges are drawn on their own: a large volume may cross the picture far from its
             // point. They count in no limit of the names, and take no click.
-            let edges = outline(part);
+            let edges = outline(part, &mut left);
             #[cfg(test)]
             {
                 let drawn: Vec<_> = edges.iter().map(|edge| edge.map(in_window)).collect();

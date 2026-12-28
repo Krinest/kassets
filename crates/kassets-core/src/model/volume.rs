@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glam::Vec3;
 
-use super::{Mesh, Model, Surface};
+use super::{Bounds, Mesh, Model, Surface};
 use crate::report::quoted;
 
 /// A shape of fewer triangles has all its edges drawn: a few flat faces say little by their sharp
@@ -18,6 +18,9 @@ const SHARP_DEGREES: f32 = 40.0;
 /// The edges of one outline. Those that bend most are kept: a shape of ten thousand triangles does not
 /// make the window slow.
 const MOST_EDGES: usize = 2_000;
+/// The triangles of the shapes of one model whose edges are sought, at most: seeking them takes some
+/// 300 bytes a triangle for a moment. Past them, a shape is outlined by the box around it.
+pub const MOST_OUTLINED: usize = 1_000_000;
 
 /// What a point carries, in its own space, around its pivot: see
 /// [`Part::volume`](super::Part::volume).
@@ -36,8 +39,11 @@ pub struct VolumeShape {
     /// Its surfaces have no material, no texture coordinates, no tangents and no colours.
     pub mesh: Mesh,
     /// The edges that the window draws, in the space of the part: those that are not smooth, and the
-    /// open ones, or all of them for a shape of a few triangles. At most [`MOST_EDGES`].
+    /// open ones, or all of them for a shape of a few triangles. At most [`MOST_EDGES`]. The twelve
+    /// of the box around it past [`MOST_OUTLINED`].
     pub outline: Vec<[Vec3; 2]>,
+    /// The box around it, along the axes of the part.
+    pub bounds: Bounds,
 }
 
 /// How a file holds the volumes.
@@ -53,22 +59,29 @@ pub enum Volumes {
 
 impl VolumeShape {
     /// Of a mesh as a script or a file gives it: only its corners and its light are kept.
-    pub fn of(mesh: &Mesh) -> Self {
-        let surfaces = mesh.surfaces.iter().map(|surface| Surface {
-            material: None,
-            positions: surface.positions.clone(),
-            normals: surface.normals.clone(),
-            tangents: Vec::new(),
-            uv_sets: Vec::new(),
-            colours: Vec::new(),
-            triangles: surface.triangles.clone(),
+    /// `outlined` counts the triangles of the shapes of one model that were outlined so far: past
+    /// [`MOST_OUTLINED`], the outline is that of the box around the shape.
+    pub fn new(mut mesh: Mesh, outlined: &mut usize) -> Self {
+        for surface in &mut mesh.surfaces {
+            surface.material = None;
+            surface.tangents = Vec::new();
+            surface.uv_sets = Vec::new();
+            surface.colours = Vec::new();
+        }
+        let bounds = mesh.bounds().unwrap_or(Bounds {
+            min: Vec3::ZERO,
+            max: Vec3::ZERO,
         });
-        let mesh = Mesh {
-            name: mesh.name.clone(),
-            surfaces: surfaces.collect(),
+        let all = outlined.saturating_add(mesh.triangle_count());
+        let outline = if all <= MOST_OUTLINED {
+            *outlined = all;
+            outline(&mesh)
+        } else {
+            box_edges(corners(bounds.min, bounds.max))
         };
         Self {
-            outline: outline(&mesh),
+            outline,
+            bounds,
             mesh,
         }
     }
@@ -79,7 +92,7 @@ impl Volume {
     pub fn size(&self) -> Vec3 {
         match self {
             Self::Box(size) => *size,
-            Self::Shape(shape) => shape.mesh.bounds().map_or(Vec3::ZERO, |it| it.size()),
+            Self::Shape(shape) => shape.bounds.size(),
         }
     }
 
@@ -97,27 +110,24 @@ impl Volume {
             return None;
         };
         let half = *size / 2.0;
-        Some(std::array::from_fn(|at| {
-            let side = |bit: usize| if (at >> bit) & 1 == 0 { -1.0 } else { 1.0 };
-            half * Vec3::new(side(0), side(1), side(2))
-        }))
+        Some(corners(-half, half))
     }
 
     /// The edges that are drawn of it, in the space of its part.
     pub fn outline(&self) -> Cow<'_, [[Vec3; 2]]> {
         match self {
             Self::Shape(shape) => Cow::Borrowed(&shape.outline),
-            Self::Box(_) => {
-                let corners = self.corners().unwrap_or_default();
-                let mut edges = Vec::with_capacity(12);
-                // Each corner to those that are one side away from it, once.
-                for from in 0..corners.len() {
-                    for side in [1, 2, 4].into_iter().filter(|side| from & side == 0) {
-                        edges.push([corners[from], corners[from | side]]);
-                    }
-                }
-                Cow::Owned(edges)
+            Self::Box(_) => Cow::Owned(box_edges(self.corners().unwrap_or_default())),
+        }
+    }
+
+    /// The twelve edges of the box around it, in the space of its part: for who cannot draw them all.
+    pub fn box_outline(&self) -> Cow<'_, [[Vec3; 2]]> {
+        match self {
+            Self::Shape(shape) => {
+                Cow::Owned(box_edges(corners(shape.bounds.min, shape.bounds.max)))
             }
+            Self::Box(_) => self.outline(),
         }
     }
 
@@ -132,6 +142,18 @@ impl Volume {
 }
 
 impl Model {
+    /// The shapes of its volumes, each once however many parts carry it.
+    pub fn volume_shapes(&self) -> Vec<&VolumeShape> {
+        let mut known = HashSet::new();
+        let shapes = self.parts.iter().filter_map(|part| match &part.volume {
+            Some(Volume::Shape(shape)) => Some(&**shape),
+            _ => None,
+        });
+        shapes
+            .filter(|shape| known.insert(*shape as *const VolumeShape))
+            .collect()
+    }
+
     /// The second of two volumes that have one name under one part, and what is said of them: as
     /// meshes in a file, nothing else tells them apart.
     pub fn same_volumes(&self) -> Option<(usize, String)> {
@@ -152,6 +174,29 @@ impl Model {
         }
         None
     }
+}
+
+/// Those of `x` from `min` to `max`, then `y`, then `z`, as the bits of their index.
+fn corners(min: Vec3, max: Vec3) -> [Vec3; 8] {
+    std::array::from_fn(|at| {
+        let side = |bit: usize, min: f32, max: f32| if (at >> bit) & 1 == 0 { min } else { max };
+        Vec3::new(
+            side(0, min.x, max.x),
+            side(1, min.y, max.y),
+            side(2, min.z, max.z),
+        )
+    })
+}
+
+fn box_edges(corners: [Vec3; 8]) -> Vec<[Vec3; 2]> {
+    let mut edges = Vec::with_capacity(12);
+    // Each corner to those that are one side away from it, once.
+    for from in 0..corners.len() {
+        for side in [1, 2, 4].into_iter().filter(|side| from & side == 0) {
+            edges.push([corners[from], corners[from | side]]);
+        }
+    }
+    edges
 }
 
 fn box_mesh(size: Vec3, name: &str) -> Mesh {
@@ -256,8 +301,8 @@ mod tests {
             // Outward: the turn of its corners points away from the middle of the box.
             assert!((b - a).cross(c - a).dot(middle) > 0.0, "{triangle:?}");
         }
-        let shape = VolumeShape::of(&mesh);
-        assert_eq!(shape.mesh.bounds().unwrap().size(), volume.size());
+        let shape = VolumeShape::new(mesh.into_owned(), &mut 0);
+        assert_eq!(shape.bounds.size(), volume.size());
         // Few triangles: all their edges, diagonals of the faces included.
         assert_eq!(shape.outline.len(), 18);
         assert_eq!(volume.outline().len(), 12);
@@ -290,11 +335,43 @@ mod tests {
     #[test]
     fn a_large_shape_is_outlined_by_its_sharp_and_open_edges_and_never_too_many() {
         // Flat: its rim alone.
-        let flat = VolumeShape::of(&sheet(100, false));
+        let flat = VolumeShape::new(sheet(100, false), &mut 0);
         assert_eq!(flat.outline.len(), 400);
         // Folded everywhere: the sharpest ones, as many as may be drawn, the open ones first.
-        let folded = VolumeShape::of(&sheet(100, true));
+        let folded = VolumeShape::new(sheet(100, true), &mut 0);
         assert_eq!(folded.outline.len(), MOST_EDGES);
-        assert_eq!(folded, VolumeShape::of(&sheet(100, true)));
+        assert_eq!(folded, VolumeShape::new(sheet(100, true), &mut 0));
+    }
+
+    #[test]
+    fn past_the_triangles_that_a_model_outlines_a_shape_is_outlined_by_its_box() {
+        // As though other shapes of the model had been outlined: room for 300 triangles more.
+        let mut outlined = MOST_OUTLINED - 300;
+        let first = VolumeShape::new(sheet(10, true), &mut outlined);
+        assert_eq!(outlined, MOST_OUTLINED - 100);
+        assert!(first.outline.len() > 12, "{}", first.outline.len());
+        // 200 triangles would be too many: its box alone, and nothing more is counted.
+        let second = VolumeShape::new(sheet(10, true), &mut outlined);
+        assert_eq!((second.outline.len(), outlined), (12, MOST_OUTLINED - 100));
+        assert_eq!(second.bounds.size(), Vec3::new(10.0, 1.0, 10.0));
+        assert_eq!(
+            Volume::Shape(Arc::new(second.clone())).box_outline(),
+            second.outline
+        );
+        let ends = second.outline.iter().flatten();
+        assert!(ends.clone().any(|it| *it == Vec3::ZERO));
+        assert!(ends.clone().any(|it| *it == Vec3::new(10.0, 1.0, 10.0)));
+        // A smaller one still is, after it.
+        let small = VolumeShape::new(Volume::Box(Vec3::ONE).mesh("").into_owned(), &mut outlined);
+        assert_eq!((small.outline.len(), outlined), (18, MOST_OUTLINED - 88));
+    }
+
+    #[test]
+    fn the_size_of_a_shape_is_kept_when_it_is_made() {
+        let mut shape = VolumeShape::new(sheet(3, true), &mut 0);
+        // Its mesh is not gone over again: many parts may carry it, and it may be large.
+        shape.mesh.surfaces.clear();
+        let volume = Volume::Shape(Arc::new(shape));
+        assert_eq!(volume.size(), Vec3::new(3.0, 1.0, 3.0));
     }
 }

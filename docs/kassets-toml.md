@@ -296,8 +296,9 @@ and in which format. It is written by hand: no command writes it.
   record once it is no longer used.
 - **When the table is not understood**, a model that nobody names is not written, and it is said with the line: a
   line that is not one of these, a folder that is not a text, a format that is neither, or `volumes` that is not
-  `"meshes"`. `--to` still writes, and
-  the records of a folder of the models out of the project are not understood meanwhile.
+  `"meshes"`. `--to` still writes a model without volumes; one that has some is refused, as they would be written as
+  points without a word. `--all` says of no export that it is out of date, and writes none again: whether it is,
+  nobody can tell. The records of a folder of the models out of the project are not understood meanwhile.
 - A record says a file of the folder of the models from the root of the project, `../Assets/Models/parts/Tyre/Tyre.fbx`
   when it is out of it. It is understood only under the folder that the table names now: a record that says any
   other place out of the project leads to nothing, and is not understood.

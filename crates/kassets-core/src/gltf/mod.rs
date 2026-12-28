@@ -629,7 +629,8 @@ impl Reader<'_> {
             let what = "its place is not a number, or is far too large";
             Problem::damaged(format!("nodes[{}]", origin[part]), what)
         })?;
-        take_volumes(&mut parts, &mut meshes, &part_of, &marked);
+        let memory = &mut self.data.memory;
+        take_volumes(&mut parts, &mut meshes, &part_of, &marked, memory)?;
         for (node, part) in origin.into_iter().zip(part_of) {
             let Some(part) = part else { continue };
             self.part_of_node.insert(node, part);

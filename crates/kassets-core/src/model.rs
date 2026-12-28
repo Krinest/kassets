@@ -28,10 +28,12 @@ use glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
 use crate::Folder;
 use crate::changes::Changes;
 use crate::content::Number;
+use crate::memory::Memory;
+use crate::report::Problem;
 
 mod volume;
 
-pub use volume::{Volume, VolumeShape, Volumes};
+pub use volume::{MOST_OUTLINED, Volume, VolumeShape, Volumes};
 
 /// Farther than this, in metres, a place is a mistake. The square of it is still a number.
 pub(crate) const FARTHEST: f32 = 1e12;
@@ -752,32 +754,56 @@ pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<(Vec<Part>, P
 
 /// Makes the mesh of each object that a file marks as a volume that volume, once [`tree`] gave their
 /// parts: `marked` holds those objects. It was read and bounded as any other. A mesh that no part shows
-/// any more goes, so that nothing that goes over the meshes meets it.
+/// any more goes, so that nothing that goes over the meshes meets it; one that a drawn part shows too
+/// is copied, and the copy is taken from `memory`.
 pub(crate) fn take_volumes(
     parts: &mut [Part],
     meshes: &mut Vec<Mesh>,
     part_of: &PartOf,
     marked: &[usize],
-) {
+    memory: &mut Memory,
+) -> Result<(), Problem> {
+    let mut is_volume = vec![false; parts.len()];
+    let marked = marked
+        .iter()
+        .filter_map(|&object| part_of.get(object).copied().flatten());
+    let marked: Vec<usize> = marked.filter(|&part| parts[part].mesh.is_some()).collect();
+    if marked.is_empty() {
+        return Ok(());
+    }
+    marked.iter().for_each(|&part| is_volume[part] = true);
+    let mut is_shown = vec![false; meshes.len()];
+    let drawn = parts
+        .iter()
+        .zip(&is_volume)
+        .filter(|(_, is_volume)| !**is_volume);
+    for mesh in drawn.filter_map(|(part, _)| part.mesh) {
+        is_shown[mesh] = true;
+    }
     let mut shapes: HashMap<usize, Arc<VolumeShape>> = HashMap::new();
-    for &object in marked {
-        let Some(part) = part_of.get(object).copied().flatten() else {
-            continue;
-        };
+    let mut outlined = 0;
+    for part in marked {
         let Some(mesh) = parts[part].mesh.take() else {
             continue;
         };
-        let shape = shapes
-            .entry(mesh)
-            .or_insert_with(|| Arc::new(VolumeShape::of(&meshes[mesh])));
-        parts[part].volume = Some(Volume::Shape(Arc::clone(shape)));
-    }
-    if shapes.is_empty() {
-        return;
-    }
-    let mut is_shown = vec![false; meshes.len()];
-    for mesh in parts.iter().filter_map(|part| part.mesh) {
-        is_shown[mesh] = true;
+        let shape = match shapes.get(&mesh) {
+            Some(shape) => Arc::clone(shape),
+            None => {
+                let taken = if is_shown[mesh] {
+                    let bytes = meshes[mesh].surfaces.iter().map(|it| {
+                        (it.positions.len() + it.normals.len() + it.triangles.len()) * 12
+                    });
+                    memory.take(&parts[part].name, bytes.sum(), 1)?;
+                    corners_of(&meshes[mesh])
+                } else {
+                    std::mem::take(&mut meshes[mesh])
+                };
+                let shape = Arc::new(VolumeShape::new(taken, &mut outlined));
+                shapes.insert(mesh, Arc::clone(&shape));
+                shape
+            }
+        };
+        parts[part].volume = Some(Volume::Shape(shape));
     }
     let mut now = vec![None; meshes.len()];
     let mut kept = Vec::with_capacity(meshes.len());
@@ -790,6 +816,21 @@ pub(crate) fn take_volumes(
     *meshes = kept;
     for part in parts.iter_mut() {
         part.mesh = part.mesh.and_then(|mesh| now[mesh]);
+    }
+    Ok(())
+}
+
+/// A copy of what a volume keeps of a mesh: its corners and its light.
+fn corners_of(mesh: &Mesh) -> Mesh {
+    let surfaces = mesh.surfaces.iter().map(|surface| Surface {
+        positions: surface.positions.clone(),
+        normals: surface.normals.clone(),
+        triangles: surface.triangles.clone(),
+        ..Surface::default()
+    });
+    Mesh {
+        name: mesh.name.clone(),
+        surfaces: surfaces.collect(),
     }
 }
 

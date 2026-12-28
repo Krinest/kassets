@@ -112,7 +112,10 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
     };
     let opened = asked.open_script(&script)?;
     let made = Made::of(&exports, &asked, &opened)?;
-    let volumes = exports.volumes();
+    // With a table that is not understood, a model that has volumes is refused: as points, they would
+    // be lost.
+    let volumes = exports.volumes_of(&made.seen.model);
+    let volumes = volumes.map_err(|error| refused(model, &error))?;
     if volumes == glb::Volumes::Meshes
         && let Some((at, what)) = made.seen.model.same_volumes()
     {

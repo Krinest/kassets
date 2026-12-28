@@ -79,8 +79,9 @@ pub struct Exports {
     models: Result<Option<Models>, String>,
     /// The format of those models.
     is_fbx: bool,
-    /// How every file of the project holds its volumes.
-    volumes: Volumes,
+    /// How every file of the project holds its volumes. Not when the table is not understood: none is
+    /// then said out of date for it, nor written again without them.
+    volumes: Result<Volumes, String>,
 }
 
 /// The folder of the models of a project.
@@ -476,13 +477,12 @@ impl Exports {
                 volumes,
             }) => {
                 let models = models.map(|it| models_at(project.root(), &it));
-                (models.transpose(), is_fbx, volumes)
+                (models.transpose(), is_fbx, Ok(volumes))
             }
-            Err(error) => (
-                Err(format!("{}: {error}", project::FILE)),
-                false,
-                Volumes::default(),
-            ),
+            Err(error) => {
+                let why = format!("{}: {error}", project::FILE);
+                (Err(why.clone()), false, Err(why))
+            }
         };
         Ok(Self {
             root: whole(&project).ok_or(KeptError::NotUtf8)?,
@@ -500,9 +500,22 @@ impl Exports {
         self.project.root()
     }
 
-    /// How the project says its files hold the volumes.
-    pub fn volumes(&self) -> Volumes {
-        self.volumes
+    /// How the project says its files hold the volumes, or why nobody can tell.
+    pub fn volumes(&self) -> Result<Volumes, String> {
+        self.volumes.clone()
+    }
+
+    /// How the file of a model holds its volumes. When the table is not understood, one that has some is
+    /// not written: as points, they would be lost.
+    pub fn volumes_of(&self, model: &Model) -> Result<Volumes, ExportError> {
+        match &self.volumes {
+            Ok(volumes) => Ok(*volumes),
+            Err(why) if model.parts.iter().any(|it| it.volume.is_some()) => {
+                let why = format!("{why}: its volumes would be points, and it is not written");
+                Err(ExportError::Models(why))
+            }
+            Err(_) => Ok(Volumes::default()),
+        }
     }
 
     /// The whole path of a file that a record says: from the root of the project, or in the folder of
@@ -726,7 +739,7 @@ impl Exports {
             &export.settings,
             export.detail,
             &export.sources,
-            self.volumes,
+            self.volumes.clone()?,
         );
         match made {
             Ok(made) => Ok(made == export.made),
@@ -861,7 +874,8 @@ impl Exports {
             inputs.settings,
             inputs.detail,
             &sources,
-            self.volumes,
+            // A model without volumes is written whatever the table says of them: see `write`.
+            self.volumes.clone().unwrap_or_default(),
         );
         Ok(Origin {
             script: kept::path_in(self.root(), inputs.script).ok_or(KeptError::NotUtf8)?,
@@ -1100,7 +1114,7 @@ impl Exports {
             pictures: beside,
             parts,
             lost,
-        } = Out::of_model(Path::new(file), model, &pictures, self.volumes)?;
+        } = Out::of_model(Path::new(file), model, &pictures, self.volumes_of(model)?)?;
         // From the folder of the file, then from the root of the project.
         let pictures: BTreeSet<String> = beside.iter().map(|(path, _)| path.clone()).collect();
         let from_root = |path: &str| {

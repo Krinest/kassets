@@ -30,7 +30,7 @@ use glam::{DMat4, DQuat, DVec3, Vec3};
 use ufbx::{
     Allocator, AllocatorOpts, CoordinateAxes, Element, ElementType, ErrorType, FileFormat,
     IndexErrorHandling, InheritMode, LoadOpts, MirrorAxis, Node, PivotHandling, Prop, PropFlags,
-    Scene, SceneRoot, SpaceConversion, WarningType,
+    PropType, Scene, SceneRoot, SpaceConversion, WarningType,
 };
 
 use self::write::VOLUME;
@@ -327,7 +327,7 @@ impl Reader<'_> {
             let what = "its place is not a number, or is far too large";
             Problem::damaged(place("Model", &origin[part].element), what)
         })?;
-        take_volumes(&mut parts, &mut meshes, &part_of, &marked);
+        take_volumes(&mut parts, &mut meshes, &part_of, &marked, &mut self.memory)?;
         for (node, part) in origin.into_iter().zip(part_of) {
             let Some(part) = part else { continue };
             let mut name = |kind, element: &Element| {
@@ -348,9 +348,8 @@ impl Reader<'_> {
         let Some(said) = node.element.props.find_prop(VOLUME) else {
             return (None, false);
         };
-        let is_three = said.flags.has_any(PropFlags::VALUE_VEC3);
-        // The mark of a mesh is a switch that is on.
-        let is_mark = !is_three && said.value_int == 1;
+        // The mark of a mesh is a switch that is on: a number that is 1 is none, as in a GLB.
+        let is_mark = said.type_ == PropType::Boolean && said.value_int == 1;
         if !node.children.is_empty() || (node.mesh.is_some() && !is_mark) {
             let what = "a volume on an object that shows a mesh or holds others is left out: a \
                         volume is a point";

@@ -725,8 +725,9 @@ A point that carries a [volume](assemblies.md#points-pivots-what-comes-off-volum
 in a quiet colour of the theme: it is only there to be found again, and a click on it chooses nothing. What of it
 crosses the picture is drawn even when its point is out of it. Of another shape, the outline is its edges that are not
 smooth, and those that are open; all of them for a shape of 64 triangles at most. They are found once, when the shape
-is made, and 2,000 at most are drawn, those that bend most: a shape of ten thousand triangles does not make the window
-slow.
+is made, and 2,000 at most are drawn, those that bend most. A picture draws 20,000 edges of volumes at most: past them,
+and past a million triangles of shapes in one model, a shape has the box around it. Hundreds of dense volumes do not make
+the window slow.
 
 They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
 with Ctrl it is one more. A part that is hidden takes its points with it.

@@ -52,6 +52,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
         shaped: HashMap::new(),
         dressed: Vec::new(),
         volumes: HashMap::new(),
+        outlined: 0,
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
@@ -91,6 +92,9 @@ struct Assembly<'a> {
     dressed: Vec<(Dressed, Rc<Placed>, Option<Rc<FileModel>>)>,
     /// What the points carry, as the meshes are kept: the copies of a part share one.
     volumes: HashMap<(*const Content, bool), Volume>,
+    /// The triangles of the shapes of the volumes that were outlined: see
+    /// [`MOST_OUTLINED`](kassets_core::model::MOST_OUTLINED).
+    outlined: usize,
 }
 
 impl Assembly<'_> {
@@ -339,7 +343,7 @@ impl Assembly<'_> {
                 }
             }
         };
-        let volume = Volume::Shape(Arc::new(VolumeShape::of(&mesh)));
+        let volume = Volume::Shape(Arc::new(VolumeShape::new(mesh, &mut self.outlined)));
         Ok(Some(self.keep(key, &volume)))
     }
 

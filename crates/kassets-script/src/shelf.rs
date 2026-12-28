@@ -277,7 +277,10 @@ impl Shelf {
         bench.go_on()?;
         let (reading, _) = reading.corrected(project::size_of(&self.folder, path));
         let model = reading.model;
-        let triangles = model.meshes.iter().map(|it| it.triangle_count() as u64);
+        // Those of the volumes left the meshes, and are kept as they are.
+        let shapes = model.volume_shapes().into_iter().map(|it| &it.mesh);
+        let triangles = model.meshes.iter().chain(shapes);
+        let triangles = triangles.map(|it| it.triangle_count() as u64);
         // What is read, and its copy in the model of the script.
         let weight = weight_of(&model).saturating_mul(2);
         bench.take(triangles.sum(), weight).map_err(|said| Said {
@@ -451,7 +454,12 @@ fn asked_as(from: &Path, script: &Path) -> String {
 
 /// What a model that was read holds, by excess.
 fn weight_of(model: &Model) -> u64 {
-    let surfaces = model.meshes.iter().flat_map(|it| &it.surfaces);
+    let shapes = model.volume_shapes().into_iter().map(|it| &it.mesh);
+    let surfaces = model
+        .meshes
+        .iter()
+        .chain(shapes)
+        .flat_map(|it| &it.surfaces);
     let surfaces = surfaces.map(|it| {
         let uvs: usize = it.uv_sets.iter().map(Vec::len).sum();
         it.positions.len() * 12

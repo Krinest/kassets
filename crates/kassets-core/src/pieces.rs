@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use glam::{Mat4, Vec3, Vec4};
 
@@ -15,7 +16,7 @@ use crate::export::{Seen, maps_mut};
 use crate::glb::WriteError;
 use crate::kept;
 use crate::made_of::MadeOf;
-use crate::model::{Model, Part, Ranks, TextureSource, Volume, key};
+use crate::model::{Model, Part, Ranks, TextureSource, Volume, VolumeShape, key};
 use crate::report::quoted;
 
 /// The one of the description. It is raised when a field changes its meaning, and only then.
@@ -508,6 +509,8 @@ struct Contents<'a> {
     meshes: HashMap<usize, String>,
     materials: HashMap<usize, String>,
     textures: HashMap<usize, String>,
+    /// Those of the shapes of the volumes, which many parts may share.
+    shapes: HashMap<*const VolumeShape, String>,
 }
 
 impl<'a> Contents<'a> {
@@ -518,6 +521,7 @@ impl<'a> Contents<'a> {
             meshes: HashMap::new(),
             materials: HashMap::new(),
             textures: HashMap::new(),
+            shapes: HashMap::new(),
         }
     }
 
@@ -533,7 +537,11 @@ impl<'a> Contents<'a> {
                 Some(Volume::Box(sides)) => {
                     format!("Some({:?})", sides.to_array().map(f32::to_bits))
                 }
-                Some(Volume::Shape(shape)) => format!("Some(shape {})", shape.mesh.number()),
+                Some(Volume::Shape(shape)) => {
+                    let number = self.shapes.entry(Arc::as_ptr(shape));
+                    let number = number.or_insert_with(|| shape.mesh.number());
+                    format!("Some(shape {number})")
+                }
             };
             let line = match region.parent(self.model, at) {
                 None => format!("root {mesh} {volume}\n"),
