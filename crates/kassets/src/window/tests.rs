@@ -771,6 +771,7 @@ fn another_model_takes_the_place_of_the_one_shown(cx: &mut TestAppContext) {
         file: "chair.glb".into(),
         why: "Because.".into(),
         act: super::said::Act::Again,
+        of_script: false,
     };
     view.update(&mut cx, |view, cx| view.tell(page, cx));
     settle(&mut cx);
