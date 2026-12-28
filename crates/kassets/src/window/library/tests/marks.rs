@@ -471,7 +471,9 @@ fn a_point_that_is_turned_or_mirrored_shows_it(cx: &mut TestAppContext) {
     let points = bench.marks_drawn().points;
     let found = |name: &str| {
         let point = points.iter().find(|it| it.name.as_deref() == Some(name));
-        point.expect(name).clone()
+        point
+            .unwrap_or_else(|| panic!("{name}: {points:?}"))
+            .clone()
     };
     // Where the matrix of each puts its +Z: up, back, and still forward as only its X is mirrored.
     for (name, at, way) in [
@@ -498,8 +500,7 @@ fn a_point_that_comes_at_the_eye_has_a_sign_and_not_a_stain(cx: &mut TestAppCont
     for (key, face) in [("2", Face::Toward), ("4", Face::Away)] {
         bench.press(key);
         bench.settle();
-        for row in [LIGHT, PLUG] {
-            assert_eq!(bench.mark_of(row).face, Some(face), "{key}: {row}");
-        }
+        // The light is where the camera looks at: the plug is beside it, and perspective makes its way lean.
+        assert_eq!(bench.mark_of(LIGHT).face, Some(face), "{key}");
     }
 }

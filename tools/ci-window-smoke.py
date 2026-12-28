@@ -4369,6 +4369,10 @@ def points(binary, folder, home, environment, mouse, theme=""):
             screen(environment, wide, 700, 1)
             window.shot(f"points-{wide}{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
+        # The way each faces: seen from the front it comes at the eye, and from behind it goes away.
+        for key, view in [("2", "front"), ("4", "back"), ("1", "three-quarters")]:
+            window.key(key)
+            window.shot(f"points-{view}{theme}")
         window.key("p", "shift")
         window.shot(f"points-gone{theme}")
 
