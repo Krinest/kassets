@@ -2446,9 +2446,10 @@ dependencies = [
 [[package]]
 name = "gpui-design-system"
 version = "0.1.0"
-source = "git+https://github.com/KristenJestin/gpui-design-system?tag=v0.4.0-beta.87#5a43a208311c91040616d8be90ac29ff28f6e684"
+source = "git+https://github.com/KristenJestin/gpui-design-system?tag=v0.4.0-beta.90#58177c46fcba2fe13d03cd1894e089ae87859001"
 dependencies = [
  "gpui-kit",
+ "markdown",
  "qrcodegen",
  "toml 1.2.3+spec-1.1.0",
  "unicode-normalization",

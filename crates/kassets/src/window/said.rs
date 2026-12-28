@@ -128,6 +128,13 @@ impl Model {
         (*self.ready).as_ref().id
     }
 
+    /// The project asks how far its pieces are from each other, and that is not measured yet: it was
+    /// left for when nothing moves.
+    pub fn waits_for_gaps(&self) -> bool {
+        let read = self.read.as_ref();
+        read.is_some_and(|read| read.gaps_wait) && !self.measures.is_measured_apart()
+    }
+
     /// The same number is the same reading, whatever zones it has.
     pub fn read_id(&self) -> u64 {
         let zones = self.zones.as_ref();

@@ -19,10 +19,10 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Task, TestSupportExt, Transformation, Window, canvas, div,
     px, radians,
 };
-use kassets_core::limits::{Kind, Line as Limit};
+use kassets_core::limits::{Kind, Line as Limit, Measures};
 use kassets_render::PieceKey;
 
-use super::{Model, ModelView, moment};
+use super::{Model, ModelView, OnLimits, moment};
 use crate::window::known::{Known, LimitOf, Line, Spot, Words};
 
 /// The height of the line that says how many there are.
@@ -64,6 +64,9 @@ pub struct Knowing {
     tall: Rc<Cell<f32>>,
     /// What is still to be gone to, once its model is there.
     sought: Option<Sought>,
+    /// The gaps of a reading, by its number: None while they are measured.
+    gaps: Option<(u64, Option<Arc<Measures>>)>,
+    _measuring: Option<Task<()>>,
 }
 
 /// Something of a model that may not be there yet.
@@ -98,6 +101,8 @@ impl Knowing {
             scroll: ScrollHandle::new(),
             tall: Rc::default(),
             sought: None,
+            gaps: None,
+            _measuring: None,
         }
     }
 
@@ -166,9 +171,15 @@ impl ModelView {
     /// Looks for what there is to know about the model that was just shown, away from the window. For
     /// one that takes the place of the same one, what was said stays until then: nothing blinks. So it is
     /// when the limits of the project change, or the category of the model.
+    ///
+    /// What was said stays too while the gaps of the model wait for the hand, and follows once.
     pub(super) fn know(&mut self, is_same: bool, cx: &mut Context<Self>) {
         if !is_same {
             self.knowing.leave();
+        }
+        self.put_gaps();
+        if is_same && self.shown.as_ref().is_some_and(Model::waits_for_gaps) {
+            return;
         }
         self.judge_tried(cx);
         let Some(shown) = &self.shown else { return };
@@ -208,6 +219,60 @@ impl ModelView {
                     view.knowing.over = Rc::new(most.collect());
                     view.sign_parts();
                     cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Gives the model that is shown the gaps that were measured of its reading.
+    fn put_gaps(&mut self) {
+        let (Some(shown), Some((read, Some(measures)))) = (&mut self.shown, &self.knowing.gaps)
+        else {
+            return;
+        };
+        if shown.read_id() == *read && shown.waits_for_gaps() {
+            shown.measures = measures.clone();
+        }
+    }
+
+    /// Measures how far the pieces of the model that is there are from each other, once nothing moves,
+    /// and judges it again: it was left out of what a hand asked for, as it may take seconds. The model
+    /// is not made again for it.
+    pub(super) fn settle_gaps(&mut self, cx: &mut Context<Self>) {
+        let is_other = self.waiting.is_some() || self.coming.is_some() || self.next.is_some();
+        if is_other || self.is_setting_moved() {
+            return;
+        }
+        let Some(shown) = self.shown.as_ref().filter(|shown| shown.waits_for_gaps()) else {
+            return;
+        };
+        let (read, loaded) = (shown.read_id(), shown.read.clone());
+        let gaps = self.knowing.gaps.as_ref().filter(|(it, _)| *it == read);
+        match gaps.map(|(_, measured)| measured.is_some()) {
+            // Another model of the same reading was shown since.
+            Some(true) => return self.know(true, cx),
+            Some(false) => return,
+            None => {}
+        }
+        let Some(loaded) = loaded else { return };
+        self.knowing.gaps = Some((read, None));
+        let measured = cx.background_spawn(async move {
+            let mut measures = (*loaded.measures).clone();
+            measures.measure_apart(&loaded.model, &loaded.facts);
+            Arc::new(measures)
+        });
+        self.knowing._measuring = Some(cx.spawn(async move |view, cx| {
+            let measures = measured.await;
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| {
+                view.knowing.gaps = Some((read, Some(measures)));
+                if view
+                    .shown
+                    .as_ref()
+                    .is_some_and(|shown| shown.read_id() == read)
+                {
+                    view.know(true, cx);
+                    cx.emit(OnLimits::Judged);
                 }
             });
         }));
