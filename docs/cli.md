@@ -432,7 +432,9 @@ error: stool.luau
   kassets.toml:9: with feet = 6, 24,310 triangles, 8,000 at most for Seats
 ```
 
-- For a script, each run above is judged too: a limit is said once, with the first setting that goes over it.
+- For a script, each run above is judged too: a limit is said once, with the first setting that goes over it. Each
+  piece [apart](kassets-toml.md#pieces-that-touch-nothing) is said, by its part and the part it is the nearest to, with
+  the first setting where it is so.
 - One line says a limit that several pictures, or the names of several parts, go over: it names the largest
   picture, or the first part, and says how many they are.
 - The density has a line for each part and material.

@@ -3,11 +3,14 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
+use kassets_core::changes::Given;
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::limits::{Kind, Measures, ModelLimits, has};
+use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::model::{Mesh, Model, Part, Surface};
 use kassets_core::project;
 use kassets_core::{Finding, FindingKind, Folder, Reading};
@@ -105,7 +108,7 @@ fn judged_by(limits: &ModelLimits, folder: &Folder, model: Model) -> Vec<Finding
     let over = limits.judge(file, &facts, &reading.model, folder, Memory::default);
     // The window judges what was measured before, once its project asks for it.
     let mut measures = Measures::of(&reading.model, folder, Memory::default());
-    measures.measure_apart(&reading.model);
+    measures.measure_apart(&reading.model, &facts);
     assert_eq!(limits.judge_measured(file, &facts, &measures), over);
     over
 }
@@ -218,7 +221,7 @@ fn nothing_is_said_without_the_limit() {
     let mut measures = Measures::of(&reading.model, &folder, Memory::default());
     let own = ModelLimits::default();
     assert!(!has(&own, &facts, &measures).contains_key(&Kind::Apart));
-    measures.measure_apart(&reading.model);
+    measures.measure_apart(&reading.model, &facts);
     let apart = has(&own, &facts, &measures)[&Kind::Apart].as_f64().unwrap();
     assert!((apart - 0.05).abs() < 1e-6, "{apart}");
 }
@@ -321,4 +324,186 @@ fn a_hundred_thousand_pieces_are_bounded() {
     println!("two pieces of 80,000 triangles: {:?}", start.elapsed());
     let what = "a piece of the part \"high\" is 10 mm away from the part \"low\", 2 mm at most";
     assert_eq!(said(&found), [("high", what)]);
+}
+
+/// A part of an assembly: its name, its parent, its shapes, and the source it is an occurrence of.
+type Placed<'a> = (&'a str, Option<usize>, Vec<Surface>, Option<usize>);
+
+/// A model of a script, `room.luau`, whose first part is the script itself. Source 1 is `shelf.luau`,
+/// source 2 `lamp.luau`, and source 3 `shelf.luau` with another width.
+fn room(parts: Vec<Placed>) -> (Model, MadeOf) {
+    let mut model = Model::default();
+    let mut made_of = MadeOf::default();
+    for (name, parent, surfaces, source) in parts {
+        let mesh = (!surfaces.is_empty()).then(|| {
+            model.meshes.push(Mesh {
+                name: String::new(),
+                surfaces,
+            });
+            model.meshes.len() - 1
+        });
+        model.parts.push(Part {
+            name: name.into(),
+            rank: 1,
+            parent,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh,
+            volume: None,
+        });
+        made_of.parts.push(source.map(|source| Arc::from([source])));
+    }
+    let source = |script: &str, settings: Vec<(String, Given)>| Source {
+        script: Arc::from(Path::new(script)),
+        line: None,
+        settings,
+        variant: None,
+        file: None,
+    };
+    made_of.sources = vec![
+        source("room.luau", Vec::new()),
+        source("shelf.luau", Vec::new()),
+        source("lamp.luau", Vec::new()),
+        source("shelf.luau", vec![("width".into(), Given::Number(1.2))]),
+    ];
+    (model, made_of)
+}
+
+fn judged_in_room(model: Model, made_of: &MadeOf) -> Vec<Finding> {
+    judged_and_has(model, made_of).0
+}
+
+/// With the least limit under which nothing is said, in millimetres.
+fn judged_and_has(model: Model, made_of: &MadeOf) -> (Vec<Finding>, f64) {
+    let project = project(LIMIT);
+    let folder = Folder::open(project.path()).unwrap();
+    let limits = project::limits(&folder).unwrap().of(None);
+    let reading = Reading {
+        model,
+        findings: Vec::new(),
+    };
+    let file = Path::new("room.luau");
+    let facts = Facts::of_script(file, &reading, &folder, made_of).unwrap();
+    let over = limits.judge(file, &facts, &reading.model, &folder, Memory::default);
+    let mut measures = Measures::of(&reading.model, &folder, Memory::default());
+    measures.measure_apart(&reading.model, &facts);
+    assert_eq!(limits.judge_measured(file, &facts, &measures), over);
+    let own = ModelLimits::default();
+    let has = has(&own, &facts, &measures)[&Kind::Apart].as_f64().unwrap();
+    (over, (has * 1000.0).round())
+}
+
+/// A shelf of a metre at `x`, whose back is so far behind it, under the part `at`.
+fn shelf(name: &str, at: usize, x: f32, back: f32, source: usize) -> [Placed<'_>; 3] {
+    let frame = block([x, 0.0, 0.0], [x + 1.0, 0.02, 0.3]);
+    let back = block([x, 0.02, -0.01 - back], [x + 1.0, 0.3, -back]);
+    [
+        (name, Some(0), Vec::new(), Some(source)),
+        ("frame", Some(at), vec![frame], None),
+        ("back", Some(at), vec![back], None),
+    ]
+}
+
+/// Shelves side by side, 4 mm from each other, whose backs are 10 mm behind them.
+fn shelves(count: usize, back: f32) -> Vec<Placed<'static>> {
+    const NAMES: [&str; 8] = [
+        "shelf_1", "shelf_2", "shelf_3", "shelf_4", "shelf_5", "shelf_6", "shelf_7", "shelf_8",
+    ];
+    let mut parts: Vec<Placed> = vec![("room", None, Vec::new(), Some(0))];
+    for (index, name) in NAMES.into_iter().take(count).enumerate() {
+        let at = parts.len();
+        parts.extend(shelf(name, at, index as f32 * 1.004, back, 1));
+    }
+    parts
+}
+
+#[test]
+fn a_gap_inside_a_placed_object_is_said_once_with_its_count() {
+    let (model, made_of) = room(shelves(8, 0.01));
+    let (found, has) = judged_and_has(model, &made_of);
+    assert_eq!(has, 10.0);
+    let what = "a piece of the part \"room/shelf_1/back\" is 10 mm away from the part \
+                \"room/shelf_1/frame\", 2 mm at most";
+    assert_eq!(said(&found), [("room/shelf_1/back", what)]);
+    assert_eq!(found[0].count, 8);
+
+    // A shelf of other settings is another source: its gap is said beside.
+    let mut parts = shelves(8, 0.01);
+    let at = parts.len();
+    parts.extend(shelf("wide", at, 9.0, 0.01, 3));
+    let (model, made_of) = room(parts);
+    let found = judged_in_room(model, &made_of);
+    let counts: Vec<_> = found
+        .iter()
+        .map(|it| (it.object.as_deref(), it.count))
+        .collect();
+    let wanted = [(Some("room/shelf_1/back"), 8), (Some("room/wide/back"), 1)];
+    assert_eq!(counts, wanted);
+}
+
+#[test]
+fn the_nearest_piece_of_the_same_object_is_named() {
+    // A lamp stands 5 mm behind the back, which is 10 mm from its own frame.
+    let mut parts = shelves(1, 0.01);
+    let lamp = block([0.4, 0.02, -0.1], [0.6, 0.3, -0.025]);
+    parts.push(("lamp", Some(0), vec![lamp], Some(2)));
+    let (model, made_of) = room(parts);
+    let what = "a piece of the part \"room/shelf_1/back\" is 10 mm away from the part \
+                \"room/shelf_1/frame\", 2 mm at most";
+    assert_eq!(
+        said(&judged_in_room(model, &made_of)),
+        [("room/shelf_1/back", what)]
+    );
+}
+
+#[test]
+fn two_placed_objects_may_be_apart() {
+    // Each shelf is in one piece, and 4 mm from the next one: a place that somebody chose.
+    let (model, made_of) = room(shelves(8, 0.0));
+    assert_eq!(judged_and_has(model, &made_of), (Vec::new(), 0.0));
+    // A lamp alone, far from all of them.
+    let mut parts = shelves(2, 0.0);
+    parts.push(("lamp", Some(0), vec![block([5.0; 3], [5.1; 3])], Some(2)));
+    let (model, made_of) = room(parts);
+    assert_eq!(judged_in_room(model, &made_of), []);
+}
+
+#[test]
+fn what_another_object_holds_is_not_apart() {
+    // A bracket, placed by the room, touches the frame and its back.
+    let mut parts = shelves(1, 0.01);
+    let bracket = block([0.4, 0.0, -0.02], [0.6, 0.02, 0.0]);
+    parts.push(("bracket", Some(0), vec![bracket], Some(2)));
+    let (model, made_of) = room(parts);
+    assert_eq!(judged_in_room(model, &made_of), []);
+}
+
+#[test]
+fn a_model_that_places_nothing_is_judged_as_before() {
+    // Two handles, 5 mm in front of the drawer: each is said, even with the same parts.
+    let other = block([-0.15, 0.1, 0.205], [-0.1, 0.12, 0.225]);
+    let parts: Vec<Placed> = vec![
+        ("chest", None, Vec::new(), Some(0)),
+        (
+            "drawer",
+            Some(0),
+            vec![drawer(), handle(0.005), other],
+            None,
+        ),
+    ];
+    let (model, made_of) = room(parts);
+    let found = judged_in_room(model.clone(), &made_of);
+    let what =
+        "a piece of the part \"chest/drawer\" is 5 mm away from the rest of it, 2 mm at most";
+    assert_eq!(
+        said(&found),
+        [("chest/drawer", what), ("chest/drawer", what)]
+    );
+    assert!(found.iter().all(|it| it.count == 1));
+    // The same as a file.
+    let file: Vec<_> = judged(LIMIT, None, model)
+        .into_iter()
+        .map(|it| it.what)
+        .collect();
+    assert_eq!(file, [what, what]);
 }
