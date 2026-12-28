@@ -293,16 +293,17 @@ fn a_setting_that_plays_has_its_stop_on_its_line(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_setting_without_its_two_limits_has_no_such_menu(cx: &mut TestAppContext) {
-    let (mut bench, _) = stool(STOOL, cx);
-    // A switch has no range to go over.
-    bench.opens_the_menu_of("foot");
-    assert_eq!(offers(&mut bench, "foot"), [false; 3]);
-    bench.press("escape");
-    // Nor has a number that has no most.
-    let open = STOOL.replace("{ min = 0.5, max = 3 }", "{ min = 0.5 }");
-    let (mut bench, _) = stool(&open, cx);
+    let both = "ka.length('width', 1, { min = 0.5, max = 3 }),\n";
+    let text = STOOL.replace(both, &format!("{both}ka.whole('screws', 4),\n"));
+    let (mut bench, _) = stool(&text, cx);
+    bench.resize(1280.0, 800.0);
+    // A whole number that has no limits has no range to go over, nor has a switch.
+    for name in ["screws", "foot"] {
+        bench.opens_the_menu_of(name);
+        assert_eq!(offers(&mut bench, name), [false; 3], "{name}");
+        bench.press("escape");
+    }
+    // The one that has them has it.
     bench.opens_the_menu_of("width");
-    assert_eq!(offers(&mut bench, "width"), [false; 3]);
-    bench.tap("space");
-    assert!(!bench.is_played("width"));
+    assert!(bench.sees("setting-width-play-over"));
 }
