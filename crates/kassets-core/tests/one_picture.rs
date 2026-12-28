@@ -96,8 +96,9 @@ fn paint(model: &Model, density: u32, numbers: &BTreeMap<String, f32>) -> (Pictu
     let runs = [Run {
         model,
         islands: 0..picture.islands.len(),
+        numbers,
     }];
-    let painted = painting::paint(&runs, &picture, numbers, &Limits::default(), &|| true);
+    let painted = painting::paint(&runs, &picture, &Limits::default(), &|| true);
     (picture, painted.unwrap_or_else(|why| panic!("{why}")))
 }
 
@@ -350,11 +351,13 @@ fn paint_within(
     limits: &Limits,
 ) -> (Picture, Result<Painted, String>) {
     let picture = Picture::of(model, asked(density));
+    let numbers = BTreeMap::new();
     let runs = [Run {
         model,
         islands: 0..picture.islands.len(),
+        numbers: &numbers,
     }];
-    let painted = painting::paint(&runs, &picture, &BTreeMap::new(), limits, &|| true);
+    let painted = painting::paint(&runs, &picture, limits, &|| true);
     (picture, painted)
 }
 

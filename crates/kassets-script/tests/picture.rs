@@ -305,12 +305,13 @@ fn painted_stool(script: &str) -> (Picture, painting::Painted, Vec<u8>) {
     let runs = [painting::Run {
         model,
         islands: 0..picture.islands.len(),
+        numbers: &made.numbers,
     }];
     let limits = kassets_core::Limits::default();
-    let painted = painting::paint(&runs, &picture, &made.numbers, &limits, &|| true);
+    let painted = painting::paint(&runs, &picture, &limits, &|| true);
     let painted = painted.unwrap_or_else(|why| panic!("{why}"));
     let distances = Distances::of(&[model], asked, &|| true).unwrap();
-    let pictures = painted.pictures(&distances).unwrap();
+    let pictures = painted.clone().into_pictures(&distances, &|| true).unwrap();
     (picture, painted, pictures.orm)
 }
 

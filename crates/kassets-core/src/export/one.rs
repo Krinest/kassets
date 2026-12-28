@@ -149,9 +149,10 @@ pub fn distances_file(name: &str, bytes: &[u8]) -> String {
     format!("{name}-{number}_distances.png")
 }
 
-/// Gives the model as it is seen its one material, named `name`, which reads the pictures. The
-/// surfaces of each mesh become one: it is drawn at once.
-pub fn dress(seen: &mut Seen, name: &str, pictures: &Pictures) {
+/// Gives the model as it is seen its one material, named `name`, which reads the pictures: they are
+/// moved into it, those of the distances left out. The surfaces of each mesh become one: it is drawn
+/// at once.
+pub fn dress(seen: &mut Seen, name: &str, pictures: Pictures) {
     let map = |texture, channel| {
         Some(Map {
             texture,
@@ -175,17 +176,17 @@ pub fn dress(seen: &mut Seen, name: &str, pictures: &Pictures) {
         metallic_map: map(2, Channel::Blue),
         ..Material::default()
     };
-    let texture = |what: &str, bytes: &[u8]| Texture {
+    let texture = |what: &str, bytes: Vec<u8>| Texture {
         name: format!("{name} {what}"),
-        source: TextureSource::Embedded(bytes.to_vec()),
+        source: TextureSource::Embedded(bytes),
         found: None,
     };
     let model = &mut seen.model;
     model.materials = vec![one];
     model.textures = vec![
-        texture("colour", &pictures.colour),
-        texture("normals", &pictures.normals),
-        texture("occlusion roughness metal", &pictures.orm),
+        texture("colour", pictures.colour),
+        texture("normals", pictures.normals),
+        texture("occlusion roughness metal", pictures.orm),
     ];
     for mesh in &mut model.meshes {
         let surfaces = std::mem::take(&mut mesh.surfaces);

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use kassets_core::Limits;
 use kassets_core::distances::{self, Distances};
 use kassets_core::export::one::{self, Pictures};
-use kassets_core::export::painting::{self, Run};
+use kassets_core::export::painting::{self, Contents, Run};
 use kassets_core::layout::{self, Picture};
 use kassets_core::made_of::MadeOf;
 use kassets_core::model::{Model, TextureSource, Transparency};
@@ -33,8 +33,8 @@ pub struct Shared {
     /// The model of each run, in their order, when they were asked to be kept: the distances of the
     /// picture are of all of them. Empty otherwise: they are heavy, and a laid picture does not need them.
     models: Vec<Model>,
-    /// What the materials of the runs give the engine, by their keys: the first run that says one.
-    numbers: BTreeMap<String, f32>,
+    /// What the materials of each run give the engine, by their keys, in the order of the runs.
+    numbers: Vec<BTreeMap<String, f32>>,
     /// As the script asks it: the picture may be at half its density.
     wanted: layout::Asked,
     /// What the models kept take in memory, counted as [`bytes_of`] does.
@@ -106,7 +106,8 @@ impl Shared {
         let mut islands = Vec::new();
         let mut runs: Vec<(Vec<Given>, Range<usize>)> = Vec::new();
         let mut models = Vec::new();
-        let mut numbers = BTreeMap::new();
+        let mut numbers = Vec::new();
+        let mut contents = Contents::default();
         let mut held = 0_u64;
         // Within the memory of an export, which paints the pictures with what is left.
         let most = Limits::default().memory;
@@ -114,7 +115,7 @@ impl Shared {
             picture: Picture::unmade(wanted, why),
             runs: Vec::new(),
             models: Vec::new(),
-            numbers: BTreeMap::new(),
+            numbers: Vec::new(),
             wanted,
             held: 0,
         };
@@ -150,10 +151,11 @@ impl Shared {
             }
             let from = islands.len();
             islands.extend(layout::islands(&made.reading.model, wanted));
+            // A material of one name that paints otherwise in another run has texels of its own.
+            let model = &made.reading.model;
+            contents.tell(model, &mut islands[from..], &made.numbers);
             runs.push((chosen, from..islands.len()));
-            for (key, number) in made.numbers {
-                numbers.entry(key).or_insert(number);
-            }
+            numbers.push(made.numbers);
             if keep {
                 // Counted before it is kept.
                 held = held.saturating_add(bytes_of(&made.reading.model));
@@ -209,13 +211,8 @@ impl Shared {
             let ranges = self.runs.iter().map(|(_, islands)| islands.clone());
             let models: Vec<&Model> = self.models.iter().collect();
             let ranges: Vec<Range<usize>> = ranges.collect();
-            (
-                &self.picture,
-                models,
-                ranges,
-                at.unwrap_or(0),
-                &self.numbers,
-            )
+            let numbers: Vec<&BTreeMap<String, f32>> = self.numbers.iter().collect();
+            (&self.picture, models, ranges, at.unwrap_or(0), numbers)
         } else {
             let changed = self.changed(shown.settings);
             said.push(format!(
@@ -226,7 +223,8 @@ impl Shared {
                 Some(why) => Picture::unmade(self.wanted, why),
                 None => Picture::of(model, self.wanted),
             };
-            (&own, vec![model], vec![own.shown.clone()], 0, shown.numbers)
+            let numbers = vec![shown.numbers];
+            (&own, vec![model], vec![own.shown.clone()], 0, numbers)
         };
         let layout = picture.layout.as_ref();
         let layout = layout.map_err(|why| format!("one picture is not laid: {why}"))?;
@@ -253,14 +251,16 @@ impl Shared {
         said.extend(picture.halved(name));
         let distances = Distances::of(&models, picture.asked, still_wanted);
         let distances = distances.map_err(|why| format!("its distances are not painted: {why}"))?;
-        let runs = models.iter().zip(&ranges);
-        let runs = runs.map(|(model, islands)| Run {
+        let runs = models.iter().zip(&ranges).zip(numbers);
+        let runs = runs.map(|((model, islands), numbers)| Run {
             model,
             islands: islands.clone(),
+            numbers,
         });
         let runs: Vec<Run> = runs.collect();
-        // The models and the distances are counted in the same memory as the pictures.
-        let distances_held = distances.texels.len() as u64 * 2;
+        // The models and the distances are counted in the same memory as the pictures: the two bytes
+        // of each distance, and the three of their picture with the file made of it.
+        let distances_held = distances.texels.len() as u64 * 9;
         let left = Limits {
             memory: limits
                 .memory
@@ -268,9 +268,9 @@ impl Shared {
                 .saturating_sub(distances_held),
             ..limits.clone()
         };
-        let painted = painting::paint(&runs, picture, numbers, &left, still_wanted)?;
-        let pictures = painted.pictures(&distances)?;
-        said.extend(painted.lost);
+        let mut painted = painting::paint(&runs, picture, &left, still_wanted)?;
+        said.append(&mut painted.lost);
+        let pictures = painted.into_pictures(&distances, still_wanted)?;
         let model = one::in_picture(models[at], picture, layout, &distances.settings[at]);
         Ok(InPicture {
             model,

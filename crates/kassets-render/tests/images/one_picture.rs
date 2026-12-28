@@ -71,7 +71,9 @@ fn today_and_in_one_picture(script: &str) -> [Model; 2] {
     let laid = laid.unwrap_or_else(|why| panic!("{why}"));
     let looks = Places::of(&laid.model).looks(&nothing);
     let mut seen = as_seen(&laid.model, &looks, &folder, &Limits::default()).unwrap();
-    one::dress(&mut seen, "demo", &laid.pictures);
+    let mut pictures = laid.pictures;
+    let distances = std::mem::take(&mut pictures.distances);
+    one::dress(&mut seen, "demo", pictures);
     let (one, one_size) = again(&seen.model);
     let one_took = start.elapsed();
     println!(
@@ -79,7 +81,7 @@ fn today_and_in_one_picture(script: &str) -> [Model; 2] {
          {one_size} bytes, in {one_took:?}, with {} bytes of distances beside. Said: {:?}",
         points(&today),
         points(&one),
-        laid.pictures.distances.len(),
+        distances.len(),
         laid.said,
     );
     [today, one]

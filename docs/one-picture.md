@@ -109,7 +109,10 @@ other, then in one block (`a_plain_material_spares_texels_in_the_demo`):
 ## What several settings share
 
 **A texel is its material at its metres.** It is painted from the material and from the place in metres, never from
-the shape. So the texels of an island depend on its material and its rectangle in metres, and on nothing else:
+the shape. So the texels of an island depend on its material and its rectangle in metres, and on nothing else. Its
+material is what is painted from it, and not its name: two materials of one name in two settings, whose tint, pictures,
+pattern, numbers or [number for the engine](#a-number-for-the-engine) are not the same, are two, and their islands never
+share texels. `ka inspect` names them by their name.
 
 - **An island whose texels are inside those of another one of its material, at the same texels by metre, lies
   there**, at the place of its metres. Inside is of whole texels, after [the rule of rounding](#islands), and not of
@@ -126,7 +129,7 @@ the shape. So the texels of an island depend on its material and its rectangle i
 - **Another setting**, of a variant or of `--set`, which is not in the list, has a picture of its own, laid in the
   same way from itself, and it is said: `chair (width=0.6) is not among picture.settings: it has a picture of its own`.
   A variant that changes a material, a zone or a layer is not in the picture: it is painted as the script made it,
-  and it is said.
+  and it is said. Only what it hides is taken from it, and so of a variant that the script places.
 - In an engine, the parts of each export wear materials of the same name and the same pictures. The [importer of Unity
   maps a material to one of the project by its name](https://docs.unity3d.com/Manual/FBXImporter-Materials.html) when it
   is asked (read and not tried): the settings are then one material, which [static batching](https://docs.unity3d.com/Manual/static-batching.html)
@@ -175,8 +178,10 @@ back over its first turn, is cut in two, and its two corners at the fold are wri
 | Occlusion, roughness, metal | Red, green, blue, linear | As glTF reads them, from one picture. Its alpha is [the number for the engine](#a-number-for-the-engine), when a material has one |
 | Distances | Red the edge, green the hollow, linear. Beside the GLB, as the pictures of an FBX are | [Below](#how-far-from-an-edge-and-a-hollow) |
 
-A picture of the material is read at the level that has about one pixel for each texel: without it, a fabric of 512
-pixels for 12.8 cm, painted at 512 texels by metre, became squares (the first run of the trial). A material without a
+A picture of the material is read at the level that has about one pixel for each texel, between the two nearest, as a
+card reads them: without it, a fabric of 512 pixels for 12.8 cm, painted at 512 texels by metre, became squares (the
+first run of the trial). Its first level is read as it was decoded, and the levels above it are made once, whatever the
+patterns it is read at. A material without a
 picture is one colour, in [one block](#a-plain-material).
 
 **The layers wait**: the distances give an engine the wear, wider or narrower as its shader says. A layer painted in

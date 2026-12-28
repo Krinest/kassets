@@ -112,13 +112,16 @@ impl Runs {
         if is_layered {
             said.push("the layers are not painted in one picture yet".to_owned());
         }
-        let seen = export::as_seen(model, &looks, folder, &limits);
+        // What hides parts, and nothing else: a change of a material would lay its pattern in the
+        // sets of the picture.
+        let seen = export::as_seen(model, &looks.hiding_only(), folder, &limits);
         let mut seen = seen.map_err(|error| error.to_string())?;
         seen.say_labels(shown.made_of);
-        one::dress(&mut seen, name, &laid.pictures);
+        let mut pictures = laid.pictures;
+        let distances = std::mem::take(&mut pictures.distances);
+        one::dress(&mut seen, name, pictures);
         said.append(&mut seen.lost);
         seen.lost = said;
-        let distances = laid.pictures.distances;
         let file = one::distances_file(name, &distances);
         Ok((seen, vec![(file, distances)]))
     }

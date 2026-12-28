@@ -758,6 +758,41 @@ impl Looks {
         looks
     }
 
+    /// The same, with nothing said but what hides, nor by a variant that the script placed: what a
+    /// model in one picture wears is painted, and none of its materials changes.
+    pub fn hiding_only(&self) -> Self {
+        let hiding = |said: &Settings| Settings {
+            hidden: said.hidden,
+            ..Settings::default()
+        };
+        let pieces = self.given.pieces.iter().map(|(piece, given)| {
+            let given = GivenLook {
+                settings: hiding(&given.settings),
+                ..GivenLook::default()
+            };
+            (*piece, given)
+        });
+        let given = Given {
+            pieces: pieces.collect(),
+            hidden: self.given.hidden.clone(),
+        };
+        Self {
+            model: hiding(&self.model),
+            materials: self.materials.iter().map(hiding).collect(),
+            objects: self.objects.iter().map(hiding).collect(),
+            pieces: self
+                .pieces
+                .iter()
+                .map(|(at, said)| (*at, hiding(said)))
+                .collect(),
+            layers: HashMap::new(),
+            given: Arc::new(given),
+            waiting: self.waiting.clone(),
+            unlooked: self.unlooked.clone(),
+            under_zones: self.under_zones.clone(),
+        }
+    }
+
     /// What a material looks like wherever nothing more precise is said, a variant that a script placed
     /// included. It has no layers here.
     pub(crate) fn of_material(&self, material: Option<usize>) -> Look {

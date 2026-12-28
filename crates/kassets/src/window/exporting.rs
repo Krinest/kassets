@@ -378,13 +378,23 @@ pub fn write(
             exports: &exports,
             variant: variant.as_ref(),
         };
-        let (file, is_named) = match order {
-            Order::Again { row, .. } => (row.file.clone(), true),
-            Order::New(wanted) => (wanted.file(&origins, &made.script)?, wanted.is_named()),
+        let file_of = || -> Result<(String, bool), String> {
+            match order {
+                Order::Again { row, .. } => Ok((row.file.clone(), true)),
+                Order::New(wanted) => Ok((wanted.file(&origins, &made.script)?, wanted.is_named())),
+            }
+        };
+        // Only a script of one picture needs to know first where it goes, as an FBX does not hold
+        // it: the others say what is wrong in the order of before.
+        let early: Option<(String, bool)> = match made.made.picture {
+            Some(_) => Some(file_of()?),
+            None => None,
         };
         // By the same door as the command line: the settings that share its picture are run first,
         // and it is made from what they read too.
-        let to_fbx = is_fbx(Path::new(&file));
+        let to_fbx = early
+            .as_ref()
+            .is_some_and(|(file, _)| is_fbx(Path::new(file)));
         let wanted = (!to_fbx).then_some(made.made.picture).flatten();
         let run = |asked: &Asked| match scripts.make(folder, script, asked, go_on) {
             Some(Ok(it)) => Ok((it.made, it.files)),
@@ -438,6 +448,10 @@ pub fn write(
                 }
                 (seen, not_there, picture::Beside::new())
             }
+        };
+        let (file, is_named) = match early {
+            Some(early) => early,
+            None => file_of()?,
         };
         let (file, before) = match order {
             Order::Again { row, .. } => (file, Some(row.export.clone())),
