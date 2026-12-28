@@ -913,18 +913,77 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     // The word was checked.
     let kind = call.text("kind").and_then(ModelKind::of_word);
-    // A whole number within its limits, checked.
-    let picture = call.maybe("picture").map(|density| layout::Asked {
-        density: density as u32,
-    });
+    let (picture, sharing) = match call.value("picture") {
+        Value::Table(picture) => {
+            let (asked, sharing) = picture_of(&picture, &settings)?;
+            (Some(asked), sharing)
+        }
+        _ => (None, Vec::new()),
+    };
     let making = Making {
         settings,
         kind,
         make: Some(make),
         home: Rc::new(home),
         picture,
+        sharing,
     };
     give(lua, Model(Rc::new(making)))
+}
+
+/// What a model asks of its one picture, whose kinds were checked: its texels by metre, and the
+/// settings that share it.
+fn picture_of(
+    picture: &Table,
+    settings: &[Rc<Setting>],
+) -> std::result::Result<(layout::Asked, Vec<BTreeMap<String, Given>>), Said> {
+    let failed = |error: mlua::Error| Said::of(&error);
+    // A whole number within its limits.
+    let density: f64 = picture.raw_get("density").map_err(failed)?;
+    let asked = layout::Asked {
+        density: density as u32,
+    };
+    let Value::Table(list) = picture.raw_get::<Value>("settings").map_err(failed)? else {
+        return Ok((asked, Vec::new()));
+    };
+    // A plain list of plain tables, 16 at most.
+    let mut sharing = Vec::new();
+    for at in 1..=list.raw_len() {
+        let values: Table = list.raw_get(at).map_err(failed)?;
+        let mut given = BTreeMap::new();
+        for pair in values.pairs::<Value, Value>() {
+            let (name, value) = pair.map_err(failed)?;
+            let Some(written) = text_of(&name, "the name of a setting")? else {
+                return Err(no_setting(settings, &key(&name)));
+            };
+            if written == DETAIL {
+                let what = "\"settings\" of \"picture\" of ka.model say the detail: each is made at the detail of the model";
+                return Err(Said::failed(what.to_owned()));
+            }
+            if !settings.iter().any(|it| it.name == written) {
+                return Err(no_setting(settings, &written));
+            }
+            let value = given_of(&written, &value)?;
+            given.insert(written, value);
+        }
+        sharing.push(given);
+    }
+    Ok((asked, sharing))
+}
+
+/// The value of a setting, as a script gives it.
+fn given_of(name: &str, value: &Value) -> std::result::Result<Given, Said> {
+    Ok(match value {
+        Value::Boolean(value) => Given::Switch(*value),
+        Value::String(_) => {
+            let name = format!("the setting {}", quoted(name));
+            Given::Word(text_of(value, &name)?.unwrap_or_default())
+        }
+        other => Given::Number(number_of(other).ok_or_else(|| {
+            let (name, is) = (quoted(name), kind_of(other));
+            Said::failed(format!("the setting {name} is {is}"))
+        })?),
+    })
 }
 
 /// A model, of no settings, that is a file of the project.
@@ -949,6 +1008,7 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         make: None,
         home: Rc::new(home),
         picture: None,
+        sharing: Vec::new(),
     };
     give(lua, Model(Rc::new(making)))
 }
@@ -986,18 +1046,7 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             let Some(at) = making.settings.iter().position(|it| it.name == written) else {
                 return Err(no_setting(&making.settings, &written));
             };
-            let value = match &value {
-                Value::Boolean(value) => Given::Switch(*value),
-                Value::String(_) => {
-                    let name = format!("the setting {}", quoted(&written));
-                    Given::Word(text_of(&value, &name)?.unwrap_or_default())
-                }
-                other => Given::Number(number_of(other).ok_or_else(|| {
-                    let (name, is) = (quoted(&written), kind_of(other));
-                    Said::failed(format!("the setting {name} is {is}"))
-                })?),
-            };
-            given.push((at, value));
+            given.push((at, given_of(&written, &value)?));
         }
     }
     let variant = match call.text("variant") {

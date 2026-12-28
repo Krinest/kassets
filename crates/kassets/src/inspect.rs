@@ -10,7 +10,7 @@ use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
-use kassets_core::layout::{self, Picture, Texels};
+use kassets_core::layout::{Picture, Texels};
 use kassets_core::made_of::ModelKind;
 use kassets_core::project;
 use kassets_core::same::Same;
@@ -19,7 +19,7 @@ use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
 use kassets_core::{Finding, Folder, Limits, Model, Reading, read_model};
 use kassets_render::memory;
-use kassets_script::{Chosen, Sleeping};
+use kassets_script::{Chosen, Shared, Sleeping};
 use serde::{Serialize, Serializer};
 
 use crate::asked::{Asked, Making};
@@ -88,6 +88,11 @@ struct PictureFacts {
     on_triangles: Option<f64>,
     /// Why its islands are not laid. None when they are.
     not_laid: Option<String>,
+    /// Whether it is that of the settings that share it. When it is not, it is the model's own.
+    shared: bool,
+    /// What the text says when it is not.
+    #[serde(skip)]
+    own: Option<String>,
     /// Each rectangle with texels of its own, the highest first.
     islands: Vec<IslandFacts>,
 }
@@ -105,11 +110,10 @@ struct IslandFacts {
 }
 
 impl PictureFacts {
-    fn of(model: &Model, picture: &Picture) -> Self {
+    /// `own` says why it is the model's own, when it is not shared.
+    fn of(model: &Model, picture: &Picture, own: Option<String>) -> Self {
         let laid = picture.layout.as_ref();
-        let on = laid
-            .ok()
-            .and_then(|it| layout::on_triangles(model, &picture.islands, it));
+        let on = picture.on_triangles(model);
         let share = laid.ok().zip(on).map(|(layout, on)| {
             let all = u64::from(layout.width) * u64::from(layout.height);
             (on as f64 / all as f64 * 1000.0).round() / 10.0
@@ -131,6 +135,8 @@ impl PictureFacts {
             height: laid.ok().map(|it| it.height),
             on_triangles: share,
             not_laid: laid.err().map(ToString::to_string),
+            shared: own.is_none(),
+            own,
             islands: islands.collect(),
         }
     }
@@ -227,9 +233,24 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     // Of that one too: a copy that a variant paints otherwise is still a copy.
     let same = Same::of_model(&opened.reading.model);
     // Of the model as its script gives it: a variant does not change the picture of its settings.
-    let picture = opened.picture.map(|asked| {
+    let picture = opened.picture.zip(script.as_ref()).map(|(wanted, script)| {
+        let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
+        let sharing = &opened.sharing;
+        let mut shared = Shared::of(wanted, sharing, asked.making.detail(), run);
         let model = &opened.reading.model;
-        PictureFacts::of(model, &Picture::of(model, asked))
+        if let Some(picture) = shared.picture_of(&opened.settings) {
+            return PictureFacts::of(model, picture, None);
+        }
+        let name = asked
+            .model
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let changed = shared.changed(&opened.settings);
+        let own = format!(
+            "{name} ({changed}) is not among picture.settings: it has a picture of its own"
+        );
+        PictureFacts::of(model, &Picture::of(model, wanted), Some(own))
     });
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
@@ -388,6 +409,7 @@ fn text(inspection: &Inspection) -> String {
     ));
     if let Some(picture) = &inspection.picture {
         lines.push(format!("picture    {}", picture_line(picture)));
+        lines.extend(picture.own.iter().map(|own| format!("           {own}")));
     }
 
     // What is wrong comes before the lists, which may be long.

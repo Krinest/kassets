@@ -208,6 +208,8 @@ pub struct Opened {
     pub kind: Option<ModelKind>,
     /// What the script asks of its one picture. None for a file, and for a script that asks none.
     pub picture: Option<layout::Asked>,
+    /// The settings that share that picture.
+    pub sharing: Vec<BTreeMap<String, Given>>,
 }
 
 impl Opened {
@@ -243,6 +245,7 @@ impl Asked<'_> {
             made_of: MadeOf::default(),
             kind: None,
             picture: None,
+            sharing: Vec::new(),
         })
     }
 
@@ -280,6 +283,7 @@ impl Asked<'_> {
             made_of: made.made_of,
             kind: made.kind,
             picture: made.picture,
+            sharing: made.sharing,
         })
     }
 

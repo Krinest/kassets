@@ -909,3 +909,60 @@ fn validate_judges_the_picture_in_place_of_those_of_its_materials() {
     assert!(has(&without, "the texture "), "{without:?}");
     assert!(!has(&without, "the picture is "), "{without:?}");
 }
+
+/// A crate whose lid, wider than it, is one of the settings that share its picture.
+const CRATE: &str = r##"
+local oak = ka.material("oak", { texture = { color = "./oak.png" } })
+return ka.model({
+	version = 1,
+	settings = {
+		ka.switch("lid", false),
+		ka.length("width", 0.5, { min = 0.3, max = 1 }),
+	},
+	picture = { density = 100, settings = { { lid = true } } },
+	make = function(s)
+		local shapes = { ka.box(s.width, 0.4, 0.4):paint(oak) }
+		if s.lid then
+			shapes[2] = ka.box(1.2, 0.02, 1.2):move(0, 0.21, 0):paint(oak)
+		end
+		return ka.part("crate", shapes)
+	end,
+})
+"##;
+
+#[test]
+fn a_setting_out_of_the_list_has_a_picture_of_its_own() {
+    let folder = folder_with_a_board();
+    fs::write(folder.path().join("crate.luau"), CRATE).unwrap();
+    let inspect = |set: &[&str], json: bool| {
+        let mut args = vec!["inspect", "crate.luau"];
+        args.extend(set.iter().flat_map(|it| ["--set", *it]));
+        if json {
+            args.push("--json");
+        }
+        let output = run(folder.path(), &args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        output
+    };
+    let picture = |set: &[&str]| document(&inspect(set, true))["picture"].clone();
+    let (written, lid, wide) = (
+        picture(&[]),
+        picture(&["lid=true"]),
+        picture(&["width=0.6"]),
+    );
+    println!("{written:#}\n{wide:#}");
+    assert_eq!(
+        (&written["shared"], &lid["shared"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(wide["shared"], json!(false));
+    for key in ["width", "height", "islands"] {
+        assert_eq!(lid[key], written[key], "{key}");
+    }
+    assert_ne!(wide["islands"], written["islands"]);
+    let own = "crate (width=0.6) is not among picture.settings: it has a picture of its own";
+    let said = text(&inspect(&["width=0.6"], false).stdout);
+    assert!(said.contains(own), "{said}");
+    let said = text(&inspect(&["lid=true"], false).stdout);
+    assert!(!said.contains("is not among"), "{said}");
+}

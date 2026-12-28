@@ -223,3 +223,77 @@ fn a_plain_material_has_its_margin() {
         }
     }
 }
+
+#[test]
+fn an_island_inside_another_of_its_material_lies_there() {
+    let islands = vec![
+        island("oak", [0.0, 0.0], [1.0, 0.5], AT_512),
+        // Inside, and inside that one.
+        island("oak", [0.2, 0.1], [0.6, 0.3], AT_512),
+        island("oak", [0.3, 0.15], [0.4, 0.2], AT_512),
+        // Its edge is that of the first.
+        island("oak", [0.9, 0.4], [1.0, 0.5], AT_512),
+        // Of another material, at other texels by metre, or out by one texel.
+        island("steel", [0.2, 0.1], [0.6, 0.3], AT_512),
+        island("oak", [0.2, 0.1], [0.6, 0.3], Texels::ByMetre(256.0)),
+        island("oak", [0.5, 0.2], [1.002, 0.3], AT_512),
+    ];
+    let layout = laid(&islands);
+    let place = |at: usize| &layout.places[at];
+    for inside in [1, 2, 3] {
+        assert_eq!(place(inside).at, place(0).at, "{:?}", islands[inside]);
+        assert_eq!(place(inside).size, place(0).size, "{:?}", islands[inside]);
+        // The same metres are the same texels.
+        assert_eq!(place(inside).moved, place(0).moved, "{:?}", islands[inside]);
+    }
+    for apart in [4, 5, 6] {
+        assert_ne!(place(apart).at, place(0).at, "{:?}", islands[apart]);
+    }
+    // Whatever the order they come in.
+    let mut reversed = islands.clone();
+    reversed.reverse();
+    let mut again = laid(&reversed);
+    again.places.reverse();
+    assert_eq!(layout, again);
+    // Inside in floats, not in texels: 0.5005 m is in the texel after the last of the first.
+    let out = island("oak", [0.1, 0.1], [0.2, 0.5005], AT_512);
+    let layout = laid(&[islands[0].clone(), out]);
+    assert_ne!(layout.places[1].at, layout.places[0].at);
+}
+
+#[test]
+fn many_islands_are_laid_without_looking_at_each_pair() {
+    // 40,000 boards of oak in a floor, each inside it, and 2,000 of steel side by side, each its own.
+    let mut islands = vec![island("oak", [0.0, 0.0], [8.0, 8.0], Texels::ByMetre(64.0))];
+    for at in 0..40_000 {
+        let [x, y] = [(at % 200) as f32 * 0.04, (at / 200) as f32 * 0.04];
+        let low = [x, y];
+        islands.push(island(
+            "oak",
+            low,
+            [x + 0.03, y + 0.03],
+            Texels::ByMetre(64.0),
+        ));
+    }
+    for at in 0..2_000 {
+        let x = at as f32 * 0.5;
+        islands.push(island(
+            "steel",
+            [x, 0.0],
+            [x + 0.2, 0.2],
+            Texels::ByMetre(64.0),
+        ));
+    }
+    let layout = laid(&islands);
+    let floor = layout.places[0].at;
+    assert!(layout.places[1..40_001].iter().all(|it| it.at == floor));
+    let mut own: Vec<_> = layout.places[40_001..].iter().map(|it| it.at).collect();
+    own.sort_unstable();
+    own.dedup();
+    assert_eq!(own.len(), 2_000);
+    let mut reversed = islands.clone();
+    reversed.reverse();
+    let mut again = laid(&reversed);
+    again.places.reverse();
+    assert_eq!(layout, again);
+}

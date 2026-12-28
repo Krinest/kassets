@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use kassets_core::layout::DENSITIES;
+use kassets_core::layout::{DENSITIES, MOST_SHARING};
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail, Refusal, grouped};
 use mlua::{Lua, Table, Value};
@@ -486,13 +486,36 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             is_plain(picture, what)?;
             for pair in picture.pairs::<Value, Value>() {
                 let (name, _) = pair.map_err(|error| Said::of(&error))?;
-                let is_known =
-                    matches!(&name, Value::String(name) if name.to_string_lossy() == "density");
+                let is_known = matches!(&name, Value::String(name)
+                    if ["density", "settings"].contains(&&*name.to_string_lossy()));
                 if !is_known {
                     let name = key(&name);
-                    let what = format!("{what} has no {name}: it takes \"density\"");
+                    let what =
+                        format!("{what} has no {name}: it takes \"density\" and \"settings\"");
                     return Err(Said::failed(what));
                 }
+            }
+            let settings: Value = picture
+                .raw_get("settings")
+                .map_err(|error| Said::of(&error))?;
+            if !settings.is_nil() {
+                let what = format!("\"settings\" of {what}");
+                let Value::Table(list) = &settings else {
+                    let is = kind_of(&settings);
+                    return Err(Said::failed(format!(
+                        "{what} is {is}: a list of settings is asked for, as {{ {{ width = 0.5 }} }}"
+                    )));
+                };
+                is_plain(list, &what)?;
+                each_of(list, &what, MOST_SHARING, bench, |at, values| {
+                    let Value::Table(values) = &values else {
+                        let is = kind_of(&values);
+                        return Err(Said::failed(format!(
+                            "thing {at} of {what} is {is}: settings are asked for, as {{ width = 0.5 }}"
+                        )));
+                    };
+                    is_plain(values, &what)
+                })?;
             }
             let density: Value = picture
                 .raw_get("density")
@@ -505,7 +528,8 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
                 )));
             }
             let what = format!("\"density\" of {what}");
-            take(&Kind::Whole { min, max }, &density, &what, bench)?
+            take(&Kind::Whole { min, max }, &density, &what, bench)?;
+            Taken::Value(value.clone())
         }
         Kind::Material => {
             if kind_of(value) != kind.says() {

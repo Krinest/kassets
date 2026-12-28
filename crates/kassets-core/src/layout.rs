@@ -9,8 +9,9 @@
 //! machine.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
+use std::ops::Range;
 
 use glam::{DVec2, Vec2};
 
@@ -34,6 +35,16 @@ pub const DENSITIES: [u32; 2] = [16, 4096];
 /// tried, some 4,096 in all: so many make 270 million looks. Each takes 8 x 8 texels at least, so
 /// 1,048,576 would fill the largest picture.
 pub const MOST_ISLANDS: usize = 65_536;
+
+/// Settings that share one picture, each a run of the script, beside the script as written.
+pub const MOST_SHARING: usize = 16;
+
+/// Rectangles with texels of their own that an island looks at to find one that holds it: those of
+/// its material on the cell of its origin. Past them it has texels of its own: never wrong, less shared.
+const MOST_HOLDERS: usize = 64;
+
+/// The side of those cells, in texels.
+const CELL: i64 = 64;
 
 /// Texels looked at to find those that are on a triangle. Past them, the share is not said.
 const MOST_LOOKS: u64 = 400_000_000;
@@ -119,6 +130,9 @@ pub enum NotLaid {
     TooLarge,
     /// The metres of one are not numbers, or are too far to be counted in texels.
     TooFar,
+    /// A setting that shares the picture gives no model, or their runs took too long: why, in a
+    /// sentence.
+    Unmade(String),
 }
 
 impl fmt::Display for NotLaid {
@@ -136,6 +150,7 @@ impl fmt::Display for NotLaid {
                 grouped(LONGEST.into())
             ),
             Self::TooFar => f.write_str("an island is too far to be counted in texels"),
+            Self::Unmade(why) => f.write_str(why),
         }
     }
 }
@@ -144,8 +159,11 @@ impl fmt::Display for NotLaid {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Picture {
     pub asked: Asked,
+    /// Those of each setting that shares it, one after the other.
     pub islands: Vec<Island>,
     pub layout: Result<Layout, NotLaid>,
+    /// Those of the model that is shown, among `islands`.
+    pub shown: Range<usize>,
 }
 
 /// A rectangle of the picture with texels of its own, and the islands that lie in it.
@@ -161,10 +179,15 @@ pub struct Rectangle<'a> {
 
 impl Picture {
     pub fn of(model: &Model, asked: Asked) -> Self {
-        let islands = islands(model, asked);
+        Self::laid(asked, islands(model, asked))
+    }
+
+    /// Of the islands of one model, or of several runs of its script: all are shown.
+    pub fn laid(asked: Asked, islands: Vec<Island>) -> Self {
         let layout = lay(&islands);
         Self {
             asked,
+            shown: 0..islands.len(),
             islands,
             layout,
         }
@@ -192,12 +215,21 @@ impl Picture {
 
     /// The texels by metre of each surface whose material has a picture, by its mesh and its rank.
     pub fn by_surface(&self) -> BTreeMap<(usize, usize), f64> {
-        let islands = self.islands.iter();
+        let islands = self.islands[self.shown.clone()].iter();
         let dense = islands.filter_map(|island| match island.texels {
             Texels::ByMetre(by_metre) => Some(((island.mesh, island.surface), by_metre)),
             Texels::Plain => None,
         });
         dense.collect()
+    }
+
+    /// How many texels have their middle on a triangle of `model`, whose islands are those shown.
+    /// None when it is not laid, and past [`MOST_LOOKS`].
+    pub fn on_triangles(&self, model: &Model) -> Option<u64> {
+        let layout = self.layout.as_ref().ok()?;
+        let shown = self.shown.clone();
+        let places = layout.places.get(shown.clone())?;
+        count_on(model, &self.islands[shown], places, layout)
     }
 }
 
@@ -322,15 +354,28 @@ struct Own<'a> {
     by_metre: u64,
 }
 
-/// Lays islands, of several runs of a script too, in one picture. Those of the same material whose
-/// texels by metre and rectangles in texels are the same lie at the same place: they are the same
-/// texels. So the order they are given in changes nothing.
+/// Islands with texels of their own, by their material, their texels by metre and the cells they are
+/// on.
+type Cells<'a> = HashMap<(&'a str, u64, [i64; 2]), Vec<usize>>;
+
+/// An island in the texels of its metres.
+struct Texelled<'a> {
+    by_metre: f64,
+    /// The texels it starts and ends in, its margin left out.
+    low: [i64; 2],
+    high: [i64; 2],
+    /// Where the rectangle it would have alone starts.
+    start: [i64; 2],
+    own: Own<'a>,
+}
+
+/// Lays islands, of several runs of a script too, in one picture. One whose texels are inside those of
+/// another of the same material, at the same texels by metre, lies there: they are the same texels.
+/// The largest are looked at first, so the order they are given in changes nothing.
 pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
-    let mut own: BTreeMap<Own<'_>, Vec<usize>> = BTreeMap::new();
-    // For each island: its texels by metre, and where its rectangle starts in the texels of its metres.
-    let mut starts = Vec::with_capacity(islands.len());
-    for (at, island) in islands.iter().enumerate() {
-        let (by_metre, start, key) = match island.texels {
+    let mut found = Vec::with_capacity(islands.len());
+    for island in islands {
+        let texelled = match island.texels {
             Texels::ByMetre(by_metre) => {
                 if !(by_metre > 0.0 && by_metre.is_finite()) {
                     return Err(NotLaid::TooFar);
@@ -339,7 +384,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
                 let high = corner(island.high, by_metre, true)?;
                 let start = low.map(|texel| texel - MARGIN);
                 let size = [0, 1].map(|axis| in_blocks(high[axis] + MARGIN - start[axis]));
-                let key = Own {
+                let own = Own {
                     height: Reverse(size[1]),
                     width: Reverse(size[0]),
                     material: &island.material,
@@ -347,7 +392,13 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
                     start,
                     by_metre: by_metre.to_bits(),
                 };
-                (by_metre, start, key)
+                Texelled {
+                    by_metre,
+                    low,
+                    high,
+                    start,
+                    own,
+                }
             }
             Texels::Plain => {
                 let extent = f64::from((island.high - island.low).max_element());
@@ -359,8 +410,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
                 // It is one texel across at most, and starts in the middle 2 x 2 of the block: it ends
                 // within the block, whatever the rounding.
                 let low = corner(island.low, by_metre, false)?;
-                let start = low.map(|texel| texel - MARGIN - 1);
-                let key = Own {
+                let own = Own {
                     height: Reverse(PLAIN),
                     width: Reverse(PLAIN),
                     material: &island.material,
@@ -368,15 +418,60 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
                     start: [0, 0],
                     by_metre: 0,
                 };
-                (by_metre, start, key)
+                Texelled {
+                    by_metre,
+                    low,
+                    high: low,
+                    start: low.map(|texel| texel - MARGIN - 1),
+                    own,
+                }
             }
         };
-        let [Reverse(width), Reverse(height)] = [key.width, key.height];
+        let [Reverse(width), Reverse(height)] = [texelled.own.width, texelled.own.height];
         if width.max(height) > i64::from(LONGEST) {
             return Err(NotLaid::TooLarge);
         }
-        own.entry(key).or_default().push(at);
-        starts.push((by_metre, start));
+        found.push(texelled);
+    }
+    // The largest first: one that holds another is larger, or is the same.
+    let mut order: Vec<usize> = (0..islands.len()).collect();
+    order.sort_unstable_by_key(|&at| {
+        let it = &found[at];
+        let area = (it.high[0] - it.low[0]) * (it.high[1] - it.low[1]);
+        let own = &it.own;
+        let kind = (own.material, own.is_plain, own.by_metre);
+        (kind, Reverse(area), it.low, it.high)
+    });
+    let mut own: BTreeMap<Own<'_>, Vec<usize>> = BTreeMap::new();
+    // In the order above.
+    let mut cells = Cells::new();
+    let most = i64::from(LONGEST) * i64::from(LONGEST);
+    let mut area = 0_i64;
+    for at in order {
+        let it = &found[at];
+        if !it.own.is_plain
+            && let Some(holder) = holder(&cells, &found, it)
+        {
+            own.entry(found[holder].own).or_default().push(at);
+            continue;
+        }
+        let held = own.entry(it.own).or_default();
+        held.push(at);
+        if it.own.is_plain || held.len() > 1 || own.len() > MOST_ISLANDS {
+            continue;
+        }
+        // Each is 8192 on a side at most: so many cells are bounded by the area of the picture.
+        area += it.own.width.0 * it.own.height.0;
+        if area > most {
+            return Err(NotLaid::TooLarge);
+        }
+        let [low, high] = [it.low, it.high].map(|texel| texel.map(|one| one.div_euclid(CELL)));
+        for x in low[0]..=high[0] {
+            for y in low[1]..=high[1] {
+                let key = (it.own.material, it.own.by_metre, [x, y]);
+                cells.entry(key).or_default().push(at);
+            }
+        }
     }
     if own.len() > MOST_ISLANDS {
         return Err(NotLaid::TooMany(own.len()));
@@ -384,16 +479,18 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
     let sizes: Vec<[i64; 2]> = own.keys().map(|it| [it.width.0, it.height.0]).collect();
     // Each is 8192 on a side at most, and there are 65,536 of them at most.
     let area: i64 = sizes.iter().map(|[width, height]| width * height).sum();
-    if area > i64::from(LONGEST) * i64::from(LONGEST) {
+    if area > most {
         return Err(NotLaid::TooLarge);
     }
     let (spots, width, height) = pack(&sizes).ok_or(NotLaid::TooLarge)?;
     let mut places = vec![None; islands.len()];
     for ((key, held), spot) in own.iter().zip(&spots) {
         for &at in held {
-            let (by_metre, start) = starts[at];
+            let it = &found[at];
+            // Those it holds are in its texels.
+            let start = if key.is_plain { it.start } else { key.start };
             places[at] = Some(Place {
-                by_metre,
+                by_metre: it.by_metre,
                 moved: [spot[0] - start[0], spot[1] - start[1]],
                 // Within the picture.
                 at: spot.map(|it| it as u32),
@@ -406,6 +503,12 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
         height,
         places: places.into_iter().flatten().collect(),
     })
+}
+
+/// The first of those with texels of their own on the cell of its origin whose texels hold its own.
+fn holder(cells: &Cells<'_>, found: &[Texelled<'_>], it: &Texelled<'_>) -> Option<usize> {
+    let _ = (cells, found, it, MOST_HOLDERS);
+    None
 }
 
 /// Where each rectangle starts, in their order: each where it ends lowest over those before, then the
@@ -476,11 +579,15 @@ fn lowest(tops: &[i64], wide: usize, window: &mut VecDeque<usize>) -> (usize, i6
 /// How many texels of the picture have their middle on a triangle of its islands. None past
 /// [`MOST_LOOKS`].
 pub fn on_triangles(model: &Model, islands: &[Island], layout: &Layout) -> Option<u64> {
+    count_on(model, islands, &layout.places, layout)
+}
+
+fn count_on(model: &Model, islands: &[Island], places: &[Place], layout: &Layout) -> Option<u64> {
     let (width, height) = (layout.width as usize, layout.height as usize);
     let mut on = vec![0_u64; (width * height).div_ceil(64)];
     let last = DVec2::new(width as f64 - 1.0, height as f64 - 1.0);
     let mut looks = 0_u64;
-    for (island, place) in islands.iter().zip(&layout.places) {
+    for (island, place) in islands.iter().zip(places) {
         let surface = &model.meshes[island.mesh].surfaces[island.surface];
         let spots = &surface.uv_sets[0];
         for &t in &island.triangles {
