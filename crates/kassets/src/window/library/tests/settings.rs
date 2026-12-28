@@ -376,6 +376,44 @@ fn the_settings_stay_beside_a_part_when_there_is_room(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn what_paints_is_in_the_look_of_what_is_chosen(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.resize(WIDE, HIGH);
+    let bounds =
+        |bench: &mut Bench, id: &'static str| bench.cx.update(|window, _| window.find(id).bounds());
+    // The whole model: the list, then its settings, then its look. Nothing of it is over the list.
+    assert!(bench.has_settings());
+    let list = bench
+        .cx
+        .update(|window, _| window.find(("part", 0_usize)).bounds());
+    let (settings, look) = (bounds(&mut bench, "settings"), bounds(&mut bench, "look"));
+    assert!(list.bottom() <= settings.top(), "{list:?} {settings:?}");
+    assert!(settings.bottom() <= look.top(), "{settings:?} {look:?}");
+
+    // A part has its look alone, and all that paints is in it.
+    bench.choose_a_part();
+    assert!(!bench.has_settings() && bench.has_part());
+    let look = bounds(&mut bench, "section-look");
+    for id in [
+        "layer-add",
+        "part-texture",
+        "part-tint",
+        "part-roughness-track",
+        "part-metal-track",
+    ] {
+        let it = bounds(&mut bench, id);
+        assert!(
+            look.top() <= it.top() && it.bottom() <= look.bottom(),
+            "{id}"
+        );
+    }
+
+    // The settings are a click away: on the first line of the list.
+    bench.click_row(0);
+    assert!(bench.has_settings());
+}
+
+#[gpui_kit::test]
 fn a_low_window_still_folds_the_settings(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
     assert!(bench.has_settings() && !bench.has_part());
