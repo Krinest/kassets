@@ -124,7 +124,7 @@ fn at(point: Point) -> [f64; 3] {
 /// How far a point is from a place, in steps.
 fn away(point: Point, from: [f64; 3]) -> f64 {
     let squared: f64 = (0..3)
-        .map(|it| (point[it] as f64 - from[it]))
+        .map(|it| point[it] as f64 - from[it])
         .map(|it| it * it)
         .sum();
     squared.sqrt()
@@ -679,7 +679,7 @@ mod tests {
     #[test]
     fn the_convex_form_holds_every_point_of_the_shape() {
         for seed in 1..60_u64 {
-            let mut numbers = Seeded(seed * 0x9e37_79b9_7f4a_7c15);
+            let mut numbers = Seeded(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
             let size = numbers.point(Vec3::splat(3.0)) + Vec3::splat(0.01);
             let away = numbers.point(Vec3::splat(20.0)) - Vec3::splat(10.0);
             let count = 4 + (seed as usize * 37) % 2_000;
