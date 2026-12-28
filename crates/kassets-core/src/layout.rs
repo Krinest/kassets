@@ -301,13 +301,13 @@ pub fn texel(metres: f32, by_metre: f64, up: bool) -> Option<i64> {
     (texels.abs() <= FARTHEST).then_some(texels as i64)
 }
 
-fn corner(metres: Vec2, by_metre: f64, up: bool) -> Result<[i64; 2], NotLaid> {
+pub(crate) fn corner(metres: Vec2, by_metre: f64, up: bool) -> Result<[i64; 2], NotLaid> {
     let of = |metres| texel(metres, by_metre, up).ok_or(NotLaid::TooFar);
     Ok([of(metres.x)?, of(metres.y)?])
 }
 
 /// A length in texels, up to a whole number of blocks.
-fn in_blocks(texels: i64) -> i64 {
+pub(crate) fn in_blocks(texels: i64) -> i64 {
     (texels + BLOCK - 1).div_euclid(BLOCK) * BLOCK
 }
 

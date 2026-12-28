@@ -477,7 +477,7 @@ pub const FUNCTIONS: &[Function] = &[
             may(
                 "picture",
                 Kind::Picture,
-                "One picture for all its materials, of so many texels by metre, from 16 to 4096: ka inspect lays it and ka validate judges it. No export writes it yet",
+                "One picture for all its materials, of so many texels by metre, from 16 to 4096: ka inspect lays it and ka validate judges it. distances, from 1 to 4096, are those of the picture of how far each place is from an edge and a hollow: a quarter without it. No export writes them yet",
             ),
             needed(
                 "make",

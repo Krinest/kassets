@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use kassets_core::distances::DISTANCES;
 use kassets_core::layout::DENSITIES;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail, Refusal, grouped};
@@ -486,11 +487,12 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             is_plain(picture, what)?;
             for pair in picture.pairs::<Value, Value>() {
                 let (name, _) = pair.map_err(|error| Said::of(&error))?;
-                let is_known =
-                    matches!(&name, Value::String(name) if name.to_string_lossy() == "density");
+                let is_known = matches!(&name, Value::String(name)
+                    if ["density", "distances"].contains(&&*name.to_string_lossy()));
                 if !is_known {
                     let name = key(&name);
-                    let what = format!("{what} has no {name}: it takes \"density\"");
+                    let what =
+                        format!("{what} has no {name}: it takes \"density\" or \"distances\"");
                     return Err(Said::failed(what));
                 }
             }
@@ -504,8 +506,27 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
                     "{what} needs \"density\": how many texels a metre has, from {min} to {max}"
                 )));
             }
-            let what = format!("\"density\" of {what}");
-            take(&Kind::Whole { min, max }, &density, &what, bench)?
+            let density = take(
+                &Kind::Whole { min, max },
+                &density,
+                &format!("\"density\" of {what}"),
+                bench,
+            )?;
+            // The texels by metre of the picture of the distances, after them when they are said.
+            let distances: Value = picture
+                .raw_get("distances")
+                .map_err(|error| Said::of(&error))?;
+            let mut numbers = vec![density];
+            if !distances.is_nil() {
+                let [min, max] = DISTANCES.map(f64::from);
+                let what = format!("\"distances\" of {what}");
+                numbers.push(take(&Kind::Whole { min, max }, &distances, &what, bench)?);
+            }
+            let numbers = numbers.into_iter().map(|taken| match taken {
+                Taken::Number(number) => number,
+                _ => 0.0,
+            });
+            Taken::Numbers(numbers.collect())
         }
         Kind::Material => {
             if kind_of(value) != kind.says() {

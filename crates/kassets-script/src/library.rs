@@ -913,11 +913,14 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     // The word was checked.
     let kind = call.text("kind").and_then(ModelKind::of_word);
-    // A whole number within its limits, checked.
-    let picture = call.maybe("picture").map(|density| layout::Asked {
-        density: density as u32,
-        distances: None,
-    });
+    // Whole numbers within their limits, checked: the density, then the distances when they are said.
+    let picture = match call.numbers("picture") {
+        [] => None,
+        [density, distances @ ..] => Some(layout::Asked {
+            density: *density as u32,
+            distances: distances.first().map(|it| *it as u32),
+        }),
+    };
     let making = Making {
         settings,
         kind,
