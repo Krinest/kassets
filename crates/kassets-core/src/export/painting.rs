@@ -32,7 +32,8 @@ use crate::{Limits, has_extension};
 
 /// What a texel holds at the worst moment, in bytes. While it is painted: its colour and opacity, its
 /// normal, its occlusion, roughness, metal and number (11), whether it is painted (1), and the levels
-/// that fill one of them, a third of 5. Then the PNG files are made one after the other, the
+/// that fill one of them, a third of 5, or, when a material is seen through, the nearest texel painted
+/// of each (4) once those levels are let go. Then the PNG files are made one after the other, the
 /// occlusion, roughness and metal first, and what each is made from is let go once it is made: at the
 /// worst, the colour and the normals (4 + 3), their own file made (4) and that of the occlusion,
 /// roughness and metal (4), each file an eighth larger than what it is made from when nothing in it
@@ -289,8 +290,10 @@ pub fn paint(
             quoted(&name)
         ));
     }
-    // The opacity is filled as the colour is: from afar, glass mixes with what is nearest to it.
     fill(&mut painted.colour, width, height, &known, still_wanted)?;
+    if painted.has_alpha {
+        nearest_alpha(&mut painted.colour, width, height, &known, still_wanted)?;
+    }
     fill(&mut painted.normals, width, height, &known, still_wanted)?;
     fill(&mut painted.orm, width, height, &known, still_wanted)?;
     painted.lost.extend(lost);
@@ -930,6 +933,68 @@ fn fill<const N: usize>(
                     pixels[y * width + x] = coarse.at(x, y);
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// What no island has takes the opacity of the nearest texel painted. Filled as the colour is, from
+/// cells of a power of two, a texel beside glass would mix it with the opaque islands of a larger cell,
+/// and a card would read glass made opaque from afar, or the reverse. Found in two passes over the
+/// picture, each texel from its neighbours: the same on every machine, ties to the first texel.
+fn nearest_alpha(
+    colour: &mut [[u8; 4]],
+    width: usize,
+    height: usize,
+    known: &[bool],
+    still_wanted: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    const NONE: u32 = u32::MAX;
+    let mut nearest: Vec<u32> = (0..width * height)
+        .map(|at| if known[at] { at as u32 } else { NONE })
+        .collect();
+    let far = |at: usize, from: u32| {
+        let from = from as usize;
+        let dx = (at % width).abs_diff(from % width) as u64;
+        let dy = (at / width).abs_diff(from / width) as u64;
+        dx * dx + dy * dy
+    };
+    let look = |nearest: &mut [u32], at: usize, x: usize, y: usize, [dx, dy]: [isize; 2]| {
+        let (Some(x), Some(y)) = (x.checked_add_signed(dx), y.checked_add_signed(dy)) else {
+            return;
+        };
+        if x >= width || y >= height {
+            return;
+        }
+        let from = nearest[y * width + x];
+        let here = nearest[at];
+        if from != NONE && (here == NONE || (far(at, from), from) < (far(at, here), here)) {
+            nearest[at] = from;
+        }
+    };
+    let wanted = || match still_wanted() {
+        true => Ok(()),
+        false => Err(NOT_WANTED.to_owned()),
+    };
+    for y in 0..height {
+        wanted()?;
+        for x in 0..width {
+            for step in [[-1, 0], [-1, -1], [0, -1], [1, -1]] {
+                look(&mut nearest, y * width + x, x, y, step);
+            }
+        }
+    }
+    for y in (0..height).rev() {
+        wanted()?;
+        for x in (0..width).rev() {
+            for step in [[1, 0], [1, 1], [0, 1], [-1, 1]] {
+                look(&mut nearest, y * width + x, x, y, step);
+            }
+        }
+    }
+    for at in (0..width * height).filter(|&at| !known[at]) {
+        if nearest[at] != NONE {
+            colour[at][3] = colour[nearest[at] as usize][3];
         }
     }
     Ok(())
