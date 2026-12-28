@@ -610,11 +610,11 @@ fn byte(value: f32) -> u8 {
 /// from afar, a card mixes the islands with colours of the model, and not with black.
 fn fill<const N: usize>(pixels: &mut [[u8; N]], width: usize, height: usize, known: &[bool]) {
     // The levels above the first, each half the one before.
-    let mut levels: Vec<(usize, usize, Vec<[u8; N]>, Vec<bool>)> = Vec::new();
+    let mut levels: Vec<Filling<N>> = Vec::new();
     let (mut wide, mut tall) = (width, height);
     while wide > 1 || tall > 1 {
         let (below, has_below): (&[[u8; N]], &[bool]) = match levels.last() {
-            Some((_, _, below, has)) => (below, has),
+            Some(level) => (&level.values, &level.has),
             None => (&*pixels, known),
         };
         let (next_wide, next_tall) = ((wide / 2).max(1), (tall / 2).max(1));
@@ -638,33 +638,50 @@ fn fill<const N: usize>(pixels: &mut [[u8; N]], width: usize, height: usize, kno
                 }
             }
         }
-        levels.push((next_wide, next_tall, next, has));
+        levels.push(Filling {
+            wide: next_wide,
+            tall: next_tall,
+            values: next,
+            has,
+        });
         (wide, tall) = (next_wide, next_tall);
     }
     for at in (0..levels.len().saturating_sub(1)).rev() {
         let (upper, lower) = levels.split_at_mut(at + 1);
-        let (wide, tall, values, has) = &mut upper[at];
-        let (coarse_wide, coarse_tall, coarse, _) = &lower[0];
-        for y in 0..*tall {
-            for x in 0..*wide {
-                if !has[y * *wide + x] {
-                    let from =
-                        (y / 2).min(coarse_tall - 1) * coarse_wide + (x / 2).min(coarse_wide - 1);
-                    values[y * *wide + x] = coarse[from];
-                    has[y * *wide + x] = true;
+        let level = &mut upper[at];
+        let coarse = &lower[0];
+        for y in 0..level.tall {
+            for x in 0..level.wide {
+                let at = y * level.wide + x;
+                if !level.has[at] {
+                    level.values[at] = coarse.at(x, y);
+                    level.has[at] = true;
                 }
             }
         }
     }
-    if let Some((coarse_wide, coarse_tall, coarse, _)) = levels.first() {
+    if let Some(coarse) = levels.first() {
         for y in 0..height {
             for x in 0..width {
                 if !known[y * width + x] {
-                    let from =
-                        (y / 2).min(coarse_tall - 1) * coarse_wide + (x / 2).min(coarse_wide - 1);
-                    pixels[y * width + x] = coarse[from];
+                    pixels[y * width + x] = coarse.at(x, y);
                 }
             }
         }
+    }
+}
+
+/// A level of the filling: its texels, and whether each one has a value yet.
+struct Filling<const N: usize> {
+    wide: usize,
+    tall: usize,
+    values: Vec<[u8; N]>,
+    has: Vec<bool>,
+}
+
+impl<const N: usize> Filling<N> {
+    /// What is under a texel of the level below, twice as large.
+    fn at(&self, x: usize, y: usize) -> [u8; N] {
+        self.values[(y / 2).min(self.tall - 1) * self.wide + (x / 2).min(self.wide - 1)]
     }
 }
