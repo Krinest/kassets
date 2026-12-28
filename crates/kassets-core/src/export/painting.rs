@@ -941,7 +941,8 @@ fn fill<const N: usize>(
 /// What no island has takes the opacity of the nearest texel painted. Filled as the colour is, from
 /// cells of a power of two, a texel beside glass would mix it with the opaque islands of a larger cell,
 /// and a card would read glass made opaque from afar, or the reverse. Found in two passes over the
-/// picture, each texel from its neighbours: the same on every machine, ties to the first texel.
+/// picture, each texel from its neighbours: the same on every machine. Between two islands about as far,
+/// it may be the one a little farther.
 fn nearest_alpha(
     colour: &mut [[u8; 4]],
     width: usize,
@@ -978,7 +979,7 @@ fn nearest_alpha(
     };
     for y in 0..height {
         wanted()?;
-        for x in 0..width {
+        for x in (0..width).filter(|x| !known[y * width + x]) {
             for step in [[-1, 0], [-1, -1], [0, -1], [1, -1]] {
                 look(&mut nearest, y * width + x, x, y, step);
             }
@@ -986,7 +987,7 @@ fn nearest_alpha(
     }
     for y in (0..height).rev() {
         wanted()?;
-        for x in (0..width).rev() {
+        for x in (0..width).rev().filter(|x| !known[y * width + x]) {
             for step in [[1, 0], [1, 1], [0, 1], [-1, 1]] {
                 look(&mut nearest, y * width + x, x, y, step);
             }

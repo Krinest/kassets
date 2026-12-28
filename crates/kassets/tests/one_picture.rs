@@ -433,6 +433,15 @@ fn a_material_cut_out_keeps_its_own() {
             _ => assert!(colour[3].abs_diff(77) <= 1, "{name}: {colour:?}"),
         }
     }
+
+    // Kassets reads the threshold again in an FBX. The board wears the colour without its alpha.
+    let output = project.run(&["export", "board.luau", "--to", "board.fbx"]);
+    ended(&output, 0);
+    let fbx = project.read("board.fbx");
+    let drawn: Vec<Transparency> = fbx.materials.iter().map(|it| it.transparency).collect();
+    assert_eq!(drawn, [Transparency::Opaque, Transparency::Cutout(0.5)]);
+    let colour = |at: usize| fbx.materials[at].base_color_map.as_ref().unwrap().texture;
+    assert_ne!(colour(0), colour(1));
 }
 
 /// Leaves cut out by two thresholds, the higher first, and a third at the threshold of one of them.

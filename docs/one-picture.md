@@ -256,13 +256,14 @@ the corners cannot hold it: all those of a box are on an edge.
 - **The opacity is in the alpha of the colour**, linear, as glTF reads it: the opacity of the material, times the
   alpha of its picture for one cut out. The texels of every other material, their margin with them, have an alpha of
   1: a card that reads a texel for each four on a side reads each alone, as [a plain material](#a-plain-material) is.
-  What no island has takes the alpha of the nearest texel that one has: filled as the colour is, from cells of a
+  What no island has takes the alpha of the nearest texel that one has, or of one hardly farther: filled as the colour is, from cells of a
   power of two, a texel beside glass would mix it with the opaque islands of a larger cell, and glass would be made
   opaque from afar, or the reverse. A cut out is read at the level of its texels, as its colour is, and keeps its threshold
   from afar as its own picture would. Without a material seen through or cut out, the colour has no alpha, and the
   bytes are those of before.
 - **Every file of the picture has the same materials**, those of all the settings that share it, in an order that
-  never changes: the one material, the one seen through, then those cut out from the lowest threshold. A mesh is
+  never changes: the one material, the one seen through, then those cut out from the lowest threshold. A model that is
+  only glass has that one alone, `chair - seen through`. A mesh is
   then as few primitives of a GLB, or slots of an FBX, as it has materials, in that order. A setting without glass
   has the material of the glass too, and writes the same files.
 - An FBX says it as it says any material: the picture of the colour is on `TransparentColor` too, its alpha the
