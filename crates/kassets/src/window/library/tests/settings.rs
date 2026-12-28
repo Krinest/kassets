@@ -757,3 +757,51 @@ fn the_chair_follows_a_hand(cx: &mut TestAppContext) {
     bench.rests();
     assert_eq!((bench.told(), bench.wrong()), (None, None));
 }
+
+/// A stool that is as wide as a hall: its ends are written without millimetres.
+fn hall() -> String {
+    STOOL.replace("1, { min = 0.5, max = 3 }", "12, { min = 3, max = 24 }")
+}
+
+#[gpui_kit::test]
+fn a_slider_keeps_its_line_from_one_value_to_the_next(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(&hall(), cx);
+    let track = bench.bounds("setting-width-track");
+    for typed in ["23.141", "24", "9.999", "10", "9.999", "24", "23.141"] {
+        bench.click("setting-width-value");
+        bench.press("ctrl-a");
+        bench.write(typed);
+        bench.press("enter");
+        bench.rests();
+        assert_eq!(bench.number("width"), typed.parse::<f64>().unwrap());
+        assert_eq!(bench.bounds("setting-width-track"), track, "{typed}");
+    }
+    // Under the hand too, wherever it goes.
+    for share in [0.1, 0.33, 0.77, 1.0, 0.5] {
+        bench.drags("width", &[share]);
+        assert_eq!(bench.bounds("setting-width-track"), track, "{share}");
+    }
+}
+
+#[gpui_kit::test]
+fn what_comes_at_the_end_of_a_line_moves_nothing(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(&hall(), cx);
+    let track = bench.bounds("setting-width-track");
+    assert!(!bench.sees("setting-width-back"));
+    // The arrow that puts it back.
+    bench.drags("width", &[0.6]);
+    assert!(bench.sees("setting-width-back"));
+    assert_eq!(bench.bounds("setting-width-track"), track);
+    // The square that stops it.
+    bench.tap("space");
+    bench.settle();
+    assert!(bench.sees("setting-width-play"));
+    assert_eq!(bench.bounds("setting-width-track"), track);
+    bench.tap("space");
+    bench.rests();
+    assert!(!bench.sees("setting-width-play"));
+    bench.press("delete");
+    bench.settle();
+    assert!(!bench.sees("setting-width-back"));
+    assert_eq!(bench.bounds("setting-width-track"), track);
+}
