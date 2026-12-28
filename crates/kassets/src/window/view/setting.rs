@@ -8,14 +8,14 @@ use std::sync::Arc;
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
     Button, FollowFocus, Icon, Menu, NumberChange, NumberField, ScrollArea, Segmented, Select,
-    SelectOption, Slider, Switch, Tooltip, Type, changing, enter, fade, hoverable, icon, look,
-    palette, presence, space,
+    SelectOption, Slider, Switch, Tooltip, Type, enter, fade, hoverable, icon, look, palette,
+    presence, space,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div,
-    px, radians,
+    InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers, MouseButton,
+    MouseDownEvent, ParentElement, Pixels, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div, px, radians,
 };
 use kassets_core::changes::Choices;
 use kassets_core::solids::Detail;
@@ -73,6 +73,9 @@ pub struct Deciding {
     detail: Detail,
     /// Of the lines that are drawn: around each, and of its menu.
     lines: HashMap<usize, (FocusHandle, FocusHandle)>,
+    /// The menu of the line of a setting that has both its limits, by its name: one that plays
+    /// and one that stops, as an entry has one word.
+    plays: HashMap<String, [Entity<Menu>; 2]>,
     /// How many are changed, said while it goes away.
     changed: usize,
     /// The notice of what the script does not take, unfolded or folded by hand.
@@ -134,6 +137,7 @@ impl Deciding {
             has_room: true,
             detail: Detail::Fine,
             lines: HashMap::new(),
+            plays: HashMap::new(),
             changed: 0,
             is_unmet_open: None,
             held: None,
@@ -514,10 +518,12 @@ impl ModelView {
                         .unwrap_or_else(|| (cx.focus_handle(), cx.focus_handle().tab_stop(true)));
                     let chosen = &settings.chosen[rank];
                     let is_read = chosen.is_read;
+                    let plays = playing::ends(&chosen.setting)
+                        .map(|_| self.play_menus(&chosen.setting.name, cx));
                     let row = self.setting_row(
                         (&chosen.setting, is_read),
                         (&drawn.choices, &drawn.unkept),
-                        &handles.1,
+                        (&handles.1, plays),
                         window,
                         cx,
                     );
@@ -548,7 +554,7 @@ impl ModelView {
         &self,
         (setting, is_read): (&Setting, bool),
         (choices, unkept): (&Choices, &Unkept),
-        menu: &FocusHandle,
+        (menu, plays): (&FocusHandle, Option<[Entity<Menu>; 2]>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -571,10 +577,31 @@ impl ModelView {
         let written = setting.written.clone();
         let by_key = name.clone();
         let played = setting.clone();
+        let is_played = self.played() == Some(name.as_str());
+        // What opens it is the line, so that the keyboard may be in its slider or its field.
+        let menu_of = plays
+            .as_ref()
+            .map(|menus| menus[usize::from(is_played)].clone());
+        let by_pointer = menu_of.clone();
         let row = div()
             .id(id("-line"))
+            .on_mouse_down(
+                MouseButton::Right,
+                move |event: &MouseDownEvent, window, cx| {
+                    if let Some(menu) = &by_pointer {
+                        cx.stop_propagation();
+                        let at = Some(event.position);
+                        menu.update(cx, |menu, cx| menu.open_at(at, window, cx));
+                    }
+                },
+            )
             .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
                 let pressed = &event.keystroke;
+                if let Some(menu) = menu_of.as_ref().filter(|_| opens_menu(pressed)) {
+                    menu.update(cx, |menu, cx| menu.open_at(None, window, cx));
+                    cx.stop_propagation();
+                    return;
+                }
                 // In a field it takes a letter away, or is one.
                 if pressed.modifiers.modified() || view.deciding.is_typed(window, cx) {
                     return;
@@ -621,8 +648,13 @@ impl ModelView {
                     .opacity(IDLE + (1.0 - IDLE) * read)
                     .child(control),
             )
-            .children(self.play_slot(setting, &words, cx))
+            .children(self.play_slot(setting, &words, window, cx))
             .child(self.as_written_slot(setting, &words, is_changed, window, cx))
+            // Where the keys of the menu hang it: under the line.
+            .children(plays.map(|[play, stop]| {
+                let both = div().child(play).child(stop);
+                div().absolute().left_0().bottom_0().child(both)
+            }))
             .test_support();
         div().child(row)
     }
@@ -716,35 +748,81 @@ impl ModelView {
         }
     }
 
-    /// Beside the control of a number that has both its limits, whether it plays or not: the lines
-    /// of the others do not move.
+    /// Beside the control of a number that has both its limits: the square that stops it while it
+    /// plays, and its place, kept, when it does not. The lines of the others do not move.
     fn play_slot(
         &self,
         setting: &Setting,
         words: &SharedString,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         playing::ends(setting)?;
         let is_played = self.played() == Some(setting.name.as_str());
-        let (glyph, what) = match is_played {
-            true => (Icon::Stopped, format!("Stop {words} (Space)")),
-            false => (Icon::Play, format!("Play {words} (Space)")),
-        };
-        let id = SharedString::from(format!("setting-{}-play", setting.name));
-        let played = setting.clone();
-        let button = Button::icon(id, glyph, what.clone())
-            .on_click(cx.listener(move |view, _, _, cx| view.play(&played, cx)));
-        // The icon that takes the place of the other one comes in.
-        let swap = SharedString::from(format!("setting-{}-play-swap", setting.name));
-        let button = changing(swap, what, move |_| button.into_any_element());
+        let there = fade(
+            ElementId::Name(format!("setting-{}-play-there", setting.name).into()),
+            is_played,
+            PANEL,
+            window,
+            cx,
+        );
+        let button = (there > 0.0).then(|| {
+            let id = SharedString::from(format!("setting-{}-play", setting.name));
+            let what = format!("Stop {words} (Space)");
+            // One that is fading out does not play it again.
+            let button = Button::icon(id, Icon::Stopped, what)
+                .disabled(!is_played)
+                .on_click(cx.listener(|view, _, _, cx| view.stop_playing(cx)));
+            div().opacity(there).child(button)
+        });
         Some(
             div()
                 .flex_none()
                 .size(look().sizes.icon_button)
                 // Its icon has room around it already: what is saved goes to the slider.
                 .mx(-space::SM)
-                .child(button),
+                .children(button),
         )
+    }
+
+    /// The menu of the line of a setting: it plays over its range, or stops while it plays.
+    fn play_menus(&mut self, name: &str, cx: &mut Context<Self>) -> [Entity<Menu>; 2] {
+        if let Some(menus) = self.deciding.plays.get(name) {
+            return menus.clone();
+        }
+        let menu = |is_played: bool, cx: &mut Context<Self>| {
+            let (view, name) = (cx.weak_entity(), name.to_owned());
+            let (key, what, glyph) = match is_played {
+                true => ("stop", "Stop", Icon::Stopped),
+                false => ("over", "Play over its range", Icon::Play),
+            };
+            cx.new(|cx| {
+                Menu::new(format!("setting-{name}-play-{key}-menu"), "Play", cx)
+                    .context()
+                    .entry(
+                        format!("setting-{name}-play-{key}"),
+                        what,
+                        Some(glyph),
+                        move |_, cx| {
+                            // The view may be closed.
+                            let _ = view.update(cx, |view, cx| view.play_named(&name, cx));
+                        },
+                    )
+                    .detail("Space")
+            })
+        };
+        let menus = [menu(false, cx), menu(true, cx)];
+        self.deciding.plays.insert(name.to_owned(), menus.clone());
+        menus
+    }
+
+    /// What the menu says, of the setting as the script says it now.
+    fn play_named(&mut self, name: &str, cx: &mut Context<Self>) {
+        let chosen = self.shown.as_ref().map(|shown| &shown.settings.chosen);
+        let found = chosen.and_then(|all| all.iter().find(|it| it.setting.name == name));
+        if let Some(setting) = found.map(|it| it.setting.clone()) {
+            self.play(&setting, cx);
+        }
     }
 
     /// The arrow at the end of a line, as that of a change of a part. Its place is kept without it.
@@ -796,12 +874,22 @@ fn slider(id: SharedString, label: SharedString, value: f64, how: Number) -> Sli
 fn tip(setting: &Setting, words: &SharedString, is_read: bool) -> SharedString {
     let note = setting.note.as_deref().map(shown);
     let idle = (!is_read).then(|| "It changes nothing with the others as they are.".to_owned());
-    let all = [Some(words.to_string()), note, idle];
+    let plays = playing::ends(setting).map(|_| "Space or the right button: play it.".to_owned());
+    let all = [Some(words.to_string()), note, idle, plays];
     all.into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join("\n")
         .into()
+}
+
+/// The Menu key, or Shift F10: the keys that open the menu of what holds the keyboard.
+fn opens_menu(pressed: &Keystroke) -> bool {
+    match pressed.key.as_str() {
+        "menu" => !pressed.modifiers.modified(),
+        "f10" => pressed.modifiers == Modifiers::shift(),
+        _ => false,
+    }
 }
 
 fn group(name: SharedString, cx: &App) -> Div {
