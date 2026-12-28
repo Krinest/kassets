@@ -183,6 +183,9 @@ pub struct Made {
     pub picture: Option<layout::Asked>,
     /// The settings that share that picture, as `picture.settings` writes them.
     pub sharing: Vec<BTreeMap<String, Given>>,
+    /// What its materials are for the shader of an engine, by their keys: see
+    /// [`Material::key`](kassets_core::model::Material::key). Those that say nothing are not there.
+    pub numbers: BTreeMap<String, f32>,
     pub took: Took,
 }
 
@@ -475,7 +478,7 @@ impl Ran<'_> {
         })?);
         let (part, values) = library::part_of_model(self.bench, &making, given, None, None)?;
         let assembling = Instant::now();
-        let (model, leads, noted) = assemble::model(&part, self.bench)?;
+        let (model, leads, noted, numbers) = assemble::model(&part, self.bench)?;
         let shapes = self.bench.shaping.get();
         let took = Took {
             script: (assembling - self.start).saturating_sub(shapes),
@@ -527,6 +530,7 @@ impl Ran<'_> {
             kind: making.kind,
             picture: making.picture,
             sharing: making.sharing.clone(),
+            numbers,
             took,
         })
     }

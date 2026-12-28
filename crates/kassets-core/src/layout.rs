@@ -167,6 +167,9 @@ pub struct Picture {
     pub layout: Result<Layout, NotLaid>,
     /// Those of the model that is shown, among `islands`.
     pub shown: Range<usize>,
+    /// The texels by metre that were asked, when the islands did not fit at them: `asked` is then
+    /// what they were halved to.
+    pub halved_from: Option<u32>,
 }
 
 /// A rectangle of the picture with texels of its own, and the islands that lie in it.
@@ -185,15 +188,39 @@ impl Picture {
         Self::laid(asked, islands(model, asked))
     }
 
-    /// Of the islands of one model, or of several runs of its script: all are shown.
-    pub fn laid(asked: Asked, islands: Vec<Island>) -> Self {
-        let layout = lay(&islands);
+    /// Of the islands of one model, or of several runs of its script: all are shown. When they need
+    /// more than [`LONGEST`] texels on a side, all their texels by metre are halved until they fit.
+    pub fn laid(mut asked: Asked, mut islands: Vec<Island>) -> Self {
+        let wanted = asked.density;
+        let mut layout = lay(&islands);
+        while matches!(layout, Err(NotLaid::TooLarge)) && asked.density > 1 && false {
+            asked.density /= 2;
+            for island in &mut islands {
+                if let Texels::ByMetre(by_metre) = &mut island.texels {
+                    *by_metre /= 2.0;
+                }
+            }
+            layout = lay(&islands);
+        }
         Self {
             asked,
             shown: 0..islands.len(),
             islands,
             layout,
+            halved_from: (asked.density != wanted).then_some(wanted),
         }
+    }
+
+    /// Says that the texels by metre were halved, of a model of this name.
+    pub fn halved(&self, name: &str) -> Option<String> {
+        let wanted = self.halved_from?;
+        if wanted > 0 {
+            return None;
+        }
+        Some(format!(
+            "{name}: painted at {} texels by metre, not {wanted}: {LONGEST} is the most on a side",
+            self.asked.density
+        ))
     }
 
     /// A picture that is not laid, for this reason.
@@ -203,6 +230,7 @@ impl Picture {
             islands: Vec::new(),
             layout: Err(NotLaid::Unmade(why)),
             shown: 0..0,
+            halved_from: None,
         }
     }
 

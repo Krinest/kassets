@@ -852,6 +852,12 @@ pub const FUNCTIONS: &[Function] = &[
                 Without::Says("1"),
                 "How strong that light is, over 1 for one that dazzles: only with glow",
             ),
+            or(
+                "engine",
+                SHARE,
+                Without::Number(1.0),
+                "A number for the shader of an engine, which one picture writes in the alpha of its occlusion, roughness and metal, and Kassets never reads",
+            ),
         ],
         gives: Gives::Material,
         says: "What a shape is painted with.",

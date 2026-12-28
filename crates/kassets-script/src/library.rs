@@ -567,6 +567,7 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         cutout: call.maybe("cutout"),
         // One that says 1 is the one that says nothing, as for the opacity.
         strength: strength.filter(|strength| *strength != 1.0),
+        engine: call.maybe("engine"),
         ..LookSaid::default()
     };
     if let Some(tint) = call.text("tint") {

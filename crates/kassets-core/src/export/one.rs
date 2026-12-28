@@ -1,0 +1,164 @@
+//! A model of a script in its one picture and one material: see `docs/one-picture.md`. Its meshes
+//! are written as their distances ask, with three sets of coordinates: the picture, the distances and
+//! the metres.
+
+use std::collections::HashMap;
+
+use glam::{Affine2, DVec2, Vec2, Vec3, Vec4};
+
+use super::Seen;
+use crate::distances::Setting;
+use crate::layout::{Layout, Picture};
+use crate::model::{
+    Channel, Map, Material, Mesh, Model, Part, Surface, Texture, TextureSource, Wrap,
+};
+
+/// The sets of coordinates of a mesh in one picture, in this order.
+pub const SETS: usize = 3;
+
+/// The model of one run of a script with its meshes laid in its picture: one for each list of
+/// distances that its parts have. Its materials are still its own, for its changes to find them:
+/// [`dress`] gives it the one material, once they are put on it.
+///
+/// The islands shown in `picture` are those of this run, and `setting` its distances.
+pub fn in_picture(model: &Model, picture: &Picture, layout: &Layout, setting: &Setting) -> Model {
+    todo!("one picture")
+}
+
+/// A surface with its three sets. A vertex is written once for each place that its triangles give it
+/// in the distances, the one set where they may disagree.
+fn laid(surface: &Surface, corners: &[Option<[Vec2; 3]>], spots: &[Option<Vec2>]) -> Surface {
+    let metres = surface.uv_sets.first();
+    let vertices = surface.positions.len().min(surface.normals.len());
+    let mut made = Surface {
+        material: surface.material,
+        ..Surface::default()
+    };
+    let mut sets: [Vec<Vec2>; SETS] = Default::default();
+    let mut known: HashMap<(u32, [u32; 2]), u32> = HashMap::new();
+    let triangles = surface.triangles.iter().zip(corners);
+    for (triangle, corners) in triangles {
+        // What a file holds that contradicts itself is refused when it is written.
+        if triangle.iter().any(|&at| at as usize >= vertices) {
+            continue;
+        }
+        let mut written = [0; 3];
+        for (rank, &corner) in triangle.iter().enumerate() {
+            let far = corners.map_or(Vec2::ZERO, |corners| corners[rank]);
+            let key = (corner, far.to_array().map(f32::to_bits));
+            written[rank] = *known.entry(key).or_insert_with(|| {
+                let at = corner as usize;
+                made.positions.push(surface.positions[at]);
+                made.normals.push(surface.normals[at]);
+                if let Some(tangent) = surface.tangents.get(at) {
+                    made.tangents.push(*tangent);
+                }
+                if let Some(colour) = surface.colours.get(at) {
+                    made.colours.push(*colour);
+                }
+                let metres = metres.and_then(|it| it.get(at)).copied();
+                sets[0].push(spots.get(at).copied().flatten().unwrap_or(Vec2::ZERO));
+                sets[1].push(far);
+                sets[2].push(metres.unwrap_or(Vec2::ZERO));
+                (made.positions.len() - 1) as u32
+            });
+        }
+        made.triangles.push(written);
+    }
+    // A list that only some vertices had is left out, as the file would refuse it.
+    if made.tangents.len() != made.positions.len() {
+        made.tangents = Vec::new();
+    }
+    if made.colours.len() != made.positions.len() {
+        made.colours = Vec::new();
+    }
+    made.uv_sets = sets.into();
+    made
+}
+
+/// The pictures of one material, as PNG files: the colour, the normals, then occlusion, roughness and
+/// metal, and the distances, which no material of glTF reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pictures {
+    pub colour: Vec<u8>,
+    pub normals: Vec<u8>,
+    pub orm: Vec<u8>,
+    pub distances: Vec<u8>,
+}
+
+/// Gives the model as it is seen its one material, named `name`, which reads the pictures. The
+/// surfaces of each mesh become one: it is drawn at once.
+pub fn dress(seen: &mut Seen, name: &str, pictures: &Pictures) {
+    let map = |texture, channel| {
+        Some(Map {
+            texture,
+            channel,
+            uv_set: 0,
+            uv_transform: Affine2::IDENTITY,
+            // A picture of islands: nothing comes from its other side.
+            wrap: [Wrap::Clamp; 2],
+        })
+    };
+    let one = Material {
+        name: name.to_owned(),
+        rank: 1,
+        base_color: Vec3::ONE,
+        base_color_map: map(0, Channel::Rgb),
+        normal_map: map(1, Channel::Rgb),
+        occlusion_map: map(2, Channel::Red),
+        roughness: 1.0,
+        roughness_map: map(2, Channel::Green),
+        metallic: 1.0,
+        metallic_map: map(2, Channel::Blue),
+        ..Material::default()
+    };
+    let texture = |what: &str, bytes: &[u8]| Texture {
+        name: format!("{name} {what}"),
+        source: TextureSource::Embedded(bytes.to_vec()),
+        found: None,
+    };
+    let model = &mut seen.model;
+    model.materials = vec![one];
+    model.textures = vec![
+        texture("colour", &pictures.colour),
+        texture("normals", &pictures.normals),
+        texture("occlusion roughness metal", &pictures.orm),
+    ];
+    for mesh in &mut model.meshes {
+        let surfaces = std::mem::take(&mut mesh.surfaces);
+        mesh.surfaces = joined(surfaces).into_iter().collect();
+    }
+}
+
+/// The surfaces of a mesh in one, of the one material. None when it has none.
+fn joined(surfaces: Vec<Surface>) -> Option<Surface> {
+    let has_colours = surfaces.iter().any(|it| !it.colours.is_empty());
+    let has_tangents = surfaces.iter().all(|it| !it.tangents.is_empty());
+    let mut surfaces = surfaces.into_iter();
+    let mut one = surfaces.next()?;
+    let fill = |surface: &mut Surface| {
+        if has_colours && surface.colours.is_empty() {
+            surface.colours = vec![Vec4::ONE; surface.positions.len()];
+        }
+        if !has_tangents {
+            surface.tangents = Vec::new();
+        }
+    };
+    fill(&mut one);
+    one.material = Some(0);
+    for mut surface in surfaces {
+        fill(&mut surface);
+        let first = one.positions.len() as u32;
+        one.positions.extend(surface.positions);
+        one.normals.extend(surface.normals);
+        one.tangents.extend(surface.tangents);
+        one.colours.extend(surface.colours);
+        for (to, from) in one.uv_sets.iter_mut().zip(surface.uv_sets) {
+            to.extend(from);
+        }
+        let triangles = surface.triangles.into_iter();
+        one.triangles
+            .extend(triangles.map(|triangle| triangle.map(|at| at + first)));
+    }
+    Some(one)
+}

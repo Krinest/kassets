@@ -1,6 +1,6 @@
 //! Makes the model of `kassets-core` from the part a script gave.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -26,8 +26,9 @@ use crate::words::quoted;
 const MOST_DRESSED: u64 = 2_000_000;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
-/// it. With what led to each part and what is noted of it, in the same order.
-pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>), Said> {
+/// it. With what led to each part and what is noted of it, in the same order, and the numbers that its
+/// materials give the engine, by their keys.
+pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
     let mut assembly = Assembly {
         bench,
         // Those of the shapes were counted as they were made, and what a model shows is counted with
@@ -54,6 +55,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
         dressed: Vec::new(),
         volumes: HashMap::new(),
         outlined: 0,
+        numbers: BTreeMap::new(),
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
@@ -61,8 +63,16 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
     // Those inside were given first, and what holds them was given with them.
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
-    Ok((assembly.model, assembly.leads, assembly.noted))
+    Ok((
+        assembly.model,
+        assembly.leads,
+        assembly.noted,
+        assembly.numbers,
+    ))
 }
+
+/// A model, what led to each part, what is noted of each, and the numbers for the engine.
+pub type Assembled = (Model, Vec<Lead>, Vec<Noted>, BTreeMap<String, f32>);
 
 struct Assembly<'a> {
     bench: &'a Bench,
@@ -96,6 +106,8 @@ struct Assembly<'a> {
     /// The triangles of the shapes of the volumes that were outlined: see
     /// [`MOST_OUTLINED`](kassets_core::model::MOST_OUTLINED).
     outlined: usize,
+    /// What its materials are for the engine, by their keys.
+    numbers: BTreeMap<String, f32>,
 }
 
 impl Assembly<'_> {
@@ -636,6 +648,9 @@ impl Assembly<'_> {
             },
             ..neutral
         };
+        if let Some(number) = said.engine {
+            self.numbers.insert(material.key(), number as f32);
+        }
         let index = self.model.materials.len();
         self.model.materials.push(material);
         self.materials.insert(std::ptr::from_ref(look), index);
