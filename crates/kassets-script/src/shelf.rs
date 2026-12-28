@@ -611,6 +611,7 @@ fn file_part(
         content: Rc::new(content),
         named: None,
         label: None,
+        apart: None,
         given_by: None,
     }
 }

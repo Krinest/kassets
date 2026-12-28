@@ -702,7 +702,12 @@ pub const FUNCTIONS: &[Function] = &[
             needed("name", Kind::Name, "What it is found by, once exported too"),
             needed("things", Kind::Things, "The shapes and the parts it holds"),
         ],
-        options: &[],
+        options: &[or(
+            "apart",
+            SIZE,
+            Without::Says("the limit apart of the project"),
+            "How far, in metres, a piece of it, or of what it holds, may be from the nearest one: the limit apart is this length there",
+        )],
         gives: Gives::Part,
         says: "A piece of the model that has a name.",
         errors: &[
@@ -713,6 +718,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.part(\"leg/left\", {})",
                 "the name of ka.part is \"leg/left\": a name has no \"/\", \"#\" nor \"~\"",
+            ),
+            mistake(
+                "ka.part(\"wheel\", {}, { apart = 0 })",
+                "\"apart\" of ka.part is 0: from 0.00001 to 1000000 metres",
             ),
         ],
         example: PARTS_EXAMPLE,

@@ -419,7 +419,7 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             ))
         })
     })?;
-    part_of(lua, desk, name, things, None)
+    part_of(lua, desk, name, things, None, call.maybe("apart"))
 }
 
 pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
@@ -428,6 +428,7 @@ pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         desk,
         call.text("name").unwrap_or_default(),
         Vec::new(),
+        None,
         None,
     )
 }
@@ -459,7 +460,7 @@ pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             Carried::Shape { shape, is_convex }
         }
     };
-    part_of(lua, desk, name, Vec::new(), Some(carried))
+    part_of(lua, desk, name, Vec::new(), Some(carried), None)
 }
 
 /// Counted as they are made: a few parts that hold each other twice would be more than any memory
@@ -470,6 +471,7 @@ fn part_of(
     name: &str,
     things: Vec<Held>,
     volume: Option<Carried>,
+    apart: Option<f64>,
 ) -> Answer {
     desk.bench.keep(ONE)?;
     let (mut parts, mut triangles, mut deep) = (1_u64, 0_u64, 0);
@@ -518,6 +520,7 @@ fn part_of(
                 content: Rc::new(content),
                 named: None,
                 label: None,
+                apart,
                 given_by: None,
             },
         );

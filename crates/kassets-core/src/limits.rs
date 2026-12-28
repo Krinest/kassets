@@ -371,7 +371,7 @@ pub struct Over {
     pub category: Option<String>,
     /// The number of the line in `kassets.toml`.
     pub line: usize,
-    /// What the line says.
+    /// What the line says. For a piece apart that a part judges, what the part says.
     pub value: Value,
     /// What the model has, in the same unit.
     pub has: Value,
@@ -770,7 +770,8 @@ impl Line {
     }
 
     /// Each group of pieces that holds apart from its object is said by the part of its largest piece.
-    /// The same of each occurrence of one source is said once, by the first, with how many there are.
+    /// The same of each occurrence of one source is said once, by the first, with how many there are. A
+    /// part that says how far its pieces may be is judged by that length, in the place of this line.
     fn apart(&self, most: f64, facts: &Facts, apart: &Apart) -> Vec<Finding> {
         if let Some(why) = apart.unseen() {
             let what = format!("whether a piece touches nothing is not looked at: {why}");
@@ -781,6 +782,12 @@ impl Line {
         let inside = |part: usize, object: usize| {
             let (part, object) = (path(part), path(object));
             part.strip_prefix(object).unwrap_or(part)
+        };
+        // Whether a part is the other, or is inside it.
+        let holds = |holder: usize, part: usize| {
+            let (holder, part) = (path(holder), path(part));
+            part.strip_prefix(holder)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
         };
         let mut said: Vec<(Floating, usize)> = Vec::new();
         let mut known: HashMap<(usize, &str, &str, usize), usize> = HashMap::new();
@@ -818,16 +825,31 @@ impl Line {
                 true => "the rest of it".to_owned(),
                 false => format!("the part {}", quoted(path(floating.nearest))),
             };
+            // What a part says is its own, and the line of the project is not there to say it.
+            let limit = match floating.by {
+                None => format!("{}{}", self.words(), self.whose()),
+                Some(by) => {
+                    let allows = millimetres(floating.allowed);
+                    match holds(by, floating.part) {
+                        true => format!("more than the {allows} mm that its part allows"),
+                        false => {
+                            let by = quoted(path(by));
+                            format!("more than the {allows} mm that the part {by} allows")
+                        }
+                    }
+                }
+            };
             let what = format!(
-                "a piece of the part {} is {} mm away from {from}, {}{}",
+                "a piece of the part {} is {} mm away from {from}, {limit}",
                 quoted(part),
-                beside(floating.far * 1e3, most * 1e3, 1),
-                self.words(),
-                self.whose()
+                beside(floating.far * 1e3, floating.allowed * 1e3, 1),
             );
             let mut finding = self.finding(what, floating.far.into());
             if let Some(over) = &mut finding.limit {
                 over.nearest = Some(path(floating.nearest).to_owned());
+                if floating.by.is_some() {
+                    over.value = floating.allowed.into();
+                }
             }
             finding.count = times;
             findings.push(finding.about(Some(part.to_owned()), None));

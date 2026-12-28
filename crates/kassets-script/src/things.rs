@@ -49,12 +49,16 @@ pub struct Part {
     pub named: Option<Calls>,
     /// What is read beside the name it was given with.
     pub label: Option<Arc<str>>,
+    /// How far a piece that it draws, or that what it holds draws, may be from the nearest one, in
+    /// metres. A copy says the same.
+    pub apart: Option<f64>,
     pub given_by: GivenBy,
 }
 
 /// What is said of a part, and that the model does not hold.
 pub struct Noted {
     pub label: Option<Arc<str>>,
+    pub apart: Option<f64>,
     pub given_by: GivenBy,
     /// Its shapes are those of a mirror.
     pub mirrored: bool,
