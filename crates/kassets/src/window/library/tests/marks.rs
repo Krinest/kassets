@@ -451,11 +451,12 @@ fn a_point_shows_which_way_it_faces(cx: &mut TestAppContext) {
     );
 }
 
-/// A point that is turned up, one that is mirrored along Z and one that is mirrored along X, apart.
+/// A point that is turned up, one that is mirrored along Z and one that is mirrored along X, at three heights of a
+/// tall box: the camera frames the box, and not the points.
 const TURNED: &str = "\
 return ka.model({ version = 1, make = function()
 return ka.part('rig', {
-ka.box(0.4, 0.1, 0.4),
+ka.box(0.4, 1, 0.4):move(0, 0.5, 0),
 ka.point('up'):turn('x', -90):move(0, 0.1, 0),
 ka.point('flipped'):mirror('z'):move(0, 0.5, 0),
 ka.point('aside'):mirror('x'):move(0, 0.9, 0) })
