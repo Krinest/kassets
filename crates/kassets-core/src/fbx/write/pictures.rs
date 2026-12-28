@@ -9,6 +9,7 @@ use glam::{Affine2, DAffine2, DVec3, Vec3};
 
 use super::records::{Record, record};
 use super::{Tree, WriteError, link, model, named, properties, property};
+use crate::export::one;
 pub(crate) use crate::fbx::material::OCCLUSION;
 use crate::glb::materials::{called, colour_and_opacity, turned};
 use crate::glb::pictures::{Images, Source, Times};
@@ -34,7 +35,37 @@ pub(super) struct Dressed {
 /// `material` has its values as a file holds them.
 pub(super) fn dressed(images: &mut Images, material: Material) -> Result<Dressed, WriteError> {
     let called = called(&material);
+    let whole = one::kept_whole(&material).cloned();
+    let material = if whole.is_some() {
+        Material {
+            occlusion_map: None,
+            roughness_map: None,
+            metallic_map: None,
+            ..material
+        }
+    } else {
+        material
+    };
     let (material, mut worn) = pictured(images, material)?;
+    // One file for the three, as the GLB of one picture holds it: three of grey would be other
+    // pictures, without the number for the engine.
+    if let Some(map) = whole
+        && images.load(map.texture)?
+    {
+        let image = images.copy(map.texture);
+        for property in ["ShininessExponent", "ReflectionFactor", OCCLUSION] {
+            worn.push(Worn {
+                property,
+                image,
+                map: map.clone(),
+                has_opacity: false,
+            });
+        }
+        images.lost.push(format!(
+            "{called} has its occlusion, roughness and metal in the red, green and blue of one \
+             picture, as glTF reads them: an FBX cannot say it"
+        ));
+    }
     if worn.iter().any(|it| it.property == OCCLUSION) {
         images.lost.push(format!(
             "only Kassets reads in an FBX that {called} has an occlusion picture"

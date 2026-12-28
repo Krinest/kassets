@@ -4,12 +4,11 @@ A model in **one picture and one material**, for an engine to draw it at once, a
 the same picture. This page decides how, says what [a trial](#what-was-measured) measured, and [in which
 order](#in-which-order) it is built. A script lays its islands and those of its settings, which `ka inspect` says and
 `ka validate` judges, and paints [its distances](#how-far-from-an-edge-and-a-hollow), those of all its settings: `ka
-inspect` says their size and reach. A GLB is written in it, with the picture of its distances beside; an FBX does not
-hold it yet.
+inspect` says their size and reach. A GLB or an FBX is written in it, with the picture of its distances beside.
 
 What Kassets leaves in an engine is native: a mesh, PNG pictures, ordinary materials. Whoever uses the engine knows
 nothing of Kassets: no file that only Kassets reads, no shader, no format of our own. The picture of the distances,
-beside a GLB, is a plain PNG for the shader of an engine; the GLB looks right without it.
+beside the file, is a plain PNG for the shader of an engine; the model looks right without it.
 
 **What is decided, in short**
 
@@ -176,7 +175,13 @@ back over its first turn, is cut in two, and its two corners at the fold are wri
 | Colour | sRGB. The opacity will be in its alpha, once [a material seen through keeps its own](#materials-apart) | The tint times the picture of the material, at its metres |
 | Normals | As in glTF (OpenGL) | Copied, as no island is turned |
 | Occlusion, roughness, metal | Red, green, blue, linear | As glTF reads them, from one picture. Its alpha is [the number for the engine](#a-number-for-the-engine), when a material has one |
-| Distances | Red the edge, green the hollow, linear. Beside the GLB, as the pictures of an FBX are | [Below](#how-far-from-an-edge-and-a-hollow) |
+| Distances | Red the edge, green the hollow, linear. Beside the file, where the pictures of an FBX are | [Below](#how-far-from-an-edge-and-a-hollow) |
+
+**The normals are those of OpenGL**, green up, as glTF has them. An FBX does not say it: an engine that reads those of
+DirectX, as Unreal does, is told to flip their green.
+
+**An FBX has the same files beside it**, to the byte. The one of the occlusion, roughness and metal is put whole on the
+three, with its alpha: an FBX cannot say which channel is read, and it is said. Kassets reads it again as glTF does.
 
 A picture of the material is read at the level that has about one pixel for each texel, between the two nearest, as a
 card reads them: without it, a fabric of 512 pixels for 12.8 cm, painted at 512 texels by metre, became squares (the
@@ -230,8 +235,8 @@ the corners cannot hold it: all those of a box are on an edge.
   then move by one. Not seen, not proven.
 - **Its margin** is the mean of the texels painted around, four times outwards: a distance has no material to be read
   at its metres.
-- **It is a plain PNG beside the GLB**, where the pictures of an FBX go: in `textures/` in the folder of the models, or
-  in `<name>_textures` beside the file. glTF has no place for it in a material, and a place of our own would be read
+- **It is a plain PNG beside the GLB or the FBX**, where the pictures of an FBX go: in `textures/` in the folder of the
+  models, or in `<name>_textures` beside the file. A GLB and an FBX of the script in one folder share it. glTF has no place for it in a material, and a place of our own would be read
   by nobody. Its name holds a number of its content and ends in `_distances`, `chair-1a2b3c4d5e6f_distances.png`:
   every setting that shares the picture writes the same file. It is in the record of the export, and taken back with
   it.

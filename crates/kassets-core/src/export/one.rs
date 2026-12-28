@@ -194,6 +194,28 @@ pub fn dress(seen: &mut Seen, name: &str, pictures: Pictures) {
     }
 }
 
+/// The picture of the occlusion, roughness and metal of the material that [`dress`] gives, which a
+/// file keeps whole: the same bytes as the GLB holds, its alpha with them. None for another material.
+pub(crate) fn kept_whole(material: &Material) -> Option<&Map> {
+    let map = material.occlusion_map.as_ref()?;
+    let is_read = |other: &Option<Map>, channel| {
+        other.as_ref().is_some_and(|other| {
+            *other
+                == Map {
+                    channel,
+                    ..map.clone()
+                }
+        })
+    };
+    let is_it = map.channel == Channel::Red
+        && map.wrap == [Wrap::Clamp; 2]
+        && is_read(&material.roughness_map, Channel::Green)
+        && is_read(&material.metallic_map, Channel::Blue)
+        && (material.roughness, material.metallic) == (1.0, 1.0)
+        && material.occlusion_strength == 1.0;
+    is_it.then_some(map)
+}
+
 /// The surfaces of a mesh in one, of the one material. None when it has none.
 fn joined(surfaces: Vec<Surface>) -> Option<Surface> {
     let has_colours = surfaces.iter().any(|it| !it.colours.is_empty());

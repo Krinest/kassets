@@ -283,6 +283,19 @@ impl MaterialReader<'_> {
             .find(|(is_it, texture)| *is_it && texture.type_ == TextureType::File);
         let occlusion_map =
             occlusion.and_then(|(_, texture)| self.map_of(texture, texture, Channel::Red));
+        let mut occlusion_map = occlusion_map.or(read.occlusion_map);
+        let (mut roughness_map, mut metallic_map) = (read.roughness_map, read.metallic_map);
+        // One picture on the three is read as glTF reads it, as Kassets writes it: see
+        // `write::pictures::dressed`.
+        if let (Some(occlusion), Some(roughness), Some(metal)) =
+            (&mut occlusion_map, &mut roughness_map, &mut metallic_map)
+            && occlusion.texture == roughness.texture
+            && roughness.texture == metal.texture
+        {
+            occlusion.channel = Channel::Red;
+            roughness.channel = Channel::Green;
+            metal.channel = Channel::Blue;
+        }
         let find = |name: &str| material.element.props.find_prop(name);
         let number = |name: &str| find(name).map(|found| found.value_vec4.x);
         let transparency = find(TRANSPARENCY).map(|found| found.value_str.to_string());
@@ -301,7 +314,9 @@ impl MaterialReader<'_> {
             double_sided: find(DOUBLE_SIDED)
                 .map_or(read.double_sided, |found| found.value_int != 0),
             occlusion_strength: number(OCCLUSION).map_or(read.occlusion_strength, share),
-            occlusion_map: occlusion_map.or(read.occlusion_map),
+            occlusion_map,
+            roughness_map,
+            metallic_map,
             ..read
         }
     }
