@@ -628,16 +628,21 @@ fn others(parts: &[PartFacts], twins: &[Twin], at: usize, is_inside: &[bool]) ->
 }
 
 /// Its width, height and depth, as a script gives them: those of the box around another shape, which
-/// says its triangles.
+/// says its triangles and its corners.
 fn volume(part: &PartFacts) -> String {
     let Some(sides) = part.volume else {
         return String::new();
     };
     let sides = sides.map(length).join(" × ");
-    match part.volume_triangles {
+    let triangles = match part.volume_triangles {
         Some(1) => format!("{sides}, 1 triangle"),
         Some(count) => format!("{sides}, {count} triangles"),
         None => sides,
+    };
+    match part.volume_corners {
+        Some(1) => format!("{triangles}, 1 corner"),
+        Some(count) => format!("{triangles}, {count} corners"),
+        None => triangles,
     }
 }
 
@@ -761,6 +766,7 @@ mod tests {
             source: None,
             volume: None,
             volume_triangles: None,
+            volume_corners: None,
             is_partly_bare: true,
         };
         let said = |complete: bool| {

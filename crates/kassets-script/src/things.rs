@@ -123,8 +123,8 @@ pub struct Content {
 pub enum Carried {
     /// A box, or what a file that is placed gives.
     Given(Volume),
-    /// A shape of the script, made with the meshes.
-    Shape(Shape),
+    /// A shape of the script, made with the meshes, or the convex form around it.
+    Shape { shape: Shape, is_convex: bool },
 }
 
 pub enum Held {

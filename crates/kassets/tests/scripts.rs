@@ -1932,6 +1932,29 @@ end })";
     );
 }
 
+#[test]
+fn inspect_says_the_corners_of_a_convex_volume() {
+    let script = "return ka.model({ version = 1, make = function()
+	local tank = ka.turned({ { 0.5, 0 }, { 0.5, 1.2 } }, { sides = 16 }):divided(0.1)
+	return ka.part('tank', { ka.volume('hull', tank, { convex = true }) })
+end })";
+    let project = project(&[("tank.luau", script)]);
+    let found = inspected(project.path(), &["tank.luau"]);
+    let parts = found["parts"].as_array().unwrap();
+    let hull = parts.iter().find(|it| it["path"] == "tank/hull").unwrap();
+    // The two rims, each face of 16 corners in triangles: 2 × 14, and 2 for each side.
+    assert_eq!(hull["volume_triangles"], 60);
+    assert_eq!(hull["volume_corners"], 32);
+    let output = run(project.path(), &["inspect", "tank.luau"]);
+    ended(&output, 0);
+    let said = text(&output.stdout);
+    let row = said
+        .lines()
+        .find(|line| line.trim_start().starts_with("hull"));
+    let row = row.unwrap_or_else(|| panic!("{said}"));
+    assert!(row.contains(", 60 triangles, 32 corners"), "{said}");
+}
+
 /// A wheel that says what it is, and draws.
 const WHEEL: &str = "return ka.model({ version = 1, kind = 'asset', make = function()\n\
                      return ka.part('wheel', { ka.box(0.1, 0.3, 0.3) })\n\

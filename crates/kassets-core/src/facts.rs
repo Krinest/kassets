@@ -91,6 +91,8 @@ pub struct PartFacts {
     pub volume: Option<[f64; 3]>,
     /// Those of a volume that is not a box: they are in no count of the model.
     pub volume_triangles: Option<usize>,
+    /// The places that the triangles of such a volume meet at, each once: an engine counts them.
+    pub volume_corners: Option<usize>,
     /// Whether it has such a surface. For the window: the command line does not say it.
     #[serde(skip)]
     pub is_partly_bare: bool,
@@ -374,6 +376,7 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
                 .volume_size()
                 .map(|size| size.to_array().map(to_millionth)),
             volume_triangles: part.volume.as_ref().and_then(Volume::triangles),
+            volume_corners: part.volume.as_ref().and_then(Volume::corner_count),
             is_partly_bare: surfaces.iter().any(|surface| surface.material.is_none()),
         });
     }

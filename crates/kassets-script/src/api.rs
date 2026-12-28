@@ -745,10 +745,19 @@ pub const FUNCTIONS: &[Function] = &[
                 "Of a box, along Z",
             ),
         ],
-        options: &[],
+        options: &[or(
+            "convex",
+            Kind::Switch,
+            Without::Says("the shape as it is"),
+            "true carries the smallest convex form around the shape, of 255 corners at most, as an engine asks for",
+        )],
         gives: Gives::Part,
         says: "A point that carries a shape, or a box around it when it is given three lengths, which is not drawn.",
         errors: &[
+            mistake(
+                "ka.volume(\"reach\", 1, 2, 3, { convex = true })",
+                "ka.volume: \"convex\" is only for a shape: a box is convex already",
+            ),
             mistake(
                 "ka.volume(\"reach\", 1, 2)",
                 "ka.volume: a box is given its width, its height and its depth",
