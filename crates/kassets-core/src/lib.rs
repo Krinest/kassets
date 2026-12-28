@@ -7,6 +7,7 @@ mod checks;
 mod conflicts;
 mod content;
 pub mod coordinates;
+pub mod distances;
 pub mod export;
 pub mod exports;
 pub mod eyes;

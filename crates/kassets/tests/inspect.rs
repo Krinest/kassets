@@ -910,6 +910,61 @@ fn validate_judges_the_picture_in_place_of_those_of_its_materials() {
     assert!(!has(&without, "the picture is "), "{without:?}");
 }
 
+#[test]
+fn the_settings_have_one_reach_and_inspect_says_it() {
+    let folder = folder_with_a_board();
+    let output = run(folder.path(), &["inspect", "board.luau", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let distances = document(&output)["picture"]["distances"].clone();
+    println!("{distances:#}");
+    // A quarter of the density.
+    assert_eq!(distances["texels_by_metre"], 25.0);
+    assert_eq!(distances["not_painted"], Value::Null);
+    let side = |name: &str| distances[name].as_u64().unwrap();
+    let (width, height) = (side("width"), side("height"));
+    assert!(width.is_power_of_two() && height.is_power_of_two());
+    // 3 % of the diagonal of the board and its foot: 1 m, 0.07 m and 0.5 m.
+    let diagonal = (1.0_f64 + 0.07 * 0.07 + 0.25).sqrt();
+    let reach = distances["reach"].as_f64().unwrap();
+    assert!((reach - 0.03 * diagonal).abs() < 1e-5, "{reach}");
+
+    let output = run(folder.path(), &["inspect", "board.luau"]);
+    let said = text(&output.stdout);
+    let line = format!("distances  {width} × {height} texels at 25 by metre, a reach of 3.4 cm");
+    assert!(said.contains(&line), "{said}");
+}
+
+#[test]
+fn a_file_placed_by_a_script_has_no_picture() {
+    let folder = folder_with_a_board();
+    let at = |name: &str| folder.path().join(name);
+    let chair = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/demo/chair.glb");
+    fs::copy(chair, at("chair.glb")).unwrap();
+    let room = "local chair = ka.file('./chair.glb')\n\
+                return ka.model({ version = 1, picture = { density = 100 }, make = function()\n\
+                \treturn ka.part('room', { chair:make(), ka.box(1, 0.1, 1) })\n\
+                end })\n";
+    fs::write(at("room.luau"), room).unwrap();
+    let why = "the script as written: chair.glb is placed with ka.file: \
+               one picture takes only what a script made, in metres";
+
+    let output = run(folder.path(), &["inspect", "room.luau", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let picture = document(&output)["picture"].clone();
+    assert_eq!(picture["not_laid"], why, "{picture:#}");
+    assert_eq!(picture["distances"], Value::Null);
+    assert_eq!(picture["width"], Value::Null);
+
+    let output = run(folder.path(), &["validate", "room.luau", "--json"]);
+    let findings = document(&output)["models"][0]["findings"].clone();
+    let said = format!("the picture is not laid: {why}");
+    let findings = findings.as_array().unwrap();
+    assert!(
+        findings.iter().any(|it| it["message"] == said.as_str()),
+        "{findings:#?}"
+    );
+}
+
 /// A crate whose lid, wider than it, is one of the settings that share its picture.
 const CRATE: &str = r##"
 local oak = ka.material("oak", { texture = { color = "./oak.png" } })
@@ -965,4 +1020,92 @@ fn a_setting_out_of_the_list_has_a_picture_of_its_own() {
     assert!(said.contains(own), "{said}");
     let said = text(&inspect(&["lid=true"], false).stdout);
     assert!(!said.contains("is not among"), "{said}");
+}
+
+/// A cube whose side is a setting, and a picture it shares with a larger one.
+const CUBE: &str = r##"
+local oak = ka.material("oak", { texture = { color = "./oak.png" } })
+return ka.model({
+	version = 1,
+	settings = { ka.length("side", 0.4, { min = 0.2, max = 1 }) },
+	picture = { density = 100, settings = { { side = 0.8 } } },
+	make = function(s)
+		return ka.part("cube", { ka.box(s.side, s.side, s.side):paint(oak) })
+	end,
+})
+"##;
+
+#[test]
+fn inspect_gives_the_reach_of_the_largest_setting_of_the_list() {
+    let folder = folder_with_a_board();
+    fs::write(folder.path().join("cube.luau"), CUBE).unwrap();
+    let picture = |set: &[&str]| {
+        let mut args = vec!["inspect", "cube.luau", "--json"];
+        args.extend(set.iter().flat_map(|it| ["--set", *it]));
+        let output = run(folder.path(), &args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        document(&output)["picture"].clone()
+    };
+    // 3 % of the diagonal of a cube.
+    let reach = |side: f64| 0.03 * side * 3.0_f64.sqrt();
+    let said = |picture: &Value, name: &str| picture["distances"][name].clone();
+    let (small, large) = (picture(&[]), picture(&["side=0.8"]));
+    println!("{small:#}\n{large:#}");
+    // The small one is painted with the reach of the large one, and in its picture.
+    for picture in [&small, &large] {
+        let found = said(picture, "reach").as_f64().unwrap();
+        assert!((found - reach(0.8)).abs() < 1e-5, "{found}");
+    }
+    for name in ["width", "height"] {
+        assert_eq!(said(&small, name), said(&large, name), "{name}");
+    }
+    // One that is not among them has a picture of its own, and a reach of its own.
+    let own = picture(&["side=0.6"]);
+    assert_eq!(own["shared"], json!(false));
+    let found = said(&own, "reach").as_f64().unwrap();
+    assert!((found - reach(0.6)).abs() < 1e-5, "{found}");
+}
+
+#[test]
+fn a_file_placed_in_one_of_the_settings_refuses_the_picture() {
+    let folder = folder_with_a_board();
+    let at = |name: &str| folder.path().join(name);
+    let chair = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/demo/chair.glb");
+    fs::copy(chair, at("chair.glb")).unwrap();
+    let room = "local chair = ka.file('./chair.glb')\n\
+                return ka.model({ version = 1, settings = { ka.switch('chair', false) },\n\
+                picture = { density = 100, settings = { { chair = true } } }, make = function(s)\n\
+                \tlocal things = { ka.box(1, 0.1, 1) }\n\
+                \tif s.chair then things[2] = chair:make() end\n\
+                \treturn ka.part('room', things)\n\
+                end })\n";
+    fs::write(at("room.luau"), room).unwrap();
+    let why = "picture.settings (chair=true): chair.glb is placed with ka.file: \
+               one picture takes only what a script made, in metres";
+
+    // The whole picture is refused, whichever of the settings is shown.
+    for set in [&[][..], &["--set", "chair=true"]] {
+        let mut args = vec!["inspect", "room.luau", "--json"];
+        args.extend(set);
+        let output = run(folder.path(), &args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let picture = document(&output)["picture"].clone();
+        assert_eq!(picture["not_laid"], why, "{picture:#}");
+        assert_eq!(picture["distances"], Value::Null);
+        assert_eq!(picture["width"], Value::Null);
+    }
+
+    // `ka validate` says it once, though it tries the switch both ways.
+    let output = run(folder.path(), &["validate", "room.luau", "--json"]);
+    let findings = document(&output)["models"][0]["findings"].clone();
+    let said = format!("the picture is not laid: {why}");
+    let found = findings.as_array().unwrap().iter();
+    let found = found.filter(|it| {
+        it["message"]
+            .as_str()
+            .is_some_and(|it| it.contains("not laid"))
+    });
+    let found: Vec<&Value> = found.collect();
+    assert_eq!(found.len(), 1, "{findings:#?}");
+    assert_eq!(found[0]["message"], said.as_str());
 }

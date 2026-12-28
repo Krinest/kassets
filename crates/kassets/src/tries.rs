@@ -5,6 +5,7 @@ use std::mem;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
+use kassets_core::distances;
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
@@ -279,7 +280,11 @@ fn findings(
             let picture = match shared.and_then(|it| it.picture_of(&made.settings)) {
                 Some(picture) => picture,
                 None => {
-                    own = Picture::of(model, asked);
+                    // One picture takes only what a script made, and this one is its own.
+                    own = match distances::placed_file(model, &made.made_of) {
+                        Some(why) => Picture::unmade(asked, why),
+                        None => Picture::of(model, asked),
+                    };
                     &own
                 }
             };

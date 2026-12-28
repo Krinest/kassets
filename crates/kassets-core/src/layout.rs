@@ -64,6 +64,9 @@ const FARTHEST: f64 = (1_u64 << 40) as f64;
 pub struct Asked {
     /// Texels by metre, within [`DENSITIES`].
     pub density: u32,
+    /// Those of the picture of the distances, within [`DISTANCES`](crate::distances::DISTANCES). None
+    /// for a quarter of `density`.
+    pub distances: Option<u32>,
 }
 
 /// How many texels a metre of an island has.
@@ -190,6 +193,16 @@ impl Picture {
             shown: 0..islands.len(),
             islands,
             layout,
+        }
+    }
+
+    /// A picture that is not laid, for this reason.
+    pub fn unmade(asked: Asked, why: String) -> Self {
+        Self {
+            asked,
+            islands: Vec::new(),
+            layout: Err(NotLaid::Unmade(why)),
+            shown: 0..0,
         }
     }
 
@@ -330,13 +343,13 @@ pub fn texel(metres: f32, by_metre: f64, up: bool) -> Option<i64> {
     (texels.abs() <= FARTHEST).then_some(texels as i64)
 }
 
-fn corner(metres: Vec2, by_metre: f64, up: bool) -> Result<[i64; 2], NotLaid> {
+pub(crate) fn corner(metres: Vec2, by_metre: f64, up: bool) -> Result<[i64; 2], NotLaid> {
     let of = |metres| texel(metres, by_metre, up).ok_or(NotLaid::TooFar);
     Ok([of(metres.x)?, of(metres.y)?])
 }
 
 /// A length in texels, up to a whole number of blocks.
-fn in_blocks(texels: i64) -> i64 {
+pub(crate) fn in_blocks(texels: i64) -> i64 {
     (texels + BLOCK - 1).div_euclid(BLOCK) * BLOCK
 }
 

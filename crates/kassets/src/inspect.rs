@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
+use kassets_core::distances::{self, Distances};
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
@@ -95,6 +96,35 @@ struct PictureFacts {
     own: Option<String>,
     /// Each rectangle with texels of its own, the highest first.
     islands: Vec<IslandFacts>,
+    /// None when the picture is not laid.
+    distances: Option<DistancesFacts>,
+}
+
+/// The picture of how far each place is from an edge and a hollow.
+#[derive(Serialize)]
+struct DistancesFacts {
+    texels_by_metre: f64,
+    /// In metres: 255 in the picture.
+    reach: f32,
+    /// None when it is not painted.
+    width: Option<u32>,
+    height: Option<u32>,
+    /// Why it is not painted. None when it is.
+    not_painted: Option<String>,
+}
+
+impl DistancesFacts {
+    /// `models` are those of all the settings that share the picture: its reach is the largest one's.
+    fn of(models: &[&Model], picture: &Picture) -> Self {
+        let painted = Distances::of(models, picture.asked, &|| true);
+        Self {
+            texels_by_metre: distances::by_metre(picture.asked),
+            reach: distances::reach(models),
+            width: painted.as_ref().ok().map(|it| it.width),
+            height: painted.as_ref().ok().map(|it| it.height),
+            not_painted: painted.err().map(|why| why.to_string()),
+        }
+    }
 }
 
 /// A rectangle of the picture, and the islands that lie in it.
@@ -110,8 +140,9 @@ struct IslandFacts {
 }
 
 impl PictureFacts {
-    /// `own` says why it is the model's own, when it is not shared.
-    fn of(model: &Model, picture: &Picture, own: Option<String>) -> Self {
+    /// `own` says why it is the model's own, when it is not shared. `models` are those whose
+    /// distances the picture holds: that of the model shown, among them.
+    fn of(model: &Model, models: &[&Model], picture: &Picture, own: Option<String>) -> Self {
         let laid = picture.layout.as_ref();
         let on = picture.on_triangles(model);
         let share = laid.ok().zip(on).map(|(layout, on)| {
@@ -138,6 +169,7 @@ impl PictureFacts {
             shared: own.is_none(),
             own,
             islands: islands.collect(),
+            distances: laid.is_ok().then(|| DistancesFacts::of(models, picture)),
         }
     }
 }
@@ -236,10 +268,11 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     let picture = opened.picture.zip(script.as_ref()).map(|(wanted, script)| {
         let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
         let sharing = &opened.sharing;
-        let mut shared = Shared::of(wanted, sharing, asked.making.detail(), run);
+        // Their models are kept: the distances are those of all the settings that share the picture.
+        let mut shared = Shared::with_models(wanted, sharing, asked.making.detail(), run);
         let model = &opened.reading.model;
-        if let Some(picture) = shared.picture_of(&opened.settings) {
-            return PictureFacts::of(model, picture, None);
+        if let Some((picture, models)) = shared.picture_and_models(&opened.settings) {
+            return PictureFacts::of(model, &models, picture, None);
         }
         let name = asked
             .model
@@ -250,7 +283,12 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
         let own = format!(
             "{name} ({changed}) is not among picture.settings: it has a picture of its own"
         );
-        PictureFacts::of(model, &Picture::of(model, wanted), Some(own))
+        // One picture takes only what a script made, and the model has a picture of its own too.
+        let alone = match distances::placed_file(model, &opened.made_of) {
+            Some(why) => Picture::unmade(wanted, why),
+            None => Picture::of(model, wanted),
+        };
+        PictureFacts::of(model, &[model], &alone, Some(own))
     });
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
@@ -410,6 +448,9 @@ fn text(inspection: &Inspection) -> String {
     if let Some(picture) = &inspection.picture {
         lines.push(format!("picture    {}", picture_line(picture)));
         lines.extend(picture.own.iter().map(|own| format!("           {own}")));
+        if let Some(distances) = &picture.distances {
+            lines.push(format!("distances  {}", distances_line(distances)));
+        }
     }
 
     // What is wrong comes before the lists, which may be long.
@@ -465,6 +506,18 @@ fn picture_line(picture: &PictureFacts) -> String {
         None => String::new(),
     };
     format!("{width} × {height} texels at {density} by metre{on}; no export writes it yet")
+}
+
+/// Its size, its texels by metre and its reach, or why it is not painted.
+fn distances_line(distances: &DistancesFacts) -> String {
+    let by_metre = distances.texels_by_metre;
+    let reach = length(distances.reach.into());
+    let (Some(width), Some(height)) = (distances.width, distances.height) else {
+        let why = distances.not_painted.as_deref().unwrap_or_default();
+        return format!("not painted at {by_metre} texels by metre: {why}");
+    };
+    let (width, height) = (grouped(width.into()), grouped(height.into()));
+    format!("{width} × {height} texels at {by_metre} by metre, a reach of {reach}")
 }
 
 fn islands_of(lines: &mut Vec<String>, picture: &PictureFacts) {

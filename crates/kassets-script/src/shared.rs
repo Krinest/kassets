@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use kassets_core::layout::{self, NotLaid, Picture};
+use kassets_core::distances;
+use kassets_core::layout::{self, Picture};
+use kassets_core::model::Model;
 use kassets_core::solids::Detail;
 
 use crate::words::plain;
@@ -23,28 +25,49 @@ pub struct Shared {
     /// The values of the settings of each run, and its islands. Those that are made the same are
     /// there once.
     runs: Vec<(Vec<Given>, Range<usize>)>,
+    /// The model of each run, in their order, when they were asked to be kept: the distances of the
+    /// picture are of all of them. Empty otherwise: they are heavy, and a laid picture does not need them.
+    models: Vec<Model>,
 }
 
 impl Shared {
     /// Runs the script for the settings that share its picture, one after the other, at `detail`,
-    /// and lays them: the script as written, then each of `sharing`.
+    /// and lays them: the script as written, then each of `sharing`. Only their islands are kept.
     pub fn of(
         wanted: layout::Asked,
         sharing: &[BTreeMap<String, Given>],
         detail: Detail,
+        run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
+    ) -> Self {
+        Self::made(wanted, sharing, detail, false, run)
+    }
+
+    /// The same, and their models are kept, in the order of the runs, for whatever paints the
+    /// distances: see [`Shared::picture_and_models`].
+    pub fn with_models(
+        wanted: layout::Asked,
+        sharing: &[BTreeMap<String, Given>],
+        detail: Detail,
+        run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
+    ) -> Self {
+        Self::made(wanted, sharing, detail, true, run)
+    }
+
+    fn made(
+        wanted: layout::Asked,
+        sharing: &[BTreeMap<String, Given>],
+        detail: Detail,
+        keep: bool,
         mut run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
     ) -> Self {
         let start = Instant::now();
         let mut islands = Vec::new();
         let mut runs: Vec<(Vec<Given>, Range<usize>)> = Vec::new();
+        let mut models = Vec::new();
         let unmade = |why: String| Self {
-            picture: Picture {
-                asked: wanted,
-                islands: Vec::new(),
-                layout: Err(NotLaid::Unmade(why)),
-                shown: 0..0,
-            },
+            picture: Picture::unmade(wanted, why),
             runs: Vec::new(),
+            models: Vec::new(),
         };
         let written = BTreeMap::new();
         for (at, settings) in [&written].into_iter().chain(sharing).enumerate() {
@@ -67,6 +90,10 @@ impl Shared {
                 Ok(made) => made,
                 Err(error) => return unmade(format!("{name}: no model, {error}")),
             };
+            // One picture takes only what a script made: a file placed in any setting refuses it all.
+            if let Some(why) = distances::placed_file(&made.reading.model, &made.made_of) {
+                return unmade(format!("{name}: {why}"));
+            }
             let chosen = chosen(&made.settings);
             // Made the same, it is the same islands.
             if runs.iter().any(|(values, _)| *values == chosen) {
@@ -75,22 +102,40 @@ impl Shared {
             let from = islands.len();
             islands.extend(layout::islands(&made.reading.model, wanted));
             runs.push((chosen, from..islands.len()));
+            if keep {
+                models.push(made.reading.model);
+            }
         }
         Self {
             picture: Picture::laid(wanted, islands),
             runs,
+            models,
         }
     }
 
     /// The picture of a model that the script made with these settings at the same detail, its
     /// islands shown. None when they are not among those that share it: it has a picture of its own.
     pub fn picture_of(&mut self, settings: &[Chosen]) -> Option<&Picture> {
+        self.show(settings).then_some(&self.picture)
+    }
+
+    /// The same, with the models of all the runs: the distances of the picture are of all of them.
+    /// There are none when [`Shared::of`] made it.
+    pub fn picture_and_models(&mut self, settings: &[Chosen]) -> Option<(&Picture, Vec<&Model>)> {
+        self.show(settings)
+            .then(|| (&self.picture, self.models.iter().collect()))
+    }
+
+    /// Shows the islands of the run with these settings. False when none has them.
+    fn show(&mut self, settings: &[Chosen]) -> bool {
         if self.picture.layout.is_ok() {
             let chosen = chosen(settings);
-            let (_, islands) = self.runs.iter().find(|(values, _)| *values == chosen)?;
+            let Some((_, islands)) = self.runs.iter().find(|(values, _)| *values == chosen) else {
+                return false;
+            };
             self.picture.shown = islands.clone();
         }
-        Some(&self.picture)
+        true
     }
 
     /// The settings that are not as the script is written: `width=0.6`.

@@ -989,8 +989,11 @@ fn picture_of(
     let failed = |error: mlua::Error| Said::of(&error);
     // A whole number within its limits.
     let density: f64 = picture.raw_get("density").map_err(failed)?;
+    // Checked with the density, so a whole number within its limits when it is there.
+    let distances: Option<f64> = picture.raw_get("distances").map_err(failed)?;
     let asked = layout::Asked {
         density: density as u32,
+        distances: distances.map(|it| it as u32),
     };
     let Value::Table(list) = picture.raw_get::<Value>("settings").map_err(failed)? else {
         return Ok((asked, Vec::new()));

@@ -212,7 +212,7 @@ pub enum Kind {
     Function,
     /// Values for the settings of a model, by their names, and `detail`.
     Values,
-    /// What a model asks of its one picture: `{ density = 512, settings = { { lid = true } } }`.
+    /// What a model asks of its one picture: `{ density = 512, settings = { { lid = true } }, distances = 128 }`.
     Picture,
 }
 
@@ -253,7 +253,7 @@ impl Kind {
             Self::ShapeOrSize { .. } => "a shape, or a number",
             Self::Function => "a function",
             Self::Values => "a list of settings, as { width = 0.5 }",
-            Self::Picture => "{ density = 512, settings = { { lid = true } } }",
+            Self::Picture => "{ density = 512, settings = { { lid = true } }, distances = 128 }",
         }
     }
 
@@ -485,7 +485,7 @@ pub const FUNCTIONS: &[Function] = &[
             may(
                 "picture",
                 Kind::Picture,
-                "One picture for all its materials, of so many texels by metre, from 16 to 4096, shared by the script as written and by settings, 16 at most: ka inspect lays it and ka validate judges it. No export writes it yet",
+                "One picture for all its materials, of so many texels by metre, from 16 to 4096, shared by the script as written and by settings, 16 at most: ka inspect lays it and ka validate judges it. distances, from 1 to 4096, are the texels by metre of the picture of how far each place is from an edge and a hollow, shared the same way: a quarter of density without it. No export writes them yet",
             ),
             needed(
                 "make",
