@@ -10,8 +10,8 @@ use gpui_design_system::motion::{HOVER, Motion, PANEL};
 use gpui_design_system::{FollowFocus, Icon, ScrollArea, fade, hoverable, icon, palette, presence};
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, FontWeight, InteractiveElement,
-    ParentElement, Pixels, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Transformation, Window, canvas, div, point, px, radians,
+    ParentElement, Pixels, Role, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, Transformation, Window, canvas, div, point, px, radians,
 };
 
 use super::{ModelView, moment, setting};
@@ -213,7 +213,7 @@ impl ModelView {
         (is_whole, is_held): (bool, bool),
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let of = (is_whole, self.parts.chosen().to_vec());
         let sections = &mut self.sections;
         if !is_held && sections.of.as_ref() != Some(&of) {
@@ -340,7 +340,7 @@ impl ModelView {
             .min_h_0()
             .overflow_hidden()
             // The titles follow what is scrolled.
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(measure_room)
             .child(area)
             .children(titles)

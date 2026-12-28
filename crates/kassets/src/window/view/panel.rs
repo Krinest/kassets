@@ -973,6 +973,7 @@ impl ModelView {
     fn chosen_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let said = self.panel.said.clone();
+        let is_whole = said.of.is_some();
         let line = |text: Div| {
             text.text_size(px(12.0))
                 .line_height(px(17.0))
@@ -1054,7 +1055,6 @@ impl ModelView {
             .child(around)
             .child(occurrence)
             .child(self.measure_part());
-        let is_whole = said.of.is_some();
         let drawn = self.drawn_sections(is_whole, window, cx);
         div()
             .flex_1()

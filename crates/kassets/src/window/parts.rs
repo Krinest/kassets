@@ -472,6 +472,11 @@ impl Tree {
             .filter(move |piece| piece.material == material)
     }
 
+    /// How many materials the model has.
+    pub fn materials(&self) -> usize {
+        self.materials.len()
+    }
+
     /// The key of a material, as the changes say it: empty for the surfaces that have none.
     fn key_of(&self, material: Option<usize>) -> &str {
         let key = material.and_then(|material| self.keys.get(material));

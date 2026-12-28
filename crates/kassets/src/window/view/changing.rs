@@ -282,9 +282,13 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> Drawn {
         let body = self.look_body(is_whole, window, cx);
+        // Folded, the look of the whole model still says how much it holds.
+        let materials = self.parts.tree().materials();
+        let note =
+            (is_whole && materials > 1).then(|| (format!("{materials} materials").into(), 1.0));
         Drawn {
             section: Section::Look,
-            note: None,
+            note,
             label: None,
             dot: 0.0,
             beside: None,
