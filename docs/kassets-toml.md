@@ -199,11 +199,22 @@ apart = 0.02
   shape, a plate or a bowl, holds nothing inside.
 - How far two pieces are is measured between their triangles, not their points: a rod over the middle of a wide plate
   is as far from the plate as from its face.
-- **What holds together with the most surface is the model**, the first one when two have as much. Each other group
-  is an error, named by the part of its largest piece, with how far it is from the nearest piece and the part of
-  that one. A thousand are said at most.
+- **What holds together with the most surface of an object is the object**: the model, when it places nothing. The
+  first one when two have as much. Each other group of its pieces is an error, named by the part of its largest
+  piece, with how far it is from the nearest piece of the object and the part of that one. A thousand are said at
+  most.
 - It is the [corrected](#scale) size that is judged, and what is seen: what the file hides is not a part, and a point
-  has no shape. A model that [places others](assemblies.md) is looked at whole, in its own space.
+  has no shape.
+- **In a model that [places others](assemblies.md), each object is looked at in itself.** An object is what one
+  occurrence draws itself, without what it places; what the script draws itself is one too. A model that places
+  nothing, and a file, is one object.
+  - What holds together is found over the whole model, in its own space: a beam that another object holds is right.
+  - An object that is then in one piece says nothing, even far from all the others: that is a place that somebody
+    chose. The two leaves of a gate have their play.
+  - The nearest piece that is said is one of the same object, never the shelf beside it.
+  - The same gap of a source, a model with its settings, is said once, by its first occurrence, with how many times
+    it is there: `(in 8 places)`. One that another object holds there is not counted.
+  - An object placed too far from what should hold it is not said.
 - A model of more than 4 million triangles or 50,000 pieces, or one that takes too long, is not looked at: it is said,
   and it is neither right nor wrong. See [hostile files](hostile-files.md).
 - It costs nothing to a project that does not ask: a model is measured only when a line of the project, or of one of

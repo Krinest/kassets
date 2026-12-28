@@ -14,13 +14,20 @@
 //! A piece inside another one, whose surfaces do not cross it, holds as if it touched it: the head of a
 //! screw sunk in a wall. It is inside when three rays from one of its corners each cross the other piece
 //! an odd number of times. An open piece, a plate or a bowl, lets one of them out.
+//!
+//! In a model that places others, each object is looked at in itself: what one occurrence draws, without
+//! what it places. The nearest piece of the same object is asked for, and the shortest way out of a
+//! group may go through another object: the shortest ways that join the pieces of each object are kept
+//! too, found the same way, among them alone.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::iter;
+use std::mem;
 
 use glam::{DVec3, Vec3};
 
 use crate::conflicts::MOST_TRIANGLES;
+use crate::facts::Facts;
 use crate::masks::space::Triangle;
 use crate::model::Model;
 use crate::shape::{Groups, NONE, joined};
@@ -47,6 +54,9 @@ pub struct Apart {
     pieces: Vec<Piece>,
     /// The shortest ways that join all the pieces: one fewer than them.
     ways: Vec<Way>,
+    /// Those that join the pieces of each object, for a model of more than one. None when the ways
+    /// above are its own.
+    own: Option<Vec<Way>>,
     /// Why it was not looked at. None when it was.
     unseen: Option<Unseen>,
 }
@@ -57,6 +67,8 @@ struct Piece {
     part: u32,
     /// In square metres.
     area: f64,
+    /// The occurrence whose part it is, by the first part of it, or NONE for a model of no script.
+    object: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,6 +93,8 @@ pub(crate) struct Floating {
     pub far: f64,
     /// The part of that piece.
     pub nearest: usize,
+    /// The first part of the occurrence they are of. None for a model of no script.
+    pub object: Option<usize>,
 }
 
 impl Apart {
@@ -91,13 +105,56 @@ impl Apart {
         }
     }
 
-    /// The least distance under which the model holds in one. None for one that shows nothing, or that
-    /// was not looked at.
+    /// The least distance under which each object holds in one: the model, when it places nothing. None
+    /// for one that shows nothing, or that was not looked at.
     pub fn farthest(&self) -> Option<f64> {
         if self.unseen.is_some() || self.pieces.is_empty() {
             return None;
         }
-        Some(self.ways.iter().map(|way| way.far).fold(0.0, f64::max))
+        let longest = self.ways.iter().map(|way| way.far).fold(0.0, f64::max);
+        if self.own.is_none() {
+            return Some(longest);
+        }
+        // The shortest ways are taken one after the other, until each object is in one group.
+        let mut split: HashMap<u32, usize> = HashMap::new();
+        for piece in &self.pieces {
+            *split.entry(piece.object).or_default() += 1;
+        }
+        split.retain(|_, count| *count > 1);
+        if split.is_empty() {
+            return Some(0.0);
+        }
+        let mut objects: Vec<HashSet<u32>> =
+            self.pieces.iter().map(|it| [it.object].into()).collect();
+        let mut groups = Groups::new(self.pieces.len());
+        let mut ways = self.ways.clone();
+        ways.sort_by(|a, b| a.far.total_cmp(&b.far));
+        for way in ways {
+            let [one, other] = way.pieces.map(|piece| groups.root(piece).0);
+            if one == other {
+                continue;
+            }
+            groups.join(one, other, false);
+            let (first, second) = (one.min(other) as usize, one.max(other) as usize);
+            let [a, b] = [first, second].map(|at| mem::take(&mut objects[at]));
+            let (mut kept, joined) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+            for object in joined {
+                if !kept.insert(object) {
+                    let left = split.get_mut(&object).map(|count| {
+                        *count -= 1;
+                        *count
+                    });
+                    if left == Some(1) {
+                        split.remove(&object);
+                    }
+                }
+            }
+            objects[first] = kept;
+            if split.is_empty() {
+                return Some(way.far);
+            }
+        }
+        Some(longest)
     }
 
     /// Why it was not looked at.
@@ -115,67 +172,106 @@ impl Apart {
         })
     }
 
-    /// What holds apart from the model when the pieces that are not farther than `most` from each other
-    /// hold together: what does so with the most surface is the model, the first one when two have as
-    /// much. By their first piece.
+    /// What holds apart from its object when the pieces that are not farther than `most` from each other
+    /// hold together, whatever their objects: what does so with the most surface of an object is the
+    /// object, the first one when two have as much. By their first piece.
     pub(crate) fn floating(&self, most: f64) -> Vec<Floating> {
-        let count = self.pieces.len();
-        let mut groups = Groups::new(count);
+        let mut groups = Groups::new(self.pieces.len());
         for way in self.ways.iter().filter(|way| way.far <= most) {
             groups.join(way.pieces[0], way.pieces[1], false);
         }
-        let mut root = |piece: u32| groups.root(piece).0 as usize;
-        let mut areas = vec![0.0; count];
-        let mut largest = vec![NONE; count];
+        let mut root = |piece: u32| groups.root(piece).0;
+        // The pieces of one object in one group, in the order of their first piece.
+        let mut held: Vec<Held> = Vec::new();
+        let mut of_group: HashMap<(u32, u32), usize> = HashMap::new();
         for (index, piece) in (0..).zip(&self.pieces) {
-            let group = root(index);
-            areas[group] += piece.area;
-            let other = largest[group];
-            if other == NONE || piece.area > self.pieces[other as usize].area {
-                largest[group] = index;
+            let key = (piece.object, root(index));
+            let at = *of_group.entry(key).or_insert_with(|| {
+                held.push(Held {
+                    area: 0.0,
+                    largest: index,
+                    out: None,
+                });
+                held.len() - 1
+            });
+            let one = &mut held[at];
+            one.area += piece.area;
+            if piece.area > self.pieces[one.largest as usize].area {
+                one.largest = index;
             }
         }
-        let firsts = (0..count).filter(|&group| largest[group] != NONE);
-        let model = firsts.reduce(|one, other| match areas[other] > areas[one] {
-            true => other,
-            false => one,
-        });
-        let Some(model) = model else {
-            return Vec::new();
-        };
-        // The shortest way out of each group, from one of its pieces.
-        let mut out: Vec<Option<Way>> = vec![None; count];
-        for way in &self.ways {
+        let mut whole: HashMap<u32, usize> = HashMap::new();
+        for (at, one) in held.iter().enumerate() {
+            let object = self.pieces[one.largest as usize].object;
+            let first = whole.entry(object).or_insert(at);
+            if one.area > held[*first].area {
+                *first = at;
+            }
+        }
+        // The shortest way out of each, to a piece of the same object.
+        for way in self.own.as_deref().unwrap_or(&self.ways) {
             let [one, other] = way.pieces;
             let ends = [root(one), root(other)];
             if ends[0] == ends[1] {
                 continue;
             }
+            let object = self.pieces[one as usize].object;
             let from_each = [way.pieces, [other, one]];
             for (group, pieces) in ends.into_iter().zip(from_each) {
-                if out[group].is_none_or(|known| way.far < known.far) {
-                    out[group] = Some(Way {
+                let Some(&at) = of_group.get(&(object, group)) else {
+                    continue;
+                };
+                let out = &mut held[at].out;
+                if out.is_none_or(|known| way.far < known.far) {
+                    *out = Some(Way {
                         far: way.far,
                         pieces,
                     });
                 }
             }
         }
-        let floating = (0..count).filter(|&group| group != model && largest[group] != NONE);
-        let floating = floating.filter_map(|group| {
-            let way = out[group]?;
-            let part = |piece: u32| self.pieces[piece as usize].part as usize;
+        let part = |piece: u32| self.pieces[piece as usize].part as usize;
+        let floating = held.iter().enumerate().filter_map(|(at, one)| {
+            let object = self.pieces[one.largest as usize].object;
+            let way = one.out.filter(|_| whole[&object] != at)?;
             Some(Floating {
-                part: part(largest[group]),
+                part: part(one.largest),
                 far: way.far,
                 nearest: part(way.pieces[1]),
+                object: (object != NONE).then_some(object as usize),
             })
         });
         floating.collect()
     }
 }
 
-pub(crate) fn measure(model: &Model) -> Apart {
+/// The pieces of one object that hold together.
+struct Held {
+    /// In square metres.
+    area: f64,
+    largest: u32,
+    /// The shortest way to another piece of the object.
+    out: Option<Way>,
+}
+
+/// The object of each part: the first part of the occurrence that draws it itself, or NONE for a model of
+/// no script. The parents come before their parts.
+fn objects(model: &Model, facts: &Facts) -> Vec<u32> {
+    let mut objects: Vec<u32> = Vec::with_capacity(model.parts.len());
+    for (index, part) in model.parts.iter().enumerate() {
+        let is_occurrence = facts.parts.get(index).is_some_and(|it| it.source.is_some());
+        let around = part.parent.and_then(|parent| objects.get(parent).copied());
+        objects.push(match is_occurrence {
+            true => index as u32,
+            false => around.unwrap_or(NONE),
+        });
+    }
+    objects
+}
+
+/// `facts` say what each part came from.
+pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
+    let objects = objects(model, facts);
     // A zone is a part over the triangles of another one.
     let zones: HashSet<usize> = model.zones.iter().flatten().map(|zone| zone.part).collect();
     let mut surfaces = Vec::new();
@@ -230,6 +326,7 @@ pub(crate) fn measure(model: &Model) -> Apart {
         Piece {
             part: NONE,
             area: 0.0,
+            object: NONE,
         };
         count
     ];
@@ -245,6 +342,9 @@ pub(crate) fn measure(model: &Model) -> Apart {
             most[piece] = surface;
             pieces[piece].part = parts[face as usize];
         }
+    }
+    for piece in &mut pieces {
+        piece.object = objects.get(piece.part as usize).copied().unwrap_or(NONE);
     }
     let mut starts = vec![0];
     for run in faces.chunk_by(|a, b| a.0 == b.0) {
@@ -262,11 +362,12 @@ pub(crate) fn measure(model: &Model) -> Apart {
         looks: 0,
         end: LOOKS + LOOKS_BY_TRIANGLE * space.order.len(),
     };
-    let mut ways = Vec::with_capacity(count.saturating_sub(1));
-    match space.join(&starts, &mut ways, &mut work) {
-        Ok(()) => Apart {
+    let of_piece: Vec<u32> = pieces.iter().map(|piece| piece.object).collect();
+    match space.join(&starts, &of_piece, &mut work) {
+        Ok((ways, own)) => Apart {
             pieces,
             ways,
+            own,
             unseen: None,
         },
         Err(Cut) => Apart::not_looked_at(Unseen::Work),
@@ -375,15 +476,25 @@ struct Space<'a> {
     touch: f64,
 }
 
-/// A tree of boxes around the pieces.
-struct Pieces {
+/// A tree of boxes around some pieces.
+struct Pieces<'a> {
+    /// In order.
+    some: &'a [u32],
+    /// Where each of them is in `some`.
+    local: &'a [u32],
     order: Vec<u32>,
     nodes: Vec<Node>,
 }
 
 impl Space<'_> {
-    /// Finds the shortest ways between the pieces whose faces begin at `starts` in the order.
-    fn join(&mut self, starts: &[usize], ways: &mut Vec<Way>, work: &mut Work) -> Result<(), Cut> {
+    /// Finds the shortest ways between the pieces whose faces begin at `starts` in the order, then
+    /// between those of each object, when they are of more than one.
+    fn join(
+        &mut self,
+        starts: &[usize],
+        objects: &[u32],
+        work: &mut Work,
+    ) -> Result<(Vec<Way>, Option<Vec<Way>>), Cut> {
         let (points, corners) = (self.points, self.corners);
         let of_face = |face: u32| {
             let [a, b, c] = corners[face as usize].map(|point| points[point as usize]);
@@ -397,18 +508,51 @@ impl Space<'_> {
         }
         self.order = order;
         let count = self.roots.len();
-        if count < 2 {
+        let mut ways = Vec::with_capacity(count.saturating_sub(1));
+        let all: Vec<u32> = (0..count as u32).collect();
+        // Where each piece is among those that are joined.
+        let mut local = vec![NONE; count];
+        self.join_some(&all, &mut local, &mut Groups::new(count), &mut ways, work)?;
+        if objects.iter().all(|&object| object == objects[0]) {
+            return Ok((ways, None));
+        }
+        let mut by_object = all;
+        by_object.sort_by_key(|&piece| (objects[piece as usize], piece));
+        // No piece is joined to one of another object: one group of each is enough for all.
+        let mut groups = Groups::new(count);
+        let mut own = Vec::new();
+        let same = |a: &u32, b: &u32| objects[*a as usize] == objects[*b as usize];
+        for pieces in by_object.chunk_by(same) {
+            self.join_some(pieces, &mut local, &mut groups, &mut own, work)?;
+        }
+        Ok((ways, Some(own)))
+    }
+
+    /// Finds the shortest ways between some pieces, in order.
+    fn join_some(
+        &self,
+        some: &[u32],
+        local: &mut [u32],
+        groups: &mut Groups,
+        ways: &mut Vec<Way>,
+        work: &mut Work,
+    ) -> Result<(), Cut> {
+        if some.len() < 2 {
             return Ok(());
         }
+        for (at, &piece) in (0..).zip(some) {
+            local[piece as usize] = at;
+        }
         let mut pieces = Pieces {
-            order: (0..count as u32).collect(),
+            some,
+            local: &*local,
+            order: some.to_vec(),
             nodes: Vec::new(),
         };
         let of_piece = |piece: u32| self.bounds_of(piece);
         build(&mut pieces.nodes, &mut pieces.order, 0, &of_piece, work)?;
-        let mut groups = Groups::new(count);
-        self.inside(&pieces, &mut groups, ways, work)?;
-        self.nearest(&pieces, &mut groups, ways, work)
+        self.inside(&pieces, groups, ways, work)?;
+        self.nearest(&pieces, groups, ways, work)
     }
 
     fn bounds_of(&self, piece: u32) -> [Vec3; 2] {
@@ -432,12 +576,12 @@ impl Space<'_> {
     /// Joins each piece to those it is inside.
     fn inside(
         &self,
-        pieces: &Pieces,
+        pieces: &Pieces<'_>,
         groups: &mut Groups,
         ways: &mut Vec<Way>,
         work: &mut Work,
     ) -> Result<(), Cut> {
-        for piece in 0..self.roots.len() as u32 {
+        for &piece in pieces.some {
             let own = self.bounds_of(piece);
             let mut next = vec![0];
             while let Some(node) = next.pop() {
@@ -512,15 +656,19 @@ impl Space<'_> {
     /// Each group takes the shortest way to another one, until there is one group.
     fn nearest(
         &self,
-        pieces: &Pieces,
+        pieces: &Pieces<'_>,
         groups: &mut Groups,
         ways: &mut Vec<Way>,
         work: &mut Work,
     ) -> Result<(), Cut> {
-        let count = self.roots.len();
+        let count = pieces.some.len();
+        // The group of a piece, by its place in `some`.
+        let place = |piece: u32| pieces.local[piece as usize] as usize;
         loop {
-            let root: Vec<u32> = (0..count as u32)
-                .map(|piece| groups.root(piece).0)
+            let root: Vec<u32> = pieces
+                .some
+                .iter()
+                .map(|&piece| groups.root(piece).0)
                 .collect();
             if root.iter().all(|&group| group == root[0]) {
                 return Ok(());
@@ -535,7 +683,7 @@ impl Space<'_> {
                     Some(_) => NONE,
                     None => {
                         let items = &pieces.order[node.items[0] as usize..node.items[1] as usize];
-                        let mut of_items = items.iter().map(|&piece| root[piece as usize]);
+                        let mut of_items = items.iter().map(|&piece| root[place(piece)]);
                         let first = of_items.next().unwrap_or(NONE);
                         match of_items.all(|group| group == first) {
                             true => first,
@@ -545,9 +693,8 @@ impl Space<'_> {
                 };
             }
             let mut best: Vec<Option<Way>> = vec![None; count];
-            for piece in 0..count as u32 {
-                let group = root[piece as usize];
-                let shortest = &mut best[group as usize];
+            for (&piece, &group) in pieces.some.iter().zip(&root) {
+                let shortest = &mut best[place(group)];
                 let own = self.bounds_of(piece);
                 let mut next = vec![0];
                 while let Some(node) = next.pop() {
@@ -571,7 +718,7 @@ impl Space<'_> {
                     for &other in items {
                         let nearest = shortest.map_or(f64::INFINITY, |way| way.far);
                         let is_near = gap(own, self.bounds_of(other)) < nearest;
-                        if root[other as usize] == group || !is_near {
+                        if root[place(other)] == group || !is_near {
                             continue;
                         }
                         let far = self.between([piece, other], nearest, work)?;
