@@ -21,7 +21,7 @@ use glam::{Affine2, DVec2, Vec2, Vec3};
 use image::{ColorType, DynamicImage, ImageBuffer, ImageFormat};
 use sha2::{Digest, Sha256};
 
-use super::one::Pictures;
+use super::one::{Drawn, Pictures};
 use super::pictures::{decoded, measured};
 use crate::distances::Distances;
 use crate::folder::read_at_most;
@@ -30,13 +30,14 @@ use crate::model::{Channel, Map, Material, Model, TextureSource, Wrap};
 use crate::report::quoted;
 use crate::{Limits, has_extension};
 
-/// What a texel holds at the worst moment, in bytes. While it is painted: its colour, its normal, its
-/// occlusion, roughness, metal and number (10), whether it is painted (1), and the levels that fill
-/// the last of them, a third of 5. Then the PNG files are made one after the other, and what each is
-/// made from is let go once it is made: at the worst, the occlusion, roughness and metal (4), the
-/// colour and the normals made (3 + 3), and their own file made (4), each file an eighth larger than
-/// what it is made from when nothing in it compresses, by estimate. The pictures of the materials are
-/// counted apart, as they are read.
+/// What a texel holds at the worst moment, in bytes. While it is painted: its colour and opacity, its
+/// normal, its occlusion, roughness, metal and number (11), whether it is painted (1), and the levels
+/// that fill one of them, a third of 5, or, when a material is seen through, the nearest texel painted
+/// of each (4) once those levels are let go. Then the PNG files are made one after the other, the
+/// occlusion, roughness and metal first, and what each is made from is let go once it is made: at the
+/// worst, the colour and the normals (4 + 3), their own file made (4) and that of the occlusion,
+/// roughness and metal (4), each file an eighth larger than what it is made from when nothing in it
+/// compresses, by estimate. The pictures of the materials are counted apart, as they are read.
 const BYTES_BY_TEXEL: u64 = 16;
 
 /// Said when the export is stopped.
@@ -55,18 +56,22 @@ pub struct Run<'a> {
 }
 
 /// The pictures of one material, row after row from the top.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Painted {
     pub width: u32,
     pub height: u32,
-    /// sRGB.
-    pub colour: Vec<[u8; 3]>,
+    /// sRGB, and the opacity, linear: 1 where nothing is seen through.
+    pub colour: Vec<[u8; 4]>,
+    /// Whether a material is seen through or cut out: the picture of the colour has an alpha then.
+    pub has_alpha: bool,
     /// As glTF reads them.
     pub normals: Vec<[u8; 3]>,
     /// Occlusion, roughness and metal, linear, and the number for the engine. None in place of the
     /// numbers when no material has one: the picture has no alpha then.
     pub orm: Vec<[u8; 4]>,
     pub has_numbers: bool,
+    /// How the materials that are painted are drawn, each once, in the order they are written.
+    pub drawn: Vec<Drawn>,
     /// What the pictures do not hold as the model does, one sentence each.
     pub lost: Vec<String>,
 }
@@ -102,9 +107,15 @@ impl Contents {
 }
 
 /// What is painted from a material, as one number: what a [`Painter`] reads of it, who each of its
-/// pictures is, the path of a file or the bytes of one held in memory, and its number for the engine.
+/// pictures is, the path of a file or the bytes of one held in memory, its number for the engine, and
+/// how it is drawn.
 fn content(model: &Model, material: &Material, number: Option<f32>) -> [u8; 32] {
     let mut said = Sha256::new();
+    let (drawn, threshold) = match Drawn::of(material) {
+        Drawn::Opaque => (0, 0.0),
+        Drawn::SeenThrough => (1, 0.0),
+        Drawn::CutOut(threshold) => (2, threshold),
+    };
     let numbers = [
         material.base_color.x,
         material.base_color.y,
@@ -114,17 +125,20 @@ fn content(model: &Model, material: &Material, number: Option<f32>) -> [u8; 32] 
         material.occlusion_strength,
         material.normal_scale,
         number.unwrap_or(1.0),
+        material.opacity,
+        threshold,
     ];
     for number in numbers {
         said.update(number.to_bits().to_le_bytes());
     }
-    said.update([u8::from(number.is_some())]);
+    said.update([u8::from(number.is_some()), drawn]);
     let maps = [
         &material.base_color_map,
         &material.normal_map,
         &material.roughness_map,
         &material.metallic_map,
         &material.occlusion_map,
+        &material.opacity_map,
     ];
     for map in maps {
         let Some(map) = map else {
@@ -197,10 +211,12 @@ pub fn paint(
     let mut painted = Painted {
         width: layout.width,
         height: layout.height,
-        colour: vec![[0; 3]; width * height],
+        colour: vec![[0; 4]; width * height],
+        has_alpha: false,
         normals: vec![[0; 3]; width * height],
         orm: vec![[0; 4]; width * height],
         has_numbers: false,
+        drawn: Vec::new(),
         lost: Vec::new(),
     };
     let mut known = vec![false; width * height];
@@ -236,6 +252,11 @@ pub fn paint(
             }
         };
         painted.has_numbers |= painter.number.is_some();
+        let drawn = Drawn::of(material);
+        painted.has_alpha |= drawn != Drawn::Opaque;
+        if !painted.drawn.contains(&drawn) {
+            painted.drawn.push(drawn);
+        }
         if material.emissive != Vec3::ZERO && !glowing.contains(&material.name) {
             glowing.push(material.name.clone());
         }
@@ -270,9 +291,13 @@ pub fn paint(
         ));
     }
     fill(&mut painted.colour, width, height, &known, still_wanted)?;
+    if painted.has_alpha {
+        nearest_alpha(&mut painted.colour, width, height, &known, still_wanted)?;
+    }
     fill(&mut painted.normals, width, height, &known, still_wanted)?;
     fill(&mut painted.orm, width, height, &known, still_wanted)?;
     painted.lost.extend(lost);
+    painted.drawn.sort_by(Drawn::order);
     Ok(painted)
 }
 
@@ -288,28 +313,32 @@ impl Painted {
             width,
             height,
             colour,
+            has_alpha,
             normals,
             orm,
             has_numbers,
+            drawn,
             ..
         } = self;
         let wanted = || match still_wanted() {
             true => Ok(()),
             false => Err(NOT_WANTED.to_owned()),
         };
-        wanted()?;
-        let colour = png(width, height, colour.into_flattened(), 3)?;
-        wanted()?;
-        let normals = png(width, height, normals.into_flattened(), 3)?;
-        wanted()?;
-        let orm = match has_numbers {
-            true => png(width, height, orm.into_flattened(), 4)?,
+        // Four channels, or the first three of them alone.
+        let made = |pixels: Vec<[u8; 4]>, has_fourth: bool| match has_fourth {
+            true => png(width, height, pixels.into_flattened(), 4),
             false => {
-                let three: Vec<u8> = orm.iter().flat_map(|[o, r, m, _]| [*o, *r, *m]).collect();
-                drop(orm);
-                png(width, height, three, 3)?
+                let three: Vec<u8> = pixels.iter().flat_map(|it| [it[0], it[1], it[2]]).collect();
+                drop(pixels);
+                png(width, height, three, 3)
             }
         };
+        wanted()?;
+        let orm = made(orm, has_numbers)?;
+        wanted()?;
+        let colour = made(colour, has_alpha)?;
+        wanted()?;
+        let normals = png(width, height, normals.into_flattened(), 3)?;
         wanted()?;
         let far = distances
             .texels
@@ -320,6 +349,7 @@ impl Painted {
             normals,
             orm,
             distances: png(distances.width, distances.height, far.collect(), 3)?,
+            drawn,
         })
     }
 }
@@ -355,6 +385,9 @@ struct Painter {
     occlusion: f32,
     normal_scale: f32,
     number: Option<f32>,
+    /// 1 for a material that nothing is seen through.
+    opacity: f32,
+    opacity_map: Option<Read>,
     colour_map: Option<Read>,
     normal_map: Option<Read>,
     roughness_map: Option<Read>,
@@ -428,6 +461,11 @@ impl Painter {
             Some(map) => sources.read(model, map, is_colour, by_metre),
             None => Ok(None),
         };
+        let is_opaque = Drawn::of(material) == Drawn::Opaque;
+        let opacity_map = match is_opaque {
+            true => &None,
+            false => &material.opacity_map,
+        };
         Ok(Self {
             colour: material.base_color,
             roughness: material.roughness,
@@ -435,6 +473,9 @@ impl Painter {
             occlusion: material.occlusion_strength,
             normal_scale: material.normal_scale,
             number,
+            opacity: if is_opaque { 1.0 } else { material.opacity },
+            // Read as the colour is, whose alpha stays linear: the two share their levels.
+            opacity_map: read(opacity_map, true)?,
             colour_map: read(&material.base_color_map, true)?,
             normal_map: read(&material.normal_map, false)?,
             roughness_map: read(&material.roughness_map, false)?,
@@ -443,8 +484,9 @@ impl Painter {
         })
     }
 
-    /// The colour, the normal, and occlusion, roughness, metal and the number, as bytes.
-    fn at(&self, metres: Vec2) -> ([u8; 3], [u8; 3], [u8; 4]) {
+    /// The colour and the opacity, the normal, and occlusion, roughness, metal and the number, as
+    /// bytes.
+    fn at(&self, metres: Vec2) -> ([u8; 4], [u8; 3], [u8; 4]) {
         let mut colour = self.colour.to_array();
         if let Some(read) = &self.colour_map {
             let light = match read.channel {
@@ -472,8 +514,10 @@ impl Painter {
         let roughness = self.roughness * times(&self.roughness_map);
         let metallic = self.metallic * times(&self.metallic_map);
         let number = self.number.unwrap_or(1.0);
+        let opacity = self.opacity * times(&self.opacity_map);
+        let [red, green, blue] = colour.map(srgb);
         (
-            colour.map(srgb),
+            [red, green, blue, byte(opacity)],
             normal.map(byte),
             [occlusion, roughness, metallic, number].map(byte),
         )
@@ -889,6 +933,69 @@ fn fill<const N: usize>(
                     pixels[y * width + x] = coarse.at(x, y);
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// What no island has takes the opacity of the nearest texel painted. Filled as the colour is, from
+/// cells of a power of two, a texel beside glass would mix it with the opaque islands of a larger cell,
+/// and a card would read glass made opaque from afar, or the reverse. Found in two passes over the
+/// picture, each texel from its neighbours: the same on every machine. Between two islands about as far,
+/// it may be the one a little farther.
+fn nearest_alpha(
+    colour: &mut [[u8; 4]],
+    width: usize,
+    height: usize,
+    known: &[bool],
+    still_wanted: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    const NONE: u32 = u32::MAX;
+    let mut nearest: Vec<u32> = (0..width * height)
+        .map(|at| if known[at] { at as u32 } else { NONE })
+        .collect();
+    let far = |at: usize, from: u32| {
+        let from = from as usize;
+        let dx = (at % width).abs_diff(from % width) as u64;
+        let dy = (at / width).abs_diff(from / width) as u64;
+        dx * dx + dy * dy
+    };
+    let look = |nearest: &mut [u32], at: usize, x: usize, y: usize, [dx, dy]: [isize; 2]| {
+        let (Some(x), Some(y)) = (x.checked_add_signed(dx), y.checked_add_signed(dy)) else {
+            return;
+        };
+        if x >= width || y >= height {
+            return;
+        }
+        let from = nearest[y * width + x];
+        let here = nearest[at];
+        if from != NONE && (here == NONE || (far(at, from), from) < (far(at, here), here)) {
+            nearest[at] = from;
+        }
+    };
+    let wanted = || match still_wanted() {
+        true => Ok(()),
+        false => Err(NOT_WANTED.to_owned()),
+    };
+    for y in 0..height {
+        wanted()?;
+        for x in (0..width).filter(|x| !known[y * width + x]) {
+            for step in [[-1, 0], [-1, -1], [0, -1], [1, -1]] {
+                look(&mut nearest, y * width + x, x, y, step);
+            }
+        }
+    }
+    for y in (0..height).rev() {
+        wanted()?;
+        for x in (0..width).rev().filter(|x| !known[y * width + x]) {
+            for step in [[1, 0], [1, 1], [0, 1], [-1, 1]] {
+                look(&mut nearest, y * width + x, x, y, step);
+            }
+        }
+    }
+    for at in (0..width * height).filter(|&at| !known[at]) {
+        if nearest[at] != NONE {
+            colour[at][3] = colour[nearest[at] as usize][3];
         }
     }
     Ok(())

@@ -24,7 +24,7 @@ beside the file, is a plain PNG for the shader of an engine; the model looks rig
 | What is painted | Colour and opacity, normals, occlusion with roughness and metal. The layers wait |
 | Edges and hollows | [A picture of their distance](#how-far-from-an-edge-and-a-hollow), at a quarter of the texels or at a number of its own, with one reach for all the settings |
 | What each material is for the engine | [A number of its own](#a-number-for-the-engine), from 0 to 1, in the alpha of the occlusion, roughness and metal |
-| Materials apart | One seen through and one cut out each keep a material of their own, with the same pictures |
+| Materials apart | One seen through and one cut out each keep a material of their own, with the same pictures, the opacity in the alpha of the colour |
 | When it does not fit | 8192 texels on a side at most: the texels by metre are halved until it fits, and it is said |
 
 Out of it: the wear itself and any shader of an engine (in Kassets it is a preview), the files that no script made.
@@ -172,7 +172,7 @@ back over its first turn, is cut in two, and its two corners at the fold are wri
 
 | Picture | Channels | |
 |---|---|---|
-| Colour | sRGB. The opacity will be in its alpha, once [a material seen through keeps its own](#materials-apart) | The tint times the picture of the material, at its metres |
+| Colour | sRGB. Its alpha is the opacity, linear, when a material is [seen through or cut out](#materials-apart): without one, it has no alpha | The tint times the picture of the material, at its metres |
 | Normals | As in glTF (OpenGL) | Copied, as no island is turned |
 | Occlusion, roughness, metal | Red, green, blue, linear | As glTF reads them, from one picture. Its alpha is [the number for the engine](#a-number-for-the-engine), when a material has one |
 | Distances | Red the edge, green the hollow, linear. Beside the file, where the pictures of an FBX are | [Below](#how-far-from-an-edge-and-a-hollow) |
@@ -180,7 +180,8 @@ back over its first turn, is cut in two, and its two corners at the fold are wri
 **The normals are those of OpenGL**, green up, as glTF has them. An FBX does not say it: an engine that reads those of
 DirectX, as Unreal does, is told to flip their green.
 
-**An FBX has the same files beside it**, to the byte. The one of the occlusion, roughness and metal is put whole on the
+**An FBX has the same files beside it**, to the byte, and [a copy of the colour](#materials-apart) when a
+material is seen through or cut out. The one of the occlusion, roughness and metal is put whole on the
 three, with its alpha: an FBX cannot say which channel is read, and it is said. Kassets reads it again as glTF does.
 
 A picture of the material is read at the level that has about one pixel for each texel, between the two nearest, as a
@@ -252,6 +253,23 @@ the corners cannot hold it: all those of a box are on an edge.
   What it costs: a draw more for each such material.
 - Two cut out by two thresholds are two materials. The name of each is that of the model, then what it is:
   `chair`, `chair - seen through`, `chair - cut out 0.5`.
+- **The opacity is in the alpha of the colour**, linear, as glTF reads it: the opacity of the material, times the
+  alpha of its picture for one cut out. The texels of every other material, their margin with them, have an alpha of
+  1: a card that reads a texel for each four on a side reads each alone, as [a plain material](#a-plain-material) is.
+  What no island has takes the alpha of the nearest texel that one has, or of one hardly farther: filled as the colour is, from cells of a
+  power of two, a texel beside glass would mix it with the opaque islands of a larger cell, and glass would be made
+  opaque from afar, or the reverse. A cut out is read at the level of its texels, as its colour is, and keeps its threshold
+  from afar as its own picture would. Without a material seen through or cut out, the colour has no alpha, and the
+  bytes are those of before.
+- **Every file of the picture has the same materials**, those of all the settings that share it, in an order that
+  never changes: the one material, the one seen through, then those cut out from the lowest threshold. A model that is
+  only glass has that one alone, `chair - seen through`. A mesh is
+  then as few primitives of a GLB, or slots of an FBX, as it has materials, in that order. A setting without glass
+  has the material of the glass too, and writes the same files.
+- An FBX says it as it says any material: the picture of the colour is on `TransparentColor` too, its alpha the
+  opacity. That a material is cut out only Kassets reads there, and it is said, as without `picture`. The one
+  material wears a copy of the colour without its alpha, as any material that nothing is seen through does in an
+  FBX: one more file beside it.
 
 ## When it does not fit
 
@@ -344,7 +362,7 @@ the first one: the two things that could not be added later.
 | 1 | `feat(core): a script lays its surfaces in one picture`: `picture = { density }`, the islands, the layout; `ka inspect` says the size, the share on a triangle and the islands; `texture_size` and `density` judge it | `an_island_lies_on_whole_texels`, `an_island_is_never_turned`, `islands_start_and_end_on_blocks_of_four`, `the_same_script_gives_the_same_layout`, `an_island_has_its_own_texels_by_metre`, `a_plain_material_takes_one_block`, `a_plain_material_has_its_margin`, `inspect_says_the_size_of_the_picture` |
 | 2 | `feat(core): the settings of a script share its picture`: `picture.settings`, an island inside another | `an_island_inside_another_of_its_material_lies_there`, `a_surface_of_one_setting_has_texels_of_its_own`, `each_setting_gives_the_same_picture`, `a_setting_out_of_the_list_has_a_picture_of_its_own` |
 | 3 | `feat(core): how far each place is from an edge and a hollow, in a picture` | `a_distance_is_painted_at_a_quarter_of_the_texels`, `the_distances_have_a_number_of_their_own`, `the_settings_have_one_reach_and_inspect_says_it`, `each_face_of_a_mesh_has_its_own_place_for_its_distances`, `no_two_faces_share_a_texel_of_the_distances`, `a_mesh_shared_by_parts_of_other_distances_is_written_apart` |
-| 4 | `feat(core): a glb of one picture and one material`: the three pictures, the margin, the fill, the three sets. A model with a material seen through or cut out is refused with a sentence, until 6 | `an_exported_model_looks_like_the_model_of_today`, `a_picture_is_read_at_the_level_of_its_texels`, `a_plain_material_stays_itself_from_afar`, `the_margin_is_the_material_at_its_metres`, `a_number_for_the_engine_is_in_the_alpha`, `without_a_number_there_is_no_alpha`, `what_no_island_has_is_filled_from_the_nearest`, `the_sets_are_the_picture_the_distances_the_metres`, `a_picture_too_large_halves_its_density` |
+| 4 | `feat(core): a glb of one picture and one material`: the three pictures, the margin, the fill, the three sets | `an_exported_model_looks_like_the_model_of_today`, `a_picture_is_read_at_the_level_of_its_texels`, `a_plain_material_stays_itself_from_afar`, `the_margin_is_the_material_at_its_metres`, `a_number_for_the_engine_is_in_the_alpha`, `without_a_number_there_is_no_alpha`, `what_no_island_has_is_filled_from_the_nearest`, `the_sets_are_the_picture_the_distances_the_metres`, `a_picture_too_large_halves_its_density` |
 | 5 | `feat(core): an fbx of one picture and one material` | `an_fbx_has_the_three_sets`, `an_fbx_of_one_picture_is_read_as_its_glb` |
 | 6 | `feat(core): a material seen through or cut out keeps its own` | `a_material_seen_through_keeps_its_own`, `a_material_cut_out_keeps_its_own`, `two_thresholds_are_two_materials` |
 

@@ -882,9 +882,9 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
   material and three sets of coordinates. The picture of its distances is a plain PNG beside it, where the pictures
   of an FBX go, named by its content and ending in `_distances`: every setting of the picture writes the same one. The
   files that any of those runs read are in the record: a picture that only another setting wears makes it out of
-  date. A material seen through or cut out is refused, with its name, before anything is painted. An FBX has the
-  same pictures beside it: that of the occlusion, roughness and metal is put whole on the three, which it cannot say,
-  and it is said.
+  date. A material seen through or cut out keeps a material of its own, `chair - seen through` or `chair - cut out
+  0.5`, which reads the same pictures. An FBX has the same pictures beside it: that of the occlusion, roughness and
+  metal is put whole on the three, which it cannot say, and it is said.
 - Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
 - What the model holds and the file does not, as the layers or the [labels](assemblies.md#the-label), is a warning. A
   part that the variant says and that the model does not have any more is one too.
