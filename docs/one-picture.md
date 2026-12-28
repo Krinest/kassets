@@ -2,7 +2,8 @@
 
 A model in **one picture and one material**, for an engine to draw it at once, and several settings of its script in
 the same picture. This page decides how, says what [a trial](#what-was-measured) measured, and [in which
-order](#in-which-order) it is built. Nothing of it is built yet.
+order](#in-which-order) it is built. Only the first step is built: a script lays its islands, which `ka inspect`
+says and `ka validate` judges. Nothing is painted nor exported yet.
 
 What Kassets leaves in an engine is native: a mesh, PNG pictures, ordinary materials. Whoever uses the engine knows
 nothing of Kassets: no file beside, no shader, no format of our own.
@@ -49,7 +50,8 @@ return ka.model({
   that share a picture are of the script and of nobody else. A module gives the same density to many scripts:
   `picture = { density = house.DENSITY }`. What it costs: the number is written once for each script.
 
-`ka inspect` gives the size of the picture, the share of it that is on a triangle, and each island with its texels.
+`ka inspect` gives the size of the picture, the share of it that is on a triangle, and each rectangle that has texels
+of its own, with its material, its texels by metre and how many islands lie there.
 `ka validate` judges the picture by `texture_size` and `density`. The window exports the same, by the same code.
 
 ## Islands
@@ -65,10 +67,13 @@ texels.
   mixes two islands in one block.
 - **Laid from the highest**, then the widest, then by the name of its material and its metres; each goes where it ends
   lowest over those before, then the leftmost. Of the widths that are powers of two, the one that gives the smallest
-  picture. The height is a power of two too: Unity scales a picture of another size to the nearest one by default, a
+  picture, and the narrowest of two as small. The height is a power of two too: Unity scales a picture of another size to the nearest one by default, a
   resampling ([`Non Power of 2`](https://docs.unity3d.com/Manual/texture-type-default.html), read and not tried).
 - **The same script gives the same bytes**: the order says nothing of the memory, of a hash or of a thread, and the
-  numbers are whole texels.
+  numbers are whole texels. A place in metres becomes a texel by one rule, in one place: the metres times the texels
+  by metre, as a 64-bit number, rounded down where an island starts and up where it ends. Islands of one material
+  whose texels by metre and rectangles in texels are the same lie at one place: they are the same texels, and the
+  order they come in changes nothing.
 - **Each island has its own texels by metre.** Most have the `density` of the model; a [sign](#a-sign) has as many as
   its image. The layout takes a number for each island from the first version, as one for all would have to be made
   again.
@@ -206,7 +211,9 @@ A sign is then no more pixel for pixel, and `sign_texels` says it.
 
 - **What a script asks is bounded** as [an export is](hostile-files.md): the pictures are counted in its 2 GiB before
   they are made (three of 8192 x 8192 take 805 MB), the runs of the settings in the time of a run each, 16 at most.
-- Islands come from triangles, which [a run bounds](closed-scripts.md#what-bounds-it): 2,000,000.
+- Islands come from triangles, which [a run bounds](closed-scripts.md#what-bounds-it): 2,000,000. 65,536 rectangles
+  with texels of their own are laid at most, and 400 million looks count the texels on a triangle: [the
+  bounds](hostile-files.md#what-bounds-a-reading).
 - What the export does not write is said, as today: the layers, a material that a variant changes.
 
 ## A sign

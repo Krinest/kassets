@@ -4,6 +4,7 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use common::Project;
 use kassets_core::Folder;
@@ -107,13 +108,12 @@ fn demo(script: &str) -> Model {
     let runnable = Runnable::named(&folder, &folder.root().join(script)).unwrap();
     let asked = kassets_script::Asked::default();
     let mut files = Files::default();
-    let made = kassets_script::model(
-        &runnable,
-        &asked,
-        &Limits::default(),
-        &Stop::default(),
-        &mut files,
-    );
+    // The corner takes some seconds without optimisation.
+    let limits = Limits {
+        time: Duration::from_secs(60),
+        ..Limits::default()
+    };
+    let made = kassets_script::model(&runnable, &asked, &limits, &Stop::default(), &mut files);
     made.unwrap_or_else(|error| panic!("{script}: {error}"))
         .reading
         .model

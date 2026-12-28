@@ -205,7 +205,74 @@ impl Picture {
 /// metres. A mesh that no part shows has none, and one that several show has them once. They come in
 /// the order of the meshes, of their surfaces, and of their first triangles.
 pub fn islands(model: &Model, asked: Asked) -> Vec<Island> {
-    todo!("#502: the islands are not laid yet")
+    let mut shown = vec![false; model.meshes.len()];
+    for part in &model.parts {
+        if let Some(mesh) = part.mesh
+            && let Some(it) = shown.get_mut(mesh)
+        {
+            *it = true;
+        }
+    }
+    let mut found = Vec::new();
+    for (m, mesh) in model.meshes.iter().enumerate() {
+        if !shown[m] {
+            continue;
+        }
+        for (s, surface) in mesh.surfaces.iter().enumerate() {
+            let Some(spots) = surface.uv_sets.first() else {
+                continue;
+            };
+            let material = surface.material.and_then(|at| model.materials.get(at));
+            let texels = match material {
+                Some(material) if maps(material).next().is_some() => {
+                    Texels::ByMetre(f64::from(asked.density))
+                }
+                _ => Texels::Plain,
+            };
+            let material = material.map_or_else(String::new, Material::key);
+            let count = spots.len().min(surface.positions.len());
+            let is_whole = |triangle: &[u32; 3]| triangle.iter().all(|&c| (c as usize) < count);
+            let mut parent: Vec<u32> = (0..count as u32).collect();
+            for triangle in surface.triangles.iter().filter(|it| is_whole(it)) {
+                let [a, b, c] = *triangle;
+                join(&mut parent, a, b);
+                join(&mut parent, a, c);
+            }
+            let mut of_root = vec![usize::MAX; count];
+            for (t, triangle) in surface.triangles.iter().enumerate() {
+                if !is_whole(triangle) {
+                    continue;
+                }
+                let top = root(&mut parent, triangle[0]) as usize;
+                if of_root[top] == usize::MAX {
+                    of_root[top] = found.len();
+                    found.push(Island {
+                        mesh: m,
+                        surface: s,
+                        triangles: Vec::new(),
+                        material: material.clone(),
+                        low: Vec2::INFINITY,
+                        high: Vec2::NEG_INFINITY,
+                        texels,
+                    });
+                }
+                let island = &mut found[of_root[top]];
+                island.triangles.push(t as u32);
+                for &corner in triangle {
+                    let spot = spots[corner as usize];
+                    if !spot.is_finite() {
+                        // Kept, for the island to be refused: `min` would leave it out.
+                        island.low = Vec2::NAN;
+                        island.high = Vec2::NAN;
+                    } else if !island.low.is_nan() {
+                        island.low = island.low.min(spot);
+                        island.high = island.high.max(spot);
+                    }
+                }
+            }
+        }
+    }
+    found
 }
 
 fn root(parent: &mut [u32], mut at: u32) -> u32 {
@@ -232,8 +299,8 @@ pub fn texel(metres: f32, by_metre: f64, up: bool) -> Option<i64> {
 }
 
 fn corner(metres: Vec2, by_metre: f64, up: bool) -> Result<[i64; 2], NotLaid> {
-    let texel = |metres| texel(metres, by_metre, up).ok_or(NotLaid::TooFar);
-    Ok([texel(metres.x)?, texel(metres.y)?])
+    let of = |metres| texel(metres, by_metre, up).ok_or(NotLaid::TooFar);
+    Ok([of(metres.x)?, of(metres.y)?])
 }
 
 /// A length in texels, up to a whole number of blocks.
@@ -259,7 +326,86 @@ struct Own<'a> {
 /// texels by metre and rectangles in texels are the same lie at the same place: they are the same
 /// texels. So the order they are given in changes nothing.
 pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
-    todo!("#502: the islands are not laid yet")
+    let mut own: BTreeMap<Own<'_>, Vec<usize>> = BTreeMap::new();
+    // For each island: its texels by metre, and where its rectangle starts in the texels of its metres.
+    let mut starts = Vec::with_capacity(islands.len());
+    for (at, island) in islands.iter().enumerate() {
+        let (by_metre, start, key) = match island.texels {
+            Texels::ByMetre(by_metre) => {
+                if !(by_metre > 0.0 && by_metre.is_finite()) {
+                    return Err(NotLaid::TooFar);
+                }
+                let low = corner(island.low, by_metre, false)?;
+                let high = corner(island.high, by_metre, true)?;
+                let start = low.map(|texel| texel - MARGIN);
+                let size = [0, 1].map(|axis| in_blocks(high[axis] + MARGIN - start[axis]));
+                let key = Own {
+                    height: Reverse(size[1]),
+                    width: Reverse(size[0]),
+                    material: &island.material,
+                    is_plain: false,
+                    start,
+                    by_metre: by_metre.to_bits(),
+                };
+                (by_metre, start, key)
+            }
+            Texels::Plain => {
+                let extent = f64::from((island.high - island.low).max_element());
+                let by_metre = if extent > 0.0 {
+                    (1.0 / extent).min(MOST_PLAIN)
+                } else {
+                    MOST_PLAIN
+                };
+                // It is one texel across at most, and starts in the middle 2 x 2 of the block: it ends
+                // within the block, whatever the rounding.
+                let low = corner(island.low, by_metre, false)?;
+                let start = low.map(|texel| texel - MARGIN - 1);
+                let key = Own {
+                    height: Reverse(PLAIN),
+                    width: Reverse(PLAIN),
+                    material: &island.material,
+                    is_plain: true,
+                    start: [0, 0],
+                    by_metre: 0,
+                };
+                (by_metre, start, key)
+            }
+        };
+        let [Reverse(width), Reverse(height)] = [key.width, key.height];
+        if width.max(height) > i64::from(LONGEST) {
+            return Err(NotLaid::TooLarge);
+        }
+        own.entry(key).or_default().push(at);
+        starts.push((by_metre, start));
+    }
+    if own.len() > MOST_ISLANDS {
+        return Err(NotLaid::TooMany(own.len()));
+    }
+    let sizes: Vec<[i64; 2]> = own.keys().map(|it| [it.width.0, it.height.0]).collect();
+    // Each is 8192 on a side at most, and there are 65,536 of them at most.
+    let area: i64 = sizes.iter().map(|[width, height]| width * height).sum();
+    if area > i64::from(LONGEST) * i64::from(LONGEST) {
+        return Err(NotLaid::TooLarge);
+    }
+    let (spots, width, height) = pack(&sizes).ok_or(NotLaid::TooLarge)?;
+    let mut places = vec![None; islands.len()];
+    for ((key, held), spot) in own.iter().zip(&spots) {
+        for &at in held {
+            let (by_metre, start) = starts[at];
+            places[at] = Some(Place {
+                by_metre,
+                moved: [spot[0] - start[0], spot[1] - start[1]],
+                // Within the picture.
+                at: spot.map(|it| it as u32),
+                size: [key.width.0 as u32, key.height.0 as u32],
+            });
+        }
+    }
+    Ok(Layout {
+        width,
+        height,
+        places: places.into_iter().flatten().collect(),
+    })
 }
 
 /// Where each rectangle starts, in their order: each where it ends lowest over those before, then the
@@ -330,5 +476,42 @@ fn lowest(tops: &[i64], wide: usize, window: &mut VecDeque<usize>) -> (usize, i6
 /// How many texels of the picture have their middle on a triangle of its islands. None past
 /// [`MOST_LOOKS`].
 pub fn on_triangles(model: &Model, islands: &[Island], layout: &Layout) -> Option<u64> {
-    todo!("#502: the islands are not laid yet")
+    let (width, height) = (layout.width as usize, layout.height as usize);
+    let mut on = vec![0_u64; (width * height).div_ceil(64)];
+    let last = DVec2::new(width as f64 - 1.0, height as f64 - 1.0);
+    let mut looks = 0_u64;
+    for (island, place) in islands.iter().zip(&layout.places) {
+        let surface = &model.meshes[island.mesh].surfaces[island.surface];
+        let spots = &surface.uv_sets[0];
+        for &t in &island.triangles {
+            let [a, b, c] = surface.triangles[t as usize].map(|at| place.of(spots[at as usize]));
+            let twice = (b - a).perp_dot(c - a);
+            if twice == 0.0 {
+                continue;
+            }
+            let from = (a.min(b).min(c) - 0.5).ceil().max(DVec2::ZERO);
+            let to = (a.max(b).max(c) - 0.5).floor().min(last);
+            if from.x > to.x || from.y > to.y {
+                continue;
+            }
+            looks += (to.x - from.x + 1.0) as u64 * (to.y - from.y + 1.0) as u64;
+            if looks > MOST_LOOKS {
+                return None;
+            }
+            let side = twice.signum();
+            for y in from.y as usize..=to.y as usize {
+                for x in from.x as usize..=to.x as usize {
+                    let middle = DVec2::new(x as f64 + 0.5, y as f64 + 0.5);
+                    let inside = [(a, b), (b, c), (c, a)]
+                        .iter()
+                        .all(|&(from, to)| (to - from).perp_dot(middle - from) * side >= 0.0);
+                    if inside {
+                        let at = y * width + x;
+                        on[at / 64] |= 1 << (at % 64);
+                    }
+                }
+            }
+        }
+    }
+    Some(on.iter().map(|bits| u64::from(bits.count_ones())).sum())
 }

@@ -419,10 +419,7 @@ type Onto = Option<(usize, [DVec2; 2])>;
 
 /// How the picture of each material lies, by the material: that of the colour, or else the first of
 /// the others, in the size of its file.
-fn of_materials<'a>(
-    model: &'a Model,
-    folder: &'a Folder,
-) -> impl FnMut(usize, usize, usize) -> Onto {
+fn of_materials(model: &Model, folder: &Folder) -> impl FnMut(usize, usize, usize) -> Onto {
     let mut sizes: Vec<Option<Option<DVec2>>> = vec![None; model.textures.len()];
     move |_, _, material| {
         let map = maps(&model.materials[material]).next()?;
