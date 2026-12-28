@@ -53,6 +53,9 @@ const FARTHEST: f64 = (1_u64 << 40) as f64;
 pub struct Asked {
     /// Texels by metre, within [`DENSITIES`].
     pub density: u32,
+    /// Those of the picture of the distances, within [`DISTANCES`](crate::distances::DISTANCES). None
+    /// for a quarter of `density`.
+    pub distances: Option<u32>,
 }
 
 /// How many texels a metre of an island has.

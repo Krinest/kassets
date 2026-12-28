@@ -916,6 +916,7 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     // A whole number within its limits, checked.
     let picture = call.maybe("picture").map(|density| layout::Asked {
         density: density as u32,
+        distances: None,
     });
     let making = Making {
         settings,

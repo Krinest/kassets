@@ -55,7 +55,13 @@ fn picture_of(project: &Project) -> (Model, Picture) {
 #[test]
 fn the_same_script_gives_the_same_layout() {
     let (model, picture) = picture_of(&stool());
-    assert_eq!(picture.asked, Asked { density: 256 });
+    assert_eq!(
+        picture.asked,
+        Asked {
+            density: 256,
+            distances: None
+        }
+    );
     let layout = picture.layout.clone().unwrap_or_else(|why| panic!("{why}"));
     // Of another run, in another folder.
     let (_, again) = picture_of(&stool());
@@ -128,7 +134,13 @@ fn a_plain_material_spares_texels_in_the_demo() {
         ("Demo corner", "corner/corner.luau"),
     ] {
         let model = demo(script);
-        let islands = layout::islands(&model, Asked { density: 512 });
+        let islands = layout::islands(
+            &model,
+            Asked {
+                density: 512,
+                distances: None,
+            },
+        );
         let as_any: Vec<Island> = islands
             .iter()
             .map(|island| Island {

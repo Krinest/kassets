@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
+use kassets_core::distances::{self, Distances};
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
@@ -90,6 +91,34 @@ struct PictureFacts {
     not_laid: Option<String>,
     /// Each rectangle with texels of its own, the highest first.
     islands: Vec<IslandFacts>,
+    /// None when the picture is not laid.
+    distances: Option<DistancesFacts>,
+}
+
+/// The picture of how far each place is from an edge and a hollow.
+#[derive(Serialize)]
+struct DistancesFacts {
+    texels_by_metre: f64,
+    /// In metres: 255 in the picture.
+    reach: f32,
+    /// None when it is not painted.
+    width: Option<u32>,
+    height: Option<u32>,
+    /// Why it is not painted. None when it is.
+    not_painted: Option<String>,
+}
+
+impl DistancesFacts {
+    fn of(model: &Model, picture: &Picture) -> Self {
+        let painted = Distances::of(&[model], picture.asked, &|| true);
+        Self {
+            texels_by_metre: distances::by_metre(picture.asked),
+            reach: distances::reach(&[model]),
+            width: painted.as_ref().ok().map(|it| it.width),
+            height: painted.as_ref().ok().map(|it| it.height),
+            not_painted: painted.err().map(|why| why.to_string()),
+        }
+    }
 }
 
 /// A rectangle of the picture, and the islands that lie in it.
@@ -132,6 +161,20 @@ impl PictureFacts {
             on_triangles: share,
             not_laid: laid.err().map(ToString::to_string),
             islands: islands.collect(),
+            distances: laid.is_ok().then(|| DistancesFacts::of(model, picture)),
+        }
+    }
+
+    /// That of a model whose picture is not laid for this reason.
+    fn refused(asked: layout::Asked, why: String) -> Self {
+        Self {
+            density: asked.density,
+            width: None,
+            height: None,
+            on_triangles: None,
+            not_laid: Some(why),
+            islands: Vec::new(),
+            distances: None,
         }
     }
 }
@@ -229,7 +272,10 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     // Of the model as its script gives it: a variant does not change the picture of its settings.
     let picture = opened.picture.map(|asked| {
         let model = &opened.reading.model;
-        PictureFacts::of(model, &Picture::of(model, asked))
+        match distances::placed_file(model, &opened.made_of) {
+            Some(why) => PictureFacts::refused(asked, why),
+            None => PictureFacts::of(model, &Picture::of(model, asked)),
+        }
     });
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
@@ -388,6 +434,9 @@ fn text(inspection: &Inspection) -> String {
     ));
     if let Some(picture) = &inspection.picture {
         lines.push(format!("picture    {}", picture_line(picture)));
+        if let Some(distances) = &picture.distances {
+            lines.push(format!("distances  {}", distances_line(distances)));
+        }
     }
 
     // What is wrong comes before the lists, which may be long.
@@ -443,6 +492,18 @@ fn picture_line(picture: &PictureFacts) -> String {
         None => String::new(),
     };
     format!("{width} × {height} texels at {density} by metre{on}; no export writes it yet")
+}
+
+/// Its size, its texels by metre and its reach, or why it is not painted.
+fn distances_line(distances: &DistancesFacts) -> String {
+    let by_metre = distances.texels_by_metre;
+    let reach = length(distances.reach.into());
+    let (Some(width), Some(height)) = (distances.width, distances.height) else {
+        let why = distances.not_painted.as_deref().unwrap_or_default();
+        return format!("not painted at {by_metre} texels by metre: {why}");
+    };
+    let (width, height) = (grouped(width.into()), grouped(height.into()));
+    format!("{width} × {height} texels at {by_metre} by metre, a reach of {reach}")
 }
 
 fn islands_of(lines: &mut Vec<String>, picture: &PictureFacts) {
