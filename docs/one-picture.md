@@ -95,7 +95,11 @@ own that each island has, and nothing else is new.
 - Its triangles keep a surface there, and are never one point: an engine finds its tangents as for any other.
 - `density` does not judge it: there is nothing in it to be too coarse.
 
-Decided after the trial, which has not measured it: the first issue does.
+Measured on the demo as written, at 512 texels by metre, with the islands of a plain material laid as any
+other, then in one block (`a_plain_material_spares_texels_in_the_demo`):
+
+- Demo chair: 1024 x 2048 both ways, 86 rectangles then 80. Its rubber is small.
+- Demo corner: 4096 x 2048, then 4096 x 1024, half the picture. 153 rectangles, then 72.
 
 ## What several settings share
 
