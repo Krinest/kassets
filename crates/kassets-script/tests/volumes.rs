@@ -554,3 +554,175 @@ end })",
         assert_near(reach.volume_size().unwrap(), Vec3::new(0.4, 0.3, 0.2), path);
     }
 }
+
+/// A tank of 16 sides, divided and turned: the points between its corners are on its faces, as near
+/// as a rounding puts them.
+const TANK: &str = "ka.turned({ { 0.5, 0 }, { 0.5, 1.2 } }, { sides = 16 }):divided(0.1):turn('x', 30):move(0.2, 0.6, 0)";
+
+/// The same shape, as it is and as its convex form, once in a part and once in a mirror of it.
+fn tanks() -> Model {
+    model_of(&format!(
+        "return ka.part('tanks', {{
+	ka.part('tank', {{ ka.volume('plain', {TANK}), ka.volume('hull', {TANK}, {{ convex = true }}) }}),
+	ka.part('other', {{ ka.volume('hull', {TANK}, {{ convex = true }}) }}):mirror('x'):move(3, 0, 0),
+}})"
+    ))
+}
+
+/// Each face looks out, with its normal, and every point of `held` is behind it or on it.
+#[track_caller]
+fn assert_convex(mesh: &Mesh, held: &[Vec3], what: &str) {
+    let surface = &mesh.surfaces[0];
+    for triangle in &surface.triangles {
+        let [a, b, c] = triangle.map(|at| surface.positions[at as usize]);
+        let normal = (b - a).cross(c - a).normalize();
+        for corner in triangle {
+            let given = surface.normals[*corner as usize];
+            assert!(given.dot(normal) > 0.999, "{what}: {given} and {normal}");
+        }
+        for point in surface.positions.iter().chain(held) {
+            let side = (*point - a).dot(normal);
+            assert!(
+                side < 1e-5,
+                "{what}: {point} is {side} in front of {triangle:?}"
+            );
+        }
+    }
+    assert!(signed(mesh) > 0.0, "{what}");
+}
+
+#[test]
+fn a_volume_around_a_tank_is_convex() {
+    let model = tanks();
+    let plain = shape_of(part(&model, "tanks/tank/plain"));
+    let hull = part(&model, "tanks/tank/hull");
+    let shape = shape_of(hull);
+    // Its corners alone: those of its two rims.
+    assert_eq!(
+        hull.volume.as_ref().and_then(Volume::corner_count),
+        Some(32)
+    );
+    assert!(plain.mesh.triangle_count() > shape.mesh.triangle_count());
+    let points = &plain.mesh.surfaces[0].positions;
+    assert_convex(&shape.mesh, points, "the tank");
+    // As much room as the tank, that of 16 triangles of its rim 1.2 high.
+    let room = 16.0 * 0.5 * 0.25 * (std::f32::consts::TAU / 16.0).sin() * 1.2;
+    assert!(
+        (signed(&shape.mesh) - room).abs() < 1e-4,
+        "{}",
+        signed(&shape.mesh)
+    );
+    assert!((signed(&plain.mesh) - room).abs() < 1e-4);
+    // In a mirror, it still looks out.
+    let other = part(&model, "tanks/other/hull");
+    let mirrored: Vec<Vec3> = points
+        .iter()
+        .map(|it| *it * Vec3::new(-1.0, 1.0, 1.0))
+        .collect();
+    assert_convex(&shape_of(other).mesh, &mirrored, "the mirrored tank");
+
+    // Written as any volume, a plain mesh with the normals of its faces, and read again as it was.
+    let home = TempDir::new().unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    for name in ["tanks.glb", "tanks.fbx"] {
+        written_as(&model, home.path(), name, Volumes::Meshes);
+        let back = read_model(&folder, &home.path().join(name), &Limits::default()).unwrap();
+        let read = part(&back.model, "tanks/tank/hull");
+        let what = format!("{name}: the tank");
+        assert_eq!(
+            read.volume.as_ref().and_then(Volume::corner_count),
+            Some(32),
+            "{what}"
+        );
+        assert_convex(&shape_of(read).mesh, points, &what);
+    }
+}
+
+#[test]
+fn the_convex_form_holds_every_point_of_the_shape() {
+    // Turned, cut, bent, far from its pivot: whatever it is, open or with hollows.
+    let shapes = [
+        "ka.box(0.4, 0.2, 0.3):cut({ 0.1, 0, 0 }, { 1, 0, 0 }):turn('y', 17):move(40, -3, 12)",
+        "ka.extruded(ka.ring(0.6, 0.3, 0, { sides = 40, soft = 4 }), 0.05):divided(0.02)",
+        "ka.skin({ ka.ring(0.3, 0.3, 0, { sides = 12 }), ka.ring(0.1, 0.4, 1, { sides = 12 }) }, { open = 'end' })",
+        "ka.turned({ { 0.2, 0 }, { 0.05, 0.1 }, { 0.3, 0.4 }, { 0, 0.5 } }, { sides = 9 }):turn('z', 80)",
+        "ka.turned({ { 0.0005, 0 }, { 0.0005, 10 } }, { sides = 6 }):turn('z', 33)",
+        "ka.box(0.00002, 0.00003, 0.00005):turn('x', 45)",
+    ];
+    for shape in shapes {
+        let model = model_of(&format!(
+            "return ka.part('it', {{ ka.volume('plain', {shape}), ka.volume('hull', {shape}, {{ convex = true }}) }})"
+        ));
+        let plain = shape_of(part(&model, "it/plain"));
+        let hull = shape_of(part(&model, "it/hull"));
+        let surface = &hull.mesh.surfaces[0];
+        let largest = plain.mesh.surfaces[0].positions.iter();
+        let largest = largest.map(|it| it.abs().max_element()).fold(0.0, f32::max);
+        let near = kassets_core::model::tolerance(largest) as f32;
+        for triangle in &surface.triangles {
+            let [a, b, c] = triangle.map(|at| surface.positions[at as usize]);
+            let normal = (b - a).cross(c - a).normalize();
+            for point in &plain.mesh.surfaces[0].positions {
+                let side = (*point - a).dot(normal);
+                assert!(side <= near, "{shape}: {point} is {side} in front");
+            }
+        }
+        assert!(signed(&hull.mesh) >= signed(&plain.mesh) - 1e-6, "{shape}");
+        assert!(signed(&hull.mesh) > 0.0, "{shape}");
+    }
+}
+
+#[test]
+fn a_shape_of_too_many_corners_is_refused_and_says_what_to_do() {
+    let error = made(
+        "return ka.part('tank', {
+	ka.volume('hull', ka.extruded(ka.ring(1, 1, 0, { sides = 200 }), 0.5), { convex = true }),
+})",
+    )
+    .expect_err("400 corners");
+    assert_eq!(error.kind, ScriptErrorKind::Failed, "{error}");
+    assert_eq!(
+        error.what,
+        "the convex form of the volume \"hull\" has 400 corners, and an engine takes 255 at most: give the shape fewer sides",
+    );
+    // As it is, it is a volume: nothing counts its corners.
+    model_of(
+        "return ka.part('tank', { ka.volume('hull', ka.extruded(ka.ring(1, 1, 0, { sides = 200 }), 0.5)) })",
+    );
+}
+
+#[test]
+fn a_flat_shape_has_no_convex_form_and_is_refused() {
+    // A disc of no thickness, turned: its points are in one plane, as near as a rounding puts them.
+    let disc = "ka.turned({ { 0.5, 0 }, { 0, 0 } }, { sides = 24 }):turn('x', 30):move(2, 0, 0)";
+    model_of(&format!(
+        "return ka.part('sign', {{ ka.volume('flat', {disc}) }})"
+    ));
+    let error = made(&format!(
+        "return ka.part('sign', {{ ka.volume('flat', {disc}, {{ convex = true }}) }})"
+    ))
+    .expect_err("flat");
+    assert_eq!(error.kind, ScriptErrorKind::Failed, "{error}");
+    assert_eq!(
+        error.what,
+        "the volume \"flat\" is flat, or nearly: it has no convex form. Give the shape some thickness, or leave out convex",
+    );
+    // A box is convex already: the option is for a shape alone.
+    let error = made("return ka.volume('reach', 1, 2, 3, { convex = true })").expect_err("a box");
+    assert!(
+        error.what.contains("\"convex\" is only for a shape"),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_same_shape_gives_the_same_bytes() {
+    let home = TempDir::new().unwrap();
+    // Made again each time: nothing is kept from one to the other.
+    let bytes = |name: &str| written_as(&tanks(), home.path(), name, Volumes::Meshes);
+    for name in ["tanks.glb", "tanks.fbx"] {
+        let first = bytes(name);
+        assert!(has(&first, "hull"), "{name}");
+        assert!(first == bytes(name), "{name}");
+    }
+}

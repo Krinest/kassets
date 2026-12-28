@@ -1,7 +1,7 @@
 //! What a point carries and nothing draws: a box, or any other shape.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use glam::Vec3;
@@ -102,6 +102,19 @@ impl Volume {
             Self::Box(_) => None,
             Self::Shape(shape) => Some(shape.mesh.triangle_count()),
         }
+    }
+
+    /// The places that the triangles of a shape meet at, each once, as an engine counts its corners.
+    /// None for a box.
+    pub fn corner_count(&self) -> Option<usize> {
+        let Self::Shape(shape) = self else {
+            return None;
+        };
+        let places = shape.mesh.surfaces.iter().flat_map(|it| &it.positions);
+        // -0 and 0 are one place.
+        let bits = |it: &Vec3| (*it + Vec3::ZERO).to_array().map(f32::to_bits);
+        let places: BTreeSet<[u32; 3]> = places.map(bits).collect();
+        Some(places.len())
     }
 
     /// The corners of a box: those of `x` from -1 to 1, then `y`, then `z`, as the bits of their index.

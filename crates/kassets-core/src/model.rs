@@ -31,8 +31,10 @@ use crate::content::Number;
 use crate::memory::Memory;
 use crate::report::Problem;
 
+mod hull;
 mod volume;
 
+pub use hull::{BYTES_A_POINT, MOST_CORNERS, NotConvex, convex, tolerance};
 pub use volume::{MOST_OUTLINED, Volume, VolumeShape, Volumes};
 
 /// Farther than this, in metres, a place is a mistake. The square of it is still a number.
