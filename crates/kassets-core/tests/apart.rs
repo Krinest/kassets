@@ -651,3 +651,23 @@ fn a_piece_that_several_parts_draw_is_allowed_what_the_longest_says() {
         assert_eq!(found, [], "{stud_first}");
     }
 }
+
+#[test]
+fn a_gap_that_a_part_allows_asks_nothing_of_the_project() {
+    // A shelf says that its back may be 5 cm from its frame, and it is 3 cm away. A lamp lies over each,
+    // and the two lamps, that say nothing, are nearer to each other than the frame and the back are.
+    let frame = block([0.0, 0.0, 0.0], [0.1, 0.3, 0.1]);
+    let back = block([0.13, 0.0, 0.0], [0.23, 0.3, 0.1]);
+    let one = block([0.0, 0.301, 0.0], [0.105, 0.35, 0.1]);
+    let other = block([0.125, 0.301, 0.0], [0.23, 0.35, 0.1]);
+    let (model, mut made_of) = room(vec![
+        ("room", None, Vec::new(), None),
+        ("shelf_1", Some(0), Vec::new(), Some(1)),
+        ("frame", Some(1), vec![frame], None),
+        ("back", Some(1), vec![back], None),
+        ("lamp_1", Some(0), vec![one], Some(2)),
+        ("lamp_2", Some(0), vec![other], Some(2)),
+    ]);
+    made_of.apart = vec![None, Some(0.05), None, None, None, None];
+    assert_eq!(judged_and_has(model, &made_of), (Vec::new(), 0.0));
+}

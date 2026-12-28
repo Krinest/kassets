@@ -133,8 +133,9 @@ impl Apart {
         if self.unseen.is_some() || self.pieces.is_empty() {
             return None;
         }
-        let mut ways: Vec<(f64, Way)> =
-            self.ways.iter().map(|way| (self.cost(way), *way)).collect();
+        // Those of an object that the first ones do not hold count too: a part may allow one of them.
+        let ways = self.ways.iter().chain(self.own.iter().flatten());
+        let mut ways: Vec<(f64, Way)> = ways.map(|way| (self.cost(way), *way)).collect();
         let longest = ways.iter().map(|(cost, _)| *cost).fold(0.0, f64::max);
         if self.own.is_none() {
             return Some(longest);
