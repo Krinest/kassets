@@ -5,61 +5,7 @@ mod common;
 
 use kassets_script::Made;
 
-use common::Project;
-
-/// A PNG of that many pixels, all black: only what it begins with is read here.
-fn png(width: u32, height: u32) -> Vec<u8> {
-    fn crc(bytes: &[u8]) -> u32 {
-        let mut crc = u32::MAX;
-        for &byte in bytes {
-            crc ^= u32::from(byte);
-            for _ in 0..8 {
-                crc = if crc & 1 == 1 {
-                    (crc >> 1) ^ 0xedb8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
-    }
-    fn chunk(file: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-        file.extend((data.len() as u32).to_be_bytes());
-        let start = file.len();
-        file.extend(kind);
-        file.extend(data);
-        let crc = crc(&file[start..]);
-        file.extend(crc.to_be_bytes());
-    }
-    let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
-    let mut header = Vec::new();
-    header.extend(width.to_be_bytes());
-    header.extend(height.to_be_bytes());
-    // Eight bits of grey, as it is simplest.
-    header.extend([8, 0, 0, 0, 0]);
-    chunk(&mut file, b"IHDR", &header);
-    // Rows of nothing, kept in one block that is not packed.
-    let row = width as usize + 1;
-    let raw = vec![0_u8; row * height as usize];
-    let mut packed = vec![0x78, 0x01];
-    for (index, block) in raw.chunks(0xffff).enumerate() {
-        let last = (index + 1) * 0xffff >= raw.len();
-        packed.push(u8::from(last));
-        let length = block.len() as u16;
-        packed.extend(length.to_le_bytes());
-        packed.extend((!length).to_le_bytes());
-        packed.extend(block);
-    }
-    let (mut a, mut b) = (1_u32, 0_u32);
-    for &byte in &raw {
-        a = (a + u32::from(byte)) % 65_521;
-        b = (b + a) % 65_521;
-    }
-    packed.extend(((b << 16) | a).to_be_bytes());
-    chunk(&mut file, b"IDAT", &packed);
-    chunk(&mut file, b"IEND", &[]);
-    file
-}
+use common::{Project, png};
 
 /// A crate of pine that the lines given are laid on, as `box`.
 fn crate_with(lines: &str) -> Project {
