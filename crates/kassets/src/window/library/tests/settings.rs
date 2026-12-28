@@ -841,6 +841,15 @@ impl Bench {
         })
     }
 
+    /// Whether the model that is shown was read without its gaps.
+    fn was_read_without_gaps(&self) -> bool {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            let read = view.shown().expect("a model").read.as_ref();
+            read.is_some_and(|read| read.gaps_wait)
+        })
+    }
+
     fn to_know(&self) -> usize {
         self.library
             .read_with(&self.cx, |library, cx| library.view.read(cx).to_know())
@@ -875,11 +884,10 @@ fn what_is_judged_waits_for_the_hand(cx: &mut TestAppContext) {
     assert!(!bench.is_measured_apart(), "measured under the hand");
     assert_eq!(bench.to_know(), known);
 
-    // At rest, the model that is there is measured, and it is not made again.
-    let reading = bench.reading();
+    // At rest, the model that is there is measured: it is not read again for it.
     bench.lets_go("width", 0.6);
     bench.wait("the gaps", Bench::is_measured_apart);
     bench.rests();
-    assert_eq!(bench.reading(), reading);
+    assert!(bench.was_read_without_gaps());
     assert_eq!(bench.to_know(), known);
 }
