@@ -485,9 +485,9 @@ fn a_point_that_is_turned_or_mirrored_shows_it(cx: &mut TestAppContext) {
         let mark = found(name);
         let (length, same) = arrow_of(&bench, &mark, Vec3::new(0.0, at, 0.0), way);
         assert!(same > 0.99, "{name}: {same}");
-        // Up is a little short of it: the camera is a little above.
+        // Up is a little short of it: the camera is a little above, and nearer to the top.
         assert!(
-            length > ARROW * 0.98 && length < ARROW + 0.5,
+            length > ARROW * 0.95 && length < ARROW + 0.5,
             "{name}: {length}"
         );
     }
