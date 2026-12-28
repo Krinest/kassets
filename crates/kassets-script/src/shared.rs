@@ -255,7 +255,7 @@ impl Shared {
         let distances = distances.map_err(|why| format!("its distances are not painted: {why}"))?;
         let runs = models.iter().zip(&ranges);
         let runs = runs.map(|(model, islands)| Run {
-            model: *model,
+            model,
             islands: islands.clone(),
         });
         let runs: Vec<Run> = runs.collect();
