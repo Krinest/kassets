@@ -503,6 +503,11 @@ impl Assembly<'_> {
                     ..colour
                 })
             }),
+            // The colour of a light is written as a tint is: it is linear in the model.
+            emissive: match said.glow {
+                Some(glow) => glow.linear() * said.strength.map_or(1.0, |it| it as f32),
+                None => neutral.emissive,
+            },
             transparency: match (said.opacity, said.cutout) {
                 (_, Some(cutout)) => Transparency::Cutout(cutout as f32),
                 (Some(_), None) => Transparency::Blend,

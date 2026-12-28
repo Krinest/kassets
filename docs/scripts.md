@@ -263,7 +263,7 @@ two. What is done is done in the order it is written.
 | `ka.part(name, list)` | A part, and what it holds: shapes and parts |
 | `ka.point(name)` | A part that holds nothing: a place to attach something to |
 | `ka.volume(name, width, height, depth)` | A point that carries a box around it, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes) |
-| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout` |
+| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength` |
 
 | Shapes | |
 |---|---|
@@ -314,6 +314,12 @@ two. What is done is done in the order it is written.
   `opacity`, better drawn as a thin closed box than as an open skin: it is seen from both sides, once from
   each. A wire mesh or a worn mark on a floor is `cutout`. A hole one can put a hand in is a hole of
   `ka.extruded`.
+- **`glow`** is the colour of the light that a material gives off, as a lamp or a screen does, written as a `tint`
+  is. **`strength`**, from 0 to 1000, is how strong it is: 1 without saying it, and over 1 for a light that dazzles,
+  which a GLB says in `KHR_materials_emissive_strength` and an FBX in `EmissiveFactor`. `strength` without `glow` is an
+  error. A material that says no `glow` is the same as before, to the byte. The light is its own: it does not fall
+  on what is around, and there is no halo, nor a picture that says where it glows. A lamp that is on or off is a
+  setting, `ka.switch("lit", false)`, that gives its part one material or the other.
 - The function of `:warp` only gives back numbers. A shape, a part or a material that is made in it is an error.
 - Options and lists are plain ones: a name that is not known, a hole in a list or a metatable is an error.
 
