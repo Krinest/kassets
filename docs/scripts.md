@@ -227,6 +227,12 @@ says is not exported again until Kassets is updated.
 [as it is today](design.md#the-description-of-a-model), and the words of [the changes](changes.md#the-settings)
 for a material.
 
+**A point faces +Z**, as the front of a model does, and what is attached to it takes the turn of the point: a lamp, a
+door or a hand looks where its +Z goes, after a `:turn` or a `:mirror` as well. [The window](window.md#points-and-pivots)
+draws it as an arrow. In Unity, with the settings that it gives to an FBX by itself, X is mirrored and Z stays: the
+forward of the object is the +Z of the point. With `Bake Axis Conversion` on, or another rule of import, the model is
+turned by half a circle, and it is the -Z. A GLB is left to its reader.
+
 **Everything is a value.** `:move` gives another shape and leaves the first as it is, so one armrest makes
 two. What is done is done in the order it is written.
 

@@ -761,6 +761,14 @@ are always in the usual light.
 of the model are: a mark, its name, and its three axes, X in red, Y in green and Z in blue. The part that is chosen
 last has a ring at its pivot, with the same axes; a material and a zone have the one of their part.
 
+A point faces +Z, [as the front of a model does](scripts.md#the-functions), and a short arrow goes from it that way, in the
+colour that the theme has for what is chosen, with the line of the theme around it. It is as long on the screen
+whatever the size of the model or the matrix of the point is: the turn and the mirror of the point are in it, and the
+size is not. It is longer than the axes, which it goes beyond, and has a head: it is told from the blue axis that it is
+along. A volume has none. When the way comes straight at the eye, or goes straight away from it, an arrow would be a
+stain: a ring takes its place, with a dot in it for the first and a cross for the second, and the two fade into each
+other as the camera turns.
+
 A point that carries a [volume](assemblies.md#points-pivots-what-comes-off-volumes) has the thin outline of its box too,
 in a quiet colour of the theme: it is only there to be found again, and a click on it chooses nothing. What of it
 crosses the picture is drawn even when its point is out of it. Of another shape, the outline is its edges that are not
