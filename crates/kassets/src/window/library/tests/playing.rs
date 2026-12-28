@@ -36,12 +36,6 @@ impl Bench {
             bench.read(|library| !library.is_awaiting() && !library.loader.is_awaited())
         });
     }
-
-    fn can_undo(&self) -> bool {
-        self.library.read_with(&self.cx, |library, cx| {
-            library.view.read(cx).trials.history().can_undo
-        })
-    }
 }
 
 fn near(width: f32, of: f32) -> bool {
