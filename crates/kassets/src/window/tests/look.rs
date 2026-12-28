@@ -9,11 +9,17 @@ use super::parts::*;
 use super::textures::label;
 use super::*;
 
-/// The boxes in a window high enough for the look of a part to be whole under the list.
+/// The boxes in a window high enough for the look of a part to be whole under the list, with the
+/// panel there.
 fn open_high(cx: &mut TestAppContext) -> (Entity<ModelView>, VisualTestContext) {
     let (_, view, mut cx) = open_boxes(cx);
     cx.simulate_resize(around(1500.0, 800.0));
     settle(&mut cx);
+    let is_there = cx.update(|window, _| window.try_find(("part", 0_usize)).is_some());
+    if !is_there {
+        cx.simulate_keystrokes("p");
+        settle(&mut cx);
+    }
     (view, cx)
 }
 
