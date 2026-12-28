@@ -14,7 +14,7 @@ nothing of Kassets: no file beside, no shader, no format of our own.
 | Who asks for it | [The script](#the-script-asks-for-it), with `picture` in `ka.model`: the script is the model, an export is its result |
 | How a surface is unfolded | It is not: [each shape is already laid in metres](scripts.md#the-outside-of-an-open-skin) by the script. An island is what shares its corners there, moved by whole texels and never turned |
 | How islands are laid | From the highest, each where it ends lowest, on blocks of 4 x 4 texels, in a picture whose sides are powers of two |
-| Its own texels by metre | Each island has its number: that of the model, or that of [a sign](#a-sign) |
+| Its own texels by metre | Each island has its number: that of the model, or that of [a sign](#a-sign). [A plain material](#a-plain-material) takes one block |
 | What several settings share | [The texels of one material at the same metres](#what-several-settings-share): an island lies inside another one of its material when its metres are inside |
 | The margin | 4 texels of the material at its metres, what comes next on the surface. What no island has is filled from what is nearest |
 | The sets of coordinates | 0: the picture. 1: the distances, a place of its own for each face, which lightmaps take. 2: the metres |
@@ -71,6 +71,21 @@ texels.
 - What the script stretches is stretched: round a shape [the pattern is stretched by a half at most](scripts.md#the-outside-of-an-open-skin)
   to go round a whole number of times, and so are the texels. A wide cone has fewer texels by metre at its base.
 
+## A plain material
+
+**A material without a picture is one colour, and takes one block of 4 x 4 texels**, whatever it covers: its islands are
+laid there, each at the number of texels by metre that makes it fit in the 2 x 2 in the middle. It is the number of its
+own that each island has, and nothing else is new.
+
+- The picture is for what has a grain. In the demo corner, the wood, the rug and most of the books are plain, and hold
+  most of the 4096 x 1024 texels that [the trial](#what-was-measured) laid for nothing.
+- It does not mix with its neighbours from afar: its coordinates move so little from a pixel to the next that a card
+  reads the first level of the picture.
+- Its triangles keep a surface there, and are never one point: an engine finds its tangents as for any other.
+- `density` does not judge it: there is nothing in it to be too coarse.
+
+Decided after the trial, which has not measured it: the first issue does.
+
 ## What several settings share
 
 **A texel is its material at its metres.** It is painted from the material and from the place in metres, never from
@@ -115,7 +130,11 @@ from afar went darker at its edges before it was filled.
 An FBX has the same three, in this order.
 
 The picture is not the set of the lightmaps: there, two islands of one mesh may share texels, and a lightmap would mix
-their light. The distances are: [their places](#how-far-from-an-edge-and-a-hollow) are of each face of each mesh.
+their light. The distances are made for it: [their places](#how-far-from-an-edge-and-a-hollow) are of each face of each mesh. **It is
+not proven yet that no two faces share a texel there.** The trial counted 568 texels that two triangles of one island
+both cover on the five chairs, and 231 on the corner, but its count takes a texel whose middle is on the edge of two
+triangles that touch. The third issue settles it with a test that leaves those out; an island that goes over itself is
+then cut in as many as it needs, in this set alone.
 
 ## What is painted
 
@@ -128,7 +147,7 @@ their light. The distances are: [their places](#how-far-from-an-edge-and-a-hollo
 
 A picture of the material is read at the level that has about one pixel for each texel: without it, a fabric of 512
 pixels for 12.8 cm, painted at 512 texels by metre, became squares (the first run of the trial). A material without a
-picture is one colour, over its whole island.
+picture is one colour, in [one block](#a-plain-material).
 
 **The layers wait**: the distances give an engine the wear, wider or narrower as its shader says. A layer painted in
 would fix it, and would make each variant a picture of its own.
@@ -244,10 +263,10 @@ the first one: the two things that could not be added later.
 
 | | Issue | Scenarios |
 |---|---|---|
-| 1 | `feat(core): a script lays its surfaces in one picture`: `picture = { density }`, the islands, the layout; `ka inspect` says the size, the share on a triangle and the islands; `texture_size` and `density` judge it | `an_island_lies_on_whole_texels`, `an_island_is_never_turned`, `islands_start_and_end_on_blocks_of_four`, `the_same_script_gives_the_same_layout`, `an_island_has_its_own_texels_by_metre`, `inspect_says_the_size_of_the_picture` |
+| 1 | `feat(core): a script lays its surfaces in one picture`: `picture = { density }`, the islands, the layout; `ka inspect` says the size, the share on a triangle and the islands; `texture_size` and `density` judge it | `an_island_lies_on_whole_texels`, `an_island_is_never_turned`, `islands_start_and_end_on_blocks_of_four`, `the_same_script_gives_the_same_layout`, `an_island_has_its_own_texels_by_metre`, `a_plain_material_takes_one_block`, `inspect_says_the_size_of_the_picture` |
 | 2 | `feat(core): the settings of a script share its picture`: `picture.settings`, an island inside another | `an_island_inside_another_of_its_material_lies_there`, `a_surface_of_one_setting_has_texels_of_its_own`, `each_setting_gives_the_same_picture`, `a_setting_out_of_the_list_has_a_picture_of_its_own` |
-| 3 | `feat(core): how far each place is from an edge and a hollow, in a picture` | `a_distance_is_painted_at_a_quarter_of_the_texels`, `each_face_of_a_mesh_has_its_own_place_for_its_distances`, `a_mesh_shared_by_parts_of_other_distances_is_written_apart` |
-| 4 | `feat(core): a glb of one picture and one material`: the three pictures, the margin, the fill, the three sets. A model with a material seen through or cut out is refused with a sentence, until 6 | `an_exported_model_looks_like_the_model_of_today`, `a_picture_is_read_at_the_level_of_its_texels`, `the_margin_is_the_material_at_its_metres`, `what_no_island_has_is_filled_from_the_nearest`, `the_sets_are_the_picture_the_distances_the_metres`, `a_picture_too_large_halves_its_density` |
+| 3 | `feat(core): how far each place is from an edge and a hollow, in a picture` | `a_distance_is_painted_at_a_quarter_of_the_texels`, `each_face_of_a_mesh_has_its_own_place_for_its_distances`, `no_two_faces_share_a_texel_of_the_distances`, `a_mesh_shared_by_parts_of_other_distances_is_written_apart` |
+| 4 | `feat(core): a glb of one picture and one material`: the three pictures, the margin, the fill, the three sets. A model with a material seen through or cut out is refused with a sentence, until 6 | `an_exported_model_looks_like_the_model_of_today`, `a_picture_is_read_at_the_level_of_its_texels`, `a_plain_material_stays_itself_from_afar`, `the_margin_is_the_material_at_its_metres`, `what_no_island_has_is_filled_from_the_nearest`, `the_sets_are_the_picture_the_distances_the_metres`, `a_picture_too_large_halves_its_density` |
 | 5 | `feat(core): an fbx of one picture and one material` | `an_fbx_has_the_three_sets`, `an_fbx_of_one_picture_is_read_as_its_glb` |
 | 6 | `feat(core): a material seen through or cut out keeps its own` | `a_material_seen_through_keeps_its_own`, `a_material_cut_out_keeps_its_own`, `two_thresholds_are_two_materials` |
 
