@@ -667,7 +667,18 @@ fn the_convex_form_holds_every_point_of_the_shape() {
                 assert!(side <= near, "{shape}: {point} is {side} in front");
             }
         }
-        assert!(signed(&hull.mesh) >= signed(&plain.mesh) - 1e-6, "{shape}");
+        // In f64, around a point of the shape: far from the pivot, the sums of f32 lose the millimetre.
+        let room = |mesh: &Mesh| {
+            let surface = &mesh.surfaces[0];
+            let from = surface.positions[0].as_dvec3();
+            let corners = surface.triangles.iter();
+            let corners =
+                corners.map(|it| it.map(|at| surface.positions[at as usize].as_dvec3() - from));
+            corners
+                .map(|[a, b, c]| a.dot(b.cross(c)) / 6.0)
+                .sum::<f64>()
+        };
+        assert!(room(&hull.mesh) >= room(&plain.mesh) - 1e-9, "{shape}");
         assert!(signed(&hull.mesh) > 0.0, "{shape}");
     }
 }
