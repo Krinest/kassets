@@ -368,9 +368,10 @@ needs few faces around it, and an engine that asks for a convex shape refuses th
 - **A face that is flat makes no corner in its middle**: a box is 8 corners however it was divided or turned. The
   points are put on a grid of 2^24 steps from the pivot to the farthest coordinate of the shape, as many as an `f32`
   tells apart there, and a point 64 steps from the form or nearer is on it: 4 to 8 millionths of that coordinate, 4 to
-  8 µm for a shape that reaches 1 m from its pivot. A point of the shape is outside the form by no more, and half a
-  step. A shape that thin is flat, and a flat shape has no convex form: `the volume "flat" is flat, or nearly: it has
-  no convex form`.
+  8 µm for a shape that reaches 1 m from its pivot. A corner that is 8 steps from the form of the others or nearer is
+  on an edge or a face, where a rounding moved it, and is taken away. A point of the shape is outside the form by 73
+  steps at most. A shape that thin is flat, and a flat shape has no convex form: `the volume "flat" is flat, or nearly:
+  it has no convex form`.
 - **The same shape gives the same bytes**, on every machine and whatever order its points come in: on the grid, the
   side of a face that a point is on is found exactly, with whole numbers.
 - **It is for a shape**: with three lengths, `convex` is an error, as a box is convex already. Cutting a shape with

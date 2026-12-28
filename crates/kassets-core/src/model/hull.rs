@@ -13,7 +13,8 @@
 //!
 //! A point that is [`NEAR`] steps from the form or less is held by it, and makes no corner: the points
 //! of a flat face that a turn moved by a rounding stay on it, and a box is 8 corners however it was
-//! divided. A shape that thin is flat.
+//! divided. A corner that is [`AS_FAR`] from the form of the others or nearer is taken away. A shape
+//! that thin is flat.
 
 use std::collections::HashMap;
 
@@ -48,9 +49,10 @@ pub enum NotConvex {
 }
 
 /// How far, in metres, a point of the shape whose farthest coordinate is `largest` may be outside its
-/// convex form: `NEAR` steps and the half of one that it was moved by.
+/// convex form: `NEAR` steps, `AS_FAR` for a corner that is taken away, and the half of one that it
+/// was moved by.
 pub fn tolerance(largest: f32) -> f64 {
-    (NEAR + 1.0) * step_of(largest)
+    (NEAR + AS_FAR + 1.0) * step_of(largest)
 }
 
 /// The convex form around the points of a mesh, as a mesh of one surface whose triangles look out.
@@ -71,6 +73,19 @@ pub fn convex(mesh: &Mesh, mut go_on: impl FnMut() -> bool) -> Result<Mesh, NotC
     // Sorted: the form is the same whatever order the shape gives its points in.
     points.sort_unstable();
     points.dedup();
+    let mut corners = build(points, &mut go_on)?.corners();
+    // A form of far more is refused whatever a corner more or less: it is not looked at again.
+    if corners.len() <= 2 * MOST_CORNERS {
+        corners = only_corners(corners, &mut go_on)?;
+    }
+    if corners.len() > MOST_CORNERS {
+        return Err(NotConvex::TooManyCorners(corners.len()));
+    }
+    Ok(build(corners, &mut go_on)?.mesh(&mesh.name, step))
+}
+
+/// The form around the points, all of them looked at.
+fn build(points: Vec<Point>, go_on: &mut impl FnMut() -> bool) -> Result<Hull, NotConvex> {
     let mut hull = Hull::new(points)?;
     while let Some(face) = hull.work.pop() {
         if !go_on() {
@@ -78,11 +93,41 @@ pub fn convex(mesh: &Mesh, mut go_on: impl FnMut() -> bool) -> Result<Mesh, NotC
         }
         hull.grow(face);
     }
-    let corners = hull.corners();
-    if corners > MOST_CORNERS {
-        return Err(NotConvex::TooManyCorners(corners));
+    Ok(hull)
+}
+
+/// Those of the corners of a form that the form of the others does not hold. A point of an edge or of
+/// a face that a rounding put a step outside it is a corner when it was taken before the ends of the
+/// edge: each point is looked at for one face only. [`AS_FAR`] from the form of the others or
+/// nearer, it is taken away, unless the form of those that are left does not hold it.
+fn only_corners(
+    mut corners: Vec<Point>,
+    go_on: &mut impl FnMut() -> bool,
+) -> Result<Vec<Point>, NotConvex> {
+    let all = corners.clone();
+    let mut at = 0;
+    while at < corners.len() {
+        let mut others = corners.clone();
+        let corner = others.remove(at);
+        let is_held = match build(others, go_on) {
+            Ok(without) => without.outside_by(corner) <= AS_FAR,
+            Err(NotConvex::Flat) => false,
+            Err(other) => return Err(other),
+        };
+        if is_held {
+            corners.remove(at);
+        } else {
+            at += 1;
+        }
     }
-    Ok(hull.mesh(&mesh.name, step))
+    let left = build(corners.clone(), go_on)?;
+    let far = all.iter().filter(|it| left.outside_by(**it) > AS_FAR);
+    let far: Vec<Point> = far.filter(|it| !corners.contains(it)).copied().collect();
+    if !far.is_empty() {
+        corners.extend(far);
+        corners.sort_unstable();
+    }
+    Ok(corners)
 }
 
 /// The step of the grid, in metres: a power of two such that `largest` is less than 2^24 of them.
@@ -421,14 +466,25 @@ impl Hull {
         all.filter(|&it| self.faces[it as usize].is_alive)
     }
 
-    fn corners(&self) -> usize {
+    /// Those of its points that are corners of its faces, sorted.
+    fn corners(&self) -> Vec<Point> {
         let mut used = vec![false; self.points.len()];
         for face in self.alive() {
             for corner in self.faces[face as usize].corners {
                 used[corner as usize] = true;
             }
         }
-        used.into_iter().filter(|&it| it).count()
+        let corners = self.points.iter().zip(used).filter(|(_, is_used)| *is_used);
+        corners.map(|(point, _)| *point).collect()
+    }
+
+    /// How far a point is in front of the face that it is most in front of, in steps.
+    fn outside_by(&self, point: Point) -> f64 {
+        let sides = self.alive().map(|face| {
+            let of = &self.faces[face as usize];
+            (dot(of.normal, point) - of.offset) as f64 / of.length
+        });
+        sides.fold(f64::MIN, f64::max)
     }
 
     /// Faces that are next to each other and near one plane are one, with one normal.
