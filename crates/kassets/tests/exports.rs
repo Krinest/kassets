@@ -1094,6 +1094,29 @@ fn a_new_label_puts_an_export_out_of_date() {
     workshop.assert_state("up_to_date", 0);
 }
 
+/// What a part says of how far its pieces may be is for the limits: the file is the same, and nothing is
+/// lost.
+#[test]
+fn what_a_part_allows_is_not_in_the_export() {
+    let workshop = Workshop::new();
+    let export = |file: &str| {
+        let asked = ["export", "furniture/stool.luau", "--json", "--to", file];
+        let output = workshop.run(&asked);
+        ended(&output, 0);
+        assert_eq!(document(&output)["lost"], json!([]), "{file}");
+        fs::read(workshop.at(file)).unwrap()
+    };
+    let allowing = STOOL.replace(":paint(wood) }),", ":paint(wood) }, { apart = 0.03 }),");
+    assert_ne!(allowing, STOOL);
+    for file in ["furniture/stool.glb", "furniture/stool.fbx"] {
+        let before = export(file);
+        workshop.put("furniture/stool.luau", &allowing);
+        let after = export(file);
+        workshop.put("furniture/stool.luau", STOOL);
+        assert!(after == before, "{file}");
+    }
+}
+
 const TYRE: &str = "\
 local rubber = ka.material('rubber', { texture = { color = 'textures/rubber.png' } })
 local steel = ka.material('steel', { tint = '#888888', metallic = 1 })

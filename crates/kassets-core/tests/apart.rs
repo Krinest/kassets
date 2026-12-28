@@ -507,3 +507,97 @@ fn a_model_that_places_nothing_is_judged_as_before() {
         .collect();
     assert_eq!(file, [what, what]);
 }
+
+/// A car: a body of a metre, and a wheel that holds a rim, `gap` metres from the body. The parts say how
+/// far their pieces may be as `allows` does, and the wheel comes before the body, or after it. `more` are
+/// other shapes of the body.
+fn car(gap: f32, wheel_first: bool, allows: &[(&str, f64)], more: Vec<Surface>) -> (Model, MadeOf) {
+    let body = block([-0.5, 0.0, -0.5], [0.5, 0.3, 0.5]);
+    let rim = block([0.5 + gap, 0.0, -0.1], [0.6 + gap, 0.2, 0.1]);
+    let body = ("body", Some(0), [vec![body], more].concat(), None);
+    let mut parts: Vec<Placed> = vec![("car", None, Vec::new(), None)];
+    if wheel_first {
+        let wheel = ("wheel", Some(0), Vec::new(), None);
+        parts.extend([wheel, ("rim", Some(1), vec![rim], None), body]);
+    } else {
+        let wheel = ("wheel", Some(0), Vec::new(), None);
+        parts.extend([body, wheel, ("rim", Some(2), vec![rim], None)]);
+    }
+    let (model, mut made_of) = room(parts);
+    let says = |name: &str| {
+        let found = allows.iter().find(|(part, _)| *part == name);
+        found.map(|(_, far)| *far)
+    };
+    made_of.apart = model.parts.iter().map(|part| says(&part.name)).collect();
+    (model, made_of)
+}
+
+#[test]
+fn a_gap_that_a_part_allows_is_not_said() {
+    // The rim is 2 cm from the body, where the project says 2 mm: the wheel that holds the rim says 3 cm.
+    // Whichever part comes first, no limit of the project is needed.
+    for wheel_first in [false, true] {
+        let (model, made_of) = car(0.02, wheel_first, &[("wheel", 0.03)], Vec::new());
+        let judged = judged_and_has(model, &made_of);
+        assert_eq!(judged, (Vec::new(), 0.0), "{wheel_first}");
+    }
+    // A gap is allowed when either side allows it: here it is the car that does, not the wheel.
+    let (model, made_of) = car(0.02, false, &[("body", 0.03)], Vec::new());
+    assert_eq!(judged_and_has(model, &made_of), (Vec::new(), 0.0));
+}
+
+#[test]
+fn a_gap_larger_than_its_part_allows_is_said() {
+    let wheel = "a piece of the part \"car/wheel/rim\" is 50 mm away from the part \"car/body\", ";
+    // The rim is 5 cm from the body, and the wheel that holds it says 3 cm: whichever part comes first.
+    for wheel_first in [false, true] {
+        let (model, made_of) = car(0.05, wheel_first, &[("wheel", 0.03)], Vec::new());
+        let (found, has) = judged_and_has(model, &made_of);
+        let what = format!("{wheel}more than the 30 mm that its part allows");
+        assert_eq!(
+            said(&found),
+            [("car/wheel/rim", what.as_str())],
+            "{wheel_first}"
+        );
+        assert_eq!(limit_of(&found[0]), ("apart", None, 2, 30.0, 50.0));
+        // The project would have to say 5 cm.
+        assert_eq!(has, 50.0);
+    }
+    // The other side says it: it is named, as it is not the part that holds the rim.
+    let (model, made_of) = car(0.05, false, &[("body", 0.03)], Vec::new());
+    let what = format!("{wheel}more than the 30 mm that the part \"car/body\" allows");
+    let found = judged_and_has(model, &made_of).0;
+    assert_eq!(said(&found), [("car/wheel/rim", what.as_str())]);
+    // Both say it: the gap is judged by the longer one, whichever side says it.
+    let allows = [("wheel", 0.03), ("body", 0.04)];
+    let (model, made_of) = car(0.05, false, &allows, Vec::new());
+    let what = format!("{wheel}more than the 40 mm that the part \"car/body\" allows");
+    let found = judged_and_has(model, &made_of).0;
+    assert_eq!(said(&found), [("car/wheel/rim", what.as_str())]);
+    assert_eq!(limit_of(&found[0]), ("apart", None, 2, 40.0, 50.0));
+    let (model, made_of) = car(0.035, false, &allows, Vec::new());
+    assert_eq!(judged_and_has(model, &made_of).0, []);
+}
+
+#[test]
+fn the_rest_of_the_model_keeps_the_limit_of_the_project() {
+    // The wheel says 3 cm, and a handle that floats 5 mm over the body is said as before.
+    let handle = block([-0.05, 0.305, -0.05], [0.05, 0.325, 0.05]);
+    let (model, made_of) = car(0.02, false, &[("wheel", 0.03)], vec![handle]);
+    let (found, has) = judged_and_has(model, &made_of);
+    let what = "a piece of the part \"car/body\" is 5 mm away from the rest of it, 2 mm at most";
+    assert_eq!(said(&found), [("car/body", what)]);
+    assert_eq!(limit_of(&found[0]), ("apart", None, 2, 2.0, 5.0));
+    assert_eq!(has, 5.0);
+
+    // A part that says less than the project is the one that judges what it draws.
+    let link = |x: f32| block([x, 0.0, 0.0], [x + 0.03, 0.01, 0.01]);
+    let chain = || room(vec![("chain", None, vec![link(0.0), link(0.0315)], None)]);
+    let (model, made_of) = chain();
+    assert_eq!(judged_and_has(model, &made_of).0, []);
+    let (model, mut made_of) = chain();
+    made_of.apart = vec![Some(0.001)];
+    let what = "a piece of the part \"chain\" is 1.5 mm away from the rest of it, more than the 1 \
+                mm that its part allows";
+    assert_eq!(said(&judged_and_has(model, &made_of).0), [("chain", what)]);
+}

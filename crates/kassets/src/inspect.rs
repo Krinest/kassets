@@ -973,6 +973,7 @@ mod tests {
             volume_triangles: None,
             volume_corners: None,
             is_partly_bare: true,
+            apart: None,
         };
         let said = |complete: bool| {
             let groups = Vec::new();

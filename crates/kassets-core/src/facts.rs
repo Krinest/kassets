@@ -96,6 +96,10 @@ pub struct PartFacts {
     /// Whether it has such a surface. For the window: the command line does not say it.
     #[serde(skip)]
     pub is_partly_bare: bool,
+    /// How far a piece that it draws, or that what it holds draws, may be from the nearest one, in
+    /// metres, when its script says so. It judges the limit `apart`: the command line does not say it.
+    #[serde(skip)]
+    pub apart: Option<f64>,
 }
 
 /// A model of a script, with the settings it was given: what is repeated.
@@ -241,6 +245,9 @@ impl Facts {
             Some(made_of) => {
                 let labelled = labels(made_of, &mut parts, &mut left);
                 labelled.ok_or_else(|| too_large("the paths of its parts and their labels"))?;
+                for (facts, apart) in parts.iter_mut().zip(&made_of.apart) {
+                    facts.apart = *apart;
+                }
                 let all = sources(model, made_of, folder, &mut parts, &mut left);
                 let what = "the paths of its parts and the settings of what it is made of";
                 Some(all.ok_or_else(|| too_large(what))?)
@@ -378,6 +385,7 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             volume_triangles: part.volume.as_ref().and_then(Volume::triangles),
             volume_corners: part.volume.as_ref().and_then(Volume::corner_count),
             is_partly_bare: surfaces.iter().any(|surface| surface.material.is_none()),
+            apart: None,
         });
     }
     Some(parts)
