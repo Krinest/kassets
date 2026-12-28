@@ -4,7 +4,7 @@
 use gpui_kit::Modifiers;
 use kassets_core::changes::{Changes, Said, Settings, Share, Target};
 
-use super::changes::changes;
+use super::changes::{changes, click_row};
 use super::parts::*;
 use super::textures::label;
 use super::*;
