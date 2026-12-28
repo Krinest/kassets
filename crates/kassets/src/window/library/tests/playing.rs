@@ -96,7 +96,8 @@ fn it_goes_back_where_it_was(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     bench.drags("width", &[0.6]);
     let (width, tried) = (bench.width(), bench.choices());
-    assert!(near(width, 2.0), "{width}");
+    // Away from where it is played to.
+    assert!((width - 1.75).abs() > 0.1, "{width}");
     bench.plays("width");
     bench.plays_on(1000);
     assert!(near(bench.width(), 1.75), "{}", bench.width());

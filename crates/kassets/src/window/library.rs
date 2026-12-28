@@ -1014,12 +1014,17 @@ impl Library {
         let (path, name) = (path.clone(), row.name.clone());
         let is_untrusted = matches!(answer, Err(Unread::Untrusted(_)));
         self.tell_script(&path, &answer, cx);
+        // A value that is played is only looked at: what is known of the model, its checks and its
+        // mark in the list are of the setting where it is.
+        let is_played = self.view.read(cx).played().is_some();
         let mark = match answer {
             Ok(loaded) => {
                 self.again.read();
                 let is_whole = said::missing(&loaded.facts).next().is_none();
-                self.knows_model(&path, name.clone(), &loaded);
-                self.count_over(cx);
+                if !is_played {
+                    self.knows_model(&path, name.clone(), &loaded);
+                    self.count_over(cx);
+                }
                 let model = Model::of(name, file, loaded);
                 // It is as written, for what was tried on it gives nothing.
                 let refused = self.making.take_refused();
@@ -1038,6 +1043,9 @@ impl Library {
                 (!is_whole).then_some(Mark::Incomplete)
             }
             Err(error) => {
+                if self.refuse_played(&error, cx) {
+                    return;
+                }
                 let is_stale = self.say_stale(&path, (&name, &file), &error, cx);
                 if !is_stale && self.ask_as_written(&error, cx) {
                     return;
@@ -1059,6 +1067,9 @@ impl Library {
                 (!matches!(error, Unread::Untrusted(_))).then_some(Mark::Unreadable)
             }
         };
+        if self.view.read(cx).played().is_some() {
+            return;
+        }
         self.may_export(&path, is_untrusted, cx);
         if self.rows.set_mark(path, mark) {
             cx.notify();

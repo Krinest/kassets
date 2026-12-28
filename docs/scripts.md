@@ -322,6 +322,47 @@ nothing. Two parts of the same name in the same place are `leg` and `leg#2`, as 
 `ka validate` say it, since their order alone tells them apart. A name is one line of 100 letters at most, without `/`, `#`
 nor `~`, which [the path of a part](changes.md) is written with.
 
+### A setting that moves
+
+A part turns around its pivot, the origin it was made around. To judge how a setting moves the model,
+[the window plays it](window.md#playing-a-setting): from its `min` to its `max` and back, until it is
+stopped. The script says nothing more. [`barrier.luau`](scripts/barrier.luau), whole:
+
+```lua
+--!strict
+-- A barrier: an arm that a setting raises, and at its end a sign that hangs level.
+
+local white = ka.material("white", { tint = "#e8e6df", roughness = 0.5 })
+local red = ka.material("red", { tint = "#b3302b", roughness = 0.45 })
+local steel = ka.material("steel", { tint = "#8d9096", roughness = 0.35, metallic = 1 })
+local HIGH, LONG = 0.95, 2.4
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.angle("open", 0, { min = 0, max = 90, note = "How far the arm is raised" }),
+	},
+
+	make = function(s)
+		local post = ka.box(0.16, HIGH, 0.16, { round = 0.01 }):move(0, HIGH / 2, 0):paint(steel)
+		-- Made around its pivot, where it hangs: turned back as much as the arm is turned, it stays level.
+		local sign = ka.part("sign", { ka.box(0.36, 0.36, 0.02, { round = 0.005 }):move(0, -0.24, 0):paint(red) })
+		-- Made around its pivot too, the hinge at the top of the post.
+		local arm = ka.part("arm", {
+			ka.box(LONG, 0.07, 0.07, { round = 0.005 }):move(LONG / 2, 0, 0):paint(white),
+			sign:turn("z", -s.open):move(LONG - 0.05, 0, 0.06),
+		})
+		return ka.part("barrier", { ka.part("post", { post }), arm:turn("z", s.open):move(0, HIGH, 0) })
+	end,
+})
+```
+
+- **A part that stays level is turned back as much**, inside the one that turns: the sign hangs from the end
+  of the arm, and is turned the other way.
+- How long a movement takes in a game is said by the game: the window takes 2 seconds each way, slow at both
+  ends, and keeps nothing of it.
+
 ### The shapes
 
 In Rust, `kassets_core::solids`. Every one of them is a skin over rings. What is left of [a cut](#a-cut) is plain

@@ -580,6 +580,17 @@ def settings_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def play_dark(binary, folder, home, environment, mouse):
+    play(binary, folder, home, environment, mouse)
+
+
+@scene
+def play_light(binary, folder, home, environment, mouse):
+    with light(home):
+        play(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def shapes_dark(binary, folder, home, environment, mouse):
     shapes(binary, folder, home, environment, mouse)
 
@@ -2550,6 +2561,70 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         the_arrow_of_a_menu_is_at_the_right_of_its_field(short, window.shot(f"settings-long{theme}"), top + 15)
         window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def play(binary, folder, home, environment, mouse, theme=""):
+    """Plays the setting of the barrier of the documents: the button at rest, the arm on its way, then
+    where it was once it is stopped."""
+    opened = pathlib.Path(home, "play")
+    opened.mkdir()
+    shutil.copy(ASSETS.parent / "docs/scripts/barrier.luau", opened / "barrier.luau")
+    before = (opened / "barrier.luau").read_bytes()
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    trials = pathlib.Path(home, "kassets/trials")
+    # Its only line, under the head of the panel and the title of the settings, and its button: before the
+    # arrow that gives a setting back, each of them as wide as a button of an icon, between gaps of 8.
+    button = (WIDTH - 14 - 28 - 8 - 14, 163 + 15)
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        window.key("Down")
+        for y in range(440, 600, 12):
+            click(mouse, COLUMN + (WIDTH - COLUMN) // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the barrier", 60, window.drawn)
+        window.model(f"play-first{theme}")
+        window.key("Return")
+        rest = window.shot(f"play-rest{theme}")
+        window.is_idle()
+
+        click(mouse, *button)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        drawn = len(window.drawn())
+        until("the arm on its way", 60, lambda: len(window.drawn()) > drawn + 2)
+        time.sleep(0.5)
+        played = window.now(f"play-on-its-way{theme}")
+        changed = difference(rest, played, 0)
+        print(f"a setting that is played: {changed:.1%} of the window changed")
+        if changed < 0.005:
+            fail("the model does not move")
+        # Nothing over the picture changed: the tab has no dot.
+        if tabs(rest) != tabs(played):
+            fail("what is played is tried: the tab has its dot")
+        if any(path.read_text().count("open") for path in trials.glob("*.toml")):
+            fail("what is played is written as a trial")
+
+        click(mouse, *button)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(1)
+        stopped = window.shot(f"play-stopped{theme}")
+        window.is_idle()
+        changed = difference(rest, stopped, 0)
+        print(f"once it is stopped: {changed:.2%} of the window is not as it was")
+        if changed > 0.002:
+            fail("the setting is not where it was once it is stopped")
+        if (opened / "barrier.luau").read_bytes() != before:
+            fail("what is played is written in the script")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def tabs(picture):
+    """The row of the tabs, over all."""
+    wide, pixels = picture
+    return pixels[: wide * TABS * 3]
 
 
 def the_arrow_of_a_menu_is_at_the_right_of_its_field(short, long, middle):
@@ -5269,6 +5344,10 @@ class Kassets:
     def shot(self, name):
         """What the screen shows once nothing moves: its width, and its pixels."""
         self.is_drawn()
+        return self.now(name)
+
+    def now(self, name):
+        """The same at once, while something moves."""
         subprocess.check_call(["grim", self.folder / f"{name}.png"], env=self.environment)
         raw = subprocess.check_output(["grim", "-t", "ppm", "-"], env=self.environment)
         kind, size, _, pixels = raw.split(b"\n", 3)
@@ -5361,6 +5440,7 @@ GROUPS = {
         history_dark,
         exports_dark,
         settings_dark,
+        play_dark,
         shapes_dark,
         inscribed_dark,
         compared_dark,
@@ -5390,6 +5470,7 @@ GROUPS = {
         a_click_during_a_new_picture_is_not_lost,
         history_light,
         settings_light,
+        play_light,
         shapes_light,
         inscribed_light,
         compared_light,
