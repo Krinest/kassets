@@ -332,6 +332,8 @@ pictures.
   click on the place, `chair.luau:12`, opens the script there. With the text beside, the picture only says
   `This is the last model it gave`: [the rest is under the text](#where-it-is-wrong).
 - An error of a script is said at once, without the five seconds a file is given.
+- When Kassets was [updated under the window](#updated-under-the-window), the error says it under its
+  sentence: what the script asks may be newer than the window.
 - A script that gives no model any more leaves the list. One that is looked at stays, until another model is looked
   at and a script is saved again, or the folder opened again.
 
@@ -676,6 +678,18 @@ see [where things are kept](design.md#where-things-are-kept). A hundred folders 
 the longest ago goes first, but none that has favourites. A value that means nothing is as the first
 time. A file that cannot be read is renamed beside, with `.damaged` after its name, and the folder
 opens as the first time. A path that is not UTF-8 is not kept.
+
+### Updated under the window
+
+A window that is open while `ka update`, or a package, puts another Kassets in the place of the file it
+was started from goes on with the one before. It says it, `Kassets was updated to 1.2.0. Open it again to
+use it.`, with `Open again`: the window closes once all that closing writes is written, and the new
+program opens on the same folder, with the same tabs and what is not saved. When something cannot be
+written, nothing is closed, and it is said.
+
+The file is looked at when the window comes back to the front and when a script fails, with no network. The
+same version put again, a rebuild or a reinstallation, says nothing; a file that is gone, without another in
+its place, neither.
 
 ## The picture
 

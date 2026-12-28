@@ -162,6 +162,8 @@ pub struct ModelView {
     page: Option<Page>,
     /// The file of the model that is shown is not there any more.
     is_gone: bool,
+    /// Kassets was updated since the window opened: what a script asks may be newer than it.
+    pub is_behind: bool,
     /// Its script gives no model any more: this is the last one.
     stale: Stale,
     running: Running,
@@ -291,6 +293,7 @@ impl ModelView {
             name: SharedString::default(),
             page: None,
             is_gone: false,
+            is_behind: false,
             stale: Stale::default(),
             running: Running::default(),
             card: None,
@@ -1407,8 +1410,9 @@ impl Render for ModelView {
         let adrift = self.adrift_card(cx);
         let page = match self.adrift_page(cx) {
             Some(page) => Some(page),
-            None => (self.page.as_ref())
-                .map(|page| said::page(page, (can_read, is_told), cx).into_any_element()),
+            None => (self.page.as_ref()).map(|page| {
+                said::page(page, (can_read, is_told, self.is_behind), cx).into_any_element()
+            }),
         };
         let gone = fade("gone-said", self.is_gone, HOVER, window, cx);
         let gone = shown.filter(|_| gone > 0.0).map(|model| {

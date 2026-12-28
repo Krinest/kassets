@@ -51,6 +51,9 @@ const LAST: &str = "This is the last model it gave";
 
 const BY_HAND: &str = "It was stopped by hand.";
 
+/// Under what is wrong in a script, while the window is of the program before an update.
+pub const BEHIND: &str = "Kassets was updated since this window opened.";
+
 /// A model that was read, and how it is named to the user.
 #[derive(Clone)]
 pub struct Model {
@@ -81,6 +84,8 @@ pub struct Page {
     pub file: SharedString,
     pub why: SharedString,
     pub act: Act,
+    /// It is what a script says: it may ask for what a newer Kassets has.
+    pub of_script: bool,
 }
 
 /// What can be done about it.
@@ -233,6 +238,7 @@ impl Page {
                 (_, None) => what.into(),
             },
             act: Act::Again,
+            of_script: true,
         }
     }
 
@@ -246,6 +252,7 @@ impl Page {
                 file,
                 why: why.unwrap_or_default().into(),
                 act: Act::Again,
+                of_script: false,
             };
         }
         // The project may be above the folder that is opened.
@@ -262,6 +269,7 @@ impl Page {
                 Some(why) => format!("{OF_A_SCRIPT} {why} A yes begins a new one.").into(),
             },
             act: Act::Trust(project.clone(), all.into()),
+            of_script: false,
         }
     }
 
@@ -289,6 +297,7 @@ impl Page {
             file,
             why: format!("{what} {advice}").into(),
             act: Act::Again,
+            of_script: false,
         }
     }
 
@@ -299,6 +308,7 @@ impl Page {
             file: model.file.clone(),
             why: "There is no surface in this file. Export it again with its meshes.".into(),
             act: Act::Again,
+            of_script: false,
         }
     }
 
@@ -313,6 +323,7 @@ impl Page {
             file: model.file.clone(),
             why: format!("{}{advice}", sentence(reason)).into(),
             act: Act::Again,
+            of_script: false,
         }
     }
 
@@ -344,10 +355,11 @@ pub fn sentence(what: &str) -> String {
 }
 
 /// The page, over the whole of the picture. `can_read` when it is about a script whose text is not
-/// beside, and `is_told` when what is wrong is said at the foot of that text.
+/// beside, `is_told` when what is wrong is said at the foot of that text, and `is_behind` when
+/// Kassets was updated under the window.
 pub fn page(
     page: &Page,
-    (can_read, is_told): (bool, bool),
+    (can_read, is_told, is_behind): (bool, bool, bool),
     cx: &mut Context<ModelView>,
 ) -> impl IntoElement + use<> {
     let (glyph, button) = match &page.act {
@@ -373,9 +385,11 @@ pub fn page(
     let said = EmptyState::new("not-shown", glyph, page.title.clone())
         .line(page.file.clone())
         .action(button);
-    let said = match is_told {
-        true => said,
-        false => said.line(page.why.clone()),
+    // Under its sentence, in the same line: a page has two at most.
+    let said = match (is_told, is_behind && page.of_script) {
+        (true, _) => said,
+        (false, true) => said.line(format!("{}\n{BEHIND}", page.why)),
+        (false, false) => said.line(page.why.clone()),
     };
     let said = match can_read {
         true => said.action(
@@ -568,11 +582,24 @@ fn place(wrong: &Wrong, cx: &mut Context<ModelView>) -> impl IntoElement + use<>
     div().flex().ml(px(-5.0)).child(place)
 }
 
+/// The sentence under what is wrong in a script, once Kassets was updated under the window.
+pub fn behind(id: &'static str, cx: &App) -> impl IntoElement + use<> {
+    div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label(BEHIND)
+        .text_size(px(12.0))
+        .line_height(px(17.0))
+        .text_color(palette(cx).faint)
+        .child(BEHIND)
+        .test_support()
+}
+
 /// Why a script gives no model any more, over the last one: its line, then what is wrong there, to be
 /// copied.
 pub fn wrong(
     wrong: &Wrong,
-    is_open: bool,
+    (is_open, is_behind): (bool, bool),
     on_unfold: fn(&mut ModelView, bool, &mut Context<ModelView>),
     cx: &mut Context<ModelView>,
 ) -> impl IntoElement + use<> {
@@ -594,7 +621,8 @@ pub fn wrong(
                 .line_height(px(17.0))
                 .text_color(colors.mute)
                 .child(text),
-        );
+        )
+        .children(is_behind.then(|| behind("wrong-behind", cx)));
     let mark = icon(Icon::Warning).flex_none().size(px(13.0));
     let title = div()
         .flex()

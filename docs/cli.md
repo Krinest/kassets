@@ -936,6 +936,7 @@ update takes one, two past a hundred releases, and when they are used up it says
 The file that runs is replaced, by one rename, once the sum of the archive is right and the new
 binary started and said its version. `ka` stays a link to it. A build that was not published, or one
 in a folder that cannot be written, is not replaced.
+A window that is open goes on with the version before, and [says it](window.md#updated-under-the-window).
 
 The version that is there then writes [its entry in the menu](#the-entry-in-the-menu), also when there was
 nothing to install. `tools/install.sh` asks it the same. When it cannot, it is said and stops nothing.

@@ -141,12 +141,7 @@ fn main() -> ExitCode {
         Err(error) => return refused(&error, &args).into(),
     };
     if cli.version {
-        let line = version_line(
-            option_env!("KASSETS_VERSION"),
-            option_env!("KASSETS_CHANNEL"),
-            option_env!("KASSETS_COMMIT"),
-        );
-        return output::print(&format!("{line}\n"), Code::Done).into();
+        return output::print(&format!("{}\n", own_version()), Code::Done).into();
     }
     let done = match cli.command {
         Some(_) if cli.folder.is_some() => {
@@ -216,6 +211,15 @@ fn refused(error: &clap::Error, args: &[OsString]) -> Code {
     } else {
         Code::Done
     }
+}
+
+/// What `--version` says of this build.
+fn own_version() -> String {
+    version_line(
+        option_env!("KASSETS_VERSION"),
+        option_env!("KASSETS_CHANNEL"),
+        option_env!("KASSETS_COMMIT"),
+    )
 }
 
 /// CI passes the three at build time. An empty one counts as absent: a workflow sets a variable
