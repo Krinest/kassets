@@ -1084,7 +1084,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
 | `kind` | What the script [says it is](assemblies.md#what-a-script-says-it-is): `asset` or `assembly`. `null` for a file, and for a script that says nothing |
-| `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles`, `not_laid` and `islands`. `null` for a file, and for a script that asks none. No export writes it yet |
+| `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles`, `not_laid`, `islands`, and `distances`: their `texels_by_metre`, `reach` in metres, `width` and `height`, or why they are `not_painted`. `null` for a file, and for a script that asks none. No export writes it yet |
 | `picture.width`, `height` | In texels, powers of two. `null` when the islands are not laid |
 | `picture.on_triangles` | The percent of its texels whose middle is on a triangle, to a tenth. `null` when they are not counted: past 400 million looks, or when the islands are not laid |
 | `picture.not_laid` | Why its islands are not laid, or `null` |

@@ -494,8 +494,10 @@ fn cut(
     for &t in &island.triangles {
         let texels = middles(local(surface, t, start, by_metre), size, looks)?;
         let fits = |grid: &[u8]| {
-            let each = texels.iter();
-            each.all(|&(at, on, _)| grid[at] == free || (grid[at] == on_sides && on))
+            let is_free = |&(at, on, _): &(usize, bool, [f64; 3])| {
+                grid[at] == free || (grid[at] == on_sides && on)
+            };
+            texels.iter().all(is_free)
         };
         let at = match owners.iter().rposition(|(_, grid)| fits(grid.as_slice())) {
             Some(at) => at,

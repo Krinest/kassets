@@ -2,8 +2,9 @@
 
 A model in **one picture and one material**, for an engine to draw it at once, and several settings of its script in
 the same picture. This page decides how, says what [a trial](#what-was-measured) measured, and [in which
-order](#in-which-order) it is built. Only the first step is built: a script lays its islands, which `ka inspect`
-says and `ka validate` judges. Nothing is painted nor exported yet.
+order](#in-which-order) it is built. A script lays its islands, which `ka inspect` says and `ka validate` judges, and
+paints [its distances](#how-far-from-an-edge-and-a-hollow), whose size and reach `ka inspect` says. Nothing is
+exported yet.
 
 What Kassets leaves in an engine is native: a mesh, PNG pictures, ordinary materials. Whoever uses the engine knows
 nothing of Kassets: no file beside, no shader, no format of our own.
@@ -43,8 +44,8 @@ return ka.model({
 - **`settings`** are those that share the picture: a list of tables, each over the settings as written, 16 at most. The
   script as written is one of them, even when it is not in the list.
 - **`distances`**, when it is said, is how many texels a metre has in [the picture of the
-  distances](#how-far-from-an-edge-and-a-hollow): `picture = { density = 32, distances = 32 }`. Without it, a quarter of
-  `density`.
+  distances](#how-far-from-an-edge-and-a-hollow): `picture = { density = 32, distances = 32 }`, a whole number from 1
+  to 4096. Without it, a quarter of `density`.
 - **Without `picture`, an export is as today**: a material for each material, with its own pictures.
 - Why in the script, and not a line of `[export]`: one script gives the same bytes in any project, and the settings
   that share a picture are of the script and of nobody else. A module gives the same density to many scripts:
@@ -145,11 +146,12 @@ from afar went darker at its edges before it was filled.
 An FBX has the same three, in this order.
 
 The picture is not the set of the lightmaps: there, two islands of one mesh may share texels, and a lightmap would mix
-their light. The distances are made for it: [their places](#how-far-from-an-edge-and-a-hollow) are of each face of each mesh. **It is
-not proven yet that no two faces share a texel there.** The trial counted 568 texels that two triangles of one island
-both cover on the five chairs, and 231 on the corner, but its count takes a texel whose middle is on the edge of two
-triangles that touch. The third issue settles it with a test that leaves those out; an island that goes over itself is
-then cut in as many as it needs, in this set alone.
+their light. The distances are made for it: [their places](#how-far-from-an-edge-and-a-hollow) are of each face of each mesh, and
+**no two faces of a mesh share a texel there**. `no_two_faces_share_a_texel_of_the_distances` looks at each texel whose
+middle is on a triangle, and leaves out only those whose middle is on a side of two that touch: the 568 texels of the
+trial on the five chairs, and 231 on the corner, were those. An island that goes over itself is cut in this set alone:
+each of its triangles goes in the last of its pieces where its texels are free, of the four last, or starts one. It
+always ends, and looks at each texel four times at most for each triangle on it. CUT_MEASURE
 
 ## What is painted
 
@@ -188,12 +190,19 @@ the corners cannot hold it: all those of a box are on an edge.
 
 - **Its places are of each face of each part.** The masks look at what touches a part: the same board under a book and
   under nothing has other distances. A mesh that several parts share is written once for each list of distances that
-  its parts have; parts that have the same share it. On the corner of the demo, 82 meshes of its three settings were
-  written 142 times.
+  its parts have; parts whose texels have the same bytes share it. MESH_MEASURE A part far from the origin finds its
+  distances in other bits than the same one near it: a byte that is between two may then move by one, and the mesh is
+  written once more. Never wrong, less shared.
 - Two places of the same distances, in two settings, are one in the picture.
 - **One reach for the picture**: that of the largest of its settings, 3 % of its diagonal. The whole one and the broken
   one have two diagonals and one material: with a reach each, a wear would change its width from one to the other.
   `ka inspect` gives it in metres, for a shader to be set in metres.
+- **The processor finds them, never a card**: the masks, then each texel, on one thread. The bytes are the same on
+  every machine, but for one thing: the angle of a bend is read by `atan2`, `sin` and `cos` of the library of the
+  system, which may differ in its last bit from one system to another. A distance exactly between two bytes would
+  then move by one. Not seen, not proven.
+- **Its margin** is the mean of the texels painted around, four times outwards: a distance has no material to be read
+  at its metres.
 
 ## Materials apart
 
@@ -309,7 +318,7 @@ The window exports through the same code, and says what the command says: nothin
 |---|---|
 | Layers painted in the picture | The distances give the engine its wear. A layer painted in fixes it, and gives each variant a picture of its own |
 | Quarter turns of the islands | Of the four scripts, only the shelf gained: 2048 x 1024 in place of 2048 x 2048 at 512, its boards lying. A turned island turns its normals, which are copied now. The layout takes it later without changing the rest |
-| A file that no script made | Its coordinates are not in metres, may overlap, and would have to be unfolded: Kassets does not make that model |
+| A file that no script made | Its coordinates are not in metres, may overlap, and would have to be unfolded: Kassets does not make that model. A script that places one with `ka.file` has no picture, and it is said: `chair.glb is placed with ka.file: one picture takes only what a script made, in metres` |
 | Light given off, height | No material of a script has them |
 | The window showing the model as it is exported | `ka inspect` says the size and the share; an export is opened to be seen. With the first who needs more |
 | Compressed pictures (KTX2) | PNG is what every engine imports. The blocks of 4 are ready for it |
