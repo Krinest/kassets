@@ -550,6 +550,7 @@ pub fn named(lua: &Lua, desk: &Desk, call: Call) -> Answer {
 pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let name = call.text("name").unwrap_or_default();
     desk.bench.keep(ONE)?;
+    let strength = call.maybe("strength");
     let mut said = LookSaid {
         pattern: call.maybe("pattern"),
         roughness: call.maybe("roughness"),
@@ -557,6 +558,8 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         // The same material as one that says nothing, under the same key and in the same bytes.
         opacity: call.maybe("opacity").filter(|opacity| *opacity != 1.0),
         cutout: call.maybe("cutout"),
+        // One that says 1 is the one that says nothing, as for the opacity.
+        strength: strength.filter(|strength| *strength != 1.0),
         ..LookSaid::default()
     };
     if let Some(tint) = call.text("tint") {
@@ -566,6 +569,21 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
                 "\"tint\" of ka.material is {tint}: a colour is written \"#8a5a3c\""
             ))
         })?);
+    }
+    if let Some(glow) = call.text("glow") {
+        said.glow = Some(Tint::parse(glow).ok_or_else(|| {
+            let glow = quoted(glow);
+            Said::failed(format!(
+                "\"glow\" of ka.material is {glow}: a colour is written \"#ff9a20\""
+            ))
+        })?);
+    }
+    // Said even when it is 1: the light that it is the strength of is not there.
+    if strength.is_some() && said.glow.is_none() {
+        return Err(Said::failed(format!(
+            "the material {} has \"strength\" and no \"glow\": the colour of the light is \"glow\"",
+            quoted(name)
+        )));
     }
     if let Value::Table(textures) = call.value("texture") {
         for pair in textures.pairs::<Value, Value>() {
