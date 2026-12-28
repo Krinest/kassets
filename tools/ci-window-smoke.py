@@ -2487,10 +2487,14 @@ def settings(binary, folder, home, environment, mouse, theme=""):
     crate(opened / "crate.luau")
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     before = {path: path.read_bytes() for path in opened.glob("*.*") if path.is_file()}
-    # The lines of the chair, under the head of the panel and the title of the settings: a line is 31
-    # high, the name of a group 26.
-    top = 163
-    width, arms = top + 26 + 15, top + 3 * 26 + 5 * 31 + 15
+    # The lines of the chair, under the list, the name of the whole model and the title of the settings:
+    # a line is 31 high, the name of a group 26. The list of the chair keeps 36 % of the panel, which
+    # the window, its tabs and its head leave.
+    top = settings_top(HEIGHT, 1000)
+    width = top + 26 + 15
+    # Those of the armrests are in sight in a higher window, where the list is 36 % of a higher panel.
+    high = 1200
+    arms = settings_top(high, 1000) + 3 * 26 + 5 * 31 + 15
     line = WIDTH - PANEL + 100
     with Kassets(binary, folder, environment, opened, has_panel=True) as window:
         window.key("Down")
@@ -2532,26 +2536,29 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         if any(path.read_bytes() != text for path, text in before.items()):
             fail("a setting is written in the script")
 
-        click(mouse, line + 15, arms)
+        screen(environment, WIDTH, high, 1)
+        window.shot(f"settings-high{theme}")
+        # The false mouse counts in shares of the screen.
+        click(mouse, line + 15, arms * HEIGHT // high)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         time.sleep(3)
         window.shot(f"settings-grey{theme}")
-        # They stay beside a part. Each key waits for what the one before it changed.
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.is_idle()
+        # A part has its look alone. Each key waits for what the one before it changed.
         for key in ["Escape", "Down", "Down"]:
             window.key(key)
-            window.shot(f"settings-beside{theme}")
+            window.shot(f"settings-part{theme}")
         window.is_idle()
-        # Where the panel is low they fold, and a hand has them back.
+        # Where the panel is low, the part keeps its look, and the whole model its settings.
         screen(environment, WIDTH, 620, 1)
         window.shot(f"settings-low{theme}")
         window.is_idle()
-        # The false mouse counts in shares of the screen.
-        click(mouse, line, (top - 18) * HEIGHT // 620)
-        mouse.move(WIDTH - 1, HEIGHT - 1)
-        window.shot(f"settings-low-open{theme}")
+        window.key("Escape")
+        window.shot(f"settings-low-whole{theme}")
         window.is_idle()
         screen(environment, WIDTH, HEIGHT, 1)
-        window.shot(f"settings-beside-again{theme}")
+        window.shot(f"settings-whole-again{theme}")
 
         # Back in the library, the script with many settings.
         window.key("Prior", "ctrl")
@@ -2560,6 +2567,8 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"settings-library{theme}")
         window.key("Return")
         short = window.shot(f"settings-many{theme}")
+        # Its list has only the whole model.
+        top = settings_top(HEIGHT, 1)
         click(mouse, line + 60, top + 15)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot(f"settings-choice{theme}")
@@ -2640,6 +2649,15 @@ def play(binary, folder, home, environment, mouse, theme=""):
         if (opened / "barrier.luau").read_bytes() != before:
             fail("what is played is written in the script")
     mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def settings_top(height, rows):
+    """Where the first line of the settings is, in a window so high, for a model whose list has so many
+    rows: under the list, which keeps 36 % of the panel or less, the name of the whole model and the
+    title of the settings."""
+    panel = height - TABS - LINE - BAR - HEAD - FOOT
+    listed = min(rows * 28 + 12, 0.36 * panel)
+    return round(TABS + LINE + HEAD + listed + 34 + 36)
 
 
 def tab_row(picture):
