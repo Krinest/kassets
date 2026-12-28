@@ -4,7 +4,7 @@
 //! Not to be taken for [`crate::Limits`], what a file may ask for before it is refused.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::apart::{self, Apart};
+use crate::apart::{self, Apart, Floating};
 use crate::categories;
 use crate::checks::percent;
 use crate::facts::{Facts, Memory};
@@ -374,6 +374,10 @@ pub struct Over {
     pub value: Value,
     /// What the model has, in the same unit.
     pub has: Value,
+    /// For a piece apart, the part of the piece it is the nearest to: with its own, it tells it from
+    /// another.
+    #[serde(skip)]
+    pub nearest: Option<String>,
 }
 
 /// What the limits ask of a model beside its [`Facts`]. With them, it is judged again without being
@@ -401,9 +405,10 @@ impl Measures {
     }
 
     /// Measures how far the pieces of the model are from each other too, which [`Measures::of`] does
-    /// not: it takes some time on a large model, and few projects ask for it.
-    pub fn measure_apart(&mut self, model: &Model) {
-        self.apart = Some(apart::measure(model));
+    /// not: it takes some time on a large model, and few projects ask for it. `facts` say which object
+    /// each part is of.
+    pub fn measure_apart(&mut self, model: &Model, facts: &Facts) {
+        self.apart = Some(apart::measure(model, facts));
     }
 
     /// Whether [`Measures::measure_apart`] was called: until then, no piece is said apart.
@@ -521,7 +526,7 @@ impl ModelLimits {
             measures.memory = memory();
         }
         if is_limited(Kind::Apart) {
-            measures.measure_apart(model);
+            measures.measure_apart(model, facts);
         }
         self.judge_measured(file, facts, &measures)
     }
@@ -606,6 +611,7 @@ impl Line {
             line: self.number,
             value: self.value(),
             has,
+            nearest: None,
         };
         Finding {
             limit: Some(Box::new(over)),
@@ -712,17 +718,50 @@ impl Line {
         })
     }
 
-    /// Each group of pieces that holds apart from the model is said by the part of its largest piece.
+    /// Each group of pieces that holds apart from its object is said by the part of its largest piece.
+    /// The same of each occurrence of one source is said once, by the first, with how many there are.
     fn apart(&self, most: f64, facts: &Facts, apart: &Apart) -> Vec<Finding> {
         if let Some(why) = apart.unseen() {
             let what = format!("whether a piece touches nothing is not looked at: {why}");
             return vec![Finding::new(FindingKind::NotRead, "", what)];
         }
         let path = |part: usize| facts.parts.get(part).map_or("", |part| part.path.as_str());
-        let floating = apart.floating(most);
-        let count = floating.len();
+        // A path inside its occurrence, which is the same in each of them.
+        let inside = |part: usize, object: usize| {
+            let (part, object) = (path(part), path(object));
+            part.strip_prefix(object).unwrap_or(part)
+        };
+        let mut said: Vec<(Floating, usize)> = Vec::new();
+        let mut known: HashMap<(usize, &str, &str, usize), usize> = HashMap::new();
+        let mut seen: HashMap<(usize, &str, &str), usize> = HashMap::new();
+        for floating in apart.floating(most) {
+            let source = floating.object.and_then(|object| {
+                let source = facts.parts.get(object)?.source?;
+                Some((source, object))
+            });
+            let Some((source, object)) = source else {
+                said.push((floating, 1));
+                continue;
+            };
+            let (part, nearest) = (
+                inside(floating.part, object),
+                inside(floating.nearest, object),
+            );
+            // Two of one occurrence are two, as in a model that places nothing.
+            let rank = seen.entry((object, part, nearest)).or_default();
+            *rank += 1;
+            let key = (source, part, nearest, *rank);
+            match known.get(&key) {
+                Some(&at) => said[at].1 += 1,
+                None => {
+                    known.insert(key, said.len());
+                    said.push((floating, 1));
+                }
+            }
+        }
+        let count = said.len();
         let mut findings = Vec::new();
-        for floating in floating.into_iter().take(MOST_APART) {
+        for (floating, times) in said.into_iter().take(MOST_APART) {
             let part = path(floating.part);
             let from = match floating.nearest == floating.part {
                 true => "the rest of it".to_owned(),
@@ -735,7 +774,11 @@ impl Line {
                 self.words(),
                 self.whose()
             );
-            let finding = self.finding(what, floating.far.into());
+            let mut finding = self.finding(what, floating.far.into());
+            if let Some(over) = &mut finding.limit {
+                over.nearest = Some(path(floating.nearest).to_owned());
+            }
+            finding.count = times;
             findings.push(finding.about(Some(part.to_owned()), None));
         }
         if count > MOST_APART {

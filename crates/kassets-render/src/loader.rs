@@ -482,7 +482,7 @@ fn read(
         let prepared = Prepared::after(&textures, &reading.model, limits, decoded);
         let mut measures = Measures::of(&reading.model, &textures, prepared.on_card());
         if apart {
-            measures.measure_apart(&reading.model);
+            measures.measure_apart(&reading.model, &facts);
         }
         let places = Places::of(&reading.model);
         let mut model = reading.model;
