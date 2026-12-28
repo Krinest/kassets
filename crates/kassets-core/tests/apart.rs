@@ -108,7 +108,7 @@ fn judged_by(limits: &ModelLimits, folder: &Folder, model: Model) -> Vec<Finding
     let over = limits.judge(file, &facts, &reading.model, folder, Memory::default);
     // The window judges what was measured before, once its project asks for it.
     let mut measures = Measures::of(&reading.model, folder, Memory::default());
-    measures.measure_apart(&reading.model);
+    measures.measure_apart(&reading.model, &facts);
     assert_eq!(limits.judge_measured(file, &facts, &measures), over);
     over
 }
@@ -221,7 +221,7 @@ fn nothing_is_said_without_the_limit() {
     let mut measures = Measures::of(&reading.model, &folder, Memory::default());
     let own = ModelLimits::default();
     assert!(!has(&own, &facts, &measures).contains_key(&Kind::Apart));
-    measures.measure_apart(&reading.model);
+    measures.measure_apart(&reading.model, &facts);
     let apart = has(&own, &facts, &measures)[&Kind::Apart].as_f64().unwrap();
     assert!((apart - 0.05).abs() < 1e-6, "{apart}");
 }
@@ -386,7 +386,7 @@ fn judged_and_has(model: Model, made_of: &MadeOf) -> (Vec<Finding>, f64) {
     let facts = Facts::of_script(file, &reading, &folder, made_of).unwrap();
     let over = limits.judge(file, &facts, &reading.model, &folder, Memory::default);
     let mut measures = Measures::of(&reading.model, &folder, Memory::default());
-    measures.measure_apart(&reading.model);
+    measures.measure_apart(&reading.model, &facts);
     assert_eq!(limits.judge_measured(file, &facts, &measures), over);
     let own = ModelLimits::default();
     let has = has(&own, &facts, &measures)[&Kind::Apart].as_f64().unwrap();
@@ -394,7 +394,7 @@ fn judged_and_has(model: Model, made_of: &MadeOf) -> (Vec<Finding>, f64) {
 }
 
 /// A shelf of a metre at `x`, whose back is so far behind it, under the part `at`.
-fn shelf<'a>(name: &'a str, at: usize, x: f32, back: f32, source: usize) -> [Placed<'a>; 3] {
+fn shelf(name: &str, at: usize, x: f32, back: f32, source: usize) -> [Placed<'_>; 3] {
     let frame = block([x, 0.0, 0.0], [x + 1.0, 0.02, 0.3]);
     let back = block([x, 0.02, -0.01 - back], [x + 1.0, 0.3, -back]);
     [
