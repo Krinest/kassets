@@ -34,6 +34,7 @@ mod marks;
 mod nothing_lost;
 mod panel;
 mod pixels;
+mod playing;
 mod recent;
 mod references;
 mod scaling;

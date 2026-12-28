@@ -158,9 +158,18 @@ impl Library {
         }
     }
 
-    /// The view was changed: the script that is looked at runs with what is seen of it now.
+    /// The view was changed: the script that is looked at runs with what is seen of it now. What
+    /// waited for the hand goes on only after: the model that is there may be of a value that was
+    /// only played.
     pub(super) fn follow_settings(&mut self, cx: &mut Context<Self>) {
+        self.run_with_settings(cx);
+        if !self.is_awaiting() {
+            self.view.update(cx, |view, _| view.returned());
+        }
         self.rest(cx);
+    }
+
+    fn run_with_settings(&mut self, cx: &mut Context<Self>) {
         let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
             return;
         };
@@ -194,7 +203,7 @@ impl Library {
 
     /// The small pictures go on once nothing is made for who looks, and no hand is on a setting.
     pub(super) fn pictures_go_on(&mut self, cx: &mut Context<Self>) {
-        self.making.is_held = self.view.read(cx).trials.is_choosing();
+        self.making.is_held = self.view.read(cx).is_setting_moved();
         if !self.making.is_held
             && let Some(pictures) = &mut self.pictures
         {
@@ -205,13 +214,37 @@ impl Library {
 
     /// What waited for the hand.
     fn rest(&mut self, cx: &mut Context<Self>) {
-        if self.view.read(cx).trials.is_choosing() || self.is_awaiting() {
+        if self.view.read(cx).is_setting_moved() || self.is_awaiting() {
             return;
         }
         if mem::take(&mut self.making.is_held) {
             self.pictures_go_on(cx);
         }
         self.look_for_parts(cx);
+    }
+
+    /// The script gives nothing with a value that is played: it stops, and the model is made again
+    /// where it was, with why over it. Whether that is asked.
+    pub(super) fn refuse_played(&mut self, error: &Unread, cx: &mut Context<Self>) -> bool {
+        if self.view.read(cx).played().is_none() {
+            return false;
+        }
+        self.view.update(cx, |view, cx| view.stop_playing(cx));
+        // What cannot be read any more is said as it is.
+        if !matches!(error, Unread::Script(_)) {
+            return false;
+        }
+        let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
+            return false;
+        };
+        let (folder, path) = (folder.clone(), row.place.path.clone());
+        let with = self.with(&path, cx);
+        self.loader.ask(&folder, &path, &with);
+        self.making.ask(&path, &with);
+        self.making.refused = Some(error.clone());
+        self.again.asked = Some(Asked::Chosen);
+        self.tell_run(&path, cx);
+        true
     }
 
     /// The script gives nothing with what was tried on it, and no model of it is known: it is run as

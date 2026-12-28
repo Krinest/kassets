@@ -19,6 +19,7 @@ mod marking;
 mod numbers;
 mod panel;
 mod pixels;
+mod playing;
 mod reference;
 mod references;
 mod running;
@@ -88,6 +89,7 @@ use marking::{Marking, Marks};
 use panel::Panel;
 pub use pixels::KeepPixels;
 use pixels::Pixels as Seeing;
+use playing::Playing;
 use reference::Placing;
 pub use reference::{Laying, OnReference, Source, Writing};
 use references::Referring;
@@ -193,6 +195,7 @@ pub struct ModelView {
     /// The models of the folder that place the one that is shown.
     used_by: UsedBy,
     deciding: Deciding,
+    playing: Playing,
     scripting: Scripting,
     changing: Changing,
     stacking: Stacking,
@@ -311,6 +314,7 @@ impl ModelView {
             around: None,
             used_by: UsedBy::default(),
             deciding: Deciding::new(cx),
+            playing: Playing::default(),
             scripting: Scripting::default(),
             changing: Changing::new(cx),
             stacking: Stacking::new(cx),
@@ -438,6 +442,7 @@ impl ModelView {
         self.zoning.give_up();
         self.choosing.leave();
         self.deciding.leave();
+        self.stop_playing(cx);
         self.measure(&name, cx);
         self.name = name;
         self.is_gone = false;
@@ -478,7 +483,7 @@ impl ModelView {
         if is_read_again {
             self.zoning.give_up();
         }
-        if self.trials.is_choosing() && self.coming.as_ref().is_some_and(is_same) {
+        if self.is_setting_moved() && self.coming.as_ref().is_some_and(is_same) {
             // Each shape of a hand that goes on is seen, or none would be.
             self.after = Some(model);
         } else if !is_read_again {
@@ -652,7 +657,7 @@ impl ModelView {
         };
         let light = pose.light(moment(cx).now);
         let has_sizes = pose.has_sizes();
-        let is_held = self.trials.is_choosing();
+        let is_held = self.is_setting_moved();
         let guest = self.guesting.wanted();
         let card = self
             .card
@@ -752,6 +757,7 @@ impl ModelView {
                 self.shut_textures(cx);
                 self.stacking.leave();
                 self.deciding.let_go();
+                self.stop_playing(cx);
                 self.giving.leave();
                 self.keeping = Keeping::default();
             }
@@ -795,6 +801,7 @@ impl ModelView {
         let coming = self.coming.as_ref().map(|coming| &coming.model);
         let model = coming.or(self.shown.as_ref()).filter(|it| it.id() == id);
         let Some(model) = model.cloned() else { return };
+        let is_moved = self.is_setting_moved();
         if matches!(error, Error::Memory(_))
             && let Some(card) = &mut self.card
         {
@@ -807,7 +814,7 @@ impl ModelView {
                 }
                 let pose = self.next.as_ref().map_or(&self.pose, |(_, pose)| pose);
                 let light = pose.light(moment(cx).now);
-                let sent_as = match self.trials.is_choosing() {
+                let sent_as = match is_moved {
                     true => As::Held,
                     false => As::Shown,
                 };
@@ -1155,6 +1162,7 @@ impl ModelView {
         let seen = self.pose.seen(self.now);
         let part = self.guest_part(cut, seen.1);
         let growth = self.growth(self.now);
+        let is_moved = self.is_setting_moved();
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;
         };
@@ -1162,7 +1170,7 @@ impl ModelView {
         if !card.has(id) {
             return;
         }
-        card.hold(id, self.trials.is_choosing());
+        card.hold(id, is_moved);
         let looks = match self.comparing.is_on() {
             true => self.trials.as_opened(),
             false => self.choosing.looks().or_else(|| self.trials.looks()),
@@ -1298,6 +1306,7 @@ impl Render for ModelView {
         let view = cx.entity();
         self.settle_guest(cx);
         self.settle_reference(window, cx);
+        self.settle_playing(cx);
         let now = moment(cx).now;
         if self.pose.is_moving(now) || self.guesting.is_moving(now) {
             window.request_animation_frame();
@@ -1309,7 +1318,7 @@ impl Render for ModelView {
         self.pose.end_growth(moment(cx));
         self.settle_known();
         self.settle_sought(window, cx);
-        if !self.trials.is_choosing() && !self.comparing.is_on() {
+        if !self.is_setting_moved() && !self.comparing.is_on() {
             self.pose.step_back(moment(cx));
         }
         let is_outlined = self.parts.on().is_some() && !self.changing.is_judged;

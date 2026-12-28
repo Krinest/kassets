@@ -404,6 +404,32 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 - **The model without a variant is `As written`**, everywhere a file says `As opened`: in the list of the
   variants, on the round arrow, on `Before` and among the textures.
 
+### Playing a setting
+
+**A setting that is a number can be played**: the triangle on its line makes it go from its `min` to its `max`
+and back, and again, until it is stopped. It is how a movement is judged: by looking at the model, not at the
+slider. The script says nothing more than its limits.
+
+| | Mouse | Keys |
+|---|---|---|
+| Play one, or stop it | The triangle at the end of its line, then the square in its place | Space, on its line |
+| Stop it | Its slider, `Stop` under the picture | |
+
+- **2 seconds each way, slow at both ends.** How long a movement takes in a game is said by the game.
+- **It is looked at, and never kept.** The trial, the dot of the tab, the history, what is written for the next
+  opening, an export, a picture and a variant are as if it did not move. The slider shows the value that is
+  played. **Once it is stopped, the setting is where it was**, and so is the model.
+- **The model follows as it follows a hand**: the script runs once at a time, each model that is finished is
+  shown, and one that takes long gives fewer steps, not a longer movement. The camera and what is chosen stay;
+  the exact light, the zones and the small pictures wait for the end. Nothing runs while the window is not
+  drawn.
+- **One setting at a time.** Taking its slider, choosing another model, saving the script, `Stop`, or the same
+  button or key stops it. So does a value that the script refuses: the model goes back where it was, with what
+  is wrong over it, as when a hand goes there.
+- A setting without both limits has no triangle, and the lines of the others keep their place.
+- Where the desktop asks for less movement, it plays all the same: somebody asked for it.
+- [`ka render`](cli.md#render) makes a picture at a value with `--set`: the command line has nothing more.
+
 ### The script beside its model
 
 [The panel](#the-panel) has two sides: `Parts | Script`. Only a model that comes from a script has the switch.

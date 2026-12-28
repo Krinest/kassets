@@ -66,7 +66,7 @@ impl ModelView {
     /// comes with them, and not as it was opened first.
     pub(super) fn has_zones_first(&mut self, model: &Model, cx: &mut Context<Self>) -> bool {
         // Those of a hand that goes on come once it rests, as the exact light does.
-        if model.read.is_none() || self.trials.is_choosing() {
+        if model.read.is_none() || self.is_setting_moved() {
             return false;
         }
         let worn = self.trials.variants.worn(&model.file);
@@ -117,7 +117,7 @@ impl ModelView {
         self.settle_choosing(cx);
         let is_other = self.waiting.is_some() || self.coming.is_some() || self.next.is_some();
         let shown = self.shown.as_ref().filter(|shown| shown.read.is_some());
-        let Some(shown) = shown.filter(|_| !is_other && !self.trials.is_choosing()) else {
+        let Some(shown) = shown.filter(|_| !is_other && !self.is_setting_moved()) else {
             return;
         };
         let read = shown.read_id();
