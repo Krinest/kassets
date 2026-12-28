@@ -27,6 +27,11 @@ pub const MOST_CORNERS: usize = 255;
 /// In steps of the grid: what a few roundings of `f32` move a point by, with room.
 const NEAR: f64 = 64.0;
 
+/// In steps of the grid: two points this near as far are as far, as the roundings of a turn leave the
+/// points of an edge. Less than [`NEAR`]: a face that is nearly along a long edge would else find a
+/// point of its middle as far as its end.
+const AS_FAR: f64 = 8.0;
+
 /// What the work takes for each point of the shape, by excess, for a moment: its place on the grid,
 /// and two faces of the form.
 pub const BYTES_A_POINT: u64 = 200;
@@ -131,7 +136,7 @@ fn away(point: Point, from: [f64; 3]) -> f64 {
 }
 
 /// Of the points, the one that is farthest by `far`, in steps, with that distance. Of those that are
-/// near as far, the one farthest from `from`: a point between others, as on the edge of a box that
+/// [`AS_FAR`], the one farthest from `from`: a point between others, as on the edge of a box that
 /// is divided, is never as far from anywhere as one of them, and makes no corner. Then the first.
 fn pick(
     points: &[Point],
@@ -146,7 +151,7 @@ fn pick(
     let mut best = (NONE, f64::MIN);
     for point in among {
         let at = points[point as usize];
-        if far(at) < most - NEAR {
+        if far(at) < most - AS_FAR {
             continue;
         }
         let off = away(at, from);
