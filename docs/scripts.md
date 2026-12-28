@@ -265,7 +265,7 @@ two. What is done is done in the order it is written.
 
 | Parts and materials | |
 |---|---|
-| `ka.model({ version, settings, kind, picture, make })` | The model. `make` takes the settings and gives one part. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `picture = { density = 512 }` asks for [one picture](one-picture.md) of so many texels by metre: `ka inspect` lays it and `ka validate` judges it, and no export writes it yet |
+| `ka.model({ version, settings, kind, picture, make })` | The model. `make` takes the settings and gives one part. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it and `ka validate` judges it, and no export writes it yet |
 | `ka.part(name, list)` | A part, and what it holds: shapes and parts |
 | `ka.point(name)` | A part that holds nothing: a place to attach something to |
 | `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it |

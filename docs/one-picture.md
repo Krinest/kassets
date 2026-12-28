@@ -2,8 +2,8 @@
 
 A model in **one picture and one material**, for an engine to draw it at once, and several settings of its script in
 the same picture. This page decides how, says what [a trial](#what-was-measured) measured, and [in which
-order](#in-which-order) it is built. Only the first step is built: a script lays its islands, which `ka inspect`
-says and `ka validate` judges. Nothing is painted nor exported yet.
+order](#in-which-order) it is built. Only the first two steps are built: a script lays its islands and those of
+its settings, which `ka inspect` says and `ka validate` judges. Nothing is painted nor exported yet.
 
 What Kassets leaves in an engine is native: a mesh, PNG pictures, ordinary materials. Whoever uses the engine knows
 nothing of Kassets: no file beside, no shader, no format of our own.
@@ -16,7 +16,7 @@ nothing of Kassets: no file beside, no shader, no format of our own.
 | How a surface is unfolded | It is not: [each shape is already laid in metres](scripts.md#the-outside-of-an-open-skin) by the script. An island is what shares its corners there, moved by whole texels and never turned |
 | How islands are laid | From the highest, each where it ends lowest, on blocks of 4 x 4 texels, in a picture whose sides are powers of two |
 | Its own texels by metre | Each island has its number: that of the model, or that of [a sign](#a-sign). [A plain material](#a-plain-material) takes one block |
-| What several settings share | [The texels of one material at the same metres](#what-several-settings-share): an island lies inside another one of its material when its metres are inside |
+| What several settings share | [The texels of one material at the same metres](#what-several-settings-share): an island lies inside another one of its material when its texels are inside |
 | The margin | 4 texels of the material at its metres, what comes next on the surface. What no island has is filled from what is nearest |
 | The sets of coordinates | 0: the picture. 1: the distances, a place of its own for each face, which lightmaps take. 2: the metres |
 | What is painted | Colour and opacity, normals, occlusion with roughness and metal. The layers wait |
@@ -41,7 +41,8 @@ return ka.model({
 - **`density`** is how many texels a metre of the surface has, the word of the [limit](kassets-toml.md#limits) that judges
   it. A whole number from 16 to 4096.
 - **`settings`** are those that share the picture: a list of tables, each over the settings as written, 16 at most. The
-  script as written is one of them, even when it is not in the list.
+  script as written is one of them, even when it is not in the list. A name that is not a setting is an error when
+  the script runs, and so is `detail`: each is made at the detail of the model that is asked for.
 - **`distances`**, when it is said, is how many texels a metre has in [the picture of the
   distances](#how-far-from-an-edge-and-a-hollow): `picture = { density = 32, distances = 32 }`. Without it, a quarter of
   `density`.
@@ -50,8 +51,9 @@ return ka.model({
   that share a picture are of the script and of nobody else. A module gives the same density to many scripts:
   `picture = { density = house.DENSITY }`. What it costs: the number is written once for each script.
 
-`ka inspect` gives the size of the picture, the share of it that is on a triangle, and each rectangle that has texels
-of its own, with its material, its texels by metre and how many islands lie there.
+`ka inspect` gives the size of the picture, the share of it that is on a triangle of the setting that is shown, and
+each rectangle that has texels of its own, with its material, its texels by metre and how many islands of all the
+settings lie there. It says whether the setting shown is among those that share it.
 `ka validate` judges the picture by `texture_size` and `density`. The window exports the same, by the same code.
 
 ## Islands
@@ -106,13 +108,17 @@ other, then in one block (`a_plain_material_spares_texels_in_the_demo`):
 **A texel is its material at its metres.** It is painted from the material and from the place in metres, never from
 the shape. So the texels of an island depend on its material and its rectangle in metres, and on nothing else:
 
-- **An island whose rectangle is inside that of another one of its material lies there**, at the place of its metres.
-  Each setting, and each island of one setting, is looked at so, the largest first. In the trial, most of the islands
+- **An island whose texels are inside those of another one of its material, at the same texels by metre, lies
+  there**, at the place of its metres. Inside is of whole texels, after [the rule of rounding](#islands), and not of
+  the metres: an island and the one that holds it read the same texels. Each setting, and each island of one
+  setting, is looked at so, the largest first, whatever the order they come in. In the trial, most of the islands
   lay inside one before: [the figures](#what-was-measured).
 - **An island that no other holds has texels of its own**: the cut faces of the broken one, a part that only one
   setting has. They are in the same picture, as any other.
-- **An export of one setting alone writes the same picture**: it runs the script for each of `settings`, lays them all,
-  and writes its own shape with the coordinates it has there. Every export of the script writes the same picture, to
+- **An export of one setting alone writes the same picture**: it runs the script as written and for each of
+  `settings`, one after the other, lays them all, and writes its own shape with the coordinates it has there. A
+  setting that gives no model is said with its settings, and nothing is laid. Settings that give the same values
+  are run once more, and laid once. Every export of the script writes the same picture, to
   the byte, and an FBX the same files beside it ([named by their content](kassets-toml.md#export)).
 - **Another setting**, of a variant or of `--set`, which is not in the list, has a picture of its own, laid in the
   same way from itself, and it is said: `chair (width=0.6) is not among picture.settings: it has a picture of its own`.
@@ -121,8 +127,9 @@ the shape. So the texels of an island depend on its material and its rectangle i
   maps a material to one of the project by its name](https://docs.unity3d.com/Manual/FBXImporter-Materials.html) when it
   is asked (read and not tried): the settings are then one material, which [static batching](https://docs.unity3d.com/Manual/static-batching.html)
   needs.
-- An island looks at 64 others at most to find one that holds it, those of its material whose rectangles are on its
-  origin. Past them it has texels of its own: never wrong, less shared.
+- An island looks at 64 others at most to find one that holds it: those of its material and its texels by metre that
+  have texels of their own on the square of 64 x 64 texels where it starts. Past them it has texels of its own: never
+  wrong, less shared. So an island costs as much however many others there are.
 
 ## The margin
 
@@ -214,7 +221,9 @@ signs too, until they do, and it is said: `chair: painted at 256 texels by metre
 A sign is then no more pixel for pixel, and `sign_texels` says it.
 
 - **What a script asks is bounded** as [an export is](hostile-files.md): the pictures are counted in its 2 GiB before
-  they are made (three of 8192 x 8192 take 805 MB), the runs of the settings in the time of a run each, 16 at most.
+  they are made (three of 8192 x 8192 take 805 MB), the runs of the settings in the time of a run each, 16 at most and
+  60 seconds together, as [the runs that `ka validate` tries](hostile-files.md#what-bounds-a-reading). `ka validate`
+  runs them once for all the settings it tries.
 - Islands come from triangles, which [a run bounds](closed-scripts.md#what-bounds-it): 2,000,000. 65,536 rectangles
   with texels of their own are laid at most, and 400 million looks count the texels on a triangle: [the
   bounds](hostile-files.md#what-bounds-a-reading).

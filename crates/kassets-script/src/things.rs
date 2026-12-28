@@ -221,6 +221,8 @@ pub struct Making {
     pub home: Rc<Home>,
     /// What it asks of its one picture. None for a file, and for a script that asks none.
     pub picture: Option<layout::Asked>,
+    /// The settings that share that picture.
+    pub sharing: Vec<BTreeMap<String, Given>>,
 }
 
 /// What `make` reads.

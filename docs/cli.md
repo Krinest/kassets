@@ -1063,7 +1063,7 @@ Each of `takes` and of `options` has:
 | Field | |
 |---|---|
 | `name`, `says` | Its name, and a sentence |
-| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, `values` (those of settings, by their names), or `picture` (`{ density = 512 }`) |
+| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, `values` (those of settings, by their names), or `picture` (`{ density = 512, settings = { { lid = true } } }`) |
 | `needed` | `false` when it may be left out |
 | `unit` | `m`, `degrees` or `null` |
 | `min`, `max` | The limits of a `number`, of each of the `numbers`, or of a `whole`. `null` for the others |
@@ -1084,7 +1084,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
 | `kind` | What the script [says it is](assemblies.md#what-a-script-says-it-is): `asset` or `assembly`. `null` for a file, and for a script that says nothing |
-| `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles`, `not_laid` and `islands`. `null` for a file, and for a script that asks none. No export writes it yet |
+| `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles` (of the settings shown), `not_laid`, `shared` (`false` when the settings shown are not among those that share it, and the picture is their own) and `islands`. `null` for a file, and for a script that asks none. No export writes it yet |
 | `picture.width`, `height` | In texels, powers of two. `null` when the islands are not laid |
 | `picture.on_triangles` | The percent of its texels whose middle is on a triangle, to a tenth. `null` when they are not counted: past 400 million looks, or when the islands are not laid |
 | `picture.not_laid` | Why its islands are not laid, or `null` |

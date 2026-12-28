@@ -10,8 +10,9 @@ use common::Project;
 use kassets_core::Folder;
 use kassets_core::Model;
 use kassets_core::layout::{self, Asked, Island, Picture, Texels, lay};
+use kassets_core::solids::Detail;
 use kassets_core::trust::Runnable;
-use kassets_script::{Files, Limits, ScriptErrorKind, Stop};
+use kassets_script::{Asked as Run, Files, Given, Limits, Made, ScriptErrorKind, Shared, Stop};
 
 /// A stool of oak, whose picture is a file, and of rubber, which is one colour.
 const STOOL: &str = r##"
@@ -158,4 +159,121 @@ fn a_plain_material_spares_texels_in_the_demo() {
         println!("{}", said.join("\n"));
         assert!(areas[1] <= areas[0], "{said:?}");
     }
+}
+
+/// A crate of oak, with a lid of oak wider than the crate that only one setting has.
+const CRATE: &str = r##"
+local oak = ka.material("oak", { texture = { color = "./textures/fabric_basecolor.png" }, pattern = 0.3 })
+return ka.model({
+	version = 1,
+	settings = {
+		ka.switch("lid", false),
+		ka.length("width", 0.5, { min = 0.3, max = 1 }),
+	},
+	picture = { density = 128, settings = { { lid = true } } },
+	make = function(s)
+		local shapes = { ka.box(s.width, 0.4, 0.4):paint(oak) }
+		if s.lid then
+			shapes[2] = ka.box(1.2, 0.02, 1.2):move(0, 0.21, 0):paint(oak)
+		end
+		return ka.part("crate", shapes)
+	end,
+})
+"##;
+
+fn crate_with(script: &str) -> Project {
+    let project = Project::new(&[("crate.luau", script)]);
+    project.copy_folder(&root().join("assets/demo/textures"), "textures");
+    project
+}
+
+/// The model of the crate with these settings, and the picture it shares.
+fn shared_of(project: &Project, settings: &[(&str, Given)]) -> (Made, Shared) {
+    let settings = settings
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), value.clone()));
+    let asked = Run {
+        settings: settings.collect(),
+        ..Run::default()
+    };
+    let made = project.model_with("crate.luau", &asked).0;
+    let made = made.unwrap_or_else(|error| panic!("{error}"));
+    let run = |asked: &Run| project.model_with("crate.luau", asked).0;
+    let wanted = made.picture.expect("the script asks for a picture");
+    let mut shared = Shared::of(wanted, &made.sharing, Detail::Fine, run);
+    shared.picture_of(&made.settings);
+    (made, shared)
+}
+
+#[test]
+fn a_surface_of_one_setting_has_texels_of_its_own() {
+    let project = crate_with(CRATE);
+    let (_, mut shared) = shared_of(&project, &[]);
+    let (with_lid, _) = shared_of(&project, &[("lid", Given::Switch(true))]);
+    let picture = shared.picture.clone();
+    let layout = picture.layout.clone().unwrap_or_else(|why| panic!("{why}"));
+    let written = picture.shown.clone();
+    let lid = shared
+        .picture_of(&with_lid.settings)
+        .expect("it is among them")
+        .shown
+        .clone();
+    assert!(!written.is_empty() && !lid.is_empty() && written != lid);
+    let at = |island: usize| layout.places[island].at;
+    // What both have lies at one place; the lid has texels that the crate alone has not.
+    let mut own = 0;
+    for island in lid {
+        let of_lid = &picture.islands[island];
+        let same = written.clone().find(|&it| picture.islands[it] == *of_lid);
+        match same {
+            Some(same) => assert_eq!(layout.places[same], layout.places[island]),
+            None if written.clone().all(|it| at(it) != at(island)) => own += 1,
+            None => {}
+        }
+    }
+    assert!(own > 0, "{layout:?}");
+}
+
+#[test]
+fn each_setting_gives_the_same_picture() {
+    let project = crate_with(CRATE);
+    let (_, written) = shared_of(&project, &[]);
+    let (_, lid) = shared_of(&project, &[("lid", Given::Switch(true))]);
+    let layout = written
+        .picture
+        .layout
+        .clone()
+        .unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(lid.picture.layout, Ok(layout));
+    assert_eq!(lid.picture.islands, written.picture.islands);
+    assert_ne!(lid.picture.shown, written.picture.shown);
+    // Of another folder, in another run.
+    let (_, again) = shared_of(&crate_with(CRATE), &[("lid", Given::Switch(true))]);
+    assert_eq!(again.picture, lid.picture);
+}
+
+#[test]
+fn the_settings_of_a_picture_are_checked() {
+    let seventeen = vec!["{ lid = true }"; 17].join(", ");
+    for (settings, says) in [
+        ("3", "\"settings\" of \"picture\" of ka.model is a number"),
+        (
+            "{ 3 }",
+            "thing 1 of \"settings\" of \"picture\" of ka.model is a number",
+        ),
+        (&*format!("{{ {seventeen} }}"), "has 17 things: 16 at most"),
+        ("{ { size = 1 } }", "there is no setting \"size\""),
+        ("{ { detail = \"light\" } }", "the detail of the model"),
+    ] {
+        let script = CRATE.replace("{ { lid = true } }", settings);
+        let error = crate_with(&script).model("crate.luau").unwrap_err();
+        assert_eq!(error.kind, ScriptErrorKind::Failed, "{settings}: {error}");
+        assert!(error.what.contains(says), "{settings}: {error}");
+    }
+    // One that gives no model is said with its settings, and nothing is laid.
+    let script = CRATE.replace("{ { lid = true } }", "{ { lid = true }, { width = 5 } }");
+    let project = crate_with(&script);
+    let (_, shared) = shared_of(&project, &[]);
+    let why = shared.picture.layout.unwrap_err().to_string();
+    assert!(why.contains("width=5") && why.contains("from 0.3"), "{why}");
 }

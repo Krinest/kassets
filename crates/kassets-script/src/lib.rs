@@ -13,6 +13,7 @@ mod lines;
 mod maths;
 mod scripts;
 mod settings;
+mod shared;
 mod shelf;
 mod sleeping;
 mod sources;
@@ -45,6 +46,7 @@ pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
 pub use lines::{Calls, Line, Lines, RanScript};
 pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose};
+pub use shared::Shared;
 pub use sleeping::Sleeping;
 pub use value::Value;
 pub use words::plain;
@@ -179,6 +181,8 @@ pub struct Made {
     pub kind: Option<ModelKind>,
     /// What it asks of its one picture. None when it asks none.
     pub picture: Option<layout::Asked>,
+    /// The settings that share that picture, as `picture.settings` writes them.
+    pub sharing: Vec<BTreeMap<String, Given>>,
     pub took: Took,
 }
 
@@ -522,6 +526,7 @@ impl Ran<'_> {
             made_of,
             kind: making.kind,
             picture: making.picture,
+            sharing: making.sharing.clone(),
             took,
         })
     }
