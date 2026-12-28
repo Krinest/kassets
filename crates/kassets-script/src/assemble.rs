@@ -88,8 +88,8 @@ struct Assembly<'a> {
     /// whatever made them.
     numbers: HashMap<(String, bool), usize>,
     materials: HashMap<*const Look, usize>,
-    /// Those of the signs, by their image and the material they lie on.
-    signs: HashMap<(*const Image, Option<*const Look>), usize>,
+    /// Those of the signs, by the file of their image and the material they lie on.
+    signs: HashMap<(PathBuf, Option<*const Look>), usize>,
     textures: HashMap<PathBuf, usize>,
     /// Those of the files that are placed, by the file and their place in it.
     of_files: HashMap<(*const FileModel, usize), usize>,
@@ -613,7 +613,7 @@ impl Assembly<'_> {
     /// coordinates. Without one picture, an image is not mixed with what is under it: its alpha is not
     /// looked at.
     fn sign(&mut self, image: &Rc<Image>, under: Option<&Look>) -> usize {
-        let key = (Rc::as_ptr(image), under.map(std::ptr::from_ref));
+        let key = (image.file.clone(), under.map(std::ptr::from_ref));
         if let Some(&known) = self.signs.get(&key) {
             return known;
         }
