@@ -171,21 +171,23 @@ fn the_sets_are_the_picture_the_distances_the_metres() {
 
 #[test]
 fn a_picture_is_read_at_the_level_of_its_texels() {
-    // Squares of one pixel, black and white, 4096 of them by metre: at 256 texels by metre, each
-    // texel holds 16 x 16 of them, and is their mean, as light.
-    let checks = picture(256, 256, |x, y| [if (x + y) % 2 == 0 { 0 } else { 255 }; 3]);
+    // 4096 pixels by metre: at 256 texels by metre, each texel holds 16 x 16 of them, and is their
+    // mean, as light. A white square of 4 x 4 at the corner of each 16 x 16: a sixteenth of the light,
+    // where the four pixels around the middle of a texel, read alone, are black.
+    let dots = picture(256, 256, |x, y| {
+        [if x % 16 < 4 && y % 16 < 4 { 255 } else { 0 }; 3]
+    });
     let model = model(
         vec![square(Vec2::ZERO, 1.0, Some(0))],
-        vec![textured("checks", 0, 256.0 / 4096.0)],
-        vec![checks],
+        vec![textured("dots", 0, 256.0 / 4096.0)],
+        vec![dots],
     );
     let (picture, painted) = paint(&model, 256, &BTreeMap::new());
-    let grey = painted.colour[texels_of(layout(&picture), 0)[0].0];
-    for (at, _) in texels_of(layout(&picture), 0) {
+    for (at, metres) in texels_of(layout(&picture), 0) {
         let colour = painted.colour[at];
         assert!(
-            colour.iter().all(|&it| it.abs_diff(188) <= 1),
-            "{colour:?}, {grey:?}"
+            colour.iter().all(|&it| it.abs_diff(71) <= 1),
+            "{colour:?} at {metres:?}"
         );
     }
 }
@@ -265,45 +267,56 @@ fn the_margin_is_the_material_at_its_metres() {
 
 #[test]
 fn what_no_island_has_is_filled_from_the_nearest() {
+    // Two islands of one colour each, far apart: what is near one of them, and much farther from the
+    // other, is its colour, and not a colour of the whole picture.
+    let (red, blue) = ([220, 30, 30], [30, 30, 220]);
     let model = model(
         vec![
-            square(Vec2::ZERO, 0.1, Some(0)),
-            square(Vec2::new(3.0, 0.0), 0.1, Some(1)),
+            square(Vec2::ZERO, 0.5, Some(0)),
+            square(Vec2::new(3.0, 0.0), 0.5, Some(1)),
         ],
-        vec![
-            plain("red", Vec3::new(0.9, 0.1, 0.1)),
-            plain("blue", Vec3::new(0.1, 0.1, 0.9)),
-        ],
-        Vec::new(),
+        vec![textured("red", 0, 1.0), textured("blue", 1, 1.0)],
+        vec![picture(1, 1, |_, _| red), picture(1, 1, |_, _| blue)],
     );
     let (picture, painted) = paint(&model, 64, &BTreeMap::new());
     let laid = layout(&picture);
-    let painted_at: HashSet<usize> = (0..2)
-        .flat_map(|island| texels_of(laid, island))
-        .map(|(at, _)| at)
-        .collect();
+    let width = laid.width as usize;
+    let islands: [Vec<usize>; 2] = [0, 1].map(|island| {
+        let texels = texels_of(laid, island).into_iter();
+        texels.map(|(at, _)| at).collect()
+    });
+    for (island, colour) in islands.iter().zip([red, blue]) {
+        assert!(island.iter().all(|&at| painted.colour[at] == colour));
+    }
+    let painted_at: HashSet<usize> = islands.iter().flatten().copied().collect();
     let all = painted.colour.len();
     assert!(painted_at.len() < all, "nothing is left to fill");
-    let (mut low, mut high) = ([255_u8; 3], [0_u8; 3]);
-    for &at in &painted_at {
-        for channel in 0..3 {
-            low[channel] = low[channel].min(painted.colour[at][channel]);
-            high[channel] = high[channel].max(painted.colour[at][channel]);
-        }
-    }
+    let nearest = |at: usize, island: &[usize]| {
+        let (x, y) = ((at % width) as f64, (at / width) as f64);
+        let far = island.iter().map(|&it| {
+            let (to_x, to_y) = ((it % width) as f64, (it / width) as f64);
+            (to_x - x).hypot(to_y - y)
+        });
+        far.fold(f64::INFINITY, f64::min)
+    };
+    // Of the texels much nearer one island than the other, those of its colour, and all of them.
+    let mut found = [[0_usize; 2]; 2];
     for at in (0..all).filter(|at| !painted_at.contains(at)) {
-        let colour = painted.colour[at];
-        for channel in 0..3 {
-            assert!(
-                (low[channel]..=high[channel]).contains(&colour[channel]),
-                "{colour:?}"
-            );
-        }
+        let [to_red, to_blue] =
+            [&islands[0], &islands[1]].map(|island| nearest(at, island.as_slice()));
+        let (near, colour) = if to_blue > 3.0 * to_red {
+            (0, red)
+        } else if to_red > 3.0 * to_blue {
+            (1, blue)
+        } else {
+            continue;
+        };
+        found[near][0] += usize::from(painted.colour[at] == colour);
+        found[near][1] += 1;
         assert_eq!(painted.normals[at], [128, 128, 255]);
-        assert_eq!(
-            painted.orm[at],
-            painted.orm[*painted_at.iter().next().unwrap()]
-        );
+    }
+    for [same, near] in found {
+        assert!(near > 0 && same * 10 >= near * 9, "{found:?}");
     }
 }
 
@@ -328,4 +341,104 @@ fn a_picture_too_large_halves_its_density() {
     assert_eq!(fits.halved_from, None);
     assert_eq!(fits.halved("board"), None);
     assert_eq!(fits.layout, picture.layout);
+}
+
+/// The same within these limits, whatever it gives.
+fn paint_within(
+    model: &Model,
+    density: u32,
+    limits: &Limits,
+) -> (Picture, Result<Painted, String>) {
+    let picture = Picture::of(model, asked(density));
+    let runs = [Run {
+        model,
+        islands: 0..picture.islands.len(),
+    }];
+    let painted = painting::paint(&runs, &picture, &BTreeMap::new(), limits, &|| true);
+    (picture, painted)
+}
+
+/// Squares of a tenth of a metre side by side, each of its own material, whose colour is its picture,
+/// once every `pattern` metres.
+fn side_by_side(textures: Vec<Texture>, pattern: f32) -> Model {
+    let surfaces = (0..textures.len()).map(|at| square(Vec2::new(at as f32, 0.0), 0.1, Some(at)));
+    let materials = (0..textures.len()).map(|at| textured(&format!("m{at}"), at, pattern));
+    model(surfaces.collect(), materials.collect(), textures)
+}
+
+#[test]
+fn pictures_read_at_their_first_level_are_painted_within_the_memory() {
+    // Read pixel for pixel: 1024 pixels for 2 metres, at 512 texels by metre. Five of them hold 20 MiB
+    // as they are decoded, which the memory allows.
+    let colours = [
+        [200, 40, 40],
+        [40, 200, 40],
+        [40, 40, 200],
+        [200, 200, 40],
+        [40, 200, 200],
+    ];
+    let textures = colours.map(|colour| picture(1024, 1024, |_, _| colour));
+    let model = side_by_side(Vec::from(textures), 2.0);
+    let limits = Limits {
+        memory: 100 << 20,
+        ..Limits::default()
+    };
+    let (picture, painted) = paint_within(&model, 512, &limits);
+    let painted = painted.unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(painted.lost, Vec::<String>::new());
+    for (island, colour) in colours.iter().enumerate() {
+        for (at, _) in texels_of(layout(&picture), island) {
+            assert_eq!(painted.colour[at], *colour, "island {island}");
+        }
+    }
+}
+
+#[test]
+fn a_picture_of_8192_pixels_is_painted() {
+    let grey = image::GrayImage::from_pixel(8192, 8192, image::Luma([90]));
+    let mut bytes = Vec::new();
+    grey.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+        .unwrap();
+    let texture = Texture {
+        name: "large.png".into(),
+        source: TextureSource::Embedded(bytes),
+        found: None,
+    };
+    let model = side_by_side(vec![texture], 16.0);
+    let (picture, painted) = paint_within(&model, 512, &Limits::default());
+    let painted = painted.unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(painted.lost, Vec::<String>::new());
+    for (at, _) in texels_of(layout(&picture), 0) {
+        assert_eq!(painted.colour[at], [90; 3]);
+    }
+}
+
+#[test]
+fn a_picture_that_does_not_fit_refuses_the_export() {
+    let mut large = picture(2048, 2048, |x, _| [x as u8, 100, 100]);
+    large.name = "large.png".into();
+    let model = side_by_side(vec![large], 4.0);
+    let limits = Limits {
+        memory: 8 << 20,
+        ..Limits::default()
+    };
+    let (_, painted) = paint_within(&model, 512, &limits);
+    let why = painted.expect_err("it is refused");
+    assert!(why.contains("\"large.png\""), "{why}");
+
+    // One that is missing is said, and the rest is painted.
+    let missing = Texture {
+        name: "gone.png".into(),
+        source: TextureSource::Missing("gone.png".into()),
+        found: None,
+    };
+    let model = side_by_side(vec![missing], 4.0);
+    let (_, painted) = paint_within(&model, 512, &limits);
+    let painted = painted.unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(painted.lost.len(), 1, "{:?}", painted.lost);
+    assert!(
+        painted.lost[0].contains("\"gone.png\""),
+        "{:?}",
+        painted.lost
+    );
 }

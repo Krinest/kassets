@@ -80,6 +80,77 @@ impl Project {
     }
 }
 
+/// The numbers of an accessor of floats.
+fn floats(json: &Value, binary: &[u8], accessor: &Value) -> Vec<f32> {
+    let accessor = &json["accessors"][accessor.as_u64().unwrap() as usize];
+    assert_eq!(accessor["componentType"], 5126, "{accessor:#}");
+    let view = &json["bufferViews"][accessor["bufferView"].as_u64().unwrap() as usize];
+    let start =
+        view["byteOffset"].as_u64().unwrap_or(0) + accessor["byteOffset"].as_u64().unwrap_or(0);
+    let each = match accessor["type"].as_str().unwrap() {
+        "VEC2" => 2,
+        "VEC3" => 3,
+        _ => 4,
+    };
+    let count = accessor["count"].as_u64().unwrap() as usize * each;
+    let bytes = &binary[start as usize..start as usize + count * 4];
+    let numbers = bytes.chunks(4);
+    numbers
+        .map(|it| f32::from_le_bytes(it.try_into().unwrap()))
+        .collect()
+}
+
+impl Project {
+    /// The sets of coordinates of each primitive of a GLB, by their names.
+    fn sets(&self, file: &str) -> Vec<Vec<(String, Vec<f32>)>> {
+        let (json, binary) = glb(&self.at(file));
+        let meshes = json["meshes"].as_array().unwrap();
+        let primitives = meshes
+            .iter()
+            .flat_map(|mesh| mesh["primitives"].as_array().unwrap());
+        let sets = primitives.map(|primitive| {
+            let attributes = primitive["attributes"].as_object().unwrap();
+            let sets = attributes
+                .iter()
+                .filter(|(name, _)| name.starts_with("TEXCOORD_"));
+            let sets = sets.map(|(name, at)| (name.clone(), floats(&json, &binary, at)));
+            sets.collect()
+        });
+        sets.collect()
+    }
+
+    /// The colour and the occlusion, roughness, metal and number of the texels under each point of a
+    /// GLB in one picture.
+    fn under_points(&self, file: &str) -> Vec<([u8; 4], [u8; 4])> {
+        let images = self.images(file);
+        let (json, _) = glb(&self.at(file));
+        let picture = |ending: &str| {
+            let names = json["images"].as_array().unwrap().iter();
+            let mut names = names.map(|image| image["name"].as_str().unwrap_or_default());
+            let at = names.position(|name| name.ends_with(ending));
+            let at = at.unwrap_or_else(|| panic!("no picture of {ending}: {json:#}"));
+            image::load_from_memory(&images[at]).unwrap().to_rgba8()
+        };
+        let (colour, orm) = (picture(" colour"), picture(" occlusion roughness metal"));
+        let sets = self.sets(file).into_iter().flatten();
+        let first = sets.filter(|(name, _)| name == "TEXCOORD_0");
+        let mut found = Vec::new();
+        for (_, set) in first {
+            for spot in set.chunks(2) {
+                let texel = |picture: &image::RgbaImage| {
+                    let x = (spot[0] * picture.width() as f32) as u32;
+                    let y = (spot[1] * picture.height() as f32) as u32;
+                    picture
+                        .get_pixel(x.min(picture.width() - 1), y.min(picture.height() - 1))
+                        .0
+                };
+                found.push((texel(&colour), texel(&orm)));
+            }
+        }
+        found
+    }
+}
+
 /// Its JSON and its binary data.
 fn glb(path: &Path) -> (Value, Vec<u8>) {
     let bytes = fs::read(path).unwrap();
@@ -301,4 +372,83 @@ fn the_distances_are_a_picture_beside_the_glb() {
     assert_eq!(beside("lid_textures"), names);
     let bytes = |path: &str| fs::read(project.at(path)).unwrap();
     assert_eq!(bytes(&format!("lid_textures/{name}")), bytes(&path));
+}
+
+/// A stool whose paint is red as written, and blue with a number for the engine in the other setting
+/// that shares its picture.
+const PAINTED: &str = r##"
+return ka.model({
+	version = 1,
+	settings = { ka.choice("colour", "red", { "red", "blue" }) },
+	picture = { density = 100, settings = { { colour = "blue" } } },
+	make = function(s)
+		local paint = if s.colour == "red"
+			then ka.material("paint", { tint = "#cc2020" })
+			else ka.material("paint", { tint = "#2020cc", engine = 0.25 })
+		return ka.part("stool", { ka.box(0.5, 0.4, 0.5):paint(paint) })
+	end,
+})
+"##;
+
+#[test]
+fn a_setting_that_changes_a_material_has_texels_of_its_own() {
+    let project = Project::new();
+    project.put("stool.luau", PAINTED);
+    ended(
+        &project.run(&["export", "stool.luau", "--to", "red.glb"]),
+        0,
+    );
+    let output = project.run(&[
+        "export",
+        "stool.luau",
+        "--set",
+        "colour=blue",
+        "--to",
+        "blue.glb",
+    ]);
+    ended(&output, 0);
+    assert_eq!(project.images("red.glb"), project.images("blue.glb"));
+    let red = project.under_points("red.glb");
+    let blue = project.under_points("blue.glb");
+    assert!(!red.is_empty() && !blue.is_empty());
+    for (colour, orm) in red {
+        assert!(colour[0] > 150 && colour[2] < 100, "{colour:?}");
+        assert_eq!(orm[3], 255, "{orm:?}");
+    }
+    for (colour, orm) in blue {
+        assert!(colour[2] > 150 && colour[0] < 100, "{colour:?}");
+        assert_eq!(orm[3], 64, "{orm:?}");
+    }
+}
+
+#[test]
+fn a_variant_with_a_texture_and_a_pattern_moves_no_set() {
+    let project = Project::new();
+    fs::create_dir_all(project.at("kassets/variants")).unwrap();
+    project.put(
+        "kassets/variants/striped-1a2b.toml",
+        "version = 1\nname = \"Striped\"\nmodel = \"crate.luau\"\n\n[[change]]\n\
+         on = { object = \"crate\" }\ntexture = { color = \"pine.png\" }\npattern = 0.25\n",
+    );
+    ended(
+        &project.run(&["export", "crate.luau", "--to", "plain.glb"]),
+        0,
+    );
+    let output = project.run(&[
+        "export",
+        "crate.luau",
+        "--variant",
+        "kassets/variants/striped-1a2b.toml",
+        "--to",
+        "striped.glb",
+    ]);
+    ended(&output, 0);
+    let said = "what a variant changes in a material is not in one picture yet";
+    assert!(
+        text(&output.stderr).contains(said),
+        "{}",
+        text(&output.stderr)
+    );
+    assert_eq!(project.images("striped.glb"), project.images("plain.glb"));
+    assert_eq!(project.sets("striped.glb"), project.sets("plain.glb"));
 }

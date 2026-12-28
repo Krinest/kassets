@@ -10,7 +10,7 @@ use kassets_core::layout;
 use kassets_core::solids::Detail;
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Limits, Model, glb, read_model};
-use kassets_render::Picture;
+use kassets_render::{Background, Picture};
 use kassets_script::{Asked, Files, Shared, Shown, Stop};
 
 use crate::compare::Difference;
@@ -156,13 +156,19 @@ fn an_exported_model_looks_like_the_model_of_today() {
         for (how, request) in [("near", near), ("afar", afar)] {
             let (wanted, found) = (draw(&today, &request), draw(&one, &request));
             let difference = Difference::between(&wanted, &found).unwrap();
-            println!("{name}, {how}: {difference}");
+            // The pixels of the model alone: from afar, it is a few of the picture.
+            let mut alone = request;
+            alone.background = Background::Transparent;
+            alone.shadow = false;
+            let alone = draw(&today, &alone);
+            let pixels = alone.rgba.chunks(4).filter(|pixel| pixel[3] > 0).count();
+            println!("{name}, {how}: {difference}, of {pixels} pixels of the model");
             rows.push(row(&[&wanted, &found, &moved(&wanted, &found)]));
             // Most of the model is the same: what moves is where a texel is wider than a pixel.
-            let pixels = (wanted.width * wanted.height) as usize;
+            assert!(pixels > 0, "{name}, {how}: the model is not seen");
             assert!(
-                difference.above[3] * 50 <= pixels,
-                "{name}, {how}: {difference}"
+                difference.above[3] * 10 <= pixels,
+                "{name}, {how}: {difference}, of {pixels} pixels of the model"
             );
         }
         let both = Picture {
