@@ -208,13 +208,15 @@ apart = 0.02
   break at the first name that changes.
   - It is a length, not a switch: a wheel that drifts by 10 cm is still said, with the length it is judged by,
     `more than the 30 mm that its part allows`. The rest of the model keeps the limit of the project.
-  - It bears on the gap between a piece and the nearest one, when the part draws the most of that piece, or a part it
-    holds does. The nearest part around that says a length wins; a part that says none follows what holds it; at the
-    top, the limit of the project. A length smaller than that of the project is allowed too, and is then the one that
-    judges.
+  - It bears on the gap between a piece and the nearest one, when the part draws that piece, or a part it holds
+    does. The nearest part around that says a length wins; a part that says none follows what holds it; at the top,
+    the limit of the project. A length smaller than that of the project is allowed too, and is then the one that
+    judges. A piece that several parts draw, as two of them may share their points, is allowed what the longest of them
+    says.
   - **A gap is allowed when either of its pieces allows it**: the wheel says it, not the car. When both say, the longer
     holds, whichever part comes first. The one that says it is named when it is not the part that is said.
-  - As above, the nearest pieces are what is looked at: what a part allows is for the piece that is nearest to it.
+  - Only the nearest pieces are looked at, as above: what a part allows holds a piece to the ones that are nearest
+    to it, not to every piece within that length.
   - A part that is placed several times, or by another script, brings its length with it, and a gap is still said once
     for each source, with how many places it is in.
   - No file says it: it changes nothing in an export. It says nothing without a line `apart` in the project, and

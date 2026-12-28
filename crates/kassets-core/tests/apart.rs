@@ -627,3 +627,27 @@ fn a_part_that_is_placed_says_the_same_in_each_place() {
     assert_eq!(said(&found), [("room/shelf_1/back", what)]);
     assert_eq!(found[0].count, 8);
 }
+
+#[test]
+fn a_piece_that_several_parts_draw_is_allowed_what_the_longest_says() {
+    // A tyre and a stud share the corners of one face: they are one piece, 2 cm from the body. Only the
+    // stud says how far it may be, and the tyre is the larger part of the piece, whichever comes first.
+    for stud_first in [false, true] {
+        let body = ("body", Some(0), vec![drawer()], None);
+        let tyre = block([0.22, 0.0, -0.1], [0.32, 0.2, 0.1]);
+        let stud = block([0.32, 0.0, -0.1], [0.34, 0.2, 0.1]);
+        let tyre = ("tyre", Some(0), vec![tyre], None);
+        let stud = ("stud", Some(0), vec![stud], None);
+        let mut parts: Vec<Placed> = vec![("car", None, Vec::new(), None), body];
+        parts.extend(if stud_first {
+            [stud, tyre]
+        } else {
+            [tyre, stud]
+        });
+        let (model, mut made_of) = room(parts);
+        let says = |part: &Part| (part.name == "stud").then_some(0.03);
+        made_of.apart = model.parts.iter().map(says).collect();
+        let found = judged_and_has(model, &made_of).0;
+        assert_eq!(found, [], "{stud_first}");
+    }
+}

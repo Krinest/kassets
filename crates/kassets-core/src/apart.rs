@@ -20,10 +20,10 @@
 //! group may go through another object: the shortest ways that join the pieces of each object are kept
 //! too, found the same way, among them alone.
 //!
-//! A part of a script may say how far its pieces may be from the nearest one. A piece is judged by the
-//! part that draws the most of it: the nearest part around it that says a length, or else the project.
-//! A way holds when either of its two pieces allows it, whichever of them is the first, and only the
-//! shortest ways are looked at: the nearest piece is what a part speaks of.
+//! A part of a script may say how far its pieces may be from the nearest one. A piece is judged by what
+//! the parts that draw it say, each by the nearest part around it that says a length: the longest of them,
+//! or else the project. A way holds when either of its two pieces allows it, and only the shortest ways are
+//! looked at: the nearest piece is what a part speaks of.
 
 use std::collections::{HashMap, HashSet};
 use std::iter;
@@ -74,7 +74,8 @@ struct Piece {
     area: f64,
     /// The occurrence whose part it is, by the first part of it, or NONE for a model of no script.
     object: u32,
-    /// How far it may be from the nearest piece, when the part that draws it says so, or one around it.
+    /// How far it may be from the nearest piece, when a part that draws it says so, or one around it:
+    /// the longest of them.
     allows: Option<Allows>,
 }
 
@@ -82,7 +83,8 @@ struct Piece {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Allows {
     far: f64,
-    /// The part that says it: the one itself, or the nearest one around.
+    /// The part that says it: the one that draws, or the nearest one around it. The first one when two
+    /// say the same.
     by: u32,
 }
 
@@ -414,10 +416,20 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
             most[piece] = surface;
             pieces[piece].part = parts[face as usize];
         }
+        if let Some(says) = allowed
+            .get(parts[face as usize] as usize)
+            .copied()
+            .flatten()
+        {
+            let known = &mut pieces[piece].allows;
+            // The longest wins, whichever part comes first; the part named is the first of two that say as much.
+            if known.is_none_or(|it| (says.far, it.by) > (it.far, says.by)) {
+                *known = Some(says);
+            }
+        }
     }
     for piece in &mut pieces {
         piece.object = objects.get(piece.part as usize).copied().unwrap_or(NONE);
-        piece.allows = allowed.get(piece.part as usize).copied().flatten();
     }
     let mut starts = vec![0];
     for run in faces.chunk_by(|a, b| a.0 == b.0) {
