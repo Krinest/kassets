@@ -5,6 +5,7 @@ mod clear;
 mod colours;
 mod compare;
 mod export;
+mod glow;
 mod layers;
 mod model;
 mod older;

@@ -781,6 +781,22 @@ pub const FUNCTIONS: &[Function] = &[
                 SHARE,
                 "Over 0: a point is there when the alpha of the picture color is at least this",
             ),
+            may(
+                "glow",
+                Kind::Colour,
+                "The colour of the light it gives off, as a lamp or a screen does",
+            ),
+            or(
+                "strength",
+                Kind::Number {
+                    unit: Unit::None,
+                    min: 0.0,
+                    max: 1000.0,
+                },
+                // Not a number that is the same as saying nothing: it is an error without a glow.
+                Without::Says("1"),
+                "How strong that light is, over 1 for one that dazzles: only with glow",
+            ),
         ],
         gives: Gives::Material,
         says: "What a shape is painted with.",
