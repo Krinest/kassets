@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
 use kassets_core::facts::{Facts, Memory};
+use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
 use kassets_core::{Finding, FindingKind, Limits};
 use kassets_render::memory;
@@ -262,7 +263,13 @@ fn findings(
 ) -> Result<(Vec<Finding>, Facts), Failure> {
     let (file, folder, model) = (script.given(), script.folder(), &made.reading.model);
     let mut facts = script.facts(made)?;
-    let over = allowed.judge(file, &facts, model, folder, on_card);
+    let over = match made.picture {
+        Some(asked) => {
+            let picture = Picture::of(model, asked);
+            allowed.judge_with_picture(file, &facts, model, folder, &picture, on_card)
+        }
+        None => allowed.judge(file, &facts, model, folder, on_card),
+    };
     let mut findings = mem::take(&mut facts.findings);
     findings.retain(|finding| !allowed.replaces(finding));
     findings.extend(over);

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use kassets_core::layout::DENSITIES;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail, Refusal, grouped};
 use mlua::{Lua, Table, Value};
@@ -487,6 +488,32 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
         Kind::Function => {
             value.as_function().ok_or_else(wrong)?;
             Taken::Value(value.clone())
+        }
+        Kind::Picture => {
+            let picture = value.as_table().ok_or_else(wrong)?;
+            is_plain(picture, what)?;
+            for pair in picture.pairs::<Value, Value>() {
+                let (name, _) = pair.map_err(|error| Said::of(&error))?;
+                let is_known =
+                    matches!(&name, Value::String(name) if name.to_string_lossy() == "density");
+                if !is_known {
+                    let name = key(&name);
+                    let what = format!("{what} has no {name}: it takes \"density\"");
+                    return Err(Said::failed(what));
+                }
+            }
+            let density: Value = picture
+                .raw_get("density")
+                .map_err(|error| Said::of(&error))?;
+            let [min, max] = DENSITIES.map(f64::from);
+            if density.is_nil() {
+                let (min, max) = (plain(min), plain(max));
+                return Err(Said::failed(format!(
+                    "{what} needs \"density\": how many texels a metre has, from {min} to {max}"
+                )));
+            }
+            let what = format!("\"density\" of {what}");
+            take(&Kind::Whole { min, max }, &density, &what, bench)?
         }
         Kind::Material => {
             if kind_of(value) != kind.says() {

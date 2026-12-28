@@ -787,3 +787,125 @@ fn what_the_same_objects_hold_is_said_when_it_has_other_names() {
     ];
     assert_eq!(paths(&same["groups"][1]), wheels);
 }
+
+/// A board of oak, whose picture is a file, on a foot of rubber, which is one colour.
+const BOARD: &str = r##"
+local oak = ka.material("oak", { texture = { color = "./oak.png" } })
+local rubber = ka.material("rubber", { tint = "#313235" })
+return ka.model({
+	version = 1,
+	picture = { density = 100 },
+	make = function(s)
+		return ka.part("board", {
+			ka.box(1, 0.02, 0.5):paint(oak),
+			ka.box(0.05, 0.05, 0.05):move(0, -0.035, 0):paint(rubber),
+		})
+	end,
+})
+"##;
+
+/// A folder with the board, as it is written and without its picture.
+fn folder_with_a_board() -> TempDir {
+    let folder = TempDir::new().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    fs::write(at("board.luau"), BOARD).unwrap();
+    let without = BOARD.replace("\tpicture = { density = 100 },\n", "");
+    fs::write(at("plain.luau"), without).unwrap();
+    let texture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/demo/textures/fabric_basecolor.png");
+    fs::copy(texture, at("oak.png")).unwrap();
+    folder
+}
+
+#[test]
+fn inspect_says_the_size_of_the_picture() {
+    let folder = folder_with_a_board();
+    let output = run(folder.path(), &["inspect", "board.luau", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let picture = document(&output)["picture"].clone();
+    println!("{picture:#}");
+    assert_eq!(picture["density"], 100);
+    assert_eq!(picture["not_laid"], Value::Null);
+    let side = |name: &str| picture[name].as_u64().unwrap();
+    let (width, height) = (side("width"), side("height"));
+    assert!(width.is_power_of_two() && height.is_power_of_two());
+    let on = picture["on_triangles"].as_f64().unwrap();
+    assert!(on > 0.0 && on < 100.0, "{on}");
+    let islands = picture["islands"].as_array().unwrap();
+    let mut area = 0;
+    let mut materials = Vec::new();
+    for island in islands {
+        let [x, y, w, h] = [
+            &island["at"][0],
+            &island["at"][1],
+            &island["size"][0],
+            &island["size"][1],
+        ]
+        .map(|it| it.as_u64().unwrap());
+        assert!(x + w <= width && y + h <= height, "{island}");
+        assert!(island["islands"].as_u64().unwrap() > 0, "{island}");
+        area += w * h;
+        let material = island["material"].as_str().unwrap().to_owned();
+        let texels = &island["texels_by_metre"];
+        match material.as_str() {
+            "oak" => assert_eq!(texels.as_f64(), Some(100.0)),
+            // One block, with its margin.
+            _ => assert_eq!((texels, w, h), (&Value::Null, 12, 12)),
+        }
+        materials.push(material);
+    }
+    assert!(area <= width * height);
+    materials.dedup();
+    assert_eq!(materials.iter().filter(|it| *it == "rubber").count(), 1);
+    assert!(materials.contains(&"oak".to_owned()));
+
+    let output = run(folder.path(), &["inspect", "board.luau"]);
+    let said = text(&output.stdout);
+    let line = format!(
+        "picture    {width} × {height} texels at 100 by metre, {on}% on a triangle; no export writes it yet"
+    );
+    assert!(said.contains(&line), "{said}");
+    assert!(
+        said.contains(&format!("rectangles of the picture ({})", islands.len())),
+        "{said}"
+    );
+
+    // A script that asks for none has none.
+    let output = run(folder.path(), &["inspect", "plain.luau", "--json"]);
+    assert_eq!(document(&output)["picture"], Value::Null);
+    let output = run(folder.path(), &["inspect", "plain.luau"]);
+    assert!(!text(&output.stdout).contains("picture "));
+}
+
+#[test]
+fn validate_judges_the_picture_in_place_of_those_of_its_materials() {
+    let folder = folder_with_a_board();
+    fs::write(
+        folder.path().join("kassets.toml"),
+        "[limits]\ntexture_size = 64\ndensity = [400, 1200]\n",
+    )
+    .unwrap();
+    let messages = |script: &str| {
+        let output = run(folder.path(), &["validate", script, "--json"]);
+        let findings = document(&output)["models"][0]["findings"].clone();
+        let findings = findings.as_array().unwrap().clone();
+        let messages = findings
+            .iter()
+            .map(|it| it["message"].as_str().unwrap().to_owned());
+        messages.collect::<Vec<_>>()
+    };
+    let has = |messages: &[String], what: &str| messages.iter().any(|it| it.contains(what));
+    let with = messages("board.luau");
+    println!("{with:#?}");
+    assert!(has(&with, "the picture is "), "{with:?}");
+    assert!(!has(&with, "the texture "), "{with:?}");
+    assert!(
+        has(&with, "pixels by metre of the picture of \"oak\""),
+        "{with:?}"
+    );
+    assert!(!has(&with, "\"rubber\""), "{with:?}");
+    // Without it, the pictures of its materials are judged.
+    let without = messages("plain.luau");
+    assert!(has(&without, "the texture "), "{without:?}");
+    assert!(!has(&without, "the picture is "), "{without:?}");
+}

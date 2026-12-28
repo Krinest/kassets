@@ -212,6 +212,8 @@ pub enum Kind {
     Function,
     /// Values for the settings of a model, by their names, and `detail`.
     Values,
+    /// What a model asks of its one picture: `{ density = 512 }`.
+    Picture,
 }
 
 /// What a picture of a material may be for.
@@ -251,6 +253,7 @@ impl Kind {
             Self::ShapeOrSize { .. } => "a shape, or a number",
             Self::Function => "a function",
             Self::Values => "a list of settings, as { width = 0.5 }",
+            Self::Picture => "{ density = 512 }",
         }
     }
 
@@ -479,6 +482,11 @@ pub const FUNCTIONS: &[Function] = &[
                 Without::Says("either, or both"),
                 "An asset draws and places no other model, an assembly places others and draws nothing: what it is not is an error",
             ),
+            may(
+                "picture",
+                Kind::Picture,
+                "One picture for all its materials, of so many texels by metre, from 16 to 4096: ka inspect lays it and ka validate judges it. No export writes it yet",
+            ),
             needed(
                 "make",
                 Kind::Function,
@@ -491,6 +499,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.model({ version = 1 })",
                 "ka.model needs \"make\" between { }: a function",
+            ),
+            mistake(
+                "ka.model({ version = 1, picture = { density = 8 }, make = function(s) return ka.point(\"a\") end })",
+                "\"density\" of \"picture\" of ka.model is 8: from 16 to 4096",
             ),
             mistake(
                 "ka.model({ version = 1, make = function(s) return ka.box(1, 1, 1) end }):make()",
