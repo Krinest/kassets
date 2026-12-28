@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
-use kassets_core::model::Model;
+use kassets_core::model::{Model, Surface, Volume};
 use kassets_core::{Folder, Limits, read_model};
 use tempfile::TempDir;
 
@@ -42,45 +42,24 @@ fn check_model(model: &Model) {
         assert!(part.parent.is_none_or(|parent| parent < index));
         assert!(part.mesh.is_none_or(|mesh| mesh < model.meshes.len()));
         assert!(part.world.is_finite());
-        // A volume is of a point, and has a size on each axis.
-        let is_volume = |size: Vec3| size.is_finite() && size.min_element() > 0.0;
-        assert!(
-            part.volume
-                .is_none_or(|size| part.mesh.is_none() && is_volume(size))
-        );
+        // A volume is of a point: a box has a size on each axis, and another shape is a mesh as any.
+        let is_box = |size: Vec3| size.is_finite() && size.min_element() > 0.0;
+        match &part.volume {
+            None => {}
+            Some(Volume::Box(size)) => assert!(part.mesh.is_none() && is_box(*size)),
+            Some(Volume::Shape(shape)) => {
+                assert!(part.mesh.is_none());
+                for surface in &shape.mesh.surfaces {
+                    assert!(surface.material.is_none() && surface.uv_sets.is_empty());
+                    check_surface(model, surface);
+                }
+                let ends = shape.outline.iter().flatten();
+                assert!(ends.copied().all(Vec3::is_finite));
+            }
+        }
     }
     for surface in model.meshes.iter().flat_map(|mesh| &mesh.surfaces) {
-        let count = surface.positions.len();
-        assert!(!surface.triangles.is_empty());
-        assert!(
-            surface
-                .triangles
-                .iter()
-                .flatten()
-                .all(|&at| (at as usize) < count)
-        );
-        assert!(
-            surface
-                .positions
-                .iter()
-                .all(|position| position.is_finite())
-        );
-        assert_eq!(surface.normals.len(), count);
-        assert!(surface.tangents.is_empty() || surface.tangents.len() == count);
-        assert!(surface.uv_sets.iter().all(|set| set.len() == count));
-        assert!(surface.colours.is_empty() || surface.colours.len() == count);
-        assert!(
-            surface
-                .colours
-                .iter()
-                .flat_map(|colour| colour.to_array())
-                .all(|value| (0.0..=1.0).contains(&value))
-        );
-        assert!(
-            surface
-                .material
-                .is_none_or(|material| material < model.materials.len())
-        );
+        check_surface(model, surface);
     }
     for material in &model.materials {
         let maps = [
@@ -98,4 +77,38 @@ fn check_model(model: &Model) {
                 .all(|map| map.texture < model.textures.len())
         );
     }
+}
+
+fn check_surface(model: &Model, surface: &Surface) {
+    let count = surface.positions.len();
+    assert!(!surface.triangles.is_empty());
+    assert!(
+        surface
+            .triangles
+            .iter()
+            .flatten()
+            .all(|&at| (at as usize) < count)
+    );
+    assert!(
+        surface
+            .positions
+            .iter()
+            .all(|position| position.is_finite())
+    );
+    assert_eq!(surface.normals.len(), count);
+    assert!(surface.tangents.is_empty() || surface.tangents.len() == count);
+    assert!(surface.uv_sets.iter().all(|set| set.len() == count));
+    assert!(surface.colours.is_empty() || surface.colours.len() == count);
+    assert!(
+        surface
+            .colours
+            .iter()
+            .flat_map(|colour| colour.to_array())
+            .all(|value| (0.0..=1.0).contains(&value))
+    );
+    assert!(
+        surface
+            .material
+            .is_none_or(|material| material < model.materials.len())
+    );
 }

@@ -24,8 +24,8 @@ use crate::lfs;
 use crate::memory::Memory;
 use crate::model::{
     Channel, DEEPEST, FARTHEST, Found, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface,
-    Texture, TextureSource, Transparency, WRONG_VOLUME, Wrap, mend_colours, too_deep, tree,
-    volume_of,
+    Texture, TextureSource, Transparency, WRONG_VOLUME, Wrap, mend_colours, take_volumes, too_deep,
+    tree, volume_of,
 };
 use crate::report::{
     About, FindingKind, Findings, Naming, Problem, ReadErrorKind, quoted, shortened,
@@ -545,6 +545,8 @@ impl Reader<'_> {
         let mut mesh_index = vec![None; root.meshes.len()];
         let mut seen = vec![false; nodes.len()];
         let mut triangles = 0_u64;
+        // The objects whose mesh is a volume.
+        let mut marked = Vec::new();
 
         // The last one is the next: the children are pushed backwards.
         let mut next: Vec<(usize, Option<usize>, u32)> = Vec::new();
@@ -600,12 +602,15 @@ impl Reader<'_> {
                 }
                 None => None,
             };
-            let volume = if hidden {
-                None
+            let (volume, is_volume) = if hidden {
+                (None, false)
             } else {
                 self.volume(node, &place)
             };
             let part = raw.len();
+            if is_volume {
+                marked.push(part);
+            }
             raw.push(RawPart {
                 name: node.name.clone().unwrap_or_default(),
                 parent,
@@ -620,10 +625,12 @@ impl Reader<'_> {
         }
         // What shows nothing in a file of Kassets was a part when it was written.
         let is_ours = root.asset.generator == GENERATOR;
-        let (parts, part_of) = tree(raw, is_ours).map_err(|part| {
+        let (mut parts, part_of) = tree(raw, is_ours).map_err(|part| {
             let what = "its place is not a number, or is far too large";
             Problem::damaged(format!("nodes[{}]", origin[part]), what)
         })?;
+        let memory = &mut self.data.memory;
+        take_volumes(&mut parts, &mut meshes, &part_of, &marked, memory)?;
         for (node, part) in origin.into_iter().zip(part_of) {
             let Some(part) = part else { continue };
             self.part_of_node.insert(node, part);
@@ -634,21 +641,27 @@ impl Reader<'_> {
         Ok((parts, meshes))
     }
 
-    /// The volume that a node carries, when it says one that is right.
-    fn volume(&mut self, node: &json::Node, place: &str) -> Option<Vec3> {
-        let said = said_volume(node.extras.as_deref()?)?;
-        if node.mesh.is_some() || !node.children.is_empty() {
+    /// The box that a node carries, when it says one that is right, and whether its mesh is a volume.
+    fn volume(&mut self, node: &json::Node, place: &str) -> (Option<Vec3>, bool) {
+        let Some(said) = node.extras.as_deref().and_then(said_volume) else {
+            return (None, false);
+        };
+        let is_mark = said.get().trim() == "true";
+        if !node.children.is_empty() || (node.mesh.is_some() && !is_mark) {
             let what = "a volume on a node that shows a mesh or holds others is left out: a volume \
                         is a point";
             self.findings.add(FindingKind::NotRead, place, what);
-            return None;
+            return (None, false);
+        }
+        if is_mark && node.mesh.is_some() {
+            return (None, true);
         }
         let sides = serde_json::from_str::<[f64; 3]>(said.get()).ok();
         let volume = sides.and_then(volume_of);
         if volume.is_none() {
             self.findings.add(FindingKind::Damaged, place, WRONG_VOLUME);
         }
-        volume
+        (volume, false)
     }
 
     fn roots(&mut self) -> Result<Vec<usize>, Problem> {

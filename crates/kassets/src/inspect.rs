@@ -627,13 +627,18 @@ fn others(parts: &[PartFacts], twins: &[Twin], at: usize, is_inside: &[bool]) ->
     format!("×{count}: {}", names.join(", "))
 }
 
-/// Its width, height and depth, as a script gives them.
+/// Its width, height and depth, as a script gives them: those of the box around another shape, which
+/// says its triangles.
 fn volume(part: &PartFacts) -> String {
     let Some(sides) = part.volume else {
         return String::new();
     };
-    let sides = sides.map(length);
-    sides.join(" × ")
+    let sides = sides.map(length).join(" × ");
+    match part.volume_triangles {
+        Some(1) => format!("{sides}, 1 triangle"),
+        Some(count) => format!("{sides}, {count} triangles"),
+        None => sides,
+    }
 }
 
 /// The last step of the path tells apart those of the same name.
@@ -755,6 +760,7 @@ mod tests {
             own_box: None,
             source: None,
             volume: None,
+            volume_triangles: None,
             is_partly_bare: true,
         };
         let said = |complete: bool| {

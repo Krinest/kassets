@@ -11,6 +11,7 @@ use kassets_core::changes::Tint;
 use kassets_core::folder::FolderError;
 use kassets_core::glam::Vec3;
 use kassets_core::made_of::ModelKind;
+use kassets_core::model::Volume;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
 use kassets_core::{Folder, Role, is_texture, unsaved};
@@ -23,8 +24,8 @@ use crate::files::Used;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence, Paint, Part,
-    Placed, Set, Settings, Shape, Valued, held, no_setting,
+    Carried, Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence,
+    Paint, Part, Placed, Set, Settings, Shape, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -430,15 +431,39 @@ pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     )
 }
 
+/// A box when it is given three lengths, else the shape it is given, which is made with the meshes.
 pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
-    let size = ["width", "height", "depth"].map(|name| call.number(name) as f32);
     let name = call.text("name").unwrap_or_default();
-    part_of(lua, desk, name, Vec::new(), Some(Vec3::from_array(size)))
+    let (height, depth) = (call.maybe("height"), call.maybe("depth"));
+    let carried = match call.maybe("shape") {
+        Some(width) => {
+            let (Some(height), Some(depth)) = (height, depth) else {
+                let what = "a box is given its width, its height and its depth";
+                return Err(call.failed(Said::failed(what)));
+            };
+            let size = Vec3::new(width as f32, height as f32, depth as f32);
+            Carried::Given(Volume::Box(size))
+        }
+        None => {
+            if height.is_some() || depth.is_some() {
+                let what = "a shape is given alone: its height and its depth are its own";
+                return Err(call.failed(Said::failed(what)));
+            }
+            Carried::Shape(held::<Shape>(&call.value("shape")).ok_or_else(lost)?)
+        }
+    };
+    part_of(lua, desk, name, Vec::new(), Some(carried))
 }
 
 /// Counted as they are made: a few parts that hold each other twice would be more than any memory
-/// holds.
-fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>, volume: Option<Vec3>) -> Answer {
+/// holds. What a volume is counts in no triangle that is shown.
+fn part_of(
+    lua: &Lua,
+    desk: &Desk,
+    name: &str,
+    things: Vec<Held>,
+    volume: Option<Carried>,
+) -> Answer {
     desk.bench.keep(ONE)?;
     let (mut parts, mut triangles, mut deep) = (1_u64, 0_u64, 0);
     for thing in &things {

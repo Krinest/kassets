@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::changes::{Changes, Tint};
-use kassets_core::glam::Vec3;
 use kassets_core::made_of::ModelKind;
+use kassets_core::model::Volume;
 use kassets_core::solids::{Detail, Place, Solid};
 use kassets_core::{Model as FileShapes, Role};
 use mlua::{
@@ -115,8 +115,16 @@ pub struct Content {
     /// counted. None for the part of a file that is placed, and for those of a script: their rank is
     /// that of where they are.
     pub rank: Option<usize>,
-    /// The box that it carries, in its own space: see [`kassets_core::model::Part::volume`].
-    pub volume: Option<Vec3>,
+    /// What it carries, in its own space: see [`kassets_core::model::Part::volume`].
+    pub volume: Option<Carried>,
+}
+
+/// What a point carries.
+pub enum Carried {
+    /// A box, or what a file that is placed gives.
+    Given(Volume),
+    /// A shape of the script, made with the meshes.
+    Shape(Shape),
 }
 
 pub enum Held {

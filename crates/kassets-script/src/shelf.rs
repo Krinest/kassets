@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use kassets_core::exports::Exports;
 use kassets_core::facts::relative;
-use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::Place;
@@ -27,7 +26,7 @@ use crate::files::Used;
 use crate::library::{DEEPEST, MOST_PARTS, ONE, why_not};
 use crate::lines::{Calls, RanScript};
 use crate::settings::{Setting, met};
-use crate::things::{Content, FileModel, Filed, Grafted, Held, Making, Part, Placed};
+use crate::things::{Carried, Content, FileModel, Filed, Grafted, Held, Making, Part, Placed};
 use crate::words::{nearest, or_which, quoted};
 
 /// The files that a run asks for, whether they can be read or not.
@@ -278,7 +277,10 @@ impl Shelf {
         bench.go_on()?;
         let (reading, _) = reading.corrected(project::size_of(&self.folder, path));
         let model = reading.model;
-        let triangles = model.meshes.iter().map(|it| it.triangle_count() as u64);
+        // Those of the volumes left the meshes, and are kept as they are.
+        let shapes = model.volume_shapes().into_iter().map(|it| &it.mesh);
+        let triangles = model.meshes.iter().chain(shapes);
+        let triangles = triangles.map(|it| it.triangle_count() as u64);
         // What is read, and its copy in the model of the script.
         let weight = weight_of(&model).saturating_mul(2);
         bench.take(triangles.sum(), weight).map_err(|said| Said {
@@ -452,7 +454,12 @@ fn asked_as(from: &Path, script: &Path) -> String {
 
 /// What a model that was read holds, by excess.
 fn weight_of(model: &Model) -> u64 {
-    let surfaces = model.meshes.iter().flat_map(|it| &it.surfaces);
+    let shapes = model.volume_shapes().into_iter().map(|it| &it.mesh);
+    let surfaces = model
+        .meshes
+        .iter()
+        .chain(shapes)
+        .flat_map(|it| &it.surfaces);
     let surfaces = surfaces.map(|it| {
         let uvs: usize = it.uv_sets.iter().map(Vec::len).sum();
         it.positions.len() * 12
@@ -532,7 +539,7 @@ fn part_of_file(
         made[at] = Some(file_part(
             (&part.name, rank),
             place,
-            (things, part.volume),
+            (things, part.volume.clone().map(Carried::Given)),
             calls,
             (parts, triangles, deep + 1),
         ));
@@ -583,7 +590,7 @@ fn part_of_file(
 fn file_part(
     (name, rank): (&str, Option<usize>),
     place: Place,
-    (things, volume): (Vec<Held>, Option<Vec3>),
+    (things, volume): (Vec<Held>, Option<Carried>),
     calls: &Calls,
     (parts, triangles, deep): (u64, u64, usize),
 ) -> Part {
