@@ -704,3 +704,61 @@ fn tab_goes_through_the_list_of_the_exports(cx: &mut TestAppContext) {
     bench.press("escape");
     assert!(!bench.sees("export-do"));
 }
+
+#[gpui_kit::test]
+fn a_model_goes_in_the_folder_of_the_project(cx: &mut TestAppContext) {
+    let export = "[export]\nmodels = \"models\"\n";
+    let files = [("stool.luau", &*a_box("1")), ("kassets.toml", export)];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+
+    // Where it goes is said before, and nothing is written for it.
+    let before = all_of(&folder);
+    bench.click("export-pill");
+    assert_eq!(bench.label("export-place"), "In models/stool");
+    assert_eq!(all_of(&folder), before);
+    bench.click("export-do");
+    assert_eq!(bench.toasts(), ["stool.glb exported | In models/stool"]);
+    let (export, checked) = records(&folder).remove(0);
+    assert_eq!(export.file, "models/stool/stool.glb");
+    assert_eq!(checked.is_current, Ok(true));
+    assert!((width_of(&folder.join("models/stool/stool.glb")) - 1.0).abs() < 1e-4);
+
+    // Undone, the folders that were made for it go too.
+    bench.click("toast-1-action");
+    assert_eq!(all_of(&folder), before);
+}
+
+#[gpui_kit::test]
+fn a_name_is_typed_for_the_folder_of_the_project(cx: &mut TestAppContext) {
+    let export = "[export]\nmodels = \"models\"\n";
+    let files = [("stool.luau", &*a_box("1")), ("kassets.toml", export)];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+
+    // Its folder is not there yet.
+    bench.click("export-pill");
+    bench.click("export-file");
+    bench.press("ctrl-a");
+    bench.write("seat");
+    assert_eq!(bench.label("export-place"), "In models/stool");
+    bench.press("enter");
+    assert!(folder.join("models/stool/seat.glb").is_file());
+    assert_eq!(records(&folder)[0].0.file, "models/stool/seat.glb");
+
+    // A table that is wrong leaves a folder that is chosen, as `--to` does.
+    fs::write(
+        folder.join("kassets.toml"),
+        "[export]\nmodels = \"/models\"\n",
+    )
+    .unwrap();
+    let out = folder.join("out");
+    fs::create_dir(&out).unwrap();
+    bench.click("export-pill");
+    bench.goes_in(out.clone());
+    assert_eq!(bench.label("export-place"), "In out");
+    bench.click("export-do");
+    assert!(out.join("stool.glb").is_file());
+}

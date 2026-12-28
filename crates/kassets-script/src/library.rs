@@ -9,6 +9,10 @@ use std::sync::Arc;
 
 use kassets_core::changes::Tint;
 use kassets_core::folder::FolderError;
+use kassets_core::glam::Vec3;
+use kassets_core::made_of::ModelKind;
+use kassets_core::model::Volume;
+use kassets_core::report::FindingKind;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
 use kassets_core::{Folder, Role, is_texture, unsaved};
 use mlua::{Lua, Result, Table, Value};
@@ -20,8 +24,8 @@ use crate::files::Used;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence, Paint, Part,
-    Placed, Set, Settings, Shape, Valued, held, no_setting,
+    Carried, Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence,
+    Paint, Part, Placed, Set, Settings, Shape, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -159,6 +163,7 @@ fn shape(
         Shape {
             solid,
             paint,
+            insides: Rc::new([]),
             calls,
         },
     )
@@ -202,7 +207,7 @@ pub fn extruded(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let ring: Vec<_> = ring.map(|&[x, y, z, _]| [x, y, z]).collect();
     let (height, round) = (call.number("height"), call.number("round"));
     shape(lua, desk, &call, |budget, detail| {
-        solids::extruded(&ring, height, round, detail, budget)
+        solids::extruded(&ring, call.rings("holes"), height, round, detail, budget)
     })
 }
 
@@ -213,9 +218,27 @@ pub fn skin(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         Some("both") => Open::Both,
         _ => Open::None,
     };
-    shape(lua, desk, &call, |budget, _| {
-        solids::skin(call.rings("rings"), open, budget)
-    })
+    let flip = call.value("flip").as_boolean();
+    let is_sure = Cell::new(true);
+    let made = shape(lua, desk, &call, |budget, _| {
+        let rings = call.rings("rings");
+        let made = match flip {
+            None => solids::skin(rings, open, budget),
+            Some(flip) => solids::flipped_skin(rings, open, flip, budget),
+        };
+        is_sure.set(made.as_ref().is_ok_and(solids::Solid::is_side_sure));
+        made
+    })?;
+    if !is_sure.get() {
+        let kind = FindingKind::SideNotSure;
+        desk.bench.warn(kind, Said {
+            at: place_in(lua),
+            ..Said::failed(
+                "the skin goes through the flat piece that closes it, so its outside may be on the wrong side: look at it, then write flip = true or flip = false in its options",
+            )
+        });
+    }
+    Ok(made)
 }
 
 pub fn ring(lua: &Lua, desk: &Desk, call: Call) -> Answer {
@@ -269,6 +292,58 @@ pub fn warp(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             };
             Ok([x, y, z])
         })
+    })?;
+    give(lua, Shape { solid, ..shape })
+}
+
+pub fn cut(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Some(shape) = held::<Shape>(&call.this) else {
+        return Err(lost());
+    };
+    let [point, way] = ["point", "way"].map(|name| {
+        let numbers = call.numbers(name);
+        [numbers[0], numbers[1], numbers[2]]
+    });
+    let mut insides = shape.insides.to_vec();
+    let mark = match held::<Paint>(&call.value("inside")) {
+        None => 0,
+        Some(Paint(look)) => match insides.iter().position(|known| Rc::ptr_eq(known, &look)) {
+            Some(at) => at + 1,
+            None => {
+                insides.push(look);
+                insides.len()
+            }
+        },
+    };
+    let solid = desk.bench.shape(|budget, _| {
+        let made = shape.solid.cut(point, way, mark as u32, budget);
+        made.map_err(|refusal| call.failed(refusal.into()))
+    })?;
+    match solid {
+        Some(solid) => {
+            let insides = insides.into();
+            give(
+                lua,
+                Shape {
+                    solid,
+                    insides,
+                    ..shape
+                },
+            )
+        }
+        // What is cut by chance may leave nothing, and it is no mistake.
+        None => Ok(Value::Nil),
+    }
+}
+
+pub fn divided(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Some(shape) = held::<Shape>(&call.this) else {
+        return Err(lost());
+    };
+    let length = call.number("length");
+    let solid = desk.bench.shape(|budget, _| {
+        let made = shape.solid.divided(length, budget);
+        made.map_err(|refusal| call.failed(refusal.into()))
     })?;
     give(lua, Shape { solid, ..shape })
 }
@@ -343,16 +418,58 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             ))
         })
     })?;
-    part_of(lua, desk, name, things)
+    part_of(lua, desk, name, things, None)
 }
 
 pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
-    part_of(lua, desk, call.text("name").unwrap_or_default(), Vec::new())
+    part_of(
+        lua,
+        desk,
+        call.text("name").unwrap_or_default(),
+        Vec::new(),
+        None,
+    )
+}
+
+/// A box when it is given three lengths, else the shape it is given, which is made with the meshes.
+pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let name = call.text("name").unwrap_or_default();
+    let (height, depth) = (call.maybe("height"), call.maybe("depth"));
+    let carried = match call.maybe("shape") {
+        Some(width) => {
+            let (Some(height), Some(depth)) = (height, depth) else {
+                let what = "a box is given its width, its height and its depth";
+                return Err(call.failed(Said::failed(what)));
+            };
+            if call.value("convex").as_boolean().is_some() {
+                let what = "\"convex\" is only for a shape: a box is convex already";
+                return Err(call.failed(Said::failed(what)));
+            }
+            let size = Vec3::new(width as f32, height as f32, depth as f32);
+            Carried::Given(Volume::Box(size))
+        }
+        None => {
+            if height.is_some() || depth.is_some() {
+                let what = "a shape is given alone: its height and its depth are its own";
+                return Err(call.failed(Said::failed(what)));
+            }
+            let shape = held::<Shape>(&call.value("shape")).ok_or_else(lost)?;
+            let is_convex = call.value("convex").as_boolean() == Some(true);
+            Carried::Shape { shape, is_convex }
+        }
+    };
+    part_of(lua, desk, name, Vec::new(), Some(carried))
 }
 
 /// Counted as they are made: a few parts that hold each other twice would be more than any memory
-/// holds.
-fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
+/// holds. What a volume is counts in no triangle that is shown.
+fn part_of(
+    lua: &Lua,
+    desk: &Desk,
+    name: &str,
+    things: Vec<Held>,
+    volume: Option<Carried>,
+) -> Answer {
     desk.bench.keep(ONE)?;
     let (mut parts, mut triangles, mut deep) = (1_u64, 0_u64, 0);
     for thing in &things {
@@ -390,6 +507,7 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
             triangles,
             deep,
             rank: None,
+            volume,
         };
         return give(
             lua,
@@ -438,10 +556,16 @@ pub fn named(lua: &Lua, desk: &Desk, call: Call) -> Answer {
 pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let name = call.text("name").unwrap_or_default();
     desk.bench.keep(ONE)?;
+    let strength = call.maybe("strength");
     let mut said = LookSaid {
         pattern: call.maybe("pattern"),
         roughness: call.maybe("roughness"),
         metallic: call.maybe("metallic"),
+        // The same material as one that says nothing, under the same key and in the same bytes.
+        opacity: call.maybe("opacity").filter(|opacity| *opacity != 1.0),
+        cutout: call.maybe("cutout"),
+        // One that says 1 is the one that says nothing, as for the opacity.
+        strength: strength.filter(|strength| *strength != 1.0),
         ..LookSaid::default()
     };
     if let Some(tint) = call.text("tint") {
@@ -451,6 +575,21 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
                 "\"tint\" of ka.material is {tint}: a colour is written \"#8a5a3c\""
             ))
         })?);
+    }
+    if let Some(glow) = call.text("glow") {
+        said.glow = Some(Tint::parse(glow).ok_or_else(|| {
+            let glow = quoted(glow);
+            Said::failed(format!(
+                "\"glow\" of ka.material is {glow}: a colour is written \"#ff9a20\""
+            ))
+        })?);
+    }
+    // Said even when it is 1: the light that it is the strength of is not there.
+    if strength.is_some() && said.glow.is_none() {
+        return Err(Said::failed(format!(
+            "the material {} has \"strength\" and no \"glow\": the colour of the light is \"glow\"",
+            quoted(name)
+        )));
     }
     if let Value::Table(textures) = call.value("texture") {
         for pair in textures.pairs::<Value, Value>() {
@@ -476,6 +615,7 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         }
     }
     said_twice(name, &said)?;
+    seen_through(name, &said)?;
 
     let at = place_in(lua);
     let mut looks = desk.bench.looks.borrow_mut();
@@ -523,6 +663,28 @@ fn said_twice(name: &str, said: &LookSaid) -> std::result::Result<(), Said> {
         ))),
         None => Ok(()),
     }
+}
+
+/// A material is seen through or cut out, and what is cut out is its picture of the colour.
+fn seen_through(name: &str, said: &LookSaid) -> std::result::Result<(), Said> {
+    let Some(cutout) = said.cutout else {
+        return Ok(());
+    };
+    let name = quoted(name);
+    let what = if cutout == 0.0 {
+        "\"cutout\" of ka.material is 0: it would cut nothing, it is over 0".to_owned()
+    } else if said.opacity.is_some() {
+        format!(
+            "the material {name} has \"opacity\" and \"cutout\": it is seen through or cut out, keep one of them"
+        )
+    } else if !said.textures.contains_key(&Role::Colour) {
+        format!(
+            "the material {name} has \"cutout\" and no picture \"color\": the alpha of that picture is what is cut out"
+        )
+    } else {
+        return Ok(());
+    };
+    Err(Said::failed(what))
 }
 
 /// The real path of a picture, by the one a script writes.
@@ -797,8 +959,11 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         given_back: Cell::default(),
         file: None,
     };
+    // The word was checked.
+    let kind = call.text("kind").and_then(ModelKind::of_word);
     let making = Making {
         settings,
+        kind,
         make: Some(make),
         home: Rc::new(home),
     };
@@ -823,6 +988,7 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     let making = Making {
         settings: Vec::new(),
+        kind: None,
         make: None,
         home: Rc::new(home),
     };

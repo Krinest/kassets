@@ -36,6 +36,7 @@ fn model(width: f32) -> Model {
             local: Mat4::IDENTITY,
             world: Mat4::IDENTITY,
             mesh: Some(0),
+            volume: None,
         }],
         meshes: vec![Mesh {
             name: String::new(),
@@ -202,7 +203,8 @@ fn a_record_says_what_went_in() {
     assert!(lines[5].starts_with("made = \"") && lines[6].starts_with("content = \""));
     assert_eq!(lines[7], format!("size = {}", glb.len()));
     let end = "sources = [\n  \"furniture/caster.luau\",\n  \"furniture/chair.luau\",\n  \
-               \"furniture/fabric.png\",\n  \"furniture/gone.png\",\n]\n\n[settings]\nwidth = 0.62\n";
+               \"furniture/fabric.png\",\n  \"furniture/gone.png\",\n]\nparts = [\n  \"chair\",\n]\n\n\
+               [settings]\nwidth = 0.62\n";
     assert!(text.ends_with(end), "{text}");
     // Nothing of the project is in the file.
     let holds = |what: &[u8]| glb.windows(what.len()).any(|it| it == what);
@@ -899,7 +901,7 @@ fn another_writing_has_another_version() {
     };
     let hash = hash_of(&bytes);
     assert!(
-        (MADE_BY, hash) == (5, 0x6b08_8252_a3e9_1233),
+        (MADE_BY, hash) == (6, 0x6b08_8252_a3e9_1233),
         "it is now ({MADE_BY}, {hash:#018x})"
     );
 
@@ -911,7 +913,7 @@ fn another_writing_has_another_version() {
     assert_eq!(pictures.len(), 1);
     let hash = hash_of(&[fs::read(path).unwrap(), fs::read(&pictures[0]).unwrap()].concat());
     assert!(
-        (MADE_BY, hash) == (5, 0x4896_dbdc_e121_26a7),
+        (MADE_BY, hash) == (6, 0x4896_dbdc_e121_26a7),
         "of an FBX, it is now ({MADE_BY}, {hash:#018x})"
     );
 }
@@ -1057,4 +1059,123 @@ fn an_fbx_that_cannot_be_whole_is_not_written() {
     assert!(matches!(refused, ExportError::Foreign(_)), "{refused:?}");
     assert_eq!(project.files(), before);
     assert!(!project.at("furniture/chair_textures").exists());
+}
+
+#[test]
+fn a_picture_that_another_export_lists_is_not_taken_back() {
+    let project = Project::new();
+    project.put(
+        "kassets.toml",
+        "[export]\nmodels = \"models\"\nformat = \"fbx\"\n",
+    );
+    let (exports, origin) = (project.exports(), project.plain());
+    let first = exports
+        .write(&origin, "models/chair/chair.fbx", None, &painted(90))
+        .unwrap();
+    let pictures = project.pictures("models/chair/textures");
+    assert_eq!(pictures.len(), 1);
+    // The other one has the same picture: it is not written again.
+    exports
+        .write(&origin, "models/chair/seat.fbx", None, &painted(90))
+        .unwrap();
+    assert_eq!(project.pictures("models/chair/textures"), pictures);
+
+    exports.take_back(&first.undo).unwrap();
+    assert!(!project.at("models/chair/chair.fbx").exists());
+    assert!(pictures[0].is_file());
+    assert_eq!(project.one(), CURRENT);
+}
+
+#[test]
+fn an_export_out_of_the_project_is_taken_back_with_its_folders() {
+    let home = TempDir::new().unwrap();
+    let root = fs::canonicalize(home.path()).unwrap();
+    fs::create_dir(root.join(".git")).unwrap();
+    let kit = root.join("kit");
+    fs::create_dir(&kit).unwrap();
+    let export = "[export]\nmodels = \"../Assets/Models\"\nformat = \"fbx\"\n";
+    fs::write(kit.join("kassets.toml"), export).unwrap();
+    let script = kit.join("chair.luau");
+    fs::write(&script, "a chair").unwrap();
+    let exports = Exports::of(&Folder::open(&kit).unwrap()).unwrap();
+    let inputs = Inputs {
+        script: &script,
+        variant: None,
+        settings: &Choices::default(),
+        detail: Detail::Fine,
+        files: &[],
+    };
+    let origin = exports.origin(&inputs).unwrap();
+    let file = exports.default_file(&script, None, Detail::Fine).unwrap();
+    assert_eq!(file, "../Assets/Models/chair/chair.fbx");
+    let written = exports.write(&origin, &file, None, &painted(90)).unwrap();
+    assert!(root.join("Assets/Models/chair/textures").is_dir());
+
+    exports.take_back(&written.undo).unwrap();
+    assert!(!root.join("Assets").exists());
+    assert!(!kit.join("kassets").exists());
+}
+
+impl Project {
+    /// Writes a model over the export of [`FILE`], as the command does it.
+    fn export_model(&self, model: &Model) -> Written {
+        let (exports, origin) = (self.exports(), self.plain());
+        let (file, before) = exports.target(&origin, FILE, true).unwrap();
+        exports
+            .write(&origin, &file, before.as_ref(), model)
+            .unwrap()
+    }
+
+    fn record_of(&self, written: &Written) -> String {
+        fs::read_to_string(self.at(&written.export.record_path())).unwrap()
+    }
+}
+
+#[test]
+fn the_names_of_the_parts_are_left_out_of_a_record_they_would_make_too_large() {
+    let project = Project::new();
+    project.export(&project.plain(), FILE, 1.0).unwrap();
+    let mut many = model(1.0);
+    for rank in 0..20_000 {
+        many.parts.push(Part {
+            name: format!("{rank:05}{}", "-".repeat(60)),
+            rank: 1,
+            parent: None,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh: None,
+            volume: None,
+        });
+    }
+    let written = project.export_model(&many);
+    // Nothing is said of them.
+    assert!(written.parts_gone.is_empty());
+    let record = project.record_of(&written);
+    assert!(!record.contains("parts"), "{} bytes", record.len());
+    assert_eq!(project.one(), CURRENT);
+}
+
+#[test]
+fn a_model_without_named_parts_leaves_an_empty_list() {
+    let project = Project::new();
+    project.export(&project.plain(), FILE, 1.0).unwrap();
+    let unnamed = |width: f32| {
+        let mut model = model(width);
+        model.parts[0].name = String::new();
+        model
+    };
+    let written = project.export_model(&unnamed(2.0));
+    assert_eq!(written.parts_gone, ["chair"]);
+    let record = project.record_of(&written);
+    assert!(record.contains("\nparts = []\n"), "{record}");
+    // It is said once.
+    let written = project.export_model(&unnamed(3.0));
+    assert!(written.parts_gone.is_empty());
+    assert!(project.record_of(&written).contains("\nparts = []\n"));
+
+    // Without names before and now, there is no list.
+    let project = Project::new();
+    project.export_model(&unnamed(1.0));
+    let written = project.export_model(&unnamed(2.0));
+    assert!(!project.record_of(&written).contains("parts"));
 }

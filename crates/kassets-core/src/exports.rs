@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io;
-use std::path::{Path, PathBuf, absolute};
+use std::path::{Component, Path, PathBuf, absolute};
 use std::time::SystemTime;
 use std::{fmt, mem, str};
 
@@ -23,8 +23,11 @@ use crate::folder::{FolderError, read_at_most};
 use crate::glb::disk::{Document, folder_of};
 use crate::glb::{self, WriteError};
 use crate::kept::{self, Files};
+use crate::model::Volumes;
 use crate::own_file::refusal;
+use crate::project::Exported;
 use crate::rewrite::{self, Step, Stopped, Why};
+use crate::scripts::is_script;
 use crate::solids::Detail;
 use crate::variants::{VARIANTS, Variant, VariantError, Variants};
 use crate::{Folder, Limits, Model, fbx, has_extension, is_fbx, is_model, project, trials};
@@ -38,7 +41,7 @@ pub const EXPORTS: &str = "kassets/exports";
 /// the number of each export, so raising it makes all of them out of date. It is raised when the same
 /// script gives another file, and only then: two tests hold it to what is made, in `tests/solids.rs` and
 /// `tests/exports.rs`.
-pub const MADE_BY: u32 = 5;
+pub const MADE_BY: u32 = 6;
 
 const FILE: &str = "file";
 const SCRIPT: &str = "script";
@@ -49,6 +52,12 @@ const CONTENT: &str = "content";
 const SIZE: &str = "size";
 const SOURCES: &str = "sources";
 const PICTURES: &str = "pictures";
+const PARTS: &str = "parts";
+/// What a beta of 1.2 wrote for an export in pieces, which is no longer made.
+const PIECES: &str = "pieces";
+
+/// Where the pictures of an FBX are, beside it, in the folder of the models.
+const TEXTURES: &str = "textures";
 
 const FINE: &str = "fine";
 const LIGHT: &str = "light";
@@ -66,6 +75,23 @@ pub struct Exports {
     /// The root of the project, and the opened folder.
     root: String,
     opened: String,
+    /// Where the models that nobody names go, when the project says it, or why it cannot be.
+    models: Result<Option<Models>, String>,
+    /// The format of those models.
+    is_fbx: bool,
+    /// How every file of the project holds its volumes. Not when the table is not understood: none is
+    /// then said out of date for it, nor written again without them.
+    volumes: Result<Volumes, String>,
+}
+
+/// The folder of the models of a project.
+#[derive(Clone, Debug)]
+struct Models {
+    /// As a record says it: from the root of the project, with `/`, and `..` when it is out of it.
+    said: String,
+    /// Its whole path, without `..` and through no link.
+    whole: PathBuf,
+    is_out: bool,
 }
 
 /// An export, as its record says it.
@@ -74,7 +100,8 @@ pub struct Export {
     /// The name of its record, without `.toml`: what tells it from the others.
     pub record: String,
     /// Where it was written. Like all the paths here, it goes from the root of the project, with `/`
-    /// between the folders, and does not leave it.
+    /// between the folders, and does not leave it, but for the folder of the models: when that is out of
+    /// the project, its path starts with `..`.
     pub file: String,
     pub script: String,
     /// The name of the file of its variant, without `.toml`.
@@ -90,6 +117,8 @@ pub struct Export {
     sources: BTreeSet<String>,
     /// Those that are beside the file, from its folder. They are looked for where the file is now.
     pictures: BTreeSet<String>,
+    /// The names of the parts that were written, as an engine finds them. None in a record of 1.1.
+    parts: Option<BTreeSet<String>>,
     bytes: Vec<u8>,
 }
 
@@ -199,6 +228,9 @@ pub struct Written {
     /// What the file does not hold as the model does, one sentence each.
     pub lost: Vec<String>,
     pub undo: Undo,
+    /// The names of the parts that the file of before had and this one has not: what an engine added to
+    /// them has nothing left to hold to. Empty when its record did not say them.
+    pub parts_gone: Vec<String>,
 }
 
 /// What it takes to put the disk back as it was before some exports. It holds what was in their files,
@@ -241,6 +273,10 @@ pub enum ExportError {
     Model(WriteError),
     /// The file ends neither with `.glb` nor with `.fbx`.
     Format(String),
+    /// Where the project puts its models cannot be, and why.
+    Models(String),
+    /// These two scripts, from the root of the project, would have their models in one folder.
+    Same(String, String),
     /// Its folder is not there.
     Folder(PathBuf, io::Error),
     /// The file is the export of something else, or was made with other settings.
@@ -282,6 +318,12 @@ impl fmt::Display for ExportError {
             Self::Format(_) => {
                 f.write_str("only GLB and FBX are written: the name ends with .glb or .fbx")
             }
+            Self::Models(why) => f.write_str(why),
+            Self::Same(one, other) => write!(
+                f,
+                "{one} and {other} would have their models in one folder, letter case aside: one of \
+                 them is to be renamed"
+            ),
             Self::Folder(path, error) => write!(f, "the folder {}: {error}", path.display()),
             Self::Taken(by) => {
                 write!(f, "it is the export of {}", by.script)?;
@@ -376,15 +418,51 @@ pub fn check_format(file: &Path) -> Result<(), ExportError> {
     }
 }
 
-/// The model in the format of a file: a GLB holds its pictures, an FBX has them beside.
-fn document(file: &Path, model: &Model) -> Result<Document, ExportError> {
-    check_format(file)?;
-    let made = if is_fbx(file) {
-        fbx::document(model, &folder_of(file).unwrap_or_default())
-    } else {
-        glb::document(model)
-    };
-    made.map_err(ExportError::Model)
+/// What an export puts on the disk. The paths go from the folder of its file.
+struct Out {
+    bytes: Vec<u8>,
+    /// Their names hold a number of their content: they are never written over.
+    pictures: Vec<(String, Vec<u8>)>,
+    /// The names of its parts, as they are written.
+    parts: BTreeSet<String>,
+    lost: Vec<String>,
+}
+
+impl Out {
+    /// `pictures` is the folder of those of an FBX, beside it.
+    fn of_model(
+        file: &Path,
+        model: &Model,
+        pictures: &str,
+        volumes: Volumes,
+    ) -> Result<Self, ExportError> {
+        check_format(file)?;
+        if volumes == Volumes::Meshes
+            && let Some((_, what)) = model.same_volumes()
+        {
+            return Err(ExportError::Model(WriteError::Model(what)));
+        }
+        let made = if is_fbx(file) {
+            fbx::document(model, pictures, volumes)
+        } else {
+            glb::document(model, volumes)
+        };
+        let Document {
+            bytes,
+            beside,
+            lost,
+        } = made.map_err(ExportError::Model)?;
+        let beside = beside.into_iter();
+        let beside = beside.map(|(name, bytes)| (format!("{pictures}/{name}"), bytes));
+        // The writers keep the names as they are, those that two parts share too.
+        let parts = model.parts.iter().map(|part| part.name.clone());
+        Ok(Self {
+            bytes,
+            pictures: beside.collect(),
+            parts: parts.filter(|name| !name.is_empty()).collect(),
+            lost,
+        })
+    }
 }
 
 impl Exports {
@@ -392,17 +470,91 @@ impl Exports {
     pub fn of(opened: &Folder) -> Result<Self, KeptError> {
         let project = project::open(opened)?;
         let whole = |folder: &Folder| folder.root().to_str().map(str::to_owned);
+        let (models, is_fbx, volumes) = match project::exported(&project) {
+            Ok(Exported {
+                models,
+                is_fbx,
+                volumes,
+            }) => {
+                let models = models.map(|it| models_at(project.root(), &it));
+                (models.transpose(), is_fbx, Ok(volumes))
+            }
+            Err(error) => {
+                let why = format!("{}: {error}", project::FILE);
+                (Err(why.clone()), false, Err(why))
+            }
+        };
         Ok(Self {
             root: whole(&project).ok_or(KeptError::NotUtf8)?,
             opened: whole(opened).ok_or(KeptError::NotUtf8)?,
             files: Files::new(project.root(), EXPORTS, "export"),
             project,
+            models,
+            is_fbx,
+            volumes,
         })
     }
 
     /// The root of the project.
     pub fn root(&self) -> &Path {
         self.project.root()
+    }
+
+    /// How the project says its files hold the volumes, or why nobody can tell.
+    pub fn volumes(&self) -> Result<Volumes, String> {
+        self.volumes.clone()
+    }
+
+    /// How the file of a model holds its volumes. When the table is not understood, one that has some is
+    /// not written: as points, they would be lost.
+    pub fn volumes_of(&self, model: &Model) -> Result<Volumes, ExportError> {
+        match &self.volumes {
+            Ok(volumes) => Ok(*volumes),
+            Err(why) if model.parts.iter().any(|it| it.volume.is_some()) => {
+                let why = format!("{why}: its volumes would be points, and it is not written");
+                Err(ExportError::Models(why))
+            }
+            Err(_) => Ok(Volumes::default()),
+        }
+    }
+
+    /// The whole path of a file that a record says: from the root of the project, or in the folder of
+    /// the models when that is out of it.
+    pub fn whole(&self, file: &str) -> PathBuf {
+        match self.out_in_models(file) {
+            Some((models, rest)) => models.whole.join(rest),
+            None => self.root().join(file),
+        }
+    }
+
+    /// The folder of the models, when it is out of the project, and the rest of the path of one of its
+    /// files.
+    fn out_in_models<'a>(&self, file: &'a str) -> Option<(&Models, &'a str)> {
+        let models = self.models.as_ref().ok()?.as_ref()?;
+        let rest = file.strip_prefix(&models.said)?.strip_prefix('/')?;
+        models.is_out.then_some((models, rest))
+    }
+
+    /// How the folder of the models is said in a record, when it is out of the project: what the
+    /// records may name out of it.
+    fn out(&self) -> Option<&str> {
+        let models = self.models.as_ref().ok()?.as_ref()?;
+        models.is_out.then_some(models.said.as_str())
+    }
+
+    /// Whether a file, as a record says it, is in the folder of the models.
+    fn is_in_models(&self, file: &str) -> bool {
+        let models = self.models.as_ref().ok().and_then(Option::as_ref);
+        let rest = models.and_then(|it| file.strip_prefix(&it.said)?.strip_prefix('/'));
+        rest.is_some()
+    }
+
+    /// The numbers of the files that the records say.
+    fn contents(&self) -> Contents<'_> {
+        Contents::of(
+            &self.project,
+            self.models.as_ref().ok().and_then(Option::as_ref),
+        )
     }
 
     /// All those of the project.
@@ -422,7 +574,7 @@ impl Exports {
             let read = kept::file_at(&path).and_then(|record| {
                 let bytes = self.files.bytes_of(record)?;
                 held += bytes.len();
-                Ok(understood(record, bytes)?)
+                Ok(understood(record, bytes, self.out())?)
             });
             match read {
                 Ok(export) => listed.exports.push(export),
@@ -440,7 +592,7 @@ impl Exports {
 
     /// What there is to say of each export of a list, in its order. Nothing is run nor written.
     pub fn check(&self, listed: &Listed) -> Vec<Checked> {
-        let mut contents = Contents::of(&self.project);
+        let mut contents = self.contents();
         let all: Vec<&Export> = listed.exports.iter().collect();
         let checked = self.look_at(&all, &mut contents);
         let (current, mut places): (Vec<_>, Vec<_>) = checked
@@ -463,7 +615,7 @@ impl Exports {
     pub fn filed(&self, listed: &Listed, numbers: &mut Numbers) -> Filed {
         let mut contents = Contents {
             before: mem::take(numbers),
-            ..Contents::of(&self.project)
+            ..self.contents()
         };
         let places = listed.exports.iter();
         let places = places.map(|export| self.place_of(export, &mut contents));
@@ -489,26 +641,26 @@ impl Exports {
 
     fn one_by_one(&self, listed: &Listed, places: &[Place]) -> Filed {
         // Without a script when it is not sure.
-        let mut found: HashMap<&str, Option<&str>> = HashMap::new();
+        let mut found: HashMap<String, Option<&str>> = HashMap::new();
         for (export, place) in listed.exports.iter().zip(places) {
             let (file, script) = match place {
                 Place::There => (&export.file, Some(&*export.script)),
                 Place::Moved(to) => (to, Some(&*export.script)),
                 Place::Changed | Place::Several(_) | Place::Gone => (&export.file, None),
             };
-            let known = found.entry(file);
+            let known = found.entry(file.to_owned());
             known.and_modify(|it| *it = None).or_insert(script);
         }
         let found = found.into_iter();
         found
-            .filter_map(|(file, script)| Some((self.whole(file), self.whole(script?))))
+            .filter_map(|(file, script)| Some((self.whole(&file), self.whole(script?))))
             .collect()
     }
 
     /// The same for those of one script, which is a path of the project. What went in the others is not
     /// read, unless a file has to be looked for: it may be the one of another export.
     pub fn check_of(&self, listed: &Listed, script: &str) -> Vec<(Export, Checked)> {
-        let mut contents = Contents::of(&self.project);
+        let mut contents = self.contents();
         let is_of_it = |export: &&Export| export.script == script;
         let mine: Vec<&Export> = listed.exports.iter().filter(is_of_it).collect();
         let checked = self.look_at(&mine, &mut contents);
@@ -518,8 +670,11 @@ impl Exports {
             return mine.map(|(export, it)| (export.clone(), it)).collect();
         }
         let mine = mine.into_iter().zip(checked);
-        mine.map(|(export, it)| (export.clone(), self.with_pictures(export, it)))
-            .collect()
+        mine.map(|(export, it)| {
+            let it = self.with_pictures(export, it);
+            (export.clone(), it)
+        })
+        .collect()
     }
 
     /// An export that lacks one of its pictures is to be made again. They are looked for beside the
@@ -531,8 +686,10 @@ impl Exports {
             Place::Changed | Place::Several(_) | Place::Gone => return checked,
         };
         let file = self.whole(file);
-        let mut pictures = export.pictures.iter();
-        let is_whole = pictures.all(|picture| file.with_file_name(picture).is_file());
+        let is_whole = export
+            .pictures
+            .iter()
+            .all(|it| file.with_file_name(it).is_file());
         match checked.is_current {
             Ok(true) if !is_whole => Checked {
                 is_current: Ok(false),
@@ -582,6 +739,7 @@ impl Exports {
             &export.settings,
             export.detail,
             &export.sources,
+            self.volumes.clone()?,
         );
         match made {
             Ok(made) => Ok(made == export.made),
@@ -630,25 +788,44 @@ impl Exports {
             .filter(|(_, place)| **place == Place::There)
             .map(|(export, _)| export.file.as_str())
             .collect();
-        let models = self.project.listed_again().models();
-        if sizes.is_empty() || models.cut || !models.unread.is_empty() {
+        if sizes.is_empty() {
             return;
         }
-        let mut found: HashMap<String, BTreeSet<String>> = HashMap::new();
-        for model in models.files.iter().filter(|it| check_format(it).is_ok()) {
-            // One that a link leads to is there twice.
-            let Ok(real) = self.project.locate(model) else {
-                continue;
-            };
-            let is_of_size = fs::metadata(&real).is_ok_and(|it| sizes.contains(&it.len()));
-            let Some(file) = kept::path_in(self.root(), &real).filter(|_| is_of_size) else {
-                continue;
-            };
-            if known.contains(file.as_str()) {
-                continue;
+        let mut folders = vec![(self.project.listed_again(), None)];
+        // People move files in an engine: one may be in the folder of the models, out of the project.
+        let models = self.models.as_ref().ok().and_then(Option::as_ref);
+        if let Some(models) = models.filter(|it| it.is_out) {
+            let (entries, depth) = self.project.search_limits();
+            if let Ok(folder) = Folder::open(&models.whole) {
+                folders.push((folder.searching_at_most(entries, depth), Some(models)));
             }
-            if let Ok(Some(number)) = contents.number(&file) {
-                found.entry(number).or_default().insert(file);
+        }
+        let mut found: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for (folder, out) in folders {
+            let listed = folder.models();
+            if listed.cut || !listed.unread.is_empty() {
+                return;
+            }
+            for model in listed.files.iter().filter(|it| check_format(it).is_ok()) {
+                // One that a link leads to is there twice.
+                let Ok(real) = folder.locate(model) else {
+                    continue;
+                };
+                let is_of_size = fs::metadata(&real).is_ok_and(|it| sizes.contains(&it.len()));
+                let file = match out {
+                    None => kept::path_in(self.root(), &real),
+                    Some(models) => kept::path_in(&models.whole, &real)
+                        .map(|it| format!("{}/{it}", models.said)),
+                };
+                let Some(file) = file.filter(|_| is_of_size) else {
+                    continue;
+                };
+                if known.contains(file.as_str()) {
+                    continue;
+                }
+                if let Ok(Some(number)) = contents.number(&file) {
+                    found.entry(number).or_default().insert(file);
+                }
             }
         }
         for (export, place) in listed.exports.iter().zip(places) {
@@ -692,11 +869,13 @@ impl Exports {
             }
         }
         let made = made(
-            &mut Contents::of(&self.project),
+            &mut self.contents(),
             inputs.variant.map(|it| it.number.as_str()),
             inputs.settings,
             inputs.detail,
             &sources,
+            // A model without volumes is written whatever the table says of them: see `write`.
+            self.volumes.clone().unwrap_or_default(),
         );
         Ok(Origin {
             script: kept::path_in(self.root(), inputs.script).ok_or(KeptError::NotUtf8)?,
@@ -710,13 +889,65 @@ impl Exports {
     }
 
     /// Where a script is exported when nothing else is said: beside it, `chair.glb`, or
-    /// `chair-meeting-room-light.glb`.
+    /// `chair-meeting-room-light.glb`. When the project says where its models go, in a folder of its
+    /// own there, after the folders of the scripts: `<models>/parts/Tyre/Tyre.fbx`. The format is the one
+    /// the project says, or GLB.
     pub fn default_file(
         &self,
         script: &Path,
         variant: Option<&Variant>,
         detail: Detail,
-    ) -> Result<String, KeptError> {
+    ) -> Result<String, ExportError> {
+        let name = self.default_name(script, variant, detail)?;
+        let models = self
+            .models
+            .as_ref()
+            .map_err(|why| ExportError::Models(why.clone()))?;
+        let Some(models) = models else {
+            let file = script.with_file_name(name);
+            return Ok(kept::path_in(self.root(), &file).ok_or(KeptError::NotUtf8)?);
+        };
+        let listed = self.project.listed_again().models_and_scripts().files;
+        let scripts: Vec<&PathBuf> = listed.iter().filter(|it| is_script(it)).collect();
+        // A folder that has a script of its name takes the spelling of that script, for all that is
+        // in it: two spellings would be two folders on one disk, and one on another.
+        let mut spellings = HashMap::new();
+        for other in &scripts {
+            let path = kept::path_in(self.root(), other).unwrap_or_default();
+            let (Some((folder, _)), Ok(name)) = (path.rsplit_once('/'), kept::file_at(other))
+            else {
+                continue;
+            };
+            let last = folder.rsplit('/').next().unwrap_or_default();
+            if one_case(last) == one_case(name) {
+                spellings.insert(folder.to_owned(), name.to_owned());
+            }
+        }
+        let folder = self.model_folder(script, &spellings)?;
+        let one = one_case(&folder);
+        for other in scripts {
+            let is_same = fs::canonicalize(other).is_ok_and(|it| it == script);
+            if !is_same
+                && self
+                    .model_folder(other, &spellings)
+                    .is_ok_and(|it| one_case(&it) == one)
+            {
+                let path = |it: &Path| kept::path_in(self.root(), it).unwrap_or_default();
+                return Err(ExportError::Same(path(script), path(other)));
+            }
+        }
+        let steps = [models.said.as_str(), &folder, &name];
+        let steps = steps.into_iter().filter(|it| !it.is_empty());
+        Ok(steps.collect::<Vec<_>>().join("/"))
+    }
+
+    /// The name of the file of [`Self::default_file`], without its folder.
+    pub fn default_name(
+        &self,
+        script: &Path,
+        variant: Option<&Variant>,
+        detail: Detail,
+    ) -> Result<String, ExportError> {
         let mut name = kept::file_at(script)?.to_owned();
         if let Some(variant) = variant {
             name.push('-');
@@ -725,12 +956,43 @@ impl Exports {
         if detail == Detail::Light {
             name.push_str("-light");
         }
-        let file = script.with_file_name(format!("{name}.glb"));
-        kept::path_in(self.root(), &file).ok_or(KeptError::NotUtf8)
+        name.push_str(if self.is_fbx { ".fbx" } else { ".glb" });
+        Ok(name)
     }
 
-    /// The path in the project of a file that somebody named, which may not be there. None when it is
-    /// out of the project: such a file has no record. No link leads out of the project.
+    /// The folder of the models of a script, from that of all the models: those of the script, each
+    /// with the spelling it is given, then one of its name, unless the last one has it already, letter
+    /// case aside.
+    fn model_folder(
+        &self,
+        script: &Path,
+        spellings: &HashMap<String, String>,
+    ) -> Result<String, KeptError> {
+        let name = kept::file_at(script)?;
+        let path = kept::path_in(self.root(), script).ok_or(KeptError::NotUtf8)?;
+        let mut folders: Vec<&str> = path.split('/').collect();
+        folders.pop();
+        let mut steps = Vec::new();
+        for end in 1..=folders.len() {
+            let folder = folders[..end].join("/");
+            let step = spellings
+                .get(&folder)
+                .map_or(folders[end - 1], String::as_str);
+            steps.push(step);
+        }
+        if steps
+            .last()
+            .is_some_and(|last| one_case(last) == one_case(name))
+        {
+            steps.pop();
+        }
+        steps.push(name);
+        Ok(steps.join("/"))
+    }
+
+    /// The path in the project of a file that somebody named, which may not be there, or in the folder
+    /// of its models. None when it is out of both: such a file has no record. No link leads out of the
+    /// project.
     pub fn file_at(&self, path: &Path) -> Result<Option<String>, ExportError> {
         check_format(path)?;
         let whole = absolute(path).map_err(KeptError::from)?;
@@ -752,10 +1014,15 @@ impl Exports {
         if real.is_symlink() {
             return Err(KeptError::Link(real).into());
         }
-        if !real.starts_with(self.root()) {
-            return Ok(None);
-        }
-        let file = kept::path_in(self.root(), &real);
+        let out = self.models.as_ref().ok().and_then(Option::as_ref);
+        let out = out.filter(|it| it.is_out && real.starts_with(&it.whole));
+        let file = match out {
+            Some(models) => {
+                kept::path_in(&models.whole, &real).map(|it| format!("{}/{it}", models.said))
+            }
+            None if real.starts_with(self.root()) => kept::path_in(self.root(), &real),
+            None => return Ok(None),
+        };
         Ok(Some(file.ok_or(KeptError::NotUtf8)?))
     }
 
@@ -768,7 +1035,7 @@ impl Exports {
         file: &str,
         is_named: bool,
     ) -> Result<Option<Export>, ExportError> {
-        let Some(export) = claimed(self.list()?, file)? else {
+        let Some(export) = claimed(self.list()?, file, self.out())? else {
             return Ok(None);
         };
         if !origin.takes_over(&export, is_named) {
@@ -835,44 +1102,75 @@ impl Exports {
         model: &Model,
         meanwhile: impl FnMut(&Path),
     ) -> Result<Written, ExportError> {
-        let Document {
+        // Beside each model, in the folder of the models, the pictures of all of them are in one: their
+        // names hold a number of their content, and none takes the place of another.
+        let is_in_models = self.is_in_models(file);
+        let pictures = match is_in_models {
+            true => TEXTURES.to_owned(),
+            false => folder_of(Path::new(file)).unwrap_or_default(),
+        };
+        let Out {
             bytes,
-            beside,
+            pictures: beside,
+            parts,
             lost,
-        } = document(Path::new(file), model)?;
+        } = Out::of_model(Path::new(file), model, &pictures, self.volumes_of(model)?)?;
         // From the folder of the file, then from the root of the project.
-        let folder = folder_of(Path::new(file)).unwrap_or_default();
-        let pictures = beside.iter().map(|(name, _)| format!("{folder}/{name}"));
-        let pictures: BTreeSet<String> = pictures.collect();
-        let folder = Path::new(file).with_file_name(folder);
-        let folder = folder.to_str().ok_or(KeptError::NotUtf8)?;
-        let mut to_make = vec![EXPORTS];
-        to_make.extend((!beside.is_empty()).then_some(folder));
-        let folders = kept::not_there(self.root(), &to_make);
-        kept::or_no_folder(self.root(), &to_make, || {
+        let pictures: BTreeSet<String> = beside.iter().map(|(path, _)| path.clone()).collect();
+        let from_root = |path: &str| {
+            let path = Path::new(file).with_file_name(path);
+            path.to_str().map(str::to_owned).ok_or(KeptError::NotUtf8)
+        };
+        let path = self.whole(file);
+        let mut folders = vec![self.root().join(EXPORTS)];
+        // Only the folder of the models is made: another file goes in a folder that is there.
+        if is_in_models {
+            folders.extend(path.parent().map(Path::to_owned));
+        }
+        for (name, _) in &beside {
+            folders.extend(self.whole(&from_root(name)?).parent().map(Path::to_owned));
+        }
+        // Those above them too: the folder of the models may not be there yet.
+        let made = kept::missing(&folders);
+        let done = (|| -> Result<Written, ExportError> {
             let _lock = self.lock()?;
             self.is_still(before, file)?;
             if let Some(other) = before.filter(|it| !origin.is_of(it)) {
                 return Err(ExportError::Taken(Box::new(other.clone())));
             }
-            let path = self.whole(file);
+            if !is_in_models {
+                is_no_link(path.parent().unwrap_or(&path))?;
+            }
+            for folder in &folders[1..] {
+                self.make_folder(folder)?;
+            }
             let there = self.bytes_at(&path)?;
             match &there {
                 None => is_alone(&path)?,
                 Some(there) if *there == bytes => {}
-                Some(there) => {
-                    let mut number = Number::default();
-                    number.add(there);
-                    let number = number.digits();
-                    match before {
-                        Some(before) if before.content == number => {}
-                        Some(_) => return Err(ExportError::NotAsWritten(file.to_owned())),
-                        None => return Err(ExportError::Foreign(file.to_owned())),
-                    }
-                }
+                Some(there) => match before {
+                    Some(before) if before.content == number_of(there) => {}
+                    Some(_) => return Err(ExportError::NotAsWritten(file.to_owned())),
+                    None => return Err(ExportError::Foreign(file.to_owned())),
+                },
             }
 
-            let text = text_of(origin, file, before, &bytes, &pictures)?;
+            let mut steps = Vec::with_capacity(beside.len() + 2);
+            for (name, picture) in beside {
+                let at = from_root(&name)?;
+                let picture_path = self.whole(&at);
+                let there = self.bytes_at(&picture_path)?;
+                if there.as_ref().is_some_and(|there| *there != picture) {
+                    return Err(ExportError::Picture(at));
+                }
+                steps.push(Step {
+                    path: picture_path,
+                    before: there,
+                    after: Some(picture),
+                });
+            }
+
+            let text = text_of(origin, file, before, &bytes, &pictures, &parts)?;
             let record = match before {
                 Some(before) => before.record.clone(),
                 None => {
@@ -881,23 +1179,10 @@ impl Exports {
                 }
             };
             // Before it is there: what would not be read again is not written.
-            let export = understood(&record, text.into_bytes())?;
-            let mut steps = Vec::with_capacity(beside.len() + 2);
-            for (name, picture) in beside {
-                let path = kept::make_folder(self.root(), folder)?.join(&name);
-                let there = self.bytes_at(&path)?;
-                if there.as_ref().is_some_and(|there| *there != picture) {
-                    return Err(ExportError::Picture(format!("{folder}/{name}")));
-                }
-                steps.push(Step {
-                    path,
-                    before: there,
-                    after: Some(picture),
-                });
-            }
+            let export = understood(&record, text.into_bytes(), self.out())?;
             steps.extend([
                 Step {
-                    path,
+                    path: path.clone(),
                     before: there,
                     after: Some(bytes),
                 },
@@ -912,13 +1197,56 @@ impl Exports {
                 .filter(|step| step.before != step.after)
                 .collect();
             rewrite::all_with(&steps, meanwhile)?;
+            // Nothing is said of them when the record cannot hold their names.
+            let was = before.and_then(|it| it.parts.as_ref());
+            let was = was.filter(|_| export.parts.is_some());
+            let gone = was.into_iter().flatten().filter(|it| !parts.contains(*it));
             Ok(Written {
                 export,
                 is_unchanged: steps.is_empty(),
                 lost,
-                undo: Undo { steps, folders },
+                undo: Undo {
+                    steps,
+                    folders: made.clone(),
+                },
+                parts_gone: gone.cloned().collect(),
             })
-        })
+        })();
+        if done.is_err() {
+            kept::remove_empty(&made);
+        }
+        done
+    }
+
+    /// Makes a folder where a file of an export goes, with those above it that are not there. The one
+    /// that holds them is no link, nor are they once made.
+    fn make_folder(&self, folder: &Path) -> Result<(), ExportError> {
+        if let Some(there) = folder
+            .ancestors()
+            .find(|it| fs::symlink_metadata(it).is_ok())
+        {
+            is_no_link(there)?;
+        }
+        // A disk that is away leaves its place: what would be made there is taken for the project.
+        fs::metadata(self.root()).map_err(KeptError::from)?;
+        fs::create_dir_all(folder)
+            .map_err(|error| ExportError::Folder(folder.to_owned(), error))?;
+        is_no_link(folder)
+    }
+
+    /// When a model goes in the folder of the models, the exports of before of the same script and
+    /// variant, with the same settings, that are elsewhere: beside the script, before the project said
+    /// where its models go. They stay where they are. Only those whose file is there, from the root of
+    /// the project. To be asked when the model goes there the first time: they are said once.
+    pub fn elsewhere(&self, origin: &Origin, file: &str) -> Vec<String> {
+        if !self.is_in_models(file) {
+            return Vec::new();
+        }
+        let listed = self.list().unwrap_or_default();
+        let others = listed.exports.into_iter();
+        let others = others.filter(|it| it.file != file && origin.takes_over(it, false));
+        let others = others.filter(|it| fs::symlink_metadata(self.whole(&it.file)).is_ok());
+        others.map(|it| it.file).collect()
     }
 
     /// Puts the disk back as it was before some exports, to the byte: all of their files, or none. Those
@@ -929,7 +1257,12 @@ impl Exports {
             for step in &undo.steps {
                 is_no_link(step.path.parent().unwrap_or(&step.path))?;
             }
-            let steps: Vec<Step> = undo.steps.iter().rev().map(Step::reversed).collect();
+            // In the folder of the models, the pictures are shared: one that another export lists
+            // stays.
+            let used = self.pictures_used(undo)?;
+            let steps = undo.steps.iter().rev();
+            let steps = steps.filter(|step| step.before.is_some() || !used.contains(&step.path));
+            let steps: Vec<Step> = steps.map(Step::reversed).collect();
             rewrite::all(&steps).map_err(ExportError::from)
         })?;
         // Once the lock is no longer held in it. One where something else came stays.
@@ -937,17 +1270,36 @@ impl Exports {
         Ok(())
     }
 
+    /// The pictures that the records list, by their whole paths, but for those of the records that an
+    /// undo puts back.
+    fn pictures_used(&self, undo: &Undo) -> Result<HashSet<PathBuf>, ExportError> {
+        let listed = self.list()?;
+        if listed.cut {
+            return Err(ExportError::TooMany);
+        }
+        let touched: HashSet<&PathBuf> = undo.steps.iter().map(|it| &it.path).collect();
+        let mut used = HashSet::new();
+        for export in &listed.exports {
+            if touched.contains(&self.files.path_of(&export.record)?) {
+                continue;
+            }
+            let file = self.whole(&export.file);
+            used.extend(export.pictures.iter().map(|it| file.with_file_name(it)));
+        }
+        Ok(used)
+    }
+
     /// Says in the record where the file is now, as [`Place::Moved`] gives it. No other byte changes.
     pub fn follow(&self, export: &Export, file: &str) -> Result<Export, ExportError> {
         let _lock = self.lock()?;
         self.is_still(Some(export), file)?;
-        let there = Contents::of(&self.project).number(file);
+        let there = self.contents().number(file);
         if there.ok().flatten().as_ref() != Some(&export.content) {
             return Err(ExportError::NotAsWritten(file.to_owned()));
         }
         let text = utf8(&export.bytes)?;
         let text = text::with_values(text, &[(FILE, text::on_one_line(file))])?;
-        let new = understood(&export.record, text.into_bytes())?;
+        let new = understood(&export.record, text.into_bytes(), self.out())?;
         self.files
             .replace(&export.record, &export.bytes, &new.bytes, || {})?;
         Ok(new)
@@ -965,7 +1317,7 @@ impl Exports {
         if let Some(before) = before {
             self.files.is_as_read(&before.record, &before.bytes)?;
         }
-        match claimed(self.list()?, file)? {
+        match claimed(self.list()?, file, self.out())? {
             Some(by) if before.is_none_or(|it| it.record != by.record) => {
                 Err(ExportError::Taken(Box::new(by)))
             }
@@ -993,10 +1345,6 @@ impl Exports {
             Err(error) => Err(KeptError::from(io::Error::other(error.to_string())).into()),
         }
     }
-
-    fn whole(&self, file: &str) -> PathBuf {
-        self.root().join(file)
-    }
 }
 
 impl Origin {
@@ -1012,6 +1360,107 @@ impl Origin {
     }
 }
 
+/// The folder of the models that a project names, from its root: in its Git repository, or in it when
+/// it is in none, and reached through no link. Neither a folder of Git, nor one of another repository,
+/// nor the folder of Kassets of a project, nor one that holds the project. It is judged again before
+/// each file is written, as a link may come meanwhile.
+fn models_at(root: &Path, written: &str) -> Result<Models, String> {
+    let refused = |why: &str| format!("the folder of the models, {written}, {why}");
+    let mut whole = root.to_owned();
+    for step in Path::new(written).components() {
+        match step {
+            // A disk that passes over letter case takes `.GIT` for `.git`.
+            Component::Normal(name) if one_case(&name.to_string_lossy()) == project::REPOSITORY => {
+                return Err(refused("is in a folder of Git"));
+            }
+            Component::Normal(name) => whole.push(name),
+            Component::CurDir => {}
+            // Above the root of the disk is the root: out of the repository all the same.
+            Component::ParentDir => {
+                whole.pop();
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(refused(
+                    "is written from the root of the project, not as a whole path",
+                ));
+            }
+        }
+    }
+    // The same test as for the project: a repository of the home folder is none.
+    let repository = project::repository_of(root);
+    let within = repository.unwrap_or(root);
+    if !whole.starts_with(within) {
+        return Err(refused(match repository {
+            Some(_) => "is out of the Git repository of the project",
+            None => "is out of the project, which is in no Git repository",
+        }));
+    }
+    // One file would have two names, and a record could name what is in `.git`.
+    if root.starts_with(&whole) {
+        return Err(refused(
+            "is the project, or holds it: name a folder of its own, as `models`",
+        ));
+    }
+    let name = |step: &Component| one_case(&step.as_os_str().to_string_lossy());
+    let first = whole
+        .strip_prefix(root)
+        .ok()
+        .and_then(|it| it.components().next());
+    if first.is_some_and(|it| name(&it) == kept::FOLDER) {
+        return Err(refused("is in the folder of Kassets of the project"));
+    }
+    let steps: Vec<Component> = whole
+        .strip_prefix(within)
+        .into_iter()
+        .flat_map(Path::components)
+        .collect();
+    let mut at = within.to_owned();
+    for (rank, step) in steps.iter().enumerate() {
+        let above = at.clone();
+        at.push(step);
+        // What a link leads to is another place, which may be out of the repository by now.
+        if at.is_symlink() {
+            return Err(refused(&format!("goes through a link, {}", at.display())));
+        }
+        if fs::symlink_metadata(at.join(project::REPOSITORY)).is_ok() {
+            return Err(refused(&format!(
+                "is in another Git repository, {}",
+                at.display()
+            )));
+        }
+        // That of another project, whether what it keeps is there yet or not.
+        let next = steps.get(rank + 1).map(name);
+        let is_kept = |next: &str| {
+            project::KEPT
+                .iter()
+                .any(|it| it.ends_with(&format!("/{next}")))
+        };
+        if name(step) == kept::FOLDER
+            && (project::keeps_files(&above) || next.as_deref().is_some_and(is_kept))
+        {
+            return Err(refused(&format!(
+                "is in the folder of Kassets of a project, {}",
+                at.display()
+            )));
+        }
+    }
+    let mut base = root;
+    let mut steps = Vec::new();
+    while !whole.starts_with(base) {
+        steps.push("..");
+        base = base.parent().unwrap_or(base);
+    }
+    let rest = whole.strip_prefix(base).unwrap_or(Path::new(""));
+    let rest = rest.to_str().ok_or_else(|| refused("is not UTF-8"))?;
+    let is_out = !steps.is_empty();
+    steps.extend(rest.split('/').filter(|it| !it.is_empty()));
+    Ok(Models {
+        said: steps.join("/"),
+        whole,
+        is_out,
+    })
+}
+
 /// Refuses a folder that is not there, or that a link leads to.
 fn is_no_link(folder: &Path) -> Result<(), ExportError> {
     let real = fs::canonicalize(folder);
@@ -1025,14 +1474,14 @@ fn is_no_link(folder: &Path) -> Result<(), ExportError> {
 
 /// The export whose record says this file. One of a later version is not passed over: the file would
 /// get a second record, and a later Kassets could then write it for neither.
-fn claimed(listed: Listed, file: &str) -> Result<Option<Export>, ExportError> {
+fn claimed(listed: Listed, file: &str, out: Option<&str>) -> Result<Option<Export>, ExportError> {
     if listed.cut {
         return Err(ExportError::TooMany);
     }
     let one = one_case(file);
     for (path, why) in &listed.unread {
         if let KeptError::Text(TextError::Newer(version)) = why
-            && file_said_in(path).is_none_or(|said| one_case(&said) == one)
+            && file_said_in(path, out).is_none_or(|said| one_case(&said) == one)
         {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             return Err(ExportError::Later(format!("{EXPORTS}/{name}"), *version));
@@ -1049,10 +1498,21 @@ fn claimed(listed: Listed, file: &str) -> Result<Option<Export>, ExportError> {
 }
 
 /// The file that a record says, when nothing else of it is understood.
-fn file_said_in(record: &Path) -> Option<String> {
+fn file_said_in(record: &Path, out: Option<&str>) -> Option<String> {
     let bytes = trials::bytes_of(record).ok()??;
     let document = text::parsed(utf8(&bytes).ok()?).ok()?;
-    kept::inside(document.get(FILE)?.as_str()?)
+    file_inside(document.get(FILE)?.as_str()?, out)
+}
+
+/// The file that a record says, as [`kept::inside`] takes it, or in the folder of the models when that
+/// is out of the project: nothing else out of it.
+fn file_inside(written: &str, out: Option<&str>) -> Option<String> {
+    if let Some(inside) = kept::inside(written) {
+        return Some(inside);
+    }
+    let out = out?;
+    let rest = written.strip_prefix(out)?.strip_prefix('/')?;
+    Some(format!("{out}/{}", kept::inside(rest)?))
 }
 
 /// A name as the disks take it that mind neither the case nor how an accent is stored.
@@ -1079,6 +1539,8 @@ fn is_alone(path: &Path) -> Result<(), ExportError> {
 /// The numbers of the files of a project, each read once.
 struct Contents<'a> {
     project: &'a Folder,
+    /// The folder of the models: what is out of the project is read there only.
+    models: Option<&'a Models>,
     known: HashMap<String, Option<String>>,
     /// What was read another time, and what is now.
     before: Numbers,
@@ -1086,9 +1548,10 @@ struct Contents<'a> {
 }
 
 impl<'a> Contents<'a> {
-    fn of(project: &'a Folder) -> Self {
+    fn of(project: &'a Folder, models: Option<&'a Models>) -> Self {
         Self {
             project,
+            models,
             known: HashMap::new(),
             before: Numbers::default(),
             read: Numbers::default(),
@@ -1104,7 +1567,13 @@ impl<'a> Contents<'a> {
             self.known.insert(file.to_owned(), Some(number.clone()));
             return Ok(Some(number));
         }
-        let number = match self.project.locate(&self.project.root().join(file)) {
+        let out = self.models.filter(|it| it.is_out);
+        let rest = out.and_then(|it| Some((it, file.strip_prefix(&it.said)?.strip_prefix('/')?)));
+        let located = match rest {
+            Some((models, rest)) => located_in(&models.whole, &models.whole.join(rest)),
+            None => self.project.locate(&self.project.root().join(file)),
+        };
+        let number = match located {
             Ok(real) => Some(self.number_at(real)?),
             Err(FolderError::Io(error)) => return Err(error),
             Err(_) => None,
@@ -1150,6 +1619,18 @@ impl<'a> Contents<'a> {
     }
 }
 
+/// The real path of a file in a folder that is out of the project, as [`Folder::locate`] gives one in it.
+fn located_in(folder: &Path, path: &Path) -> Result<PathBuf, FolderError> {
+    let real = fs::canonicalize(path)?;
+    if !real.starts_with(folder) {
+        return Err(FolderError::Outside);
+    }
+    if !real.is_file() {
+        return Err(FolderError::NotAFile);
+    }
+    Ok(real)
+}
+
 /// A number made from all that goes in an export, and from nothing of the machine: no date, no whole
 /// path, and no order of a folder. A file that is not there counts too: the script may have looked for
 /// it. An error gives the file that cannot be read.
@@ -1159,6 +1640,7 @@ fn made(
     settings: &Choices,
     detail: Detail,
     sources: &BTreeSet<String>,
+    volumes: Volumes,
 ) -> Result<String, (String, io::Error)> {
     let mut own = Changes::default();
     own.put_choices(settings.clone());
@@ -1168,8 +1650,10 @@ fn made(
         format!("variant {}", variant.unwrap_or("-")),
         format!("settings {}", text::number_of(&own)),
     ];
+    // Only with the line: the exports of before keep their number.
+    let volumes = (volumes == Volumes::Meshes).then(|| "volumes meshes".to_owned());
     let mut number = Number::default();
-    for line in heading {
+    for line in heading.into_iter().chain(volumes) {
         number.add(line.as_bytes());
         number.add(b"\n");
     }
@@ -1197,8 +1681,9 @@ fn text_of(
     before: Option<&Export>,
     written: &[u8],
     pictures: &BTreeSet<String>,
+    parts: &BTreeSet<String>,
 ) -> Result<String, TextError> {
-    let read = match before {
+    let mut read = match before {
         Some(before) => text::read(utf8(&before.bytes)?)?,
         None => Read::default(),
     };
@@ -1227,15 +1712,37 @@ fn text_of(
         (SIZE, i64::try_from(written.len()).ok().map(Value::from)),
         (SOURCES, Some(sources)),
         (PICTURES, listed),
+        (PARTS, parts_of(before, parts)),
     ];
     let own = own
         .into_iter()
         .filter_map(|(key, value)| Some((key, value?)));
-    let own: Vec<(&str, Value)> = own.collect();
+    let mut own: Vec<(&str, Value)> = own.collect();
     let mut changes = read.changes.clone();
     changes.put_choices(origin.settings.clone());
-    let text = text::write_whole(&changes, &read.unknown, &own)?;
-    Ok(text::with_ends_of(before.map(|it| &*it.bytes), &text))
+    let mut text = text::write_whole(&changes, &read.unknown, &own);
+    let is_large = match &text {
+        Ok(text) => text.len() > MOST_BYTES,
+        Err(error) => *error == TextError::TooLarge,
+    };
+    // A record that would not be read back goes without the names of the parts: nothing is said of
+    // them then.
+    if is_large && own.iter().any(|(key, _)| *key == PARTS) {
+        own.retain(|(key, _)| *key != PARTS);
+        read.unknown.remove(PARTS);
+        text = text::write_whole(&changes, &read.unknown, &own);
+    }
+    Ok(text::with_ends_of(before.map(|it| &*it.bytes), &text?))
+}
+
+/// The names of the parts in a record. When there are none any more, an empty list takes the place of
+/// those that the record said: they would be said gone again at each export.
+fn parts_of(before: Option<&Export>, parts: &BTreeSet<String>) -> Option<Value> {
+    if !parts.is_empty() {
+        return Some(one_by_line(parts));
+    }
+    let had = before.is_some_and(|it| it.parts.is_some());
+    had.then(|| Array::new().into())
 }
 
 /// So that two people who each add a source change two lines.
@@ -1251,11 +1758,19 @@ fn one_by_line(sources: &BTreeSet<String>) -> Value {
     list.into()
 }
 
+/// The number of what a file holds, as a record says it.
+fn number_of(bytes: &[u8]) -> String {
+    let mut number = Number::default();
+    number.add(bytes);
+    number.digits()
+}
+
 fn utf8(bytes: &[u8]) -> Result<&str, TextError> {
     str::from_utf8(bytes).map_err(|_| TextError::NotUnderstood("it is not UTF-8".to_owned()))
 }
 
-fn understood(record: &str, bytes: Vec<u8>) -> Result<Export, TextError> {
+/// `out` is the folder of the models, as a record says it, when it is out of the project.
+fn understood(record: &str, bytes: Vec<u8>, out: Option<&str>) -> Result<Export, TextError> {
     if bytes.len() > MOST_BYTES {
         return Err(TextError::TooLarge);
     }
@@ -1290,9 +1805,25 @@ fn understood(record: &str, bytes: Vec<u8>) -> Result<Export, TextError> {
         });
         paths.ok_or_else(|| wrong(format!("`{key}` is not a list of paths from {from}")))
     };
-    Ok(Export {
+    // Its files are left as they are: nothing of it is understood, so nothing is written on its word.
+    if item(PIECES).is_some() {
+        let what = "it is of an export in pieces, which is no longer made";
+        return Err(wrong(what.to_owned()));
+    }
+    let file = item(FILE).and_then(Item::as_str);
+    let file = file.and_then(|it| file_inside(it, out));
+    let file = file.ok_or_else(|| wrong(format!("`{FILE}` is not a path from the project")))?;
+    let names = |key: &str| {
+        let names = item(key).and_then(Item::as_array);
+        let names = names.and_then(|all| {
+            let all = all.iter().map(|it| it.as_str().map(str::to_owned));
+            all.collect::<Option<BTreeSet<String>>>()
+        });
+        names.ok_or_else(|| wrong(format!("`{key}` is not a list of names")))
+    };
+    let export = Export {
         record: record.to_owned(),
-        file: path(FILE)?,
+        file,
         script: path(SCRIPT)?,
         variant: match item(VARIANT) {
             None => None,
@@ -1315,8 +1846,13 @@ fn understood(record: &str, bytes: Vec<u8>) -> Result<Export, TextError> {
             None => BTreeSet::new(),
             Some(_) => paths(PICTURES, "the folder of the file")?,
         },
+        parts: match item(PARTS) {
+            None => None,
+            Some(_) => Some(names(PARTS)?),
+        },
         bytes,
-    })
+    };
+    Ok(export)
 }
 
 #[cfg(test)]
@@ -1335,6 +1871,7 @@ mod tests {
                 local: glam::Mat4::IDENTITY,
                 world: glam::Mat4::IDENTITY,
                 mesh: None,
+                volume: None,
             }],
             ..Model::default()
         }

@@ -221,8 +221,7 @@ hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md)
 
 ## Not now
 
-Anchors, scenes, engine adapters: nothing is prepared for them in the code. What is decided for the
-adapters:
+Anchors and scenes: nothing is prepared for them in the code. What is decided for the engine adapters:
 
 - **They are optional, and apart.** An adapter reads the files that Kassets exports, and holds no code of the crates.
   Nothing in Kassets needs one, nor knows an engine.

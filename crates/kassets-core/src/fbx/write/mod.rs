@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
 
 use glam::Affine2;
 
@@ -24,11 +25,15 @@ use crate::Model;
 use crate::glb::disk::{self, Document, GENERATOR};
 use crate::glb::materials::in_range;
 use crate::glb::pictures::Images;
-use crate::glb::{WriteError, Written};
-use crate::model::{DEEPEST, Material, Mesh, Part, too_deep};
+use crate::glb::{VOLUME_NAMED, WriteError, Written};
+use crate::model::{DEEPEST, Material, Mesh, Part, Volume, VolumeShape, Volumes, too_deep};
 
 /// In a metre. A unit of the file is one: it is what most tools take for granted.
 const CENTIMETRES: f64 = 100.0;
+
+/// The property of a `Null` that says its volume, in the unit of the file: see
+/// [`Part::volume`](crate::model::Part::volume).
+pub(crate) const VOLUME: &str = "KassetsVolume";
 
 /// The object that holds those at the root. It is not in the file.
 const ROOT: i64 = 0;
@@ -48,7 +53,17 @@ fn model(what: impl Into<String>) -> WriteError {
 /// and renamed: it is the one of before or the new one. A file that Kassets did not write is left,
 /// unless `replace`.
 pub fn write(model: &Model, path: &Path, replace: bool) -> Result<Written, WriteError> {
-    let make = |folder: &str| document(model, folder);
+    write_volumes(model, path, replace, Volumes::Points)
+}
+
+/// The same, with the volumes held as it is said.
+pub fn write_volumes(
+    model: &Model,
+    path: &Path,
+    replace: bool,
+    volumes: Volumes,
+) -> Result<Written, WriteError> {
+    let make = |folder: &str| document(model, folder, volumes);
     disk::write(path, replace, is_ours, make, |_| Ok(()))
 }
 
@@ -64,8 +79,12 @@ fn is_ours(path: &Path) -> bool {
 }
 
 /// The file and its pictures, which it looks for in `folder`, beside it.
-pub(crate) fn document(model: &Model, folder: &str) -> Result<Document, WriteError> {
-    let mut tree = Tree::of(model, folder)?;
+pub(crate) fn document(
+    model: &Model,
+    folder: &str,
+    volumes: Volumes,
+) -> Result<Document, WriteError> {
+    let mut tree = Tree::of(model, folder, volumes)?;
     let beside = tree.beside();
     let mut lost = tree.images.lost;
     let mut surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
@@ -146,7 +165,7 @@ struct Tree<'a> {
 }
 
 impl<'a> Tree<'a> {
-    fn of(model: &'a Model, folder: &'a str) -> Result<Self, WriteError> {
+    fn of(model: &'a Model, folder: &'a str, volumes: Volumes) -> Result<Self, WriteError> {
         let mut tree = Self {
             points: Vec::new(),
             shapes: Vec::new(),
@@ -172,6 +191,8 @@ impl<'a> Tree<'a> {
         let mut parts: Vec<(i64, u32)> = Vec::with_capacity(model.parts.len());
         // By mesh of the model: it is written once, however many parts use it.
         let mut shapes: Vec<Option<Shape>> = model.meshes.iter().map(|_| None).collect();
+        // The same for the shapes of the volumes, which several parts may share.
+        let mut volume_shapes: HashMap<*const VolumeShape, i64> = HashMap::new();
         for part in &model.parts {
             let (parent, around) = match part.parent {
                 None => (ROOT, 0),
@@ -189,9 +210,37 @@ impl<'a> Tree<'a> {
             });
             // One without a triangle is not written, as in a GLB.
             let mesh = mesh.transpose()?.filter(|(_, mesh)| has_triangles(mesh));
-            let (kind, held, painted) = match mesh {
-                None => ("Null", tree.point(part)?, &[][..]),
-                Some((at, mesh)) => {
+            let volume = match (&part.volume, volumes) {
+                (Some(volume), Volumes::Meshes) if part.mesh.is_none() => Some(volume),
+                (Some(Volume::Shape(_)), _) if part.mesh.is_none() => {
+                    let what = VOLUME_NAMED.to_owned();
+                    if !tree.images.lost.contains(&what) {
+                        tree.images.lost.push(what);
+                    }
+                    None
+                }
+                _ => None,
+            };
+            let volume_mesh = volume.map(|volume| volume.mesh(&part.name));
+            let volume_mesh = volume_mesh.filter(|mesh| has_triangles(mesh));
+            let (kind, held, painted) = match (mesh, volume_mesh) {
+                (None, Some(shape)) => {
+                    let key = match part.volume.as_ref() {
+                        Some(Volume::Shape(it)) => Some(Arc::as_ptr(it)),
+                        _ => None,
+                    };
+                    let number = match key.and_then(|key| volume_shapes.get(&key)) {
+                        Some(&known) => known,
+                        // Without a material: none of its polygons asks for one.
+                        None => tree.shape(&shape, &materials, &mut neutral)?.number,
+                    };
+                    if let Some(key) = key {
+                        volume_shapes.insert(key, number);
+                    }
+                    ("Mesh", number, &[][..])
+                }
+                (None, None) => ("Null", tree.point(part)?, &[][..]),
+                (Some((at, mesh)), _) => {
                     if shapes[at].is_none() {
                         shapes[at] = Some(tree.shape(mesh, &materials, &mut neutral)?);
                     }
@@ -201,7 +250,8 @@ impl<'a> Tree<'a> {
                 }
             };
             let object = tree.next();
-            tree.parts.push(object_of(part, object, kind)?);
+            let is_volume = kind == "Mesh" && part.mesh.is_none();
+            tree.parts.push(object_of(part, object, kind, is_volume)?);
             tree.links
                 .extend([link(object, parent), link(held, object)]);
             tree.links
@@ -290,15 +340,34 @@ fn has_triangles(mesh: &Mesh) -> bool {
     mesh.surfaces.iter().any(|s| !s.triangles.is_empty())
 }
 
-fn object_of(part: &Part, number: i64, kind: &str) -> Result<Record, WriteError> {
+/// `is_volume` for the mesh of a volume, which a switch marks.
+fn object_of(part: &Part, number: i64, kind: &str, is_volume: bool) -> Result<Record, WriteError> {
     let settings = [
         property("DefaultAttributeIndex", "int", "Integer").value(0),
         // Turned, then sized, as a matrix does it.
         property("InheritType", "enum", "").value(1),
     ];
+    // In centimetres, as the shapes are. It is a property of the user's, as a tool lets one add.
+    let volume = match &part.volume {
+        _ if is_volume => {
+            let head = [VOLUME, "bool", "", "U"];
+            Some(head.into_iter().fold(record("P"), Record::value).value(1))
+        }
+        Some(Volume::Box(sides)) if kind == "Null" => {
+            let sides = sides.as_dvec3() * CENTIMETRES;
+            let head = [VOLUME, "Vector3D", "Vector", "U"];
+            let volume = head.into_iter().fold(record("P"), Record::value);
+            Some(sides.to_array().into_iter().fold(volume, Record::value))
+        }
+        _ => None,
+    };
+    let all = place::place(part)?
+        .into_iter()
+        .chain(settings)
+        .chain(volume);
     Ok(named("Model", number, &part.name, kind)?.holds([
         record("Version").value(232),
-        properties(place::place(part)?.into_iter().chain(settings)),
+        properties(all),
         record("Shading").value(true),
         record("Culling").value("CullingOff"),
     ]))

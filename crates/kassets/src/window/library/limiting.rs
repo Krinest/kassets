@@ -203,6 +203,11 @@ fn count(limits: &ProjectLimits, known: Vec<(Known, Option<String>)>) -> Would {
     for (model, category) in known {
         let own = limits.of(category.as_deref());
         let findings = own.judge_measured(&model.path, &model.facts, &model.measures);
+        // What was not looked at is neither right nor wrong.
+        let findings: Vec<_> = findings
+            .into_iter()
+            .filter(|it| it.limit.is_some())
+            .collect();
         if !findings.is_empty() {
             over.push((findings.len(), model, findings));
         }

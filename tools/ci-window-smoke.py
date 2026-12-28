@@ -35,7 +35,8 @@ both themes. Starts a first script in an empty folder, lets it run, reads why a 
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
 one, hides them and takes that back, in both themes. Looks at a model that is made of others: its list,
 one of its occurrences, what it is made of, and a narrow window, in both themes. Chooses a part inside an occurrence,
-which says it, in both themes. Reads what there is to know about a model, goes to
+which says it, in both themes. Looks at the models that place others, in the list, the grid, their entry
+and the panel of what they place, and in a narrow list, in both themes. Reads what there is to know about a model, goes to
 several parts from one line and to the line of a script, in both themes. Types a limit of the project,
 saves it, reads which model goes over it, and looks at the page of a category and at a file that is not
 understood, in both themes. Checks a project, stops it, goes on, and goes to what it found, with
@@ -48,7 +49,8 @@ the inside of it, in both themes. Tries sharp textures on a model,
 keeps them for the project, takes that back and follows what another tool writes, in both themes.
 Reads the texts of three scripts that are gone, makes one again, gives another up and takes that back, in both
 themes. Kills the window a second after a key and finds it as it was. Fills the disk under what is tried,
-then makes room on it.
+then makes room on it. Puts another program in the place of the one a window runs, and fails a script there, in
+both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -206,6 +208,14 @@ class Mouse:
             # From a wheel, one notch up. The length is counted in 1/256.
             self.send(self.pointer, 5, struct.pack("=I", 0))
             self.send(self.pointer, 7, struct.pack("=IIii", self.now(), 0, -15 * 256, -1))
+            self.send(self.pointer, 4, b"")
+            time.sleep(0.05)
+
+    def further(self, notches):
+        for _ in range(notches):
+            # One notch down.
+            self.send(self.pointer, 5, struct.pack("=I", 0))
+            self.send(self.pointer, 7, struct.pack("=IIii", self.now(), 0, 15 * 256, 1))
             self.send(self.pointer, 4, b"")
             time.sleep(0.05)
 
@@ -538,6 +548,17 @@ def scripts_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def behind_dark(binary, folder, home, environment, mouse):
+    behind(binary, folder, home, environment, mouse)
+
+
+@scene
+def behind_light(binary, folder, home, environment, mouse):
+    with light(home):
+        behind(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def files_dark(binary, folder, home, environment, mouse):
     files(binary, folder, home, environment, mouse)
 
@@ -568,6 +589,17 @@ def settings_dark(binary, folder, home, environment, mouse):
 def settings_light(binary, folder, home, environment, mouse):
     with light(home):
         settings(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def play_dark(binary, folder, home, environment, mouse):
+    play(binary, folder, home, environment, mouse)
+
+
+@scene
+def play_light(binary, folder, home, environment, mouse):
+    with light(home):
+        play(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -758,6 +790,17 @@ def occurrence_around_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def assemblies_dark(binary, folder, home, environment, mouse):
+    assemblies(binary, folder, home, environment, mouse)
+
+
+@scene
+def assemblies_light(binary, folder, home, environment, mouse):
+    with light(home):
+        assemblies(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def points_dark(binary, folder, home, environment, mouse):
     points(binary, folder, home, environment, mouse)
 
@@ -766,6 +809,17 @@ def points_dark(binary, folder, home, environment, mouse):
 def points_light(binary, folder, home, environment, mouse):
     with light(home):
         points(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def volumes_dark(binary, folder, home, environment, mouse):
+    volumes(binary, folder, home, environment, mouse)
+
+
+@scene
+def volumes_light(binary, folder, home, environment, mouse):
+    with light(home):
+        volumes(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2521,6 +2575,71 @@ def settings(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def play(binary, folder, home, environment, mouse, theme=""):
+    """Plays the setting of the barrier of the documents: the button at rest, the arm on its way, then
+    where it was once it is stopped."""
+    opened = pathlib.Path(home, "play")
+    opened.mkdir()
+    shutil.copy(ASSETS.parent / "docs/scripts/barrier.luau", opened / "barrier.luau")
+    before = (opened / "barrier.luau").read_bytes()
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    trials = pathlib.Path(home, "kassets/trials")
+    # Its only line, under the head of the panel and the title of the settings, and its button: before the
+    # arrow that gives a setting back, each of them as wide as a button of an icon, between gaps of 8.
+    button = (WIDTH - 14 - 28 - 8 - 14, 163 + 15)
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        window.key("Down")
+        for y in range(440, 600, 12):
+            click(mouse, COLUMN + (WIDTH - COLUMN) // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the barrier", 60, window.drawn)
+        window.model(f"play-first{theme}")
+        window.key("Return")
+        rest = window.shot(f"play-rest{theme}")
+        window.is_idle()
+
+        click(mouse, *button)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        drawn = len(window.drawn())
+        until("the arm on its way", 60, lambda: len(window.drawn()) > drawn + 2)
+        time.sleep(0.5)
+        played = window.now(f"play-on-its-way{theme}")
+        changed = difference(rest, played, 0)
+        print(f"a setting that is played: {changed:.1%} of the window changed")
+        if changed < 0.005:
+            fail("the model does not move")
+        # Nothing over the picture changed: the tab has no dot.
+        if tab_row(rest) != tab_row(played):
+            fail("what is played is tried: the tab has its dot")
+        if any(path.read_text().count("open") for path in trials.glob("*.toml")):
+            fail("what is played is written as a trial")
+
+        click(mouse, *button)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(1)
+        stopped = window.shot(f"play-stopped{theme}")
+        window.is_idle()
+        changed = difference(rest, stopped, 0)
+        print(f"once it is stopped: {changed:.2%} of the window is not as it was")
+        # The exact light is made again: a few pixels of its shadows differ.
+        if changed > 0.01:
+            fail("the setting is not where it was once it is stopped")
+        if (opened / "barrier.luau").read_bytes() != before:
+            fail("what is played is written in the script")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def tab_row(picture):
+    """The row of the tabs, over all."""
+    wide, pixels = picture
+    return pixels[: wide * TABS * 3]
+
+
 def the_arrow_of_a_menu_is_at_the_right_of_its_field(short, long, middle):
     """The end of the field is the same with a short word and a long one, and holds the arrow."""
 
@@ -3283,6 +3402,38 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"script-guest-awaited{theme}")
 
 
+def behind(binary, folder, home, environment, mouse, theme=""):
+    """A script that fails in a window that Kassets was updated under: it says it there, and in a notice."""
+    opened = pathlib.Path(home, "updated")
+    opened.mkdir()
+    stool = opened / "stool.luau"
+    wrong = "local seat = nil\nlocal high = seat.high\nreturn ka.model({})\n"
+    stool.write_text(wrong)
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    # A copy of its own, whose place is taken: the binary of the run stays as it is.
+    program = pathlib.Path(home, "bin/kassets")
+    program.parent.mkdir()
+    shutil.copy(binary, program)
+
+    with Kassets(program, folder, environment, opened) as window:
+        time.sleep(2)
+        before = window.shot(f"behind-before{theme}")
+        # What answers as a newer version would: it is asked nothing else.
+        newer = program.with_name(".kassets.new")
+        newer.write_text('#!/bin/sh\necho "kassets 9.9.9 (stable, 000000000000)"\n')
+        newer.chmod(0o755)
+        newer.rename(program)
+        # Saved again, as editors do: the script fails again, and the file is looked at then.
+        beside = opened / ".stool.tmp"
+        beside.write_text(wrong + "\n")
+        beside.rename(stool)
+        time.sleep(3)
+        changed = difference(before, window.shot(f"behind{theme}"), COLUMN + 1)
+        print(f"updated under the window: {changed:.1%} of the picture changed")
+        if changed == 0:
+            fail("the window does not say that Kassets was updated")
+
+
 def exports(binary, folder, home, environment, mouse, theme=""):
     """The exports of a chair, one that is kept for it and undone, then forty of one script."""
     opened = pathlib.Path(home, "workshop")
@@ -3475,7 +3626,7 @@ def inscribed(binary, folder, home, environment, mouse, theme=""):
         window.key("p")
         window.shot(f"inscribed-written{theme}")
         drawn_by("a wider chair", lambda: click(mouse, line + 50, width))
-        drawn_by("a chair that leans", lambda: click(mouse, line + 70, lean))
+        drawn_by("a chair that leans", lambda: click(mouse, line + 60, lean))
         drawn_by("a chair without arms", lambda: click(mouse, line + 15, arms))
         mouse.move(WIDTH // 2, 120)
         window.shot(f"inscribed-tried{theme}")
@@ -4118,6 +4269,109 @@ def occurrence_around(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+# Four wheels, one of them wide, a handle that stays in its script, and a pallet.
+TROLLEY = """\
+local wheel = require("./parts/wheel")
+local pallet = require("./pallet")
+local handle = ka.model({ version = 1, make = function()
+	return ka.part("handle", { ka.box(0.05, 0.6, 0.05) })
+end })
+return ka.model({
+	version = 1,
+	make = function()
+		local one = wheel:make()
+		return ka.part("trolley", {
+			ka.part("deck", { ka.box(1, 0.05, 0.6):move(0, 0.2, 0) }),
+			one:move(-0.4, 0, -0.25):named("wheel_1"),
+			one:move(0.4, 0, -0.25):named("wheel_2"),
+			one:move(-0.4, 0, 0.25):named("wheel_3"),
+			wheel:make({ wide = true }):move(0.4, 0, 0.25):named("wheel_4"),
+			handle:make():move(0.5, 0.5, 0),
+			pallet:make():move(0, 0.25, 0),
+		})
+	end,
+})
+"""
+WHEEL = """\
+local hub = require("./hub")
+return ka.model({
+	version = 1,
+	settings = { ka.switch("wide", false) },
+	make = function(s)
+		local tyre = ka.part("tyre", { ka.box(s.wide and 0.2 or 0.1, 0.3, 0.3) })
+		return ka.part("wheel", { tyre, hub:make():named("hub") })
+	end,
+})
+"""
+HUB = """\
+return ka.model({ version = 1, make = function()
+	return ka.part("hub", { ka.box(0.12, 0.1, 0.1) })
+end })
+"""
+PALLET = """\
+return ka.model({ version = 1, make = function()
+	return ka.part("pallet", { ka.box(0.9, 0.12, 0.5) })
+end })
+"""
+
+
+def assemblies(binary, folder, home, environment, mouse, theme=""):
+    """Models that place others: their line in the list and in the grid, their entry in the column,
+    what uses a wheel in the panel, and the list at its narrowest."""
+    opened = pathlib.Path(home, "yard")
+    (opened / "carts/parts").mkdir(parents=True)
+    (opened / "old").mkdir()
+    (opened / "carts/trolley.luau").write_text(TROLLEY)
+    (opened / "carts/parts/wheel.luau").write_text(WHEEL)
+    (opened / "carts/parts/hub.luau").write_text(HUB)
+    (opened / "carts/pallet.luau").write_text(PALLET)
+    # Another one of the same name: the folder of the first stays beside what it places.
+    (opened / "old/trolley.luau").write_text(PALLET)
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    with Kassets(binary, folder, environment, opened) as window:
+        for y in range(420, 600, 12):
+            click(mouse, COLUMN + (WIDTH - COLUMN) // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("a model", 60, window.drawn)
+        # The pictures of the list, and with them what the scripts place.
+        time.sleep(5)
+        listed = window.shot(f"assemblies-list{theme}")
+        window.key("g")
+        window.shot(f"assemblies-grid{theme}")
+        window.key("g")
+        window.is_idle()
+
+        # What uses the wheel, in the panel of its tab.
+        window.find("wheel")
+        window.key("Down")
+        window.key("Return")
+        # The panel comes with the keyboard on its list: the whole model is its first line.
+        window.key("p")
+        window.key("Down")
+        # High enough for all that is said of it to be in sight.
+        screen(environment, WIDTH, 1300, 1)
+        used = window.shot(f"assemblies-used-by{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        changed = difference(listed, used, WIDTH - PANEL + 1)
+        print(f"the panel of the wheel: {changed:.2%} of it changed")
+        window.is_idle()
+
+        # The list at its narrowest, in the lowest window it is made for.
+        click(mouse, 29, TABS // 2)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        screen(environment, 900, 420, 1)
+        time.sleep(1)
+        window.shot(f"assemblies-narrow{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 # A lamp and a table that have a point each, and a hook in the wall.
 CORNER = """\
 local lamp = require("./lamp")
@@ -4191,6 +4445,10 @@ def points(binary, folder, home, environment, mouse, theme=""):
             screen(environment, wide, 700, 1)
             window.shot(f"points-{wide}{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
+        # The way each faces: seen from the front it comes at the eye, and from behind it goes away.
+        for key, view in [("2", "front"), ("4", "back"), ("1", "three-quarters")]:
+            window.key(key)
+            window.shot(f"points-{view}{theme}")
         window.key("p", "shift")
         window.shot(f"points-gone{theme}")
 
@@ -4200,6 +4458,51 @@ def points(binary, folder, home, environment, mouse, theme=""):
         window.key("p", "shift")
         shows("two hundred points", plain, window.shot(f"points-hooks{theme}"), 0.005)
         window.is_idle()
+
+
+# A shelf with the room that it carries above it, and the reach of whoever takes from it.
+SHELF = """\
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("shelf", {
+			ka.part("board", { ka.box(1.2, 0.04, 0.35):move(0, 1, 0) }),
+			ka.volume("room", 1.1, 0.3, 0.3):move(0, 1.17, 0),
+			ka.volume("reach", 0.6, 1.2, 0.5):move(0, 0.6, 0.45),
+		})
+	end,
+})
+"""
+SHELF_OF_POINTS = SHELF.replace('ka.volume("room", 1.1, 0.3, 0.3)', 'ka.point("room")').replace(
+    'ka.volume("reach", 0.6, 1.2, 0.5)', 'ka.point("reach")'
+)
+
+
+def volumes(binary, folder, home, environment, mouse, theme=""):
+    """The outlines of the volumes of a model, with its points."""
+    pictures = {}
+    # The same model with points: its marks and names are the same, only the outlines are not.
+    for kind, text in [("volumes", SHELF), ("volumes-as-points", SHELF_OF_POINTS)]:
+        # Folders of the same name: what the window says of them is the same.
+        opened = pathlib.Path(home, kind, "storage")
+        opened.mkdir(parents=True)
+        (opened / "shelf.luau").write_text(text)
+        trust = [binary, "trust", opened]
+        subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
+
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        with Kassets(binary, folder, environment, opened) as window:
+            window.model(f"{kind}-none{theme}")
+            window.key("p", "shift")
+            pictures[kind] = window.shot(f"{kind}-marked{theme}")
+            window.is_idle()
+            if kind == "volumes":
+                window.key("p", "shift")
+                window.shot(f"volumes-gone{theme}")
+    outlined = pixels_apart(pictures["volumes-as-points"], pictures["volumes"], COLUMN + 1)
+    print(f"the volumes: {outlined} pixels of outline")
+    if outlined < 500:
+        fail("the volumes: their outlines are not seen")
 
 
 # A desk with two lamps, which it makes wider than their script does.
@@ -4549,9 +4852,10 @@ def limits(binary, folder, home, environment, mouse, theme=""):
     place = WIDTH - PANEL + 1
     # In the column: `All`, `Checks`, then after a gap the two categories.
     every, seats = TABS + HEAD + 14, TABS + HEAD + 2 * 28 + 12 + 28 + 14
-    # On the page: the field of the triangles, and the line that counts the models, after three groups.
+    # On the page: the field of the triangles, and the line that counts the models, last once the page is
+    # rolled to its end, over its foot.
     field, triangles = WIDTH - PANEL + 110, TABS + LINE + HEAD + 4 + 29 + 16
-    count = TABS + LINE + HEAD + 4 + 2 * 29 + 14 * 33 + 20 + 15
+    count = HEIGHT - BAR - FOOT - 12 - 6 - 9
 
     def away():
         mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -4598,11 +4902,19 @@ def limits(binary, folder, home, environment, mouse, theme=""):
         page_changed("the limit that is saved", none, saved, 0.003)
         # The message is over that line, and goes away by itself.
         time.sleep(10)
+        # The lines of the limits are more than the page holds.
+        mouse.move(WIDTH - 40, HEIGHT // 2)
+        mouse.further(10)
+        away()
+        time.sleep(1)
         saved = window.shot(f"limits-judged{theme}")
         click(mouse, field, count)
         away()
         page_changed("the models over it", saved, window.shot(f"limits-over{theme}"), 0.003)
         window.is_idle()
+        mouse.move(WIDTH - 40, HEIGHT // 2)
+        mouse.closer(30)
+        away()
 
         # What is said of the chair, then its numbers.
         window.key("Escape")
@@ -5081,6 +5393,10 @@ class Kassets:
     def shot(self, name):
         """What the screen shows once nothing moves: its width, and its pixels."""
         self.is_drawn()
+        return self.now(name)
+
+    def now(self, name):
+        """The same at once, while something moves."""
         subprocess.check_call(["grim", self.folder / f"{name}.png"], env=self.environment)
         raw = subprocess.check_output(["grim", "-t", "ppm", "-"], env=self.environment)
         kind, size, _, pixels = raw.split(b"\n", 3)
@@ -5118,6 +5434,16 @@ def without_edge(picture, top, bottom):
     return wide - 8, b"".join(rows)
 
 
+def pixels_apart(one, other, left):
+    """How many pixels at the right of a column are not the same, each of them: a line of one pixel
+    may fall between those that [`difference`] looks at."""
+    (wide, pixels), (_, others) = one, other
+    count = len(pixels) // 3
+    return sum(
+        at % wide >= left and abs(pixels[at * 3] - others[at * 3]) > 8 for at in range(count)
+    )
+
+
 def difference(one, other, left):
     """The share of the pixels that are not the same, at the right of a column."""
     pairs = list(zip(reds(one, left), reds(other, left)))
@@ -5153,6 +5479,8 @@ GROUPS = {
         layers_light,
         scripts_dark,
         scripts_light,
+        behind_dark,
+        behind_light,
         a_killed_window_comes_back_as_it_was,
     ],
     "parts": [
@@ -5163,6 +5491,7 @@ GROUPS = {
         history_dark,
         exports_dark,
         settings_dark,
+        play_dark,
         shapes_dark,
         inscribed_dark,
         compared_dark,
@@ -5192,6 +5521,7 @@ GROUPS = {
         a_click_during_a_new_picture_is_not_lost,
         history_light,
         settings_light,
+        play_light,
         shapes_light,
         inscribed_light,
         compared_light,
@@ -5217,7 +5547,9 @@ GROUPS = {
         same_dark,
         made_of_dark,
         occurrence_around_dark,
+        assemblies_dark,
         points_dark,
+        volumes_dark,
         alone_dark,
         findings_dark,
         checks_dark,
@@ -5231,7 +5563,9 @@ GROUPS = {
         same_light,
         made_of_light,
         occurrence_around_light,
+        assemblies_light,
         points_light,
+        volumes_light,
         alone_light,
         findings_light,
         checks_light,

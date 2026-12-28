@@ -11,7 +11,7 @@ bookcase that is made of books, a table and a lamp. `ka assets/demo` shows it wi
 
 | Question | Answer |
 |---|---|
-| What an assembly is | A script like another. No new kind of file, no new function to declare one |
+| What an assembly is | A script like another. No new kind of file, no new function to declare one. It [may say it](#what-a-script-says-it-is) |
 | Source, occurrence | The source is what is repeated: a model with its settings. An occurrence is a part that `:make` gave, wherever it is then put. Kassets notes what it came from |
 | Its identity | Its name, in the path of the names from the root. It is the key, and it is what a file holds. Two assemblies inside another one may each have a `box_1` |
 | Its label | A text beside the name, that identifies nothing |
@@ -188,6 +188,41 @@ label kept among the changes, which would differ from a variant to another.
 **A change for all the occurrences of a source** is not a new place in `on`. A material wherever it is does
 most of it, and the window [chooses them together](#in-the-window).
 
+## What a script says it is
+
+```lua
+return ka.model({ version = 1, kind = "assembly", make = make })
+```
+
+**`"assembly"` places other models and draws nothing itself. `"asset"` draws, and places no other model.** It is an
+intention, so it is checked: a wheel whose shape was copied into the trolley instead of placed is found.
+
+- **It may be left out.** A script that says nothing is judged by nothing, and the window finds what it is from what
+  it places. One that draws and places, a table with its chairs, is right: it says no kind.
+- **A script that is not what it says has an error**, `wrong_kind`, in [`ka validate`](cli.md#validate), its JSON and
+  the window, on the line of its `ka.model`: the author wrote the word for that, as a limit of the project. It names
+  the first part that is drawn, or the first model that is placed, and how many they are:
+  `the model is said to be an assembly, and draws 2 parts itself, "trolley/deck" first: an assembly places models and draws nothing`.
+- **What is drawn is a part that shows a triangle, outside every occurrence**: none of the sources around it is
+  another model. What a helper draws for the script, a module that gives no model, is of the script. A group, a
+  point, a volume, and a part whose shapes have no triangle are not drawn: an assembly has them.
+- **What is placed is an occurrence that the model places itself**, as [the list of the
+  window](window.md#the-models-that-place-others) says it: one of another script, one that stays in the script and is
+  made there with `:make`, and a file of `ka.file`. A copy of an occurrence is one still. The part that `make` gives
+  back as it is from another model places nothing.
+- An assembly that places nothing with some settings, or an asset that draws nothing, is right.
+- It is judged with each setting and variant that [`ka validate`](cli.md#validate) tries, which says it with them.
+- **What is said is what the window shows**: a script that says `"assembly"` is in `Assemblies`, whatever its
+  settings, and one that says `"asset"` is not. It is known [with the thumbnail](thumbnails.md#what-a-script-places),
+  as what it places is: nothing reads the word in the text.
+- `ka inspect` gives it in `kind`, and [`ka search`](cli.md#search) in `kinds`. `ka api` has the two words, and
+  [`ka new`](cli.md#new) writes `kind = "asset"`.
+- **It changes no export**: what is written follows the shapes and the occurrences alone. A wrong word never loses
+  anything.
+
+Left out: a list of kinds for an engine, or that a project defines; a kind for a file that is no script; a limit by
+kind.
+
 ## With settings, a variant, or a file
 
 **Settings** are those of `:make`, as today. Each other set of them is another mesh: 40 lamps of 40 heights
@@ -302,9 +337,45 @@ repeat is a `for`.
 - **Both are seen in the window**, over the picture, [when it is asked](window.md#points-and-pivots).
 - **What comes off is a part with a name**, as `head` above: it has its node, its pivot, and what it holds.
   Kassets does not mark it: which parts come off is a rule of the game, and a list of names there says it.
-- **A volume** (does not exist yet, and comes last) is a box that is carried and not drawn:
-  `ka.volume(name, width, height, depth)` gives a part, placed as a point is. It is in no budget and has no
-  meaning. Another shape is a mesh, that the author can name as their tool wants: it is drawn and counted.
+- **A volume** is a shape that is carried and not drawn: `ka.volume(name, shape)` gives a point, placed as a point
+  is, that carries the shape as it was given, in its own space. A shape is what `ka.box`, `ka.turned`, `ka.swept`,
+  `ka.extruded` and `ka.skin` give, [cut](scripts.md#a-cut) or not, moved, turned, mirrored, bent or divided as any.
+  Given three lengths, `ka.volume(name, width, height, depth)`, it is a box around its pivot and along its axes, as
+  before. A part holds as many as it needs: a hook, a bench, a part with a hole have several, or a simpler one.
+  - It is in no budget of triangles, textures or size of the model, has no material, takes no room in the size of the
+    model and is in no picture: the thumbnail, the shadows, the framing, the densities of `ka validate` and every
+    judgment of the meshes pass it by. Its shape is still made, and taken from what a script may make, as a mesh is:
+    a loop of volumes is refused as a loop of parts is. It is a part among the [`parts`](kassets-toml.md#limits), as
+    a point is.
+  - An occurrence that carries one turns it with it. In a mirror, its triangles still look out. A flat or open shape
+    is a volume too: nothing judges whether it is closed.
+  - Its size is that of the file once [the project corrected it](kassets-toml.md#scale), and follows the size of what
+    holds it. `ka inspect` says each one, with its size, that of the box around another shape, its triangles and its
+    corners. The window [draws its outline](window.md#points-and-pivots) with the points.
+  - It has no meaning: what it is for is a rule of the game or of the engine.
+
+### The convex form
+
+`ka.volume(name, shape, { convex = true })` carries the convex form around the shape in place of the shape: the
+smallest that holds all its points, whatever the shape is, open or with hollows. A tank, a slope or a rounded hull
+needs few faces around it, and an engine that asks for a convex shape refuses the others, or makes its own out of it.
+
+- **It is a volume as any other**: carried and not drawn, in no budget, turned and mirrored with its part, its triangles
+  looking out. It is written as a volume is, a plain mesh [when the project says so](kassets-toml.md#export), whose
+  normals are those of its faces. Nothing in the file says it is convex: an engine sees it.
+- **255 corners at most**, the most that an engine usually takes. More is an error that says how many there are:
+  `the convex form of the volume "hull" has 400 corners, and an engine takes 255 at most: give the shape fewer sides`.
+- **A face that is flat makes no corner in its middle**: a box is 8 corners however it was divided or turned. The
+  points are put on a grid of 2^24 steps from the pivot to the farthest coordinate of the shape, as many as an `f32`
+  tells apart there, and a point 64 steps from the form or nearer is on it: 4 to 8 millionths of that coordinate, 4 to
+  8 µm for a shape that reaches 1 m from its pivot. A corner that is 8 steps from the form of the others or nearer is
+  on an edge or a face, where a rounding moved it, and is taken away. A point of the shape is outside the form by 73
+  steps at most. A shape that thin is flat, and a flat shape has no convex form: `the volume "flat" is flat, or nearly:
+  it has no convex form`.
+- **The same shape gives the same bytes**, on every machine and whatever order its points come in: on the grid, the
+  side of a face that a point is on is found exactly, with whole numbers.
+- **It is for a shape**: with three lengths, `convex` is an error, as a box is convex already. Cutting a shape with
+  hollows into several convex ones is the work of several volumes.
 
 ## What the files hold
 
@@ -317,9 +388,19 @@ repeat is a `for`.
 | Key | The name of the node. The path is that of the tree | The same |
 | Point | A node without a mesh | A `Null` |
 | Pivot | The origin of the node | The same |
-| Volume, later | A point, with `kassets_volume = [w, h, d]` in its `extras` | A `Null`, with a property `KassetsVolume` |
+| Volume | A point, with `kassets_volume = [w, h, d]` in its `extras`, for a box. Another shape is a point with its name alone | A `Null`, with a property `KassetsVolume` of three numbers, in centimetres, for a box. Another shape is a `Null` with its name alone |
+| Volume, with [`volumes = "meshes"`](kassets-toml.md#export) | A node with a plain mesh, without a material, and `kassets_volume = true` in its `extras` | An object with a plain mesh, without a material, and a property `KassetsVolume` that is a switch, on |
 | Lost | The labels, the source, the settings, the layers | The same, and [what an FBX always loses](scripts.md#what-an-fbx-asks) |
 
+- **What shows nothing in the file of another tool is left out**, and a volume on it with it: only a file of
+  Kassets has points.
+- **A volume that is a mesh is read again as a volume** by Kassets, whoever kept the mark: its mesh is no mesh of the
+  model, and it is not drawn. It is read and bounded as any mesh first: the mark only says what it is. A mark that is
+  not a switch that is on, or one on a mesh that holds others, is a finding, and the mesh is drawn. Any other tool
+  passes over the mark, and reads a plain mesh: an engine without a rule for its name draws it.
+- **Without the line, as before**: a box is a point with its sides, which only Kassets reads, and another shape is a
+  point with its name alone. It is said once, as what is lost is: `a volume that is not a box is written as its name
+  alone`. Nothing more is drawn by another tool. With the line, a box is a mesh of its twelve triangles too.
 - **What is lost is said as today**, a sentence each. `ka export`, and `ka inspect --variant` before it, say
   `the labels are not written: the parts go by their names`: once for a model, and only when a part that is written has
   one. The window says it too, before an export and after it. The source and the settings are not said.
@@ -452,8 +533,11 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 - **Its settings are read there, not changed**: the script of the assembly says them. `<>` goes to the line.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
+- **The list of the library** says under a script what it places itself, `wheel · handle · +2`, and `Assemblies`
+  has those that place something, or [say that they are assemblies](#what-a-script-says-it-is); `Used by`, in the panel, the models that place the one shown. It is read with the
+  thumbnail: see [`window.md`](window.md#the-models-that-place-others).
 
-Later: another variant chosen there for an occurrence; volumes over the picture, when it is asked.
+Later: another variant chosen there for an occurrence.
 
 ## What stays as it is
 
@@ -467,10 +551,9 @@ Later: another variant chosen there for an occurrence; volumes over the picture,
 | | Issue | Tests |
 |---|---|---|
 | 9 | A GLB writes once the points of an occurrence that is changed | `a_tinted_occurrence_shares_its_points` |
-| 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first eight, the tenth and the eleventh are done: [one mesh for one source](#one-mesh-for-one-source), what is
+The first eight, and the tenth to the twelfth, are done: [one mesh for one source](#one-mesh-for-one-source), what is
 unique, counted and [limited](#two-budgets), [more shown than made](#made-and-shown), [the sources](#what-it-is-made-of),
 [`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), [the label](#the-label), [the variant that is
-placed](#with-settings-a-variant-or-a-file), and [the file that is placed](#with-settings-a-variant-or-a-file). 9 waits for a
-file that is too large, and volumes for the first tool that reads one.
+placed](#with-settings-a-variant-or-a-file), [the file that is placed](#with-settings-a-variant-or-a-file), and the points,
+pivots and [volumes](#points-pivots-what-comes-off-volumes). 9 waits for a file that is too large.

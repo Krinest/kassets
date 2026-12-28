@@ -172,7 +172,7 @@ width = 0.62
 
 | Key | Value |
 |---|---|
-| `file` | Where it was written, from the root of the project. The format is its extension |
+| `file` | Where it was written, from the root of the project. The format is its extension. In [a folder of the models](kassets-toml.md#export) out of the project, it starts with `..`, and is understood only under that folder |
 | `script`, `variant` | What it was made from. A variant is said by its file, without `.toml`. Without `variant`, the model as written |
 | `[settings]` | Those given on the command line, when there are, as [a variant says them](#the-settings-in-a-file) |
 | `detail` | `fine` or `light` |
@@ -181,6 +181,7 @@ width = 0.62
 | `size` | The bytes of that file: only those of this size are read to find it |
 | `sources` | The files that went in, by path: the scripts, their textures, those of the project that the variant puts on, the variants and the files that the scripts place. One that the script looked for and did not find is there too |
 | `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
+| `parts` | The names of the parts that were written, as an engine finds them in the file: the next export says those that are no longer there. A model without names has no such key, nor has a record of 1.1 |
 
 What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
 later `version`, the one of [the changes](changes.md#how-it-is-written), is not read, and not touched: the file it
@@ -204,8 +205,9 @@ says is not exported again until Kassets is updated.
 - An export is under its script, not in `All`: the same chair would be there three times. Its file without
   its record is a file as another. So is one that was changed since, one that several records say is theirs,
   and one whose script is not in the opened folder or may not run: nothing else would show it.
-- By default it is beside the script: `chair.glb`, `chair-meeting-room-light.glb`. Its name does not say the settings
-  of `--set`: an export with others is not written over without `--to`.
+- By default it is beside the script: `chair.glb`, `chair-meeting-room-light.glb`, or in [the folder of the
+  models](kassets-toml.md#export) that the project names. Its name does not say the settings of `--set`: an export
+  with others is not written over without `--to`.
 - **Only the export of the same script and variant is written over**, and only while its file is the one that was
   written. The model of somebody, the export of another variant, or a file that was changed since are left, and
   it is said. So is a name that only differs from another by its case.
@@ -216,7 +218,7 @@ says is not exported again until Kassets is updated.
   machine that stops between the two leaves a record that says another content: exporting the same again mends it.
 - One that was moved is found by its `content`, and its record follows it with `--all`. When several files hold it,
   or none does, it is said and nothing is guessed.
-- `ka export --to` can write out of the project. It then leaves no record, as the path would be the one of
+- `ka export --to` can write out of the project, and out of its folder of the models. It then leaves no record, as the path would be the one of
   a machine: nothing says that such a file is out of date.
 
 ## The functions
@@ -224,6 +226,12 @@ says is not exported again until Kassets is updated.
 **Metres, right-handed, Y up, the front towards +Z, degrees, `#rrggbb`.** It is the description of a model
 [as it is today](design.md#the-description-of-a-model), and the words of [the changes](changes.md#the-settings)
 for a material.
+
+**A point faces +Z**, as the front of a model does, and what is attached to it takes the turn of the point: a lamp, a
+door or a hand looks where its +Z goes, after a `:turn` or a `:mirror` as well. [The window](window.md#points-and-pivots)
+draws it as an arrow. In Unity, with the settings that it gives to an FBX by itself, X is mirrored and Z stays: the
+forward of the object is the +Z of the point. With `Bake Axis Conversion` on, or another rule of import, the model is
+turned by half a circle, and it is the -Z. A GLB is left to its reader.
 
 **Everything is a value.** `:move` gives another shape and leaves the first as it is, so one armrest makes
 two. What is done is done in the order it is written.
@@ -257,18 +265,19 @@ two. What is done is done in the order it is written.
 
 | Parts and materials | |
 |---|---|
-| `ka.model({ version, settings, make })` | The model. `make` takes the settings and gives one part |
+| `ka.model({ version, settings, kind, make })` | The model. `make` takes the settings and gives one part. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked |
 | `ka.part(name, list)` | A part, and what it holds: shapes and parts |
 | `ka.point(name)` | A part that holds nothing: a place to attach something to |
-| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic` |
+| `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it |
+| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength` |
 
 | Shapes | |
 |---|---|
 | `ka.box(width, height, depth, { round })` | A box around its middle, with round edges |
 | `ka.turned(points, { sides })` | A line of `{ radius, height }`, turned around Y |
 | `ka.swept(points, { side, width, height, round, ends })` | A bar along a line. `side` is the way its width goes. `width` and `height` are numbers, or lists of them along the line |
-| `ka.extruded(ring, height, { round })` | A flat outline, made thick |
-| `ka.skin(rings, { open })` | A skin over rings of as many points |
+| `ka.extruded(ring, height, { holes, round })` | A flat outline, made thick, with its holes |
+| `ka.skin(rings, { open, flip })` | A skin over rings of as many points. `flip` takes the other side of [an open one](#the-outside-of-an-open-skin) as its outside |
 | `ka.ring(width, depth, y, { soft, taper, sides })` | The points of a ring: an ellipse when `soft` is 2, a square with round corners above |
 
 | Numbers | |
@@ -280,6 +289,8 @@ two. What is done is done in the order it is written.
 | `:move(x, y, z)`, `:turn(axis, degrees)`, `:mirror(axis)` | Placed otherwise, around the origin |
 | `:paint(material)`, on a shape | |
 | `:warp(function)`, on a shape | Each point goes where the function says |
+| `:cut(point, way, { inside })`, on a shape | What is on the side that `way` points to is taken off, by the plane through `point`: [a cut](#a-cut). `nil` when nothing is left |
+| `:divided(length)`, on a shape | The same shape, with points enough for `:warp` to bend it: [no side of a triangle is longer](#a-shape-divided) than `length` |
 | `:named(name, { label })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
@@ -289,7 +300,7 @@ two. What is done is done in the order it is written.
   is always smooth, as is what is `turned` without `sides`. The outside is found by the volume: nobody
   thinks of the way a ring turns. A skin that is left open [keeps its own](#the-outside-of-an-open-skin).
 - **The picture is in metres on every shape**, so `pattern = 0.128` is 12.8 cm on the seat and on the
-  armrest. After `:warp`, it is laid again on the shape as it became.
+  armrest. After `:warp`, it is laid again on the shape as it became, except on what is left of a cut.
 - **A number that makes nothing is an error**, and is never replaced by another one: a radius larger than
   its corner says how much room there is.
 - **A cushion is not a function.** It is some forty lines of Luau over `ring`, `skin` and `warp`, in the chair.
@@ -301,6 +312,20 @@ two. What is done is done in the order it is written.
   `occlusion_roughness_metallic` for three in one. A picture and a value for the same thing, as `tint` with
   `color`, is an error: one of them would be lost. Without either, a colour is a light grey, `roughness` is 0.7
   and `metallic` 0. `pattern` is 1 when it is absent.
+- **`opacity`**, from 0 to 1, is how much of what is behind is hidden, the same all over: `BLEND` in a GLB. 1 is
+  the same as saying nothing. With the picture `color`, its alpha is then not looked at. **`cutout`**, over 0
+  and up to 1: a point is there when the alpha of the picture `color` is at least that number, and is not there
+  at all otherwise: `MASK` in a GLB. Nothing is sorted, so it costs an engine much less. One or the other, and
+  `cutout` needs the picture `color`; one without alpha cuts nothing, which `ka validate` says. A pane is
+  `opacity`, better drawn as a thin closed box than as an open skin: it is seen from both sides, once from
+  each. A wire mesh or a worn mark on a floor is `cutout`. A hole one can put a hand in is a hole of
+  `ka.extruded`.
+- **`glow`** is the colour of the light that a material gives off, as a lamp or a screen does, written as a `tint`
+  is. **`strength`**, from 0 to 1000, is how strong it is: 1 without saying it, and over 1 for a light that dazzles,
+  which a GLB says in `KHR_materials_emissive_strength` and an FBX in `EmissiveFactor`. `strength` without `glow` is an
+  error. A material that says no `glow` is the same as before, to the byte. The light is its own: it does not fall
+  on what is around, and there is no halo, nor a picture that says where it glows. A lamp that is on or off is a
+  setting, `ka.switch("lit", false)`, that gives its part one material or the other.
 - The function of `:warp` only gives back numbers. A shape, a part or a material that is made in it is an error.
 - Options and lists are plain ones: a name that is not known, a hole in a list or a metatable is an error.
 
@@ -309,16 +334,58 @@ nothing. Two parts of the same name in the same place are `leg` and `leg#2`, as 
 `ka validate` say it, since their order alone tells them apart. A name is one line of 100 letters at most, without `/`, `#`
 nor `~`, which [the path of a part](changes.md) is written with.
 
+### A setting that moves
+
+A part turns around its pivot, the origin it was made around. To judge how a setting moves the model,
+[the window plays it](window.md#playing-a-setting): from its `min` to its `max` and back, until it is
+stopped. The script says nothing more. [`barrier.luau`](scripts/barrier.luau), whole:
+
+```lua
+--!strict
+-- A barrier: an arm that a setting raises, and at its end a sign that hangs level.
+
+local white = ka.material("white", { tint = "#e8e6df", roughness = 0.5 })
+local red = ka.material("red", { tint = "#b3302b", roughness = 0.45 })
+local steel = ka.material("steel", { tint = "#8d9096", roughness = 0.35, metallic = 1 })
+local HIGH, LONG = 0.95, 2.4
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.angle("open", 0, { min = 0, max = 90, note = "How far the arm is raised" }),
+	},
+
+	make = function(s)
+		local post = ka.box(0.16, HIGH, 0.16, { round = 0.01 }):move(0, HIGH / 2, 0):paint(steel)
+		-- Made around its pivot, where it hangs: turned back as much as the arm is turned, it stays level.
+		local sign = ka.part("sign", { ka.box(0.36, 0.36, 0.02, { round = 0.005 }):move(0, -0.24, 0):paint(red) })
+		-- Made around its pivot too, the hinge at the top of the post.
+		local arm = ka.part("arm", {
+			ka.box(LONG, 0.07, 0.07, { round = 0.005 }):move(LONG / 2, 0, 0):paint(white),
+			sign:turn("z", -s.open):move(LONG - 0.05, 0, 0.06),
+		})
+		return ka.part("barrier", { ka.part("post", { post }), arm:turn("z", s.open):move(0, HIGH, 0) })
+	end,
+})
+```
+
+- **A part that stays level is turned back as much**, inside the one that turns: the sign hangs from the end
+  of the arm, and is turned the other way.
+- How long a movement takes in a game is said by the game: the window takes 2 seconds each way, slow at both
+  ends, and keeps nothing of it.
+
 ### The shapes
 
-In Rust, `kassets_core::solids`. Every one of them is a skin over rings.
+In Rust, `kassets_core::solids`. Every one of them is a skin over rings. What is left of [a cut](#a-cut) is plain
+triangles, that keep what the skin gave them.
 
 | | |
 |---|---|
 | Ends | `turned`, `swept`, `extruded` and `skin` are closed flat. `open` leaves the `"start"`, the `"end"` or `"both"`. A skin whose last ring is its first one, or a `turned` line that comes back to where it starts, has no end |
 | `turned` | `sides` is found from the largest radius: at least 8, by fours. When it is written, the angle tells whether its sides are seen: 6 of them are a nut |
 | `swept` | The section stays across the line, its width towards `side`, which cannot be the way of the line. A corner without a radius is cut as the corner of a picture frame, up to 150 degrees. The lists go from the start to the end by regular steps. `ends` rounds both ends, which go past the line by as much |
-| `extruded` | From the height of the outline up. It may turn in on itself, as an L does (1,000 points at most) |
+| `extruded` | From the height of the outline up. It may turn in on itself, as an L does. `holes` are rings in its plane, whichever way they turn, that go through it: a hole is 0.01 mm at least from the outline and from the others, and in no other one. `round` rounds their rims too, so a hole is wider at its ends. An outline that turns in on itself has 1,000 points at most, and one with holes as many, its holes included |
 | `ring` | 64 points, 20 in light, closer to each other in the corners: rings of any size match. `soft` goes from 1 to 100. `taper` is the share by which it is wider in front |
 | Size | A side is 0.01 mm at least, a number 1,000 km at most. Points of a ring under 0.002 mm apart are one |
 | Budget | 2,000,000 triangles and 1 GiB for what a run makes, taken before each shape is made. A shape that is thrown away does not give them back. What a model shows has [a limit of its own](closed-scripts.md#what-bounds-it) |
@@ -333,7 +400,13 @@ that of the triangles that are drawn, its closed ends included.
   rings that are flat, as those of `ka.ring`, when the skin stays on one side of its hole. When the rim itself is
   bent more than the skin rises over it, nothing in its points says which side was meant: make it flat, then
   `:warp` it, or leave it closed.
-- **`:warp` keeps that side.** A function that bends, stretches or turns leaves it out, however far it goes. One
+- **A skin that goes through that flat piece says it**, as a rim that rolls in and goes back out under itself:
+  `ka validate`, its JSON and the window have a warning, `side_not_sure`, with the line of `ka.skin`. Only its
+  triangles are looked at: a dome, a tube, a bell or a bowl whose rim rolls without coming back through say
+  nothing. `flip = true` takes the other side, `flip = false` the one that was found: once it is written, nothing
+  more is said. It is the author who says it, as nothing else guesses: what is right keeps its bytes, and the
+  order of the rings is not used. On a closed skin, `flip` is an error.
+- **`:warp` keeps that side**, the one that `flip` took too, and so do `:mirror` and `:cut`. A function that bends, stretches or turns leaves it out, however far it goes. One
   that mirrors turns the triangles, and the outside stays out. Bent then mirrored is also seen.
 - **The function tells, not the points**: a dome bent into a bowl has the points of the dome in a mirror. So for an
   open skin it is asked for up to 8 points more, beside the skin, after all the others. One that fails there is asked
@@ -348,10 +421,61 @@ strong bend can push a wide flat end through the skin, and the volume may then s
 **How the picture lies.** Where the skin goes along, the picture goes round it, up along the rings. Where it
 closes in by more than 50 degrees, and on the ends, it is laid flat, its right as near as it can be to +X. It
 is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched so
-that it holds a whole number of times, by a half at most: no seam is seen there. **When less than three
+that it holds a whole number of times, by a half at most: no seam is seen there. Round a hole too, by itself. **When less than three
 quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
 together: a cone is laid in one way from end to end.
+
+#### A cut
+
+`shape:cut(point, way, { inside })` keeps what is on the side that `way` does not point to. With
+[`ka.random`](#a-number-of-chance), a script makes the pieces of something broken by itself: each is a few cuts.
+Kassets has no word for it.
+
+- **A closed shape stays closed**: the cut is a flat face, of the material `inside`, or of that of the shape without
+  it. Where the plane meets a hollow, that face has a hole: a cut pipe shows its thickness. It may be in several
+  pieces. An open shape stays open there.
+- **A cut that takes nothing gives the same shape. One that takes all gives `nil`**, which is no mistake: a script
+  that cuts by chance looks at what it got. Nearer to the plane than 0.01 mm, a point is on it: a plane along a
+  face, an edge or a point leaves no sliver.
+- **The picture keeps its place on what is left**, stretched as it was round the whole shape, and is laid flat in
+  metres on the cut, as on an end. The rim of the cut is sharp. Elsewhere each point keeps the normal of the whole
+  shape, and a new point takes that of its side.
+- **Two pieces of one cut fit**: what one plane leaves on one side and on the other have the same points along it, to
+  the last bit, the same picture there and the light of the whole shape. Put side by side, they are seen as the shape
+  that was not cut.
+- **`:paint` paints the shape**: a cut that was given `inside` keeps it, one that was not is painted with the rest.
+- **`:warp` after a cut moves the points there are**, finds the normals again from the faces, and leaves each point
+  where it was on the picture, which stretches with it: a piece that is bent alone has a light of its own. What is to
+  fit is bent first, then cut.
+- **Shapes that go into one another and are cut by the same plane have two faces in one place**, and the edges of one
+  are seen through the other. What is to be cut is made of plain shapes: a box, not two boxes in each other.
+- Where it is cut, an outline with its holes has 1,000 points at most, those that are on a line to the micrometre
+  left out, and all of them together 10,000. A shape that crosses itself, as a strong `:warp` may make it, is refused
+  there with a sentence. A cut takes as many triangles of the budget as the shape has, before it is made.
+
+Twenty pieces of a shelf, each the shelf cut by the planes half way to the ten nearest of twenty points, take
+8 ms on CI, and 25 ms when its edges are round.
+
+#### A shape divided
+
+`shape:divided(length)` gives the same shape, with points enough for `:warp` to bend it: `:warp` moves the points there
+are, and a box has some at its edges only. No side of a triangle is longer than `length`, in metres, in light as in
+fine: the script says which one it wants with `s.detail`. A sheet of metal can then be dented.
+
+- **No crack.** Each side of the shape is cut in as many equal pieces as it takes for none to be longer than half the
+  length, and that is decided by the side alone, from the lower of its points, as where a cut crosses it: the two
+  faces on either side have the same points there, to the last bit. Inside a face, the points are on rows across it,
+  from the corner in front of its shortest side to that side, each row cut as finely, and the triangles that join two
+  rows are not longer than the length. A long thin face makes few triangles.
+- **The shape does not move**: same surface, same volume, same picture, same seams and same sharp edges. A point that
+  is added takes the light and the place on the picture of the side or of the face it is on: a round face does not
+  become rounder. What is inside a face stays smooth once it is bent.
+- **What it gives is plain triangles**, as what is left of [a cut](#a-cut): `:warp` and `:cut` take it as they take
+  that. Divided, bent then cut, or cut, divided then bent, a closed shape stays closed.
+- **How many triangles it makes is known before**: two rows that follow each other are joined by as many triangles as
+  they have pieces together, less one at each end they share. Over [the budget](#the-shapes), it is refused with that
+  number, and nothing is made; far over, with the number it makes at least, one for each row.
 
 ### A number of chance
 
@@ -418,7 +542,7 @@ to know that the model is no longer the right one.
 
 | | Why it waits |
 |---|---|
-| Cuts and unions | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. To come first after this set |
+| Unions, and one shape taken from another | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. A cut by a plane is there |
 | Boxes for collisions | A box for each part is easy to compute, and each engine wants it in its own way. With the first who needs it |
 | `:smooth(degrees)` | Until 40 is wrong for something |
 | `:lay({ turn, move })`, how a picture lies on a shape | The chair does not need it. The grain of a plank will |
@@ -901,8 +1025,8 @@ model. The corners at the same place are one, the normals and the places on the 
 bytes each time.
 
 - **A place is a move, a turn and a size** (`Lcl Translation` in centimetres, `Lcl Rotation` in degrees around
-  X, then Y, then Z, `Lcl Scaling`). A mirror is a negative size. A part that is sheared by more than a tenth of a
-  millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
+  X, then Y, then Z, `Lcl Scaling`). A mirror is one negative size; half a turn is a turn, not two negative sizes.
+  A part that is sheared by more than a tenth of a millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
 - **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
 - **The colours of the corners are in sRGB**, in one layer for the mesh: a surface that has none is white there.
 - **A count read in Blender may be lower.** Both FBX importers of Blender 5.3 keep one triangle of those of a mesh

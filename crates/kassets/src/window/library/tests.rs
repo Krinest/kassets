@@ -3,7 +3,9 @@
 
 mod again;
 mod alone;
+mod assemblies;
 mod back;
+mod behind;
 mod both_sides;
 mod checks;
 mod closing;
@@ -32,6 +34,7 @@ mod marks;
 mod nothing_lost;
 mod panel;
 mod pixels;
+mod playing;
 mod recent;
 mod references;
 mod scaling;
@@ -654,6 +657,7 @@ fn a_box(folder: &Folder) -> Ready {
             local: Mat4::IDENTITY,
             world: Mat4::IDENTITY,
             mesh: Some(0),
+            volume: None,
         }],
         meshes: vec![Mesh {
             name: "box".into(),

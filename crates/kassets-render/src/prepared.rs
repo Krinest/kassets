@@ -489,6 +489,7 @@ impl Prepared {
             local: world,
             world,
             mesh: Some(0),
+            volume: None,
         };
         let key = PieceKey {
             part: 0,
@@ -1152,6 +1153,7 @@ mod tests {
                 local: Mat4::IDENTITY,
                 world: Mat4::IDENTITY,
                 mesh: Some(0),
+                volume: None,
             }],
             meshes: vec![Mesh {
                 name: String::new(),
@@ -1301,6 +1303,7 @@ mod tests {
                 local: world,
                 world,
                 mesh: None,
+                volume: None,
             })
         };
         let normal = |place: [f32; PLACE_FLOATS], n: Vec3| {

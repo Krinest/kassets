@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail, Refusal, grouped};
 use mlua::{Lua, Table, Value};
 
@@ -43,6 +44,9 @@ pub struct Bench {
     pub shaping: Cell<Duration>,
     /// When the run has to end. None when nobody said.
     pub until: Cell<Option<Instant>>,
+    /// What is to be known of what was made, where it was made, each once: the model is made all the
+    /// same.
+    warnings: RefCell<Vec<(FindingKind, Said)>>,
 }
 
 impl Bench {
@@ -58,7 +62,23 @@ impl Bench {
             is_over,
             shaping: Cell::default(),
             until: Cell::default(),
+            warnings: RefCell::default(),
         }
+    }
+
+    /// Says something once for each place: a loop makes as many shapes as it likes on one line.
+    pub fn warn(&self, kind: FindingKind, said: Said) {
+        let mut warnings = self.warnings.borrow_mut();
+        let is_known = warnings
+            .iter()
+            .any(|(_, it)| it.at == said.at && it.what == said.what);
+        if !is_known {
+            warnings.push((kind, said));
+        }
+    }
+
+    pub fn warnings(&self) -> Vec<(FindingKind, Said)> {
+        self.warnings.borrow().clone()
     }
 
     /// What is left for the shapes.
@@ -203,16 +223,24 @@ impl Call {
         let called = of.called();
         let mut taken = Vec::new();
         let mut given = given.iter();
+        let mut early = None;
         for entry in of.takes {
             let value = given.next().unwrap_or(&Value::Nil);
             if value.is_nil() && !entry.needed {
                 continue;
             }
+            // The options may come where a number that may be left out would be, and the others are
+            // left out: ka.volume(name, shape, { convex = true }).
+            let is_number = matches!(entry.kind, Kind::Number { .. } | Kind::Whole { .. });
+            if value.is_table() && is_number && !entry.needed && !of.options.is_empty() {
+                early = Some(value);
+                break;
+            }
             let what = format!("the {} of {called}", entry.name);
             taken.push((entry.name, take(&entry.kind, value, &what, bench)?));
         }
         if !of.options.is_empty() {
-            let options = given.next().unwrap_or(&Value::Nil);
+            let options = early.or_else(|| given.next()).unwrap_or(&Value::Nil);
             take_options(of, options, &called, bench, &mut taken)?;
         }
         if given.any(|value| !value.is_nil()) {
@@ -466,6 +494,11 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             }
             Taken::Value(value.clone())
         }
+        Kind::ShapeOrSize { min, max } => match number_of(value) {
+            Some(number) => Taken::Number(within(number, Unit::Metres, *min, *max, what)?),
+            None if kind_of(value) == "a shape" => Taken::Value(value.clone()),
+            None => return Err(wrong()),
+        },
         Kind::Things
         | Kind::Settings
         | Kind::Words

@@ -1,6 +1,6 @@
 //! The points of the model, and the pivot of the part that is chosen, over its picture: where each is,
-//! which way its axes go, and the name of a point. As the sizes, they are over the picture and not in it:
-//! no picture that is written has them.
+//! which way its axes go, the name of a point and the outline of the volume it carries. As the sizes,
+//! they are over the picture and not in it: no picture that is written has them.
 //!
 //! They are seen through the model, as most of them are inside of it.
 
@@ -13,7 +13,8 @@ use gpui_kit::{
     Pixels, Point, SharedString, Styled, Window, black, div, point, px, quad, rgb, size,
     transparent_black, white,
 };
-use kassets_core::glam::Vec2;
+use kassets_core::glam::{Vec2, Vec3};
+use kassets_core::model::Part;
 
 use super::ModelView;
 use crate::window::sizes::{Framing, Seen};
@@ -29,6 +30,10 @@ const MOST_NAMED: usize = 12;
 /// The length of an axis that is seen from its side.
 const AXIS: f32 = 26.0;
 const LINE: f32 = 2.0;
+/// That of the outline of a volume, which is only there to be found again.
+const OUTLINE: f32 = 1.0;
+/// The edges of the outlines of the volumes in one picture: past them, a shape has the box around it.
+const MOST_OUTLINED: usize = 20_000;
 /// What is around a line, for it to be seen on something dark.
 const HALO: f32 = 4.5;
 /// The width of a point, and of the ring that is a pivot.
@@ -41,6 +46,26 @@ const NAME_UNDER: f32 = 12.0;
 const EDGE: f32 = 8.0;
 /// The width of a name, at most.
 const LONGEST: f32 = 220.0;
+
+/// How long the arrow of a point is on the screen when it lies across the picture. It goes past the Z axis
+/// that it is along, and has a head: it is told from that axis, and from a line that only says a place.
+pub const ARROW: f32 = 44.0;
+const SHAFT: f32 = 3.0;
+/// The head, how long and how wide.
+const HEAD: f32 = 12.0;
+const BARB: f32 = 5.5;
+/// What is around the arrow and its sign, on each side, for them to be seen on whatever is behind.
+const AROUND: f32 = 1.5;
+/// The way is seen as a sign, a ring that has a dot or a cross, under this length of the arrow on the screen.
+/// The arrow is whole from the second length, and the two share the space between: no image has a stain.
+const SIGN_UNTIL: f32 = 10.0;
+const ARROW_FROM: f32 = 20.0;
+/// The ring of the sign, its line, and the cross in it.
+const SIGN: f32 = 30.0;
+const SIGN_LINE: f32 = 2.0;
+const CROSS: [f32; 2] = [7.0, 11.0];
+/// The dot of a way that comes at the eye.
+const SIGN_DOT: f32 = 4.0;
 
 /// X, Y and Z, in the colours that every tool gives them. Not colours of the theme: the background of the
 /// picture never changes.
@@ -86,6 +111,8 @@ impl Marking {
 pub struct Drawn {
     pub points: Vec<DrawnPoint>,
     pub pivot: Option<Point<Pixels>>,
+    /// The row of each volume that is outlined, with its edges that are in the picture, in the window.
+    pub outlines: Vec<(usize, Vec<[Point<Pixels>; 2]>)>,
 }
 
 #[cfg(test)]
@@ -97,6 +124,19 @@ pub struct DrawnPoint {
     /// In the window, with the end of each of its axes.
     pub at: Point<Pixels>,
     pub axes: [Option<Point<Pixels>>; 3],
+    /// None for a volume.
+    pub face: Option<Face>,
+}
+
+/// What shows the way a point faces.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Face {
+    /// Where its end is in the window.
+    Arrow(Point<Pixels>),
+    /// A sign, for a way that is straight at the eye, or straight away from it.
+    Toward,
+    Away,
 }
 
 /// A place of the model, in pixels of the interface from the corner of the picture.
@@ -106,11 +146,56 @@ struct Mark {
     axes: [Option<Vec2>; 3],
     /// How far from the eye it is.
     depth: f32,
+    /// Which way it faces. None for a volume, and for a pivot.
+    face: Option<Facing>,
+}
+
+/// The +Z of a point, as the camera sees it.
+#[derive(Clone, Copy, Debug)]
+struct Facing {
+    /// From the point to the end of its arrow, in pixels of the interface: ARROW of them at most, and fewer
+    /// when it leans to the eye or away from it.
+    across: Vec2,
+    /// Whether it comes nearer to the eye.
+    toward: bool,
+}
+
+impl Facing {
+    /// What is drawn of it, with the point at `from` in the window.
+    #[cfg(test)]
+    fn drawn(self, from: Point<Pixels>) -> Face {
+        match (self.arrow() >= 0.5, self.toward) {
+            (true, _) => Face::Arrow(from + point(px(self.across.x), px(self.across.y))),
+            (false, true) => Face::Toward,
+            (false, false) => Face::Away,
+        }
+    }
+
+    /// How much of it is an arrow, from 0 for a sign to 1.
+    fn arrow(self) -> f32 {
+        ((self.across.length() - SIGN_UNTIL) / (ARROW_FROM - SIGN_UNTIL)).clamp(0.0, 1.0)
+    }
+}
+
+/// Where the +Z of a point goes, from its place and the way its matrix puts it: whatever the turn, the
+/// mirror and the size of the matrix, it is ARROW pixels long.
+fn facing(seen: &Seen, place: Vec3, z: Vec3) -> Option<Facing> {
+    let along = z.try_normalize()?;
+    let at = seen.at(place)?;
+    let end = place + along * seen.metres(place, ARROW);
+    // An end that is behind the eye is nowhere: the way comes straight at it.
+    let across = seen.at(end).map_or(Vec2::ZERO, |end| end - at);
+    Some(Facing {
+        across,
+        toward: seen.depth(end) < seen.depth(place),
+    })
 }
 
 /// Placed in the window, ready to be painted.
 pub struct Marks {
     points: Vec<Mark>,
+    /// The edges of the volumes that are in the picture, whether their points are or not.
+    outlines: Vec<[Vec2; 2]>,
     pivot: Option<(Mark, f32)>,
     names: Vec<AnyElement>,
     hitboxes: Vec<Hitbox>,
@@ -209,9 +294,11 @@ impl ModelView {
             size: size(px(last), bounds.size.height),
         };
         let growth = self.growth(self.now);
+        let grown = |place: Vec3| growth.to + (place - growth.from) * growth.by;
         let mark = |object: usize| {
-            let world = read.parts.get(object)?.world;
-            let place = growth.to + (world.w_axis.truncate() - growth.from) * growth.by;
+            let part = read.parts.get(object)?;
+            let world = part.world;
+            let place = grown(world.w_axis.truncate());
             let at = seen.at(place)?;
             let is_in = at.cmpge(Vec2::ZERO).all() && at.x <= last && at.y <= height;
             let long = seen.metres(place, AXIS);
@@ -220,34 +307,87 @@ impl ModelView {
                 seen.at(place + along * long)
             });
             let depth = seen.depth(place);
-            is_in.then_some(Mark { at, axes, depth })
+            is_in.then_some(Mark {
+                at,
+                axes,
+                depth,
+                face: None,
+            })
         };
+        let outline = |part: &Part, left: &mut usize| {
+            let mut edges = Vec::new();
+            if let Some(volume) = &part.volume {
+                // Those of a shape are found once, when it is made: their number is bounded, and so is
+                // that of all the shapes of a picture.
+                let own = volume.outline();
+                let own = match left.checked_sub(own.len()) {
+                    Some(now) => {
+                        *left = now;
+                        own
+                    }
+                    None => volume.box_outline(),
+                };
+                let at = |end: Vec3| grown(part.world.transform_point3(end));
+                for [from, to] in own.iter() {
+                    edges.extend(seen.line(at(*from), at(*to)));
+                }
+            }
+            edges
+        };
+        let mut left = MOST_OUTLINED;
 
         let tree = self.parts.tree().clone();
         let looks = self.trials.looks();
         let (pivot, over) = (self.marking.pivot, self.marking.over);
         let is_few = tree.points().len() <= MOST_NAMED;
-        let points = tree.points().iter().filter_map(|row| {
-            let object = tree.object_of(*row)?;
+        let in_window = |at: Vec2| bounds.origin + point(px(at.x), px(at.y));
+        let mut points: Vec<(Mark, usize, f32)> = Vec::new();
+        let mut outlines = Vec::new();
+        for row in tree.points() {
+            let Some(object) = tree.object_of(*row) else {
+                continue;
+            };
+            let Some(part) = read.parts.get(object) else {
+                continue;
+            };
             // What a file has of an object may not be read: it is no point.
-            let is_point = read.parts.get(object)?.mesh.is_none();
+            let is_point = part.mesh.is_none();
             let is_hidden = looks.is_some_and(|looks| looks.hides(object))
                 || !self.lonely.sees(*row, |row, of| tree.is_in(row, of));
-            let mark = mark(object).filter(|_| is_point && !is_hidden)?;
+            if !is_point || is_hidden {
+                continue;
+            }
+            // Its edges are drawn on their own: a large volume may cross the picture far from its
+            // point. They count in no limit of the names, and take no click.
+            let edges = outline(part, &mut left);
+            #[cfg(test)]
+            {
+                let drawn: Vec<_> = edges.iter().map(|edge| edge.map(in_window)).collect();
+                if !drawn.is_empty() {
+                    self.marking.drawn.outlines.push((*row, drawn));
+                }
+            }
+            outlines.extend(edges);
+            let Some(mut mark) = mark(object) else {
+                continue;
+            };
+            // A volume is a place and a size: no way is its own.
+            if part.volume.is_none() {
+                let place = grown(part.world.w_axis.truncate());
+                mark.face = facing(&seen, place, part.world.z_axis.truncate());
+            }
             let of = |is_it: bool, shown: f32| if is_it { shown } else { 0.0 };
             let named = match is_few {
                 true => 1.0,
                 false => of(pivot.0 == Some(object), pivot.1).max(of(over.0 == Some(*row), over.1)),
             };
-            Some((mark, *row, named))
-        });
-        let mut points: Vec<(Mark, usize, f32)> = points.collect();
+            points.push((mark, *row, named));
+        }
         // The nearest one is over the others.
         points.sort_by(|one, other| other.0.depth.total_cmp(&one.0.depth));
         let pivot = pivot.0.filter(|_| pivot.1 > 0.0).and_then(mark);
         let pivot = pivot.map(|mark| (mark, self.marking.pivot.1));
 
-        let in_window = |at: Vec2| bounds.origin + point(px(at.x), px(at.y));
         // A part takes what another one had: the points are not for that.
         let is_taken = !self.giving.is_taking();
         let (mut names, mut of_names, mut of_marks) = (Vec::new(), Vec::new(), Vec::new());
@@ -263,6 +403,7 @@ impl ModelView {
                 name: part.map(|part| part.read_shortly().to_string()),
                 at: in_window(mark.at),
                 axes: mark.axes.map(|end| end.map(in_window)),
+                face: mark.face.map(|face| face.drawn(in_window(mark.at))),
             });
             let Some(part) = part else { continue };
             let name = name_of(part.read_shortly(), cx).opacity(named * shown);
@@ -297,6 +438,7 @@ impl ModelView {
         });
         Some(Marks {
             points: points.into_iter().map(|(mark, ..)| mark).collect(),
+            outlines,
             pivot,
             names,
             hitboxes,
@@ -339,11 +481,19 @@ impl Marks {
                 ring(at, RING + 3.0, 4.5, white().opacity(0.9 * shown), window);
                 ring(at, RING, 1.5, black().opacity(shown), window);
             }
+            outlines(&self.outlines, self.shown, picture.origin, window, cx);
+            // The axes are over the arrow that goes along one of them.
+            faces(&self.points, self.shown, picture.origin, window, cx);
             axes(&self.points, self.shown, picture.origin, window);
             for mark in &self.points {
                 let at = picture.origin + point(px(mark.at.x), px(mark.at.y));
                 disc(at, DOT + 3.0, white().opacity(0.9 * self.shown), window);
                 disc(at, DOT, black().opacity(self.shown), window);
+                // A way that comes at the eye has the dot of its sign in the one of the point.
+                if let Some(face) = mark.face.filter(|face| face.toward) {
+                    let by = (1.0 - face.arrow()) * self.shown;
+                    disc(at, SIGN_DOT, palette(cx).acc.opacity(by), window);
+                }
             }
             for name in &mut self.names {
                 name.paint(window, cx);
@@ -352,6 +502,141 @@ impl Marks {
                 window.set_cursor_style(CursorStyle::PointingHand, hitbox);
             }
         });
+    }
+}
+
+/// The way that each point faces: an arrow, or, while it comes at the eye or goes straight away from it, a
+/// ring with a cross in it for the one and with the dot of the point for the other.
+fn faces(marks: &[Mark], shown: f32, from: Point<Pixels>, window: &mut Window, cx: &App) {
+    let colors = palette(cx);
+    // Those that are whole are one set of lines for the window: there may be hundreds of points.
+    let mut whole = Arrows::default();
+    for mark in marks {
+        let Some(face) = mark.face else { continue };
+        let at = from + point(px(mark.at.x), px(mark.at.y));
+        let arrow = face.arrow();
+        if arrow >= 1.0 {
+            whole.add(at, face.across);
+        } else if arrow > 0.0 {
+            let mut one = Arrows::default();
+            one.add(at, face.across);
+            one.paint(shown * arrow, window, cx);
+        }
+        let sign = (1.0 - arrow) * shown;
+        if sign > 0.0 {
+            ring(
+                at,
+                SIGN + 2.0 * AROUND,
+                SIGN_LINE + 2.0 * AROUND,
+                colors.bg.opacity(0.8 * sign),
+                window,
+            );
+            ring(at, SIGN, SIGN_LINE, colors.acc.opacity(sign), window);
+            if !face.toward {
+                cross(at, sign, window, cx);
+            }
+        }
+    }
+    whole.paint(shown, window, cx);
+}
+
+/// The two strokes of the cross of a way that goes straight away.
+fn cross(at: Point<Pixels>, shown: f32, window: &mut Window, cx: &App) {
+    let colors = palette(cx);
+    let [near, far] = CROSS.map(|length| length * std::f32::consts::FRAC_1_SQRT_2);
+    let mut stroke = |width: f32, color: Hsla| {
+        let mut path = PathBuilder::stroke(px(width));
+        for side in [Vec2::new(1.0, 1.0), Vec2::new(1.0, -1.0)] {
+            for sign in [1.0, -1.0] {
+                let (start, end) = (side * near * sign, side * far * sign);
+                path.move_to(at + point(px(start.x), px(start.y)));
+                path.line_to(at + point(px(end.x), px(end.y)));
+            }
+        }
+        if let Ok(path) = path.build() {
+            window.paint_path(path, color);
+        }
+    };
+    stroke(SIGN_LINE + 2.0 * AROUND, colors.bg.opacity(0.8 * shown));
+    stroke(SIGN_LINE, colors.acc.opacity(shown));
+}
+
+/// The arrows of several points: their shafts and their heads, each with what is around it.
+#[derive(Default)]
+struct Arrows {
+    /// The shafts, then the sides of the heads.
+    lines: Vec<[Point<Pixels>; 2]>,
+    heads: Vec<[Point<Pixels>; 3]>,
+}
+
+impl Arrows {
+    /// An arrow from a point, to the end that `across` says.
+    fn add(&mut self, at: Point<Pixels>, across: Vec2) {
+        let length = across.length();
+        let way = across / length;
+        let side = way.perp();
+        let head = HEAD.min(length * 0.6);
+        let to = |by: Vec2| at + point(px(by.x), px(by.y));
+        let base = across - way * head;
+        // The shaft goes a little into the head, which is a point of its own at the end.
+        self.lines.push([at, to(base + way)]);
+        let wide = side * BARB * head / HEAD;
+        self.heads
+            .push([to(across), to(base + wide), to(base - wide)]);
+    }
+
+    fn paint(&self, shown: f32, window: &mut Window, cx: &App) {
+        let colors = palette(cx);
+        // What is around the whole of them, then each of them.
+        let mut stroke = |width: f32, color: Hsla| {
+            let mut path = PathBuilder::stroke(px(width));
+            for [start, end] in &self.lines {
+                path.move_to(*start);
+                path.line_to(*end);
+            }
+            for [tip, one, other] in &self.heads {
+                path.move_to(*tip);
+                path.line_to(*one);
+                path.line_to(*other);
+                path.close();
+            }
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        };
+        if self.lines.is_empty() {
+            return;
+        }
+        stroke(SHAFT + 2.0 * AROUND, colors.bg.opacity(0.8 * shown));
+        let mut fill = PathBuilder::fill();
+        for [tip, one, other] in &self.heads {
+            fill.move_to(*tip);
+            fill.line_to(*one);
+            fill.line_to(*other);
+            fill.close();
+        }
+        let mut shaft = PathBuilder::stroke(px(SHAFT));
+        for [start, end] in &self.lines {
+            shaft.move_to(*start);
+            shaft.line_to(*end);
+        }
+        for (path, color) in [(shaft, colors.acc), (fill, colors.acc)] {
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color.opacity(shown));
+            }
+        }
+    }
+}
+
+/// One quiet line for all of them, under the axes.
+fn outlines(edges: &[[Vec2; 2]], shown: f32, from: Point<Pixels>, window: &mut Window, cx: &App) {
+    let mut path = PathBuilder::stroke(px(OUTLINE));
+    for [start, end] in edges {
+        path.move_to(from + point(px(start.x), px(start.y)));
+        path.line_to(from + point(px(end.x), px(end.y)));
+    }
+    if let Some(path) = path.build().ok().filter(|_| !edges.is_empty()) {
+        window.paint_path(path, palette(cx).mute.opacity(shown));
     }
 }
 
@@ -394,4 +679,54 @@ fn ring(at: Point<Pixels>, wide: f32, thick: f32, color: Hsla, window: &mut Wind
         color,
         BorderStyle::default(),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use kassets_core::glam::{Mat4, Quat};
+    use kassets_core::model;
+    use kassets_render::{Camera, View};
+
+    use super::*;
+
+    /// From the right of a model, where the Z of the model goes across the picture.
+    fn from_the_right() -> Seen {
+        let bounds = model::Bounds {
+            min: Vec3::splat(-0.5),
+            max: Vec3::splat(0.5),
+        };
+        let camera = Camera::named(View::Right, &bounds, 1.5);
+        let picture = size(px(900.0), px(600.0));
+        Seen::new(&Framing::new((camera, 0.0), picture, 0.0))
+    }
+
+    #[test]
+    fn the_arrow_of_a_point_keeps_its_size_whatever_its_matrix() {
+        let seen = from_the_right();
+        let place = Vec3::new(0.1, 0.2, -0.1);
+        let size_of = |matrix: Mat4| {
+            let face = facing(&seen, place, matrix.z_axis.truncate()).expect("a way");
+            (face.across, face.toward)
+        };
+        let (plain, _) = size_of(Mat4::IDENTITY);
+        assert!((plain.length() - ARROW).abs() < 0.01, "{plain}");
+        // As large as a room, or as small as a screw.
+        for scale in [0.001, 3.0, 400.0] {
+            let (across, _) = size_of(Mat4::from_scale(Vec3::splat(scale)));
+            assert!((across - plain).length() < 0.01, "{scale}: {across}");
+        }
+        // Mirrored along X, its +Z stays. Along Z, it is where the matrix puts it.
+        let (across, _) = size_of(Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)));
+        assert!((across - plain).length() < 0.01, "{across}");
+        let (across, _) = size_of(Mat4::from_scale(Vec3::new(2.0, 2.0, -2.0)));
+        assert!((across + plain).length() < 0.01, "{across}");
+        // Turned, and not across the picture any more: it comes at the eye, and is a sign.
+        let turned = Mat4::from_quat(Quat::from_rotation_y(90.0_f32.to_radians()));
+        let (across, toward) = size_of(turned);
+        assert!(across.length() < SIGN_UNTIL && toward, "{across}");
+        let (across, toward) = size_of(turned * Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0)));
+        assert!(across.length() < SIGN_UNTIL && !toward, "{across}");
+        // Without a size, it has no way.
+        assert!(facing(&seen, place, Vec3::ZERO).is_none());
+    }
 }

@@ -441,7 +441,8 @@ impl ModelView {
             .flex_col()
             .child(controls)
             .children(self.numbers(cx))
-            .children(self.made_of(cx));
+            .children(self.made_of(cx))
+            .children(self.used_by(cx));
         let area = FollowFocus::new("part-controls", scroll, area.child(inside));
         let around = div()
             .id("part-controls-around")

@@ -139,6 +139,41 @@ of a variant are those of its model.
 
 What is done to them is told in [Renaming, duplicating and deleting](#renaming-duplicating-and-deleting).
 
+## The models that place others
+
+| | Mouse | Keys |
+|---|---|---|
+| Those that place others alone | `Assemblies`, over the categories | In the column: ↑ ↓ |
+| How many of each | Point at the sign of one | |
+| What uses the model that is shown | `Used by`, in the panel, under `Made of` | Tab goes from one to the next |
+| Open one of them | Click on it | Enter |
+
+A script that places [other models](assemblies.md) says which ones in grey under its name, `wheel · handle · +2`: the
+first two, in the order of its parts, then how many others. The names are cut from their end, and the count stays. The
+line takes the place of the folder, which its sign's tooltip says, unless another model has the same name: the folder
+then stays, before the line, and keeps half of the room when both have none. A tile says the same under its name, which
+then has one line. Its sign is beside the count of the variants, with no number: its tooltip says how many times each
+one is placed, `wheel ×4, handle`.
+
+- **It is what the script places itself**: a wheel that places its hub says it, and the trolley that places the wheel
+  does not say the hub. The same model placed with other settings or another variant is said once, with all its times.
+  One that stays in the script is said by the name of the script and its line, `trolley:3`: it opens nothing.
+- **It is the model with its own settings**: a source that is placed only when a setting is on is not said while it is
+  off. A [file that is placed](assemblies.md#with-settings-a-variant-or-a-file) is a source too.
+- **It comes from the thumbnail.** It is read when the picture of the script is made, and kept with it: no script runs
+  for it, a model whose picture is kept has its line at once at the next start, and one that is not read yet has none.
+  A picture kept before has its script read again in the background, as for [its size](thumbnails.md#the-size-of-the-model).
+  The line follows the script that is saved, once its picture is made again, and goes when it places nothing any more.
+
+`Assemblies` is only there when a model is an assembly, with how many are: one whose script [says
+it](assemblies.md#what-a-script-says-it-is), whatever its settings, or that places another model and says nothing. One
+that says it is an asset is not, though it places some: its line says them all the same. It behaves as `Favourites`
+and `Variants` do: with the search, the categories, several chosen and the keys, and it is not kept for the next start.
+
+**`Used by`**, in the panel of a whole model, under [`Made of`](#the-occurrences-of-an-assembly), names the models that
+place it, `trolley`, each a line that opens it in its tab. Under them, `2 models are not read yet` says that others may
+too: their pictures are not made, or could not be. Nothing is said of a model that nobody uses.
+
 ## Checking the project
 
 `Checks`, over the categories, lists what is wrong with every model of the folder, as [`ka
@@ -222,6 +257,9 @@ The list follows what is typed, as `ka search` does and in the same order: the b
 letters found stand out in the names. The search goes on while the folder is read, and only another
 folder empties it.
 
+A model that places others is found by them too, after the models found by their names and before the variants:
+`wheel` finds the wheel, then the trolley that places it. What it places is [what its thumbnail read](#the-models-that-place-others).
+
 A variant is found by its name, after the models: one word at least is in its own, the others may be in
 the one of its model, which is then said under it.
 
@@ -294,6 +332,8 @@ pictures.
   click on the place, `chair.luau:12`, opens the script there. With the text beside, the picture only says
   `This is the last model it gave`: [the rest is under the text](#where-it-is-wrong).
 - An error of a script is said at once, without the five seconds a file is given.
+- When Kassets was [updated under the window](#updated-under-the-window), the error says it under its
+  sentence: what the script asks may be newer than the window.
 - A script that gives no model any more leaves the list. One that is looked at stays, until another model is looked
   at and a script is saved again, or the folder opened again.
 
@@ -363,6 +403,32 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
   any more, and the rest of the file is the same to the byte.
 - **The model without a variant is `As written`**, everywhere a file says `As opened`: in the list of the
   variants, on the round arrow, on `Before` and among the textures.
+
+### Playing a setting
+
+**A setting that is a number can be played**: the triangle on its line makes it go from its `min` to its `max`
+and back, and again, until it is stopped. It is how a movement is judged: by looking at the model, not at the
+slider. The script says nothing more than its limits.
+
+| | Mouse | Keys |
+|---|---|---|
+| Play one, or stop it | The triangle at the end of its line, then the square in its place | Space, on its line |
+| Stop it | Its slider, `Stop` under the picture | |
+
+- **2 seconds each way, slow at both ends.** How long a movement takes in a game is said by the game.
+- **It is looked at, and never kept.** The trial, the dot of the tab, the history, what is written for the next
+  opening, an export, a picture and a variant are as if it did not move. The slider shows the value that is
+  played. **Once it is stopped, the setting is where it was**, and so is the model.
+- **The model follows as it follows a hand**: the script runs once at a time, each model that is finished is
+  shown, and one that takes long gives fewer steps, not a longer movement. The camera and what is chosen stay;
+  the exact light, the zones and the small pictures wait for the end. Nothing runs while the window is not
+  drawn.
+- **One setting at a time.** Taking its slider, choosing another model, saving the script, `Stop`, or the same
+  button or key stops it. So does a value that the script refuses: the model goes back where it was, with what
+  is wrong over it, as when a hand goes there.
+- A setting without both limits has no triangle, and the lines of the others keep their place.
+- Where the desktop asks for less movement, it plays all the same: somebody asked for it.
+- [`ka render`](cli.md#render) makes a picture at a value with `--set`: the command line has nothing more.
 
 ### The script beside its model
 
@@ -496,9 +562,9 @@ closes.
 - One that nobody can tell is there with its reason and has no button: its file was changed by something else,
   is gone, or what it was made from is gone. It is not in the number.
 - **What the next one is made of**: the variant that is worn, `Fine` or `Light`, the name of the file and
-  its folder, beside the script until another one is chosen. A name without an end is given `.glb`; one that ends with `.fbx`
-  makes an FBX, its pictures beside it. The folder is one of the
-  project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
+  its folder, beside the script, or in [the folder of the models](kassets-toml.md#export) that the project names, until
+  another one is chosen. A name without an end is given `.glb`; one that ends with `.fbx` makes an FBX, its pictures
+  beside it. The folder is one of the project, or that of its models: `ka export --to` writes out of them. Without a window of the desktop to choose a folder, a line says so and the
   name may be a path from there.
 - **`Fine` or `Light` starts as that of the exports of this variant that are there**, when they are all of one, or else as the
   model is looked at. A name that is typed takes that of the export it would replace. One that a hand has chosen stays, and
@@ -639,6 +705,18 @@ the longest ago goes first, but none that has favourites. A value that means not
 time. A file that cannot be read is renamed beside, with `.damaged` after its name, and the folder
 opens as the first time. A path that is not UTF-8 is not kept.
 
+### Updated under the window
+
+A window that is open while `ka update`, or a package, puts another Kassets in the place of the file it
+was started from goes on with the one before. It says it, `Kassets was updated to 1.2.0. Open it again to
+use it.`, with `Open again`: the window closes once all that closing writes is written, and the new
+program opens on the same folder, with the same tabs and what is not saved. When something cannot be
+written, nothing is closed, and it is said.
+
+The file is looked at when the window comes back to the front and when a script fails, with no network. The
+same version put again, a rebuild or a reinstallation, says nothing; a file that is gone, without another in
+its place, neither.
+
 ## The picture
 
 What is done on the picture of a model. The keys work from the picture, its bar, the list and the row
@@ -682,6 +760,22 @@ are always in the usual light.
 `Points`, in the bar, or Shift P, shows over the picture where the [points](assemblies.md#points-pivots-what-comes-off-volumes)
 of the model are: a mark, its name, and its three axes, X in red, Y in green and Z in blue. The part that is chosen
 last has a ring at its pivot, with the same axes; a material and a zone have the one of their part.
+
+A point faces +Z, [as the front of a model does](scripts.md#the-functions), and a short arrow goes from it that way, in the
+colour that the theme has for what is chosen, with the line of the theme around it. It is as long on the screen
+whatever the size of the model or the matrix of the point is: the turn and the mirror of the point are in it, and the
+size is not. It is longer than the axes, which it goes beyond, and has a head: it is told from the blue axis that it is
+along. A volume has none. When the way comes straight at the eye, or goes straight away from it, an arrow would be a
+stain: a ring takes its place, with a dot in it for the first and a cross for the second, and the two fade into each
+other as the camera turns.
+
+A point that carries a [volume](assemblies.md#points-pivots-what-comes-off-volumes) has the thin outline of its box too,
+in a quiet colour of the theme: it is only there to be found again, and a click on it chooses nothing. What of it
+crosses the picture is drawn even when its point is out of it. Of another shape, the outline is its edges that are not
+smooth, and those that are open; all of them for a shape of 64 triangles at most. They are found once, when the shape
+is made, and 2,000 at most are drawn, those that bend most. A picture draws 20,000 edges of volumes at most: past them,
+and past a million triangles of shapes in one model, a shape has the box around it. Hundreds of dense volumes do not make
+the window slow.
 
 They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
 with Ctrl it is one more. A part that is hidden takes its points with it.
@@ -809,8 +903,11 @@ what it has. The file and the rules are those of [`ka limits`](cli.md#limits).
   until it is put right; what was typed waits.
 
 With no limit nothing is judged, and nothing is said. The limits, and the category of the model, are followed without
-reading the model again. A script is judged as it is seen, with the settings that are tried: what goes over only with
-other settings is for `ka validate`.
+reading the model again, but for [`apart`](kassets-toml.md#pieces-that-touch-nothing): how far its pieces are is
+measured only once a line of the project says it, so a model is read again then. Until that line is saved, a model
+has no number for it and a trial of it judges nothing: its line says `once saved` where the number would be. A script
+is judged as it is seen, with the settings that are tried: what goes over only with other settings is for
+`ka validate`.
 
 ## The parts
 

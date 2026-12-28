@@ -4,6 +4,7 @@
 mod acting;
 mod again;
 pub mod back;
+mod behind;
 mod checking;
 mod closing;
 mod column;
@@ -20,6 +21,7 @@ mod line;
 mod listing;
 mod looks;
 mod pixels;
+mod placing;
 mod recent;
 mod references;
 mod retrying;
@@ -68,6 +70,7 @@ use kassets_render::{Loaded, Loader, Unread};
 
 use self::again::Again;
 use self::back::{Back, Keeper};
+use self::behind::Behind;
 use self::checking::Checks;
 use self::closing::Closing;
 use self::column::{Column, HEAD};
@@ -137,6 +140,8 @@ pub struct Library {
     loader: Loader,
     again: Again,
     back: Back,
+    /// Whether Kassets was updated under the window.
+    behind: Behind,
     following: Following,
     page: Page,
     tabs: OpenTabs,
@@ -472,6 +477,7 @@ impl Library {
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
+                this.look_at_program(cx);
             }
         });
         let changed = cx.observe(&view, |this, _, cx| {
@@ -482,6 +488,7 @@ impl Library {
             this.keep_references(cx);
             this.follow_settings(cx);
             this.follow_limited(cx);
+            this.tell_users(cx);
         });
         let sized = cx.observe_window_bounds(window, |this, window, cx| this.resized(window, cx));
         let closed = cx.on_release(|this, cx| {
@@ -494,6 +501,7 @@ impl Library {
             loader,
             again: Again::default(),
             back: Back::new(keeper, window),
+            behind: Behind::default(),
             following: Following::default(),
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
@@ -818,6 +826,7 @@ impl Library {
         self.choose_first(true, cx);
         self.say_count(cx);
         self.sort_shapes(cx);
+        self.follow_placed(cx);
         self.read_categories(cx);
         self.corrected_again(cx);
         self.catch_up(cx);
@@ -985,6 +994,10 @@ impl Library {
         let Some(answer) = self.loader.take() else {
             return;
         };
+        // Also one that says again what it said: what it asks may be newer than this program.
+        if matches!(answer, Err(Unread::Script(_))) {
+            self.look_at_program(cx);
+        }
         // A hand goes on: what it says now is being made already.
         let goes_on = self.loader.is_awaited();
         self.view.update(cx, |view, cx| view.run_ends(cx));
@@ -995,6 +1008,7 @@ impl Library {
             self.goes_on(cx);
         }
         if !self.is_awaiting() {
+            self.view.update(cx, |view, _| view.returned());
             self.pictures_go_on(cx);
         }
         self.look_if_due(cx);
@@ -1011,12 +1025,17 @@ impl Library {
         let (path, name) = (path.clone(), row.name.clone());
         let is_untrusted = matches!(answer, Err(Unread::Untrusted(_)));
         self.tell_script(&path, &answer, cx);
+        // A value that is played is only looked at: what is known of the model, its checks and its
+        // mark in the list are of the setting where it is.
+        let is_played = self.view.read(cx).played().is_some();
         let mark = match answer {
             Ok(loaded) => {
                 self.again.read();
                 let is_whole = said::missing(&loaded.facts).next().is_none();
-                self.knows_model(&path, name.clone(), &loaded);
-                self.count_over(cx);
+                if !is_played {
+                    self.knows_model(&path, name.clone(), &loaded);
+                    self.count_over(cx);
+                }
                 let model = Model::of(name, file, loaded);
                 // It is as written, for what was tried on it gives nothing.
                 let refused = self.making.take_refused();
@@ -1035,6 +1054,9 @@ impl Library {
                 (!is_whole).then_some(Mark::Incomplete)
             }
             Err(error) => {
+                if self.refuse_played(&error, cx) {
+                    return;
+                }
                 let is_stale = self.say_stale(&path, (&name, &file), &error, cx);
                 if !is_stale && self.ask_as_written(&error, cx) {
                     return;
@@ -1056,6 +1078,9 @@ impl Library {
                 (!matches!(error, Unread::Untrusted(_))).then_some(Mark::Unreadable)
             }
         };
+        if self.view.read(cx).played().is_some() {
+            return;
+        }
         self.may_export(&path, is_untrusted, cx);
         if self.rows.set_mark(path, mark) {
             cx.notify();

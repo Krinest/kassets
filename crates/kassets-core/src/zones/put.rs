@@ -430,6 +430,7 @@ pub fn put(
             local: Mat4::IDENTITY,
             world: model.parts[on].world,
             mesh,
+            volume: None,
         });
     }
     model.zones = Some(zones);
@@ -549,6 +550,7 @@ mod tests {
                 local: Mat4::IDENTITY,
                 world: Mat4::IDENTITY,
                 mesh: Some(0),
+                volume: None,
             }],
             meshes: vec![Mesh {
                 name: String::new(),

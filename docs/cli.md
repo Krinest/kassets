@@ -413,6 +413,11 @@ error: chair.luau
 - Two parts of one name in one place are a warning, `same_name`: only their order tells them apart. When `:make` gave
   them all, it says [what to do](assemblies.md#the-key).
 - What a variant says of the settings and that the script does not take is one too, `setting_unmet`.
+- An open skin that goes through the flat piece that closes it is one, `side_not_sure`, on the line of
+  `ka.skin`: [its outside](scripts.md#the-outside-of-an-open-skin) may be its inside, and `flip` says it.
+- A script that [says what it is](assemblies.md#what-a-script-says-it-is) and is not has an error, `wrong_kind`,
+  on the line of its `ka.model`: an assembly that draws, an asset that places another model. It names the first
+  part that is drawn, or the first model that is placed, and how many they are. The code is 1.
 - All these runs take a minute at most for each script, and are 10,000 at most. What was left out is a
   warning, `not_tried`.
 - Only the fine detail is made.
@@ -427,10 +432,14 @@ error: stool.luau
   kassets.toml:9: with feet = 6, 24,310 triangles, 8,000 at most for Seats
 ```
 
-- For a script, each run above is judged too: a limit is said once, with the first setting that goes over it.
+- For a script, each run above is judged too: a limit is said once, with the first setting that goes over it. Each
+  piece [apart](kassets-toml.md#pieces-that-touch-nothing) is said, by its part and the part it is the nearest to, with
+  the first setting where it is so.
 - One line says a limit that several pictures, or the names of several parts, go over: it names the largest
   picture, or the first part, and says how many they are.
 - The density has a line for each part and material.
+- Each group of pieces that [touches nothing](kassets-toml.md#pieces-that-touch-nothing) has a line, with the part of
+  its largest piece. A model too large to be looked at for it has a warning, `not_read`, and no error.
 - An export is a file like another: it is judged as well as its script.
 - When the limits are not understood, it is said once on the error output and in `not_judged`, and no limit is
   judged. The code is then 3, unless a model has errors.
@@ -483,6 +492,15 @@ a letter or a digit is a wrong command.
 
 A file that a script exported, and that is as it was written, is neither: its path is not on the standard output.
 It is said on the error output with its script, and `--json` gives it apart. No script is run to know any of it.
+
+A model that places others is found by them too, after the models found by their names, as the
+window finds it: `ka search wheel` gives the scripts named after a wheel, then those that place one.
+What a script places is not read again: it is what the window kept with the thumbnail of the script,
+while that is still right. A script the window has not shown, or that changed since, is only found by
+its name. What a model found places is said on the error output, `places wheel ×4, handle`, and
+`--json` gives it in `places`, by model: the path of each from the folder (none for a model that
+stays in its script), its name, and how many times it is placed. What a script [says it
+is](assemblies.md#what-a-script-says-it-is) is kept in the same way, and is in `kinds`.
 
 ## `categories`
 
@@ -545,7 +563,7 @@ Lists what the models of the project [may be](kassets-toml.md#limits), or change
 
 | Command | |
 |---|---|
-| `set <limit> <value>` | `triangles 20000`, `unique_triangles 2000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
+| `set <limit> <value>` | `triangles 20000`, `unique_triangles 2000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `apart 2mm`: at most, with its unit. `names snake_case` |
 | `unset <limit>...` | Takes them back. For a category, the limit of the project then counts, and is said |
 
 With `--category <category>`, it is for the models of that category only. No model has to be in it, and none is
@@ -836,18 +854,29 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 
 | Option | |
 |---|---|
-| `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, a GLB beside the script: its name, the one of the variant, and `light` |
+| `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, [in the folder of the models](kassets-toml.md#export) when `kassets.toml` names one, or else beside the script: its name, the one of the variant, and `light` |
 | `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script), but for a zone, which goes in a variant |
 
 - A file is replaced only when it is the export of the same script and of the same variant, as it was written.
   Any other is left, and the command is wrong: there is no option to force it. With other settings than the
   export that is there, the file is to be named with `--to`.
 - An export whose file was moved in the project is written where it is now, unless `--to` says another place.
+- When [`kassets.toml` names a folder for the models](kassets-toml.md#export), each script has its own there:
+  `parts/tyre/Tyre.luau` goes to `<models>/parts/Tyre/Tyre.fbx`. An export of before, beside the script, stays where
+  it is, and a warning says it once: when the model goes in the folder of the models the first time, and when the
+  file of before is there.
+- A script that was moved or renamed gives a new model, and the one of before stays: `--all` says that its script is
+  not there any more. One moved so that its model would be the same file, as `parts/tyre/Tyre.luau` to
+  `parts/Tyre/Tyre.luau`, is refused: the file is the export of the script of before, as its record says. To export
+  it there, take that record and the file away first.
+- A part that the file of before had, and that this one has not, is a warning: what an engine gave it by its name
+  has nothing left to hold to.
 - Out of the project, there is no record, and a warning says it. A file that Kassets did not write is left there too.
 - The first export of a repository makes `kassets/exports/` at its root, wherever the script is. `--folder` puts it
   in another folder, which is then a project of its own.
-- `--to chair.fbx` writes the pictures too, in `chair_textures/` beside it: the two go together. A picture there that
-  somebody changed is left, and nothing is written. Those of an export of before stay.
+- `--to chair.fbx` writes the pictures too, in `chair_textures/` beside it: the two go together. In the folder of the
+  models, they are in `textures/`, beside the file, and the models there share it. A picture there that somebody
+  changed is left, and nothing is written. Those of an export of before stay.
 - Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
 - What the model holds and the file does not, as the layers or the [labels](assemblies.md#the-label), is a warning. A
   part that the variant says and that the model does not have any more is one too.
@@ -909,6 +938,7 @@ update takes one, two past a hundred releases, and when they are used up it says
 The file that runs is replaced, by one rename, once the sum of the archive is right and the new
 binary started and said its version. `ka` stays a link to it. A build that was not published, or one
 in a folder that cannot be written, is not replaced.
+A window that is open goes on with the version before, and [says it](window.md#updated-under-the-window).
 
 The version that is there then writes [its entry in the menu](#the-entry-in-the-menu), also when there was
 nothing to install. `tools/install.sh` asks it the same. When it cannot, it is said and stops nothing.
@@ -955,7 +985,7 @@ What stays is said: the last projects that were opened, the trials and the texts
 | Code | Meaning |
 |---|---|
 | 0 | Done. Warnings do not change it. For `update`, also a channel without a version, and an answer of no |
-| 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder. For a script: it is not Luau, it fails, it names a file that is not there, or it takes more time or memory than [allowed](closed-scripts.md#what-bounds-it). For `validate`, also when one of its settings breaks it, or when a model goes over a [limit of the project](#a-limit-of-the-project). For `export --all`, an export is out of date once the command ends |
+| 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder. For a script: it is not Luau, it fails, it names a file that is not there, or it takes more time or memory than [allowed](closed-scripts.md#what-bounds-it). For `validate`, also when one of its settings breaks it, or when a model goes over a [limit of the project](#a-limit-of-the-project) or is not what its script [says it is](assemblies.md#what-a-script-says-it-is). For `export --all`, an export is out of date once the command ends |
 | 2 | The command is wrong |
 | 3 | A file cannot be read: it is missing or cannot be opened, or Git LFS did not download it. The model or a file it is made of. Or a file cannot be written. For `validate`, also when the [limits of the project](#a-limit-of-the-project) are not understood |
 | 4 | `render`: no picture can be drawn. Vulkan finds no driver, not the one asked for, or the device fails. Without a command: no window can open |
@@ -966,8 +996,8 @@ a lower version without `--yes` included, and 3 that the settings cannot be read
 For `remove`, 1 means that Kassets is running (nothing is removed), 2 that nobody can be asked, and 3
 that something cannot be read or removed. An answer of no is 0.
 
-A missing texture is a warning: the model is shown without it. Every finding is a warning, but `over_limit`; any
-other error is what stops the model from being shown.
+A missing texture is a warning: the model is shown without it. Every finding is a warning, but `over_limit` and
+`wrong_kind`; any other error is what stops the model from being shown.
 
 A broken file, or one made to do harm, ends with code 1 in a [bounded time and
 memory](hostile-files.md).
@@ -1055,6 +1085,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `correction` | What corrected the size: `factor`, and `place`, the line of `kassets.toml` it comes from. `null` when nothing did |
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
+| `kind` | What the script [says it is](assemblies.md#what-a-script-says-it-is): `asset` or `assembly`. `null` for a file, and for a script that says nothing |
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
@@ -1065,6 +1096,9 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
 | `parts` | `path` (identifies the part, after another export too), `name`, `label` (the text that a script gives [to read beside the name](assemblies.md#the-label), or `null`), `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys), `source` (the place in `sources` of the model that gave it, or `null` for a part that `:make` did not give) |
 | `parts[].box` | The box around its own triangles, in its own coordinates and unit: `min` and `max`, each `[x, y, z]`. `null` without any |
+| `parts[].volume` | The [volume](assemblies.md#points-pivots-what-comes-off-volumes) that it carries: `[width, height, depth]` in metres, to the micrometre, once its size is corrected and with that of what holds it, those of the box around another shape. `null` without one |
+| `parts[].volume_triangles` | Those of a volume that is not a box, which no other count holds. `null` for a box, and without a volume |
+| `parts[].volume_corners` | The places where the triangles of such a volume meet, each once, as an engine counts the corners of [a convex form](assemblies.md#the-convex-form). `null` for a box, and without a volume |
 | `sources` | What a script is made of, itself first: see below. `null` for a file |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
@@ -1080,7 +1114,8 @@ else, such as a picture, or when two things of the file have the name that is in
 [see above](#what-is-inside-out)), `faces_in_conflict` (two faces share a plane:
 [see above](#what-shares-a-plane)), `stretched` and `flat_uvs` (the picture of a material is stretched
 on a part, or its coordinates hold no surface: [see above](#how-a-picture-lies-on-a-surface)), `no_uvs` (a material has a picture, and a surface no
-texture coordinates to put it with), `too_small` (the longest side is under 1 cm), `too_big` (over
+texture coordinates to put it with), `cuts_nothing` (a material is cut out by the alpha of a picture that has
+none, as a JPEG: only the beginning of the picture is read), `too_small` (the longest side is under 1 cm), `too_big` (over
 1 km), `not_corrected` (the size is the one the file says: `kassets.toml` is not understood, or its factor
 is too large for the model), `not_left_out` (the table `[checks]` of `kassets.toml` is not understood, and
 something is said of the pictures of the model), `animation_only` (the file holds an animation and no mesh) and
@@ -1130,9 +1165,11 @@ something is said of the pictures of the model), `animation_only` (the file hold
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
 message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`,
-which `inspect` says too, `setting_unmet` and `not_tried`: [see above](#validate).
+which `inspect` says too, `setting_unmet`, `not_tried`, `side_not_sure` and `wrong_kind`, whose `place` is the line
+of the script, `chair.luau:14`: [see above](#validate). `wrong_kind` is an error: its `object` is the first part that
+is drawn, or the first occurrence of a model that is placed.
 
-`over_limit` is the only finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
+`over_limit` is the other finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
 `object` the first part whose name is wrong, or the part whose density is, with its `material`, and its `limit` holds:
 
 | Field | |
@@ -1154,6 +1191,8 @@ asked.
 | `files` | The same for the files that no script made, in a folder that has scripts |
 | `exports` | The same for those that a script made, each with `file` and `script` |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
+| `places` | What the models found place, by model path, when the window kept it: a list of `path` (from the folder, `null` for a model that stays in its script), `name` and `times`. A model that places nothing, or whose sources are not known, is not in it |
+| `kinds` | What the scripts found say they are, by model path, when the window kept it: `asset` or `assembly`. A script that says nothing, or that was not read, is not in it |
 
 ### `categories`
 
@@ -1301,10 +1340,11 @@ After `give`, `variant` and `file` are not there, and these are:
 
 | Field | |
 |---|---|
-| `file` | The file, from the root of the project. A whole path when it is out of it |
+| `file` | The file, from the root of the project, with `..` in [a folder of the models](kassets-toml.md#export) out of it. A whole path when it is out of both |
 | `record` | Its record, from the root of the project. `null` when the file is out of it |
 | `project` | The root of the project, a whole path |
 | `variant` | The one that was put on: `name` and `file`. `null` without `--variant` |
+| `parts_gone` | The names of the parts that the file of before had, and this one has not |
 | `written` | `false` when the file and its record were the same already |
 | `findings` | Those of the model, as for `inspect` |
 | `lost` | What the file does not hold as the model does: sentences |
@@ -1325,6 +1365,7 @@ With `--all`:
 | `exports[].written` | Whether it was written now |
 | `exports[].moved_from` | Where it was before somebody moved it, or `null` |
 | `exports[].problem` | What is to be looked at, a sentence, or `null` |
+| `exports[].parts_gone` | As above, for a file that was written now |
 | `exports[].error` | Why it could not be written again, as the `error` above, or `null` |
 
 ### `trust`

@@ -12,7 +12,7 @@ use kassets_core::facts::{self, Facts};
 use kassets_core::glb::{self, WriteError};
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
-use kassets_core::{Finding, Folder, Limits, Model, changes::Places, fbx, is_fbx, is_model, zones};
+use kassets_core::{Finding, Folder, Limits, changes::Places, fbx, is_fbx, is_model, zones};
 use serde::Serialize;
 
 use crate::asked::{Asked, Making, Opened};
@@ -33,8 +33,9 @@ pub struct Options {
     /// of the project [default: the current one]
     #[arg(long)]
     folder: Option<PathBuf>,
-    /// The file to write, `.glb` or `.fbx`. The pictures of an FBX go beside it, in `<name>_textures`
-    /// [default: a GLB beside the script, with its name and the one of the variant]
+    /// The file to write, `.glb` or `.fbx`. The pictures of an FBX go beside it: in `textures` in the
+    /// folder of the models that `kassets.toml` names, else in `<name>_textures` [default: in that
+    /// folder of the models, or else beside the script, with its name and the one of the variant]
     #[arg(long, value_name = "FILE")]
     to: Option<PathBuf>,
     #[command(flatten)]
@@ -74,6 +75,8 @@ struct Report {
     variant: Option<Named>,
     /// False when the file and its record were as they are already.
     written: bool,
+    /// The names of the parts that the file of before had, and this one has not.
+    parts_gone: Vec<String>,
     /// Those of the model, as `inspect` says them.
     findings: Vec<Finding>,
     /// What the file does not hold as the model does.
@@ -109,13 +112,32 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
     };
     let opened = asked.open_script(&script)?;
     let made = Made::of(&exports, &asked, &opened)?;
+    // With a table that is not understood, a model that has volumes is refused: as points, they would
+    // be lost.
+    let volumes = exports.volumes_of(&made.seen.model);
+    let volumes = volumes.map_err(|error| refused(model, &error))?;
+    if volumes == glb::Volumes::Meshes
+        && let Some((at, what)) = made.seen.model.same_volumes()
+    {
+        let error = ExportError::Model(WriteError::Model(what));
+        let before = made.seen.became.iter().position(|it| *it == Some(at));
+        return Err(match before.and_then(|before| line_of(&opened, before)) {
+            Some((script, line)) => refused(&script, &error).on_line(Some(line)),
+            None => refused(model, &error),
+        });
+    }
 
-    let mut lost = made.lost;
+    let mut lost = made.lost.clone();
+    let mut parts_gone = Vec::new();
     let (file, record, is_unchanged) = if let (Some(None), Some(to)) = (&to, &options.to) {
         let written = if is_fbx(to) {
-            fbx::write(&made.seen, to, false)
+            fbx::write_volumes(&made.seen.model, to, false, volumes)
         } else {
-            glb::write(&made.seen, to, &glb::Options::default())
+            let options = glb::Options {
+                volumes,
+                ..glb::Options::default()
+            };
+            glb::write(&made.seen.model, to, &options)
         };
         let written = written.map_err(|error| refused(to, &ExportError::Model(error)))?;
         lost.extend(written.lost);
@@ -128,21 +150,34 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
             None => {
                 let (variant, detail) = (opened.variant.as_ref(), options.making.detail());
                 let file = exports.default_file(&opened.real, variant, detail);
-                file.map_err(|error| not_kept(model, &error))?
+                file.map_err(|error| refused(model, &error))?
             }
         };
-        let written = exports.target(&made.origin, &file, is_named);
-        let written = written.and_then(|(file, before)| {
-            exports.write(&made.origin, &file, before.as_ref(), &made.seen)
-        });
+        let target = exports.target(&made.origin, &file, is_named);
+        let (at, before) = target.map_err(|error| refused(Path::new(&file), &error))?;
+        let written = exports.write(&made.origin, &at, before.as_ref(), &made.seen.model);
         let written = written.map_err(|error| refused(Path::new(&file), &error))?;
         let Written {
             export,
             is_unchanged,
             lost: of_file,
             undo: _,
+            parts_gone: gone,
         } = written;
         lost.extend(of_file);
+        say_gone(&export.file, &gone);
+        parts_gone = gone;
+        // Said once, when the model goes in the folder of the models.
+        if !is_named && before.is_none() {
+            for before in exports.elsewhere(&made.origin, &export.file) {
+                let what = format!(
+                    "an export of before of the same script, which stays where it is: the next ones \
+                     go to {}",
+                    export.file
+                );
+                output::message_line("warning", Some(&before), None, &what);
+            }
+        }
         let record = export.record_path();
         (export.file, Some(record), is_unchanged)
     };
@@ -165,18 +200,28 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         file,
         record,
         project: exports.root().display().to_string(),
-        variant: opened.variant.map(Named::from),
+        variant: opened.variant.clone().map(Named::from),
         written: !is_unchanged,
+        parts_gone,
         findings: made.findings,
         lost,
     };
     Ok(output::print_document(&report, Code::Done))
 }
 
+/// The script and the line that made a part of the model, before its changes, when they are known.
+fn line_of(opened: &Opened, part: usize) -> Option<(PathBuf, u32)> {
+    let lines = opened.lines.as_ref()?;
+    // The innermost first: the call that made it.
+    let line = *lines.of_part(part).next()?.first()?;
+    let script = lines.scripts().get(line.script as usize)?;
+    Some((script.path.clone(), line.line))
+}
+
 /// The model of a script as it is written.
 struct Made {
     origin: Origin,
-    seen: Model,
+    seen: Seen,
     findings: Vec<Finding>,
     lost: Vec<String>,
 }
@@ -211,9 +256,9 @@ impl Made {
         let seen = seen(asked, opened)?;
         Ok(Self {
             origin,
-            seen: seen.model,
+            lost: seen.lost.clone(),
+            seen,
             findings,
-            lost: seen.lost,
         })
     }
 }
@@ -236,6 +281,16 @@ pub(crate) fn seen(asked: &Asked, opened: &Opened) -> Result<Seen, Failure> {
     Ok(seen)
 }
 
+/// The parts that a file no longer has, which an engine may have given something by their names.
+fn say_gone(file: &str, gone: &[String]) {
+    for name in gone {
+        let what = format!(
+            "the part \"{name}\" is no longer in it: what an engine gave it by its name is lost"
+        );
+        output::message_line("warning", Some(file), None, &what);
+    }
+}
+
 /// What is not right in a model, and what its file does not hold.
 pub(crate) fn say(model: &Path, findings: &[Finding], lost: &[String]) {
     let model = model.to_string_lossy();
@@ -252,12 +307,14 @@ fn refused(file: &Path, error: &ExportError) -> Failure {
     let (code, kind) = match error {
         ExportError::Kept(error) => return not_kept(file, error),
         ExportError::Model(WriteError::Model(_)) => (Code::ModelErrors, "not_written"),
+        ExportError::Models(_) => (Code::Unreadable, "not_understood"),
         // Another name is to be given, or a file to be taken away.
         ExportError::Format(_)
         | ExportError::Taken(_)
         | ExportError::Foreign(_)
         | ExportError::NotAsWritten(_)
         | ExportError::Picture(_)
+        | ExportError::Same(..)
         | ExportError::Case(_)
         | ExportError::Twice(_)
         | ExportError::Model(WriteError::Foreign(_)) => (Code::Usage, "usage"),
@@ -359,6 +416,8 @@ struct Entry {
     moved_from: Option<String>,
     /// What is to be looked at by somebody.
     problem: Option<String>,
+    /// The names of the parts that the file of before had, and the one written now has not.
+    parts_gone: Vec<String>,
     /// Why it could not be made or written again.
     error: Option<output::Error>,
     #[serde(skip)]
@@ -400,6 +459,7 @@ impl Entry {
             written: false,
             moved_from,
             problem: (!problems.is_empty()).then(|| problems.join(". ")),
+            parts_gone: Vec::new(),
             error: None,
             is_unreadable: false,
         }
@@ -545,18 +605,20 @@ fn write_again(
         };
         let opened = asked.open_script(&Script::of(script, &given))?;
         let made = Made::of(exports, &asked, &opened)?;
-        let written = exports.write(&made.origin, &entry.file, Some(export), &made.seen);
+        let written = exports.write(&made.origin, &entry.file, Some(export), &made.seen.model);
         let written = written.map_err(|error| refused(Path::new(&entry.file), &error))?;
         let mut lost = made.lost;
         lost.extend(written.lost);
         say(&given, &made.findings, &lost);
-        Ok(())
+        say_gone(&entry.file, &written.parts_gone);
+        Ok(written.parts_gone)
     };
     match done() {
-        Ok(()) => {
+        Ok(gone) => {
             entry.state = State::UpToDate;
             entry.written = true;
             entry.problem = None;
+            entry.parts_gone = gone;
         }
         Err(failure) => entry.fail(failure),
     }

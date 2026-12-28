@@ -8,10 +8,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::{Project, assert_error, holding, made};
+use kassets_core::changes::Tint;
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::model::{Channel, Found, Model, TextureSource};
+use kassets_core::model::{Channel, Found, Material, Model, TextureSource, Transparency};
+use kassets_core::report::FindingKind;
 use kassets_core::solids::Detail;
-use kassets_core::{Folder, Limits as ReadLimits, facts, read_model};
+use kassets_core::{Folder, Limits as ReadLimits, facts, glb, read_model};
 use kassets_script::{Asked, Files, Given, Made, ScriptError, ScriptErrorKind, SettingKind};
 
 fn root() -> PathBuf {
@@ -915,6 +917,200 @@ fn a_material_is_what_it_says() {
     }
 }
 
+/// A pane of glass whose material says these options, and the GLB it is written to.
+fn glass(options: &str) -> (Model, Vec<u8>) {
+    let script = format!(
+        "local glass = ka.material('glass', {{ tint = '#9fb8b4'{options} }})
+        return ka.model({{ version = 1, make = function()
+            return ka.part('pane', {{ ka.box(1, 1, 0.01):paint(glass) }})
+        end }})"
+    );
+    let project = Project::new(&[("main.luau", &script)]);
+    let model = only(project.model("main.luau"));
+    let path = project.folder().root().join("glass.glb");
+    glb::write(&model, &path, &glb::Options::default()).unwrap();
+    (model, fs::read(path).unwrap())
+}
+
+#[test]
+fn an_opacity_of_one_is_opaque() {
+    let (said, said_bytes) = glass(", opacity = 1");
+    let (plain, plain_bytes) = glass("");
+    assert_eq!(said.materials, plain.materials);
+    assert_eq!(said.materials[0].transparency, Transparency::Opaque);
+    assert_eq!(said.material_key(0), plain.material_key(0));
+    assert!(said_bytes == plain_bytes);
+    // So one that says it and one that does not are the same material.
+    holding(
+        "ka.box(1, 1, 1):paint(ka.material('glass', { opacity = 1 })),
+        ka.box(1, 1, 1):paint(ka.material('glass'))",
+    )
+    .unwrap();
+
+    // Nothing at all may be seen of it.
+    let (clear, _) = glass(", opacity = 0");
+    assert_eq!(clear.materials[0].transparency, Transparency::Blend);
+    assert_eq!(clear.materials[0].opacity, 0.0);
+}
+
+/// The error of a script whose first line makes a material of these options, beside `wood.png`.
+fn refused(options: &str) -> ScriptError {
+    let script = format!("ka.material('a', {{ {options} }})");
+    let project = Project::new(&[("main.luau", &script), ("wood.png", "")]);
+    project.model("main.luau").unwrap_err()
+}
+
+#[test]
+fn opacity_and_cutout_together_are_refused() {
+    let error = refused("texture = { color = './wood.png' }, opacity = 0.5, cutout = 0.5");
+    let what = "the material \"a\" has \"opacity\" and \"cutout\"";
+    assert_error(&error, ScriptErrorKind::Failed, Some(1), what);
+
+    // Each is a number, within its limits, as the others.
+    for (options, what) in [
+        (
+            "opacity = 2",
+            "\"opacity\" of ka.material is 2: from 0 to 1",
+        ),
+        ("opacity = 'half'", "a number is asked for"),
+        (
+            "texture = { color = './wood.png' }, cutout = 1.5",
+            "\"cutout\" of ka.material is 1.5: from 0 to 1",
+        ),
+        (
+            "texture = { color = './wood.png' }, cutout = 0",
+            "\"cutout\" of ka.material is 0: it would cut nothing",
+        ),
+    ] {
+        assert_error(&refused(options), ScriptErrorKind::Failed, Some(1), what);
+    }
+    // Two materials of one name that say another opacity.
+    let error = made(
+        "local a = ka.material('glass', { opacity = 0.3 })
+        local b = ka.material('glass', { opacity = 0.4 })
+        return ka.part('a', { ka.box(1, 1, 1):paint(a) })",
+    )
+    .unwrap_err();
+    let what = "\"opacity\" is not the same";
+    assert_error(&error, ScriptErrorKind::Failed, Some(3), what);
+}
+
+#[test]
+fn a_cutout_without_a_picture_is_refused() {
+    for options in [
+        "tint = '#808080', cutout = 0.5",
+        "texture = { normal = './wood.png' }, cutout = 0.5",
+    ] {
+        let what = "the material \"a\" has \"cutout\" and no picture \"color\"";
+        assert_error(&refused(options), ScriptErrorKind::Failed, Some(1), what);
+    }
+}
+
+#[test]
+fn a_strength_without_a_glow_is_refused() {
+    // Even the one that says nothing: the light it is the strength of is not there.
+    for options in [
+        "strength = 2",
+        "strength = 1",
+        "tint = '#808080', strength = 0.5",
+    ] {
+        let what = "the material \"a\" has \"strength\" and no \"glow\"";
+        assert_error(&refused(options), ScriptErrorKind::Failed, Some(1), what);
+    }
+
+    // Each is within its limits, as the others, and says what it is.
+    for (options, what) in [
+        (
+            "glow = '#ff9a20', strength = 1001",
+            "\"strength\" of ka.material is 1001: from 0 to 1000",
+        ),
+        (
+            "glow = '#ff9a20', strength = -1",
+            "\"strength\" of ka.material is -1: from 0 to 1000",
+        ),
+        (
+            "glow = '#ff9a20', strength = 'high'",
+            "a number is asked for",
+        ),
+        (
+            "glow = 'orange'",
+            "\"glow\" of ka.material is \"orange\": a colour is written \"#ff9a20\"",
+        ),
+    ] {
+        assert_error(&refused(options), ScriptErrorKind::Failed, Some(1), what);
+    }
+
+    // Two materials of one name that give off another light.
+    for (a, b, what) in [
+        (
+            "glow = '#ff9a20'",
+            "glow = '#ff9a21'",
+            "\"glow\" is not the same",
+        ),
+        (
+            "glow = '#ff9a20', strength = 2",
+            "glow = '#ff9a20', strength = 3",
+            "\"strength\" is not the same",
+        ),
+    ] {
+        let error = made(&format!(
+            "local a = ka.material('lamp', {{ {a} }})
+            local b = ka.material('lamp', {{ {b} }})
+            return ka.part('a', {{ ka.box(1, 1, 1):paint(a) }})"
+        ))
+        .unwrap_err();
+        assert_error(&error, ScriptErrorKind::Failed, Some(3), what);
+    }
+}
+
+/// A box whose material says these options, and the GLB it is written to.
+fn lamp(options: &str) -> (Model, Vec<u8>) {
+    let script = format!(
+        "local lamp = ka.material('lamp', {{ tint = '#402000'{options} }})
+        return ka.model({{ version = 1, make = function()
+            return ka.part('lamp', {{ ka.box(1, 1, 1):paint(lamp) }})
+        end }})"
+    );
+    let project = Project::new(&[("main.luau", &script)]);
+    let model = only(project.model("main.luau"));
+    let path = project.folder().root().join("lamp.glb");
+    glb::write(&model, &path, &glb::Options::default()).unwrap();
+    (model, fs::read(path).unwrap())
+}
+
+#[test]
+fn a_material_without_glow_is_the_same_as_before() {
+    let (plain, bytes) = lamp("");
+    // Nothing of a light is in the material, nor in its file: the bytes are those of a model made
+    // before there was a word for it.
+    let wanted = Material {
+        name: "lamp".into(),
+        base_color: Tint([0x40, 0x20, 0x00]).linear(),
+        ..Material::default()
+    };
+    assert_eq!(plain.materials, [wanted]);
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        !text.contains("emissive") && !text.contains("Emissive"),
+        "{text}"
+    );
+
+    // A strength of 1 is the one that is there without it: one material, and the same bytes.
+    let (said, said_bytes) = lamp(", glow = '#ff9a20', strength = 1");
+    let (glowing, glowing_bytes) = lamp(", glow = '#ff9a20'");
+    assert_eq!(said.materials, glowing.materials);
+    assert_eq!(said.material_key(0), glowing.material_key(0));
+    assert!(said_bytes == glowing_bytes);
+    holding(
+        "ka.box(1, 1, 1):paint(ka.material('lamp', { glow = '#ff9a20', strength = 1 })),
+        ka.box(1, 1, 1):paint(ka.material('lamp', { glow = '#ff9a20' }))",
+    )
+    .unwrap();
+    // And it is not the one that gives off nothing.
+    assert_ne!(said.materials, plain.materials);
+    assert!(said_bytes != bytes);
+}
+
 /// A picture that Git LFS did not bring is said, and the model is shown: as for a file.
 #[test]
 fn a_texture_that_was_not_downloaded_is_a_finding() {
@@ -923,4 +1119,122 @@ fn a_texture_that_was_not_downloaded_is_a_finding() {
     let made = project.model("main.luau").unwrap();
     assert_eq!(made.reading.findings.len(), 1);
     assert!(made.reading.findings[0].is_not_downloaded());
+}
+
+/// Rings of `{ radius, height }` around Y, and a skin over them with these options, then what is
+/// written after it. `ka.skin` is on line 6.
+fn skin_over(rings: &str, options: &str, then: &str) -> String {
+    format!(
+        "local rings = {{}}
+        for _, at in {{ {rings} }} do
+            table.insert(rings, ka.ring(2 * at[1], 2 * at[1], at[2], {{ sides = 24 }}))
+        end
+        return ka.part('skin', {{ ka.skin(rings, {{ {options} }}){then} }})"
+    )
+}
+
+/// A rim that rolls in and goes back out under itself, through the flat piece that closes its end.
+const ROLLED: &str =
+    "{ 1, 0.5 }, { 0.9, 0.52 }, { 0.7, 0.48 }, { 0.65, 0.45 }, { 0.7, 0.42 }, { 0.96, 0.43 }";
+const DOME: &str = "{ 1, 0 }, { 0.9, 0.3 }, { 0.6, 0.6 }, { 0.2, 0.75 }";
+
+/// Each triangle of the model by its corners, and which way it looks, as long as its area.
+fn faces(made: Result<Made, ScriptError>) -> BTreeMap<[[u32; 3]; 3], Vec3> {
+    let model = only(made);
+    let mut faces = BTreeMap::new();
+    for mesh in &model.meshes {
+        for surface in &mesh.surfaces {
+            for triangle in &surface.triangles {
+                let [a, b, c] = triangle.map(|it| surface.positions[it as usize]);
+                let out = (b - a).cross(c - a);
+                // Its normals go with it.
+                let normal = surface.normals[triangle[0] as usize];
+                assert!(out.length() < 1e-9 || out.dot(normal) > 0.0);
+                let mut corners = [a, b, c].map(|it| it.to_array().map(f32::to_bits));
+                corners.sort_unstable();
+                faces.insert(corners, out);
+            }
+        }
+    }
+    faces
+}
+
+#[test]
+fn a_rolled_rim_says_that_its_side_is_not_sure() {
+    let rolled = made(&skin_over(ROLLED, "open = 'both'", "")).unwrap();
+    let findings = &rolled.reading.findings;
+    let said: Vec<_> = findings.iter().map(|it| (it.kind, &*it.place)).collect();
+    assert_eq!(said, [(FindingKind::SideNotSure, "main.luau:6")]);
+    let what = &findings[0].what;
+    assert!(what.contains("flip = true or flip = false"), "{what}");
+
+    // Once it is said, true or false, nothing more is.
+    for flip in ["true", "false"] {
+        let options = format!("open = 'both', flip = {flip}");
+        let made = made(&skin_over(ROLLED, &options, "")).unwrap();
+        assert_eq!(made.reading.findings, [], "{flip}");
+    }
+    // The same rim that starts at another place, and ends just above the first ring, is right.
+    let other =
+        "{ 0.7, 0.42 }, { 0.96, 0.43 }, { 1, 0.5 }, { 0.9, 0.52 }, { 0.7, 0.48 }, { 0.65, 0.45 }";
+    let made = made(&skin_over(other, "open = 'both'", "")).unwrap();
+    assert_eq!(made.reading.findings, []);
+}
+
+/// What is said holds after what is done to the shape.
+#[test]
+fn the_other_side_is_taken_when_it_is_said() {
+    for then in [
+        "",
+        ":warp(function(x, y, z) return x, y + 0.2 * x * x, z end)",
+        ":mirror('x')",
+        ":warp(function(x, y, z) return -x, y, z end)",
+        ":cut({ 0, 0.47, 0 }, { 0, 1, 0 })",
+    ] {
+        for (rings, open) in [(ROLLED, "'both'"), (DOME, "'start'")] {
+            let shape = |flip: &str| {
+                let options = format!("open = {open}{flip}");
+                faces(made(&skin_over(rings, &options, then)))
+            };
+            let (found, flipped) = (shape(""), shape(", flip = true"));
+            assert_eq!(shape(", flip = false"), found, "{rings} {then}");
+            assert_eq!(flipped.len(), found.len(), "{rings} {then}");
+            for (corners, out) in &found {
+                let other = flipped[corners];
+                let error = (other + *out).length();
+                assert!(
+                    error <= 1e-4 * out.length(),
+                    "{rings} {then}: {out} {other}"
+                );
+            }
+        }
+    }
+}
+
+/// None of them goes through the flat piece that closes it.
+#[test]
+fn a_dome_and_a_tube_say_nothing() {
+    let tube = "{ 0.5, 0 }, { 0.5, 0.5 }, { 0.5, 1 }";
+    let bell = "{ 0.2, 1 }, { 0.3, 0.7 }, { 0.6, 0.2 }, { 0.8, 0 }";
+    // Its rim rolls in, and ends above the skin under it.
+    let bowl = "{ 0.3, 0 }, { 0.8, 0.4 }, { 1, 0.5 }, { 0.97, 0.53 }, { 0.9, 0.5 }";
+    for (rings, open) in [
+        (DOME, "'start'"),
+        (tube, "'both'"),
+        (bell, "'end'"),
+        (bowl, "'end'"),
+    ] {
+        let made = made(&skin_over(rings, &format!("open = {open}"), ""));
+        let made = made.unwrap_or_else(|error| panic!("{rings}: {error}"));
+        assert_eq!(made.reading.findings, [], "{rings}");
+    }
+}
+
+#[test]
+fn the_side_of_a_closed_skin_is_not_asked() {
+    for flip in ["true", "false"] {
+        let error = made(&skin_over(DOME, &format!("flip = {flip}"), "")).unwrap_err();
+        let what = "ka.skin: \"flip\" is only for a skin that is left open";
+        assert_error(&error, ScriptErrorKind::Failed, Some(6), what);
+    }
 }

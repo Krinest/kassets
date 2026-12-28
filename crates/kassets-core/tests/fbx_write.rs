@@ -15,7 +15,7 @@ use kassets_core::glam::{Affine2, EulerRot, Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
 use kassets_core::glb::{self, WriteError};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Model, Part, Ranks, Surface, Texture, TextureSource,
-    Transparency, Wrap,
+    Transparency, Volume, Wrap,
 };
 use kassets_core::solids::{Budget, Detail, cuboid};
 use kassets_core::{Folder, Limits, read_model};
@@ -35,6 +35,7 @@ fn one_box() -> Model {
             local: Mat4::IDENTITY,
             world: Mat4::IDENTITY,
             mesh: Some(0),
+            volume: None,
         }],
         meshes: vec![Mesh {
             name: "a box".into(),
@@ -103,6 +104,7 @@ fn add(
         local,
         world: parent.map_or(local, |at| model.parts[at].world * local),
         mesh,
+        volume: None,
     });
     model.parts.len() - 1
 }
@@ -467,27 +469,51 @@ fn a_mirrored_part_looks_out() {
     }
 }
 
-/// The numbers of the first property of that name, as they are in the file: our reader could be wrong
-/// in the way the file is.
-fn property(file: &[u8], name: &str) -> Vec<f64> {
+/// The numbers of every property of that name, in the order of the file, as they are there: our
+/// reader could be wrong in the way the file is.
+fn every(file: &[u8], name: &str) -> Vec<Vec<f64>> {
     let mut start = (name.len() as u32).to_le_bytes().to_vec();
     start.extend(name.as_bytes());
-    let found = file.windows(start.len()).position(|bytes| bytes == start);
-    let mut at = found.unwrap_or_else(|| panic!("there is no {name}")) + start.len();
-    let mut numbers = Vec::new();
-    loop {
-        match file[at] {
-            b'S' => {
-                let length = u32::from_le_bytes(file[at + 1..at + 5].try_into().unwrap());
-                at += 5 + length as usize;
+    let mut all = Vec::new();
+    let mut from = 0;
+    while let Some(found) = file[from..]
+        .windows(start.len())
+        .position(|bytes| bytes == start)
+    {
+        let mut at = from + found + start.len();
+        let mut numbers = Vec::new();
+        loop {
+            match file[at] {
+                b'S' => {
+                    let length = u32::from_le_bytes(file[at + 1..at + 5].try_into().unwrap());
+                    at += 5 + length as usize;
+                }
+                b'D' => {
+                    numbers.push(f64::from_le_bytes(file[at + 1..at + 9].try_into().unwrap()));
+                    at += 9;
+                }
+                _ => break,
             }
-            b'D' => {
-                numbers.push(f64::from_le_bytes(file[at + 1..at + 9].try_into().unwrap()));
-                at += 9;
-            }
-            _ => return numbers,
         }
+        all.push(numbers);
+        // The name is written twice in a property: the second is read already.
+        from = at;
     }
+    all
+}
+
+/// The numbers of the first property of that name.
+fn property(file: &[u8], name: &str) -> Vec<f64> {
+    let first = every(file, name).into_iter().next();
+    first.unwrap_or_else(|| panic!("there is no {name}"))
+}
+
+/// The bytes of the FBX of a model.
+fn written(model: &Model) -> Vec<u8> {
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("model.fbx");
+    fbx::write(model, &path, false).unwrap_or_else(|error| panic!("{error}"));
+    fs::read(&path).unwrap()
 }
 
 #[test]
@@ -535,6 +561,131 @@ fn any_turn_reads_back() {
         }
     }
     same(&model, &read_back(&model));
+}
+
+/// Half a turn around that axis, exactly: around X, Y or Z, its matrix holds only 0, 1 and -1, as
+/// a reader gives it.
+fn half_turn(axis: Vec3) -> Quat {
+    let axis = axis.normalize();
+    Quat::from_xyzw(axis.x, axis.y, axis.z, 0.0)
+}
+
+fn vec3(numbers: &[f64]) -> Vec3 {
+    let numbers: Vec<f32> = numbers.iter().map(|&number| number as f32).collect();
+    Vec3::from_slice(&numbers)
+}
+
+/// An engine that reads the turn alone, as the forward of an object, would see nothing turned.
+#[test]
+fn half_a_turn_is_written_as_a_turn() {
+    let size = Vec3::new(1.0, 2.0, 3.0);
+    for axis in [
+        Vec3::X,
+        Vec3::Y,
+        Vec3::Z,
+        Vec3::new(1.0, 1.0, 0.0),
+        Vec3::ONE,
+    ] {
+        let half = half_turn(axis);
+        let mut model = one_box();
+        model.parts.clear();
+        let local = Mat4::from_scale_rotation_translation(size, half, Vec3::X);
+        add(&mut model, "turned", None, local, Some(0));
+        let file = written(&model);
+        let sizes = vec3(&property(&file, "Lcl Scaling"));
+        assert!(
+            sizes.abs_diff_eq(size, 1e-5),
+            "{axis}: the sizes are {sizes}"
+        );
+        let angles = vec3(&property(&file, "Lcl Rotation"));
+        let turned = Mat3::from_quat(turn(angles.to_array()));
+        let what = format!("{axis}: the turn is {angles}");
+        assert!(turned.abs_diff_eq(Mat3::from_quat(half), 1e-5), "{what}");
+        same(&model, &read_back(&model));
+    }
+}
+
+/// One size below 0, whatever the others and the turn.
+#[test]
+fn a_mirror_is_still_a_size_below_0() {
+    let sized = |x, y, z| Mat4::from_scale(Vec3::new(x, y, z));
+    let turned = Mat4::from_quat(turn([30.0, 40.0, 50.0]));
+    let half = Mat4::from_quat(half_turn(Vec3::Y));
+    let mirrors = [
+        sized(-1.0, 1.0, 1.0),
+        sized(1.0, -2.0, 1.0),
+        sized(-1.0, -2.0, -3.0),
+        half * sized(1.0, 2.0, -3.0),
+        turned * sized(1.0, 0.5, -3.0),
+    ];
+    for local in mirrors {
+        let mut model = one_box();
+        model.parts.clear();
+        add(&mut model, "mirrored", None, local, Some(0));
+        let sizes = property(&written(&model), "Lcl Scaling");
+        let below = sizes.iter().filter(|&&size| size < 0.0).count();
+        assert_eq!(below, 1, "{local}: the sizes are {sizes:?}");
+        same(&model, &read_back(&model));
+    }
+}
+
+/// Half turns, turns near one, and at 90 degrees on Y where the two others turn around the same
+/// axis, with another size on each axis: on a part whose parent is turned too, a mirror, a point, a
+/// volume and a mesh that several parts use.
+#[test]
+fn what_is_read_again_is_at_the_same_place() {
+    let size = Vec3::new(1.0, 2.0, 3.0);
+    let axes = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(1.0, 1.0, 0.0)];
+    let mut turns: Vec<Quat> = axes.map(half_turn).to_vec();
+    let angles = [
+        [179.999, 0.0, 0.0],
+        [0.0, -179.999, 0.0],
+        [0.0, 0.0, 180.0],
+        [180.0, 0.0, 180.0],
+        [180.0, 90.0, 0.0],
+        [-180.0, -90.0, 180.0],
+        [0.0, 90.0, 179.999],
+    ];
+    turns.extend(angles.map(turn));
+    let mirror = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    let volume = Vec3::new(0.2, 0.3, 0.4);
+    let mut model = one_box();
+    model.parts.clear();
+    for turn in turns {
+        let place = Mat4::from_scale_rotation_translation(size, turn, Vec3::Y);
+        let parent = add(&mut model, "parent", None, place, Some(0));
+        add(&mut model, "turned", Some(parent), place, Some(0));
+        add(
+            &mut model,
+            "mirrored",
+            Some(parent),
+            place * mirror,
+            Some(0),
+        );
+        add(&mut model, "point", Some(parent), place, None);
+        let at = add(&mut model, "volume", Some(parent), place, None);
+        model.parts[at].volume = Some(Volume::Box(volume));
+    }
+
+    let all = every(&written(&model), "Lcl Scaling");
+    assert_eq!(all.len(), model.parts.len());
+    let below = |sizes: &Vec<f64>| sizes.iter().filter(|&&size| size < 0.0).count();
+    assert!(all.iter().all(|sizes| below(sizes) <= 1), "{all:?}");
+    let mirrored = model
+        .parts
+        .iter()
+        .filter(|part| part.local.determinant() < 0.0);
+    assert_eq!(all.iter().map(below).sum::<usize>(), mirrored.count());
+
+    let back = read_back(&model);
+    same(&model, &back);
+    for (at, (one, other)) in model.parts.iter().zip(&back.parts).enumerate() {
+        let near = match (&one.volume, &other.volume) {
+            (Some(Volume::Box(one)), Some(Volume::Box(other))) => one.abs_diff_eq(*other, 1e-6),
+            (one, other) => one == other,
+        };
+        assert!(near, "{at}: {:?} is now {:?}", one.volume, other.volume);
+    }
 }
 
 /// The reader finds out in which axes and in which unit the tool of a file works, by the parts at the

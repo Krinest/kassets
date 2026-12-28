@@ -7,9 +7,17 @@ mod common;
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
+use kassets_core::facts::Size;
+use kassets_core::made_of::{ModelKind, Placed};
+use kassets_core::{Folder, Sources};
+use kassets_render::thumbnails::{Cache, HEIGHT, Made, Maker, Thumbnail, Thumbnails, WIDTH};
+use kassets_render::{Filter, Picture};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -69,6 +77,8 @@ fn every_word_is_found_in_the_name_or_the_folders() {
         "files": [],
         "exports": [],
         "complete": true,
+        "places": {},
+        "kinds": {},
     });
     assert_eq!(document(&output), expected);
 }
@@ -92,6 +102,8 @@ fn the_search_finds_a_script() {
         "files": [],
         "exports": [],
         "complete": true,
+        "places": {},
+        "kinds": {},
     });
     assert_eq!(document(&output), expected);
 }
@@ -184,4 +196,92 @@ fn a_closed_pipe_is_not_an_error() {
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(0));
     assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+}
+
+/// Says that each script is an assembly that places four wheels, as the window would have read it,
+/// without running it.
+struct Wheels;
+
+impl Maker for Wheels {
+    fn make(&mut self, _: &Folder, _: &Path, _: Filter, _: &dyn Fn() -> bool) -> Made {
+        let picture = Picture {
+            width: WIDTH,
+            height: HEIGHT,
+            rgba: vec![128; (WIDTH * HEIGHT * 4) as usize],
+        };
+        let wheel = Placed {
+            path: Some(PathBuf::from("parts/wheel.luau")),
+            name: "wheel".into(),
+            times: 4,
+        };
+        let sources = Sources {
+            placed: vec![wheel],
+            kind: Some(ModelKind::Assembly),
+            ..Sources::default()
+        };
+        let size = Size {
+            width: 1.0,
+            depth: 1.0,
+            height: 1.0,
+        };
+        Made::Right(Thumbnail::Picture(Arc::new(picture)), Some(size), sources)
+    }
+}
+
+/// Keeps the thumbnail of `script` in the cache of `home`, as the window does.
+fn kept(root: &Path, script: &str, home: &TempDir) {
+    let folder = Folder::open(root).unwrap();
+    let cache = Cache::folder(Some(home.path().as_os_str()), None).unwrap();
+    let reader = Cache::new(cache.clone(), 1 << 30, SystemTime::now);
+    let cache = Cache::new(cache, 1 << 30, SystemTime::now);
+    let thumbnails = Thumbnails::with_maker(Some(cache), 96 << 20, Wheels, || {}).unwrap();
+    thumbnails.open(&folder);
+    let path = folder.root().join(script);
+    thumbnails.in_sight(std::slice::from_ref(&path));
+    let start = Instant::now();
+    while reader.placed(&folder, &path).is_none() {
+        assert!(start.elapsed() < Duration::from_secs(30), "never kept");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_search_finds_an_assembly_by_what_it_places() {
+    let folder = TempDir::new().unwrap();
+    let script = "local ka = require('@ka')\nreturn ka.model({})";
+    fs::create_dir(folder.path().join("parts")).unwrap();
+    fs::write(folder.path().join("parts/wheel.luau"), script).unwrap();
+    fs::write(folder.path().join("trolley.luau"), script).unwrap();
+    let home = TempDir::new().unwrap();
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let search = |args: &[&str]| {
+        let output = command(binary, folder.path(), &home).args(args).output();
+        output.expect("kassets starts")
+    };
+    // Not read yet: only found by its name.
+    let output = search(&["search", "wheel"]);
+    assert_eq!(text(&output.stdout), "parts/wheel.luau\n");
+
+    kept(folder.path(), "trolley.luau", &home);
+    let output = search(&["search", "wheel"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "parts/wheel.luau\ntrolley.luau\n");
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("trolley.luau") && said.contains("places wheel \u{d7}4"),
+        "{said}"
+    );
+    let output = search(&["search", "wheel", "--json"]);
+    let said = document(&output);
+    assert_eq!(said["models"], json!(["parts/wheel.luau", "trolley.luau"]));
+    let places =
+        json!({"trolley.luau": [{"path": "parts/wheel.luau", "name": "wheel", "times": 4}]});
+    assert_eq!(said["places"], places);
+    assert_eq!(said["kinds"], json!({"trolley.luau": "assembly"}));
+
+    // Once the script changed, what was kept is no longer what it places.
+    let script = "local ka = require('@ka')\nreturn ka.model({ name = 'trolley' })";
+    fs::write(folder.path().join("trolley.luau"), script).unwrap();
+    let output = search(&["search", "wheel"]);
+    assert_eq!(text(&output.stdout), "parts/wheel.luau\n");
 }

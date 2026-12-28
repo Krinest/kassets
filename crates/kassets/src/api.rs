@@ -125,6 +125,7 @@ impl From<&Function> for FunctionFacts {
                 api::Gives::Part => "part",
                 api::Gives::Material => "material",
                 api::Gives::Shape => "shape",
+                api::Gives::ShapeOrNil => "shape or nil",
                 api::Gives::Points => "points",
                 api::Gives::Number => "number",
                 api::Gives::Same => "same",
@@ -188,6 +189,7 @@ fn kind(kind: &Kind) -> &'static str {
         Kind::Colours => "colours",
         Kind::Textures => "textures",
         Kind::Material => "material",
+        Kind::ShapeOrSize { .. } => "shape or size",
         Kind::Function => "function",
         Kind::Values => "values",
     }

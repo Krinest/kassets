@@ -466,7 +466,7 @@ fn nothing_is_said_of_the_demo_and_of_the_scripts_of_the_documents() {
     for (from, files) in [
         (
             project.path(),
-            &["chair.luau", "caster.luau", "shelf.luau"][..],
+            &["chair.luau", "caster.luau", "shelf.luau", "barrier.luau"][..],
         ),
         (
             &*demo(),
@@ -806,7 +806,7 @@ fn the_demo_chair_holds_at_all_its_limits() {
     println!("{report}");
     assert_eq!(
         report,
-        "3 models: 0 with errors, 0 with warnings, 3 right\n"
+        "4 models: 0 with errors, 0 with warnings, 4 right\n"
     );
 }
 
@@ -1888,4 +1888,134 @@ end })
     assert_eq!(error["kind"], "too_large", "{error}");
     let said = error["message"].as_str().unwrap();
     assert!(said.contains("labels"), "{said}");
+}
+
+#[test]
+fn inspect_lists_a_volume() {
+    let script = "return ka.model({ version = 1, make = function()
+	return ka.part('shelf', { ka.box(1, 0.1, 0.4), ka.volume('slot', 0.4, 0.3, 0.2):move(0.2, 0.3, 0),
+		ka.volume('hook', ka.box(0.1, 0.1, 0.1)) })
+end })";
+    let project = project(&[("shelf.luau", script)]);
+    let found = inspected(project.path(), &["shelf.luau"]);
+    let parts = found["parts"].as_array().unwrap();
+    let slot = parts.iter().find(|it| it["path"] == "shelf/slot").unwrap();
+    assert_eq!(slot["volume"], json!([0.4, 0.3, 0.2]));
+    assert_eq!(slot["volume_triangles"], Value::Null);
+    assert_eq!(slot["triangles"], 0);
+    // Another shape says its triangles, which are in no other count.
+    let hook = parts.iter().find(|it| it["path"] == "shelf/hook").unwrap();
+    assert_eq!(hook["volume"], json!([0.1, 0.1, 0.1]));
+    assert_eq!(hook["volume_triangles"], 12);
+    assert_eq!(
+        (hook["triangles"].clone(), found["triangles"].clone()),
+        (json!(0), json!(12))
+    );
+    let shelf = parts.iter().find(|it| it["path"] == "shelf").unwrap();
+    assert_eq!(shelf["volume"], Value::Null);
+
+    let output = run(project.path(), &["inspect", "shelf.luau"]);
+    ended(&output, 0);
+    let said = text(&output.stdout);
+    let row = said
+        .lines()
+        .find(|line| line.trim_start().starts_with("slot"));
+    let row = row.unwrap_or_else(|| panic!("{said}"));
+    assert!(row.contains("40 cm × 30 cm × 20 cm"), "{said}");
+    let row = said
+        .lines()
+        .find(|line| line.trim_start().starts_with("hook"));
+    let row = row.unwrap_or_else(|| panic!("{said}"));
+    assert!(
+        row.contains("10 cm × 10 cm × 10 cm, 12 triangles"),
+        "{said}"
+    );
+}
+
+#[test]
+fn inspect_says_the_corners_of_a_convex_volume() {
+    let script = "return ka.model({ version = 1, make = function()
+	local tank = ka.turned({ { 0.5, 0 }, { 0.5, 1.2 } }, { sides = 16 }):divided(0.1)
+	return ka.part('tank', { ka.volume('hull', tank, { convex = true }) })
+end })";
+    let project = project(&[("tank.luau", script)]);
+    let found = inspected(project.path(), &["tank.luau"]);
+    let parts = found["parts"].as_array().unwrap();
+    let hull = parts.iter().find(|it| it["path"] == "tank/hull").unwrap();
+    // The two rims, each face of 16 corners in triangles: 2 × 14, and 2 for each side.
+    assert_eq!(hull["volume_triangles"], 60);
+    assert_eq!(hull["volume_corners"], 32);
+    let output = run(project.path(), &["inspect", "tank.luau"]);
+    ended(&output, 0);
+    let said = text(&output.stdout);
+    let row = said
+        .lines()
+        .find(|line| line.trim_start().starts_with("hull"));
+    let row = row.unwrap_or_else(|| panic!("{said}"));
+    assert!(row.contains(", 60 triangles, 32 corners"), "{said}");
+}
+
+/// A wheel that says what it is, and draws.
+const WHEEL: &str = "return ka.model({ version = 1, kind = 'asset', make = function()\n\
+                     return ka.part('wheel', { ka.box(0.1, 0.3, 0.3) })\n\
+                     end })\n";
+
+/// A yard of two wheels, which says `kind` on the line of its `ka.model`, the second one, and puts in
+/// `things` what `more` says.
+fn yard(kind: &str, more: &str) -> TempDir {
+    let yard = format!(
+        "local wheel = require('./wheel')\n\
+         return ka.model({{ version = 1,{kind}\n\
+         settings = {{ ka.switch('shed', false) }},\n\
+         make = function(s)\n\
+         local one = wheel:make()\n\
+         local things = {{ one:named('wheel_1'), one:move(1, 0, 0):named('wheel_2') }}\n\
+         {more}\n\
+         return ka.part('yard', things)\n\
+         end }})\n"
+    );
+    project(&[("yard.luau", &yard), ("wheel.luau", WHEEL)])
+}
+
+#[test]
+fn an_assembly_that_draws_is_an_error() {
+    // It draws a shed only when it is asked for.
+    let shed = "if s.shed then table.insert(things, ka.part('shed', { ka.box(2, 2, 2) })) end";
+    let project = yard(" kind = 'assembly',", shed);
+    let from = project.path();
+
+    let output = run(from, &["validate", "yard.luau", "--json"]);
+    ended(&output, 1);
+    let found = document(&output);
+    println!("{found:#}");
+    let findings = json!([{
+        "kind": "wrong_kind", "place": "yard.luau:2", "count": 1,
+        "message": "with shed = true, the model is said to be an assembly, and draws 1 part itself, \"yard/shed\": an assembly places models and draws nothing",
+        "object": "yard/shed", "material": null, "limit": null, "conflict": null,
+    }]);
+    assert_eq!(found["models"][0]["findings"], findings);
+    assert_eq!(found["counts"]["errors"], 1);
+
+    // As it is written, it is right, and says what it is.
+    let output = run(from, &["inspect", "yard.luau", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    assert_eq!(found["kind"], "assembly");
+    assert_eq!(found["findings"], json!([]));
+    let output = run(from, &["inspect", "wheel.luau", "--json"]);
+    assert_eq!(document(&output)["kind"], "asset");
+}
+
+#[test]
+fn an_export_is_the_same_whatever_the_kind() {
+    let glb = |kind: &str| {
+        let shed = "table.insert(things, ka.part('shed', { ka.box(2, 2, 2) }))";
+        let project = yard(kind, shed);
+        ended(&run(project.path(), &["export", "yard.luau"]), 0);
+        fs::read(project.path().join("yard.glb")).unwrap()
+    };
+    let said_nothing = glb("");
+    // Wrong or right, the word loses nothing.
+    assert_eq!(glb(" kind = 'assembly',"), said_nothing);
+    assert_eq!(glb(" kind = 'asset',"), said_nothing);
 }

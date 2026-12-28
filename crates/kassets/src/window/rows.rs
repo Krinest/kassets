@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use gpui_kit::SharedString;
 use kassets_core::exports::Filed;
+use kassets_core::made_of::Placing;
 use kassets_core::scripts::is_script;
 use kassets_core::search::{Entry, Index, Query};
 
@@ -215,6 +216,8 @@ pub enum Part {
     Models,
     /// Also those without a shape.
     Favourites,
+    /// Those that place other models.
+    Assemblies,
     /// Those whose size the project corrects, together by what corrects them.
     Corrected,
     /// The variants, and not the models.
@@ -229,7 +232,10 @@ pub enum Part {
 impl Part {
     /// Whether it is of the models: the files are among them as long as there is no script.
     fn has_models(self) -> bool {
-        matches!(self, Self::Models | Self::Favourites | Self::Category(_))
+        matches!(
+            self,
+            Self::Models | Self::Favourites | Self::Assemblies | Self::Category(_)
+        )
     }
 }
 
@@ -238,6 +244,7 @@ impl Part {
 pub struct Counts {
     pub models: usize,
     pub favourites: usize,
+    pub assemblies: usize,
     pub corrected: usize,
     pub variants: usize,
     pub categories: Vec<usize>,
@@ -274,6 +281,13 @@ pub struct Rows {
     corrected: HashMap<usize, usize>,
     /// The variants of each model, by its path.
     named: HashMap<PathBuf, Vec<Named>>,
+    /// What each model places itself, and what it says it is, by its path, as far as it is known.
+    placed: HashMap<PathBuf, Placing>,
+    /// The models that place each one, by its path, from what is known.
+    users: HashMap<PathBuf, Vec<PathBuf>>,
+    /// What is placed, as it is looked for, and the model that places each one of it.
+    placed_index: Index,
+    placing: Vec<PathBuf>,
     /// The models that are not there any more and that have variants, by their numbers: they are not in
     /// `list`, unless one is still chosen.
     gone: HashMap<usize, Row>,
@@ -580,6 +594,85 @@ impl Rows {
     /// Whether a model has a variant, found or not.
     pub fn has_variant(&self) -> bool {
         !self.variants.is_empty()
+    }
+
+    /// What the models of the folder `root` place themselves, by their paths, as far as it is known. The
+    /// list follows it, and so does what places each one. It is only made again when this changes.
+    pub fn set_placed(&mut self, root: &Path, placed: HashMap<PathBuf, Placing>) {
+        let mut users: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+        let (mut searched, mut placing) = (Vec::new(), Vec::new());
+        for (user, all) in &placed {
+            for one in all.placed.iter() {
+                if let Some(path) = &one.path {
+                    users.entry(root.join(path)).or_default().push(user.clone());
+                }
+                // A model that stays in its script is found by its name.
+                searched.push(one.path.clone().unwrap_or_else(|| one.name.clone().into()));
+                placing.push(user.clone());
+            }
+        }
+        for users in users.values_mut() {
+            users.sort_by_cached_key(|path| Place::of(path.clone()));
+            users.dedup();
+        }
+        self.placed = placed;
+        self.users = users;
+        self.placed_index = Index::new(searched);
+        self.placing = placing;
+        self.seek();
+        self.leave_hidden();
+    }
+
+    /// What a model places itself, when it is known.
+    pub fn placed_of(&self, path: &Path) -> Option<&Placing> {
+        self.placed.get(path)
+    }
+
+    /// Whether a model is an assembly, as far as it is known: as its script says, or else when it places
+    /// another one.
+    fn is_assembly(&self, number: usize) -> bool {
+        let row = self.of_number(number);
+        let placed = row.and_then(|row| self.placed.get(&row.place.path));
+        placed.is_some_and(Placing::is_assembly)
+    }
+
+    /// Whether a model of the list is an assembly, found or not.
+    pub fn has_assembly(&self) -> bool {
+        let mut there = self
+            .list
+            .iter()
+            .filter(|row| !row.is_export && !row.is_lost);
+        there.any(|row| self.is_assembly(row.number) && !self.is_aside(row))
+    }
+
+    /// The models of the folder that place this one, by name, as far as it is known.
+    pub fn users_of(&self, path: &Path) -> Vec<&Row> {
+        let users = self.users.get(path).into_iter().flatten();
+        let rows = users.filter_map(|user| self.find(user));
+        rows.filter(|row| !row.is_lost && !row.is_export).collect()
+    }
+
+    /// How many scripts of the folder are not known to place something or nothing: they were not read.
+    pub fn unknown(&self) -> usize {
+        let there = self
+            .list
+            .iter()
+            .filter(|row| !row.is_lost && !row.is_export);
+        let scripts = there.filter(|row| row.is_script());
+        scripts
+            .filter(|row| !self.placed.contains_key(&row.place.path))
+            .count()
+    }
+
+    /// The models that place what is looked for and are not among `found`, the best first, by their
+    /// numbers.
+    fn placing_found(&self, query: &Query, found: &[usize]) -> Vec<usize> {
+        let mut had: HashSet<usize> = found.iter().copied().collect();
+        let entries = self.placed_index.numbers(query).into_iter();
+        let rows = entries.filter_map(|entry| self.find(self.placing.get(entry)?));
+        let rows = rows.filter(|row| !row.is_export && !row.is_lost);
+        let numbers = rows.map(|row| row.number);
+        numbers.filter(|number| had.insert(*number)).collect()
     }
 
     /// The models are others: so are their variants.
@@ -920,12 +1013,16 @@ impl Rows {
     /// Looks for the words.
     fn seek(&mut self) {
         self.alone.clear();
+        #[cfg(test)]
+        if self.query.is_some() {
+            self.searches += 1;
+        }
         self.found = self.query.as_ref().map(|query| {
-            #[cfg(test)]
-            {
-                self.searches += 1;
-            }
-            self.index.numbers(query)
+            // Then those that place what is looked for.
+            let mut found = self.index.numbers(query);
+            let placing = self.placing_found(query, &found);
+            found.extend(placing);
+            found
         });
         self.found_variants = match &self.query {
             Some(query) => self.seek_variants(query),
@@ -968,6 +1065,8 @@ impl Rows {
             let is_favourite = !is_aside && self.are_favourites(&[number]);
             counts.favourites += usize::from(is_favourite);
             let is_shapeless = self.shapeless.contains(&number);
+            let is_assembly = !is_aside && !is_shapeless && self.is_assembly(number);
+            counts.assemblies += usize::from(is_assembly);
             let is_corrected = !is_shapeless && self.corrected.contains_key(&number);
             counts.corrected += usize::from(is_corrected);
             if is_shapeless {
@@ -983,6 +1082,7 @@ impl Rows {
             let is_in = match self.part {
                 Part::Models => !is_shapeless && !is_aside,
                 Part::Favourites => is_favourite,
+                Part::Assemblies => is_assembly,
                 Part::Corrected => is_corrected,
                 Part::Variants => false,
                 Part::Category(at) => !is_shapeless && !is_aside && category == Some(at),
@@ -1007,9 +1107,11 @@ impl Rows {
             let is_aside = self.of_number(model).is_some_and(|row| self.is_aside(row));
             let is_favourite = !is_aside && self.are_favourites(&[model]);
             let is_shapeless = self.shapeless.contains(&model);
+            let is_assembly = !is_aside && !is_shapeless && self.is_assembly(model);
             // Those that are found are with the models, after them.
             if is_searched {
                 counts.favourites += usize::from(is_favourite);
+                counts.assemblies += usize::from(is_assembly);
                 if is_aside {
                     counts.files += usize::from(!is_shapeless && self.are_apart());
                 } else if !is_shapeless {
@@ -1023,6 +1125,7 @@ impl Rows {
                 Part::Variants => true,
                 Part::Models => !is_shapeless && !is_aside,
                 Part::Favourites => is_favourite,
+                Part::Assemblies => is_assembly,
                 Part::Category(at) => !is_shapeless && !is_aside && category == Some(at),
                 Part::Files => !is_shapeless && is_aside && self.are_apart(),
                 Part::Shapeless | Part::Corrected => false,
@@ -1032,7 +1135,10 @@ impl Rows {
             }
         }
         self.groups.clear();
-        let is_cut = matches!(self.part, Part::Models | Part::Favourites);
+        let is_cut = matches!(
+            self.part,
+            Part::Models | Part::Favourites | Part::Assemblies
+        );
         if is_filed && self.found.is_none() && is_cut {
             // By name in each.
             order.sort_by_key(|number| self.categories[*number]);
@@ -1099,7 +1205,9 @@ impl Rows {
         }
         let counted = words.into_iter().filter_map(|word| {
             let query = Query::new(word)?;
-            let count = self.index.count(&query) + self.seek_variants(&query).len();
+            let found = self.index.numbers(&query);
+            let placing = self.placing_found(&query, &found).len();
+            let count = found.len() + placing + self.seek_variants(&query).len();
             (count > 0).then(|| (word.to_owned(), count))
         });
         counted.collect()

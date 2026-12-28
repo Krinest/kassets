@@ -21,6 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use kassets_core::facts::Size;
+use kassets_core::made_of::{ModelKind, Placed, Placing};
 use kassets_core::{Folder, Sources, pictures_named};
 
 use super::{HEIGHT, Reason, TEXTURE, Thumbnail, VERSION, WIDTH};
@@ -127,6 +128,9 @@ pub struct Version {
     /// The one that the file of the model says, never the one that the project corrects. None without
     /// a shape, and with a picture that was kept before sizes were.
     pub(super) size: Option<Size>,
+    /// What the model places itself, with its own settings, and what its script says it is. None for a
+    /// picture that was kept before both were.
+    pub(super) placed: Option<Placing>,
 }
 
 impl Version {
@@ -161,7 +165,16 @@ impl Version {
             pictures: named(folder, path, &sources.names),
             names: sources.names,
             size: None,
+            placed: Some(Placing {
+                placed: sources.placed.into(),
+                kind: sources.kind,
+            }),
         }
+    }
+
+    /// What the model places itself, and what it says it is. None when it is not known.
+    pub fn placed(&self) -> Option<&Placing> {
+        self.placed.as_ref()
     }
 
     /// The files the model is made of, itself aside, from the opened folder when they are in it.
@@ -314,6 +327,19 @@ impl Cache {
         Some((version, Some(thumbnail)))
     }
 
+    /// What a model places itself, and what it says it is, as it was kept with its picture of either
+    /// kind, if that is still right. No picture is decoded, and nothing is written.
+    pub fn placed(&self, folder: &Folder, path: &Path) -> Option<Placing> {
+        [Filter::Smooth, Filter::Sharp]
+            .into_iter()
+            .find_map(|textures| {
+                let (_, _, bytes) = opened(&self.file(folder, path, textures))?;
+                let (version, _) = self.read(folder, path, &bytes)?;
+                let placed = version.placed.clone()?;
+                version.is_current(folder, path).then_some(placed)
+            })
+    }
+
     /// Keeps what was made of a model. Whether it is kept: a disk that is full or cannot be written
     /// is no reason to stop.
     pub(super) fn keep(
@@ -334,9 +360,10 @@ impl Cache {
                 .is_ok()
     }
 
-    /// Adds its size to a picture that is kept without one, and is not made again. Whether the disk
-    /// still takes what is written: a file that is gone, or is another one, has nothing to be given.
-    pub(super) fn keep_size(
+    /// Adds its size, and what it places, to a picture that is kept without them, and is not made again.
+    /// Whether the disk still takes what is written: a file that is gone, or is another one, has nothing
+    /// to be given.
+    pub(super) fn keep_measures(
         &self,
         folder: &Folder,
         path: &Path,
@@ -350,11 +377,12 @@ impl Cache {
                 return None;
             };
             kept.size = version.size;
+            kept.placed.clone_from(&version.placed);
             if kept != *version {
                 return None;
             }
             let mut to = described(folder, path, version);
-            put_picture(&mut to, jpeg, version.size);
+            put_picture(&mut to, jpeg, version);
             whole(&to)
         };
         let Some(bytes) = with_size() else {
@@ -488,7 +516,7 @@ impl Cache {
     ) -> Option<Vec<u8>> {
         let mut to = described(folder, path, version);
         match thumbnail {
-            Thumbnail::Picture(picture) => put_picture(&mut to, &encoded(picture)?, version.size),
+            Thumbnail::Picture(picture) => put_picture(&mut to, &encoded(picture)?, version),
             Thumbnail::Unshown { reason, what } => {
                 to.push(match reason {
                     Reason::AnimationOnly => 1,
@@ -549,13 +577,22 @@ impl Cache {
             names,
             pictures: u128::from_le_bytes(from.some()?),
             size: None,
+            placed: None,
         };
         let [kind] = from.some()?;
         let kept = if kind == PICTURE {
             let jpeg = from.text()?;
-            // It ended here before sizes were kept.
+            // It ended here before sizes were kept, then before what a model places was, then before
+            // what it says it is: it is read again for both.
             if !from.0.is_empty() {
                 version.size = from.size()?;
+            }
+            if !from.0.is_empty() {
+                let placed = from.placed()?;
+                if !from.0.is_empty() {
+                    let kind = from.model_kind()?;
+                    version.placed = Some(Placing { placed, kind });
+                }
             }
             Kept::Picture(jpeg)
         } else {
@@ -569,6 +606,9 @@ impl Cache {
                 return None;
             }
             let what = std::str::from_utf8(from.text()?).ok()?;
+            // Nothing is shown of it, and nothing is said to be placed. One that cannot be read may place
+            // something.
+            version.placed = (reason != Reason::Unreadable).then(Placing::nothing);
             Kept::Unshown(Thumbnail::Unshown {
                 reason,
                 what: what.into(),
@@ -612,14 +652,38 @@ fn described(folder: &Folder, path: &Path, version: &Version) -> Vec<u8> {
     to
 }
 
-/// The size comes last, so that a picture kept before sizes were is still read.
-fn put_picture(to: &mut Vec<u8>, jpeg: &[u8], size: Option<Size>) {
+/// The size comes after the picture, then what the model places, then what it says it is, so that a
+/// picture kept before they were is still read. A size that is not known is one that makes no sense.
+fn put_picture(to: &mut Vec<u8>, jpeg: &[u8], version: &Version) {
     to.push(PICTURE);
     put(to, jpeg);
-    if let Some(size) = size {
-        for side in [size.width, size.depth, size.height] {
-            to.extend(side.to_le_bytes());
+    if version.size.is_none() && version.placed.is_none() {
+        return;
+    }
+    let size = version
+        .size
+        .map(|size| [size.width, size.depth, size.height]);
+    for side in size.unwrap_or([f64::NAN; 3]) {
+        to.extend(side.to_le_bytes());
+    }
+    if let Some(Placing { placed, kind }) = &version.placed {
+        put_count(to, placed.len());
+        for one in placed.iter() {
+            match &one.path {
+                Some(path) => {
+                    to.push(1);
+                    put(to, path.as_os_str().as_bytes());
+                }
+                None => to.push(0),
+            }
+            put(to, one.name.as_bytes());
+            to.extend(one.times.to_le_bytes());
         }
+        to.push(match kind {
+            None => 0,
+            Some(ModelKind::Asset) => 1,
+            Some(ModelKind::Assembly) => 2,
+        });
     }
 }
 
@@ -670,6 +734,42 @@ impl<'a> Left<'a> {
             size: u64::from_le_bytes(self.some()?),
             date: i64::from_le_bytes(self.some()?),
         })
+    }
+
+    /// What a model places. A path that goes out of the folder is no path of a model of it.
+    fn placed(&mut self) -> Option<Arc<[Placed]>> {
+        // Nothing is asked for in advance: a count may be any number.
+        let mut placed = Vec::new();
+        for _ in 0..self.count()? {
+            let [has_path] = self.some()?;
+            let path = match has_path {
+                0 => None,
+                1 => {
+                    let path = Path::new(OsStr::from_bytes(self.text()?));
+                    let mut steps = path.components();
+                    if !steps.all(|step| matches!(step, Component::Normal(_))) {
+                        return None;
+                    }
+                    Some(path.to_owned())
+                }
+                _ => return None,
+            };
+            let name = String::from_utf8(self.text()?.to_vec()).ok()?;
+            let times = u32::from_le_bytes(self.some()?);
+            placed.push(Placed { path, name, times });
+        }
+        Some(placed.into())
+    }
+
+    /// What a script says its model is: None inside when it says nothing.
+    fn model_kind(&mut self) -> Option<Option<ModelKind>> {
+        let [kind] = self.some()?;
+        match kind {
+            0 => Some(None),
+            1 => Some(Some(ModelKind::Asset)),
+            2 => Some(Some(ModelKind::Assembly)),
+            _ => None,
+        }
     }
 
     /// None inside when it makes no sense: the picture is right all the same.

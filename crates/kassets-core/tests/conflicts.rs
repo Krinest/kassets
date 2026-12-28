@@ -99,6 +99,7 @@ fn model(meshes: Vec<Vec<Surface>>, parts: &[(usize, Mat4)]) -> Model {
         local: world,
         world,
         mesh: Some(mesh),
+        volume: None,
     };
     let mesh = |surfaces| Mesh {
         name: String::new(),

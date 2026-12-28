@@ -13,7 +13,7 @@ use serde_json::Value;
 use crate::changes::Given;
 use crate::folder::Folder;
 use crate::made_of::{MadeOf, Source};
-use crate::model::{Found, Map, Material, Model, TextureSource, Transparency};
+use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::{Reading, checks, faces};
 
@@ -86,6 +86,13 @@ pub struct PartFacts {
     /// it has none.
     #[serde(rename = "box")]
     pub own_box: Option<OwnBox>,
+    /// The width, height and depth of the box that it carries, in metres, to the micrometre: see
+    /// [`Part::volume`](crate::model::Part::volume).
+    pub volume: Option<[f64; 3]>,
+    /// Those of a volume that is not a box: they are in no count of the model.
+    pub volume_triangles: Option<usize>,
+    /// The places that the triangles of such a volume meet at, each once: an engine counts them.
+    pub volume_corners: Option<usize>,
     /// Whether it has such a surface. For the window: the command line does not say it.
     #[serde(skip)]
     pub is_partly_bare: bool,
@@ -365,6 +372,11 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             materials,
             source: None,
             own_box: part.mesh.and_then(|mesh| boxes[mesh]),
+            volume: part
+                .volume_size()
+                .map(|size| size.to_array().map(to_millionth)),
+            volume_triangles: part.volume.as_ref().and_then(Volume::triangles),
+            volume_corners: part.volume.as_ref().and_then(Volume::corner_count),
             is_partly_bare: surfaces.iter().any(|surface| surface.material.is_none()),
         });
     }

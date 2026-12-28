@@ -5,6 +5,7 @@ local wood = ka.material("wood", { tint = "#b08a5b", roughness = 0.6 })
 
 return ka.model({
 	version = 1,
+	kind = "asset",
 
 	settings = {
 		ka.length("width", 0.34, { min = 0.25, max = 0.50, note = "How wide the seat is" }),

@@ -11,7 +11,7 @@ use image::{ExtendedColorType, ImageBuffer, ImageEncoder, ImageFormat, Rgba};
 use kassets_core::changes::{Places, text};
 use kassets_core::export::as_seen;
 use kassets_core::glam::{Affine2, Mat4, Quat, Vec2, Vec3};
-use kassets_core::glb::{self, Options, Pictures, WriteError, Written};
+use kassets_core::glb::{self, Options, Pictures, Volumes, WriteError, Written};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Model, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
@@ -24,10 +24,12 @@ type Rgba16Image = ImageBuffer<Rgba<u16>, Vec<u16>>;
 const INSIDE: Options = Options {
     pictures: Pictures::Inside,
     replace: false,
+    volumes: Volumes::Points,
 };
 const BESIDE: Options = Options {
     pictures: Pictures::Beside,
     replace: false,
+    volumes: Volumes::Points,
 };
 
 fn read(path: &Path) -> Model {
@@ -263,6 +265,7 @@ impl Tree {
             local,
             world,
             mesh,
+            volume: None,
         });
         self.0.len() - 1
     }

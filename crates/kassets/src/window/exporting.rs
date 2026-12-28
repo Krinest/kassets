@@ -2,12 +2,12 @@
 //! knows of the window.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use kassets_core::changes::{Changes, Choices, Places};
 use kassets_core::exports::{
-    Checked, Export, ExportError, Exports, Inputs, Listed, Origin, Place, Undo,
+    Checked, Export, ExportError, Exports, Inputs, Listed, Origin, Place, Undo, check_format,
 };
 use kassets_core::project::root_of;
 use kassets_core::solids::Detail;
@@ -93,7 +93,7 @@ impl Known {
                     Place::Moved(to) => to.clone(),
                     _ => export.file.clone(),
                 };
-                let known = fs::metadata(exports.root().join(&file));
+                let known = fs::metadata(exports.whole(&file));
                 Row {
                     state: State::of(&checked),
                     when: known.and_then(|known| known.modified()).ok(),
@@ -223,7 +223,7 @@ impl Wanted {
         let name = exports.root().file_name().unwrap_or_default();
         target.project = name.to_string_lossy().into_owned();
         let mut say = |file: &str| {
-            target.is_beside = exports.root().join(file).parent() == script.parent();
+            target.is_beside = exports.whole(file).parent() == script.parent();
             target.file = file.to_owned();
         };
         let file = self.file(&origins, &script)?;
@@ -232,7 +232,7 @@ impl Wanted {
             .target(&origin, &file, self.is_named())
             .map_err(said)?;
         say(&file);
-        let is_there = fs::symlink_metadata(exports.root().join(&file)).is_ok();
+        let is_there = fs::symlink_metadata(exports.whole(&file)).is_ok();
         let Some(before) = before else {
             return match is_there {
                 true => Err(said(ExportError::Foreign(file))),
@@ -261,24 +261,42 @@ impl Wanted {
 
     /// From the root of the project.
     fn file(&self, origins: &Origins, script: &Path) -> Result<String, String> {
-        let usual = origins
-            .exports
-            .default_file(script, origins.variant, self.detail);
-        let usual = usual.map_err(|error| sentence(&error.to_string()))?;
+        let exports = origins.exports;
+        let usual = exports.default_file(script, origins.variant, self.detail);
         if !self.is_named() {
-            return Ok(usual);
+            return usual.map_err(said);
         }
-        let usual = origins.exports.root().join(usual);
-        let folder = self.into.as_deref().or(usual.parent()).unwrap_or(&usual);
-        let path = match &self.name {
+        let name = match &self.name {
             // Nobody has to type the end of the name.
-            Some(name) if Path::new(name).extension().is_none() => {
-                folder.join(format!("{name}.glb"))
-            }
-            Some(name) => folder.join(name),
-            None => folder.join(usual.file_name().unwrap_or_default()),
+            Some(name) if Path::new(name).extension().is_none() => format!("{name}.glb"),
+            Some(name) => name.clone(),
+            None => exports
+                .default_name(script, origins.variant, self.detail)
+                .map_err(said)?,
         };
-        let file = origins.exports.file_at(&path).map_err(said)?;
+        // A place that was chosen does not need the usual one, which may not be: as `--to`.
+        let folder = match (&self.into, &usual) {
+            (Some(into), _) => into.clone(),
+            (None, Ok(usual)) => {
+                let is_alone = matches!(
+                    Path::new(&name).components().collect::<Vec<_>>()[..],
+                    [Component::Normal(_)]
+                );
+                // Its folder, in the folder of the models, may not be there yet.
+                if is_alone {
+                    let file = match usual.rsplit_once('/') {
+                        Some((folder, _)) => format!("{folder}/{name}"),
+                        None => name,
+                    };
+                    check_format(Path::new(&file)).map_err(said)?;
+                    return Ok(file);
+                }
+                let usual = exports.whole(usual);
+                usual.parent().unwrap_or(&usual).to_owned()
+            }
+            (None, Err(_)) => script.parent().unwrap_or(script).to_owned(),
+        };
+        let file = exports.file_at(&folder.join(name)).map_err(said)?;
         file.ok_or_else(|| {
             "It is out of the project, where nothing would say that it is out of date.".to_owned()
         })
@@ -371,8 +389,8 @@ pub fn write(
         let seen = export::as_seen(&model, &looks, &project, &Limits::default());
         let mut seen = seen.map_err(|error| sentence(&error.to_string()))?;
         seen.say_labels(&made.made.made_of);
-        let (file, before) = match order {
-            Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone())),
+        let (file, before, is_named) = match order {
+            Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone()), true),
             Order::New(wanted) => {
                 let origins = Origins {
                     exports: &exports,
@@ -380,17 +398,35 @@ pub fn write(
                 };
                 let file = wanted.file(&origins, &made.script)?;
                 let target = exports.target(&origin, &file, wanted.is_named());
-                target.map_err(said)?
+                let (file, before) = target.map_err(said)?;
+                (file, before, wanted.is_named())
             }
         };
         if !go_on() {
             return Ok(None);
         }
+        let is_new = before.is_none();
+        // By the same door as the command line.
         let written = exports.write(&origin, &file, before.as_ref(), &seen.model);
         let written = written.map_err(said)?;
         let mut lost = seen.lost;
         lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
         lost.extend(written.lost);
+        for name in &written.parts_gone {
+            lost.push(format!(
+                "The part {} is no longer in it: what an engine gave it by its name is lost.",
+                shown(name)
+            ));
+        }
+        // Said once, when the model goes in the folder of the models.
+        if !is_named && is_new {
+            for before in exports.elsewhere(&origin, &written.export.file) {
+                lost.push(format!(
+                    "{}, its export of before, stays where it is.",
+                    shown(&before)
+                ));
+            }
+        }
         let project = exports.root().file_name().unwrap_or_default();
         Ok(Some(Exported {
             file: written.export.file,
@@ -430,7 +466,11 @@ pub fn lost(
     let mut lost = seen.lost;
     lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
     if go_on() {
-        lost.extend(glb::lost(&seen.model).ok()?);
+        // As the project says its files hold the volumes.
+        let exports = Exports::of(folder);
+        let volumes = exports.ok().and_then(|it| it.volumes().ok());
+        let volumes = volumes.unwrap_or_default();
+        lost.extend(glb::lost(&seen.model, volumes).ok()?);
     }
     Some(lost)
 }

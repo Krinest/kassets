@@ -45,6 +45,7 @@ fn stool(findings: Vec<Finding>) -> (Facts, Tree) {
         local: Mat4::IDENTITY,
         world: Mat4::IDENTITY,
         mesh,
+        volume: None,
     };
     let texture = |file: &str| Texture {
         name: String::new(),
@@ -107,6 +108,7 @@ fn a_limit_is_said_with_whose_it_is() {
             line: 2,
             value: 2.into(),
             has: has.into(),
+            nearest: None,
         })),
         ..Finding::new(
             FindingKind::OverLimit,

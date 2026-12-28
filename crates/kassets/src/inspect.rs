@@ -10,6 +10,7 @@ use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
+use kassets_core::made_of::ModelKind;
 use kassets_core::project;
 use kassets_core::same::Same;
 use kassets_core::scripts::is_script;
@@ -56,6 +57,8 @@ struct Inspection {
     settings: Option<Vec<Chosen>>,
     /// `fine` or `light`. None for a file.
     detail: Option<&'static str>,
+    /// What the script says the model is. None for a file, and for a script that says nothing.
+    kind: Option<ModelKind>,
     /// The one that was asked for.
     variant: Option<Named>,
     /// What is tried on it was asked for.
@@ -196,6 +199,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
             Detail::Fine => "fine",
             Detail::Light => "light",
         }),
+        kind: opened.kind,
         variant: opened.variant.map(Named::from),
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
@@ -514,6 +518,7 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
     }
 
     let some_have_the_same = parts.iter().any(|part| part.same_corners != Some(0));
+    let some_carry_one = parts.iter().any(|part| part.volume.is_some());
     let some_are_the_same = !same.groups.is_empty();
     let more = cut(&mut shown_at);
     let rows = shown_at.into_iter().map(|(at, depth)| {
@@ -532,6 +537,9 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
             };
             row.insert(2, same);
         }
+        if some_carry_one {
+            row.push(volume(part));
+        }
         if let Some(group) = group_of[at].filter(|&group| firsts[group] == Some(at)) {
             let twins = &same.groups[group];
             row.push(others(parts, twins, at, &is_inside));
@@ -545,6 +553,9 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
     let mut titles = vec!["part", "triangles", "materials"];
     if some_have_the_same {
         titles.insert(2, "same corners");
+    }
+    if some_carry_one {
+        titles.push("volume");
     }
     if some_are_the_same {
         titles.push("the same");
@@ -577,6 +588,7 @@ fn what_is_said(
             part.triangles,
             part.same_corners,
             &part.materials,
+            volume(part),
         );
         let new = known.len();
         says[at] = *known.entry((group_of[at], row, held)).or_insert(new);
@@ -613,6 +625,25 @@ fn others(parts: &[PartFacts], twins: &[Twin], at: usize, is_inside: &[bool]) ->
         return format!("×{count}");
     }
     format!("×{count}: {}", names.join(", "))
+}
+
+/// Its width, height and depth, as a script gives them: those of the box around another shape, which
+/// says its triangles and its corners.
+fn volume(part: &PartFacts) -> String {
+    let Some(sides) = part.volume else {
+        return String::new();
+    };
+    let sides = sides.map(length).join(" × ");
+    let triangles = match part.volume_triangles {
+        Some(1) => format!("{sides}, 1 triangle"),
+        Some(count) => format!("{sides}, {count} triangles"),
+        None => sides,
+    };
+    match part.volume_corners {
+        Some(1) => format!("{triangles}, 1 corner"),
+        Some(count) => format!("{triangles}, {count} corners"),
+        None => triangles,
+    }
 }
 
 /// The last step of the path tells apart those of the same name.
@@ -733,6 +764,9 @@ mod tests {
             materials: Vec::new(),
             own_box: None,
             source: None,
+            volume: None,
+            volume_triangles: None,
+            volume_corners: None,
             is_partly_bare: true,
         };
         let said = |complete: bool| {

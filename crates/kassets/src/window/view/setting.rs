@@ -8,8 +8,8 @@ use std::sync::Arc;
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
     Button, FollowFocus, Icon, Menu, NumberChange, NumberField, ScrollArea, Segmented, Select,
-    SelectOption, Slider, Switch, Tooltip, Type, enter, fade, hoverable, icon, look, palette,
-    presence, space,
+    SelectOption, Slider, Switch, Tooltip, Type, changing, enter, fade, hoverable, icon, look,
+    palette, presence, space,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, FocusHandle, FontWeight,
@@ -25,6 +25,7 @@ use kassets_script::{Given, Setting};
 use super::changing::{self, ink};
 use super::history::FOOT;
 use super::panel::{self, HEAD, ROW};
+use super::playing;
 use super::script::WriteSettings;
 use super::{Model, ModelView};
 use crate::output::shown;
@@ -109,7 +110,7 @@ impl Deciding {
                 move |_, cx| {
                     // The view may be closed.
                     let _ = view.update(cx, |view, cx| {
-                        view.all_as_written();
+                        view.all_as_written(cx);
                         cx.notify();
                     });
                 },
@@ -165,11 +166,12 @@ impl Deciding {
 
 impl ModelView {
     /// What the script of the model that is shown has to be run with for what is seen of it: with
-    /// what is tried or pointed at, or as it is written while the model is compared with that.
+    /// what is tried or pointed at and what is played, or as it is written while the model is
+    /// compared with that.
     pub fn with(&self) -> With {
         let kept = match self.comparing.is_on() {
             true => Choices::default(),
-            false => self.trials.choices(),
+            false => self.played_over(self.trials.choices()),
         };
         With {
             kept,
@@ -179,7 +181,8 @@ impl ModelView {
     }
 
     /// All of those of the script, in one step. What it does not have is not among them, and stays.
-    fn all_as_written(&mut self) {
+    fn all_as_written(&mut self, cx: &mut Context<Self>) {
+        self.stop_playing(cx);
         if let Some(settings) = self.shown.as_ref().map(|shown| shown.settings.clone()) {
             self.trials.all_as_written(&settings.chosen);
         }
@@ -271,6 +274,8 @@ impl ModelView {
         let Some(settings) = self.shown.as_ref().map(|shown| shown.settings.clone()) else {
             return;
         };
+        // A hand takes it where it is.
+        self.stop_playing(cx);
         self.trials.choose(&settings.chosen, name, to, is_done);
         // The outline of a part would hide what it changes.
         self.changing.is_judged = true;
@@ -560,21 +565,26 @@ impl ModelView {
             false => format!("{words}, changes nothing for now").into(),
         };
         let tip = tip(setting, &words, is_read);
-        let control = self.setting_control(setting, (label, said), menu, cx);
+        // What is played is seen on its control, and is no trial.
+        let seen = self.played_value(&name).or(said);
+        let control = self.setting_control(setting, (label, seen), menu, cx);
         let written = setting.written.clone();
         let by_key = name.clone();
+        let played = setting.clone();
         let row = div()
             .id(id("-line"))
             .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
                 let pressed = &event.keystroke;
-                // In a field it takes a letter away.
-                if pressed.key == "delete"
-                    && !pressed.modifiers.modified()
-                    && !view.deciding.is_typed(window, cx)
-                {
-                    cx.stop_propagation();
-                    view.choose_setting(&by_key, written.clone(), true, cx);
+                // In a field it takes a letter away, or is one.
+                if pressed.modifiers.modified() || view.deciding.is_typed(window, cx) {
+                    return;
                 }
+                match pressed.key.as_str() {
+                    "delete" => view.choose_setting(&by_key, written.clone(), true, cx),
+                    "space" if playing::ends(&played).is_some() => view.play(&played, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
             }))
             .relative()
             .flex()
@@ -611,6 +621,7 @@ impl ModelView {
                     .opacity(IDLE + (1.0 - IDLE) * read)
                     .child(control),
             )
+            .children(self.play_slot(setting, &words, cx))
             .child(self.as_written_slot(setting, &words, is_changed, window, cx))
             .test_support();
         div().child(row)
@@ -703,6 +714,37 @@ impl ModelView {
                     .into_any_element()
             }
         }
+    }
+
+    /// Beside the control of a number that has both its limits, whether it plays or not: the lines
+    /// of the others do not move.
+    fn play_slot(
+        &self,
+        setting: &Setting,
+        words: &SharedString,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        playing::ends(setting)?;
+        let is_played = self.played() == Some(setting.name.as_str());
+        let (glyph, what) = match is_played {
+            true => (Icon::Stopped, format!("Stop {words} (Space)")),
+            false => (Icon::Play, format!("Play {words} (Space)")),
+        };
+        let id = SharedString::from(format!("setting-{}-play", setting.name));
+        let played = setting.clone();
+        let button = Button::icon(id, glyph, what.clone())
+            .on_click(cx.listener(move |view, _, _, cx| view.play(&played, cx)));
+        // The icon that takes the place of the other one comes in.
+        let swap = SharedString::from(format!("setting-{}-play-swap", setting.name));
+        let button = changing(swap, what, move |_| button.into_any_element());
+        Some(
+            div()
+                .flex_none()
+                .size(look().sizes.icon_button)
+                // Its icon has room around it already: what is saved goes to the slider.
+                .mx(-space::SM)
+                .child(button),
+        )
     }
 
     /// The arrow at the end of a line, as that of a change of a part. Its place is kept without it.

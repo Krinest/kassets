@@ -15,6 +15,7 @@ mod number_in_place;
 mod parts;
 mod pictures;
 mod pose;
+mod program;
 mod rows;
 mod said;
 mod settings;
@@ -56,6 +57,7 @@ use bar::Assets;
 use library::Library;
 use library::back::{self, Keeper};
 use pictures::Pictures;
+use program::Installed;
 use view::ModelView;
 
 /// The bytes that the models seen may take, for each to come back at once.
@@ -63,6 +65,8 @@ const SEEN: u64 = 1 << 30;
 
 /// Opens the window on a folder, or else on the list of the recent ones, and comes back once it is closed.
 pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
+    // Before an update can take its place.
+    let program = Installed::new().map(Arc::new);
     let folder = folder.map(there).transpose()?;
     let is_named = |name| env::var_os(name).is_some_and(|value| !value.is_empty());
     if !is_named("WAYLAND_DISPLAY") && !is_named("DISPLAY") {
@@ -86,13 +90,14 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
     let kept = keeper.clone();
     let failure = Rc::new(RefCell::new(None));
     let failed = failure.clone();
+    let follows = program.clone();
     gpui_kit::application()
         .with_assets(Assets)
         // GPUI panics when it starts on a screen that does not answer. Asked later, it says it.
         .with_windowing(WindowingRequest::Headless)
         .run(move |cx| {
             cx.spawn(async move |cx| {
-                if let Err(message) = open(screen, folder, keeper, cx).await {
+                if let Err(message) = open(screen, folder, keeper, follows, cx).await {
                     *failed.borrow_mut() = Some(no_window(message));
                     cx.update(|cx| cx.quit());
                 }
@@ -102,6 +107,10 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
     // What the window left as it closed.
     if let Some(kept) = kept {
         kept.end();
+    }
+    // All of it is written: the new program reads it as it starts.
+    if let Some(error) = program.and_then(|program| program.go_on()) {
+        return Err(no_window(format!("Kassets does not open again: {error}")));
     }
     match failure.take() {
         Some(failure) => Err(failure),
@@ -129,6 +138,7 @@ async fn open(
     screen: GraphicalEnvironment,
     folder: Option<PathBuf>,
     keeper: Option<Arc<Keeper>>,
+    program: Option<Arc<Installed>>,
     cx: &mut AsyncApp,
 ) -> Result<(), String> {
     let connected = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(screen)));
@@ -164,6 +174,10 @@ async fn open(
             cx.new(|cx| {
                 let mut library = Library::new(view, loader, models, keeper, window, cx);
                 library.watch(changed);
+                if let Some(program) = program {
+                    let started = program.started;
+                    library.follow_program(program, started, crate::own_version());
+                }
                 match folder {
                     Some(folder) => library.open(folder, cx),
                     None => library.list_recent(cx),

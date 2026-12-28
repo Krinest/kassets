@@ -77,6 +77,7 @@ fn type_of(gives: Gives) -> &'static str {
         Gives::Part => "Part",
         Gives::Material => "Material",
         Gives::Shape => "Shape",
+        Gives::ShapeOrNil => "Shape?",
         Gives::Points => "Ring",
         Gives::Number => "number",
         Gives::Same => "Thing",
@@ -132,6 +133,7 @@ fn named(entry: &Entry) -> String {
             only(&files.collect::<Vec<_>>())
         }
         Kind::Material => "Material".to_owned(),
+        Kind::ShapeOrSize { .. } => "Shape | number".to_owned(),
         Kind::Function if entry.name == "make" => "(s: Settings) -> Part".to_owned(),
         Kind::Function => {
             "(x: number, y: number, z: number) -> (number, number, number)".to_owned()

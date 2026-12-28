@@ -4,10 +4,13 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::f64::consts::TAU;
+use std::iter;
+use std::ops::Range;
 
 use glam::{DVec2, DVec3};
 
 use super::caps::{self, End};
+use super::mesh::Mesh;
 use super::{NEAR, Open, Refusal};
 
 /// The cosine of 40 degrees: two faces that turn by less are smooth where they meet.
@@ -27,19 +30,33 @@ pub(super) struct Skin {
     /// first points, of the second… Elsewhere the angle tells.
     round_rings: Vec<bool>,
     round_sides: Vec<bool>,
+    /// Where each loop of a ring ends: the outline, then its holes. Each one goes round by itself.
+    loops: Vec<usize>,
     ends: [End; 2],
     /// Whether an end is a hole. Otherwise the volume says which side is the outside.
     is_open: bool,
     /// As [`Skin::outside`] gives it, once it is known.
     outside: Option<f64>,
+    /// Whether its author said to take the other side than the one its volume says. None when nobody
+    /// said.
+    flipped: Option<bool>,
 }
 
-/// A shape as it is drawn, and the skin it comes from.
+/// A shape as it is drawn, and what it comes from.
 #[derive(Debug)]
 pub(super) struct Geometry {
-    pub skin: Skin,
+    pub source: Source,
     pub vertices: Vec<Vertex>,
     pub triangles: Vec<[u32; 3]>,
+    /// The mark of each triangle, as its face has it. Empty when all are 0.
+    pub marks: Vec<u32>,
+}
+
+/// What a shape is made from: rings, or the plain triangles that are left of a cut.
+#[derive(Debug)]
+pub(super) enum Source {
+    Skin(Skin),
+    Mesh(Mesh),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -52,22 +69,30 @@ pub(super) struct Vertex {
     pub around: f64,
 }
 
-struct Face {
-    points: [u32; 3],
-    spots: [u32; 3],
+#[derive(Clone, Debug)]
+pub(super) struct Face {
+    pub points: [u32; 3],
+    pub spots: [u32; 3],
     /// Whether each side, from its corner to the next, is known to be round.
-    round: [bool; 3],
+    pub round: [bool; 3],
     /// Along its normal, as long as its area. That of the whole quad, for both its halves.
-    area: DVec3,
+    pub area: DVec3,
     /// The second half of the quad of the face before.
-    is_half: bool,
+    pub is_half: bool,
+    /// 0 on the skin, and the number of the cut that made it: two faces of two of them meet by an edge.
+    pub cut: u32,
+    /// What the caller gave the cut that made it: 0 on the skin.
+    pub mark: u32,
 }
 
+/// The points of a skin, its spots and its faces.
+type Faced = (Vec<DVec3>, Vec<Spot>, Vec<Face>);
+
 /// A place on the picture, and the length of what goes round there.
-#[derive(Clone, Copy)]
-struct Spot {
-    uv: DVec2,
-    around: f64,
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Spot {
+    pub uv: DVec2,
+    pub around: f64,
 }
 
 /// Rings that follow each other and are laid on the picture in one piece.
@@ -79,6 +104,8 @@ struct Run {
     grows: Option<bool>,
     /// The spot of its first point.
     base: usize,
+    /// The points of the loop it goes round, in each ring.
+    sides: Range<usize>,
 }
 
 /// Things that are found to be one, each named by the first of them.
@@ -112,13 +139,16 @@ impl Skin {
         round_sides: Vec<bool>,
         open: Open,
     ) -> Result<Self, Refusal> {
+        let loops = vec![round_sides.len()];
         let mut skin = Self {
             grid,
             round_rings,
             round_sides,
+            loops,
             ends: [End::Open, End::Open],
             is_open: false,
             outside: None,
+            flipped: None,
         };
         let last = skin.rings() - 1;
         let mut pairs = skin.ring(0).iter().zip(skin.ring(last));
@@ -139,6 +169,27 @@ impl Skin {
         Ok(skin)
     }
 
+    /// The same, when each ring is an outline then its holes, all flat, and the last ring is the first
+    /// one moved: its end is cut once. `loops` says where each of them ends in a ring.
+    pub fn holed(
+        grid: Vec<DVec3>,
+        round_rings: Vec<bool>,
+        round_sides: Vec<bool>,
+        loops: Vec<usize>,
+    ) -> Result<Self, Refusal> {
+        let end = caps::close_holed(&grid[..round_sides.len()], &loops)?;
+        Ok(Self {
+            grid,
+            round_rings,
+            round_sides,
+            loops,
+            ends: [end.clone(), end],
+            is_open: false,
+            outside: None,
+            flipped: None,
+        })
+    }
+
     pub fn rings(&self) -> usize {
         self.round_rings.len()
     }
@@ -150,6 +201,92 @@ impl Skin {
     fn ring(&self, ring: usize) -> &[DVec3] {
         let sides = self.sides();
         &self.grid[ring * sides..][..sides]
+    }
+
+    fn is_holed(&self) -> bool {
+        self.loops.len() > 1
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.is_open
+    }
+
+    /// Its side, as its author said it: the other one than its volume says when `flip`.
+    pub fn flip(&mut self, flip: bool) {
+        self.flipped = Some(flip);
+    }
+
+    /// Whether the side its volume says is sure: not when the skin goes through a flat piece that
+    /// closes one of its holes, and nobody said its side.
+    pub fn is_side_sure(&self) -> bool {
+        self.flipped.is_some() || !self.crosses_its_holes()
+    }
+
+    /// Whether the skin goes through one of the flat pieces that close its holes for its volume to be
+    /// read. What only touches them, as the skin does along its rim, does not.
+    fn crosses_its_holes(&self) -> bool {
+        if !self.is_open {
+            return false;
+        }
+        let one = self.welded();
+        let (rings, sides) = (self.rings(), self.sides());
+        let mut points = self.grid.clone();
+        let mut drawn = Vec::with_capacity(self.grid.len() * 2);
+        for ring in 0..rings - 1 {
+            for side in 0..sides {
+                let [a, b] = [side, self.next(side)].map(|side| ring * sides + side);
+                let quad = [a, b, b + sides, a + sides];
+                for triangle in split(quad.map(|at| self.grid[at])) {
+                    drawn.push(triangle.map(|corner| one[quad[corner]]));
+                }
+            }
+        }
+        let mut pieces = Vec::new();
+        for (end, ring) in [(0, 0), (1, rings - 1)] {
+            let (middle, triangles, _) = self.end(end);
+            let centre = points.len() as u32;
+            points.push(middle);
+            let corner = |side: usize| match side == sides {
+                true => centre,
+                false => one[ring * sides + side],
+            };
+            let list = match self.ends[end] {
+                End::Open => &mut pieces,
+                _ => &mut drawn,
+            };
+            list.extend(triangles.into_iter().map(|triangle| triangle.map(corner)));
+        }
+        // Those whose corners became one are no triangles.
+        let real = |[a, b, c]: &[u32; 3]| a != b && b != c && c != a;
+        drawn.retain(real);
+        pieces.retain(real);
+        let boxes = Boxes::new(&points, &pieces);
+        let mut stack = Vec::new();
+        drawn.iter().any(|&triangle| {
+            let corners = triangle.map(|at| points[at as usize]);
+            boxes.any(corners, &mut stack, |piece| {
+                crosses(&points, triangle, piece)
+            })
+        })
+    }
+
+    /// The points of each loop, by their place in a ring.
+    fn loops(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        let starts = iter::once(0).chain(self.loops.iter().copied());
+        starts
+            .zip(self.loops.iter().copied())
+            .map(|(start, end)| start..end)
+    }
+
+    /// The point after this one in its loop.
+    fn next(&self, side: usize) -> usize {
+        let at = self.loops.partition_point(|&end| end <= side);
+        let start = at.checked_sub(1).map_or(0, |before| self.loops[before]);
+        if side + 1 == self.loops[at] {
+            start
+        } else {
+            side + 1
+        }
     }
 
     /// The same with its points elsewhere. Those that are one are asked for once.
@@ -181,8 +318,10 @@ impl Skin {
             ends,
             is_open: self.is_open,
             outside,
+            flipped: self.flipped,
             round_rings: self.round_rings.clone(),
             round_sides: self.round_sides.clone(),
+            loops: self.loops.clone(),
         })
     }
 
@@ -250,7 +389,7 @@ impl Skin {
         };
         for ring in 0..rings {
             for side in 0..sides {
-                join(ring * sides + side, ring * sides + (side + 1) % sides);
+                join(ring * sides + side, ring * sides + self.next(side));
             }
         }
         for ring in 0..rings {
@@ -302,7 +441,7 @@ impl Skin {
         let drawn = |at: usize| self.grid[one[at] as usize];
         for ring in 0..rings - 1 {
             for side in 0..sides {
-                let next = (side + 1) % sides;
+                let next = self.next(side);
                 let [a, b] = [side, next].map(|side| ring * sides + side);
                 let quad = [a, b, b + sides, a + sides];
                 for triangle in split(quad.map(|at| self.grid[at])) {
@@ -327,10 +466,17 @@ impl Skin {
                 "it has no thickness, so nothing says which side is its outside",
             ));
         }
-        Ok(volume.signum())
+        let found = volume.signum();
+        Ok(if self.flipped == Some(true) {
+            -found
+        } else {
+            found
+        })
     }
 
-    pub fn dress(mut self) -> Result<Geometry, Refusal> {
+    /// Its points, as many as there are in its rings and the middles of its ends, its spots and its
+    /// faces, turned out.
+    fn faced(&mut self) -> Result<Faced, Refusal> {
         let one = self.welded();
         let outside = self.outside(&one)?;
         self.outside = Some(outside);
@@ -340,23 +486,45 @@ impl Skin {
             outside,
             spots: Vec::new(),
             faces: Vec::with_capacity(self.grid.len() * 2),
-            skin: &self,
+            skin: self,
         };
         dressing.make_faces();
         if dressing.faces.is_empty() {
             return Err(Refusal::new("its points are too near to each other"));
         }
-        let (vertices, triangles) = dressing.finish();
+        let Dressing {
+            points,
+            spots,
+            faces,
+            ..
+        } = dressing;
+        Ok((points, spots, faces))
+    }
+
+    pub fn dress(mut self) -> Result<Geometry, Refusal> {
+        let (points, spots, faces) = self.faced()?;
+        let (vertices, triangles) = finish(&points, &spots, &faces);
         Ok(Geometry {
+            source: Source::Skin(self),
             vertices,
             triangles,
-            skin: self,
+            marks: Vec::new(),
         })
+    }
+
+    /// The same as plain triangles, with their picture and their normals.
+    pub fn faces(&self) -> Result<Mesh, Refusal> {
+        let (points, spots, mut faces) = self.clone().faced()?;
+        let (vertices, triangles) = finish(&points, &spots, &faces);
+        for (face, vertices) in faces.iter_mut().zip(triangles) {
+            face.spots = vertices;
+        }
+        Ok(Mesh::new(&points, &vertices, faces, self.is_open))
     }
 }
 
 /// A plane that a picture is laid on.
-struct Plane {
+pub(super) struct Plane {
     right: DVec3,
     down: DVec3,
 }
@@ -364,7 +532,7 @@ struct Plane {
 impl Plane {
     /// Seen from where `normal` points to. The right of the picture is as near as it can be to +X, or
     /// to the right of who looks at that side.
-    fn facing(normal: DVec3) -> Self {
+    pub fn facing(normal: DVec3) -> Self {
         let normal = normal.normalize_or(DVec3::Y);
         let wanted = if normal.x.abs() < 0.9 {
             DVec3::X
@@ -378,7 +546,12 @@ impl Plane {
         }
     }
 
-    fn lay(&self, step: DVec3) -> DVec2 {
+    /// Where it is seen from.
+    pub fn normal(&self) -> DVec3 {
+        self.down.cross(self.right)
+    }
+
+    pub fn lay(&self, step: DVec3) -> DVec2 {
         DVec2::new(step.dot(self.right), step.dot(self.down))
     }
 
@@ -413,32 +586,38 @@ impl Dressing<'_> {
     }
 
     fn make_faces(&mut self) {
-        let (rings, sides) = (self.skin.rings(), self.skin.sides());
+        let skin = self.skin;
+        let rings = skin.rings();
         let mut ends_of_runs = [None, None];
-        for run in self.runs() {
-            let end = self.lay(&run);
-            if let Some(end) = end {
-                let ring = if end == 0 { run.first } else { run.last };
-                ends_of_runs[end] = Some(self.spot(&run, ring, 0));
-            }
-            for ring in run.first..run.last {
-                for side in 0..sides {
-                    let corner = |ring: usize, side: usize| {
-                        (self.at(ring, side), self.spot(&run, ring, side))
-                    };
-                    let quad = [
-                        corner(ring, side),
-                        corner(ring, side + 1),
-                        corner(ring + 1, side + 1),
-                        corner(ring + 1, side),
-                    ];
-                    let round = [
-                        self.skin.round_rings[ring],
-                        self.skin.round_sides[(side + 1) % sides],
-                        self.skin.round_rings[ring + 1],
-                        self.skin.round_sides[side],
-                    ];
-                    self.add_quad(quad, round);
+        for sides in skin.loops() {
+            for run in self.runs(sides, self.spots.len()) {
+                let end = self.lay(&run);
+                if let Some(end) = end {
+                    let ring = if end == 0 { run.first } else { run.last };
+                    ends_of_runs[end] = Some(self.spot(&run, ring, 0));
+                }
+                for ring in run.first..run.last {
+                    for side in run.sides.clone() {
+                        let next = skin.next(side);
+                        // Its place in the loop, on the picture.
+                        let at = side - run.sides.start;
+                        let corner = |ring: usize, side: usize, at: usize| {
+                            (self.at(ring, side), self.spot(&run, ring, at))
+                        };
+                        let quad = [
+                            corner(ring, side, at),
+                            corner(ring, next, at + 1),
+                            corner(ring + 1, next, at + 1),
+                            corner(ring + 1, side, at),
+                        ];
+                        let round = [
+                            skin.round_rings[ring],
+                            skin.round_sides[next],
+                            skin.round_rings[ring + 1],
+                            skin.round_sides[side],
+                        ];
+                        self.add_quad(quad, round);
+                    }
                 }
             }
         }
@@ -447,21 +626,21 @@ impl Dressing<'_> {
         }
     }
 
-    /// The rings, cut where the picture has to be laid otherwise.
-    fn runs(&self) -> Vec<Run> {
-        let (rings, sides) = (self.skin.rings(), self.skin.sides());
+    /// The rings of a loop, cut where the picture has to be laid otherwise. Their spots start at
+    /// `base`.
+    fn runs(&self, sides: Range<usize>, mut base: usize) -> Vec<Run> {
+        let rings = self.skin.rings();
         let perimeter = |ring: usize| -> f64 {
-            let ring = self.skin.ring(ring);
+            let ring = &self.skin.ring(ring)[sides.clone()];
             let next = ring.iter().cycle().skip(1);
             ring.iter().zip(next).map(|(p, q)| p.distance(*q)).sum()
         };
         let perimeters: Vec<f64> = (0..rings).map(perimeter).collect();
         let mut runs: Vec<Run> = Vec::new();
-        let mut base = 0;
         for ring in 0..rings - 1 {
             // Around a circle that closes in by 1, the way round loses 2 pi.
             let more = perimeters[ring + 1] - perimeters[ring];
-            let is_flat = more.abs() > TAU * FLAT * self.length(ring);
+            let is_flat = more.abs() > TAU * FLAT * self.length(ring, &sides);
             let grows = is_flat.then_some(more > 0.0);
             match runs.last_mut() {
                 Some(run) if run.grows == grows => run.last = ring + 1,
@@ -470,24 +649,27 @@ impl Dressing<'_> {
                     last: ring + 1,
                     grows,
                     base: 0,
+                    sides: sides.clone(),
                 }),
             }
         }
         for run in &mut runs {
             run.base = base;
-            base += (run.last - run.first + 1) * (sides + 1);
+            base += (run.last - run.first + 1) * (sides.len() + 1);
         }
         runs
     }
 
-    /// The mean way from a ring to the next.
-    fn length(&self, ring: usize) -> f64 {
-        let pairs = self.skin.ring(ring).iter().zip(self.skin.ring(ring + 1));
-        pairs.map(|(p, q)| p.distance(*q)).sum::<f64>() / self.skin.sides() as f64
+    /// The mean way from a ring to the next, along the points of a loop.
+    fn length(&self, ring: usize, sides: &Range<usize>) -> f64 {
+        let [from, to] = [ring, ring + 1].map(|ring| &self.skin.ring(ring)[sides.clone()]);
+        let pairs = from.iter().zip(to);
+        pairs.map(|(p, q)| p.distance(*q)).sum::<f64>() / sides.len() as f64
     }
 
+    /// `side` is the place of the point in the loop of the run, and may be one more.
     fn spot(&self, run: &Run, ring: usize, side: usize) -> usize {
-        let sides = self.skin.sides();
+        let sides = run.sides.len();
         // Laid flat, the last point is the first one. Round the shape, it is a whole turn further.
         let side = if run.grows.is_some() {
             side % sides
@@ -503,22 +685,26 @@ impl Dressing<'_> {
             self.wrap(run);
             return None;
         };
-        let (rings, sides) = (self.skin.rings(), self.skin.sides());
-        // From the smallest ring outwards.
+        let skin = self.skin;
+        let rings = skin.rings();
+        let sides = run.sides.len();
+        let of_loop = move |ring: usize| &skin.ring(ring)[run.sides.clone()];
+        // From the smallest ring outwards. An end with holes has points of other loops: it is laid by
+        // itself.
         let (inner, end) = if grows { (run.first, 0) } else { (run.last, 1) };
-        let is_closed = !matches!(self.skin.ends[end], End::Open);
+        let is_closed = !matches!(skin.ends[end], End::Open) && !skin.is_holed();
         let end = (inner == end * (rings - 1) && is_closed).then_some(end);
 
         let mut normal = DVec3::ZERO;
         for ring in run.first..run.last {
-            let (low, high) = (self.skin.ring(ring), self.skin.ring(ring + 1));
+            let (low, high) = (of_loop(ring), of_loop(ring + 1));
             for side in 0..sides {
                 let next = (side + 1) % sides;
                 normal += (high[next] - low[side]).cross(high[side] - low[next]);
             }
         }
         normal *= self.outside;
-        let seed = self.skin.ring(inner);
+        let seed = of_loop(inner);
         let mut middle = caps::middle(seed.iter().copied());
         let mut is_fan = false;
         if let Some(end) = end {
@@ -542,7 +728,7 @@ impl Dressing<'_> {
         let mut before = inner;
         for step in 0..=run.last - run.first {
             let ring = if grows { inner + step } else { inner - step };
-            let ways = self.skin.ring(before).iter().zip(self.skin.ring(ring));
+            let ways = of_loop(before).iter().zip(of_loop(ring));
             for (side, (uv, (from, to))) in laid.iter_mut().zip(ways).enumerate() {
                 *uv += plane.unroll(*to - *from);
                 let spot = self.spot(run, ring, side);
@@ -555,8 +741,10 @@ impl Dressing<'_> {
 
     /// Lays the picture round the shape, up along it.
     fn wrap(&mut self, run: &Run) {
-        let sides = self.skin.sides();
-        let lengths: Vec<f64> = (run.first..run.last).map(|r| self.length(r)).collect();
+        let sides = run.sides.len();
+        let lengths: Vec<f64> = (run.first..run.last)
+            .map(|r| self.length(r, &run.sides))
+            .collect();
         // One place for each side on all the rings, or the picture would lean: the mean one.
         let mut ways = vec![0.0; sides];
         let mut weights = 0.0;
@@ -565,7 +753,7 @@ impl Dressing<'_> {
             let before = at.checked_sub(1).map_or(0.0, |before| lengths[before]);
             let weight = before + lengths.get(at).copied().unwrap_or(0.0) + 1e-12;
             weights += weight;
-            let ring = self.skin.ring(ring);
+            let ring = &self.skin.ring(ring)[run.sides.clone()];
             let next = ring.iter().cycle().skip(1);
             for (way, (p, q)) in ways.iter_mut().zip(ring.iter().zip(next)) {
                 *way += weight * p.distance(*q);
@@ -593,7 +781,13 @@ impl Dressing<'_> {
             (self.skin.rings() - 1, 1.0)
         };
         let ring = self.skin.ring(ring);
-        caps::area(ring, caps::middle(ring.iter().copied())) * way * self.outside
+        let of_loop = |sides: Range<usize>| {
+            let ring = &ring[sides];
+            caps::area(ring, caps::middle(ring.iter().copied()))
+        };
+        // Those of the holes are against that of the outline.
+        let area = self.skin.loops().map(of_loop).reduce(|a, b| a + b);
+        area.unwrap_or_default() * way * self.outside
     }
 
     /// `laid` is the first spot of its ring when the rings beside it are laid with it.
@@ -683,6 +877,8 @@ impl Dressing<'_> {
             round,
             area: (b - a).cross(c - a) * self.outside,
             is_half: false,
+            cut: 0,
+            mark: 0,
         };
         if self.outside < 0.0 {
             face.points.swap(1, 2);
@@ -691,90 +887,217 @@ impl Dressing<'_> {
         }
         self.faces.push(face);
     }
+}
 
-    /// The normals, then one vertex for each point that differs by its normal or its spot.
-    fn finish(self) -> (Vec<Vertex>, Vec<[u32; 3]>) {
-        let groups = self.smooth_corners();
-        let mut normals = vec![DVec3::ZERO; groups.len()];
-        for (index, face) in self.faces.iter().enumerate() {
-            for corner in 0..3 {
-                let group = groups[index * 3 + corner];
-                // Both halves of a quad say the same.
-                let is_told =
-                    face.is_half && (0..3).any(|corner| groups[(index - 1) * 3 + corner] == group);
-                if !is_told {
-                    normals[group as usize] += face.area;
-                }
+/// The normals, then one vertex for each point that differs by its normal or its spot.
+pub(super) fn finish(
+    points: &[DVec3],
+    spots: &[Spot],
+    faces: &[Face],
+) -> (Vec<Vertex>, Vec<[u32; 3]>) {
+    let groups = smooth_corners(faces);
+    let mut normals = vec![DVec3::ZERO; groups.len()];
+    for (index, face) in faces.iter().enumerate() {
+        for corner in 0..3 {
+            let group = groups[index * 3 + corner];
+            // Both halves of a quad say the same.
+            let is_told =
+                face.is_half && (0..3).any(|corner| groups[(index - 1) * 3 + corner] == group);
+            if !is_told {
+                normals[group as usize] += face.area;
             }
         }
-        let mut vertices = Vec::new();
-        let mut known: HashMap<(u32, u32), u32> = HashMap::with_capacity(self.points.len());
-        let mut triangles = Vec::with_capacity(self.faces.len());
-        for (index, face) in self.faces.iter().enumerate() {
-            triangles.push([0, 1, 2].map(|corner| {
-                let (group, spot) = (groups[index * 3 + corner], face.spots[corner]);
-                match known.entry((group, spot)) {
-                    Entry::Occupied(known) => *known.get(),
-                    Entry::Vacant(new) => {
-                        let Spot { uv, around } = self.spots[spot as usize];
-                        vertices.push(Vertex {
-                            place: self.points[face.points[corner] as usize],
-                            normal: normals[group as usize].normalize_or(DVec3::Y),
-                            uv,
-                            around,
-                        });
-                        *new.insert(vertices.len() as u32 - 1)
-                    }
-                }
-            }));
-        }
-        (vertices, triangles)
     }
-
-    /// For each corner of each face, the first of those that share its normal: they are around one
-    /// point, and one goes from a face to the next without an edge.
-    fn smooth_corners(&self) -> Vec<u32> {
-        let mut sides: Vec<(u32, u32, u32)> = Vec::with_capacity(self.faces.len() * 3);
-        for (index, face) in (0_u32..).zip(&self.faces) {
-            for side in 0..3 {
-                let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
-                sides.push((p.min(q), p.max(q), index * 3 + side as u32));
+    let mut vertices = Vec::new();
+    let mut known: HashMap<(u32, u32), u32> = HashMap::with_capacity(points.len());
+    let mut triangles = Vec::with_capacity(faces.len());
+    for (index, face) in faces.iter().enumerate() {
+        triangles.push([0, 1, 2].map(|corner| {
+            let (group, spot) = (groups[index * 3 + corner], face.spots[corner]);
+            match known.entry((group, spot)) {
+                Entry::Occupied(known) => *known.get(),
+                Entry::Vacant(new) => {
+                    let Spot { uv, around } = spots[spot as usize];
+                    vertices.push(Vertex {
+                        place: points[face.points[corner] as usize],
+                        normal: normals[group as usize].normalize_or(DVec3::Y),
+                        uv,
+                        around,
+                    });
+                    *new.insert(vertices.len() as u32 - 1)
+                }
             }
+        }));
+    }
+    (vertices, triangles)
+}
+
+/// For each corner of each face, the first of those that share its normal: they are around one
+/// point, and one goes from a face to the next without an edge.
+fn smooth_corners(faces: &[Face]) -> Vec<u32> {
+    let mut sides: Vec<(u32, u32, u32)> = Vec::with_capacity(faces.len() * 3);
+    for (index, face) in (0_u32..).zip(faces) {
+        for side in 0..3 {
+            let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
+            sides.push((p.min(q), p.max(q), index * 3 + side as u32));
         }
-        sides.sort_unstable();
-        let mut sets = Sets::new(self.faces.len() * 3);
-        for pair in sides.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
-            // Where more than two faces meet, nothing says which one goes on.
-            let &[(p, q, one), (_, _, other)] = pair else {
-                continue;
+    }
+    sides.sort_unstable();
+    let mut sets = Sets::new(faces.len() * 3);
+    for pair in sides.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+        // Where more than two faces meet, nothing says which one goes on.
+        let &[(p, q, one), (_, _, other)] = pair else {
+            continue;
+        };
+        let [a, b] = [one, other].map(|side| &faces[side as usize / 3]);
+        if a.cut != b.cut {
+            continue;
+        }
+        let round = a.round[one as usize % 3] || b.round[other as usize % 3];
+        if !round && !is_smooth(a.area, b.area) {
+            continue;
+        }
+        for point in [p, q] {
+            let corner = |face: u32| {
+                let points = &faces[face as usize].points;
+                let corner = points.iter().position(|&other| other == point);
+                face * 3 + corner.unwrap_or(0) as u32
             };
-            let [a, b] = [one, other].map(|side| &self.faces[side as usize / 3]);
-            let round = a.round[one as usize % 3] || b.round[other as usize % 3];
-            if !round && !is_smooth(a.area, b.area) {
-                continue;
-            }
-            for point in [p, q] {
-                let corner = |face: u32| {
-                    let points = &self.faces[face as usize].points;
-                    let corner = points.iter().position(|&other| other == point);
-                    face * 3 + corner.unwrap_or(0) as u32
-                };
-                sets.join(corner(one / 3), corner(other / 3));
-            }
+            sets.join(corner(one / 3), corner(other / 3));
         }
-        let count = self.faces.len() as u32 * 3;
-        (0..count).map(|corner| sets.find(corner)).collect()
     }
+    let count = faces.len() as u32 * 3;
+    (0..count).map(|corner| sets.find(corner)).collect()
 }
 
 /// The two triangles of a quad, by its corners in order: across the shortest way, and the same one
 /// when both are as long.
-fn split([a, b, c, d]: [DVec3; 4]) -> [[usize; 3]; 2] {
+pub(super) fn split([a, b, c, d]: [DVec3; 4]) -> [[usize; 3]; 2] {
     if b.distance(d) < a.distance(c) - 1e-9 {
         [[0, 1, 3], [1, 2, 3]]
     } else {
         [[0, 1, 2], [0, 2, 3]]
     }
+}
+
+/// Boxes around triangles, by halves of their list: the whole list, then each half, and so on. Those
+/// that follow each other around a hole are near each other.
+struct Boxes<'a> {
+    points: &'a [DVec3],
+    triangles: &'a [[u32; 3]],
+    /// The whole list first.
+    nodes: Vec<Node>,
+}
+
+/// Some triangles that follow each other, and the box around them.
+struct Node {
+    around: [DVec3; 2],
+    triangles: Range<usize>,
+    /// The places of the nodes of its halves. None when it is not cut in two.
+    halves: Option<[usize; 2]>,
+}
+
+impl<'a> Boxes<'a> {
+    fn new(points: &'a [DVec3], triangles: &'a [[u32; 3]]) -> Self {
+        let mut boxes = Self {
+            points,
+            triangles,
+            nodes: Vec::new(),
+        };
+        if !triangles.is_empty() {
+            boxes.add(0..triangles.len());
+        }
+        boxes
+    }
+
+    fn add(&mut self, range: Range<usize>) -> usize {
+        let at = self.nodes.len();
+        let corners = self.triangles[range.clone()].iter().flatten();
+        let corners = corners.map(|&corner| self.points[corner as usize]);
+        let around = [DVec3::INFINITY, DVec3::NEG_INFINITY];
+        let around = corners.fold(around, |[low, high], p| [low.min(p), high.max(p)]);
+        self.nodes.push(Node {
+            around,
+            triangles: range.clone(),
+            halves: None,
+        });
+        if range.len() > 4 {
+            let middle = range.start + range.len() / 2;
+            let first = self.add(range.start..middle);
+            let second = self.add(middle..range.end);
+            self.nodes[at].halves = Some([first, second]);
+        }
+        at
+    }
+
+    /// Whether one of the triangles whose box meets that of `corners` is such. `stack` is only lent.
+    fn any(
+        &self,
+        corners: [DVec3; 3],
+        stack: &mut Vec<usize>,
+        such: impl Fn([u32; 3]) -> bool,
+    ) -> bool {
+        let [a, b, c] = corners;
+        let (low, high) = (a.min(b).min(c), a.max(b).max(c));
+        stack.clear();
+        if !self.nodes.is_empty() {
+            stack.push(0);
+        }
+        while let Some(at) = stack.pop() {
+            let node = &self.nodes[at];
+            let [from, to] = node.around;
+            if from.cmpgt(high).any() || to.cmplt(low).any() {
+                continue;
+            }
+            match node.halves {
+                Some(halves) => stack.extend(halves),
+                None => {
+                    if self.triangles[node.triangles.clone()]
+                        .iter()
+                        .any(|&it| such(it))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+/// Whether two triangles go through each other: a side of one through the inside of the other. What
+/// only touches, by a corner they share or in a plane, does not.
+fn crosses(points: &[DVec3], one: [u32; 3], other: [u32; 3]) -> bool {
+    let through = |a: [u32; 3], b: [u32; 3]| {
+        let triangle = b.map(|at| points[at as usize]);
+        (0..3).any(|side| {
+            let ends = [a[side], a[(side + 1) % 3]];
+            !ends.iter().any(|end| b.contains(end))
+                && pierces(ends.map(|at| points[at as usize]), triangle)
+        })
+    };
+    through(one, other) || through(other, one)
+}
+
+/// Whether a segment goes through the inside of a triangle, from one side of its plane to the other.
+fn pierces([p, q]: [DVec3; 2], [a, b, c]: [DVec3; 3]) -> bool {
+    let side = |[w, x, y, z]: [DVec3; 4]| -> i8 {
+        let (u, v, t) = (x - w, y - w, z - w);
+        let volume = u.cross(v).dot(t);
+        // What rounding leaves of a point that is in the plane is no side.
+        if volume.abs() <= 1e-10 * u.length() * v.length() * t.length() {
+            0
+        } else if volume > 0.0 {
+            1
+        } else {
+            -1
+        }
+    };
+    if side([a, b, c, p]) * side([a, b, c, q]) >= 0 {
+        return false;
+    }
+    let around = [side([p, q, a, b]), side([p, q, b, c]), side([p, q, c, a])];
+    around[0] != 0 && around.iter().all(|&it| it == around[0])
 }
 
 /// Whether two faces turn by less than 40 degrees. Not when one has no area: it has no direction.

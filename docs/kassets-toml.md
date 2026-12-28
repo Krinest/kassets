@@ -1,7 +1,7 @@
 # `kassets.toml`
 
 The categories of a project, the sizes it corrects, what its models may be, what is left out of their checks,
-and how its textures look from close are in one file at its root. It appears with the first change and
+how its textures look from close and where its models are exported are in one file at its root. It appears with the first change and
 goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
 writes it, but it can be read and corrected by hand.
 
@@ -28,6 +28,10 @@ leave_out = ["Decals", "Labels"]
 
 [render]
 textures = "sharp"
+
+[export]
+models = "../Assets/Models"
+format = "fbx"
 ```
 
 ## From any folder of the project
@@ -121,6 +125,7 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 | `stretch_share` | A number from 0 to 100: the percent of that surface that may be stretched more. 25 without the line, when `stretch` is there |
 | `memory_mb` | A number: what `ka inspect` says that the model takes on a graphics card, in millions of bytes, at most |
 | `width`, `depth`, `height` | Two lengths in metres, from and to, the two included: `[0.4, 1.4]`. It is the [corrected](#scale) size that is judged, to the micrometre |
+| `apart` | A length in metres, from 0: `0.002`. How far each [piece](#pieces-that-touch-nothing) of a model may be from all the others |
 | `names` | How the file of the model, without its extension, and its parts are written: `snake_case`, `kebab-case`, `PascalCase` or `camelCase`. Not its materials |
 
 - **A category** has a table of its own, `[limits.categories."Seats"]`, with the same lines. For each limit, its
@@ -172,6 +177,49 @@ stretch = 3
 On a palette of large cells, each face is put on one colour and how far it is stretched means nothing: put its
 material in [`leave_out`](#checks).
 
+### Pieces that touch nothing
+
+`apart` says each piece of a model that is farther than that from all the others: a handle that does not reach its
+drawer, the ring of a key beside its shank. Books on a shelf, a door with its play or the links of a chain are apart,
+and right: it is a line for the categories where it makes sense.
+
+```toml
+[limits]
+apart = 0.002
+
+[limits.categories."Chains"]
+apart = 0.02
+```
+
+- **What is looked at is the shape, not the part.** What is joined by its points is one piece, whatever its parts
+  and its materials: two shapes of one part may be two pieces, and two parts that share their points one.
+- **Two pieces nearer than the limit hold together**, and so on from one to the next. So do two pieces whose surfaces
+  cross, and a piece inside a closed one whose surfaces do not cross it: the head of a screw sunk in a wall. It is
+  inside when three rays from one of its corners each go through the other piece an odd number of times. An open
+  shape, a plate or a bowl, holds nothing inside.
+- How far two pieces are is measured between their triangles, not their points: a rod over the middle of a wide plate
+  is as far from the plate as from its face.
+- **What holds together with the most surface of an object is the object**: the model, when it places nothing. The
+  first one when two have as much. Each other group of its pieces is an error, named by the part of its largest
+  piece, with how far it is from the nearest piece of the object and the part of that one. A thousand are said at
+  most.
+- It is the [corrected](#scale) size that is judged, and what is seen: what the file hides is not a part, and a point
+  has no shape.
+- **In a model that [places others](assemblies.md), each object is looked at in itself.** An object is what one
+  occurrence draws itself, without what it places; what the script draws itself is one too. A model that places
+  nothing, and a file, is one object.
+  - What holds together is found over the whole model, in its own space: a beam that another object holds is right.
+  - An object that is then in one piece says nothing, even far from all the others: that is a place that somebody
+    chose. The two leaves of a gate have their play.
+  - The nearest piece that is said is one of the same object, never the shelf beside it.
+  - The same gap of a source, a model with its settings, is said once, by its first occurrence, with how many times
+    it is there: `(in 8 places)`. One that another object holds there is not counted.
+  - An object placed too far from what should hold it is not said.
+- A model of more than 4 million triangles or 50,000 pieces, or one that takes too long, is not looked at: it is said,
+  and it is neither right nor wrong. See [hostile files](hostile-files.md).
+- It costs nothing to a project that does not ask: a model is measured only when a line of the project, or of one of
+  its categories, is `apart`. In the window, a model is read again once such a line is added.
+
 ## `[checks]`
 
 What is left out of the checks of the models. It is written by hand: no command writes it.
@@ -202,6 +250,72 @@ they are smooth.
 
 A Kassets older than this table does not read it: it draws smooth textures, and leaves the table as it
 is when it writes the others.
+
+## `[export]`
+
+Where [`ka export`](cli.md#export), `--all` and the window write the model of a script when nobody names the file,
+and in which format. It is written by hand: no command writes it.
+
+| Line | |
+|---|---|
+| `models` | The folder of the models, from the root of the project: `"../Assets/Models"`. Without it, a model is beside its script |
+| `format` | `"glb"` or `"fbx"`. Without it, a GLB. It counts without `models` too |
+| `volumes` | `"meshes"`: each [volume](assemblies.md#points-pivots-what-comes-off-volumes) is written as a plain mesh, under the part that holds it, with the name that the script gave it. Without it, as before: a box is a point with its sides, another shape a point with its name |
+
+- **Each script has a folder of its own** there, after the folders of the scripts: `parts/tyre/Tyre.luau` goes to
+  `<models>/parts/Tyre/Tyre.fbx`. A last folder that has the name of the script, letter case aside, is not repeated.
+  A folder that has a script of its name takes the spelling of that script for all that is in it:
+  `parts/tyre/Rim.luau` goes to `<models>/parts/Tyre/Rim/Rim.fbx`, as two spellings would be two folders on one disk
+  and one on another. A variant is in the folder of its model, `Tyre-worn.fbx`, and so is the light detail,
+  `Tyre-light.fbx`.
+- The pictures of an FBX are in `textures/`, beside it, and the models of one folder share it: the name of each holds
+  a number of its content, and none takes the place of another.
+- **The folder is in the Git repository of the project**, out of the project or not, and nowhere else: not a whole
+  path, not above the repository, not through a link on the way or at its end. Nor in a `.git`, letter case aside,
+  nor in another repository (a folder on the way or at its end that has a `.git`, a submodule too), nor in the
+  `kassets/` of a project, this one or another. Without a repository, it is in the project, and a repository of the
+  home folder, or of a folder where every user writes, is none, as for [the root](#from-any-folder-of-the-project).
+  The project itself, or a folder that holds it (`.`, `..`), is refused too: the models need a folder of their own.
+  It is judged again just before each file is written. When
+  it is not there, it is made, with the folders of the model; when the export is given up, those that were made for
+  it go, if nothing else came in them.
+- **Kassets writes only its own files there**: the model and its pictures. What an engine puts beside them, a
+  `.meta` or a material, is left. A model that somebody changed is left and said, and `--all` writes the others. A
+  file that is no export of the project is left too.
+- **A part that goes is said**: the record keeps the names of the parts that were written, and the next export says
+  those that are no longer in the file, as what an engine gave them by their names is lost. A model that has no named
+  part any more leaves an empty list. Names that would make the record too large to be read (1 MiB) are left out of
+  it, and nothing is said of the parts then.
+- Two scripts whose models would be in one folder, letter case and the way an accent is stored aside, are refused,
+  and both are named: one of them is to be renamed.
+- A script that is moved or renamed gives a model of its new name. The one of before stays: `ka export --all` says
+  that its script is not there any more. A model that somebody moved is looked for in the project, and in the folder
+  of the models when it is out of it, with the same bounds, and through no link.
+- The Undo of the window takes back what an export wrote, but for a picture that the record of another export lists:
+  it stays.
+- `--to` still names any file. Out of the project and of the folder of the models, it has no record.
+- **The volumes are written as the line says** in every file of the project, `--to` included. The rule of names of an
+  engine is the one the script writes, `col_body_1`: Kassets adds nothing to a name, whatever the part above is called,
+  and has no pattern of its own. Two volumes of one name under one part are then refused, on the line of the script
+  when it is known, and nothing is written: the name is what tells them apart. Without the line, a name is a name, as
+  for the parts.
+- **The line is in the number of an export**: one that comes or goes makes the models out of date, and `--all` writes
+  them again. Without it, an export keeps its number and its bytes.
+- **When the line comes in a project that already exports beside its scripts**, the next `ka export` of a script
+  writes in the folder of the models. The file of before stays where it is, and it is said once, when it is there:
+  nothing is moved, and nothing is taken away. Both have a record, and `--all` keeps both up to date: the file of before goes with its
+  record once it is no longer used.
+- **When the table is not understood**, a model that nobody names is not written, and it is said with the line: a
+  line that is not one of these, a folder that is not a text, a format that is neither, or `volumes` that is not
+  `"meshes"`. `--to` still writes a model without volumes; one that has some is refused, as they would be written as
+  points without a word. `--all` says of no export that it is out of date, and writes none again: whether it is,
+  nobody can tell. The records of a folder of the models out of the project are not understood meanwhile.
+- A record says a file of the folder of the models from the root of the project, `../Assets/Models/parts/Tyre/Tyre.fbx`
+  when it is out of it. It is understood only under the folder that the table names now: a record that says any
+  other place out of the project leads to nothing, and is not understood.
+
+A Kassets older than this table does not read it: it exports beside the script, in GLB. It does not understand the
+record of a model out of the project, and leaves it and its file; the one of a model in the project is read as any.
 
 ## How it is written
 

@@ -14,7 +14,7 @@
 mod bends;
 mod meets;
 mod near;
-mod space;
+pub(crate) mod space;
 
 use std::collections::HashMap;
 use std::f64::consts::FRAC_PI_3;
@@ -412,6 +412,7 @@ mod tests {
                 local: world,
                 world,
                 mesh: Some(model.meshes.len()),
+                volume: None,
             });
             model.meshes.push(Mesh {
                 name: String::new(),

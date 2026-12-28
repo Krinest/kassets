@@ -259,7 +259,10 @@ impl Library {
         });
         // Those that are found come from everywhere.
         let is_mixed = self.rows.query().is_some()
-            && matches!(self.column_entry(), Entry::All | Entry::Favourites);
+            && matches!(
+                self.column_entry(),
+                Entry::All | Entry::Favourites | Entry::Assemblies
+            );
         let shelf = &self.filing.shelf;
         let at = shelf.of().get(row.number).copied().flatten();
         let at = at.filter(|_| is_mixed);
@@ -280,6 +283,13 @@ impl Library {
             },
             is_chosen: self.rows.is_chosen(row),
             is_current: self.rows.chosen() == Some(&row.place),
+            // A variant is of its model, which says it.
+            placed: self
+                .rows
+                .placed_of(path)
+                .map(|it| &it.placed)
+                .filter(|placed| variant.is_none() && !placed.is_empty())
+                .cloned(),
             naming,
             on_count: Box::new(on_count),
         };

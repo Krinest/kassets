@@ -31,6 +31,19 @@ small, under 5 m beside what is too large. The factor is 100, or 1000 when the m
 would still be under 1 cm; 0.01, or 0.001 when it would still be over 20 m. Scripts, which are in metres,
 count in no folder, and a model that is corrected already has nothing proposed.
 
+## What a script places
+
+What a script places itself, the [models it is made of](assemblies.md#what-it-is-made-of) that it places directly, is
+kept with its picture in the same way: `Thumbnails::placed` gives it for every model whose file of the cache was looked
+at, and `Cache::placed` reads it without decoding the picture, for [`ka search`](cli.md#search). Each is a path from the
+root of the opened folder, or none for a model that stays in its script, a name, and how many times it is placed. A path
+out of the folder, or that is no path below it, makes the file of the cache wrong: it is made again. A file places
+nothing, and so does a script that shows nothing. What the script [says it is](assemblies.md#what-a-script-says-it-is),
+`asset`, `assembly` or nothing, comes after it, and goes with it everywhere.
+
+A picture of a script kept before that, or before what it says it is, is read again in the background to add both, as
+for its size. Until then, and for a script that could not be read, it is not known: the window says nothing of it.
+
 ## In what order
 
 1. The models in sight, the last ones asked for first. A new request takes the place of the one before.

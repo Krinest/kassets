@@ -7,6 +7,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::changes::{Changes, Tint};
+use kassets_core::made_of::ModelKind;
+use kassets_core::model::Volume;
 use kassets_core::solids::{Detail, Place, Solid};
 use kassets_core::{Model as FileShapes, Role};
 use mlua::{
@@ -30,6 +32,9 @@ pub const DETAIL: &str = "detail";
 pub struct Shape {
     pub solid: Solid,
     pub paint: Option<Rc<Look>>,
+    /// The materials given to its cuts: the faces of a cut of mark 1 are of the first one. Those of
+    /// the cuts that were given none are of `paint`.
+    pub insides: Rc<[Rc<Look>]>,
     /// Where it was made. What is done with it since is the same shape.
     pub calls: Calls,
 }
@@ -50,6 +55,8 @@ pub struct Part {
 pub struct Noted {
     pub label: Option<Arc<str>>,
     pub given_by: GivenBy,
+    /// Its shapes are those of a mirror.
+    pub mirrored: bool,
 }
 
 /// The calls to `:make` that gave a part, shared by its copies: the last one first, then those whose
@@ -108,6 +115,16 @@ pub struct Content {
     /// counted. None for the part of a file that is placed, and for those of a script: their rank is
     /// that of where they are.
     pub rank: Option<usize>,
+    /// What it carries, in its own space: see [`kassets_core::model::Part::volume`].
+    pub volume: Option<Carried>,
+}
+
+/// What a point carries.
+pub enum Carried {
+    /// A box, or what a file that is placed gives.
+    Given(Volume),
+    /// A shape of the script, made with the meshes, or the convex form around it.
+    Shape { shape: Shape, is_convex: bool },
 }
 
 pub enum Held {
@@ -156,6 +173,13 @@ pub struct LookSaid {
     pub tint: Option<Tint>,
     pub roughness: Option<f64>,
     pub metallic: Option<f64>,
+    /// None when it is opaque, as 1 is.
+    pub opacity: Option<f64>,
+    pub cutout: Option<f64>,
+    /// The colour of the light it gives off.
+    pub glow: Option<Tint>,
+    /// None when it is 1, as it is without saying it. Only with a glow.
+    pub strength: Option<f64>,
 }
 
 impl LookSaid {
@@ -167,6 +191,10 @@ impl LookSaid {
             ("tint", self.tint == other.tint),
             ("roughness", self.roughness == other.roughness),
             ("metallic", self.metallic == other.metallic),
+            ("opacity", self.opacity == other.opacity),
+            ("cutout", self.cutout == other.cutout),
+            ("glow", self.glow == other.glow),
+            ("strength", self.strength == other.strength),
         ]
         .into_iter()
         .find_map(|(name, is_same)| (!is_same).then_some(name))
@@ -185,6 +213,8 @@ pub struct Model(pub Rc<Making>);
 /// How a model is made.
 pub struct Making {
     pub settings: Vec<Rc<Setting>>,
+    /// What its script says it is. None for a file, and for a script that says nothing.
+    pub kind: Option<ModelKind>,
     /// None for a file, whose part Kassets makes.
     pub make: Option<Function>,
     pub home: Rc<Home>,

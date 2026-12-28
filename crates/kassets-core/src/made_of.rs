@@ -1,9 +1,13 @@
 //! What the parts of a script came from, as it is noted while they are made. What is said of it is in
 //! [`Facts`](crate::facts::Facts), and `docs/assemblies.md` says it for whoever reads it.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde::Serialize;
+
+use crate::Model;
 use crate::changes::Given;
 
 /// A model of a script, with the settings that it was given.
@@ -33,16 +37,215 @@ pub struct MadeOf {
     pub parts: Vec<Option<Arc<[usize]>>>,
     /// For each part of the model, the text to read beside its name.
     pub labels: Vec<Option<Arc<str>>>,
+    /// For each part of the model, whether its shapes are those of a mirror: no part is mirrored
+    /// itself, the mirror goes down into the shapes.
+    pub mirrored: Vec<bool>,
+}
+
+/// A model that another one places itself, as the list of the window says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placed {
+    /// Its script, or the file it is, from the root of the project. None for a model that stays in the
+    /// script that places it, and for a script outside of the root.
+    pub path: Option<PathBuf>,
+    /// Its file without its folders and its extension, or `street:5` for a model that stays at line 5 of
+    /// `street.luau`.
+    pub name: String,
+    /// How many times the model places it itself.
+    pub times: u32,
+}
+
+/// What is known of a script without running it again, from its thumbnail: what it places itself, and
+/// what it says it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placing {
+    pub placed: Arc<[Placed]>,
+    pub kind: Option<ModelKind>,
+}
+
+impl Placing {
+    /// That of a model that places nothing and says nothing, as a file.
+    pub fn nothing() -> Self {
+        Self {
+            placed: Arc::from([]),
+            kind: None,
+        }
+    }
+
+    /// Whether the list has it among the assemblies: as it says, or else when it places another model.
+    pub fn is_assembly(&self) -> bool {
+        match self.kind {
+            Some(kind) => kind == ModelKind::Assembly,
+            None => !self.placed.is_empty(),
+        }
+    }
+}
+
+/// What the script of a model says it is. One that says nothing may be either, or both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelKind {
+    /// It draws, and places no other model.
+    Asset,
+    /// It places other models, and draws nothing itself.
+    Assembly,
+}
+
+impl ModelKind {
+    pub const ALL: [Self; 2] = [Self::Asset, Self::Assembly];
+
+    /// As a script writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Asset => "asset",
+            Self::Assembly => "assembly",
+        }
+    }
+
+    pub fn of_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.word() == word)
+    }
 }
 
 impl MadeOf {
+    /// What the model places itself, in the order of its parts, each once whatever the settings and the
+    /// variant it was given. What those hold is not there, nor the model itself: it is no tree.
+    pub fn placed(&self, model: &Model, root: &Path) -> Vec<Placed> {
+        let Some((itself, placing)) = self.placing(model) else {
+            return Vec::new();
+        };
+        let script = self.sources.get(itself).map(|it| it.script.clone());
+        let mut placed: Vec<Placed> = Vec::new();
+        // A street may place a thousand lamps.
+        let mut known: HashMap<(Option<PathBuf>, String), usize> = HashMap::new();
+        for (_, source) in placing {
+            let Some(source) = self.sources.get(source) else {
+                continue;
+            };
+            // A model that makes itself is not said to place itself.
+            if source.file.is_none()
+                && source.line.is_none()
+                && script.as_ref() == Some(&source.script)
+            {
+                continue;
+            }
+            let (path, name) = named(source, root);
+            let next = placed.len();
+            let at = *known.entry((path.clone(), name.clone())).or_insert(next);
+            match placed.get_mut(at) {
+                Some(there) => there.times = there.times.saturating_add(1),
+                None => placed.push(Placed {
+                    path,
+                    name,
+                    times: 1,
+                }),
+            }
+        }
+        placed
+    }
+
+    /// What makes the model other than its script says it is, in a sentence, with the path of the part
+    /// it is about. An assembly that places nothing, or an asset that draws nothing, is right.
+    pub fn unlike(&self, kind: ModelKind, model: &Model, root: &Path) -> Option<(String, String)> {
+        let (itself, placing) = self.placing(model)?;
+        match kind {
+            ModelKind::Assembly => {
+                let around = self.around(model);
+                // A point, a volume, or a part that only holds others has no mesh: it is not drawn.
+                let shows = |part: &crate::model::Part| {
+                    let mesh = part.mesh.and_then(|mesh| model.meshes.get(mesh));
+                    mesh.is_some_and(|mesh| mesh.triangle_count() > 0)
+                };
+                let mut drawn = model.parts.iter().enumerate().filter(|(at, part)| {
+                    around.get(*at).copied().flatten() == Some(itself) && shows(part)
+                });
+                let (first, _) = drawn.next()?;
+                let count = 1 + drawn.count();
+                let path = model.part_path(first);
+                let parts = match count {
+                    1 => format!("1 part itself, {path:?}"),
+                    count => format!("{count} parts itself, {path:?} first"),
+                };
+                let what = format!(
+                    "the model is said to be an assembly, and draws {parts}: an assembly places models and draws nothing"
+                );
+                Some((what, path))
+            }
+            ModelKind::Asset => {
+                let (first, source) = *placing.first()?;
+                let (_, name) = named(self.sources.get(source)?, root);
+                let models = match placing.len() {
+                    1 => format!("1 model, {name}"),
+                    count => format!("{count} models, {name} first"),
+                };
+                let what = format!(
+                    "the model is said to be an asset, and places {models}: an asset draws, and places no other model"
+                );
+                Some((what, model.part_path(first)))
+            }
+        }
+    }
+
+    /// The source of the model itself, and the parts that are its occurrences of others, with their
+    /// sources: those that it places itself, and not what they hold. None for a model of no script.
+    fn placing(&self, model: &Model) -> Option<(usize, Vec<(usize, usize)>)> {
+        let own = |part: usize| self.parts.get(part)?.as_ref()?.first().copied();
+        let root_part = model.parts.iter().position(|part| part.parent.is_none());
+        let itself = root_part.and_then(own)?;
+        let around = self.around(model);
+        let mut placing = Vec::new();
+        for (at, part) in model.parts.iter().enumerate() {
+            let Some(source) = own(at).filter(|source| *source != itself) else {
+                continue;
+            };
+            let parent = part
+                .parent
+                .and_then(|parent| around.get(parent).copied().flatten());
+            if parent == Some(itself) {
+                placing.push((at, source));
+            }
+        }
+        Some((itself, placing))
+    }
+
+    /// The nearest source around each part: the last one of its list, which gave it back.
+    fn around(&self, model: &Model) -> Vec<Option<usize>> {
+        let mut around: Vec<Option<usize>> = Vec::with_capacity(model.parts.len());
+        for (at, part) in model.parts.iter().enumerate() {
+            let parent = part
+                .parent
+                .and_then(|parent| around.get(parent).copied().flatten());
+            let last = self
+                .parts
+                .get(at)
+                .and_then(|it| it.as_ref()?.last().copied());
+            around.push(last.or(parent));
+        }
+        around
+    }
+
     /// That of the model once changes are put on it, from what each part became.
     pub fn left(self, became: &[Option<usize>]) -> Self {
         Self {
             sources: self.sources,
             parts: left_of(self.parts, became),
             labels: left_of(self.labels, became),
+            mirrored: left_of(self.mirrored, became),
         }
+    }
+}
+
+/// The path of a source from the root, when it has one, and its name in the list of the window.
+fn named(source: &Source, root: &Path) -> (Option<PathBuf>, String) {
+    let stem = |path: &Path| {
+        let stem = path.file_stem().unwrap_or_default();
+        stem.to_string_lossy().into_owned()
+    };
+    let inside = |path: &Path| path.strip_prefix(root).ok().map(Path::to_owned);
+    match (&source.file, source.line) {
+        (Some(file), _) => (inside(file), stem(file)),
+        (None, Some(line)) => (None, format!("{}:{line}", stem(&source.script))),
+        (None, None) => (inside(&source.script), stem(&source.script)),
     }
 }
 

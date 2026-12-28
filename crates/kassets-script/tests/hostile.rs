@@ -479,14 +479,15 @@ fn a_script_that_calls_each_function() {
             local wood = ka.material('wood', { tint = '#8a5a3c', roughness = 0.5, metallic = 0, pattern = 0.2 })
             local things = {
                 ka.turned({ { 0.02, 0 }, { 0.02, s.high, 0.005 }, { 0, s.high } }, { sides = s.sides }):paint(wood),
-                ka.box(0.1, 0.02, 0.1, { round = 0.004 }):turn('x', s.lean):move(ka.random(1, 'seat', 0, 0.01), s.high, 0),
+                ka.box(0.1, 0.02, 0.1, { round = 0.004 }):divided(0.05):cut({ 0.02, 0, 0 }, { 1, 0, 0.2 }, { inside = wood }):turn('x', s.lean):move(ka.random(1, 'seat', 0, 0.01), s.high, 0),
                 ka.swept({ { 0, 0, 0 }, { 0, 0.1, 0, 0.02 }, { 0.1, 0.1, 0 } },
                     { side = { 0, 0, 1 }, width = { 0.01, 0.02, 0.01 }, height = 0.01, round = 0.002, ends = 0.002 }),
                 ka.extruded({ { 0, 0, 0 }, { 0, 0, 0.1 }, { 0.1, 0, 0.1 }, { 0.1, 0, 0 } }, 0.01, { round = 0.002 }),
-                ka.skin({ ka.ring(0.1, 0.1, 0, { soft = s.soft }), ka.ring(0.05, 0.1, 0.1, { taper = 0.1 }) }, { open = 'end' })
+                ka.skin({ ka.ring(0.1, 0.1, 0, { soft = s.soft }), ka.ring(0.05, 0.1, 0.1, { taper = 0.1 }) }, { open = 'end', flip = false })
                     :warp(function(x, y, z) return x, y + x * x, z end):mirror('x'),
             }
             if s.foot then table.insert(things, ka.point('foot')) end
+            table.insert(things, ka.volume('reach', 0.3, s.high, 0.3):move(0, s.high / 2, 0))
             return ka.part(s.form, things)
         end,
     })
@@ -514,8 +515,8 @@ fn a_script_that_calls_each_function() {
         .unwrap_or_else(|error| panic!("{error}"))
         .reading
         .model;
-    // The stool has a seat and four legs.
-    assert_eq!(model.parts.len(), 7 + 6);
+    // Each leg holds its foot and its reach, and the stool has a seat and four legs.
+    assert_eq!(model.parts.len(), 10 + 6);
 }
 
 #[test]

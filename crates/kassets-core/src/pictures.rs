@@ -17,6 +17,8 @@ pub struct Header {
     format: ImageFormat,
     pub width: u32,
     pub height: u32,
+    /// Whether it has an alpha: a PNG with a transparent colour has one.
+    pub alpha: bool,
 }
 
 impl Header {
@@ -73,9 +75,12 @@ pub fn header_in(mut from: impl BufRead + Seek, named_tga: bool) -> Result<Heade
 }
 
 fn header_of(from: impl BufRead + Seek, format: ImageFormat) -> Result<Header, String> {
-    let size = || ImageReader::with_format(from, format).into_dimensions();
+    let size = || -> Result<_, ImageError> {
+        let decoder = ImageReader::with_format(from, format).into_decoder()?;
+        Ok((decoder.dimensions(), decoder.color_type().has_alpha()))
+    };
     // What it holds is only read.
-    let (width, height) = guarded(AssertUnwindSafe(size))?;
+    let ((width, height), alpha) = guarded(AssertUnwindSafe(size))?;
     if width == 0 || height == 0 {
         return Err("it has no pixel".to_owned());
     }
@@ -88,6 +93,7 @@ fn header_of(from: impl BufRead + Seek, format: ImageFormat) -> Result<Header, S
         format,
         width,
         height,
+        alpha,
     })
 }
 

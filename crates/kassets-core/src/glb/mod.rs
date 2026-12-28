@@ -7,9 +7,11 @@ pub(crate) mod geometry;
 pub(crate) mod materials;
 pub(crate) mod pictures;
 
+use std::collections::HashMap;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use glam::{Mat4, Vec3, Vec4};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
@@ -19,8 +21,10 @@ use self::disk::Document;
 use self::geometry::{Buffer, check_size};
 use self::materials::Materials;
 use crate::Model;
-use crate::model::Part;
+use crate::model::{Part, Volume, VolumeShape};
 use crate::own_file::refusal;
+
+pub use crate::model::Volumes;
 use crate::report::quoted;
 
 /// What stays as it is in the address of a file beside.
@@ -29,6 +33,9 @@ const IN_ADDRESS: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'.')
     .remove(b'_')
     .remove(b'/');
+
+/// What the `extras` of a node say its volume with: see [`Part::volume`].
+pub(crate) const VOLUME: &str = "kassets_volume";
 
 /// Where the pictures of the model go.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -45,7 +52,12 @@ pub struct Options {
     pub pictures: Pictures,
     /// Whether a file that Kassets did not write may be replaced.
     pub replace: bool,
+    pub volumes: Volumes,
 }
+
+/// Said once when a volume that is not a box is written as its name alone.
+pub(crate) const VOLUME_NAMED: &str = "a volume that is not a box is written as its name alone: \
+                                        `volumes = \"meshes\"` in `[export]` writes it as a mesh";
 
 /// What was written.
 #[derive(Debug, Default)]
@@ -88,14 +100,14 @@ pub fn write(model: &Model, path: &Path, options: &Options) -> Result<Written, W
 }
 
 /// The file with its pictures inside, for whoever writes it together with another one.
-pub(crate) fn document(model: &Model) -> Result<Document, WriteError> {
-    build(model, Pictures::Inside, "")
+pub(crate) fn document(model: &Model, volumes: Volumes) -> Result<Document, WriteError> {
+    build(model, Pictures::Inside, "", volumes)
 }
 
 /// What the file of a model would not hold as the model does, for whoever says it before. As long to
 /// know as the file is to make.
-pub fn lost(model: &Model) -> Result<Vec<String>, WriteError> {
-    Ok(document(model)?.lost)
+pub fn lost(model: &Model, volumes: Volumes) -> Result<Vec<String>, WriteError> {
+    Ok(document(model, volumes)?.lost)
 }
 
 /// `meanwhile` is what happens just before a file takes its name: nothing, but for a test.
@@ -105,17 +117,25 @@ fn write_with(
     options: &Options,
     meanwhile: impl FnMut(&Path) -> io::Result<()>,
 ) -> Result<Written, WriteError> {
-    let make = |folder: &str| build(model, options.pictures, folder);
+    let make = |folder: &str| build(model, options.pictures, folder, options.volumes);
     disk::write(path, options.replace, disk::is_ours, make, meanwhile)
 }
 
-fn build(model: &Model, pictures: Pictures, folder: &str) -> Result<Document, WriteError> {
+fn build(
+    model: &Model,
+    pictures: Pictures,
+    folder: &str,
+    volumes: Volumes,
+) -> Result<Document, WriteError> {
     let mut materials = Materials::of(model)?;
     let mut buffer = Buffer::default();
 
     let mut meshes: Vec<Value> = Vec::new();
     // By mesh of the model: it is written once, however many parts use it.
     let mut written: Vec<Option<Option<usize>>> = vec![None; model.meshes.len()];
+    // The same for the shapes of the volumes, which several parts may share.
+    let mut shapes: HashMap<*const VolumeShape, Option<usize>> = HashMap::new();
+    let mut is_named = false;
     let mut nodes: Vec<Object<String, Value>> = Vec::with_capacity(model.parts.len());
     let mut roots = Vec::new();
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); model.parts.len()];
@@ -131,6 +151,43 @@ fn build(model: &Model, pictures: Pictures, folder: &str) -> Result<Document, Wr
         let mut node = place(part)?;
         if !part.name.is_empty() {
             node.insert("name".into(), json!(part.name));
+        }
+        match (&part.volume, volumes) {
+            (Some(volume), Volumes::Meshes) if part.mesh.is_none() => {
+                let shape = match volume {
+                    Volume::Shape(shape) => Some(Arc::as_ptr(shape)),
+                    Volume::Box(_) => None,
+                };
+                let known = shape.and_then(|shape| shapes.get(&shape).copied());
+                let at = match known {
+                    Some(at) => at,
+                    None => {
+                        let new = buffer.mesh(&volume.mesh(&part.name), &materials)?;
+                        let at = new.map(|new| {
+                            meshes.push(new);
+                            meshes.len() - 1
+                        });
+                        if let Some(shape) = shape {
+                            shapes.insert(shape, at);
+                        }
+                        at
+                    }
+                };
+                // A shape without a triangle has no mesh to mark: its name alone is written.
+                match at {
+                    Some(at) => {
+                        node.insert("mesh".into(), json!(at));
+                        node.insert("extras".into(), json!({ VOLUME: true }));
+                    }
+                    None => is_named = true,
+                }
+            }
+            (Some(Volume::Box(sides)), _) => {
+                let volume = json!({ VOLUME: sides.to_array() });
+                node.insert("extras".into(), volume);
+            }
+            (Some(Volume::Shape(_)), _) => is_named = true,
+            (None, _) => {}
         }
         if let Some(mesh) = part.mesh {
             let Some(&known) = written.get(mesh) else {
@@ -226,10 +283,14 @@ fn build(model: &Model, pictures: Pictures, folder: &str) -> Result<Document, Wr
     }
 
     let glb = glb(&Value::from(root), buffer.bytes)?;
+    let mut lost = materials.images.lost;
+    if is_named {
+        lost.push(VOLUME_NAMED.to_owned());
+    }
     Ok(Document {
         bytes: glb,
         beside,
-        lost: materials.images.lost,
+        lost,
     })
 }
 
@@ -328,6 +389,7 @@ mod tests {
                 local: Mat4::IDENTITY,
                 world: Mat4::IDENTITY,
                 mesh: Some(0),
+                volume: None,
             }],
             meshes: vec![Mesh {
                 name: String::new(),
@@ -376,6 +438,7 @@ mod tests {
             let options = Options {
                 pictures,
                 replace: false,
+                volumes: Volumes::Points,
             };
             let home = tempfile::tempdir().unwrap();
             let path = home.path().join("model.glb");

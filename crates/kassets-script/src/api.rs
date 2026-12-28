@@ -79,6 +79,8 @@ pub enum Gives {
     Part,
     Material,
     Shape,
+    /// A shape, or nil when nothing is left of it.
+    ShapeOrNil,
     /// A list of `{ x, y, z }`.
     Points,
     Number,
@@ -94,6 +96,7 @@ impl Gives {
             Self::Part => "a part",
             Self::Material => "a material",
             Self::Shape => "a shape",
+            Self::ShapeOrNil => "a shape, or nil when nothing is left",
             Self::Points => "a list of { x, y, z }",
             Self::Number => "a number",
             Self::Same => "another shape, or another part",
@@ -201,6 +204,11 @@ pub enum Kind {
     /// Files, by what they are for: see [`TEXTURES`].
     Textures,
     Material,
+    /// A shape, or the first side of a box, in metres.
+    ShapeOrSize {
+        min: f64,
+        max: f64,
+    },
     Function,
     /// Values for the settings of a model, by their names, and `detail`.
     Values,
@@ -240,6 +248,7 @@ impl Kind {
             Self::Colours => "colours by word, as { oak = \"#b98f5d\" }",
             Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
             Self::Material => "a material",
+            Self::ShapeOrSize { .. } => "a shape, or a number",
             Self::Function => "a function",
             Self::Values => "a list of settings, as { width = 0.5 }",
         }
@@ -251,7 +260,7 @@ impl Kind {
                 unit
             }
             // Those of `ka.skin`.
-            Self::Rings => Unit::Metres,
+            Self::Rings | Self::ShapeOrSize { .. } => Unit::Metres,
             _ => Unit::None,
         }
     }
@@ -261,7 +270,8 @@ impl Kind {
         match *self {
             Self::Number { min, max, .. }
             | Self::Numbers { min, max, .. }
-            | Self::Whole { min, max } => Some((min, max)),
+            | Self::Whole { min, max }
+            | Self::ShapeOrSize { min, max } => Some((min, max)),
             _ => None,
         }
     }
@@ -300,6 +310,7 @@ impl Kind {
                 Unit::Degrees => "degrees, or a list of them",
                 Unit::None => self.says(),
             },
+            Self::ShapeOrSize { .. } => "a shape, or metres",
             Self::Word(all) => {
                 let all: Vec<_> = all.iter().map(|word| format!("{word:?}")).collect();
                 return all.join(" or ");
@@ -461,6 +472,12 @@ pub const FUNCTIONS: &[Function] = &[
                 Kind::Settings,
                 Without::Says("none"),
                 "What can be chosen",
+            ),
+            or(
+                "kind",
+                Kind::Word(&["asset", "assembly"]),
+                Without::Says("either, or both"),
+                "An asset draws and places no other model, an assembly places others and draws nothing: what it is not is an error",
             ),
             needed(
                 "make",
@@ -696,10 +713,62 @@ pub const FUNCTIONS: &[Function] = &[
         takes: &[needed("name", Kind::Name, "Its name")],
         options: &[],
         gives: Gives::Part,
-        says: "A part that holds nothing: a place to attach something to.",
+        says: "A part that holds nothing: a place to attach something to. It faces +Z, as the front of a model does.",
         errors: &[],
         example: PARTS_EXAMPLE,
         does: library::point,
+    },
+    Function {
+        name: "volume",
+        on: On::Ka,
+        group: Group::Parts,
+        takes: &[
+            needed("name", Kind::Name, "Its name, as a file holds it"),
+            needed(
+                "shape",
+                Kind::ShapeOrSize {
+                    min: SMALLEST,
+                    max: FAR,
+                },
+                "A shape, or the width of a box along X",
+            ),
+            or(
+                "height",
+                SIZE,
+                Without::Says("only for a box"),
+                "Of a box, along Y",
+            ),
+            or(
+                "depth",
+                SIZE,
+                Without::Says("only for a box"),
+                "Of a box, along Z",
+            ),
+        ],
+        options: &[or(
+            "convex",
+            Kind::Switch,
+            Without::Says("the shape as it is"),
+            "true carries the smallest convex form around the shape, of 255 corners at most, as an engine asks for",
+        )],
+        gives: Gives::Part,
+        says: "A point that carries a shape, or a box around it when it is given three lengths, which is not drawn.",
+        errors: &[
+            mistake(
+                "ka.volume(\"reach\", 1, 2, 3, { convex = true })",
+                "ka.volume: \"convex\" is only for a shape: a box is convex already",
+            ),
+            mistake(
+                "ka.volume(\"reach\", 1, 2)",
+                "ka.volume: a box is given its width, its height and its depth",
+            ),
+            mistake(
+                "ka.volume(\"reach\", ka.box(1, 1, 1), 2)",
+                "ka.volume: a shape is given alone: its height and its depth are its own",
+            ),
+        ],
+        example: PARTS_EXAMPLE,
+        does: library::volume,
     },
     Function {
         name: "material",
@@ -743,6 +812,33 @@ pub const FUNCTIONS: &[Function] = &[
                 SHARE,
                 Without::Number(0.0),
                 "1 is a metal, when it has no picture for it",
+            ),
+            or(
+                "opacity",
+                SHARE,
+                Without::Says("opaque"),
+                "How much of what is behind it is hidden, the same all over",
+            ),
+            may(
+                "cutout",
+                SHARE,
+                "Over 0: a point is there when the alpha of the picture color is at least this",
+            ),
+            may(
+                "glow",
+                Kind::Colour,
+                "The colour of the light it gives off, as a lamp or a screen does",
+            ),
+            or(
+                "strength",
+                Kind::Number {
+                    unit: Unit::None,
+                    min: 0.0,
+                    max: 1000.0,
+                },
+                // Not a number that is the same as saying nothing: it is an error without a glow.
+                Without::Says("1"),
+                "How strong that light is, over 1 for one that dazzles: only with glow",
             ),
         ],
         gives: Gives::Material,
@@ -859,13 +955,27 @@ pub const FUNCTIONS: &[Function] = &[
             ),
             needed("height", SIZE, "How thick it is, upwards"),
         ],
-        options: &[ROUND],
+        options: &[
+            or(
+                "holes",
+                Kind::Rings,
+                Without::Says("none"),
+                "Rings in the plane of the outline, whichever way they turn, that go through it. round rounds their rims too: they are wider at the ends",
+            ),
+            ROUND,
+        ],
         gives: Gives::Shape,
-        says: "A flat outline, made thick.",
-        errors: &[mistake(
-            "ka.extruded({ { 0, 0, 0 }, { 1, 0, 0 }, { 1, 1, 0 } }, 0.1)",
-            "ka.extruded: the outline is not flat: point 1 is at the height 0 and point 3 at 1",
-        )],
+        says: "A flat outline, made thick, with its holes.",
+        errors: &[
+            mistake(
+                "ka.extruded({ { 0, 0, 0 }, { 1, 0, 0 }, { 1, 1, 0 } }, 0.1)",
+                "ka.extruded: the outline is not flat: point 1 is at the height 0 and point 3 at 1",
+            ),
+            mistake(
+                "ka.extruded(ka.ring(1, 1, 0), 0.1, { holes = { ka.ring(2, 0.5, 0) } })",
+                "ka.extruded: hole 1 crosses the outline",
+            ),
+        ],
         example: include_str!("api/examples/extruded.luau"),
         does: library::extruded,
     },
@@ -878,18 +988,32 @@ pub const FUNCTIONS: &[Function] = &[
             Kind::Rings,
             "From one end to the other, all of as many points, as ka.ring gives",
         )],
-        options: &[or(
-            "open",
-            Kind::Word(&["start", "end", "both"]),
-            Without::Says("both are closed"),
-            "The ends that are left open",
-        )],
+        options: &[
+            or(
+                "open",
+                Kind::Word(&["start", "end", "both"]),
+                Without::Says("both are closed"),
+                "The ends that are left open",
+            ),
+            or(
+                "flip",
+                Kind::Switch,
+                Without::Says("the side that its volume says"),
+                "On a skin left open, true takes its other side as its outside",
+            ),
+        ],
         gives: Gives::Shape,
-        says: "A skin over rings.",
-        errors: &[mistake(
-            "ka.skin({ ka.ring(1, 1, 0, { sides = 8 }), ka.ring(1, 1, 1, { sides = 12 }) })",
-            "ka.skin: the rings have as many points as each other: the first has 8, and ring 2 has 12",
-        )],
+        says: "A skin over rings, whose outside is the side that its volume says once each open end is closed flat.",
+        errors: &[
+            mistake(
+                "ka.skin({ ka.ring(1, 1, 0, { sides = 8 }), ka.ring(1, 1, 1, { sides = 12 }) })",
+                "ka.skin: the rings have as many points as each other: the first has 8, and ring 2 has 12",
+            ),
+            mistake(
+                "ka.skin({ ka.ring(1, 1, 0), ka.ring(1, 1, 1) }, { flip = true })",
+                "ka.skin: \"flip\" is only for a skin that is left open: the outside of a closed one is that of its volume",
+            ),
+        ],
         example: SKIN_EXAMPLE,
         does: library::skin,
     },
@@ -1064,6 +1188,51 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::warp,
     },
     Function {
+        name: "cut",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[
+            needed("point", Kind::Way, "A point of the plane that cuts it"),
+            needed(
+                "way",
+                Kind::Way,
+                "Across the plane: what is on the side it points to is taken off",
+            ),
+        ],
+        options: &[may(
+            "inside",
+            Kind::Material,
+            "The material of the faces where it is cut. Without it, that of the shape",
+        )],
+        gives: Gives::ShapeOrNil,
+        says: "What is left of the shape on one side of a plane, closed again there by a flat face. Nil when nothing is left.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):cut({ 0, 0, 0 }, { 0, 0, 0 })",
+            ":cut: the way goes nowhere: its three numbers are 0",
+        )],
+        example: include_str!("api/examples/cut.luau"),
+        does: library::cut,
+    },
+    Function {
+        name: "divided",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[needed(
+            "length",
+            SIZE,
+            "The longest a side of a triangle may be, in metres, whatever s.detail is",
+        )],
+        options: &[],
+        gives: Gives::Shape,
+        says: "The same shape, with points enough for :warp to bend it: no side of a triangle is longer than the length.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):divided(0)",
+            "the length of :divided is 0: from 0.00001 to 1000000 metres",
+        )],
+        example: include_str!("api/examples/divided.luau"),
+        does: library::divided,
+    },
+    Function {
         name: "named",
         on: On::Part,
         group: Group::Things,
@@ -1078,7 +1247,7 @@ pub const FUNCTIONS: &[Function] = &[
         errors: &[
             mistake(
                 "ka.box(1, 1, 1):named(\"lid\")",
-                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\"",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"divided\"",
             ),
             mistake(
                 "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",

@@ -17,6 +17,8 @@ use std::time::{Duration, SystemTime};
 use std::{io, mem};
 
 use kassets_core::facts::Size;
+use kassets_core::made_of::{ModelKind, Placed, Placing};
+use kassets_core::scripts::is_script;
 use kassets_core::{Folder, Limits, Sources};
 
 use crate::freed;
@@ -95,6 +97,16 @@ impl Thumbnail {
         )
     }
 
+    fn is_unreadable(&self) -> bool {
+        matches!(
+            self,
+            Self::Unshown {
+                reason: Reason::Unreadable,
+                ..
+            }
+        )
+    }
+
     fn memory(&self) -> u64 {
         match self {
             Self::Picture(picture) => picture.rgba.len() as u64,
@@ -115,20 +127,31 @@ pub trait Maker: Send + 'static {
         go_on: &dyn Fn() -> bool,
     ) -> Made;
 
-    /// The size that the file of a model says, for a picture that was kept without it: nothing is
-    /// drawn. None inside when it has none or cannot be read, and None when `go_on` said no.
+    /// What a model says of itself, for a picture that was kept without it: nothing is drawn. None
+    /// inside when it cannot be read, and None when `go_on` said no.
     fn measure(
         &mut self,
         _folder: &Folder,
         _path: &Path,
         _go_on: &dyn Fn() -> bool,
-    ) -> Option<Option<Size>> {
+    ) -> Option<Option<Measures>> {
         Some(None)
     }
 
     /// There is nothing to make for now, or the device is no longer the same: what is held is let
     /// go.
     fn rest(&mut self) {}
+}
+
+/// What is read of a model whose picture was kept before it was.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Measures {
+    /// The size that its file says. None when it shows nothing.
+    pub size: Option<Size>,
+    /// What it places itself.
+    pub placed: Vec<Placed>,
+    /// What its script says it is.
+    pub kind: Option<ModelKind>,
 }
 
 pub enum Made {
@@ -186,6 +209,8 @@ struct State {
     shapes: u64,
     /// The bytes of the pictures in `known`.
     held: u64,
+    /// Goes up each time what a model of `known` places is another than before.
+    placed: u64,
     /// Goes up each time a picture is asked for, to know which was used last.
     uses: u64,
     holds: usize,
@@ -218,6 +243,8 @@ struct Known {
     version: Option<Arc<Version>>,
     /// The size its file says, with the thumbnail that is there or was let go.
     size: Option<Size>,
+    /// What it places itself, and what it says it is, the same. None when it is not known.
+    placed: Option<Placing>,
     /// It is only for its size that it is to be made: its picture is right.
     to_measure: bool,
     /// When the folder was opened for this time, its size was looked for in vain.
@@ -336,6 +363,7 @@ impl Thumbnails {
             shapeless: HashSet::new(),
             shapes: 0,
             held: 0,
+            placed: 0,
             uses: 0,
             holds: 0,
             device: 0,
@@ -400,6 +428,7 @@ impl Thumbnails {
             state.held = 0;
             state.shapeless.clear();
             state.shapes += 1;
+            state.placed += 1;
             forgotten = Some((
                 mem::take(&mut state.known),
                 mem::take(&mut state.sight),
@@ -501,6 +530,21 @@ impl Thumbnails {
     /// shown of the model. Never waits.
     pub fn size(&self, path: &Path) -> Option<Size> {
         self.shared.lock().known.get(path)?.size
+    }
+
+    /// What each model places itself, and what it says it is, among those whose thumbnail was looked at
+    /// or made, by their paths. A model that is not there is not known. None when it is what it was the
+    /// last time, whose `round` is given back. Never waits.
+    pub fn placed(&self, round: &mut Option<u64>) -> Option<HashMap<PathBuf, Placing>> {
+        let state = self.shared.lock();
+        if *round == Some(state.placed) {
+            return None;
+        }
+        *round = Some(state.placed);
+        let known = state.known.iter();
+        let known =
+            known.filter_map(|(path, known)| Some((path.to_path_buf(), known.placed.clone()?)));
+        Some(known.collect())
     }
 
     /// The files that have no shape, among those looked at up to now: they are no models. None when
@@ -635,8 +679,10 @@ impl Shared {
             let is_found = found.is_some();
             let shapes = state.shapes;
             let is_other = state.textures != job.textures;
+            let placed = state.placed;
             let mut old = None;
             if let Some(Some((version, thumbnail))) = found {
+                state.know_placed(&job.path, version.placed.clone());
                 let known = state.known.entry(job.path.clone()).or_default();
                 known.size = version.size;
                 known.version = (!is_other).then(|| Arc::new(version));
@@ -645,7 +691,7 @@ impl Shared {
             }
             let known = state.known.entry(job.path.clone()).or_default();
             let is_touched = mem::take(&mut known.is_touched);
-            known.to_measure = is_found && known.lacks_size(job.round);
+            known.to_measure = is_found && known.lacks(&job.path, job.round);
             known.step = match is_found {
                 true if is_touched => Step::ToLook,
                 true if known.to_measure => Step::ToMake,
@@ -655,7 +701,7 @@ impl Shared {
             };
             let more = state.settle(&job.path, self.memory);
             let is_seen = is_found && state.sight.set.contains(&job.path);
-            let is_seen = is_seen || state.shapes != shapes;
+            let is_seen = is_seen || state.shapes != shapes || state.placed != placed;
             drop(state);
             self.changed.notify_all();
             drop((old, more));
@@ -740,6 +786,10 @@ impl Shared {
                 Made::Right(thumbnail, size, sources) => {
                     let mut version = Version::new(folder, path, model, sources, began);
                     version.size = size;
+                    if thumbnail.is_unreadable() {
+                        // Nobody can tell what it places: that is not to place nothing.
+                        version.placed = None;
+                    }
                     let cache = self.cache.as_ref();
                     keeps = cache
                         .map(|cache| cache.keep(folder, path, job.textures, &version, &thumbnail));
@@ -765,6 +815,9 @@ impl Shared {
                 continue;
             }
             let is_other = state.textures != job.textures;
+            let placed = state.placed;
+            let its = version.as_ref().and_then(|version| version.placed.clone());
+            state.know_placed(&job.path, its);
             let known = state.known.entry(job.path.clone()).or_default();
             known.step = match mem::take(&mut known.is_touched) {
                 true => Step::ToLook,
@@ -783,6 +836,7 @@ impl Shared {
             let old = state.show(&job.path, thumbnail);
             let more = state.settle(&job.path, self.memory);
             let is_seen = state.sight.set.contains(&job.path) || state.shapes != shapes;
+            let is_seen = is_seen || state.placed != placed;
             drop(state);
             self.changed.notify_all();
             drop((old, more));
@@ -792,8 +846,8 @@ impl Shared {
         }
     }
 
-    /// Gives its size to a model whose picture was kept without it. The picture stays, whatever
-    /// happens.
+    /// Gives its size, and what it places, to a model whose picture was kept without them. The picture
+    /// stays, whatever happens.
     fn measure(
         &self,
         job: &Job,
@@ -804,21 +858,26 @@ impl Shared {
         let Job { folder, path, .. } = job;
         let measure = || maker.measure(folder, path, go_on);
         let measured = catch_unwind(AssertUnwindSafe(measure)).unwrap_or(Some(None));
-        let Some(size) = measured else {
+        let Some(measures) = measured else {
             self.not_made(job, false);
             return;
         };
         // What was read may be another model than the one of the picture.
         let is_current = version.is_current(folder, path);
-        let size = size.filter(|_| is_current);
+        let measures = measures.filter(|_| is_current);
         let mut keeps = None;
-        let version = size.map(|size| {
+        let version = measures.map(|measures| {
             let mut version = version.clone();
-            version.size = Some(size);
+            version.size = measures.size.or(version.size);
+            version.placed = Some(Placing {
+                placed: measures.placed.into(),
+                kind: measures.kind,
+            });
             let cache = self.cache.as_ref();
-            keeps = cache.map(|cache| cache.keep_size(folder, path, job.textures, &version));
+            keeps = cache.map(|cache| cache.keep_measures(folder, path, job.textures, &version));
             Arc::new(version)
         });
+        let size = version.as_ref().and_then(|version| version.size);
 
         let mut state = self.lock();
         state.keeps = keeps.unwrap_or(state.keeps);
@@ -826,21 +885,26 @@ impl Shared {
             return;
         }
         let is_other = state.textures != job.textures;
+        let placed = state.placed;
+        if let Some(version) = &version {
+            state.know_placed(&job.path, version.placed.clone());
+        }
         let known = state.known.entry(job.path.clone()).or_default();
         known.to_measure = false;
         known.step = match mem::take(&mut known.is_touched) || !is_current {
             true => Step::ToLook,
             false => Step::Done(job.round),
         };
-        match version {
-            Some(version) => {
-                known.size = size;
-                known.version = (!is_other).then_some(version);
-            }
-            None => known.unmeasured = Some(job.round),
+        if let Some(version) = version {
+            known.size = size;
+            known.version = (!is_other).then_some(version);
+        }
+        if size.is_none() {
+            known.unmeasured = Some(job.round);
         }
         let more = state.settle(&job.path, self.memory);
         let is_seen = size.is_some() && state.sight.set.contains(&job.path);
+        let is_seen = is_seen || state.placed != placed;
         drop(state);
         self.changed.notify_all();
         drop(more);
@@ -921,18 +985,30 @@ impl Shared {
 }
 
 impl Known {
-    /// Whether its picture is right and was kept without its size, which was not looked for since the
-    /// folder was opened for this time.
-    fn lacks_size(&self, round: u64) -> bool {
+    /// Whether its picture is right and was kept without its size, or a script without what it places,
+    /// which was not looked for since the folder was opened for this time.
+    fn lacks(&self, path: &Path, round: u64) -> bool {
         let is_unshown = matches!(self.thumbnail, Some(Thumbnail::Unshown { .. }));
         let version = self.version.as_ref();
-        !is_unshown
-            && version.is_some_and(|version| version.size.is_none())
-            && self.unmeasured != Some(round)
+        let lacks = |version: &Arc<Version>| {
+            version.size.is_none() || (version.placed.is_none() && is_script(path))
+        };
+        !is_unshown && version.is_some_and(lacks) && self.unmeasured != Some(round)
     }
 }
 
 impl State {
+    /// What a model places is this now. A file places nothing, also when it was kept before that was
+    /// said.
+    fn know_placed(&mut self, path: &Model, placed: Option<Placing>) {
+        let placed = placed.or_else(|| (!is_script(path)).then(Placing::nothing));
+        let known = self.known.entry(path.clone()).or_default();
+        if known.placed != placed {
+            known.placed = placed;
+            self.placed += 1;
+        }
+    }
+
     /// Whether what was done for a job still means something.
     fn is_for(&self, job: &Job) -> bool {
         let folder = self.folder.as_ref();

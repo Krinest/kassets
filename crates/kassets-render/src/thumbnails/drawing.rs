@@ -21,7 +21,7 @@ use kassets_core::solids::Detail;
 use kassets_core::{FindingKind, Folder, Limits, ReadErrorKind, Reading, Sources};
 use kassets_script::ScriptErrorKind;
 
-use super::{HEIGHT, Made, Maker, Reason, Thumbnail, WIDTH};
+use super::{HEIGHT, Made, Maker, Measures, Reason, Thumbnail, WIDTH};
 use crate::gpu::until;
 use crate::script::{Given, How, Who};
 use crate::{
@@ -173,6 +173,8 @@ impl Maker for Drawing {
         let Given {
             reading,
             textures: files,
+            made_of,
+            kind,
             ..
         } = match read {
             Ok(given) => given,
@@ -209,6 +211,8 @@ impl Maker for Drawing {
                 return Made::Right(Thumbnail::unshown(Reason::Unreadable, &what), None, sources);
             }
         };
+        sources.placed = made_of.placed(&reading.model, folder.root());
+        sources.kind = kind;
         if !go_on() {
             return Made::GivenUp;
         }
@@ -268,9 +272,13 @@ impl Maker for Drawing {
         folder: &Folder,
         path: &Path,
         go_on: &dyn Fn() -> bool,
-    ) -> Option<Option<Size>> {
+    ) -> Option<Option<Measures>> {
         let read = self.read(folder, path, &mut Sources::default(), go_on)?;
-        Some(read.ok().and_then(|given| size(&given.reading)))
+        Some(read.ok().map(|given| Measures {
+            size: size(&given.reading),
+            placed: given.made_of.placed(&given.reading.model, folder.root()),
+            kind: given.kind,
+        }))
     }
 
     fn rest(&mut self) {

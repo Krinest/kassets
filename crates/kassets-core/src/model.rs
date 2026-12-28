@@ -28,6 +28,14 @@ use glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
 use crate::Folder;
 use crate::changes::Changes;
 use crate::content::Number;
+use crate::memory::Memory;
+use crate::report::Problem;
+
+mod hull;
+mod volume;
+
+pub use hull::{BYTES_A_POINT, MOST_CORNERS, NotConvex, convex, tolerance};
+pub use volume::{MOST_OUTLINED, Volume, VolumeShape, Volumes};
 
 /// Farther than this, in metres, a place is a mistake. The square of it is still a number.
 pub(crate) const FARTHEST: f32 = 1e12;
@@ -124,12 +132,31 @@ pub struct Part {
     pub world: Mat4,
     /// Several parts may share one mesh.
     pub mesh: Option<usize>,
+    /// What a point carries, around its pivot and in its own space: a box along its own axes, or any
+    /// other shape. What sizes the part sizes it too. It is never drawn, and has no meaning here.
+    pub volume: Option<Volume>,
 }
 
 impl Part {
     /// The point the part turns around, in the space of the model.
     pub fn pivot(&self) -> Vec3 {
         self.world.w_axis.truncate()
+    }
+
+    /// The corners of its volume, in the space of the model: those of `x` from -1 to 1, then `y`, then
+    /// `z`, as the bits of their index.
+    /// None for another shape than a box.
+    pub fn volume_corners(&self) -> Option<[Vec3; 8]> {
+        let corners = self.volume.as_ref()?.corners()?;
+        Some(corners.map(|corner| self.world.transform_point3(corner)))
+    }
+
+    /// The width, height and depth of its volume, in metres: those of the box around another shape,
+    /// along the axes of the part.
+    pub fn volume_size(&self) -> Option<Vec3> {
+        let axes = [self.world.x_axis, self.world.y_axis, self.world.z_axis];
+        let lengths = axes.map(|axis| axis.truncate().length());
+        Some(self.volume.as_ref()?.size() * Vec3::from_array(lengths))
     }
 
     /// Whether the part is seen as in a mirror: the corners of its triangles then turn clockwise.
@@ -659,7 +686,20 @@ pub(crate) struct RawPart {
     pub mesh: Option<usize>,
     /// It is left out. What is under it has to be hidden too.
     pub hidden: bool,
+    pub volume: Option<Vec3>,
 }
+
+/// The size of a volume that a file gives, once in the space of its part. None for one that is not
+/// above 0 and near enough on each axis.
+pub(crate) fn volume_of(size: [f64; 3]) -> Option<Vec3> {
+    let size = Vec3::from_array(size.map(|side| side as f32));
+    let is_right = size.cmpgt(Vec3::ZERO).all() && size.cmple(Vec3::splat(FARTHEST)).all();
+    is_right.then_some(size)
+}
+
+/// Said of a volume that [`volume_of`] refuses.
+pub(crate) const WRONG_VOLUME: &str =
+    "a volume that is not three numbers above 0, none of them too large, is left out";
 
 /// The tree of the parts, with the part that each object became, or the index of the first one whose
 /// place is not a number. `with_points` keeps those that show nothing, unless they are hidden.
@@ -708,9 +748,92 @@ pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<(Vec<Part>, P
             local: part.local,
             world,
             mesh: part.mesh,
+            volume: part.volume.map(Volume::Box),
         });
     }
     Ok((parts, new_index))
+}
+
+/// Makes the mesh of each object that a file marks as a volume that volume, once [`tree`] gave their
+/// parts: `marked` holds those objects. It was read and bounded as any other. A mesh that no part shows
+/// any more goes, so that nothing that goes over the meshes meets it; one that a drawn part shows too
+/// is copied, and the copy is taken from `memory`.
+pub(crate) fn take_volumes(
+    parts: &mut [Part],
+    meshes: &mut Vec<Mesh>,
+    part_of: &PartOf,
+    marked: &[usize],
+    memory: &mut Memory,
+) -> Result<(), Problem> {
+    let mut is_volume = vec![false; parts.len()];
+    let marked = marked
+        .iter()
+        .filter_map(|&object| part_of.get(object).copied().flatten());
+    let marked: Vec<usize> = marked.filter(|&part| parts[part].mesh.is_some()).collect();
+    if marked.is_empty() {
+        return Ok(());
+    }
+    marked.iter().for_each(|&part| is_volume[part] = true);
+    let mut is_shown = vec![false; meshes.len()];
+    let drawn = parts
+        .iter()
+        .zip(&is_volume)
+        .filter(|(_, is_volume)| !**is_volume);
+    for mesh in drawn.filter_map(|(part, _)| part.mesh) {
+        is_shown[mesh] = true;
+    }
+    let mut shapes: HashMap<usize, Arc<VolumeShape>> = HashMap::new();
+    let mut outlined = 0;
+    for part in marked {
+        let Some(mesh) = parts[part].mesh.take() else {
+            continue;
+        };
+        let shape = match shapes.get(&mesh) {
+            Some(shape) => Arc::clone(shape),
+            None => {
+                let taken = if is_shown[mesh] {
+                    let bytes = meshes[mesh].surfaces.iter().map(|it| {
+                        (it.positions.len() + it.normals.len() + it.triangles.len()) * 12
+                    });
+                    memory.take(&parts[part].name, bytes.sum(), 1)?;
+                    corners_of(&meshes[mesh])
+                } else {
+                    std::mem::take(&mut meshes[mesh])
+                };
+                let shape = Arc::new(VolumeShape::new(taken, &mut outlined));
+                shapes.insert(mesh, Arc::clone(&shape));
+                shape
+            }
+        };
+        parts[part].volume = Some(Volume::Shape(shape));
+    }
+    let mut now = vec![None; meshes.len()];
+    let mut kept = Vec::with_capacity(meshes.len());
+    for (at, mesh) in std::mem::take(meshes).into_iter().enumerate() {
+        if is_shown[at] {
+            now[at] = Some(kept.len());
+            kept.push(mesh);
+        }
+    }
+    *meshes = kept;
+    for part in parts.iter_mut() {
+        part.mesh = part.mesh.and_then(|mesh| now[mesh]);
+    }
+    Ok(())
+}
+
+/// A copy of what a volume keeps of a mesh: its corners and its light.
+fn corners_of(mesh: &Mesh) -> Mesh {
+    let surfaces = mesh.surfaces.iter().map(|surface| Surface {
+        positions: surface.positions.clone(),
+        normals: surface.normals.clone(),
+        triangles: surface.triangles.clone(),
+        ..Surface::default()
+    });
+    Mesh {
+        name: mesh.name.clone(),
+        surfaces: surfaces.collect(),
+    }
 }
 
 #[cfg(test)]

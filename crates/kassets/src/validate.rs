@@ -701,8 +701,8 @@ fn line_of_helpers(helpers: &[String]) -> Option<String> {
 
 /// The findings that are said one by one, and how many of those of parts are left out, with the word for
 /// the worst of them: the variants of a model may have lost thousands, a script may give thousands of
-/// one name, a tool may have turned all of them over or stretched their pictures, and each may share a
-/// plane with the next.
+/// one name, a tool may have turned all of them over or stretched their pictures, each may share a
+/// plane with the next, and a thousand may touch nothing.
 fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
     let mut parts = 0;
     let mut of_which = "warning";
@@ -717,8 +717,8 @@ fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
         ];
         let limit = finding.limit.as_ref();
         let kind = limit.and_then(|limit| Kind::named(limit.name));
-        let is_of_picture = kind.is_some_and(Kind::is_of_pictures);
-        if !is_of_picture && !of_part.contains(&finding.kind) {
+        let is_of_part = kind.is_some_and(|kind| kind.is_of_pictures() || kind == Kind::Apart);
+        if !is_of_part && !of_part.contains(&finding.kind) {
             return true;
         }
         parts += 1;
