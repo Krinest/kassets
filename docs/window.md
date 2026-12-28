@@ -332,6 +332,8 @@ pictures.
   click on the place, `chair.luau:12`, opens the script there. With the text beside, the picture only says
   `This is the last model it gave`: [the rest is under the text](#where-it-is-wrong).
 - An error of a script is said at once, without the five seconds a file is given.
+- When Kassets was [updated under the window](#updated-under-the-window), the error says it under its
+  sentence: what the script asks may be newer than the window.
 - A script that gives no model any more leaves the list. One that is looked at stays, until another model is looked
   at and a script is saved again, or the folder opened again.
 
@@ -703,6 +705,18 @@ the longest ago goes first, but none that has favourites. A value that means not
 time. A file that cannot be read is renamed beside, with `.damaged` after its name, and the folder
 opens as the first time. A path that is not UTF-8 is not kept.
 
+### Updated under the window
+
+A window that is open while `ka update`, or a package, puts another Kassets in the place of the file it
+was started from goes on with the one before. It says it, `Kassets was updated to 1.2.0. Open it again to
+use it.`, with `Open again`: the window closes once all that closing writes is written, and the new
+program opens on the same folder, with the same tabs and what is not saved. When something cannot be
+written, nothing is closed, and it is said.
+
+The file is looked at when the window comes back to the front and when a script fails, with no network. The
+same version put again, a rebuild or a reinstallation, says nothing; a file that is gone, without another in
+its place, neither.
+
 ## The picture
 
 What is done on the picture of a model. The keys work from the picture, its bar, the list and the row
@@ -749,7 +763,11 @@ last has a ring at its pivot, with the same axes; a material and a zone have the
 
 A point that carries a [volume](assemblies.md#points-pivots-what-comes-off-volumes) has the thin outline of its box too,
 in a quiet colour of the theme: it is only there to be found again, and a click on it chooses nothing. What of it
-crosses the picture is drawn even when its point is out of it.
+crosses the picture is drawn even when its point is out of it. Of another shape, the outline is its edges that are not
+smooth, and those that are open; all of them for a shape of 64 triangles at most. They are found once, when the shape
+is made, and 2,000 at most are drawn, those that bend most. A picture draws 20,000 edges of volumes at most: past them,
+and past a million triangles of shapes in one model, a shape has the box around it. Hundreds of dense volumes do not make
+the window slow.
 
 They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
 with Ctrl it is one more. A part that is hidden takes its points with it.

@@ -68,6 +68,7 @@
       "materials": [],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": null
     },
     {
@@ -84,6 +85,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.308572, 0.068, -0.320761], "max": [0.308572, 0.770846, 0.323219]}
     },
     {
@@ -100,6 +102,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.029045, -0.011409, -0.089972], "max": [0.241002, 0.282, 0.16597]}
     },
     {
@@ -116,6 +119,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.241002, -0.011409, -0.089972], "max": [0.029045, 0.282, 0.16597]}
     },
     {
@@ -131,6 +135,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.228067, -0.266839, -0.071954], "max": [0.228038, 0.271467, 0.123942]}
     },
     {
@@ -147,6 +152,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
@@ -163,6 +169,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
@@ -179,6 +186,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
@@ -195,6 +203,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
@@ -211,6 +220,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
@@ -226,6 +236,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.0285, 0.0, -0.0285], "max": [0.0285, 0.292, 0.0285]}
     },
     {
@@ -241,6 +252,7 @@
       ],
       "source": null,
       "volume": null,
+      "volume_triangles": null,
       "box": {"min": [-0.256765, -0.042357, -0.242586], "max": [0.256709, 0.065492, 0.242587]}
     }
   ],

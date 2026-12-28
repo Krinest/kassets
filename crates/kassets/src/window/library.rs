@@ -4,6 +4,7 @@
 mod acting;
 mod again;
 pub mod back;
+mod behind;
 mod checking;
 mod closing;
 mod column;
@@ -69,6 +70,7 @@ use kassets_render::{Loaded, Loader, Unread};
 
 use self::again::Again;
 use self::back::{Back, Keeper};
+use self::behind::Behind;
 use self::checking::Checks;
 use self::closing::Closing;
 use self::column::{Column, HEAD};
@@ -138,6 +140,8 @@ pub struct Library {
     loader: Loader,
     again: Again,
     back: Back,
+    /// Whether Kassets was updated under the window.
+    behind: Behind,
     following: Following,
     page: Page,
     tabs: OpenTabs,
@@ -473,6 +477,7 @@ impl Library {
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
+                this.look_at_program(cx);
             }
         });
         let changed = cx.observe(&view, |this, _, cx| {
@@ -496,6 +501,7 @@ impl Library {
             loader,
             again: Again::default(),
             back: Back::new(keeper, window),
+            behind: Behind::default(),
             following: Following::default(),
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
@@ -988,6 +994,10 @@ impl Library {
         let Some(answer) = self.loader.take() else {
             return;
         };
+        // Also one that says again what it said: what it asks may be newer than this program.
+        if matches!(answer, Err(Unread::Script(_))) {
+            self.look_at_program(cx);
+        }
         // A hand goes on: what it says now is being made already.
         let goes_on = self.loader.is_awaited();
         self.view.update(cx, |view, cx| view.run_ends(cx));

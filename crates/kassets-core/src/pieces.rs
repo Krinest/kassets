@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use glam::{Mat4, Vec3, Vec4};
 
@@ -15,7 +16,7 @@ use crate::export::{Seen, maps_mut};
 use crate::glb::WriteError;
 use crate::kept;
 use crate::made_of::MadeOf;
-use crate::model::{Model, Part, Ranks, TextureSource, key};
+use crate::model::{Model, Part, Ranks, TextureSource, Volume, VolumeShape, key};
 use crate::report::quoted;
 
 /// The one of the description. It is raised when a field changes its meaning, and only then.
@@ -331,7 +332,8 @@ fn volumes(
     for (file, name, occurrence) in pieces {
         let region = &regions[occurrence];
         for &part in &region.parts {
-            let Some(volume) = model.parts[part].volume else {
+            // Another shape is in the file of the piece alone.
+            let Some(Volume::Box(volume)) = model.parts[part].volume else {
                 continue;
             };
             let path = region.path(model, part, name).unwrap_or_default();
@@ -507,6 +509,8 @@ struct Contents<'a> {
     meshes: HashMap<usize, String>,
     materials: HashMap<usize, String>,
     textures: HashMap<usize, String>,
+    /// Those of the shapes of the volumes, which many parts may share.
+    shapes: HashMap<*const VolumeShape, String>,
 }
 
 impl<'a> Contents<'a> {
@@ -517,6 +521,7 @@ impl<'a> Contents<'a> {
             meshes: HashMap::new(),
             materials: HashMap::new(),
             textures: HashMap::new(),
+            shapes: HashMap::new(),
         }
     }
 
@@ -526,15 +531,24 @@ impl<'a> Contents<'a> {
         for (at, &index) in region.parts.iter().enumerate() {
             let part = &self.model.parts[index];
             let mesh = part.mesh.map_or("-".to_owned(), |mesh| self.mesh(mesh));
-            let volume = part
-                .volume
-                .map(|volume| volume.to_array().map(f32::to_bits));
+            // A box as before a volume could be another shape.
+            let volume = match &part.volume {
+                None => "None".to_owned(),
+                Some(Volume::Box(sides)) => {
+                    format!("Some({:?})", sides.to_array().map(f32::to_bits))
+                }
+                Some(Volume::Shape(shape)) => {
+                    let number = self.shapes.entry(Arc::as_ptr(shape));
+                    let number = number.or_insert_with(|| shape.mesh.number());
+                    format!("Some(shape {number})")
+                }
+            };
             let line = match region.parent(self.model, at) {
-                None => format!("root {mesh} {volume:?}\n"),
+                None => format!("root {mesh} {volume}\n"),
                 Some(parent) => {
                     let local = part.local.to_cols_array().map(f32::to_bits);
                     let name = one_line(&key(&part.name, region.ranks[at]));
-                    format!("part {parent} {name} {local:?} {mesh} {volume:?}\n")
+                    format!("part {parent} {name} {local:?} {mesh} {volume}\n")
                 }
             };
             number.add(line.as_bytes());
@@ -642,7 +656,7 @@ fn piece(model: &Model, region: &Region, name: &str) -> Model {
             local,
             world,
             mesh,
-            volume: part.volume,
+            volume: part.volume.clone(),
         });
     }
     piece

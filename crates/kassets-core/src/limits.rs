@@ -872,6 +872,7 @@ mod tests {
             source: None,
             own_box: None,
             volume: None,
+            volume_triangles: None,
             is_partly_bare: false,
         };
         let picture = TextureFacts {

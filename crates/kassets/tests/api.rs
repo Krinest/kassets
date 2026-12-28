@@ -165,7 +165,7 @@ fn api_json_has_the_limits_and_the_units() {
     for function in functions() {
         for entry in ["takes", "options"].map(|it| function[it].as_array().unwrap()) {
             for entry in entry {
-                let is_number = ["number", "numbers", "whole"]
+                let is_number = ["number", "numbers", "whole", "shape or size"]
                     .iter()
                     .any(|it| entry["kind"] == *it);
                 assert_eq!(entry["min"].is_number(), is_number, "{entry:#}");
