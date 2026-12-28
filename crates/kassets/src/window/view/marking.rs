@@ -47,6 +47,11 @@ const EDGE: f32 = 8.0;
 /// The width of a name, at most.
 const LONGEST: f32 = 220.0;
 
+/// How long the arrow of a point is on the screen when it lies across the picture: longer than an axis,
+/// for it to be told from the Z one that it goes along.
+#[cfg_attr(not(test), allow(dead_code))]
+pub const ARROW: f32 = 44.0;
+
 /// X, Y and Z, in the colours that every tool gives them. Not colours of the theme: the background of the
 /// picture never changes.
 const COLOURS: [u32; 3] = [0x00d9_3636, 0x003a_9a2f, 0x002f_6fe0];
@@ -104,6 +109,19 @@ pub struct DrawnPoint {
     /// In the window, with the end of each of its axes.
     pub at: Point<Pixels>,
     pub axes: [Option<Point<Pixels>>; 3],
+    /// None for a volume, and for a point that has none yet.
+    pub face: Option<Face>,
+}
+
+/// What shows the way a point faces.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Face {
+    /// Where its end is in the window.
+    Arrow(Point<Pixels>),
+    /// A sign, for a way that is straight at the eye, or straight away from it.
+    Toward,
+    Away,
 }
 
 /// A place of the model, in pixels of the interface from the corner of the picture.
@@ -317,6 +335,7 @@ impl ModelView {
                 name: part.map(|part| part.read_shortly().to_string()),
                 at: in_window(mark.at),
                 axes: mark.axes.map(|end| end.map(in_window)),
+                face: None,
             });
             let Some(part) = part else { continue };
             let name = name_of(part.read_shortly(), cx).opacity(named * shown);

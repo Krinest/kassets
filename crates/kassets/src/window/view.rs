@@ -83,7 +83,7 @@ pub use looking::{AboutLook, Onto, Seen};
 use losing::Losing;
 pub use made_of::{OpenSource, UsedBy};
 #[cfg(test)]
-pub use marking::{Drawn, DrawnPoint};
+pub use marking::{ARROW, Drawn, DrawnPoint, Face};
 use marking::{Marking, Marks};
 use panel::Panel;
 pub use pixels::KeepPixels;

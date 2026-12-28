@@ -5,7 +5,7 @@ use gpui_kit::Bounds;
 use super::scripts::trusted;
 use super::*;
 use crate::window::tests::difference;
-use crate::window::view::{Drawn, DrawnPoint};
+use crate::window::view::{ARROW, Drawn, DrawnPoint, Face};
 
 /// A lamp whose light is inside of its head, which hides it, and a plug beside its foot.
 const LAMP: &str = "\
@@ -385,5 +385,121 @@ fn a_volume_is_outlined_when_its_middle_is_out_of_the_picture(cx: &mut TestAppCo
             inside.contains(from) && inside.contains(to),
             "{from:?} {to:?} out of {picture:?}"
         );
+    }
+}
+
+/// How the arrow of a mark goes in the window, from its point: its length, and how much it goes along a
+/// way of the model, from 1 for the same way to -1 for the other.
+fn arrow_of(bench: &Bench, mark: &DrawnPoint, place: Vec3, way: Vec3) -> (f32, f32) {
+    let Some(Face::Arrow(end)) = mark.face else {
+        panic!(
+            "{:?} is wanted to have an arrow: {:?}",
+            mark.name, mark.face
+        );
+    };
+    let of = |way: Point<Pixels>| (f32::from(way.x), f32::from(way.y));
+    let (x, y) = of(end - mark.at);
+    let (across, down) = of(bench.seen_in_window(place + way * 0.1) - mark.at);
+    let same = (x * across + y * down) / (x.hypot(y) * across.hypot(down));
+    (x.hypot(y), same)
+}
+
+#[gpui_kit::test]
+fn a_point_shows_which_way_it_faces(cx: &mut TestAppContext) {
+    let mut bench = marked(LAMP, cx);
+    bench.press("shift-p");
+    // From its right, the way the front of the lamp faces goes across the picture.
+    bench.press("3");
+    bench.settle();
+    let mut lengths = Vec::new();
+    for (row, place) in [(LIGHT, LIGHT_AT), (PLUG, PLUG_AT)] {
+        let mark = bench.mark_of(row);
+        let (length, same) = arrow_of(&bench, &mark, place, Vec3::Z);
+        assert!(same > 0.99, "{row}: {same}");
+        assert!((length - ARROW).abs() < 0.5, "{row}: {length}");
+        // It goes past the blue axis that it is along: the two are not taken one for the other.
+        let axis = mark.axes[2].expect("its Z axis");
+        let axis = f32::from((axis - mark.at).x).hypot(f32::from((axis - mark.at).y));
+        assert!(length > axis + 10.0, "{row}: {length} against {axis}");
+        lengths.push(length);
+    }
+    // It has the same size when the window is smaller, as the dot of the point has.
+    bench.resize(900.0, 700.0);
+    bench.settle();
+    let mark = bench.mark_of(PLUG);
+    let (length, same) = arrow_of(&bench, &mark, PLUG_AT, Vec3::Z);
+    assert!(same > 0.99 && (length - lengths[1]).abs() < 0.5, "{length}");
+
+    // A volume has none.
+    let mut bench = marked(SHELF, cx);
+    bench.press("shift-p");
+    bench.press("3");
+    bench.settle();
+    let faces: Vec<(Option<String>, bool)> = bench
+        .marks_drawn()
+        .points
+        .into_iter()
+        .map(|point| (point.name, matches!(point.face, Some(Face::Arrow(_)))))
+        .collect();
+    assert!(
+        faces.contains(&(Some("plug".to_owned()), true)),
+        "{faces:?}"
+    );
+    assert!(
+        faces.contains(&(Some("slot".to_owned()), false)),
+        "{faces:?}"
+    );
+}
+
+/// A point that is turned up, one that is mirrored along Z and one that is mirrored along X, apart.
+const TURNED: &str = "\
+return ka.model({ version = 1, make = function()
+return ka.part('rig', {
+ka.box(0.4, 0.1, 0.4),
+ka.point('up'):turn('x', -90):move(0, 0.1, 0),
+ka.point('flipped'):mirror('z'):move(0, 0.5, 0),
+ka.point('aside'):mirror('x'):move(0, 0.9, 0) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_point_that_is_turned_or_mirrored_shows_it(cx: &mut TestAppContext) {
+    let mut bench = marked(TURNED, cx);
+    bench.press("shift-p");
+    bench.press("3");
+    bench.settle();
+    let points = bench.marks_drawn().points;
+    let found = |name: &str| {
+        let point = points.iter().find(|it| it.name.as_deref() == Some(name));
+        point.expect(name).clone()
+    };
+    // Where the matrix of each puts its +Z: up, back, and still forward as only its X is mirrored.
+    for (name, at, way) in [
+        ("up", 0.1, Vec3::Y),
+        ("flipped", 0.5, -Vec3::Z),
+        ("aside", 0.9, Vec3::Z),
+    ] {
+        let mark = found(name);
+        let (length, same) = arrow_of(&bench, &mark, Vec3::new(0.0, at, 0.0), way);
+        assert!(same > 0.99, "{name}: {same}");
+        // Up is a little short of it: the camera is a little above.
+        assert!(
+            length > ARROW * 0.98 && length < ARROW + 0.5,
+            "{name}: {length}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn a_point_that_comes_at_the_eye_has_a_sign_and_not_a_stain(cx: &mut TestAppContext) {
+    let mut bench = marked(LAMP, cx);
+    bench.press("shift-p");
+    // The front of the lamp comes at the camera, and goes away from it when seen from behind.
+    for (key, face) in [("2", Face::Toward), ("4", Face::Away)] {
+        bench.press(key);
+        bench.settle();
+        for row in [LIGHT, PLUG] {
+            assert_eq!(bench.mark_of(row).face, Some(face), "{key}: {row}");
+        }
     }
 }

@@ -177,6 +177,18 @@ fn api_json_has_the_limits_and_the_units() {
 }
 
 #[test]
+fn the_api_says_which_way_a_point_faces() {
+    let said = text(&api(&["ka.point"]).stdout);
+    assert!(
+        said.contains("faces +Z, as the front of a model does"),
+        "{said}"
+    );
+    let output = api(&["ka.point", "--json"]);
+    let says = document(&output)["functions"][0]["says"].clone();
+    assert!(says.as_str().unwrap().contains("faces +Z"), "{says}");
+}
+
+#[test]
 fn a_function_that_does_not_exist_is_a_wrong_command() {
     for (args, why) in [
         (&["bxo"][..], "there is no function \"bxo\": \"box\"?"),
