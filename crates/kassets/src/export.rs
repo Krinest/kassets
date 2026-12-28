@@ -113,15 +113,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         trial: false,
     };
     let opened = asked.open_script(&script)?;
-    let to_fbx = match &options.to {
-        Some(to) => is_fbx(to),
-        None => {
-            let (variant, detail) = (opened.variant.as_ref(), options.making.detail());
-            let file = exports.default_file(&opened.real, variant, detail);
-            file.is_ok_and(|file| is_fbx(Path::new(&file)))
-        }
-    };
-    let made = Made::of(&exports, &asked, (&script, &opened), to_fbx)?;
+    let made = Made::of(&exports, &asked, (&script, &opened))?;
     // With a table that is not understood, a model that has volumes is refused: as points, they would
     // be lost.
     let volumes = exports.volumes_of(&made.seen.model);
@@ -141,7 +133,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
     let mut parts_gone = Vec::new();
     let (file, record, is_unchanged) = if let (Some(None), Some(to)) = (&to, &options.to) {
         let written = if is_fbx(to) {
-            fbx::write_volumes(&made.seen.model, to, false, volumes)
+            fbx::write_beside(&made.seen.model, to, false, volumes, &made.beside)
         } else {
             let options = glb::Options {
                 volumes,
@@ -240,20 +232,17 @@ struct Made {
 }
 
 impl Made {
-    /// What is not right in the changes is said on the error output. `to_fbx` says whether it goes in
-    /// an FBX, which does not hold one picture yet.
+    /// What is not right in the changes is said on the error output.
     fn of(
         exports: &Exports,
         asked: &Asked,
         (script, opened): (&Script, &Opened),
-        to_fbx: bool,
     ) -> Result<Self, Failure> {
         let settings = asked.making.given(&opened.settings);
         let detail = asked.making.detail();
         // The settings that share its picture are run first: it is made from what they read too.
-        let wanted = (!to_fbx).then_some(opened.picture).flatten();
         let run = |asked: &kassets_script::Asked| script.run(asked);
-        let runs = Runs::of((wanted, &opened.sharing), detail, run);
+        let runs = Runs::of((opened.picture, &opened.sharing), detail, run);
         let files: Vec<PathBuf> = opened.used.iter().chain(&opened.missing).cloned().collect();
         let files = match &runs {
             Some(runs) => runs.files_after(&files),
@@ -285,9 +274,7 @@ impl Made {
             Some(runs) => in_picture(asked, opened, runs)?,
             None => {
                 let mut seen = seen(asked, opened)?;
-                if opened.picture.is_some() {
-                    seen.lost.push(picture::NOT_IN_FBX.to_owned());
-                } else if !opened.numbers.is_empty() {
+                if !opened.numbers.is_empty() {
                     seen.lost.push(picture::NO_NUMBERS.to_owned());
                 }
                 (seen, Beside::new())
@@ -668,8 +655,7 @@ fn write_again(
         };
         let script = Script::of(script, &given);
         let opened = asked.open_script(&script)?;
-        let to_fbx = is_fbx(Path::new(&entry.file));
-        let made = Made::of(exports, &asked, (&script, &opened), to_fbx)?;
+        let made = Made::of(exports, &asked, (&script, &opened))?;
         let (model, beside) = (&made.seen.model, &made.beside);
         let written = exports.write_beside(&made.origin, &entry.file, Some(export), model, beside);
         let written = written.map_err(|error| refused(Path::new(&entry.file), &error))?;

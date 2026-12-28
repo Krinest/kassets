@@ -7,6 +7,9 @@ use std::fs;
 use std::path::Path;
 use std::process::Output;
 
+use kassets_core::glam::{Affine2, Vec2, Vec3};
+use kassets_core::model::{Channel, Material, TextureSource, Wrap};
+use kassets_core::{Folder, Limits, Model, read_model};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -269,17 +272,219 @@ fn a_material_seen_through_is_refused() {
     assert!(!project.at("pane.glb").exists());
 }
 
+/// Each corner of each triangle of each part, in their order: the part, its place and its sets.
+fn corners(model: &Model) -> Vec<(String, Vec3, Vec<Vec2>)> {
+    let mut corners = Vec::new();
+    for part in &model.parts {
+        let Some(mesh) = part.mesh else {
+            continue;
+        };
+        for surface in &model.meshes[mesh].surfaces {
+            for &at in surface.triangles.iter().flatten() {
+                let at = at as usize;
+                let sets = surface.uv_sets.iter().map(|set| set[at]).collect();
+                corners.push((part.name.clone(), surface.positions[at], sets));
+            }
+        }
+    }
+    corners
+}
+
+/// What a picture of a material is, wherever it is kept: its bytes, the channel read, and how it lies.
+type Worn = (Vec<u8>, Channel, usize, Affine2, [Wrap; 2]);
+
+/// The pictures of a material, by role: colour, normals, occlusion, roughness, metal.
+fn worn(model: &Model, material: &Material) -> Vec<Option<Worn>> {
+    let maps = [
+        &material.base_color_map,
+        &material.normal_map,
+        &material.occlusion_map,
+        &material.roughness_map,
+        &material.metallic_map,
+    ];
+    let worn = maps.into_iter().map(|map| {
+        let map = map.as_ref()?;
+        let bytes = match &model.textures[map.texture].source {
+            TextureSource::Embedded(bytes) => bytes.clone(),
+            TextureSource::File(path) => fs::read(path).unwrap(),
+            TextureSource::Missing(name) => panic!("{name} is missing"),
+        };
+        Some((bytes, map.channel, map.uv_set, map.uv_transform, map.wrap))
+    });
+    worn.collect()
+}
+
+impl Project {
+    /// A file of the project, read again as Kassets reads any.
+    fn read(&self, file: &str) -> Model {
+        let folder = Folder::open(self.folder.path()).unwrap();
+        let path = folder.root().join(file);
+        let reading = read_model(&folder, &path, &Limits::default()).unwrap();
+        assert_eq!(reading.findings, [], "{file}");
+        reading.model
+    }
+
+    /// The files of a folder of the project, by their names, sorted.
+    fn files(&self, folder: &str) -> Vec<(String, Vec<u8>)> {
+        let entries = fs::read_dir(self.at(folder)).unwrap();
+        let mut files: Vec<_> = entries
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                (name, fs::read(entry.path()).unwrap())
+            })
+            .collect();
+        files.sort();
+        files
+    }
+}
+
 #[test]
-fn an_fbx_says_that_it_does_not_hold_one_picture_yet() {
+fn an_fbx_has_the_three_sets() {
     let project = Project::new();
-    let output = project.run(&["export", "crate.luau", "--to", "crate.fbx"]);
+    ended(
+        &project.run(&["export", "crate.luau", "--to", "crate.glb"]),
+        0,
+    );
+    ended(
+        &project.run(&["export", "crate.luau", "--to", "crate.fbx"]),
+        0,
+    );
+    let (glb, fbx) = (project.read("crate.glb"), project.read("crate.fbx"));
+    assert!(!fbx.meshes.is_empty());
+    for mesh in &fbx.meshes {
+        assert_eq!(mesh.surfaces.len(), 1, "{}", mesh.name);
+        assert_eq!(mesh.surfaces[0].uv_sets.len(), 3, "{}", mesh.name);
+    }
+    // In the order of the GLB: the picture, the distances, the metres.
+    let (here, there) = (corners(&glb), corners(&fbx));
+    assert_eq!(here.len(), there.len());
+    for ((part, place, sets), (as_part, as_place, as_sets)) in here.iter().zip(&there) {
+        assert_eq!(part, as_part);
+        assert!(
+            place.abs_diff_eq(*as_place, 1e-5),
+            "{place} is now {as_place}"
+        );
+        assert_eq!(sets.len(), as_sets.len(), "{part}");
+        for (set, (one, other)) in sets.iter().zip(as_sets).enumerate() {
+            assert!(
+                one.abs_diff_eq(*other, 1e-6),
+                "set {set}: {one} is now {other}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_fbx_of_one_picture_is_read_as_its_glb() {
+    let project = Project::new();
+    ended(
+        &project.run(&["export", "crate.luau", "--to", "crate.glb"]),
+        0,
+    );
+    let output = project.run(&["export", "crate.luau", "--to", "other.fbx"]);
     ended(&output, 0);
-    let said = "one picture is not written in an FBX yet";
+    let said = "the material \"crate\" has its occlusion, roughness and metal in the red, green and \
+                blue of one picture";
     assert!(
         text(&output.stderr).contains(said),
         "{}",
         text(&output.stderr)
     );
+    let (glb, fbx) = (project.read("crate.glb"), project.read("other.fbx"));
+
+    // The same triangles, the same places.
+    let place = |corners: Vec<(String, Vec3, Vec<Vec2>)>| -> Vec<(String, Vec3)> {
+        corners
+            .into_iter()
+            .map(|(part, place, _)| (part, place))
+            .collect()
+    };
+    let (here, there) = (place(corners(&glb)), place(corners(&fbx)));
+    assert_eq!(here.len(), there.len());
+    for ((part, one), (as_part, other)) in here.iter().zip(&there) {
+        assert_eq!(part, as_part);
+        assert!(one.abs_diff_eq(*other, 1e-5), "{one} is now {other}");
+    }
+
+    // One material, which wears the same pictures in the same way.
+    assert_eq!(glb.materials.len(), 1);
+    assert_eq!(fbx.materials.len(), 1);
+    let (one, other) = (&glb.materials[0], &fbx.materials[0]);
+    assert_eq!(one.name, other.name);
+    let numbers = |it: &Material| {
+        let [r, g, b] = it.base_color.to_array();
+        [
+            r,
+            g,
+            b,
+            it.roughness,
+            it.metallic,
+            it.occlusion_strength,
+            it.normal_scale,
+        ]
+    };
+    let near = numbers(one)
+        .iter()
+        .zip(numbers(other))
+        .all(|(a, b)| (a - b).abs() < 1e-6);
+    assert!(near, "{:?} is now {:?}", numbers(one), numbers(other));
+    let (pictures, as_pictures) = (worn(&glb, one), worn(&fbx, other));
+    assert!(pictures.iter().all(Option::is_some));
+    assert!(
+        pictures == as_pictures,
+        "another picture, or read another way"
+    );
+
+    // Beside it, each picture once, named by its content, and the distances of the GLB.
+    let beside = project.files("other_textures");
+    let mut wanted: Vec<Vec<u8>> = glb
+        .textures
+        .iter()
+        .map(|texture| match &texture.source {
+            TextureSource::Embedded(bytes) => bytes.clone(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    wanted.extend(
+        project
+            .files("crate_textures")
+            .into_iter()
+            .map(|(_, bytes)| bytes),
+    );
+    wanted.sort();
+    let mut found: Vec<Vec<u8>> = beside.iter().map(|(_, bytes)| bytes.clone()).collect();
+    found.sort();
+    assert!(
+        found == wanted,
+        "{:?}",
+        beside.iter().map(|(name, _)| name).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        beside
+            .iter()
+            .filter(|(name, _)| name.ends_with("_distances.png"))
+            .count(),
+        1
+    );
+    assert!(
+        project
+            .files("crate_textures")
+            .iter()
+            .all(|it| beside.contains(it))
+    );
+
+    // Every setting that shares the picture writes the same files.
+    let output = project.run(&[
+        "export",
+        "crate.luau",
+        "--set",
+        "lid=true",
+        "--to",
+        "lid.fbx",
+    ]);
+    ended(&output, 0);
+    assert!(project.files("lid_textures") == beside);
 }
 
 #[test]

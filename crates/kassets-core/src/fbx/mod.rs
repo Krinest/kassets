@@ -35,7 +35,7 @@ use ufbx::{
 
 use self::write::VOLUME;
 pub(crate) use self::write::document;
-pub use self::write::{write, write_volumes};
+pub use self::write::{write, write_beside, write_volumes};
 use crate::Limits;
 use crate::folder::Folder;
 use crate::glb::disk::GENERATOR;

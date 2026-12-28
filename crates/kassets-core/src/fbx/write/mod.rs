@@ -63,7 +63,26 @@ pub fn write_volumes(
     replace: bool,
     volumes: Volumes,
 ) -> Result<Written, WriteError> {
-    let make = |folder: &str| document(model, folder, volumes);
+    write_beside(model, path, replace, volumes, &[])
+}
+
+/// The same, with these files among its pictures, by their names: the distances of one picture.
+pub fn write_beside(
+    model: &Model,
+    path: &Path,
+    replace: bool,
+    volumes: Volumes,
+    beside: &[(String, Vec<u8>)],
+) -> Result<Written, WriteError> {
+    let make = |folder: &str| {
+        let mut made = document(model, folder, volumes)?;
+        for (name, bytes) in beside {
+            if made.beside.iter().all(|(known, _)| known != name) {
+                made.beside.push((name.clone(), bytes.clone()));
+            }
+        }
+        Ok(made)
+    };
     disk::write(path, replace, is_ours, make, |_| Ok(()))
 }
 

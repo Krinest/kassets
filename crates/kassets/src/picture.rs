@@ -12,15 +12,11 @@ use kassets_core::solids::Detail;
 use kassets_core::{Folder, Limits};
 use kassets_script::{Asked, Files, Given, Made, Shared, Shown};
 
-/// Said when a script that asks for one picture is exported in an FBX.
-pub const NOT_IN_FBX: &str =
-    "one picture is not written in an FBX yet: its materials are written as the script made them";
-
 /// Said when a script without one picture gives a material a number for the engine.
 pub const NO_NUMBERS: &str =
     "a number for the engine is written in one picture only: `picture` in ka.model asks for it";
 
-/// The files that go beside a GLB, in the folder of its pictures, by their names.
+/// The files that go beside a GLB or an FBX, in the folder of its pictures, by their names.
 pub type Beside = Vec<(String, Vec<u8>)>;
 
 /// The runs of the settings that share the picture of a script, before anything is painted.
