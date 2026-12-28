@@ -42,8 +42,8 @@ impl Shared {
         Self::made(wanted, sharing, detail, false, run)
     }
 
-    /// The same, and their models are kept, in the order of the runs: [`Shared::models`] gives them
-    /// to whatever paints the distances: see [`Shared::picture_and_models`].
+    /// The same, and their models are kept, in the order of the runs, for whatever paints the
+    /// distances: see [`Shared::picture_and_models`].
     pub fn with_models(
         wanted: layout::Asked,
         sharing: &[BTreeMap<String, Given>],
