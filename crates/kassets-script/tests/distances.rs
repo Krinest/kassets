@@ -94,7 +94,7 @@ fn the_distances_have_a_number_of_their_own() {
         ),
         (
             "{ density = 512, distance = 12 }",
-            "has no \"distance\": it takes \"density\" or \"distances\"",
+            "has no \"distance\": it takes \"density\", \"settings\" and \"distances\"",
         ),
     ] {
         let error = common::error_of(&script(picture));
