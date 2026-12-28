@@ -292,6 +292,8 @@ fn others(settings: &[Chosen]) -> impl Iterator<Item = (&Setting, Given)> {
 mod tests {
     use std::fs;
 
+    use kassets_core::{Folder, project};
+
     use super::*;
 
     /// A script of two settings, whose lowest width breaks it.
@@ -335,6 +337,82 @@ mod tests {
         let message = tried.broken[0].message();
         assert!(message.starts_with("with width = 0.5: ") && message.contains("too narrow"));
         assert!(tried.findings.is_empty(), "{:?}", tried.findings);
+    }
+
+    /// A lamp whose shade floats when it is lifted or high, and whose foot when it is round, in a
+    /// project that allows 2 mm.
+    fn lamp() -> (tempfile::TempDir, Script, ModelLimits) {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(
+            folder.path().join("kassets.toml"),
+            "[limits]\napart = 0.002\n",
+        )
+        .unwrap();
+        let path = folder.path().join("lamp.luau");
+        let text = "return ka.model({ version = 1, settings = {
+            ka.length('lift', 0, { min = 0, max = 0.1 }),
+            ka.switch('high', false),
+            ka.choice('base', 'square', { 'square', 'round' }),
+        }, make = function(s)
+            local shade = 1.1 + s.lift + (if s.high then 0.4 else 0)
+            local foot = if s.base == 'round' then -0.015 else -0.01
+            return ka.part('lamp', {
+                ka.part('body', { ka.box(0.4, 1, 0.4):move(0, 0.5, 0) }),
+                ka.part('shade', { ka.box(0.2, 0.2, 0.2):move(0, shade, 0) }),
+                ka.part('foot', { ka.box(0.3, 0.02, 0.3):move(0, foot, 0) }),
+            })
+        end })";
+        fs::write(&path, text).unwrap();
+        let script = Script::named(&path, None).unwrap();
+        let opened = Folder::open(folder.path()).unwrap();
+        let limits = project::limits(&opened).unwrap().of(None);
+        (folder, script, limits)
+    }
+
+    /// The part of each finding, with its sentence.
+    fn apart(tried: &Tried) -> Vec<(&str, &str)> {
+        let found = tried.findings.iter();
+        let found = found.map(|it| (it.object.as_deref().unwrap_or_default(), it.what.as_str()));
+        found.collect()
+    }
+
+    #[test]
+    fn a_gap_of_one_setting_does_not_hide_that_of_another() {
+        let (_folder, script, limits) = lamp();
+        let tried = check(&script, &limits, &mut OfFolder::default(), LONGEST).unwrap();
+        let wanted = [
+            (
+                "lamp/shade",
+                "with lift = 0.1, a piece of the part \"lamp/shade\" is 100 mm away from the part \
+                 \"lamp/body\", 2 mm at most",
+            ),
+            (
+                "lamp/foot",
+                "with base = round, a piece of the part \"lamp/foot\" is 5 mm away from the part \
+                 \"lamp/body\", 2 mm at most",
+            ),
+        ];
+        assert_eq!(apart(&tried), wanted);
+    }
+
+    #[test]
+    fn the_same_gap_in_two_settings_is_said_once() {
+        // The shade is 100 mm away with the most lift, and 400 mm when it is high: it is said once, by
+        // the first.
+        let (_folder, script, limits) = lamp();
+        let tried = check(&script, &limits, &mut OfFolder::default(), LONGEST).unwrap();
+        let shade = tried.findings.iter();
+        let shade: Vec<_> = shade
+            .filter(|it| it.object.as_deref() == Some("lamp/shade"))
+            .collect();
+        let [shade] = shade.as_slice() else {
+            panic!("{:?}", tried.findings)
+        };
+        assert!(
+            shade.what.starts_with("with lift = 0.1, "),
+            "{}",
+            shade.what
+        );
     }
 
     #[test]
