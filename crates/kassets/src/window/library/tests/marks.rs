@@ -487,7 +487,7 @@ fn a_point_that_is_turned_or_mirrored_shows_it(cx: &mut TestAppContext) {
         assert!(same > 0.99, "{name}: {same}");
         // Up is a little short of it: the camera is a little above, and nearer to the top.
         assert!(
-            length > ARROW * 0.95 && length < ARROW + 0.5,
+            length > ARROW * 0.95 && length < ARROW * 1.05,
             "{name}: {length}"
         );
     }
