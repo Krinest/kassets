@@ -1,0 +1,119 @@
+//! The export of a script that asks for one picture, by the command and by the window alike: see
+//! `docs/one-picture.md`.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::PathBuf;
+
+use kassets_core::changes::{Changes, Piece, Places};
+use kassets_core::export::{self, Seen, one};
+use kassets_core::layout;
+use kassets_core::solids::Detail;
+use kassets_core::{Folder, Limits};
+use kassets_script::{Asked, Files, Given, Made, Shared, Shown};
+
+/// Said when a script that asks for one picture is exported in an FBX.
+pub const NOT_IN_FBX: &str =
+    "one picture is not written in an FBX yet: its materials are written as the script made them";
+
+/// Said when a script without one picture gives a material a number for the engine.
+pub const NO_NUMBERS: &str =
+    "a number for the engine is written in one picture only: `picture` in ka.model asks for it";
+
+/// The runs of the settings that share the picture of a script, before anything is painted.
+pub struct Runs {
+    shared: Shared,
+    /// What they read, and what they did not find: an export of one of them is made from all.
+    pub files: Files,
+}
+
+impl Runs {
+    /// None when the script asks for no picture: `picture` and `sharing` are what it asks. `run`
+    /// gives the model of each setting, at `detail`, and the files it read.
+    pub fn of<E: fmt::Display>(
+        (picture, sharing): (Option<layout::Asked>, &[BTreeMap<String, Given>]),
+        detail: Detail,
+        mut run: impl FnMut(&Asked) -> Result<(Made, Files), E>,
+    ) -> Option<Self> {
+        let wanted = picture?;
+        let mut files = Files::default();
+        let shared = Shared::with_models(wanted, sharing, detail, |asked| -> Result<_, E> {
+            let (made, read) = run(asked)?;
+            files.also(&read);
+            Ok(made)
+        });
+        Some(Self { shared, files })
+    }
+
+    /// What they read and did not find, after `before`, each once.
+    pub fn files_after(&self, before: &[PathBuf]) -> Vec<PathBuf> {
+        let mut all = before.to_vec();
+        for file in self.files.read().chain(&self.files.missing) {
+            if !all.contains(file) {
+                all.push(file.clone());
+            }
+        }
+        all
+    }
+
+    /// The model `shown` as a file holds it: in the picture, with its changes, in one material named
+    /// `name`. What it does not hold is in its `lost`. Takes seconds for a large model: away from the
+    /// window. An error says in a sentence why it is not made.
+    pub fn seen(
+        mut self,
+        shown: Shown,
+        name: &str,
+        changes: &Changes,
+        folder: &Folder,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Result<Seen, String> {
+        let limits = Limits::default();
+        let laid = self.shared.in_picture(shown, name, &limits, still_wanted)?;
+        let mut said = laid.said;
+        let model = &laid.model;
+        if changes.zones().next().is_some() {
+            said.push(
+                "the zones of a variant are not in one picture yet: it is painted as the script \
+                 made it"
+                    .to_owned(),
+            );
+        }
+        let looks = Places::of(model).looks(changes);
+        let (mut is_changed, mut is_layered) = (false, false);
+        for (part, it) in model.parts.iter().enumerate() {
+            let Some(mesh) = it.mesh.and_then(|mesh| model.meshes.get(mesh)) else {
+                continue;
+            };
+            for surface in &mesh.surfaces {
+                let piece = Piece {
+                    part,
+                    material: surface.material,
+                };
+                let look = looks.of(piece);
+                is_layered |= !look.layers.is_empty() || !looks.given_layers(piece).is_empty();
+                is_changed |= look.texture.is_some()
+                    || look.pattern.is_some()
+                    || look.tint.is_some()
+                    || look.roughness.is_some()
+                    || look.metallic.is_some();
+            }
+        }
+        if is_changed {
+            said.push(
+                "what a variant changes in a material is not in one picture yet: it is painted as \
+                 the script made it"
+                    .to_owned(),
+            );
+        }
+        if is_layered {
+            said.push("the layers are not painted in one picture yet".to_owned());
+        }
+        let seen = export::as_seen(model, &looks, folder, &limits);
+        let mut seen = seen.map_err(|error| error.to_string())?;
+        seen.say_labels(shown.made_of);
+        one::dress(&mut seen, name, &laid.pictures);
+        said.append(&mut seen.lost);
+        seen.lost = said;
+        Ok(seen)
+    }
+}

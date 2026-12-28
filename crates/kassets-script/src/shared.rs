@@ -1,16 +1,21 @@
 //! The settings of a script that share its one picture: see `docs/one-picture.md`.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use kassets_core::distances;
+use kassets_core::Limits;
+use kassets_core::distances::{self, Distances};
+use kassets_core::export::one::{self, Pictures};
+use kassets_core::export::painting::{self, Run};
 use kassets_core::layout::{self, Picture};
-use kassets_core::model::Model;
+use kassets_core::made_of::MadeOf;
+use kassets_core::model::{Model, Transparency};
 use kassets_core::solids::Detail;
 
-use crate::words::plain;
-use crate::{Asked, Chosen, Given, Made, ScriptError};
+use crate::words::{plain, quoted};
+use crate::{Asked, Chosen, Given, Made};
 
 /// How long the runs of the settings of one picture may take together: as long as those that
 /// `ka validate` tries.
@@ -28,46 +33,84 @@ pub struct Shared {
     /// The model of each run, in their order, when they were asked to be kept: the distances of the
     /// picture are of all of them. Empty otherwise: they are heavy, and a laid picture does not need them.
     models: Vec<Model>,
+    /// What the materials of the runs give the engine, by their keys: the first run that says one.
+    numbers: BTreeMap<String, f32>,
+    /// As the script asks it: the picture may be at half its density.
+    wanted: layout::Asked,
+}
+
+/// The run of the setting that is exported, as [`Shared::in_picture`] takes it.
+#[derive(Clone, Copy)]
+pub struct Shown<'a> {
+    pub model: &'a Model,
+    pub made_of: &'a MadeOf,
+    pub settings: &'a [Chosen],
+    /// What its materials give the engine, by their keys.
+    pub numbers: &'a BTreeMap<String, f32>,
+}
+
+impl<'a> From<&'a Made> for Shown<'a> {
+    fn from(made: &'a Made) -> Self {
+        Self {
+            model: &made.reading.model,
+            made_of: &made.made_of,
+            settings: &made.settings,
+            numbers: &made.numbers,
+        }
+    }
+}
+
+/// A model of a script in its one picture: see [`Shared::in_picture`].
+#[derive(Clone, Debug)]
+pub struct InPicture {
+    /// Laid in the picture, with the materials of the script still: see [`one::in_picture`].
+    pub model: Model,
+    pub pictures: Pictures,
+    /// What is said beside: a picture of its own, a density halved, what the pictures do not hold.
+    pub said: Vec<String>,
 }
 
 impl Shared {
     /// Runs the script for the settings that share its picture, one after the other, at `detail`,
     /// and lays them: the script as written, then each of `sharing`. Only their islands are kept.
-    pub fn of(
+    pub fn of<E: fmt::Display>(
         wanted: layout::Asked,
         sharing: &[BTreeMap<String, Given>],
         detail: Detail,
-        run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
+        run: impl FnMut(&Asked) -> Result<Made, E>,
     ) -> Self {
         Self::made(wanted, sharing, detail, false, run)
     }
 
     /// The same, and their models are kept, in the order of the runs, for whatever paints the
     /// distances: see [`Shared::picture_and_models`].
-    pub fn with_models(
+    pub fn with_models<E: fmt::Display>(
         wanted: layout::Asked,
         sharing: &[BTreeMap<String, Given>],
         detail: Detail,
-        run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
+        run: impl FnMut(&Asked) -> Result<Made, E>,
     ) -> Self {
         Self::made(wanted, sharing, detail, true, run)
     }
 
-    fn made(
+    fn made<E: fmt::Display>(
         wanted: layout::Asked,
         sharing: &[BTreeMap<String, Given>],
         detail: Detail,
         keep: bool,
-        mut run: impl FnMut(&Asked) -> Result<Made, ScriptError>,
+        mut run: impl FnMut(&Asked) -> Result<Made, E>,
     ) -> Self {
         let start = Instant::now();
         let mut islands = Vec::new();
         let mut runs: Vec<(Vec<Given>, Range<usize>)> = Vec::new();
         let mut models = Vec::new();
+        let mut numbers = BTreeMap::new();
         let unmade = |why: String| Self {
             picture: Picture::unmade(wanted, why),
             runs: Vec::new(),
             models: Vec::new(),
+            numbers: BTreeMap::new(),
+            wanted,
         };
         let written = BTreeMap::new();
         for (at, settings) in [&written].into_iter().chain(sharing).enumerate() {
@@ -102,6 +145,9 @@ impl Shared {
             let from = islands.len();
             islands.extend(layout::islands(&made.reading.model, wanted));
             runs.push((chosen, from..islands.len()));
+            for (key, number) in made.numbers {
+                numbers.entry(key).or_insert(number);
+            }
             if keep {
                 models.push(made.reading.model);
             }
@@ -110,6 +156,8 @@ impl Shared {
             picture: Picture::laid(wanted, islands),
             runs,
             models,
+            numbers,
+            wanted,
         }
     }
 
@@ -124,6 +172,93 @@ impl Shared {
     pub fn picture_and_models(&mut self, settings: &[Chosen]) -> Option<(&Picture, Vec<&Model>)> {
         self.show(settings)
             .then(|| (&self.picture, self.models.iter().collect()))
+    }
+
+    /// The model that the script `name` made, `shown`, in the picture, and the pictures painted: the
+    /// picture of its own when its settings are not among those that share it. The models of the runs
+    /// are needed: see [`Shared::with_models`]. Takes seconds for a large model: away from the window.
+    /// `still_wanted` is asked all along. An error says in a sentence why there is none.
+    pub fn in_picture(
+        &mut self,
+        shown: Shown,
+        name: &str,
+        limits: &Limits,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Result<InPicture, String> {
+        let mut said = Vec::new();
+        let own;
+        let (picture, models, ranges, at, numbers) = if self.show(shown.settings) {
+            let chosen = chosen(shown.settings);
+            let at = self.runs.iter().position(|(values, _)| *values == chosen);
+            let ranges = self.runs.iter().map(|(_, islands)| islands.clone());
+            let models: Vec<&Model> = self.models.iter().collect();
+            let ranges: Vec<Range<usize>> = ranges.collect();
+            (
+                &self.picture,
+                models,
+                ranges,
+                at.unwrap_or(0),
+                &self.numbers,
+            )
+        } else {
+            let changed = self.changed(shown.settings);
+            said.push(format!(
+                "{name} ({changed}) is not among picture.settings: it has a picture of its own"
+            ));
+            let model = shown.model;
+            own = match distances::placed_file(model, shown.made_of) {
+                Some(why) => Picture::unmade(self.wanted, why),
+                None => Picture::of(model, self.wanted),
+            };
+            (&own, vec![model], vec![own.shown.clone()], 0, shown.numbers)
+        };
+        let layout = picture.layout.as_ref();
+        let layout = layout.map_err(|why| format!("one picture is not laid: {why}"))?;
+        // Refused before anything is painted.
+        for (model, islands) in models.iter().zip(&ranges) {
+            for island in &picture.islands[islands.clone()] {
+                let surface = &model.meshes[island.mesh].surfaces[island.surface];
+                let material = surface.material.and_then(|at| model.materials.get(at));
+                let Some(material) = material else {
+                    continue;
+                };
+                let what = match material.transparency {
+                    Transparency::Blend => "seen through",
+                    Transparency::Cutout(_) => "cut out",
+                    Transparency::Opaque if material.transmission > 0.0 => "seen through",
+                    Transparency::Opaque => continue,
+                };
+                let material = quoted(&material.name);
+                return Err(format!(
+                    "the material {material} is {what}: one picture does not hold it yet"
+                ));
+            }
+        }
+        said.extend(picture.halved(name));
+        let distances = Distances::of(&models, picture.asked, still_wanted);
+        let distances = distances.map_err(|why| format!("its distances are not painted: {why}"))?;
+        let runs = models.iter().zip(&ranges);
+        let runs = runs.map(|(model, islands)| Run {
+            model: *model,
+            islands: islands.clone(),
+        });
+        let runs: Vec<Run> = runs.collect();
+        // The distances are counted in the same memory as the pictures.
+        let left = Limits {
+            memory: limits
+                .memory
+                .saturating_sub(distances.texels.len() as u64 * 2),
+            ..limits.clone()
+        };
+        let painted = painting::paint(&runs, picture, numbers, &left, still_wanted)?;
+        let pictures = painted.pictures(&distances)?;
+        said.extend(painted.lost);
+        let model = one::in_picture(models[at], picture, layout, &distances.settings[at]);
+        Ok(InPicture {
+            model,
+            pictures,
+            said,
+        })
     }
 
     /// Shows the islands of the run with these settings. False when none has them.

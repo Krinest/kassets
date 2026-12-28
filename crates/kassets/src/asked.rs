@@ -210,6 +210,8 @@ pub struct Opened {
     pub picture: Option<layout::Asked>,
     /// The settings that share that picture.
     pub sharing: Vec<BTreeMap<String, Given>>,
+    /// What the materials of a script give the engine, by their keys.
+    pub numbers: BTreeMap<String, f32>,
 }
 
 impl Opened {
@@ -246,6 +248,7 @@ impl Asked<'_> {
             kind: None,
             picture: None,
             sharing: Vec::new(),
+            numbers: BTreeMap::new(),
         })
     }
 
@@ -284,6 +287,7 @@ impl Asked<'_> {
             kind: made.kind,
             picture: made.picture,
             sharing: made.sharing,
+            numbers: made.numbers,
         })
     }
 

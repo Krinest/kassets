@@ -46,7 +46,7 @@ pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
 pub use lines::{Calls, Line, Lines, RanScript};
 pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose};
-pub use shared::Shared;
+pub use shared::{InPicture, Shared, Shown};
 pub use sleeping::Sleeping;
 pub use value::Value;
 pub use words::plain;

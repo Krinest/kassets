@@ -13,12 +13,14 @@ use kassets_core::glb::{self, WriteError};
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
 use kassets_core::{Finding, Folder, Limits, changes::Places, fbx, is_fbx, is_model, zones};
+use kassets_script::Shown;
 use serde::Serialize;
 
 use crate::asked::{Asked, Making, Opened};
 use crate::inspect::counted;
 use crate::named::{ENDING, Named};
 use crate::output::{self, Code, Failure, shown};
+use crate::picture::{self, Runs};
 use crate::script::Script;
 use crate::trust;
 use crate::validate::listable;
@@ -111,7 +113,15 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         trial: false,
     };
     let opened = asked.open_script(&script)?;
-    let made = Made::of(&exports, &asked, &opened)?;
+    let to_fbx = match &options.to {
+        Some(to) => is_fbx(to),
+        None => {
+            let (variant, detail) = (opened.variant.as_ref(), options.making.detail());
+            let file = exports.default_file(&opened.real, variant, detail);
+            file.is_ok_and(|file| is_fbx(Path::new(&file)))
+        }
+    };
+    let made = Made::of(&exports, &asked, (&script, &opened), to_fbx)?;
     // With a table that is not understood, a model that has volumes is refused: as points, they would
     // be lost.
     let volumes = exports.volumes_of(&made.seen.model);
@@ -227,15 +237,30 @@ struct Made {
 }
 
 impl Made {
-    /// What is not right in the changes is said on the error output.
-    fn of(exports: &Exports, asked: &Asked, opened: &Opened) -> Result<Self, Failure> {
+    /// What is not right in the changes is said on the error output. `to_fbx` says whether it goes in
+    /// an FBX, which does not hold one picture yet.
+    fn of(
+        exports: &Exports,
+        asked: &Asked,
+        (script, opened): (&Script, &Opened),
+        to_fbx: bool,
+    ) -> Result<Self, Failure> {
         let settings = asked.making.given(&opened.settings);
+        let detail = asked.making.detail();
+        // The settings that share its picture are run first: it is made from what they read too.
+        let wanted = (!to_fbx).then_some(opened.picture).flatten();
+        let run = |asked: &kassets_script::Asked| script.run(asked);
+        let runs = Runs::of((wanted, &opened.sharing), detail, run);
         let files: Vec<PathBuf> = opened.used.iter().chain(&opened.missing).cloned().collect();
+        let files = match &runs {
+            Some(runs) => runs.files_after(&files),
+            None => files,
+        };
         let inputs = Inputs {
             script: &opened.real,
             variant: opened.variant.as_ref(),
             settings: &settings,
-            detail: asked.making.detail(),
+            detail,
             files: &files,
         };
         // First: what changes while the pictures are read is then seen.
@@ -253,7 +278,18 @@ impl Made {
         }
 
         let findings = Facts::of(asked.model, &opened.reading, &opened.folder)?.findings;
-        let seen = seen(asked, opened)?;
+        let seen = match runs {
+            Some(runs) => in_picture(asked, opened, runs)?,
+            None => {
+                let mut seen = seen(asked, opened)?;
+                if opened.picture.is_some() {
+                    seen.lost.push(picture::NOT_IN_FBX.to_owned());
+                } else if !opened.numbers.is_empty() {
+                    seen.lost.push(picture::NO_NUMBERS.to_owned());
+                }
+                seen
+            }
+        };
         Ok(Self {
             origin,
             lost: seen.lost.clone(),
@@ -261,6 +297,29 @@ impl Made {
             findings,
         })
     }
+}
+
+/// The model with its changes in its one picture, as a file holds it. The parts that they say and
+/// that are gone are said on the error output.
+fn in_picture(asked: &Asked, opened: &Opened, runs: Runs) -> Result<Seen, Failure> {
+    let model = &opened.reading.model;
+    let places = Places::of(model);
+    for gone in variants::gone(model, &places, &opened.known, &opened.changes) {
+        asked.warn(&variants::line(&gone));
+    }
+    let shown = Shown {
+        model,
+        made_of: &opened.made_of,
+        settings: &opened.settings,
+        numbers: &opened.numbers,
+    };
+    let name = opened
+        .real
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let seen = runs.seen(shown, &name, &opened.changes, &opened.folder, &|| true);
+    seen.map_err(|why| Failure::of_kind(Code::ModelErrors, "not_written", Some(asked.model), why))
 }
 
 /// The model with its changes, as a file holds it. The parts that they say and that are gone are said
@@ -603,8 +662,10 @@ fn write_again(
             variant: variant.as_deref(),
             trial: false,
         };
-        let opened = asked.open_script(&Script::of(script, &given))?;
-        let made = Made::of(exports, &asked, &opened)?;
+        let script = Script::of(script, &given);
+        let opened = asked.open_script(&script)?;
+        let to_fbx = is_fbx(Path::new(&entry.file));
+        let made = Made::of(exports, &asked, (&script, &opened), to_fbx)?;
         let written = exports.write(&made.origin, &entry.file, Some(export), &made.seen.model);
         let written = written.map_err(|error| refused(Path::new(&entry.file), &error))?;
         let mut lost = made.lost;

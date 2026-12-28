@@ -77,7 +77,7 @@ struct Inspection {
     unread_variants: Vec<Unread>,
 }
 
-/// The one picture of a script, as it is laid. No export writes it yet.
+/// The one picture of a script, as it is laid.
 #[derive(Serialize)]
 struct PictureFacts {
     /// Texels by metre.
@@ -89,6 +89,8 @@ struct PictureFacts {
     on_triangles: Option<f64>,
     /// Why its islands are not laid. None when they are.
     not_laid: Option<String>,
+    /// That its texels by metre were halved to fit, as the export says it. None when they were not.
+    halved: Option<String>,
     /// Whether it is that of the settings that share it. When it is not, it is the model's own.
     shared: bool,
     /// What the text says when it is not.
@@ -142,7 +144,13 @@ struct IslandFacts {
 impl PictureFacts {
     /// `own` says why it is the model's own, when it is not shared. `models` are those whose
     /// distances the picture holds: that of the model shown, among them.
-    fn of(model: &Model, models: &[&Model], picture: &Picture, own: Option<String>) -> Self {
+    /// `name` is that of the model.
+    fn of(
+        (name, model): (&str, &Model),
+        models: &[&Model],
+        picture: &Picture,
+        own: Option<String>,
+    ) -> Self {
         let laid = picture.layout.as_ref();
         let on = picture.on_triangles(model);
         let share = laid.ok().zip(on).map(|(layout, on)| {
@@ -166,6 +174,7 @@ impl PictureFacts {
             height: laid.ok().map(|it| it.height),
             on_triangles: share,
             not_laid: laid.err().map(ToString::to_string),
+            halved: picture.halved(name),
             shared: own.is_none(),
             own,
             islands: islands.collect(),
@@ -271,14 +280,14 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
         // Their models are kept: the distances are those of all the settings that share the picture.
         let mut shared = Shared::with_models(wanted, sharing, asked.making.detail(), run);
         let model = &opened.reading.model;
-        if let Some((picture, models)) = shared.picture_and_models(&opened.settings) {
-            return PictureFacts::of(model, &models, picture, None);
-        }
         let name = asked
             .model
             .file_stem()
             .unwrap_or_default()
             .to_string_lossy();
+        if let Some((picture, models)) = shared.picture_and_models(&opened.settings) {
+            return PictureFacts::of((&*name, model), &models, picture, None);
+        }
         let changed = shared.changed(&opened.settings);
         let own = format!(
             "{name} ({changed}) is not among picture.settings: it has a picture of its own"
@@ -288,7 +297,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
             Some(why) => Picture::unmade(wanted, why),
             None => Picture::of(model, wanted),
         };
-        PictureFacts::of(model, &[model], &alone, Some(own))
+        PictureFacts::of((&*name, model), &[model], &alone, Some(own))
     });
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
@@ -448,6 +457,7 @@ fn text(inspection: &Inspection) -> String {
     if let Some(picture) = &inspection.picture {
         lines.push(format!("picture    {}", picture_line(picture)));
         lines.extend(picture.own.iter().map(|own| format!("           {own}")));
+        lines.extend(picture.halved.iter().map(|it| format!("           {it}")));
         if let Some(distances) = &picture.distances {
             lines.push(format!("distances  {}", distances_line(distances)));
         }
@@ -505,7 +515,7 @@ fn picture_line(picture: &PictureFacts) -> String {
         Some(share) => format!(", {share}% on a triangle"),
         None => String::new(),
     };
-    format!("{width} × {height} texels at {density} by metre{on}; no export writes it yet")
+    format!("{width} × {height} texels at {density} by metre{on}")
 }
 
 /// Its size, its texels by metre and its reach, or why it is not painted.
