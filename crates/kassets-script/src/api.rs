@@ -793,7 +793,8 @@ pub const FUNCTIONS: &[Function] = &[
                     min: 0.0,
                     max: 1000.0,
                 },
-                Without::Number(1.0),
+                // Not a number that is the same as saying nothing: it is an error without a glow.
+                Without::Says("1"),
                 "How strong that light is, over 1 for one that dazzles: only with glow",
             ),
         ],
