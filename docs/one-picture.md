@@ -19,7 +19,8 @@ nothing of Kassets: no file beside, no shader, no format of our own.
 | The margin | 4 texels of the material at its metres, what comes next on the surface. What no island has is filled from what is nearest |
 | The sets of coordinates | 0: the picture. 1: the distances, a place of its own for each face, which lightmaps take. 2: the metres |
 | What is painted | Colour and opacity, normals, occlusion with roughness and metal. The layers wait |
-| Edges and hollows | [A picture of their distance](#how-far-from-an-edge-and-a-hollow), at a quarter of the texels |
+| Edges and hollows | [A picture of their distance](#how-far-from-an-edge-and-a-hollow), at a quarter of the texels or at a number of its own, with one reach for all the settings |
+| What each material is for the engine | [A number of its own](#a-number-for-the-engine), from 0 to 1, in the alpha of the occlusion, roughness and metal |
 | Materials apart | One seen through and one cut out each keep a material of their own, with the same pictures |
 | When it does not fit | 8192 texels on a side at most: the texels by metre are halved until it fits, and it is said |
 
@@ -40,6 +41,9 @@ return ka.model({
   it. A whole number from 16 to 4096.
 - **`settings`** are those that share the picture: a list of tables, each over the settings as written, 16 at most. The
   script as written is one of them, even when it is not in the list.
+- **`distances`**, when it is said, is how many texels a metre has in [the picture of the
+  distances](#how-far-from-an-edge-and-a-hollow): `picture = { density = 32, distances = 32 }`. Without it, a quarter of
+  `density`.
 - **Without `picture`, an export is as today**: a material for each material, with its own pictures.
 - Why in the script, and not a line of `[export]`: one script gives the same bytes in any project, and the settings
   that share a picture are of the script and of nobody else. A module gives the same density to many scripts:
@@ -79,6 +83,8 @@ own that each island has, and nothing else is new.
 
 - The picture is for what has a grain. In the demo corner, the wood, the rug and most of the books are plain, and hold
   most of the 4096 x 1024 texels that [the trial](#what-was-measured) laid for nothing.
+- **It has the margin of any island**, 4 texels of its colour around the block: a shader that moves where it reads the
+  picture by a few texels, for a relief, still reads its colour.
 - It does not mix with its neighbours from afar: its coordinates move so little from a pixel to the next that a card
   reads the first level of the picture.
 - Its triangles keep a surface there, and are never one point: an engine finds its tangents as for any other.
@@ -142,7 +148,7 @@ then cut in as many as it needs, in this set alone.
 |---|---|---|
 | Colour | sRGB, and the opacity in its alpha | The tint times the picture of the material, at its metres |
 | Normals | As in glTF (OpenGL) | Copied, as no island is turned |
-| Occlusion, roughness, metal | Red, green, blue, linear | As glTF reads them, from one picture |
+| Occlusion, roughness, metal | Red, green, blue, linear | As glTF reads them, from one picture. Its alpha is [the number for the engine](#a-number-for-the-engine), when a material has one |
 | Distances | Red the edge, green the hollow, linear | [Below](#how-far-from-an-edge-and-a-hollow) |
 
 A picture of the material is read at the level that has about one pixel for each texel: without it, a fabric of 512
@@ -152,11 +158,23 @@ picture is one colour, in [one block](#a-plain-material).
 **The layers wait**: the distances give an engine the wear, wider or narrower as its shader says. A layer painted in
 would fix it, and would make each variant a picture of its own.
 
+### A number for the engine
+
+In one material, a shader no longer knows which one a texel comes from: that the painted steel may rust and the tyre
+may not. **`ka.material("tyre", { engine = 0 })` is a number from 0 to 1 that Kassets writes and never reads**: what it
+means is of the shader. It is 1 when it is not said.
+
+- It is in the alpha of the picture of the occlusion, roughness and metal, which glTF leaves free. When no material of
+  the picture says one, the picture has no alpha.
+- It is better a quantity, how much something acts, than a code: a card mixes two neighbours at their border and from
+  afar, and what lies between two codes is a third one.
+- An export without `picture` has the materials by their names, and no place for it: it is said as what is lost.
+
 ## How far from an edge and a hollow
 
 **A picture of its own, of the distances [that the masks keep](masks.md#what-is-kept-a-distance-not-a-mask)**: red to
-the nearest edge, green to the nearest hollow, 255 the reach of the model (3 % of its diagonal), at a quarter of the
-texels by metre of the model. A shader of an engine divides by the width it wants, as `layers.wgsl` does. The colours of
+the nearest edge, green to the nearest hollow, 255 the reach, at a quarter of the texels by metre of the model, or at the
+number that `distances` says: at 32 texels by metre, a quarter is a texel each 12.5 cm, and a bar of 5 cm has no middle. A shader of an engine divides by the width it wants, as `layers.wgsl` does. The colours of
 the corners cannot hold it: all those of a box are on an edge.
 
 - **Its places are of each face of each part.** The masks look at what touches a part: the same board under a book and
@@ -164,8 +182,9 @@ the corners cannot hold it: all those of a box are on an edge.
   its parts have; parts that have the same share it. On the corner of the demo, 82 meshes of its three settings were
   written 142 times.
 - Two places of the same distances, in two settings, are one in the picture.
-- The reach follows the model, as in Kassets: one width of a shader is not the same in metres on a chair and on a
-  wardrobe.
+- **One reach for the picture**: that of the largest of its settings, 3 % of its diagonal. The whole one and the broken
+  one have two diagonals and one material: with a reach each, a wear would change its width from one to the other.
+  `ka inspect` gives it in metres, for a shader to be set in metres.
 
 ## Materials apart
 
@@ -263,10 +282,10 @@ the first one: the two things that could not be added later.
 
 | | Issue | Scenarios |
 |---|---|---|
-| 1 | `feat(core): a script lays its surfaces in one picture`: `picture = { density }`, the islands, the layout; `ka inspect` says the size, the share on a triangle and the islands; `texture_size` and `density` judge it | `an_island_lies_on_whole_texels`, `an_island_is_never_turned`, `islands_start_and_end_on_blocks_of_four`, `the_same_script_gives_the_same_layout`, `an_island_has_its_own_texels_by_metre`, `a_plain_material_takes_one_block`, `inspect_says_the_size_of_the_picture` |
+| 1 | `feat(core): a script lays its surfaces in one picture`: `picture = { density }`, the islands, the layout; `ka inspect` says the size, the share on a triangle and the islands; `texture_size` and `density` judge it | `an_island_lies_on_whole_texels`, `an_island_is_never_turned`, `islands_start_and_end_on_blocks_of_four`, `the_same_script_gives_the_same_layout`, `an_island_has_its_own_texels_by_metre`, `a_plain_material_takes_one_block`, `a_plain_material_has_its_margin`, `inspect_says_the_size_of_the_picture` |
 | 2 | `feat(core): the settings of a script share its picture`: `picture.settings`, an island inside another | `an_island_inside_another_of_its_material_lies_there`, `a_surface_of_one_setting_has_texels_of_its_own`, `each_setting_gives_the_same_picture`, `a_setting_out_of_the_list_has_a_picture_of_its_own` |
-| 3 | `feat(core): how far each place is from an edge and a hollow, in a picture` | `a_distance_is_painted_at_a_quarter_of_the_texels`, `each_face_of_a_mesh_has_its_own_place_for_its_distances`, `no_two_faces_share_a_texel_of_the_distances`, `a_mesh_shared_by_parts_of_other_distances_is_written_apart` |
-| 4 | `feat(core): a glb of one picture and one material`: the three pictures, the margin, the fill, the three sets. A model with a material seen through or cut out is refused with a sentence, until 6 | `an_exported_model_looks_like_the_model_of_today`, `a_picture_is_read_at_the_level_of_its_texels`, `a_plain_material_stays_itself_from_afar`, `the_margin_is_the_material_at_its_metres`, `what_no_island_has_is_filled_from_the_nearest`, `the_sets_are_the_picture_the_distances_the_metres`, `a_picture_too_large_halves_its_density` |
+| 3 | `feat(core): how far each place is from an edge and a hollow, in a picture` | `a_distance_is_painted_at_a_quarter_of_the_texels`, `the_distances_have_a_number_of_their_own`, `the_settings_have_one_reach_and_inspect_says_it`, `each_face_of_a_mesh_has_its_own_place_for_its_distances`, `no_two_faces_share_a_texel_of_the_distances`, `a_mesh_shared_by_parts_of_other_distances_is_written_apart` |
+| 4 | `feat(core): a glb of one picture and one material`: the three pictures, the margin, the fill, the three sets. A model with a material seen through or cut out is refused with a sentence, until 6 | `an_exported_model_looks_like_the_model_of_today`, `a_picture_is_read_at_the_level_of_its_texels`, `a_plain_material_stays_itself_from_afar`, `the_margin_is_the_material_at_its_metres`, `a_number_for_the_engine_is_in_the_alpha`, `without_a_number_there_is_no_alpha`, `what_no_island_has_is_filled_from_the_nearest`, `the_sets_are_the_picture_the_distances_the_metres`, `a_picture_too_large_halves_its_density` |
 | 5 | `feat(core): an fbx of one picture and one material` | `an_fbx_has_the_three_sets`, `an_fbx_of_one_picture_is_read_as_its_glb` |
 | 6 | `feat(core): a material seen through or cut out keeps its own` | `a_material_seen_through_keeps_its_own`, `a_material_cut_out_keeps_its_own`, `two_thresholds_are_two_materials` |
 
