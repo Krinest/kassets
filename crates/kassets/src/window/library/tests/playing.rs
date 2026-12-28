@@ -4,6 +4,8 @@
 
 use std::collections::BTreeSet;
 
+use gpui_kit::Modifiers;
+
 use super::kept::files;
 use super::settings::{STOOL, stool};
 use super::*;
@@ -11,17 +13,33 @@ use super::*;
 const NO_WIDER: &str = "make = function(s)\nassert(s.width < 2, 'too wide')\n";
 
 impl Bench {
-    /// The button on the line of a setting: no time goes by.
-    fn plays(&mut self, setting: &str) {
-        let id = SharedString::from(format!("setting-{setting}-play"));
+    /// The menu of the line of a setting, by the right button.
+    fn opens_the_menu_of(&mut self, setting: &str) {
+        self.right_click(&format!("setting-{setting}-line"));
+    }
+
+    /// An entry of a menu that is open: no time goes by.
+    fn picks(&mut self, entry: &str) {
+        let id = SharedString::from(entry.to_owned());
         self.cx.update(|window, cx| window.click(id, cx));
         self.cx.run_until_parked();
     }
 
+    /// From the menu of its line: no time goes by once it is open.
+    fn plays(&mut self, setting: &str) {
+        self.opens_the_menu_of(setting);
+        self.picks(&format!("setting-{setting}-play-over"));
+    }
+
+    /// By the square at the end of its line.
+    fn stops(&mut self, setting: &str) {
+        self.picks(&format!("setting-{setting}-play"));
+    }
+
     fn is_played(&mut self, setting: &str) -> bool {
-        let id = format!("setting-{setting}-play");
-        assert!(self.sees(&id), "no button plays {setting}");
-        self.label(&id).starts_with("Stop")
+        self.library.read_with(&self.cx, |library, cx| {
+            library.view.read(cx).played() == Some(setting)
+        })
     }
 
     /// So long goes by, and the model of then is there.
@@ -107,8 +125,8 @@ fn it_goes_back_where_it_was(cx: &mut TestAppContext) {
     // Far out of the picture.
     bench.plays_on(2000);
     assert!(played_at(bench.width(), 3.0), "{}", bench.width());
-    // The same button stops it.
-    bench.plays("width");
+    // The square at the end of its line stops it.
+    bench.stops("width");
     assert!(!bench.is_played("width"));
     bench.made();
     assert!(near(bench.width(), width), "{}", bench.width());
@@ -175,4 +193,116 @@ fn a_value_that_is_refused_stops_it(cx: &mut TestAppContext) {
     // Nothing plays any more.
     bench.plays_on(1000);
     assert!(near(bench.width(), 1.0), "{}", bench.width());
+}
+
+/// What the line of a setting offers, in the order of the line.
+fn offers(bench: &mut Bench, setting: &str) -> [bool; 3] {
+    let play = format!("setting-{setting}-play");
+    [
+        bench.sees(&play),
+        bench.sees(&format!("{play}-over")),
+        bench.sees(&format!("{play}-stop")),
+    ]
+}
+
+#[gpui_kit::test]
+fn no_line_offers_to_play_at_rest(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    assert_eq!(offers(&mut bench, "width"), [false; 3]);
+    // Not under the pointer, not with the keyboard in the line.
+    let at = bench.bounds("setting-width-line").center();
+    bench.cx.simulate_mouse_move(at, None, Modifiers::none());
+    bench.drags("width", &[0.4]);
+    bench.settle();
+    assert_eq!(offers(&mut bench, "width"), [false; 3]);
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_line_plays_over_its_range(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    let before = content(&folder);
+    // By the right button.
+    bench.opens_the_menu_of("width");
+    assert_eq!(offers(&mut bench, "width"), [false, true, false]);
+    bench.picks("setting-width-play-over");
+    assert!(bench.is_played("width"));
+    bench.made();
+    assert!(near(bench.width(), 0.5), "{}", bench.width());
+    bench.plays_on(2000);
+    assert!(played_at(bench.width(), 3.0), "{}", bench.width());
+    // While it plays, the same menu stops it.
+    bench.opens_the_menu_of("width");
+    assert_eq!(offers(&mut bench, "width")[1..], [false, true]);
+    bench.picks("setting-width-play-stop");
+    assert!(!bench.is_played("width"));
+    bench.made();
+    assert!(near(bench.width(), 1.0), "{}", bench.width());
+    // By the keys, on a line where the keyboard is: the slider that was just moved.
+    bench.drags("width", &[0.4]);
+    let tried = bench.choices();
+    bench.press("shift-f10");
+    assert!(bench.sees("setting-width-play-over"));
+    bench.picks("setting-width-play-over");
+    assert!(bench.is_played("width"));
+    bench.stops("width");
+    bench.made();
+    assert_eq!(bench.choices(), tried);
+    // The keyboard is where it was.
+    bench.settle();
+    bench.press("menu");
+    assert!(bench.sees("setting-width-play-over"));
+    bench.press("escape");
+    assert_eq!(content(&folder), before);
+}
+
+#[gpui_kit::test]
+fn space_on_a_line_plays_it_as_before(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.drags("width", &[0.4]);
+    let tried = bench.choices();
+    bench.tap("space");
+    assert!(bench.is_played("width"));
+    bench.plays_on(1000);
+    assert!(played_at(bench.width(), 1.75), "{}", bench.width());
+    bench.tap("space");
+    assert!(!bench.is_played("width"));
+    bench.made();
+    assert_eq!(bench.choices(), tried);
+}
+
+#[gpui_kit::test]
+fn a_setting_that_plays_has_its_stop_on_its_line(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let line = bench.bounds("setting-width-line");
+    let track = bench.bounds("setting-width-track");
+    bench.plays("width");
+    bench.settle();
+    assert!(bench.sees("setting-width-play"));
+    assert_eq!(bench.label("setting-width-play"), "Stop Width (Space)");
+    // At the end of its line, where it was kept: nothing moved for it.
+    let stop = bench.bounds("setting-width-play");
+    assert!(line.contains(&stop.center()), "{stop:?} out of {line:?}");
+    assert_eq!(bench.bounds("setting-width-line"), line);
+    assert_eq!(bench.bounds("setting-width-track"), track);
+    // It stops, and the square goes with it.
+    bench.stops("width");
+    bench.settle();
+    assert!(!bench.sees("setting-width-play"));
+    assert_eq!(bench.bounds("setting-width-track"), track);
+}
+
+#[gpui_kit::test]
+fn a_setting_without_its_two_limits_has_no_such_menu(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    // A switch has no range to go over.
+    bench.opens_the_menu_of("foot");
+    assert_eq!(offers(&mut bench, "foot"), [false; 3]);
+    bench.press("escape");
+    // Nor has a number that has no most.
+    let open = STOOL.replace("{ min = 0.5, max = 3 }", "{ min = 0.5 }");
+    let (mut bench, _) = stool(&open, cx);
+    bench.opens_the_menu_of("width");
+    assert_eq!(offers(&mut bench, "width"), [false; 3]);
+    bench.tap("space");
+    assert!(!bench.is_played("width"));
 }
