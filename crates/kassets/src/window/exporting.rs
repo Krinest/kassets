@@ -12,7 +12,7 @@ use kassets_core::exports::{
 use kassets_core::project::root_of;
 use kassets_core::solids::Detail;
 use kassets_core::variants::{Variant, Variants};
-use kassets_core::{Folder, Limits, export, glb, is_fbx, zones};
+use kassets_core::{Folder, Limits, export, glb, zones};
 use kassets_render::{Scripts, Unread};
 use kassets_script::{Asked, Shown};
 
@@ -374,34 +374,14 @@ pub fn write(
             return Ok(None);
         };
         let made = made.map_err(|error| not_made(&error))?;
-        let origins = Origins {
-            exports: &exports,
-            variant: variant.as_ref(),
-        };
-        let file_of = || -> Result<(String, bool), String> {
-            match order {
-                Order::Again { row, .. } => Ok((row.file.clone(), true)),
-                Order::New(wanted) => Ok((wanted.file(&origins, &made.script)?, wanted.is_named())),
-            }
-        };
-        // Only a script of one picture needs to know first where it goes, as an FBX does not hold
-        // it: the others say what is wrong in the order of before.
-        let early: Option<(String, bool)> = match made.made.picture {
-            Some(_) => Some(file_of()?),
-            None => None,
-        };
         // By the same door as the command line: the settings that share its picture are run first,
         // and it is made from what they read too.
-        let to_fbx = early
-            .as_ref()
-            .is_some_and(|(file, _)| is_fbx(Path::new(file)));
-        let wanted = (!to_fbx).then_some(made.made.picture).flatten();
         let run = |asked: &Asked| match scripts.make(folder, script, asked, go_on) {
             Some(Ok(it)) => Ok((it.made, it.files)),
             Some(Err(error)) => Err(not_made(&error)),
             None => Err("it is not wanted any more".to_owned()),
         };
-        let runs = picture::Runs::of((wanted, &made.made.sharing), detail, run);
+        let runs = picture::Runs::of((made.made.picture, &made.made.sharing), detail, run);
         if !go_on() {
             return Ok(None);
         }
@@ -441,21 +421,24 @@ pub fn write(
                 let seen = export::as_seen(&model, &looks, &project, &Limits::default());
                 let mut seen = seen.map_err(|error| sentence(&error.to_string()))?;
                 seen.say_labels(&made.made.made_of);
-                if made.made.picture.is_some() {
-                    seen.lost.push(sentence(picture::NOT_IN_FBX));
-                } else if !made.made.numbers.is_empty() {
+                if !made.made.numbers.is_empty() {
                     seen.lost.push(sentence(picture::NO_NUMBERS));
                 }
                 (seen, not_there, picture::Beside::new())
             }
         };
-        let (file, is_named) = match early {
-            Some(early) => early,
-            None => file_of()?,
-        };
-        let (file, before) = match order {
-            Order::Again { row, .. } => (file, Some(row.export.clone())),
-            Order::New(_) => exports.target(&origin, &file, is_named).map_err(said)?,
+        let (file, before, is_named) = match order {
+            Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone()), true),
+            Order::New(wanted) => {
+                let origins = Origins {
+                    exports: &exports,
+                    variant: variant.as_ref(),
+                };
+                let file = wanted.file(&origins, &made.script)?;
+                let target = exports.target(&origin, &file, wanted.is_named());
+                let (file, before) = target.map_err(said)?;
+                (file, before, wanted.is_named())
+            }
         };
         if !go_on() {
             return Ok(None);
