@@ -374,6 +374,10 @@ pub struct Over {
     pub value: Value,
     /// What the model has, in the same unit.
     pub has: Value,
+    /// For a piece apart, the part of the piece it is the nearest to: with its own, it tells it from
+    /// another.
+    #[serde(skip)]
+    pub nearest: Option<String>,
 }
 
 /// What the limits ask of a model beside its [`Facts`]. With them, it is judged again without being
@@ -606,6 +610,7 @@ impl Line {
             line: self.number,
             value: self.value(),
             has,
+            nearest: None,
         };
         Finding {
             limit: Some(Box::new(over)),
@@ -735,7 +740,10 @@ impl Line {
                 self.words(),
                 self.whose()
             );
-            let finding = self.finding(what, floating.far.into());
+            let mut finding = self.finding(what, floating.far.into());
+            if let Some(over) = &mut finding.limit {
+                over.nearest = Some(path(floating.nearest).to_owned());
+            }
             findings.push(finding.about(Some(part.to_owned()), None));
         }
         if count > MOST_APART {

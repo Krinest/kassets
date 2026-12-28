@@ -224,9 +224,14 @@ impl Tries<'_> {
 
 /// Whether two findings say the same thing of the same place, whatever the numbers.
 fn is_same(one: &Finding, other: &Finding) -> bool {
-    // A limit is named once, by the first that goes over it, whichever part it is then.
+    // A limit is named once, by the first that goes over it, whichever part it is then. A piece apart
+    // is one thing to mend each, by its part and the part it is the nearest to.
     if let (Some(limit), Some(same)) = (&one.limit, &other.limit) {
-        return limit.line == same.line && one.object.is_some() == other.object.is_some();
+        let is_piece = limit.nearest.is_some() || same.nearest.is_some();
+        let is_same_piece = one.object == other.object && limit.nearest == same.nearest;
+        return limit.line == same.line
+            && one.object.is_some() == other.object.is_some()
+            && (!is_piece || is_same_piece);
     }
     let is_with_same = match (&one.conflict, &other.conflict) {
         (Some(one), Some(other)) => one.object == other.object && one.material == other.material,
