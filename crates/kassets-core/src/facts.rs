@@ -427,6 +427,7 @@ fn sources(
                         settings,
                         variant,
                         file,
+                        ..
                     } = &made_of.sources[source];
                     let script = relative(folder, script);
                     let file = file.as_ref().map(|file| relative(folder, file));

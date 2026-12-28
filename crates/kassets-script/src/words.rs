@@ -1,5 +1,6 @@
 //! How things are said in the errors.
 
+pub use kassets_core::declared::{plain, quoted};
 use mlua::Value;
 
 use crate::things::{Model, Paint, Part, Settings, Shape};
@@ -58,15 +59,6 @@ pub fn or_which<'a>(written: &str, all: impl IntoIterator<Item = &'a str> + Clon
     format!(": there are {}{end}", names.join(", "))
 }
 
-/// A text of the script in a sentence.
-pub fn quoted(text: &str) -> String {
-    const SHOWN: usize = 60;
-    match text.char_indices().nth(SHOWN) {
-        Some((end, _)) => format!("{:?}…", &text[..end]),
-        None => format!("{text:?}"),
-    }
-}
-
 /// The key of a table, in a sentence.
 pub fn key(key: &Value) -> String {
     match key {
@@ -74,19 +66,6 @@ pub fn key(key: &Value) -> String {
         Value::Integer(number) => number.to_string(),
         Value::Number(number) => plain(*number),
         other => kind_of(other).to_owned(),
-    }
-}
-
-/// A number without the digits that nobody wrote.
-pub fn plain(v: f64) -> String {
-    if v.is_nan() {
-        "not a number".to_owned()
-    } else if v.is_infinite() {
-        "infinite".to_owned()
-    } else if v == 0.0 || (1e-5..1e15).contains(&v.abs()) {
-        ((v * 1e6).round() / 1e6).to_string()
-    } else {
-        format!("{v:e}")
     }
 }
 

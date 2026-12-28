@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::Model;
 use crate::changes::Given;
+use crate::declared::Setting;
 
 /// A model of a script, with the settings that it was given.
 #[derive(Clone, Debug)]
@@ -25,6 +26,42 @@ pub struct Source {
     /// The real path of the file it is, for one that `ka.file` gives. `script` and `line`
     /// are then where it is asked for.
     pub file: Option<Arc<Path>>,
+    /// Every setting of its script, with the value it was made with. Empty for a file. The parts
+    /// are cloned with their source: it is shared.
+    pub made_with: Arc<MadeWith>,
+}
+
+/// The settings that a script declares, with the values one model of it was made with: those of its
+/// first occurrence, whose source says the same.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MadeWith {
+    /// In the order and the groups of the script. The models of one script share them.
+    pub settings: Arc<[Setting]>,
+    /// Those of each setting, in the same order.
+    pub values: Vec<MadeValue>,
+}
+
+/// The value of a setting for one model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MadeValue {
+    pub value: Given,
+    /// Whether its script asked for it: one that was not read changed nothing.
+    pub is_read: bool,
+    pub from: ValueFrom,
+}
+
+/// Where the value of a setting comes from. That it was computed from a setting of the model that placed
+/// it is not known: the line that placed it says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ValueFrom {
+    /// Written between the braces of `:make`, or given to the script that was run. It comes over the
+    /// variant.
+    Given,
+    /// From the variant that was given.
+    Variant,
+    /// As its script writes it.
+    Script,
 }
 
 /// The sources of the parts of a model. Nothing for a file.

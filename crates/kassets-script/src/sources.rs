@@ -72,6 +72,7 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
                     settings,
                     variant,
                     file,
+                    made_with: Arc::default(),
                 });
             }
             known.insert(occurrence, rank);
