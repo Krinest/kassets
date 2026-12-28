@@ -438,7 +438,7 @@ fn a_variant_with_a_texture_and_a_pattern_moves_no_set() {
         "export",
         "crate.luau",
         "--variant",
-        "kassets/variants/striped-1a2b.toml",
+        "Striped",
         "--to",
         "striped.glb",
     ]);
