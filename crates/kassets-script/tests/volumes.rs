@@ -693,8 +693,8 @@ fn a_shape_of_too_many_corners_is_refused_and_says_what_to_do() {
 
 #[test]
 fn a_flat_shape_has_no_convex_form_and_is_refused() {
-    // A disc of no thickness, turned: its points are in one plane, as near as a rounding puts them.
-    let disc = "ka.turned({ { 0.5, 0 }, { 0, 0 } }, { sides = 24 }):turn('x', 30):move(2, 0, 0)";
+    // A plate of 10 µm, turned: thinner than what is near, 15 µm for a shape that reaches 2.5 m.
+    let disc = "ka.extruded(ka.ring(1, 1, 0), 0.00001):turn('x', 30):move(2, 0, 0)";
     model_of(&format!(
         "return ka.part('sign', {{ ka.volume('flat', {disc}) }})"
     ));
