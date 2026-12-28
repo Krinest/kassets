@@ -678,7 +678,8 @@ fn the_convex_form_holds_every_point_of_the_shape() {
                 .map(|[a, b, c]| a.dot(b.cross(c)) / 6.0)
                 .sum::<f64>()
         };
-        assert!(room(&hull.mesh) >= room(&plain.mesh) - 1e-9, "{shape}");
+        // Less by what the grid moves its corners by: half a step, some 2 µm at 40 m.
+        assert!(room(&hull.mesh) >= room(&plain.mesh) - 1e-5, "{shape}");
         assert!(signed(&hull.mesh) > 0.0, "{shape}");
     }
 }
