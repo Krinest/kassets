@@ -1,5 +1,6 @@
 //! The export of a script that asks for one picture: see `docs/one-picture.md`.
 
+#[allow(dead_code)]
 mod common;
 
 use std::fs;
