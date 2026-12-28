@@ -78,6 +78,10 @@ pub struct Occurrence {
     pub variant: Option<Rc<Placed>>,
     /// The name of the part when `make` gave it back: the changes of the variant go from it.
     pub name: Rc<str>,
+    /// Those of its model, which all its calls share.
+    pub declared: Rc<[Rc<Setting>]>,
+    /// The value of each of them, read or not once the run is over.
+    pub values: Rc<Vec<Valued>>,
 }
 
 /// A variant that a call was given.
@@ -220,7 +224,7 @@ pub struct Model(pub Rc<Making>);
 
 /// How a model is made.
 pub struct Making {
-    pub settings: Vec<Rc<Setting>>,
+    pub settings: Rc<[Rc<Setting>]>,
     /// What its script says it is. None for a file, and for a script that says nothing.
     pub kind: Option<ModelKind>,
     /// None for a file, whose part Kassets makes.

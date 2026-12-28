@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::facts::{Facts, SourceFacts};
-use kassets_core::made_of::MadeOf;
+use kassets_core::made_of::{MadeOf, ValueFrom};
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Reading};
@@ -27,6 +27,9 @@ use crate::output::{Code, Failure, shown};
 
 /// How many words of a choice the text says.
 const MOST_WORDS: usize = 8;
+
+/// How many settings that a source was not given the text says.
+const MOST_NOT_GIVEN: usize = 8;
 
 pub struct Script {
     runnable: Runnable,
@@ -317,6 +320,27 @@ pub fn given(source: &SourceFacts) -> String {
     let settings = source.settings.iter();
     let settings = settings.map(|(name, value)| format!("{name} = {}", typed(value)));
     variant.chain(settings).collect::<Vec<_>>().join(", ")
+}
+
+/// What a model was not given, on one line: each other setting of its script with its value, `(variant)`
+/// after one that its variant gives. The first ones only: a script may have a thousand.
+pub fn not_given(source: &SourceFacts) -> String {
+    let made_with = &source.made_with;
+    let all = made_with.settings.iter().zip(&made_with.values);
+    let others = all.filter(|(_, made)| made.from != ValueFrom::Given);
+    let count = others.clone().count();
+    let said = others.take(MOST_NOT_GIVEN).map(|(setting, made)| {
+        let from = match made.from {
+            ValueFrom::Variant => " (variant)",
+            ValueFrom::Given | ValueFrom::Script => "",
+        };
+        format!("{} = {}{from}", setting.name, typed(&made.value))
+    });
+    let mut said = said.collect::<Vec<_>>().join(", ");
+    if count > MOST_NOT_GIVEN {
+        said.push_str(&format!(" and {} more", count - MOST_NOT_GIVEN));
+    }
+    said
 }
 
 /// The rows of the settings in the text of `inspect`: the title of a group, or the cells of a
