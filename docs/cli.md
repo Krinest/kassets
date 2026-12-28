@@ -1063,7 +1063,7 @@ Each of `takes` and of `options` has:
 | Field | |
 |---|---|
 | `name`, `says` | Its name, and a sentence |
-| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, `values` (those of settings, by their names), or `picture` (`{ density = 512 }`) |
+| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, `values` (those of settings, by their names), or `picture` (`{ density = 512, settings = { { lid = true } }, distances = 128 }`) |
 | `needed` | `false` when it may be left out |
 | `unit` | `m`, `degrees` or `null` |
 | `min`, `max` | The limits of a `number`, of each of the `numbers`, or of a `whole`. `null` for the others |
@@ -1084,7 +1084,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
 | `kind` | What the script [says it is](assemblies.md#what-a-script-says-it-is): `asset` or `assembly`. `null` for a file, and for a script that says nothing |
-| `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles`, `not_laid`, `islands`, and `distances`: their `texels_by_metre`, `reach` in metres, `width` and `height`, or why they are `not_painted`. `null` for a file, and for a script that asks none. No export writes it yet |
+| `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles` (of the settings shown), `not_laid`, `shared` (`false` when the settings shown are not among those that share it, and the picture is their own), `islands`, and `distances`: their `texels_by_metre`, `reach` in metres, `width` and `height`, or why they are `not_painted`. The distances are those of all the settings that share the picture, so that the reach and the size are those of the shared picture; the picture of its own has those of its model alone. `null` for a file, and for a script that asks none. No export writes it yet |
 | `picture.width`, `height` | In texels, powers of two. `null` when the islands are not laid |
 | `picture.on_triangles` | The percent of its texels whose middle is on a triangle, to a tenth. `null` when they are not counted: past 400 million looks, or when the islands are not laid |
 | `picture.not_laid` | Why its islands are not laid, or `null` |
@@ -1099,7 +1099,9 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
 | `parts` | `path` (identifies the part, after another export too), `name`, `label` (the text that a script gives [to read beside the name](assemblies.md#the-label), or `null`), `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys), `source` (the place in `sources` of the model that gave it, or `null` for a part that `:make` did not give) |
 | `parts[].box` | The box around its own triangles, in its own coordinates and unit: `min` and `max`, each `[x, y, z]`. `null` without any |
-| `parts[].volume` | The [volume](assemblies.md#points-pivots-what-comes-off-volumes) that it carries: `[width, height, depth]` in metres, to the micrometre, once its size is corrected and with that of what holds it. `null` without one |
+| `parts[].volume` | The [volume](assemblies.md#points-pivots-what-comes-off-volumes) that it carries: `[width, height, depth]` in metres, to the micrometre, once its size is corrected and with that of what holds it, those of the box around another shape. `null` without one |
+| `parts[].volume_triangles` | Those of a volume that is not a box, which no other count holds. `null` for a box, and without a volume |
+| `parts[].volume_corners` | The places where the triangles of such a volume meet, each once, as an engine counts the corners of [a convex form](assemblies.md#the-convex-form). `null` for a box, and without a volume |
 | `sources` | What a script is made of, itself first: see below. `null` for a file |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |

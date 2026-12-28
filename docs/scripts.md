@@ -227,6 +227,12 @@ says is not exported again until Kassets is updated.
 [as it is today](design.md#the-description-of-a-model), and the words of [the changes](changes.md#the-settings)
 for a material.
 
+**A point faces +Z**, as the front of a model does, and what is attached to it takes the turn of the point: a lamp, a
+door or a hand looks where its +Z goes, after a `:turn` or a `:mirror` as well. [The window](window.md#points-and-pivots)
+draws it as an arrow. In Unity, with the settings that it gives to an FBX by itself, X is mirrored and Z stays: the
+forward of the object is the +Z of the point. With `Bake Axis Conversion` on, or another rule of import, the model is
+turned by half a circle, and it is the -Z. A GLB is left to its reader.
+
 **Everything is a value.** `:move` gives another shape and leaves the first as it is, so one armrest makes
 two. What is done is done in the order it is written.
 
@@ -259,11 +265,11 @@ two. What is done is done in the order it is written.
 
 | Parts and materials | |
 |---|---|
-| `ka.model({ version, settings, kind, picture, make })` | The model. `make` takes the settings and gives one part. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `picture = { density = 512 }` asks for [one picture](one-picture.md) of so many texels by metre: `ka inspect` lays it and `ka validate` judges it, and no export writes it yet. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it |
+| `ka.model({ version, settings, kind, picture, make })` | The model. `make` takes the settings and gives one part. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it and `ka validate` judges it, and no export writes it yet. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
 | `ka.part(name, list)` | A part, and what it holds: shapes and parts |
 | `ka.point(name)` | A part that holds nothing: a place to attach something to |
-| `ka.volume(name, width, height, depth)` | A point that carries a box around it, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes) |
-| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout` |
+| `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it |
+| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength` |
 
 | Shapes | |
 |---|---|
@@ -314,6 +320,12 @@ two. What is done is done in the order it is written.
   `opacity`, better drawn as a thin closed box than as an open skin: it is seen from both sides, once from
   each. A wire mesh or a worn mark on a floor is `cutout`. A hole one can put a hand in is a hole of
   `ka.extruded`.
+- **`glow`** is the colour of the light that a material gives off, as a lamp or a screen does, written as a `tint`
+  is. **`strength`**, from 0 to 1000, is how strong it is: 1 without saying it, and over 1 for a light that dazzles,
+  which a GLB says in `KHR_materials_emissive_strength` and an FBX in `EmissiveFactor`. `strength` without `glow` is an
+  error. A material that says no `glow` is the same as before, to the byte. The light is its own: it does not fall
+  on what is around, and there is no halo, nor a picture that says where it glows. A lamp that is on or off is a
+  setting, `ka.switch("lit", false)`, that gives its part one material or the other.
 - The function of `:warp` only gives back numbers. A shape, a part or a material that is made in it is an error.
 - Options and lists are plain ones: a name that is not known, a hole in a list or a metatable is an error.
 
@@ -321,6 +333,47 @@ two. What is done is done in the order it is written.
 nothing. Two parts of the same name in the same place are `leg` and `leg#2`, as in a file; `ka inspect` and
 `ka validate` say it, since their order alone tells them apart. A name is one line of 100 letters at most, without `/`, `#`
 nor `~`, which [the path of a part](changes.md) is written with.
+
+### A setting that moves
+
+A part turns around its pivot, the origin it was made around. To judge how a setting moves the model,
+[the window plays it](window.md#playing-a-setting): from its `min` to its `max` and back, until it is
+stopped. The script says nothing more. [`barrier.luau`](scripts/barrier.luau), whole:
+
+```lua
+--!strict
+-- A barrier: an arm that a setting raises, and at its end a sign that hangs level.
+
+local white = ka.material("white", { tint = "#e8e6df", roughness = 0.5 })
+local red = ka.material("red", { tint = "#b3302b", roughness = 0.45 })
+local steel = ka.material("steel", { tint = "#8d9096", roughness = 0.35, metallic = 1 })
+local HIGH, LONG = 0.95, 2.4
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.angle("open", 0, { min = 0, max = 90, note = "How far the arm is raised" }),
+	},
+
+	make = function(s)
+		local post = ka.box(0.16, HIGH, 0.16, { round = 0.01 }):move(0, HIGH / 2, 0):paint(steel)
+		-- Made around its pivot, where it hangs: turned back as much as the arm is turned, it stays level.
+		local sign = ka.part("sign", { ka.box(0.36, 0.36, 0.02, { round = 0.005 }):move(0, -0.24, 0):paint(red) })
+		-- Made around its pivot too, the hinge at the top of the post.
+		local arm = ka.part("arm", {
+			ka.box(LONG, 0.07, 0.07, { round = 0.005 }):move(LONG / 2, 0, 0):paint(white),
+			sign:turn("z", -s.open):move(LONG - 0.05, 0, 0.06),
+		})
+		return ka.part("barrier", { ka.part("post", { post }), arm:turn("z", s.open):move(0, HIGH, 0) })
+	end,
+})
+```
+
+- **A part that stays level is turned back as much**, inside the one that turns: the sign hangs from the end
+  of the arm, and is turned the other way.
+- How long a movement takes in a game is said by the game: the window takes 2 seconds each way, slow at both
+  ends, and keeps nothing of it.
 
 ### The shapes
 

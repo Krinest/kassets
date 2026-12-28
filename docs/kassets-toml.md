@@ -249,6 +249,7 @@ and in which format. It is written by hand: no command writes it.
 |---|---|
 | `models` | The folder of the models, from the root of the project: `"../Assets/Models"`. Without it, a model is beside its script |
 | `format` | `"glb"` or `"fbx"`. Without it, a GLB. It counts without `models` too |
+| `volumes` | `"meshes"`: each [volume](assemblies.md#points-pivots-what-comes-off-volumes) is written as a plain mesh, under the part that holds it, with the name that the script gave it. Without it, as before: a box is a point with its sides, another shape a point with its name |
 
 - **Each script has a folder of its own** there, after the folders of the scripts: `parts/tyre/Tyre.luau` goes to
   `<models>/parts/Tyre/Tyre.fbx`. A last folder that has the name of the script, letter case aside, is not repeated.
@@ -282,13 +283,22 @@ and in which format. It is written by hand: no command writes it.
 - The Undo of the window takes back what an export wrote, but for a picture that the record of another export lists:
   it stays.
 - `--to` still names any file. Out of the project and of the folder of the models, it has no record.
+- **The volumes are written as the line says** in every file of the project, `--to` included. The rule of names of an
+  engine is the one the script writes, `col_body_1`: Kassets adds nothing to a name, whatever the part above is called,
+  and has no pattern of its own. Two volumes of one name under one part are then refused, on the line of the script
+  when it is known, and nothing is written: the name is what tells them apart. Without the line, a name is a name, as
+  for the parts.
+- **The line is in the number of an export**: one that comes or goes makes the models out of date, and `--all` writes
+  them again. Without it, an export keeps its number and its bytes.
 - **When the line comes in a project that already exports beside its scripts**, the next `ka export` of a script
   writes in the folder of the models. The file of before stays where it is, and it is said once, when it is there:
   nothing is moved, and nothing is taken away. Both have a record, and `--all` keeps both up to date: the file of before goes with its
   record once it is no longer used.
 - **When the table is not understood**, a model that nobody names is not written, and it is said with the line: a
-  line that is not one of these, a folder that is not a text, or a format that is neither. `--to` still writes, and
-  the records of a folder of the models out of the project are not understood meanwhile.
+  line that is not one of these, a folder that is not a text, a format that is neither, or `volumes` that is not
+  `"meshes"`. `--to` still writes a model without volumes; one that has some is refused, as they would be written as
+  points without a word. `--all` says of no export that it is out of date, and writes none again: whether it is,
+  nobody can tell. The records of a folder of the models out of the project are not understood meanwhile.
 - A record says a file of the folder of the models from the root of the project, `../Assets/Models/parts/Tyre/Tyre.fbx`
   when it is out of it. It is understood only under the folder that the table names now: a record that says any
   other place out of the project leads to nothing, and is not understood.

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use kassets_core::distances::DISTANCES;
-use kassets_core::layout::DENSITIES;
+use kassets_core::layout::{DENSITIES, MOST_SHARING};
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail, Refusal, grouped};
 use mlua::{Lua, Table, Value};
@@ -225,16 +225,24 @@ impl Call {
         let called = of.called();
         let mut taken = Vec::new();
         let mut given = given.iter();
+        let mut early = None;
         for entry in of.takes {
             let value = given.next().unwrap_or(&Value::Nil);
             if value.is_nil() && !entry.needed {
                 continue;
             }
+            // The options may come where a number that may be left out would be, and the others are
+            // left out: ka.volume(name, shape, { convex = true }).
+            let is_number = matches!(entry.kind, Kind::Number { .. } | Kind::Whole { .. });
+            if value.is_table() && is_number && !entry.needed && !of.options.is_empty() {
+                early = Some(value);
+                break;
+            }
             let what = format!("the {} of {called}", entry.name);
             taken.push((entry.name, take(&entry.kind, value, &what, bench)?));
         }
         if !of.options.is_empty() {
-            let options = given.next().unwrap_or(&Value::Nil);
+            let options = early.or_else(|| given.next()).unwrap_or(&Value::Nil);
             take_options(of, options, &called, bench, &mut taken)?;
         }
         if given.any(|value| !value.is_nil()) {
@@ -488,13 +496,36 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             for pair in picture.pairs::<Value, Value>() {
                 let (name, _) = pair.map_err(|error| Said::of(&error))?;
                 let is_known = matches!(&name, Value::String(name)
-                    if ["density", "distances"].contains(&&*name.to_string_lossy()));
+                    if ["density", "settings", "distances"].contains(&&*name.to_string_lossy()));
                 if !is_known {
                     let name = key(&name);
-                    let what =
-                        format!("{what} has no {name}: it takes \"density\" or \"distances\"");
+                    let what = format!(
+                        "{what} has no {name}: it takes \"density\", \"settings\" and \"distances\""
+                    );
                     return Err(Said::failed(what));
                 }
+            }
+            let settings: Value = picture
+                .raw_get("settings")
+                .map_err(|error| Said::of(&error))?;
+            if !settings.is_nil() {
+                let what = format!("\"settings\" of {what}");
+                let Value::Table(list) = &settings else {
+                    let is = kind_of(&settings);
+                    return Err(Said::failed(format!(
+                        "{what} is {is}: a list of settings is asked for, as {{ {{ width = 0.5 }} }}"
+                    )));
+                };
+                is_plain(list, &what)?;
+                each_of(list, &what, MOST_SHARING, bench, |at, values| {
+                    let Value::Table(values) = &values else {
+                        let is = kind_of(&values);
+                        return Err(Said::failed(format!(
+                            "thing {at} of {what} is {is}: settings are asked for, as {{ width = 0.5 }}"
+                        )));
+                    };
+                    is_plain(values, &what)
+                })?;
             }
             let density: Value = picture
                 .raw_get("density")
@@ -506,27 +537,18 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
                     "{what} needs \"density\": how many texels a metre has, from {min} to {max}"
                 )));
             }
-            let density = take(
-                &Kind::Whole { min, max },
-                &density,
-                &format!("\"density\" of {what}"),
-                bench,
-            )?;
-            // The texels by metre of the picture of the distances, after them when they are said.
+            let what_density = format!("\"density\" of {what}");
+            take(&Kind::Whole { min, max }, &density, &what_density, bench)?;
+            // The texels by metre of the picture of the distances, when they are said.
             let distances: Value = picture
                 .raw_get("distances")
                 .map_err(|error| Said::of(&error))?;
-            let mut numbers = vec![density];
             if !distances.is_nil() {
                 let [min, max] = DISTANCES.map(f64::from);
                 let what = format!("\"distances\" of {what}");
-                numbers.push(take(&Kind::Whole { min, max }, &distances, &what, bench)?);
+                take(&Kind::Whole { min, max }, &distances, &what, bench)?;
             }
-            let numbers = numbers.into_iter().map(|taken| match taken {
-                Taken::Number(number) => number,
-                _ => 0.0,
-            });
-            Taken::Numbers(numbers.collect())
+            Taken::Value(value.clone())
         }
         Kind::Material => {
             if kind_of(value) != kind.says() {
@@ -534,6 +556,11 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             }
             Taken::Value(value.clone())
         }
+        Kind::ShapeOrSize { min, max } => match number_of(value) {
+            Some(number) => Taken::Number(within(number, Unit::Metres, *min, *max, what)?),
+            None if kind_of(value) == "a shape" => Taken::Value(value.clone()),
+            None => return Err(wrong()),
+        },
         Kind::Things
         | Kind::Settings
         | Kind::Words

@@ -1671,3 +1671,265 @@ fn without_the_line_nothing_changes() {
     ended(&output, 0);
     assert_eq!(document(&output)["file"], "furniture/stool.fbx");
 }
+
+/// A bench, with what an engine collides with, named by the rule of that engine, and the room it takes.
+const BENCH: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('bench', {
+		ka.box(1, 0.05, 0.3):move(0, 0.4, 0),
+		ka.volume('col_seat', ka.box(1, 0.05, 0.3):move(0, 0.4, 0)),
+		ka.volume('col_leg', ka.turned({ { 0.03, 0 }, { 0.03, 0.4 }, { 0, 0.4 } }):move(-0.45, 0, 0)),
+		ka.volume('reach', 1.2, 0.6, 0.5):move(0, 0.3, 0),
+	})
+end })
+";
+
+/// The same with boxes alone, as before a volume could be another shape.
+const BOXES: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('bench', {
+		ka.box(1, 0.05, 0.3):move(0, 0.4, 0),
+		ka.volume('col_seat', 1, 0.05, 0.3):move(0, 0.4, 0),
+		ka.volume('reach', 1.2, 0.6, 0.5):move(0, 0.3, 0),
+	})
+end })
+";
+
+const MESHES: &str = "[export]\nvolumes = \"meshes\"\n";
+
+/// The JSON of a GLB.
+fn glb_json(bytes: &[u8]) -> Value {
+    let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    serde_json::from_slice(&bytes[20..20 + length]).unwrap()
+}
+
+/// The nodes of a GLB, by their names.
+fn nodes(json: &Value) -> BTreeMap<String, Value> {
+    let nodes = json["nodes"].as_array().unwrap().iter();
+    let named = nodes.map(|node| (node["name"].as_str().unwrap().to_owned(), node.clone()));
+    named.collect()
+}
+
+#[test]
+fn volumes_are_written_as_meshes_when_the_project_says_so() {
+    let workshop = Workshop::new();
+    workshop.put("furniture/bench.luau", BENCH);
+    let export = ["export", "furniture/bench.luau", "--json"];
+    ended(&workshop.run(&export), 0);
+    let (_, record) = workshop.record("furniture/bench.glb");
+    let before = fs::read(workshop.at("furniture/bench.glb")).unwrap();
+
+    // The line makes the export out of date: what it writes is another file.
+    workshop.put("kassets.toml", MESHES);
+    workshop.assert_state("out_of_date", 1);
+    let output = workshop.run(&export);
+    ended(&output, 0);
+    assert_eq!(document(&output)["lost"], json!([]));
+    assert_ne!(workshop.record("furniture/bench.glb").1, record);
+    let bytes = fs::read(workshop.at("furniture/bench.glb")).unwrap();
+    assert_ne!(bytes, before);
+    workshop.assert_state("up_to_date", 0);
+
+    // Each one is a plain mesh under the part that holds it, with the name that the script gave it,
+    // no material, and the mark that another tool passes over.
+    let json = glb_json(&bytes);
+    let nodes = nodes(&json);
+    let meshes = json["meshes"].as_array().unwrap();
+    assert_eq!(meshes.len(), 4, "the bench and its three volumes");
+    let names: Vec<&String> = nodes.keys().collect();
+    assert_eq!(names, ["bench", "col_leg", "col_seat", "reach"]);
+    for name in ["col_seat", "col_leg", "reach"] {
+        let node = &nodes[name];
+        assert_eq!(node["extras"], json!({ "kassets_volume": true }), "{name}");
+        let mesh = &meshes[node["mesh"].as_u64().unwrap() as usize];
+        let primitives = mesh["primitives"].as_array().unwrap();
+        assert!(
+            primitives.iter().all(|it| it["material"].is_null()),
+            "{name}"
+        );
+    }
+    let children = nodes["bench"]["children"].as_array().unwrap();
+    assert_eq!(children.len(), 3);
+
+    // The same in an FBX: Kassets reads them as volumes again.
+    let fbx = "furniture/bench.fbx";
+    let output = workshop.run(&[&export[..], &["--to", fbx]].concat());
+    ended(&output, 0);
+    let bytes = fs::read(workshop.at(fbx)).unwrap();
+    let has = |word: &str| bytes.windows(word.len()).any(|it| it == word.as_bytes());
+    assert!(has("KassetsVolume") && has("col_seat") && has("col_leg"));
+    let output = workshop.run(&["inspect", fbx, "--json"]);
+    ended(&output, 0);
+    let read = document(&output);
+    let parts = read["parts"].as_array().unwrap();
+    let carried = parts.iter().filter(|it| it["volume"].is_array());
+    assert_eq!(carried.count(), 3, "{read}");
+    assert_eq!(read["triangles"], json!(12));
+}
+
+#[test]
+fn without_the_line_nothing_more_is_drawn_by_another_tool() {
+    const NAMED: &str = "a volume that is not a box is written as its name alone: \
+                         `volumes = \"meshes\"` in `[export]` writes it as a mesh";
+    let workshop = Workshop::new();
+    workshop.put("furniture/bench.luau", BENCH);
+    let export = ["export", "furniture/bench.luau", "--json"];
+    let output = workshop.run(&export);
+    ended(&output, 0);
+    // Said once, however many there are.
+    assert_eq!(document(&output)["lost"], json!([NAMED]));
+    assert_eq!(text(&output.stderr).matches(NAMED).count(), 1);
+    let json = glb_json(&fs::read(workshop.at("furniture/bench.glb")).unwrap());
+    let nodes = nodes(&json);
+    // The bench alone is drawn: the box is a point with its sides, the others their names.
+    assert_eq!(json["meshes"].as_array().unwrap().len(), 1);
+    // Single numbers, as they always were.
+    let sides = nodes["reach"]["extras"]["kassets_volume"]
+        .as_array()
+        .unwrap();
+    let sides: Vec<f64> = sides.iter().map(|it| it.as_f64().unwrap()).collect();
+    let wanted = [1.2, 0.6, 0.5];
+    assert!(
+        sides.len() == 3
+            && sides
+                .iter()
+                .zip(wanted)
+                .all(|(it, side)| (it - side).abs() < 1e-6),
+        "{sides:?}"
+    );
+    for name in ["col_seat", "col_leg"] {
+        let node = &nodes[name];
+        assert!(node["mesh"].is_null() && node["extras"].is_null(), "{node}");
+    }
+    let fbx = "furniture/bench.fbx";
+    let output = workshop.run(&[&export[..], &["--to", fbx]].concat());
+    ended(&output, 0);
+    assert_eq!(document(&output)["lost"], json!([NAMED]));
+    let output = workshop.run(&["inspect", fbx, "--json"]);
+    ended(&output, 0);
+    let read = document(&output);
+    assert_eq!(read["meshes"], json!(1), "{read}");
+    // A model of boxes alone says nothing.
+    workshop.put("furniture/boxes.luau", BOXES);
+    let output = workshop.run(&["export", "furniture/boxes.luau", "--json"]);
+    ended(&output, 0);
+    assert_eq!(document(&output)["lost"], json!([]));
+
+    // Its file and its record are those of a project that says nothing of the volumes: the line, which
+    // is not there, is in neither.
+    let written = |toml: &str| {
+        let workshop = Workshop::new();
+        workshop.put("kassets.toml", toml);
+        workshop.put("furniture/boxes.luau", BOXES);
+        ended(&workshop.run(&["export", "furniture/boxes.luau"]), 0);
+        let file = fs::read(workshop.at("furniture/boxes.glb")).unwrap();
+        (file, workshop.record("furniture/boxes.glb").1)
+    };
+    let (file, record) = written("");
+    assert_eq!(
+        written("[export]\nformat = \"glb\"\n"),
+        (file.clone(), record)
+    );
+    assert_ne!(written(MESHES).0, file);
+    let said = glb_json(&file);
+    assert_eq!(said["meshes"].as_array().unwrap().len(), 1);
+    let extras = said["nodes"].as_array().unwrap().iter();
+    let extras = extras.filter(|it| !it["extras"].is_null());
+    assert_eq!(
+        extras.count(),
+        2,
+        "the two boxes, as points with their sides"
+    );
+}
+
+#[test]
+fn two_volumes_of_one_name_are_refused() {
+    let workshop = Workshop::new();
+    let twice = BENCH.replace("'col_leg'", "'col_seat'");
+    workshop.put("furniture/bench.luau", &twice);
+    // Without the line, a name is a name, as for the parts.
+    ended(&workshop.run(&["export", "furniture/bench.luau"]), 0);
+    workshop.put("kassets.toml", MESHES);
+    let before = workshop.files();
+    let output = workshop.run(&["export", "furniture/bench.luau", "--json"]);
+    ended(&output, 1);
+    let error = &document(&output)["error"];
+    assert_eq!(error["kind"], "not_written", "{error}");
+    let said = error["message"].as_str().unwrap();
+    assert!(
+        said.contains("two volumes are named \"col_seat\" under \"bench\""),
+        "{said}"
+    );
+    // On the line of the second.
+    assert_eq!(error["line"], json!(5), "{error}");
+    assert_eq!(workshop.files(), before, "nothing is written");
+    // One under another part is no twin.
+    let apart = BENCH.replace(
+        "ka.volume('col_leg',",
+        "ka.part('legs', { ka.volume('col_seat',",
+    );
+    let apart = apart.replace(":move(-0.45, 0, 0)),", ":move(-0.45, 0, 0)) }),");
+    workshop.put("furniture/bench.luau", apart);
+    ended(&workshop.run(&["export", "furniture/bench.luau"]), 0);
+
+    // With `--all`, the others are written.
+    let workshop = Workshop::new();
+    workshop.put("furniture/bench.luau", &twice);
+    workshop.put("furniture/boxes.luau", BOXES);
+    ended(&workshop.run(&["export", "furniture/bench.luau"]), 0);
+    ended(&workshop.run(&["export", "furniture/boxes.luau"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    workshop.put("kassets.toml", MESHES);
+    let bench = fs::read(workshop.at("furniture/bench.glb")).unwrap();
+    let boxes = fs::read(workshop.at("furniture/boxes.glb")).unwrap();
+    let output = workshop.run(&["export", "--all", "--json"]);
+    ended(&output, 1);
+    let all = document(&output);
+    let exports = all["exports"].as_array().unwrap();
+    let of = |file: &str| exports.iter().find(|it| it["file"] == file).unwrap();
+    let refused = of("furniture/bench.glb");
+    assert_eq!(refused["written"], false, "{all}");
+    let said = refused["error"]["message"].as_str().unwrap_or_default();
+    assert!(said.contains("two volumes are named \"col_seat\""), "{all}");
+    assert_eq!(of("furniture/boxes.glb")["written"], true, "{all}");
+    assert_eq!(fs::read(workshop.at("furniture/bench.glb")).unwrap(), bench);
+    assert_ne!(fs::read(workshop.at("furniture/boxes.glb")).unwrap(), boxes);
+}
+
+#[test]
+fn a_table_that_is_not_understood_writes_no_volume_again() {
+    let workshop = Workshop::new();
+    workshop.put("kassets.toml", MESHES);
+    workshop.put("furniture/bench.luau", BENCH);
+    ended(&workshop.run(&["export", "furniture/bench.luau"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    // A mistake in the table: the exports are not out of date for it, and none is written again.
+    workshop.put("kassets.toml", "[export]\nvolumes = \"mesh\"\n");
+    let before = workshop.files();
+    let output = workshop.run(&["export", "--all", "--json"]);
+    ended(&output, 3);
+    let all = document(&output);
+    let export = &all["exports"][0];
+    assert_eq!(export["state"], "unknown", "{all}");
+    assert_eq!(export["written"], false, "{all}");
+    let problem = export["problem"].as_str().unwrap_or_default();
+    assert!(
+        problem.contains("kassets.toml") && problem.contains("line 2"),
+        "{all}"
+    );
+    assert_eq!(workshop.files(), before, "nothing is written");
+
+    // Asked for one file, a model with volumes is refused, as they would be points; one without is
+    // written.
+    let output = workshop.run(&["export", "furniture/bench.luau", "--to", "elsewhere.glb"]);
+    ended(&output, 3);
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("kassets.toml") && said.contains("line 2"),
+        "{said}"
+    );
+    assert_eq!(workshop.files(), before, "nothing is written");
+    let output = workshop.run(&["export", "furniture/stool.luau", "--to", "stool.glb"]);
+    ended(&output, 0);
+    assert!(workshop.at("stool.glb").is_file());
+}

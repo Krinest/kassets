@@ -133,12 +133,15 @@ fn named(entry: &Entry) -> String {
             only(&files.collect::<Vec<_>>())
         }
         Kind::Material => "Material".to_owned(),
+        Kind::ShapeOrSize { .. } => "Shape | number".to_owned(),
         Kind::Function if entry.name == "make" => "(s: Settings) -> Part".to_owned(),
         Kind::Function => {
             "(x: number, y: number, z: number) -> (number, number, number)".to_owned()
         }
         Kind::Values => "Values".to_owned(),
-        Kind::Picture => "{ density: number }".to_owned(),
+        Kind::Picture => {
+            "{ density: number, settings: { Values }?, distances: number? }".to_owned()
+        }
     };
     match (entry.needed, of.contains(" | ")) {
         (true, _) => format!("{name}: {of}"),

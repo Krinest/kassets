@@ -121,6 +121,7 @@ impl Library {
 
     pub(super) fn stop_run(&mut self, asked: &StopRun, cx: &mut Context<Self>) {
         self.loader.stop();
+        self.view.update(cx, |view, cx| view.stop_playing(cx));
         if asked.gives_keys {
             self.take_keys_back(cx);
         }

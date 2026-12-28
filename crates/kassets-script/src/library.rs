@@ -12,6 +12,7 @@ use kassets_core::folder::FolderError;
 use kassets_core::glam::Vec3;
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
+use kassets_core::model::Volume;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
 use kassets_core::{Folder, Role, is_texture, unsaved};
@@ -24,8 +25,8 @@ use crate::files::Used;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence, Paint, Part,
-    Placed, Set, Settings, Shape, Valued, held, no_setting,
+    Carried, Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence,
+    Paint, Part, Placed, Set, Settings, Shape, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -431,15 +432,45 @@ pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     )
 }
 
+/// A box when it is given three lengths, else the shape it is given, which is made with the meshes.
 pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
-    let size = ["width", "height", "depth"].map(|name| call.number(name) as f32);
     let name = call.text("name").unwrap_or_default();
-    part_of(lua, desk, name, Vec::new(), Some(Vec3::from_array(size)))
+    let (height, depth) = (call.maybe("height"), call.maybe("depth"));
+    let carried = match call.maybe("shape") {
+        Some(width) => {
+            let (Some(height), Some(depth)) = (height, depth) else {
+                let what = "a box is given its width, its height and its depth";
+                return Err(call.failed(Said::failed(what)));
+            };
+            if call.value("convex").as_boolean().is_some() {
+                let what = "\"convex\" is only for a shape: a box is convex already";
+                return Err(call.failed(Said::failed(what)));
+            }
+            let size = Vec3::new(width as f32, height as f32, depth as f32);
+            Carried::Given(Volume::Box(size))
+        }
+        None => {
+            if height.is_some() || depth.is_some() {
+                let what = "a shape is given alone: its height and its depth are its own";
+                return Err(call.failed(Said::failed(what)));
+            }
+            let shape = held::<Shape>(&call.value("shape")).ok_or_else(lost)?;
+            let is_convex = call.value("convex").as_boolean() == Some(true);
+            Carried::Shape { shape, is_convex }
+        }
+    };
+    part_of(lua, desk, name, Vec::new(), Some(carried))
 }
 
 /// Counted as they are made: a few parts that hold each other twice would be more than any memory
-/// holds.
-fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>, volume: Option<Vec3>) -> Answer {
+/// holds. What a volume is counts in no triangle that is shown.
+fn part_of(
+    lua: &Lua,
+    desk: &Desk,
+    name: &str,
+    things: Vec<Held>,
+    volume: Option<Carried>,
+) -> Answer {
     desk.bench.keep(ONE)?;
     let (mut parts, mut triangles, mut deep) = (1_u64, 0_u64, 0);
     for thing in &things {
@@ -526,6 +557,7 @@ pub fn named(lua: &Lua, desk: &Desk, call: Call) -> Answer {
 pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let name = call.text("name").unwrap_or_default();
     desk.bench.keep(ONE)?;
+    let strength = call.maybe("strength");
     let mut said = LookSaid {
         pattern: call.maybe("pattern"),
         roughness: call.maybe("roughness"),
@@ -533,6 +565,8 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         // The same material as one that says nothing, under the same key and in the same bytes.
         opacity: call.maybe("opacity").filter(|opacity| *opacity != 1.0),
         cutout: call.maybe("cutout"),
+        // One that says 1 is the one that says nothing, as for the opacity.
+        strength: strength.filter(|strength| *strength != 1.0),
         ..LookSaid::default()
     };
     if let Some(tint) = call.text("tint") {
@@ -542,6 +576,21 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
                 "\"tint\" of ka.material is {tint}: a colour is written \"#8a5a3c\""
             ))
         })?);
+    }
+    if let Some(glow) = call.text("glow") {
+        said.glow = Some(Tint::parse(glow).ok_or_else(|| {
+            let glow = quoted(glow);
+            Said::failed(format!(
+                "\"glow\" of ka.material is {glow}: a colour is written \"#ff9a20\""
+            ))
+        })?);
+    }
+    // Said even when it is 1: the light that it is the strength of is not there.
+    if strength.is_some() && said.glow.is_none() {
+        return Err(Said::failed(format!(
+            "the material {} has \"strength\" and no \"glow\": the colour of the light is \"glow\"",
+            quoted(name)
+        )));
     }
     if let Value::Table(textures) = call.value("texture") {
         for pair in textures.pairs::<Value, Value>() {
@@ -913,13 +962,12 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     // The word was checked.
     let kind = call.text("kind").and_then(ModelKind::of_word);
-    // Whole numbers within their limits, checked: the density, then the distances when they are said.
-    let picture = match call.numbers("picture") {
-        [] => None,
-        [density, distances @ ..] => Some(layout::Asked {
-            density: *density as u32,
-            distances: distances.first().map(|it| *it as u32),
-        }),
+    let (picture, sharing) = match call.value("picture") {
+        Value::Table(picture) => {
+            let (asked, sharing) = picture_of(&picture, &settings)?;
+            (Some(asked), sharing)
+        }
+        _ => (None, Vec::new()),
     };
     let making = Making {
         settings,
@@ -927,8 +975,67 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         make: Some(make),
         home: Rc::new(home),
         picture,
+        sharing,
     };
     give(lua, Model(Rc::new(making)))
+}
+
+/// What a model asks of its one picture, whose kinds were checked: its texels by metre, and the
+/// settings that share it.
+fn picture_of(
+    picture: &Table,
+    settings: &[Rc<Setting>],
+) -> std::result::Result<(layout::Asked, Vec<BTreeMap<String, Given>>), Said> {
+    let failed = |error: mlua::Error| Said::of(&error);
+    // A whole number within its limits.
+    let density: f64 = picture.raw_get("density").map_err(failed)?;
+    // Checked with the density, so a whole number within its limits when it is there.
+    let distances: Option<f64> = picture.raw_get("distances").map_err(failed)?;
+    let asked = layout::Asked {
+        density: density as u32,
+        distances: distances.map(|it| it as u32),
+    };
+    let Value::Table(list) = picture.raw_get::<Value>("settings").map_err(failed)? else {
+        return Ok((asked, Vec::new()));
+    };
+    // A plain list of plain tables, 16 at most.
+    let mut sharing = Vec::new();
+    for at in 1..=list.raw_len() {
+        let values: Table = list.raw_get(at).map_err(failed)?;
+        let mut given = BTreeMap::new();
+        for pair in values.pairs::<Value, Value>() {
+            let (name, value) = pair.map_err(failed)?;
+            let Some(written) = text_of(&name, "the name of a setting")? else {
+                return Err(no_setting(settings, &key(&name)));
+            };
+            if written == DETAIL {
+                let what = "\"settings\" of \"picture\" of ka.model say the detail: each is made at the detail of the model";
+                return Err(Said::failed(what.to_owned()));
+            }
+            if !settings.iter().any(|it| it.name == written) {
+                return Err(no_setting(settings, &written));
+            }
+            let value = given_of(&written, &value)?;
+            given.insert(written, value);
+        }
+        sharing.push(given);
+    }
+    Ok((asked, sharing))
+}
+
+/// The value of a setting, as a script gives it.
+fn given_of(name: &str, value: &Value) -> std::result::Result<Given, Said> {
+    Ok(match value {
+        Value::Boolean(value) => Given::Switch(*value),
+        Value::String(_) => {
+            let name = format!("the setting {}", quoted(name));
+            Given::Word(text_of(value, &name)?.unwrap_or_default())
+        }
+        other => Given::Number(number_of(other).ok_or_else(|| {
+            let (name, is) = (quoted(name), kind_of(other));
+            Said::failed(format!("the setting {name} is {is}"))
+        })?),
+    })
 }
 
 /// A model, of no settings, that is a file of the project.
@@ -953,6 +1060,7 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         make: None,
         home: Rc::new(home),
         picture: None,
+        sharing: Vec::new(),
     };
     give(lua, Model(Rc::new(making)))
 }
@@ -990,18 +1098,7 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             let Some(at) = making.settings.iter().position(|it| it.name == written) else {
                 return Err(no_setting(&making.settings, &written));
             };
-            let value = match &value {
-                Value::Boolean(value) => Given::Switch(*value),
-                Value::String(_) => {
-                    let name = format!("the setting {}", quoted(&written));
-                    Given::Word(text_of(&value, &name)?.unwrap_or_default())
-                }
-                other => Given::Number(number_of(other).ok_or_else(|| {
-                    let (name, is) = (quoted(&written), kind_of(other));
-                    Said::failed(format!("the setting {name} is {is}"))
-                })?),
-            };
-            given.push((at, value));
+            given.push((at, given_of(&written, &value)?));
         }
     }
     let variant = match call.text("variant") {

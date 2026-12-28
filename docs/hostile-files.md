@@ -17,6 +17,7 @@ means a file that is broken, or made to do harm.
 | A factor of [`[scale]`](kassets-toml.md#scale) | From 0.000001 to 1000000, and no part farther than a file may put it | A micrometre taken for a metre, or the contrary |
 | Values inside each other in that file, and in those Kassets keeps for itself | 200 | Far more than any file has. The TOML library lets through some 6,000, under 80 names each: each is read with a stack of 64 MiB, of its own, so that a refused one ends nothing |
 | Triangles shown | 50 million | A mesh counts each time it is used. A script [has less](closed-scripts.md#what-bounds-it) |
+| The outlines of the [volumes](assemblies.md#points-pivots-what-comes-off-volumes) that are meshes | 1,000,000 triangles of shapes for a model, read or made by a script, and 2,000 edges for a shape | Their edges are sought in some 300 bytes a triangle for a moment, by estimate. Past them, a shape is outlined by the box around it. The copy of a mesh that a part draws and a volume is too is counted in the memory of the model |
 | Objects inside each other | 1,000 | A skeleton goes to some tens |
 | Time, for an FBX | 60 seconds | See below |
 | Different findings | 100,000 | The rest is counted, not listed |
@@ -30,6 +31,7 @@ means a file that is broken, or made to do harm.
 | The text of the [changes](changes.md) of a model | 8 MiB, and 200 values inside each other | Some forty thousand changes. It may take a hundred times more once parsed, by estimate |
 | The [settings of a script](scripts.md#settings-changes-and-variants) in that text | 1,000, and 100 letters for a name or a word | A script has no more. The others are said once, and stay in the file |
 | Runs of a script to [try its settings](cli.md#validate) | 60 seconds and 10,000 for each script, after which the one that runs ends in its own time | The demo chair takes some seconds for its twenty |
+| Runs of a script for the settings that share [its picture](one-picture.md#what-several-settings-share) | 16 settings and the script as written, each in the time of a run, 60 seconds together | Past them, nothing is laid, and it is said |
 | Runs of a script to look for [a part that sleeps](scripts.md#a-part-that-sleeps) | 20 for one text of the script, each in the time of a run | A few variants need one or two. Past them, nothing is said of the part |
 | The [zones](zones.md) of a model | 64 of them, 1,000 steps and 20,000 places for each, 400 million looks, 16 million faces of the objects they are on, each time counted, and 4 million triangles of their own | A look takes some nanoseconds, by estimate, and a face some twelve bytes twice. One past them is left out and said. Nothing of it is dropped from the file |
 | The [masks](masks.md) of a model | 4 million triangles, and a number of looks and of lines that follows them | Some hundreds of bytes for each while they are made, by estimate. Past the first, the model has none |

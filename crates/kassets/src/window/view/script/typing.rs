@@ -329,6 +329,8 @@ impl ModelView {
 
     /// `Save`, for the script that is shown.
     pub fn save_script(&mut self, cx: &mut Context<Self>) {
+        // What is saved is looked at as it is.
+        self.stop_playing(cx);
         let Some(script) = self.scripting.path().cloned() else {
             return;
         };

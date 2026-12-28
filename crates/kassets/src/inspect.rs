@@ -11,7 +11,7 @@ use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
-use kassets_core::layout::{self, Picture, Texels};
+use kassets_core::layout::{Picture, Texels};
 use kassets_core::made_of::ModelKind;
 use kassets_core::project;
 use kassets_core::same::Same;
@@ -20,7 +20,7 @@ use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
 use kassets_core::{Finding, Folder, Limits, Model, Reading, read_model};
 use kassets_render::memory;
-use kassets_script::{Chosen, Sleeping};
+use kassets_script::{Chosen, Shared, Sleeping};
 use serde::{Serialize, Serializer};
 
 use crate::asked::{Asked, Making};
@@ -89,6 +89,11 @@ struct PictureFacts {
     on_triangles: Option<f64>,
     /// Why its islands are not laid. None when they are.
     not_laid: Option<String>,
+    /// Whether it is that of the settings that share it. When it is not, it is the model's own.
+    shared: bool,
+    /// What the text says when it is not.
+    #[serde(skip)]
+    own: Option<String>,
     /// Each rectangle with texels of its own, the highest first.
     islands: Vec<IslandFacts>,
     /// None when the picture is not laid.
@@ -109,11 +114,12 @@ struct DistancesFacts {
 }
 
 impl DistancesFacts {
-    fn of(model: &Model, picture: &Picture) -> Self {
-        let painted = Distances::of(&[model], picture.asked, &|| true);
+    /// `models` are those of all the settings that share the picture: its reach is the largest one's.
+    fn of(models: &[&Model], picture: &Picture) -> Self {
+        let painted = Distances::of(models, picture.asked, &|| true);
         Self {
             texels_by_metre: distances::by_metre(picture.asked),
-            reach: distances::reach(&[model]),
+            reach: distances::reach(models),
             width: painted.as_ref().ok().map(|it| it.width),
             height: painted.as_ref().ok().map(|it| it.height),
             not_painted: painted.err().map(|why| why.to_string()),
@@ -134,11 +140,11 @@ struct IslandFacts {
 }
 
 impl PictureFacts {
-    fn of(model: &Model, picture: &Picture) -> Self {
+    /// `own` says why it is the model's own, when it is not shared. `models` are those whose
+    /// distances the picture holds: that of the model shown, among them.
+    fn of(model: &Model, models: &[&Model], picture: &Picture, own: Option<String>) -> Self {
         let laid = picture.layout.as_ref();
-        let on = laid
-            .ok()
-            .and_then(|it| layout::on_triangles(model, &picture.islands, it));
+        let on = picture.on_triangles(model);
         let share = laid.ok().zip(on).map(|(layout, on)| {
             let all = u64::from(layout.width) * u64::from(layout.height);
             (on as f64 / all as f64 * 1000.0).round() / 10.0
@@ -160,8 +166,10 @@ impl PictureFacts {
             height: laid.ok().map(|it| it.height),
             on_triangles: share,
             not_laid: laid.err().map(ToString::to_string),
+            shared: own.is_none(),
+            own,
             islands: islands.collect(),
-            distances: laid.is_ok().then(|| DistancesFacts::of(model, picture)),
+            distances: laid.is_ok().then(|| DistancesFacts::of(models, picture)),
         }
     }
 
@@ -173,6 +181,8 @@ impl PictureFacts {
             height: None,
             on_triangles: None,
             not_laid: Some(why),
+            shared: false,
+            own: None,
             islands: Vec::new(),
             distances: None,
         }
@@ -270,12 +280,28 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     // Of that one too: a copy that a variant paints otherwise is still a copy.
     let same = Same::of_model(&opened.reading.model);
     // Of the model as its script gives it: a variant does not change the picture of its settings.
-    let picture = opened.picture.map(|asked| {
+    let picture = opened.picture.zip(script.as_ref()).map(|(wanted, script)| {
+        let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
+        let sharing = &opened.sharing;
+        let mut shared = Shared::of(wanted, sharing, asked.making.detail(), run);
         let model = &opened.reading.model;
-        match distances::placed_file(model, &opened.made_of) {
-            Some(why) => PictureFacts::refused(asked, why),
-            None => PictureFacts::of(model, &Picture::of(model, asked)),
+        // One picture takes only what a script made.
+        if let Some(why) = distances::placed_file(model, &opened.made_of) {
+            return PictureFacts::refused(wanted, why);
         }
+        if let Some(picture) = shared.picture_of(&opened.settings) {
+            return PictureFacts::of(model, &[model], picture, None);
+        }
+        let name = asked
+            .model
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let changed = shared.changed(&opened.settings);
+        let own = format!(
+            "{name} ({changed}) is not among picture.settings: it has a picture of its own"
+        );
+        PictureFacts::of(model, &[model], &Picture::of(model, wanted), Some(own))
     });
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
@@ -434,6 +460,7 @@ fn text(inspection: &Inspection) -> String {
     ));
     if let Some(picture) = &inspection.picture {
         lines.push(format!("picture    {}", picture_line(picture)));
+        lines.extend(picture.own.iter().map(|own| format!("           {own}")));
         if let Some(distances) = &picture.distances {
             lines.push(format!("distances  {}", distances_line(distances)));
         }
@@ -808,13 +835,23 @@ fn others(parts: &[PartFacts], twins: &[Twin], at: usize, is_inside: &[bool]) ->
     format!("×{count}: {}", names.join(", "))
 }
 
-/// Its width, height and depth, as a script gives them.
+/// Its width, height and depth, as a script gives them: those of the box around another shape, which
+/// says its triangles and its corners.
 fn volume(part: &PartFacts) -> String {
     let Some(sides) = part.volume else {
         return String::new();
     };
-    let sides = sides.map(length);
-    sides.join(" × ")
+    let sides = sides.map(length).join(" × ");
+    let triangles = match part.volume_triangles {
+        Some(1) => format!("{sides}, 1 triangle"),
+        Some(count) => format!("{sides}, {count} triangles"),
+        None => sides,
+    };
+    match part.volume_corners {
+        Some(1) => format!("{triangles}, 1 corner"),
+        Some(count) => format!("{triangles}, {count} corners"),
+        None => triangles,
+    }
 }
 
 /// The last step of the path tells apart those of the same name.
@@ -936,6 +973,8 @@ mod tests {
             own_box: None,
             source: None,
             volume: None,
+            volume_triangles: None,
+            volume_corners: None,
             is_partly_bare: true,
         };
         let said = |complete: bool| {
