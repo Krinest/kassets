@@ -63,7 +63,7 @@ There is no option; `--json` alone is a wrong command. Without a screen (neither
 or when no window can open, it says so and the code is 4.
 
 With `KASSETS_TIMES` set, each picture of the model writes the time it took on the error output, the
-work of the card included.
+work of the card included, and each model of a setting [where its time went](window.md#the-times).
 
 The commands below open no window and need no screen.
 
