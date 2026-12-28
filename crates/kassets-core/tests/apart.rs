@@ -563,6 +563,12 @@ fn a_gap_larger_than_its_part_allows_is_said() {
         // The project would have to say 5 cm.
         assert_eq!(has, 50.0);
     }
+    // The nearest part around a piece that says a length is the one that counts, a shorter one too.
+    let (model, made_of) = car(0.02, false, &[("wheel", 0.03), ("rim", 0.01)], Vec::new());
+    let what = "a piece of the part \"car/wheel/rim\" is 20 mm away from the part \"car/body\", \
+                more than the 10 mm that its part allows";
+    let found = judged_and_has(model, &made_of).0;
+    assert_eq!(said(&found), [("car/wheel/rim", what)]);
     // The other side says it: it is named, as it is not the part that holds the rim.
     let (model, made_of) = car(0.05, false, &[("body", 0.03)], Vec::new());
     let what = format!("{wheel}more than the 30 mm that the part \"car/body\" allows");
@@ -600,4 +606,24 @@ fn the_rest_of_the_model_keeps_the_limit_of_the_project() {
     let what = "a piece of the part \"chain\" is 1.5 mm away from the rest of it, more than the 1 \
                 mm that its part allows";
     assert_eq!(said(&judged_and_has(model, &made_of).0), [("chain", what)]);
+}
+
+#[test]
+fn a_part_that_is_placed_says_the_same_in_each_place() {
+    // Eight shelves, whose backs are 10 mm behind them: what each says is for its own pieces.
+    let judged_with = |far: f64| {
+        let (model, mut made_of) = room(shelves(8, 0.01));
+        let apart = model.parts.iter();
+        made_of.apart = apart
+            .map(|part| part.name.starts_with("shelf_").then_some(far))
+            .collect();
+        judged_and_has(model, &made_of).0
+    };
+    assert_eq!(judged_with(0.02), []);
+    // A gap that goes over what they say is said once, with how many places it is in.
+    let found = judged_with(0.005);
+    let what = "a piece of the part \"room/shelf_1/back\" is 10 mm away from the part \
+                \"room/shelf_1/frame\", more than the 5 mm that its part allows";
+    assert_eq!(said(&found), [("room/shelf_1/back", what)]);
+    assert_eq!(found[0].count, 8);
 }
