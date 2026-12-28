@@ -244,14 +244,14 @@ fn the_menu_of_a_line_plays_over_its_range(cx: &mut TestAppContext) {
     assert!(bench.sees("setting-width-play-over"));
     bench.picks("setting-width-play-over");
     assert!(bench.is_played("width"));
+    // The keyboard is where it was, and the menu key says Stop.
+    bench.settle();
+    bench.press("menu");
+    assert!(bench.sees("setting-width-play-stop"));
+    bench.press("escape");
     bench.stops("width");
     bench.made();
     assert_eq!(bench.choices(), tried);
-    // The keyboard is where it was.
-    bench.settle();
-    bench.press("menu");
-    assert!(bench.sees("setting-width-play-over"));
-    bench.press("escape");
     assert_eq!(content(&folder), before);
 }
 
@@ -274,7 +274,10 @@ fn space_on_a_line_plays_it_as_before(cx: &mut TestAppContext) {
 fn a_setting_that_plays_has_its_stop_on_its_line(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     let line = bench.bounds("setting-width-line");
-    let track = bench.bounds("setting-width-track");
+    let (name, track) = (
+        bench.bounds("setting-width-name"),
+        bench.bounds("setting-width-track"),
+    );
     bench.plays("width");
     bench.settle();
     assert!(bench.sees("setting-width-play"));
@@ -283,12 +286,14 @@ fn a_setting_that_plays_has_its_stop_on_its_line(cx: &mut TestAppContext) {
     let stop = bench.bounds("setting-width-play");
     assert!(line.contains(&stop.center()), "{stop:?} out of {line:?}");
     assert_eq!(bench.bounds("setting-width-line"), line);
-    assert_eq!(bench.bounds("setting-width-track"), track);
+    // The slider says its value, which is not always as long.
+    assert_eq!(bench.bounds("setting-width-name"), name);
+    assert_eq!(bench.bounds("setting-width-track").origin, track.origin);
     // It stops, and the square goes with it.
     bench.stops("width");
     bench.settle();
     assert!(!bench.sees("setting-width-play"));
-    assert_eq!(bench.bounds("setting-width-track"), track);
+    assert_eq!(bench.bounds("setting-width-track").origin, track.origin);
 }
 
 #[gpui_kit::test]
