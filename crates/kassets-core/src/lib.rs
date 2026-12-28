@@ -17,6 +17,7 @@ pub mod folder;
 pub mod glb;
 mod gltf;
 mod kept;
+pub mod layout;
 mod lfs;
 pub mod limits;
 pub mod looks;

@@ -32,6 +32,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::Choices;
+use kassets_core::layout;
 use kassets_core::made_of::{MadeOf, ModelKind};
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::{Budget, Detail};
@@ -176,6 +177,8 @@ pub struct Made {
     pub made_of: MadeOf,
     /// What the script says the model is. None when it says nothing.
     pub kind: Option<ModelKind>,
+    /// What it asks of its one picture. None when it asks none.
+    pub picture: Option<layout::Asked>,
     pub took: Took,
 }
 
@@ -518,6 +521,7 @@ impl Ran<'_> {
             lines: Lines::new(ran, leads),
             made_of,
             kind: making.kind,
+            picture: making.picture,
             took,
         })
     }

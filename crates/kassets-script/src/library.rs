@@ -10,6 +10,7 @@ use std::sync::Arc;
 use kassets_core::changes::Tint;
 use kassets_core::folder::FolderError;
 use kassets_core::glam::Vec3;
+use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
@@ -912,11 +913,16 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     // The word was checked.
     let kind = call.text("kind").and_then(ModelKind::of_word);
+    // A whole number within its limits, checked.
+    let picture = call.maybe("picture").map(|density| layout::Asked {
+        density: density as u32,
+    });
     let making = Making {
         settings,
         kind,
         make: Some(make),
         home: Rc::new(home),
+        picture,
     };
     give(lua, Model(Rc::new(making)))
 }
@@ -942,6 +948,7 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         kind: None,
         make: None,
         home: Rc::new(home),
+        picture: None,
     };
     give(lua, Model(Rc::new(making)))
 }

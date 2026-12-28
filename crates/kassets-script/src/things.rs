@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use kassets_core::changes::{Changes, Tint};
 use kassets_core::glam::Vec3;
+use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
 use kassets_core::solids::{Detail, Place, Solid};
 use kassets_core::{Model as FileShapes, Role};
@@ -204,6 +205,8 @@ pub struct Making {
     /// None for a file, whose part Kassets makes.
     pub make: Option<Function>,
     pub home: Rc<Home>,
+    /// What it asks of its one picture. None for a file, and for a script that asks none.
+    pub picture: Option<layout::Asked>,
 }
 
 /// What `make` reads.

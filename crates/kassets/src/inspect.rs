@@ -10,13 +10,14 @@ use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
+use kassets_core::layout::{self, Picture, Texels};
 use kassets_core::made_of::ModelKind;
 use kassets_core::project;
 use kassets_core::same::Same;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
-use kassets_core::{Finding, Folder, Limits, Reading, read_model};
+use kassets_core::{Finding, Folder, Limits, Model, Reading, read_model};
 use kassets_render::memory;
 use kassets_script::{Chosen, Sleeping};
 use serde::{Serialize, Serializer};
@@ -59,6 +60,8 @@ struct Inspection {
     detail: Option<&'static str>,
     /// What the script says the model is. None for a file, and for a script that says nothing.
     kind: Option<ModelKind>,
+    /// The one picture its script asks for. None for a file, and for a script that asks none.
+    picture: Option<PictureFacts>,
     /// The one that was asked for.
     variant: Option<Named>,
     /// What is tried on it was asked for.
@@ -71,6 +74,66 @@ struct Inspection {
     /// By name.
     variants: Vec<Entry>,
     unread_variants: Vec<Unread>,
+}
+
+/// The one picture of a script, as it is laid. No export writes it yet.
+#[derive(Serialize)]
+struct PictureFacts {
+    /// Texels by metre.
+    density: u32,
+    /// None when its islands are not laid.
+    width: Option<u32>,
+    height: Option<u32>,
+    /// How much of it is on a triangle, in percent. None when it is not counted.
+    on_triangles: Option<f64>,
+    /// Why its islands are not laid. None when they are.
+    not_laid: Option<String>,
+    /// Each rectangle with texels of its own, the highest first.
+    islands: Vec<IslandFacts>,
+}
+
+/// A rectangle of the picture, and the islands that lie in it.
+#[derive(Serialize)]
+struct IslandFacts {
+    material: String,
+    /// None for a plain material, each of whose islands has its own to fit in its block.
+    texels_by_metre: Option<f64>,
+    /// Where it starts and its size, its margin included, in texels.
+    at: [u32; 2],
+    size: [u32; 2],
+    islands: usize,
+}
+
+impl PictureFacts {
+    fn of(model: &Model, picture: &Picture) -> Self {
+        let laid = picture.layout.as_ref();
+        let on = laid
+            .ok()
+            .and_then(|it| layout::on_triangles(model, &picture.islands, it));
+        let share = laid.ok().zip(on).map(|(layout, on)| {
+            let all = u64::from(layout.width) * u64::from(layout.height);
+            (on as f64 / all as f64 * 1000.0).round() / 10.0
+        });
+        let rectangles = picture.rectangles().unwrap_or_default();
+        let islands = rectangles.into_iter().map(|rectangle| IslandFacts {
+            material: rectangle.material.to_owned(),
+            texels_by_metre: match rectangle.texels {
+                Texels::ByMetre(by_metre) => Some(by_metre),
+                Texels::Plain => None,
+            },
+            at: rectangle.at,
+            size: rectangle.size,
+            islands: rectangle.islands,
+        });
+        Self {
+            density: picture.asked.density,
+            width: laid.ok().map(|it| it.width),
+            height: laid.ok().map(|it| it.height),
+            on_triangles: share,
+            not_laid: laid.err().map(ToString::to_string),
+            islands: islands.collect(),
+        }
+    }
 }
 
 /// The parts that are the same, in the order of the model.
@@ -163,6 +226,11 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     let places = Places::of(&opened.reading.model);
     // Of that one too: a copy that a variant paints otherwise is still a copy.
     let same = Same::of_model(&opened.reading.model);
+    // Of the model as its script gives it: a variant does not change the picture of its settings.
+    let picture = opened.picture.map(|asked| {
+        let model = &opened.reading.model;
+        PictureFacts::of(model, &Picture::of(model, asked))
+    });
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
         asked.trial || opened.variant.is_some() || asked.making.has_zones() || is_dressed;
@@ -200,6 +268,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
             Detail::Light => "light",
         }),
         kind: opened.kind,
+        picture,
         variant: opened.variant.map(Named::from),
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
@@ -317,6 +386,9 @@ fn text(inspection: &Inspection) -> String {
         bytes(memory.shapes),
         bytes(memory.textures)
     ));
+    if let Some(picture) = &inspection.picture {
+        lines.push(format!("picture    {}", picture_line(picture)));
+    }
 
     // What is wrong comes before the lists, which may be long.
     if !facts.findings.is_empty() {
@@ -350,9 +422,57 @@ fn text(inspection: &Inspection) -> String {
     section(&mut lines, "materials", materials.len(), table(rows));
     lines.extend(more);
     textures(&mut lines, &facts.textures);
+    if let Some(picture) = &inspection.picture {
+        islands_of(&mut lines, picture);
+    }
     variants_of(&mut lines, &inspection.variants);
     lines.push(String::new());
     lines.join("\n")
+}
+
+/// Its size and how much of it is on a triangle, or why it is not laid.
+fn picture_line(picture: &PictureFacts) -> String {
+    let density = picture.density;
+    let (Some(width), Some(height)) = (picture.width, picture.height) else {
+        let why = picture.not_laid.as_deref().unwrap_or_default();
+        return format!("not laid at {density} texels by metre: {why}");
+    };
+    let (width, height) = (grouped(width.into()), grouped(height.into()));
+    let on = match picture.on_triangles {
+        Some(share) => format!(", {share}% on a triangle"),
+        None => String::new(),
+    };
+    format!("{width} × {height} texels at {density} by metre{on}; no export writes it yet")
+}
+
+fn islands_of(lines: &mut Vec<String>, picture: &PictureFacts) {
+    if picture.islands.is_empty() {
+        return;
+    }
+    let rows = picture.islands.iter().map(|island| {
+        let texels = match island.texels_by_metre {
+            Some(by_metre) => format!("{by_metre} by metre"),
+            None => "plain".to_owned(),
+        };
+        let [x, y] = island.at;
+        let [width, height] = island.size;
+        let count = match island.islands {
+            1 => "1 island".to_owned(),
+            count => format!("{count} islands"),
+        };
+        vec![
+            shown(&island.material),
+            texels,
+            format!("at {x}, {y}"),
+            format!("{width} × {height}"),
+            count,
+        ]
+    });
+    let mut rows: Vec<_> = rows.collect();
+    let more = cut(&mut rows);
+    let count = picture.islands.len();
+    section(lines, "rectangles of the picture", count, table(rows));
+    lines.extend(more);
 }
 
 /// Each setting under the title of its group.

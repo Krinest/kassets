@@ -17,6 +17,7 @@ use crate::apart::{self, Apart};
 use crate::categories;
 use crate::checks::percent;
 use crate::facts::{Facts, Memory};
+use crate::layout::Picture;
 use crate::model::{Model, Texture, TextureSource};
 use crate::pictures::Header;
 use crate::project::FILE;
@@ -524,6 +525,56 @@ impl ModelLimits {
             measures.measure_apart(model);
         }
         self.judge_measured(file, facts, &measures)
+    }
+
+    /// The same for a model whose script asks for [one picture](crate::layout): it is judged in place
+    /// of the pictures of its materials, by `texture_size` and `density`. When its islands are not laid,
+    /// it is said, and its size is not judged.
+    pub fn judge_with_picture(
+        &self,
+        file: &Path,
+        facts: &Facts,
+        model: &Model,
+        folder: &Folder,
+        picture: &Picture,
+        memory: impl Fn() -> Memory,
+    ) -> Vec<Finding> {
+        let is_limited = |kind: Kind| self.0.iter().any(|line| line.kind == kind);
+        let mut measures = Measures::default();
+        if is_limited(Kind::Density) || self.judges_stretch() {
+            measures.laid = stretch::laid_in(model, folder, picture);
+        }
+        if is_limited(Kind::MemoryMb) {
+            measures.memory = memory();
+        }
+        if is_limited(Kind::Apart) {
+            measures.measure_apart(model);
+        }
+        let mut findings = self.judge_measured(file, facts, &measures);
+        match &picture.layout {
+            Ok(layout) => {
+                let side = layout.width.max(layout.height);
+                let lines = self.0.iter().filter(|line| line.kind == Kind::TextureSize);
+                for line in lines {
+                    if let Allowed::Most(most) = line.allowed
+                        && f64::from(side) > most
+                    {
+                        let what = format!(
+                            "the picture is {} pixels on its longest side, {}{}",
+                            grouped(side.into()),
+                            line.words(),
+                            line.whose()
+                        );
+                        findings.push(line.finding(what, side.into()));
+                    }
+                }
+            }
+            Err(why) => {
+                let what = format!("the picture is not laid: {why}");
+                findings.push(Finding::new(FindingKind::NotRead, "", what));
+            }
+        }
+        findings
     }
 
     /// The same for a model that was measured.
