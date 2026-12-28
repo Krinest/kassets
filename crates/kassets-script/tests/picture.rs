@@ -214,7 +214,7 @@ fn a_surface_of_one_setting_has_texels_of_its_own() {
     let layout = picture.layout.clone().unwrap_or_else(|why| panic!("{why}"));
     let written = picture.shown.clone();
     let lid = shared
-        .picture_of(&with_lid)
+        .picture_of(&with_lid.settings)
         .expect("it is among them")
         .shown
         .clone();
