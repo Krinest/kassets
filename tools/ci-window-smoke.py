@@ -2602,7 +2602,7 @@ def play(binary, folder, home, environment, mouse, theme=""):
         if changed < 0.005:
             fail("the model does not move")
         # Nothing over the picture changed: the tab has no dot.
-        if tabs(rest) != tabs(played):
+        if tab_row(rest) != tab_row(played):
             fail("what is played is tried: the tab has its dot")
         if any(path.read_text().count("open") for path in trials.glob("*.toml")):
             fail("what is played is written as a trial")
@@ -2621,7 +2621,7 @@ def play(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
-def tabs(picture):
+def tab_row(picture):
     """The row of the tabs, over all."""
     wide, pixels = picture
     return pixels[: wide * TABS * 3]
