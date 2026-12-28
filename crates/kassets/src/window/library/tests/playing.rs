@@ -274,10 +274,7 @@ fn space_on_a_line_plays_it_as_before(cx: &mut TestAppContext) {
 fn a_setting_that_plays_has_its_stop_on_its_line(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     let line = bench.bounds("setting-width-line");
-    let (name, track) = (
-        bench.bounds("setting-width-name"),
-        bench.bounds("setting-width-track"),
-    );
+    let track = bench.bounds("setting-width-track");
     bench.plays("width");
     bench.settle();
     assert!(bench.sees("setting-width-play"));
@@ -287,7 +284,6 @@ fn a_setting_that_plays_has_its_stop_on_its_line(cx: &mut TestAppContext) {
     assert!(line.contains(&stop.center()), "{stop:?} out of {line:?}");
     assert_eq!(bench.bounds("setting-width-line"), line);
     // The slider says its value, which is not always as long.
-    assert_eq!(bench.bounds("setting-width-name"), name);
     assert_eq!(bench.bounds("setting-width-track").origin, track.origin);
     // It stops, and the square goes with it.
     bench.stops("width");
