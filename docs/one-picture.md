@@ -151,7 +151,10 @@ their light. The distances are made for it: [their places](#how-far-from-an-edge
 middle is on a triangle, and leaves out only those whose middle is on a side of two that touch: the 568 texels of the
 trial on the five chairs, and 231 on the corner, were those. An island that goes over itself is cut in this set alone:
 each of its triangles goes in the last of its pieces where its texels are free, of the four last, or starts one. It
-always ends, and looks at each texel four times at most for each triangle on it. CUT_MEASURE
+always ends, and looks at each texel four times at most for each triangle on it. At 512 texels by metre, nothing
+was cut in the demo chair, the demo corner, a line turned that goes out and in again, a bar along a line that turns
+twice round, and a ring with a hole: their metres never go over themselves. A strip made for the test, whose metres go
+back over its first turn, is cut in two, and its two corners at the fold are written twice.
 
 ## What is painted
 
@@ -190,7 +193,10 @@ the corners cannot hold it: all those of a box are on an edge.
 
 - **Its places are of each face of each part.** The masks look at what touches a part: the same board under a book and
   under nothing has other distances. A mesh that several parts share is written once for each list of distances that
-  its parts have; parts whose texels have the same bytes share it. MESH_MEASURE A part far from the origin finds its
+  its parts have; parts whose texels have the same bytes share it. On the demo at 512 texels by metre
+  (`what_the_distances_add_to_the_demo`), the 82 meshes of the three settings of the corner are written 133 times, and
+  their 57,787 points become 64,825; the 7 meshes of the chair are written 11 times, and its 17,380 points become
+  23,928. A part far from the origin finds its
   distances in other bits than the same one near it: a byte that is between two may then move by one, and the mesh is
   written once more. Never wrong, less shared.
 - Two places of the same distances, in two settings, are one in the picture.
