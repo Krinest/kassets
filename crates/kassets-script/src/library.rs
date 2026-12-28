@@ -2,6 +2,8 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::BufReader;
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -15,7 +17,7 @@ use kassets_core::made_of::ModelKind;
 use kassets_core::model::Volume;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
-use kassets_core::{Folder, Role, is_texture, unsaved};
+use kassets_core::{Folder, Role, is_texture, pictures, unsaved};
 use mlua::{Lua, Result, Table, Value};
 
 use crate::api::{DETAILS, FUNCTIONS, Function, On, TEXTURES, VERSION};
@@ -25,8 +27,8 @@ use crate::files::Used;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Carried, Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence,
-    Paint, Part, Placed, Set, Settings, Shape, Valued, held, no_setting,
+    Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model,
+    Occurrence, Paint, Part, Placed, Set, Settings, Shape, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -37,7 +39,7 @@ pub type Does = fn(&Lua, &Desk, Call) -> std::result::Result<Value, Said>;
 pub const NAME: &str = "ka";
 
 /// More than any function takes, by one.
-type Six = (Value, Value, Value, Value, Value, Value);
+type Seven = (Value, Value, Value, Value, Value, Value, Value);
 
 const MOST_THINGS: usize = 100_000;
 pub(crate) const MOST_PARTS: u64 = 100_000;
@@ -49,6 +51,8 @@ const MOST_SETTINGS: usize = 1_000;
 const MOST_CHOICES: usize = 1_000;
 /// Luau keeps their functions in a place that is not large.
 const MOST_MODELS: usize = 1_000;
+/// Signs laid in a run: each is a material of its own, and will be a place of its own in one picture.
+pub(crate) const MOST_SIGNS: usize = 1_000;
 
 /// What a value kept out of Luau weighs, its names included, by excess.
 pub(crate) const ONE: usize = 1_024;
@@ -69,8 +73,10 @@ pub struct Desk {
 impl Desk {
     fn function(self: &Rc<Self>, lua: &Lua, of: &'static Function) -> Result<mlua::Function> {
         let desk = Rc::clone(self);
-        lua.create_function(move |lua, given: Six| {
-            let given = [given.0, given.1, given.2, given.3, given.4, given.5];
+        lua.create_function(move |lua, given: Seven| {
+            let given = [
+                given.0, given.1, given.2, given.3, given.4, given.5, given.6,
+            ];
             let (this, given) = match of.on {
                 On::Ka => (Value::Nil, &given[..]),
                 _ => (this_of(of, &given[0])?, &given[1..]),
@@ -165,6 +171,7 @@ fn shape(
             solid,
             paint,
             insides: Rc::new([]),
+            signs: Rc::new([]),
             calls,
         },
     )
@@ -335,6 +342,89 @@ pub fn cut(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         // What is cut by chance may leave nothing, and it is no mistake.
         None => Ok(Value::Nil),
     }
+}
+
+pub fn sign(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Some(shape) = held::<Shape>(&call.this) else {
+        return Err(lost());
+    };
+    let laid = desk.bench.signs.get() + 1;
+    if laid > MOST_SIGNS {
+        let what = format!("a run lays {MOST_SIGNS} signs at most");
+        return Err(call.failed(Said::failed(what)));
+    }
+    let written = call.text("image").unwrap_or_default();
+    let image = image(desk, written).map_err(|said| call.failed(said))?;
+    let [point, way] = ["point", "way"].map(|name| {
+        let numbers = call.numbers(name);
+        [numbers[0], numbers[1], numbers[2]]
+    });
+    let width = call.number("width");
+    let [across, down] = image.pixels.map(f64::from);
+    let sign = solids::Sign {
+        point,
+        way,
+        size: [width, width * down / across],
+        turn: call.number("turn"),
+    };
+    let solid = desk.bench.shape(|budget, _| {
+        let made = shape.solid.sign(sign, budget);
+        made.map_err(|refusal| call.failed(refusal.into()))
+    })?;
+    desk.bench.signs.set(laid);
+    let signs: Vec<Rc<Image>> = shape
+        .signs
+        .iter()
+        .cloned()
+        .chain([Rc::new(image)])
+        .collect();
+    give(
+        lua,
+        Shape {
+            solid,
+            signs: signs.into(),
+            ..shape
+        },
+    )
+}
+
+/// The image of a sign: a PNG or a JPEG of the project, as long on a side as one picture at most.
+fn image(desk: &Desk, written: &str) -> std::result::Result<Image, Said> {
+    let named = quoted(written);
+    let kind = Path::new(written).extension().and_then(|it| it.to_str());
+    let kind = kind.map(str::to_ascii_lowercase);
+    if !matches!(kind.as_deref(), Some("png" | "jpg" | "jpeg")) {
+        return Err(Said::failed(format!(
+            "the image {named} is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for"
+        )));
+    }
+    let unreadable = |why: String| Said {
+        kind: ScriptErrorKind::Unreadable,
+        ..Said::failed(format!("the image {named}: {why}"))
+    };
+    let file = desk.folder.find(&desk.from, written).map_err(|refused| {
+        unreadable(why_not(
+            &desk.folder,
+            &desk.used,
+            &desk.from,
+            written,
+            &refused,
+        ))
+    })?;
+    desk.used.texture(&file);
+    let opened = File::open(&file).map_err(|error| unreadable(error.to_string()))?;
+    let header = pictures::header_in(BufReader::new(opened), false).map_err(unreadable)?;
+    let (width, height) = (header.width, header.height);
+    if width.max(height) > layout::LONGEST {
+        let longest = layout::LONGEST;
+        return Err(Said::failed(format!(
+            "the image {named} has {width} x {height} pixels: {longest} on a side at most, as one picture"
+        )));
+    }
+    Ok(Image {
+        file,
+        pixels: [width, height],
+    })
 }
 
 pub fn divided(lua: &Lua, desk: &Desk, call: Call) -> Answer {

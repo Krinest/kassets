@@ -290,6 +290,7 @@ two. What is done is done in the order it is written.
 | `:paint(material)`, on a shape | |
 | `:warp(function)`, on a shape | Each point goes where the function says |
 | `:cut(point, way, { inside })`, on a shape | What is on the side that `way` points to is taken off, by the plane through `point`: [a cut](#a-cut). `nil` when nothing is left |
+| `:sign(image, point, way, width, { turn })`, on a shape | The same shape, with [an image laid](#a-sign) at `point`, seen from `way`, `width` metres wide |
 | `:divided(length)`, on a shape | The same shape, with points enough for `:warp` to bend it: [no side of a triangle is longer](#a-shape-divided) than `length` |
 | `:named(name, { label })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it |
 
@@ -459,6 +460,27 @@ Kassets has no word for it.
 
 Twenty pieces of a shelf, each the shelf cut by the planes half way to the ten nearest of twenty points, take
 8 ms on CI, and 25 ms when its edges are round.
+
+#### A sign
+
+`shape:sign(image, point, way, width, { turn })` lays an image at one place of a shape: a number on a crate, a label
+on a drum. `image` is a PNG or a JPEG of the project, 8,192 pixels on a side at most; its height is that of the image
+for `width`. Its middle is where the line from `point` along `way` meets the shape, 1 cm away at most.
+
+- **It is part of the surface**: its outline is cut in the faces it covers, as [a cut](#a-cut) cuts them. The shape
+  stays closed and as large, and around the sign nothing moves: a point that is added takes the place, the normal and
+  the picture of the side or of the face it is on.
+- **It is laid on the picture of the shape**, in metres: flat on a face, around a turned shape as a label is. Its top
+  goes along the axis of a turned shape, else up, else away on a face that looks up or down; `turn`, in degrees, turns
+  it the other way to a clock as it is seen.
+- **Its material is that of the faces under it**, with the image for colour, on a second set of coordinates. Without
+  `picture` in `ka.model`, the image hides what is under it: its alpha is not looked at, and an export says so. A
+  model that asks for one picture with a sign is not laid yet, and it is said.
+- **It is refused with a sentence** where it would not be one piece: over an edge, over the seam where the picture of
+  the shape starts, over another sign, out of the shape. A shape is signed before [`:warp`](#a-shape-divided), which
+  bends the sign with the rest; a shape bent already is refused.
+- A run lays 1,000 signs at most. A sign takes as many triangles of the budget as the shape has, and 18 for each face
+  its outline crosses, before it is made.
 
 #### A shape divided
 

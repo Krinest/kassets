@@ -27,15 +27,15 @@ const PLACES: usize = 8;
 
 #[derive(Clone, Debug)]
 pub(super) struct Mesh {
-    points: Vec<DVec3>,
+    pub points: Vec<DVec3>,
     /// What each corner of a face is drawn with, its point included: the spots of the faces name them.
-    vertices: Vec<Vertex>,
+    pub vertices: Vec<Vertex>,
     /// Turned out.
-    faces: Vec<Face>,
+    pub faces: Vec<Face>,
     /// Whether it has a hole that nothing closes: then nothing closes a cut either.
-    is_open: bool,
+    pub is_open: bool,
     /// How many cuts made it.
-    cuts: u32,
+    pub cuts: u32,
 }
 
 /// What a cut does.
@@ -151,11 +151,12 @@ impl Mesh {
 
     /// The same with its points where the function says, each asked for once. Its normals are found
     /// again from its faces, as those of a skin. The faces are turned again when it mirrors, and their
-    /// picture with them: it is never seen in a mirror. Each point keeps its place on the picture.
+    /// picture with them: it is never seen in a mirror. Each point keeps its place on the picture, but
+    /// for U, which goes the other way when it mirrors: that is said beside it.
     pub fn warped<E: From<Refusal>>(
         &self,
         mut function: impl FnMut(DVec3) -> Result<DVec3, E>,
-    ) -> Result<Self, E> {
+    ) -> Result<(Self, bool), E> {
         let mut points = Vec::with_capacity(self.points.len());
         for &point in &self.points {
             points.push(function(point)?);
@@ -197,7 +198,7 @@ impl Mesh {
             face.spots = spots;
         }
         mesh.vertices = vertices;
-        Ok(mesh)
+        Ok((mesh, mirrors))
     }
 
     /// How many triangles [`Mesh::divided`] makes at least, known at once: one for each row of each

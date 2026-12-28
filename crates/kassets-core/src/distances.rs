@@ -19,7 +19,7 @@ use glam::{DVec2, Mat4, Vec2, Vec3};
 use crate::layout::{self, Asked, Island, LONGEST, MARGIN, NotLaid, Texels};
 use crate::made_of::MadeOf;
 use crate::masks::{self, Masks, NoMasks};
-use crate::model::{Model, Surface};
+use crate::model::{Material, Model, Surface};
 use crate::solids::grouped;
 
 /// The texels by metre that `distances` may ask for, the two included.
@@ -133,8 +133,23 @@ pub fn reach(models: &[&Model]) -> f32 {
 
 /// Why one picture is not made for a model, when a file placed with `ka.file` shows a mesh in it:
 /// its coordinates are not in metres, and may go over each other. Said in place of the picture, by
-/// whatever lays it.
+/// whatever lays it. So is an image laid with `:sign`, which is not laid in one picture yet.
 pub fn placed_file(model: &Model, made_of: &MadeOf) -> Option<String> {
+    file_in(model, made_of).or_else(|| signed(model))
+}
+
+/// Whether an image is laid on the model with `:sign`: in a model that a script made, only the colour
+/// of a sign is read on the second set of coordinates.
+fn signed(model: &Model) -> Option<String> {
+    let is_sign = |material: &Material| {
+        let colour = material.base_color_map.as_ref();
+        colour.is_some_and(|map| map.uv_set == 1)
+    };
+    let is_signed = model.materials.iter().any(is_sign);
+    is_signed.then(|| "an image is laid with :sign, which one picture does not lay yet".to_owned())
+}
+
+fn file_in(model: &Model, made_of: &MadeOf) -> Option<String> {
     let of_part = |part: usize| {
         let ranks = made_of.parts.get(part)?.as_deref()?;
         let file = ranks

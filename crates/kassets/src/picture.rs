@@ -3,11 +3,15 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::fs::File;
+use std::io::BufReader;
 use std::path::PathBuf;
 
 use kassets_core::changes::{Changes, Piece, Places};
 use kassets_core::export::{self, Seen, one};
 use kassets_core::layout;
+use kassets_core::model::{Model, TextureSource};
+use kassets_core::pictures;
 use kassets_core::solids::Detail;
 use kassets_core::{Folder, Limits};
 use kassets_script::{Asked, Files, Given, Made, Shared, Shown};
@@ -15,6 +19,31 @@ use kassets_script::{Asked, Files, Given, Made, Shared, Shown};
 /// Said when a script without one picture gives a material a number for the engine.
 pub const NO_NUMBERS: &str =
     "a number for the engine is written in one picture only: `picture` in ka.model asks for it";
+
+/// Said when an image laid with `:sign` has an alpha: without one picture it is not mixed with what is
+/// under it.
+pub const NO_ALPHA: &str =
+    "an image laid with :sign hides all that is under it: its alpha is not looked at";
+
+/// Whether an image laid on a model of a script with `:sign` has an alpha. Only the colour of a sign is
+/// read on the second set of coordinates there.
+pub fn has_sign_with_alpha(model: &Model) -> bool {
+    let colours = model
+        .materials
+        .iter()
+        .filter_map(|it| it.base_color_map.as_ref());
+    let mut signs = colours.filter(|map| map.uv_set == 1);
+    signs.any(|map| {
+        let Some(TextureSource::File(path)) = model.textures.get(map.texture).map(|it| &it.source)
+        else {
+            return false;
+        };
+        let Ok(file) = File::open(path) else {
+            return false;
+        };
+        pictures::header_in(BufReader::new(file), false).is_ok_and(|header| header.alpha)
+    })
+}
 
 /// The files that go beside a GLB or an FBX, in the folder of its pictures, by their names.
 pub type Beside = Vec<(String, Vec<u8>)>;

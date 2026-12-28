@@ -3,7 +3,8 @@
 //!
 //! Every shape is a skin over rings, closed flat at its ends or left open. So one piece of code finds
 //! its outside, its normals and its place on the picture, for a shape just made as for a warped one.
-//! What is left of a cut is plain triangles, which keep what the skin gave them.
+//! What is left of a cut is plain triangles, which keep what the skin gave them, and so is a shape
+//! that a sign is laid on.
 //!
 //! The numbers come from a script that somebody else wrote. One that makes nothing is a [`Refusal`],
 //! and what a shape costs is taken from a [`Budget`] before it is made. The same numbers give the
@@ -15,18 +16,20 @@ mod holes;
 mod lines;
 mod mesh;
 mod place;
+mod sign;
 mod skin;
 
 use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
-use glam::{DVec3, Vec2, Vec3};
+use glam::{DVec2, DVec3, Vec2, Vec3};
 use mesh::{Cut, ON};
 
 use crate::model::Surface;
 pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
 pub use place::{Axis, Place};
+use sign::Frame;
 use skin::{Geometry, Source};
 
 /// Farther than this, in metres, a number is a mistake.
@@ -40,6 +43,14 @@ const NEAR: f64 = 2e-6;
 /// be wider than it should by more than a third, and by any number of times round a thin bar: a seam is
 /// the lesser harm.
 const THIN: f64 = 0.75;
+/// The mark of the faces of the first sign of a shape: those of the others follow. Those of its cuts
+/// are under it.
+pub const SIGNS: u32 = 1 << 30;
+
+/// Which sign of its shape a face of this mark is, from 0. None for one that is no sign.
+pub fn sign_of(mark: u32) -> Option<usize> {
+    mark.checked_sub(SIGNS).map(|sign| sign as usize)
+}
 
 /// How fine the round shapes are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +157,30 @@ impl Budget {
 pub struct Solid {
     geometry: Arc<Geometry>,
     place: Place,
+    made: Made,
+}
+
+/// What is known of how a shape was made, that its triangles do not say.
+#[derive(Clone, Debug, Default)]
+struct Made {
+    /// It is a `turned`: its axis is its own Y.
+    is_turned: bool,
+    /// A function moved its points: a sign would no longer lie on its picture as an image does.
+    is_bent: bool,
+    /// Where each of its signs lies on its picture, by their numbers.
+    signs: Arc<[Frame]>,
+}
+
+/// What [`Solid::sign`] is asked, where the shape is now.
+#[derive(Clone, Copy, Debug)]
+pub struct Sign {
+    pub point: [f64; 3],
+    /// Where it is seen from.
+    pub way: [f64; 3],
+    /// Its width and its height, in metres.
+    pub size: [f64; 2],
+    /// In degrees, the other way to a clock as it is seen.
+    pub turn: f64,
 }
 
 impl Solid {
@@ -153,6 +188,7 @@ impl Solid {
         Ok(Self {
             geometry: Arc::new(skin.dress()?),
             place: Place::HERE,
+            made: Made::default(),
         })
     }
 
@@ -175,6 +211,7 @@ impl Solid {
         Self {
             geometry: Arc::clone(&self.geometry),
             place,
+            made: self.made.clone(),
         }
     }
 
@@ -191,18 +228,33 @@ impl Solid {
             let place = |v| number(format_args!("a number the function gives back"), v);
             Ok::<_, E>(DVec3::new(place(x)?, place(y)?, place(z)?))
         };
+        let made = Made {
+            is_bent: true,
+            ..self.made.clone()
+        };
         match &self.geometry.source {
             Source::Skin(skin) => {
                 budget.take_skin(skin.rings(), skin.sides())?;
                 let skin = skin.warped(moved)?;
-                Ok(Self::new(skin)?)
+                Ok(Self {
+                    made,
+                    ..Self::new(skin)?
+                })
             }
             Source::Mesh(mesh) => {
                 budget.take_faces(mesh.faces())?;
-                let mesh = mesh.warped(moved)?;
+                let (mesh, mirrors) = mesh.warped(moved)?;
+                let signs = made
+                    .signs
+                    .iter()
+                    .map(|frame| if mirrors { frame.turned_back() } else { *frame });
                 Ok(Self {
                     geometry: Arc::new(mesh.dress()),
                     place: Place::HERE,
+                    made: Made {
+                        signs: signs.collect(),
+                        ..made
+                    },
                 })
             }
         }
@@ -257,8 +309,86 @@ impl Solid {
             Cut::Made(mesh) => Some(Self {
                 geometry: Arc::new(mesh.dress()),
                 place: self.place,
+                made: self.made.clone(),
             }),
         })
+    }
+
+    /// An image of `size` laid at a place of the shape, as [`Sign`] says, where the shape is now: its
+    /// outline is cut in the faces, which are of the mark [`SIGNS`] and its number inside it. Refused
+    /// when it is not on one piece of the picture of the shape, and on a shape that was bent: the
+    /// sign first, then the bend.
+    pub fn sign(&self, sign: Sign, budget: &mut Budget) -> Result<Self, Refusal> {
+        if self.made.is_bent {
+            return Err(Refusal::new(
+                "the shape was bent already: lay the sign first, then :warp",
+            ));
+        }
+        let [x, y, z] = sign.point;
+        let at = |v| number(format_args!("a number of the point"), v);
+        let point = DVec3::new(at(x)?, at(y)?, at(z)?);
+        let [x, y, z] = sign.way;
+        let along = |v| number(format_args!("a number of the way"), v);
+        let way = DVec3::new(along(x)?, along(y)?, along(z)?);
+        let Some(way) = way.try_normalize() else {
+            return Err(Refusal::new(
+                "the way goes nowhere: its three numbers are 0",
+            ));
+        };
+        let [width, height] = sign.size;
+        let size = DVec2::new(
+            size(format_args!("the width"), width)?,
+            size(format_args!("the height"), height)?,
+        );
+        let turn = number(format_args!("the turn"), sign.turn)?;
+        let count = self.made.signs.len();
+        let mark = u32::try_from(count)
+            .ok()
+            .and_then(|count| SIGNS.checked_add(count))
+            .ok_or_else(|| Refusal::new("the shape has too many signs"))?;
+        let faced;
+        let mesh = match &self.geometry.source {
+            Source::Skin(skin) => {
+                faced = skin.faces()?;
+                &faced
+            }
+            Source::Mesh(mesh) => mesh,
+        };
+        budget.take_faces(mesh.faces())?;
+        let place = &self.place;
+        // Its top goes along the axis of a turned shape, or towards +Y, or towards -Z on a face that
+        // looks up or down: in the world, as the shape is now.
+        let mut ups = Vec::with_capacity(3);
+        if self.made.is_turned {
+            ups.push(DVec3::Y);
+        }
+        ups.extend([DVec3::Y, DVec3::NEG_Z].map(|way| place.direction_back(way)));
+        let asked = sign::Asked {
+            point: place.point_back(point),
+            way: place.direction_back(way),
+            size,
+            turn: place::sin_cos(turn),
+            ups,
+            mirrored: place.is_mirrored(),
+            mark,
+        };
+        let (mesh, frame) = sign::lay(mesh, &asked, budget)?;
+        let signs = self.made.signs.iter().copied().chain([frame]);
+        Ok(Self {
+            geometry: Arc::new(mesh.dress()),
+            place: self.place,
+            made: Made {
+                signs: signs.collect(),
+                ..self.made.clone()
+            },
+        })
+    }
+
+    /// The mark of the faces that a face of this mark lies on: that of the faces under a sign, and
+    /// itself for another one.
+    pub fn under(&self, mark: u32) -> u32 {
+        let frame = sign_of(mark).and_then(|sign| self.made.signs.get(sign));
+        frame.map_or(mark, |frame| frame.under)
     }
 
     /// The same shape with points enough for [`Solid::warped`] to bend it: no side of a triangle is
@@ -293,11 +423,13 @@ impl Solid {
         Ok(Self {
             geometry: Arc::new(mesh.divided(length).dress()),
             place: self.place,
+            made: self.made.clone(),
         })
     }
 
     /// One surface for each material, as [`Solid::surface`] gives it, in the order they are first met:
-    /// that of the shape is 0, that of a cut its mark.
+    /// that of the shape is 0, that of a cut its mark, that of a sign its mark too. A sign is laid in
+    /// metres as what it lies on, and has a second set of coordinates: its image, from 0 to 1.
     pub fn surfaces(
         &self,
         mut pattern: impl FnMut(u32) -> Option<f64>,
@@ -307,7 +439,8 @@ impl Solid {
             return Ok(vec![(0, self.surface_of(pattern(0), None, budget)?)]);
         }
         let surface = |mark| -> Result<(u32, Surface), Refusal> {
-            Ok((mark, self.surface_of(pattern(mark), Some(mark), budget)?))
+            let pattern = pattern(self.under(mark));
+            Ok((mark, self.surface_of(pattern, Some(mark), budget)?))
         };
         self.marks().into_iter().map(surface).collect()
     }
@@ -391,12 +524,15 @@ impl Solid {
                 (Cow::Owned(kept), Cow::Owned(chosen.collect()))
             }
         };
-        let bytes = vertices.len() * 32 + triangles.len() * 12;
+        let frame = mark.and_then(sign_of);
+        let frame = frame.and_then(|sign| self.made.signs.get(sign));
+        let bytes = vertices.len() * (32 + 8 * usize::from(frame.is_some())) + triangles.len() * 12;
         budget.take(triangles.len() as u64, bytes as u64)?;
 
         let mirrored = self.place.is_mirrored();
+        let sets = 1 + usize::from(frame.is_some());
         let mut surface = Surface {
-            uv_sets: vec![Vec::with_capacity(vertices.len())],
+            uv_sets: vec![Vec::with_capacity(vertices.len()); sets],
             ..Surface::default()
         };
         for vertex in vertices.iter() {
@@ -416,6 +552,11 @@ impl Solid {
             let u = if mirrored { -u } else { u };
             let uv = rounded(DVec3::new(u, vertex.uv.y, 0.0));
             surface.uv_sets[0].push(Vec2::new(uv.x, uv.y));
+            if let Some(frame) = frame {
+                let image = frame.image(vertex.uv, mirrored);
+                let image = rounded(image.extend(0.0));
+                surface.uv_sets[1].push(Vec2::new(image.x, image.y));
+            }
         }
         let turned = |&[a, b, c]: &[u32; 3]| if mirrored { [a, c, b] } else { [a, b, c] };
         surface.triangles = triangles.iter().map(turned).collect();
