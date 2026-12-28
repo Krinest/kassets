@@ -11,7 +11,7 @@ use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
-use kassets_core::layout::{Picture, Texels};
+use kassets_core::layout::{self, Picture, Texels};
 use kassets_core::made_of::ModelKind;
 use kassets_core::project;
 use kassets_core::same::Same;
