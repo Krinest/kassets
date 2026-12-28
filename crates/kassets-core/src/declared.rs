@@ -3,9 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
-use serde_json::Value;
-
 use crate::changes::{Given, Tint};
 
 /// What a script lets one choose.
@@ -213,93 +210,6 @@ pub fn plain(v: f64) -> String {
         ((v * 1e6).round() / 1e6).to_string()
     } else {
         format!("{v:e}")
-    }
-}
-
-/// A setting as `inspect` writes it in JSON: described in `docs/cli.md`.
-#[derive(Clone, Debug, Serialize)]
-pub struct SettingFacts {
-    name: String,
-    kind: &'static str,
-    value: Value,
-    min: Option<Value>,
-    max: Option<Value>,
-    unit: Option<&'static str>,
-    choices: Option<Vec<String>>,
-    /// By the word, for those that have one. None when none has.
-    colours: Option<BTreeMap<String, String>>,
-    group: Option<String>,
-    note: Option<String>,
-    is_read: bool,
-}
-
-impl SettingFacts {
-    pub fn of(setting: &Setting, value: &Given, is_read: bool) -> Self {
-        let (kind, unit) = match &setting.kind {
-            SettingKind::Length { .. } => ("length", Some("m")),
-            SettingKind::Angle { .. } => ("angle", Some("degrees")),
-            SettingKind::Number { .. } => ("number", None),
-            SettingKind::Whole { .. } => ("whole", None),
-            SettingKind::Switch => ("switch", None),
-            SettingKind::Choice(_) => ("choice", None),
-        };
-        let (min, max) = limits(&setting.kind);
-        let number = |limit: f64| json(&setting.kind, &Given::Number(limit));
-        Self {
-            name: setting.name.clone(),
-            kind,
-            value: json(&setting.kind, value),
-            min: min.map(number),
-            max: max.map(number),
-            unit,
-            choices: match &setting.kind {
-                SettingKind::Choice(all) => Some(all.clone()),
-                _ => None,
-            },
-            colours: (!setting.colours.is_empty()).then(|| {
-                let colours = setting.colours.iter();
-                colours
-                    .map(|(word, tint)| (word.clone(), tint.to_string()))
-                    .collect()
-            }),
-            group: setting.group.clone(),
-            note: setting.note.clone(),
-            is_read,
-        }
-    }
-}
-
-impl From<&Chosen> for SettingFacts {
-    fn from(chosen: &Chosen) -> Self {
-        Self::of(&chosen.setting, &chosen.value, chosen.is_read)
-    }
-}
-
-pub fn limits(kind: &SettingKind) -> (Option<f64>, Option<f64>) {
-    match *kind {
-        SettingKind::Length { min, max }
-        | SettingKind::Angle { min, max }
-        | SettingKind::Number { min, max } => (Some(min), Some(max)),
-        SettingKind::Whole { min, max } => (min, max),
-        SettingKind::Switch | SettingKind::Choice(_) => (None, None),
-    }
-}
-
-/// The value of a setting in JSON. A whole number is written as one.
-pub fn json(kind: &SettingKind, value: &Given) -> Value {
-    /// Every whole number is exact up to there.
-    const LARGEST: f64 = (1_u64 << 53) as f64;
-    match value {
-        Given::Number(number)
-            if matches!(kind, SettingKind::Whole { .. })
-                && number.fract() == 0.0
-                && number.abs() <= LARGEST =>
-        {
-            Value::from(*number as i64)
-        }
-        Given::Number(number) => Value::from(*number),
-        Given::Switch(value) => Value::from(*value),
-        Given::Word(word) => Value::from(word.as_str()),
     }
 }
 

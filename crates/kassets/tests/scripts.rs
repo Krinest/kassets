@@ -1344,6 +1344,15 @@ return ka.model({
 })
 ";
 
+/// The sources that `inspect` says, with the settings they were given and without the others.
+fn given(found: &Value) -> Value {
+    let mut sources = found["sources"].clone();
+    for source in sources.as_array_mut().unwrap() {
+        source.as_object_mut().unwrap().remove("other_settings");
+    }
+    sources
+}
+
 /// What `inspect` says in JSON of a script, once it ended well.
 #[track_caller]
 fn inspected(from: &Path, args: &[&str]) -> Value {
@@ -1427,7 +1436,21 @@ end })
         },
         {"script": "stool.luau", "line": null, "settings": {"height": 0.5}, "variant": null, "file": null, "by": 0, "occurrences": 1},
     ]);
-    assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
+    assert_eq!(given(&found), expected, "{:#}", found["sources"]);
+    // Beside them, the others, with the values they were made with.
+    let expected = json!([
+        {"name": "feet", "value": 4, "is_read": true, "from": "script"},
+        {"name": "wood", "value": "oak", "is_read": false, "from": "script"},
+        {"name": "back", "value": true, "is_read": false, "from": "script"},
+    ]);
+    assert_eq!(found["sources"][4]["other_settings"], expected);
+    let not_given = |at: usize| {
+        found["sources"][at]["other_settings"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!([0, 1, 2, 3].map(not_given), [0, 4, 0, 0]);
     let expected = [
         ("room", 0),
         ("room/stool_1", 1),
@@ -1449,12 +1472,12 @@ end })
     let said = report.split("\n\n").find(|it| it.starts_with("made of"));
     let expected = "\
 made of (5)
-  source        times  asked by    settings
+  source        times  asked by    settings                                          not given
   room.luau     1
-  stool.luau    1      room.luau
+  stool.luau    1      room.luau                                                     height = 0.5, feet = 4, wood = oak, back = true
   stool.luau:1  4      stool.luau
   stool.luau    2      room.luau   height = 0.45, feet = 3, wood = birch, back = false, detail = light
-  stool.luau    1      room.luau   height = 0.5";
+  stool.luau    1      room.luau   height = 0.5                                      feet = 4, wood = oak, back = true";
     assert_eq!(said, Some(expected));
 
     // A script that uses no other is made of itself, with what the command gives it.
@@ -1463,7 +1486,7 @@ made of (5)
         "script": "alone.luau", "line": null, "settings": {"width": 0.6}, "variant": null, "file": null, "by": null,
         "occurrences": 1,
     }]);
-    assert_eq!(found["sources"], expected);
+    assert_eq!(given(&found), expected);
     let report = text(&run(from, &["inspect", "alone.luau"]).stdout);
     assert!(!report.contains("made of"), "{report}");
 
@@ -1504,7 +1527,7 @@ end })
         {"script": "boxes.luau", "line": null, "settings": {}, "variant": null, "file": null, "by": null, "occurrences": 1},
         {"script": "boxes.luau", "line": 1, "settings": {"width": 2}, "variant": null, "file": null, "by": 0, "occurrences": 6},
     ]);
-    assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
+    assert_eq!(given(&found), expected, "{:#}", found["sources"]);
     // Neither what is inside one, nor a part that no `:make` gave.
     let expected = [
         ("boxes", 0),
@@ -1562,7 +1585,7 @@ end })
         {"script": "street.luau", "line": 16, "settings": {"lamps": 6}, "variant": null, "file": null, "by": 0, "occurrences": 2},
         {"script": "street.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10},
     ]);
-    assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
+    assert_eq!(given(&found), expected, "{:#}", found["sources"]);
     let all = occurrences(&found);
     assert_eq!(all.len(), 13);
     for (path, source) in [
@@ -1575,7 +1598,7 @@ end })
     let report = text(&run(from, &["inspect", "street.luau"]).stdout);
     let expected = "
 made of (3)
-  source          times  asked by        settings
+  source          times  asked by        settings   not given
   street.luau     1
   street.luau:16  2      street.luau     lamps = 6
   street.luau:5   10     street.luau:16
@@ -1591,7 +1614,7 @@ made of (3)
         {"script": "lamp.luau", "line": null, "settings": {"high": 2}, "variant": null, "file": null, "by": 1, "occurrences": 0},
         {"script": "lamp.luau", "line": 1, "settings": {}, "variant": null, "file": null, "by": 2, "occurrences": 2},
     ]);
-    assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
+    assert_eq!(given(&found), expected, "{:#}", found["sources"]);
     let expected = [
         ("room", 0),
         ("room/left", 1),
@@ -1693,7 +1716,7 @@ return ka.model({
         {"script": "boxes.luau", "line": null, "settings": {"apart": 4}, "variant": null, "file": null, "by": null, "occurrences": 1},
         {"script": "boxes.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 0, "occurrences": 1},
     ]);
-    assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
+    assert_eq!(given(&found), expected, "{:#}", found["sources"]);
     assert_eq!(occurrences(&found), [("boxes", 0), ("boxes/box", 1)]);
     // Its name is its own again.
     assert_eq!(found["findings"], json!([]));

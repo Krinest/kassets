@@ -450,7 +450,7 @@ number says both: `triangles  2,140, in 20 meshes`.
 the street and the row:
 
 ```json
-{ "script": "street.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10 }
+{ "script": "street.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10, "other_settings": [] }
 ```
 
 - **One entry for each source with its settings**, in the order of the parts. The first is the script itself, with
@@ -460,6 +460,10 @@ the street and the row:
   entries, of one mesh. `detail` is among them when it is written there.
 - **`variant`** is the one that was given, by its file, or `null`. Its settings are not among `settings`: they are in
   that file. The same source under another variant is another entry.
+- **`other_settings`** are those that were not given, in the order of its script, with the values it was made with
+  and where each comes from: `variant` or `script`. A value that was given beside a variant comes over it, and is
+  in `settings`. That a value given by an assembly was computed from one of its own settings is not said: the line
+  that placed it says it. A tray placed with `{ width = 1.2 }` says its length there.
 - **`line`** is that of a model that stays in its script, and `null` for the one that a script gives back.
 - **`by`** is the entry that asked for it: the one whose part holds it, the first one when there are several. It comes
   before it in the list, and is `null` for the script itself.

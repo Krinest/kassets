@@ -2,16 +2,15 @@
 //! run. What is wrong with it is said by its line.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Changes, Known, Places};
-pub use kassets_core::declared::{SettingFacts, json, limits};
 use kassets_core::facts::{Facts, SourceFacts};
-use kassets_core::made_of::MadeOf;
+use kassets_core::made_of::{MadeOf, ValueFrom};
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Reading};
@@ -20,12 +19,17 @@ use kassets_script::{
     Asked, Chosen, Files, Given, Limits, Lines, Made, ScriptError, ScriptErrorKind, SettingKind,
     Sleeping, Stop, model, plain,
 };
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::inspect::open;
 use crate::output::{Code, Failure, shown};
 
 /// How many words of a choice the text says.
 const MOST_WORDS: usize = 8;
+
+/// How many settings that a source was not given the text says.
+const MOST_NOT_GIVEN: usize = 8;
 
 pub struct Script {
     runnable: Runnable,
@@ -219,6 +223,88 @@ impl Script {
     }
 }
 
+/// A setting as `inspect` writes it in JSON: described in `docs/cli.md`.
+#[derive(Serialize)]
+pub struct SettingFacts {
+    name: String,
+    kind: &'static str,
+    value: Value,
+    min: Option<Value>,
+    max: Option<Value>,
+    unit: Option<&'static str>,
+    choices: Option<Vec<String>>,
+    /// By the word, for those that have one. None when none has.
+    colours: Option<BTreeMap<String, String>>,
+    group: Option<String>,
+    note: Option<String>,
+    is_read: bool,
+}
+
+impl From<&Chosen> for SettingFacts {
+    fn from(chosen: &Chosen) -> Self {
+        let setting = &chosen.setting;
+        let (kind, unit) = match &setting.kind {
+            SettingKind::Length { .. } => ("length", Some("m")),
+            SettingKind::Angle { .. } => ("angle", Some("degrees")),
+            SettingKind::Number { .. } => ("number", None),
+            SettingKind::Whole { .. } => ("whole", None),
+            SettingKind::Switch => ("switch", None),
+            SettingKind::Choice(_) => ("choice", None),
+        };
+        let (min, max) = limits(&setting.kind);
+        let number = |limit: f64| json(&setting.kind, &Given::Number(limit));
+        Self {
+            name: setting.name.clone(),
+            kind,
+            value: json(&setting.kind, &chosen.value),
+            min: min.map(number),
+            max: max.map(number),
+            unit,
+            choices: match &setting.kind {
+                SettingKind::Choice(all) => Some(all.clone()),
+                _ => None,
+            },
+            colours: (!setting.colours.is_empty()).then(|| {
+                let colours = setting.colours.iter();
+                colours
+                    .map(|(word, tint)| (word.clone(), tint.to_string()))
+                    .collect()
+            }),
+            group: setting.group.clone(),
+            note: setting.note.clone(),
+            is_read: chosen.is_read,
+        }
+    }
+}
+
+pub fn limits(kind: &SettingKind) -> (Option<f64>, Option<f64>) {
+    match *kind {
+        SettingKind::Length { min, max }
+        | SettingKind::Angle { min, max }
+        | SettingKind::Number { min, max } => (Some(min), Some(max)),
+        SettingKind::Whole { min, max } => (min, max),
+        SettingKind::Switch | SettingKind::Choice(_) => (None, None),
+    }
+}
+
+/// The value of a setting in JSON. A whole number is written as one.
+pub fn json(kind: &SettingKind, value: &Given) -> Value {
+    /// Every whole number is exact up to there.
+    const LARGEST: f64 = (1_u64 << 53) as f64;
+    match value {
+        Given::Number(number)
+            if matches!(kind, SettingKind::Whole { .. })
+                && number.fract() == 0.0
+                && number.abs() <= LARGEST =>
+        {
+            Value::from(*number as i64)
+        }
+        Given::Number(number) => Value::from(*number),
+        Given::Switch(value) => Value::from(*value),
+        Given::Word(word) => Value::from(word.as_str()),
+    }
+}
+
 /// The value of a setting as `--set` takes it.
 pub fn typed(value: &Given) -> String {
     match value {
@@ -234,6 +320,27 @@ pub fn given(source: &SourceFacts) -> String {
     let settings = source.settings.iter();
     let settings = settings.map(|(name, value)| format!("{name} = {}", typed(value)));
     variant.chain(settings).collect::<Vec<_>>().join(", ")
+}
+
+/// What a model was not given, on one line: each other setting of its script with its value, `(variant)`
+/// after one that its variant gives. The first ones only: a script may have a thousand.
+pub fn not_given(source: &SourceFacts) -> String {
+    let made_with = &source.made_with;
+    let all = made_with.settings.iter().zip(&made_with.values);
+    let others = all.filter(|(_, made)| made.from != ValueFrom::Given);
+    let count = others.clone().count();
+    let said = others.take(MOST_NOT_GIVEN).map(|(setting, made)| {
+        let from = match made.from {
+            ValueFrom::Variant => " (variant)",
+            ValueFrom::Given | ValueFrom::Script => "",
+        };
+        format!("{} = {}{from}", setting.name, typed(&made.value))
+    });
+    let mut said = said.collect::<Vec<_>>().join(", ");
+    if count > MOST_NOT_GIVEN {
+        said.push_str(&format!(" and {} more", count - MOST_NOT_GIVEN));
+    }
+    said
 }
 
 /// The rows of the settings in the text of `inspect`: the title of a group, or the cells of a
