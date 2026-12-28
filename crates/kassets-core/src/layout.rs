@@ -87,8 +87,12 @@ pub struct Island {
     pub surface: usize,
     /// Their ranks in the surface, in its order.
     pub triangles: Vec<u32>,
-    /// The key of its material: the same key at the same metres is the same texels.
+    /// The key of its material, which names it.
     pub material: String,
+    /// What it is painted from, among the materials of that key in the runs of a script: 0 for the
+    /// first, and the rank of another as it comes. The same key painted the same way, at the same
+    /// metres, is the same texels: see [`Contents`](crate::export::painting::Contents).
+    pub painted: u32,
     /// Its rectangle in metres, in the first set of coordinates.
     pub low: Vec2,
     pub high: Vec2,
@@ -167,6 +171,9 @@ pub struct Picture {
     pub layout: Result<Layout, NotLaid>,
     /// Those of the model that is shown, among `islands`.
     pub shown: Range<usize>,
+    /// The texels by metre that were asked, when the islands did not fit at them: `asked` is then
+    /// what they were halved to.
+    pub halved_from: Option<u32>,
 }
 
 /// A rectangle of the picture with texels of its own, and the islands that lie in it.
@@ -185,15 +192,36 @@ impl Picture {
         Self::laid(asked, islands(model, asked))
     }
 
-    /// Of the islands of one model, or of several runs of its script: all are shown.
-    pub fn laid(asked: Asked, islands: Vec<Island>) -> Self {
-        let layout = lay(&islands);
+    /// Of the islands of one model, or of several runs of its script: all are shown. When they need
+    /// more than [`LONGEST`] texels on a side, all their texels by metre are halved until they fit.
+    pub fn laid(mut asked: Asked, mut islands: Vec<Island>) -> Self {
+        let wanted = asked.density;
+        let mut layout = lay(&islands);
+        while matches!(layout, Err(NotLaid::TooLarge)) && asked.density > 1 {
+            asked.density /= 2;
+            for island in &mut islands {
+                if let Texels::ByMetre(by_metre) = &mut island.texels {
+                    *by_metre /= 2.0;
+                }
+            }
+            layout = lay(&islands);
+        }
         Self {
             asked,
             shown: 0..islands.len(),
             islands,
             layout,
+            halved_from: (asked.density != wanted).then_some(wanted),
         }
+    }
+
+    /// Says that the texels by metre were halved, of a model of this name.
+    pub fn halved(&self, name: &str) -> Option<String> {
+        let wanted = self.halved_from?;
+        Some(format!(
+            "{name}: painted at {} texels by metre, not {wanted}: {LONGEST} is the most on a side",
+            self.asked.density
+        ))
     }
 
     /// A picture that is not laid, for this reason.
@@ -203,6 +231,7 @@ impl Picture {
             islands: Vec::new(),
             layout: Err(NotLaid::Unmade(why)),
             shown: 0..0,
+            halved_from: None,
         }
     }
 
@@ -296,6 +325,7 @@ pub fn islands(model: &Model, asked: Asked) -> Vec<Island> {
                         surface: s,
                         triangles: Vec::new(),
                         material: material.clone(),
+                        painted: 0,
                         low: Vec2::INFINITY,
                         high: Vec2::NEG_INFINITY,
                         texels,
@@ -360,6 +390,7 @@ struct Own<'a> {
     height: Reverse<i64>,
     width: Reverse<i64>,
     material: &'a str,
+    painted: u32,
     is_plain: bool,
     /// Where it starts, in texels of its metres. Nothing for a plain one.
     start: [i64; 2],
@@ -367,9 +398,9 @@ struct Own<'a> {
     by_metre: u64,
 }
 
-/// Islands with texels of their own, by their material, their texels by metre and the cells they are
-/// on.
-type Cells<'a> = HashMap<(&'a str, u64, [i64; 2]), Vec<usize>>;
+/// Islands with texels of their own, by their material and what it paints, their texels by metre
+/// and the cells they are on.
+type Cells<'a> = HashMap<(&'a str, u32, u64, [i64; 2]), Vec<usize>>;
 
 /// An island in the texels of its metres.
 struct Texelled<'a> {
@@ -401,6 +432,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
                     height: Reverse(size[1]),
                     width: Reverse(size[0]),
                     material: &island.material,
+                    painted: island.painted,
                     is_plain: false,
                     start,
                     by_metre: by_metre.to_bits(),
@@ -427,6 +459,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
                     height: Reverse(PLAIN),
                     width: Reverse(PLAIN),
                     material: &island.material,
+                    painted: island.painted,
                     is_plain: true,
                     start: [0, 0],
                     by_metre: 0,
@@ -452,7 +485,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
         let it = &found[at];
         let area = (it.high[0] - it.low[0]) * (it.high[1] - it.low[1]);
         let own = &it.own;
-        let kind = (own.material, own.is_plain, own.by_metre);
+        let kind = (own.material, own.painted, own.is_plain, own.by_metre);
         (kind, Reverse(area), it.low, it.high)
     });
     let mut own: BTreeMap<Own<'_>, Vec<usize>> = BTreeMap::new();
@@ -481,7 +514,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
         let [low, high] = [it.low, it.high].map(|texel| texel.map(|one| one.div_euclid(CELL)));
         for x in low[0]..=high[0] {
             for y in low[1]..=high[1] {
-                let key = (it.own.material, it.own.by_metre, [x, y]);
+                let key = (it.own.material, it.own.painted, it.own.by_metre, [x, y]);
                 cells.entry(key).or_default().push(at);
             }
         }
@@ -521,7 +554,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
 /// The first of those with texels of their own on the cell of its origin whose texels hold its own.
 fn holder(cells: &Cells<'_>, found: &[Texelled<'_>], it: &Texelled<'_>) -> Option<usize> {
     let cell = it.low.map(|texel| texel.div_euclid(CELL));
-    let near = cells.get(&(it.own.material, it.own.by_metre, cell))?;
+    let near = cells.get(&(it.own.material, it.own.painted, it.own.by_metre, cell))?;
     let mut near = near.iter().take(MOST_HOLDERS).copied();
     near.find(|&other| {
         let other = &found[other];

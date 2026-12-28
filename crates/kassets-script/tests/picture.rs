@@ -9,6 +9,8 @@ use std::time::Duration;
 use common::Project;
 use kassets_core::Folder;
 use kassets_core::Model;
+use kassets_core::distances::Distances;
+use kassets_core::export::painting;
 use kassets_core::layout::{self, Asked, Island, Picture, Texels, lay};
 use kassets_core::solids::Detail;
 use kassets_core::trust::Runnable;
@@ -288,4 +290,94 @@ fn the_settings_of_a_picture_are_checked() {
     let (_, shared) = shared_of(&project, &[]);
     let why = shared.picture.layout.unwrap_err().to_string();
     assert!(why.contains("width=5") && why.contains("from 0.3"), "{why}");
+}
+
+/// The pictures of the stool as it is written, painted, and the picture they are of.
+fn painted_stool(script: &str) -> (Picture, painting::Painted, Vec<u8>) {
+    let project = Project::new(&[("stool.luau", script)]);
+    project.copy_folder(&root().join("assets/demo/textures"), "textures");
+    let made = project
+        .model("stool.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let asked = made.picture.expect("the script asks for a picture");
+    let model = &made.reading.model;
+    let picture = Picture::of(model, asked);
+    let runs = [painting::Run {
+        model,
+        islands: 0..picture.islands.len(),
+        numbers: &made.numbers,
+    }];
+    let limits = kassets_core::Limits::default();
+    let painted = painting::paint(&runs, &picture, &limits, &|| true);
+    let painted = painted.unwrap_or_else(|why| panic!("{why}"));
+    let distances = Distances::of(&[model], asked, &|| true).unwrap();
+    let pictures = painted.clone().into_pictures(&distances, &|| true).unwrap();
+    (picture, painted, pictures.orm)
+}
+
+/// How a PNG holds its colours, as its header says: red, green and blue, with alpha or not.
+const RGB: u8 = 2;
+const RGBA: u8 = 6;
+
+fn colours_of(png: &[u8]) -> u8 {
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(&png[12..16], b"IHDR");
+    png[25]
+}
+
+/// The numbers of the rectangles of a material, in the alpha of the picture of occlusion, roughness and
+/// metal.
+fn numbers_of(picture: &Picture, painted: &painting::Painted, material: &str) -> Vec<u8> {
+    let layout = picture.layout.as_ref().unwrap();
+    let mut found = Vec::new();
+    for (island, place) in picture.islands.iter().zip(&layout.places) {
+        if island.material != material {
+            continue;
+        }
+        for y in place.at[1]..place.at[1] + place.size[1] {
+            for x in place.at[0]..place.at[0] + place.size[0] {
+                found.push(painted.orm[(y * layout.width + x) as usize][3]);
+            }
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+#[test]
+fn a_number_for_the_engine_is_in_the_alpha() {
+    let script = STOOL
+        .replace("pattern = 0.3 })", "pattern = 0.3, engine = 0.5 })")
+        .replace("roughness = 0.62 })", "roughness = 0.62, engine = 0 })");
+    let (picture, painted, orm) = painted_stool(&script);
+    assert!(painted.has_numbers);
+    assert_eq!(numbers_of(&picture, &painted, "oak"), [128]);
+    assert_eq!(numbers_of(&picture, &painted, "rubber"), [0]);
+    assert_eq!(colours_of(&orm), RGBA);
+    // Kassets never reads it: the rest is the same.
+    let (_, without, _) = painted_stool(STOOL);
+    let rest = |painted: &painting::Painted| {
+        let orm = painted.orm.iter().map(|[o, r, m, _]| [*o, *r, *m]);
+        (
+            painted.colour.clone(),
+            painted.normals.clone(),
+            orm.collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(rest(&painted), rest(&without));
+    // From 0 to 1.
+    let script = STOOL.replace("roughness = 0.62 })", "roughness = 0.62, engine = 2 })");
+    let project = Project::new(&[("stool.luau", &script)]);
+    project.copy_folder(&root().join("assets/demo/textures"), "textures");
+    let error = project.model("stool.luau").unwrap_err();
+    assert!(error.what.contains("\"engine\""), "{error}");
+}
+
+#[test]
+fn without_a_number_there_is_no_alpha() {
+    let (picture, painted, orm) = painted_stool(STOOL);
+    assert!(!painted.has_numbers);
+    assert_eq!(numbers_of(&picture, &painted, "oak"), [255]);
+    assert_eq!(colours_of(&orm), RGB);
 }

@@ -181,6 +181,8 @@ pub struct LookSaid {
     pub glow: Option<Tint>,
     /// None when it is 1, as it is without saying it. Only with a glow.
     pub strength: Option<f64>,
+    /// What it is for the shader of an engine, from 0 to 1, in one picture.
+    pub engine: Option<f64>,
 }
 
 impl LookSaid {
@@ -196,6 +198,7 @@ impl LookSaid {
             ("cutout", self.cutout == other.cutout),
             ("glow", self.glow == other.glow),
             ("strength", self.strength == other.strength),
+            ("engine", self.engine == other.engine),
         ]
         .into_iter()
         .find_map(|(name, is_same)| (!is_same).then_some(name))

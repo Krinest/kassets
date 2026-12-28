@@ -10,6 +10,7 @@ fn island(material: &str, low: [f32; 2], high: [f32; 2], texels: Texels) -> Isla
         surface: 0,
         triangles: vec![0],
         material: material.to_owned(),
+        painted: 0,
         low: Vec2::from(low),
         high: Vec2::from(high),
         texels,

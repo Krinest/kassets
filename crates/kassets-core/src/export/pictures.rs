@@ -24,17 +24,7 @@ pub(super) fn decoded(
     as_colors: Option<ColorType>,
     left: u64,
 ) -> Result<DynamicImage, String> {
-    let format = match image::guess_format(bytes) {
-        Ok(format) => format,
-        Err(_) if is_tga => ImageFormat::Tga,
-        Err(_) => return Err("it is not a PNG, a JPEG or a TGA".to_owned()),
-    };
-    if !matches!(
-        format,
-        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tga
-    ) {
-        return Err("only PNG, JPEG and TGA are read".to_owned());
-    }
+    let format = format_of(bytes, is_tga)?;
     let read = || -> Result<Result<DynamicImage, String>, ImageError> {
         let mut decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
         let (width, height) = decoder.dimensions();
@@ -63,7 +53,42 @@ pub(super) fn decoded(
         decoder.set_limits(limits)?;
         DynamicImage::from_decoder(decoder).map(Ok)
     };
-    // A decoder that fails on a hostile file takes the picture with it, and nothing else.
+    guarded(read)
+}
+
+/// What a PNG, a JPEG or a TGA holds, before it is decoded: its pixels across and down, the bytes
+/// its decoder gives, and in which colours.
+pub(super) fn measured(bytes: &[u8], is_tga: bool) -> Result<(u32, u32, u64, ColorType), String> {
+    let format = format_of(bytes, is_tga)?;
+    guarded(|| {
+        let decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
+        let (width, height) = decoder.dimensions();
+        Ok(Ok((
+            width,
+            height,
+            decoder.total_bytes(),
+            decoder.color_type(),
+        )))
+    })
+}
+
+fn format_of(bytes: &[u8], is_tga: bool) -> Result<ImageFormat, String> {
+    let format = match image::guess_format(bytes) {
+        Ok(format) => format,
+        Err(_) if is_tga => ImageFormat::Tga,
+        Err(_) => return Err("it is not a PNG, a JPEG or a TGA".to_owned()),
+    };
+    if !matches!(
+        format,
+        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tga
+    ) {
+        return Err("only PNG, JPEG and TGA are read".to_owned());
+    }
+    Ok(format)
+}
+
+/// A decoder that fails on a hostile file takes the picture with it, and nothing else.
+fn guarded<T>(read: impl FnOnce() -> Result<Result<T, String>, ImageError>) -> Result<T, String> {
     match catch_unwind(AssertUnwindSafe(read)) {
         Err(_) => Err("its decoder failed".to_owned()),
         Ok(Err(error)) => {

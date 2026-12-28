@@ -99,6 +99,26 @@ pub fn write(model: &Model, path: &Path, options: &Options) -> Result<Written, W
     write_with(model, path, options, |_| Ok(()))
 }
 
+/// The same, with these files in the folder of the pictures beside it, by their names: the
+/// distances of one picture.
+pub fn write_beside(
+    model: &Model,
+    path: &Path,
+    options: &Options,
+    beside: &[(String, Vec<u8>)],
+) -> Result<Written, WriteError> {
+    let make = |folder: &str| {
+        let mut document = build(model, options.pictures, folder, options.volumes)?;
+        for (name, bytes) in beside {
+            if document.beside.iter().all(|(known, _)| known != name) {
+                document.beside.push((name.clone(), bytes.clone()));
+            }
+        }
+        Ok(document)
+    };
+    disk::write(path, options.replace, disk::is_ours, make, |_| Ok(()))
+}
+
 /// The file with its pictures inside, for whoever writes it together with another one.
 pub(crate) fn document(model: &Model, volumes: Volumes) -> Result<Document, WriteError> {
     build(model, Pictures::Inside, "", volumes)

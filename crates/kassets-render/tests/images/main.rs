@@ -9,6 +9,7 @@ mod glow;
 mod layers;
 mod model;
 mod older;
+mod one_picture;
 mod parts;
 mod scene;
 mod scripts;

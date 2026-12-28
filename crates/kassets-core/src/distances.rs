@@ -406,6 +406,7 @@ fn lay(found: &Found, by_metre: f64) -> Result<(layout::Layout, Vec<usize>), Not
                 triangles: Vec::new(),
                 // In the order of the contents, and never at the place of another.
                 material: format!("{order:010} {occurrence:010}"),
+                painted: 0,
                 low,
                 high,
                 texels: Texels::ByMetre(by_metre),

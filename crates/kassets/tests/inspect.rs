@@ -861,9 +861,7 @@ fn inspect_says_the_size_of_the_picture() {
 
     let output = run(folder.path(), &["inspect", "board.luau"]);
     let said = text(&output.stdout);
-    let line = format!(
-        "picture    {width} × {height} texels at 100 by metre, {on}% on a triangle; no export writes it yet"
-    );
+    let line = format!("picture    {width} × {height} texels at 100 by metre, {on}% on a triangle");
     assert!(said.contains(&line), "{said}");
     assert!(
         said.contains(&format!("rectangles of the picture ({})", islands.len())),

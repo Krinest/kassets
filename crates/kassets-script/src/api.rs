@@ -485,7 +485,7 @@ pub const FUNCTIONS: &[Function] = &[
             may(
                 "picture",
                 Kind::Picture,
-                "One picture for all its materials, of so many texels by metre, from 16 to 4096, shared by the script as written and by settings, 16 at most: ka inspect lays it and ka validate judges it. distances, from 1 to 4096, are the texels by metre of the picture of how far each place is from an edge and a hollow, shared the same way: a quarter of density without it. No export writes them yet",
+                "One picture for all its materials, of so many texels by metre, from 16 to 4096, shared by the script as written and by settings, 16 at most: ka inspect lays it and ka validate judges it. distances, from 1 to 4096, are the texels by metre of the picture of how far each place is from an edge and a hollow, shared the same way: a quarter of density without it. A GLB is written in it, with the picture of the distances beside; an FBX does not hold it yet",
             ),
             needed(
                 "make",
@@ -851,6 +851,12 @@ pub const FUNCTIONS: &[Function] = &[
                 // Not a number that is the same as saying nothing: it is an error without a glow.
                 Without::Says("1"),
                 "How strong that light is, over 1 for one that dazzles: only with glow",
+            ),
+            or(
+                "engine",
+                SHARE,
+                Without::Number(1.0),
+                "A number for the shader of an engine, which one picture writes in the alpha of its occlusion, roughness and metal, and Kassets never reads",
             ),
         ],
         gives: Gives::Material,

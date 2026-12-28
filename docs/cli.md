@@ -877,6 +877,13 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 - `--to chair.fbx` writes the pictures too, in `chair_textures/` beside it: the two go together. In the folder of the
   models, they are in `textures/`, beside the file, and the models there share it. A picture there that somebody
   changed is left, and nothing is written. Those of an export of before stay.
+- A script that asks for [one picture](one-picture.md) is written in it, in a GLB: the script as written and each of
+  `picture.settings` are run first, laid and painted together, and the model of the settings asked for has one
+  material and three sets of coordinates. The picture of its distances is a plain PNG beside it, where the pictures
+  of an FBX go, named by its content and ending in `_distances`: every setting of the picture writes the same one. The
+  files that any of those runs read are in the record: a picture that only another setting wears makes it out of
+  date. A material seen through or cut out is refused, with its name, before anything is painted. An FBX is written
+  as before, and says that it does not hold one picture yet.
 - Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
 - What the model holds and the file does not, as the layers or the [labels](assemblies.md#the-label), is a warning. A
   part that the variant says and that the model does not have any more is one too.
@@ -1086,7 +1093,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
 | `kind` | What the script [says it is](assemblies.md#what-a-script-says-it-is): `asset` or `assembly`. `null` for a file, and for a script that says nothing |
-| `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles` (of the settings shown), `not_laid`, `shared` (`false` when the settings shown are not among those that share it, and the picture is their own), `islands`, and `distances`: their `texels_by_metre`, `reach` in metres, `width` and `height`, or why they are `not_painted`. The distances are those of all the settings that share the picture, so that the reach and the size are those of the shared picture; the picture of its own has those of its model alone. `null` for a file, and for a script that asks none. No export writes it yet |
+| `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles` (of the settings shown), `not_laid`, `shared` (`false` when the settings shown are not among those that share it, and the picture is their own), `islands`, and `distances`: their `texels_by_metre`, `reach` in metres, `width` and `height`, or why they are `not_painted`. The distances are those of all the settings that share the picture, so that the reach and the size are those of the shared picture; the picture of its own has those of its model alone. `halved`: that its texels by metre were halved to fit, in the sentence that the export says, or `null`. `null` for a file, and for a script that asks none |
 | `picture.width`, `height` | In texels, powers of two. `null` when the islands are not laid |
 | `picture.on_triangles` | The percent of its texels whose middle is on a triangle, to a tenth. `null` when they are not counted: past 400 million looks, or when the islands are not laid |
 | `picture.not_laid` | Why its islands are not laid, or `null` |
