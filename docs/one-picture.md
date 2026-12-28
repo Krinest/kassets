@@ -210,7 +210,9 @@ the corners cannot hold it: all those of a box are on an edge.
 - **The distances are those of all the settings that share the picture**, the script as written and each of
   `picture.settings`: the runs keep their models, in their order, only for what paints them. `ka validate` does not
   paint them, and keeps the islands only. `ka inspect` paints them with all the runs when the setting shown is among
-  them; with its own model alone when it is not, as it has a picture of its own then.
+  them; with its own model alone when it is not, as it has a picture of its own then. What it holds: 17 runs of the demo
+  chair (as written and 16 widths) keep 2.9 MB of islands, and 23.2 MB with their models, some 1.2 MB each
+  (`what_the_models_of_seventeen_runs_hold`). Sixteen settings at most make the 17.
 - **One reach for the picture**: that of the largest of its settings, 3 % of its diagonal. The whole one and the broken
   one have two diagonals and one material: with a reach each, a wear would change its width from one to the other.
   `ka inspect` gives it in metres, for a shader to be set in metres.
