@@ -28,6 +28,8 @@ pub struct Playing {
     /// Stopped, and the model of where it was is not there yet: the eyes wait for it, as they wait
     /// for a hand.
     is_returning: bool,
+    /// What it was made with again is answered: once it is in the picture, the eyes go on.
+    is_answered: bool,
 }
 
 struct Played {
@@ -83,9 +85,10 @@ impl ModelView {
         self.trials.is_choosing() || self.playing.played.is_some() || self.playing.is_returning
     }
 
-    /// Nothing more is made for a setting that was played.
+    /// Nothing more is made for a setting that was played. What was answered may still be on its way
+    /// to the picture.
     pub fn returned(&mut self) {
-        self.playing.is_returning = false;
+        self.playing.is_answered = self.playing.is_returning;
     }
 
     /// The value that a setting is played at, for its control.
@@ -127,6 +130,7 @@ impl ModelView {
         let value = played.at(played.since);
         self.playing.played = Some(Played { value, ..played });
         self.playing.is_returning = false;
+        self.playing.is_answered = false;
         self.playing.is_drawn = true;
         self.tick(cx);
         cx.notify();
@@ -136,6 +140,7 @@ impl ModelView {
     pub fn stop_playing(&mut self, cx: &mut Context<Self>) {
         if self.playing.played.take().is_some() {
             self.playing.is_returning = true;
+            self.playing.is_answered = false;
             self.playing.ticker = None;
             self.playing.is_ticking = false;
             cx.notify();
@@ -145,6 +150,10 @@ impl ModelView {
     /// At each image: the ticks go on, or come again.
     pub(super) fn settle_playing(&mut self, cx: &mut Context<Self>) {
         self.playing.is_drawn = true;
+        if self.playing.is_answered && self.coming.is_none() {
+            self.playing.is_returning = false;
+            self.playing.is_answered = false;
+        }
         if self.playing.played.is_some() && !self.playing.is_ticking {
             self.tick(cx);
         }
