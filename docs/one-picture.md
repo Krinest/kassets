@@ -236,10 +236,10 @@ the corners cannot hold it: all those of a box are on an edge.
 - **Its margin** is the mean of the texels painted around, four times outwards: a distance has no material to be read
   at its metres.
 - **It is a plain PNG beside the GLB or the FBX**, where the pictures of an FBX go: in `textures/` in the folder of the
-  models, or in `<name>_textures` beside the file. A GLB and an FBX of the script in one folder share it. glTF has no place for it in a material, and a place of our own would be read
-  by nobody. Its name holds a number of its content and ends in `_distances`, `chair-1a2b3c4d5e6f_distances.png`:
-  every setting that shares the picture writes the same file. It is in the record of the export, and taken back with
-  it.
+  models, or in `<name>_textures` beside the file. A GLB and an FBX of the script in one folder share it. glTF has no
+  place for it in a material, and a place of our own would be read by nobody. Its name holds a number of its content
+  and ends in `_distances`, `chair-1a2b3c4d5e6f_distances.png`: every setting that shares the picture writes the same
+  file. It is in the record of the export, and taken back with it.
 
 ## Materials apart
 
