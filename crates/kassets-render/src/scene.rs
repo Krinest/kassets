@@ -55,6 +55,7 @@ pub struct Scene {
     /// The ball around the model.
     pub(crate) center: Vec3,
     pub(crate) radius: f32,
+    /// Its lowest point. A picture may give it another ground: see [`Self::stand_on`].
     pub(crate) ground: f32,
     pub(crate) lighting: Lighting,
     /// Over the picture.
@@ -448,9 +449,9 @@ impl Scene {
         piece.worn.as_ref().map_or(own, |outfit| &outfit.values)
     }
 
-    /// The middle of the model, on its ground.
-    pub(crate) fn stands_at(&self) -> Vec3 {
-        self.center.with_y(self.ground)
+    /// The middle of the model, on its ground or on the one that is given.
+    pub(crate) fn stands_at(&self, ground: Option<f32>) -> Vec3 {
+        self.center.with_y(ground.unwrap_or(self.ground))
     }
 
     /// Lets go of it once the card has no more use for it. It takes time, and then the card gets its

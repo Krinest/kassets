@@ -749,6 +749,13 @@ and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
 
+**While a model is looked at, its ground never goes up.** It starts at the lowest point of the first image,
+goes down when a setting takes the model lower, by a hand or [played](#playing-a-setting), and stays there:
+from the second time a setting is played, nothing moves but the model. The shadow, what is beside, the model
+that is compared and the eyes at a height stand on that ground; the camera does not move for it. It starts
+again from the model when another one is opened, another variant is worn, or the text of the script changes
+or is saved. One picture of `ka render`, a small picture, a view and an export have their lowest point.
+
 ### The light of the inside
 
 The usual light comes from outside of the model: a closed room is nearly black. `Inside`, in the bar beside the
