@@ -125,6 +125,9 @@ impl Timing {
             return;
         };
         coming.times.all = coming.since.elapsed();
-        let _ = (message_line, coming.name);
+        let line = coming.times.to_string();
+        message_line("pose", Some(&coming.name), None, &line);
+        #[cfg(test)]
+        self.lines.push(format!("{}: {line}", coming.name));
     }
 }
