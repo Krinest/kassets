@@ -196,6 +196,16 @@ impl Picture {
         }
     }
 
+    /// A picture that is not laid, for this reason.
+    pub fn unmade(asked: Asked, why: String) -> Self {
+        Self {
+            asked,
+            islands: Vec::new(),
+            layout: Err(NotLaid::Unmade(why)),
+            shown: 0..0,
+        }
+    }
+
     /// The rectangles with texels of their own: the highest first, then the widest, then by their
     /// place. None when the islands are not laid.
     pub fn rectangles(&self) -> Option<Vec<Rectangle<'_>>> {

@@ -274,31 +274,27 @@ fn findings(
 ) -> Result<(Vec<Finding>, Facts), Failure> {
     let (file, folder, model) = (script.given(), script.folder(), &made.reading.model);
     let mut facts = script.facts(made)?;
-    // One picture takes only what a script made.
-    let refused = made
-        .picture
-        .and_then(|_| distances::placed_file(model, &made.made_of));
     let over = match made.picture {
-        Some(asked) if refused.is_none() => {
+        Some(asked) => {
             let own;
             let picture = match shared.and_then(|it| it.picture_of(&made.settings)) {
                 Some(picture) => picture,
                 None => {
-                    own = Picture::of(model, asked);
+                    // One picture takes only what a script made, and this one is its own.
+                    own = match distances::placed_file(model, &made.made_of) {
+                        Some(why) => Picture::unmade(asked, why),
+                        None => Picture::of(model, asked),
+                    };
                     &own
                 }
             };
             allowed.judge_with_picture(file, &facts, model, folder, picture, on_card)
         }
-        _ => allowed.judge(file, &facts, model, folder, on_card),
+        None => allowed.judge(file, &facts, model, folder, on_card),
     };
     let mut findings = mem::take(&mut facts.findings);
     findings.retain(|finding| !allowed.replaces(finding));
     findings.extend(over);
-    findings.extend(refused.map(|why| {
-        let what = format!("the picture is not laid: {why}");
-        Finding::new(FindingKind::NotRead, "", what)
-    }));
     Ok((findings, facts))
 }
 

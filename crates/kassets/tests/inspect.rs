@@ -945,8 +945,8 @@ fn a_file_placed_by_a_script_has_no_picture() {
                 \treturn ka.part('room', { chair:make(), ka.box(1, 0.1, 1) })\n\
                 end })\n";
     fs::write(at("room.luau"), room).unwrap();
-    let why =
-        "chair.glb is placed with ka.file: one picture takes only what a script made, in metres";
+    let why = "the script as written: chair.glb is placed with ka.file: \
+               one picture takes only what a script made, in metres";
 
     let output = run(folder.path(), &["inspect", "room.luau", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));

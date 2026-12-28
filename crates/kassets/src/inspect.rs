@@ -11,7 +11,7 @@ use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
-use kassets_core::layout::{self, Picture, Texels};
+use kassets_core::layout::{Picture, Texels};
 use kassets_core::made_of::ModelKind;
 use kassets_core::project;
 use kassets_core::same::Same;
@@ -172,21 +172,6 @@ impl PictureFacts {
             distances: laid.is_ok().then(|| DistancesFacts::of(models, picture)),
         }
     }
-
-    /// That of a model whose picture is not laid for this reason.
-    fn refused(asked: layout::Asked, why: String) -> Self {
-        Self {
-            density: asked.density,
-            width: None,
-            height: None,
-            on_triangles: None,
-            not_laid: Some(why),
-            shared: false,
-            own: None,
-            islands: Vec::new(),
-            distances: None,
-        }
-    }
 }
 
 /// The parts that are the same, in the order of the model.
@@ -283,14 +268,11 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     let picture = opened.picture.zip(script.as_ref()).map(|(wanted, script)| {
         let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
         let sharing = &opened.sharing;
-        let mut shared = Shared::of(wanted, sharing, asked.making.detail(), run);
+        // Their models are kept: the distances are those of all the settings that share the picture.
+        let mut shared = Shared::with_models(wanted, sharing, asked.making.detail(), run);
         let model = &opened.reading.model;
-        // One picture takes only what a script made.
-        if let Some(why) = distances::placed_file(model, &opened.made_of) {
-            return PictureFacts::refused(wanted, why);
-        }
-        if let Some(picture) = shared.picture_of(&opened.settings) {
-            return PictureFacts::of(model, &[model], picture, None);
+        if let Some((picture, models)) = shared.picture_and_models(&opened.settings) {
+            return PictureFacts::of(model, &models, picture, None);
         }
         let name = asked
             .model
@@ -301,7 +283,12 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
         let own = format!(
             "{name} ({changed}) is not among picture.settings: it has a picture of its own"
         );
-        PictureFacts::of(model, &[model], &Picture::of(model, wanted), Some(own))
+        // One picture takes only what a script made, and the model has a picture of its own too.
+        let alone = match distances::placed_file(model, &opened.made_of) {
+            Some(why) => Picture::unmade(wanted, why),
+            None => Picture::of(model, wanted),
+        };
+        PictureFacts::of(model, &[model], &alone, Some(own))
     });
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
