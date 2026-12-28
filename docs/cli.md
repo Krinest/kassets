@@ -1110,7 +1110,8 @@ else, such as a picture, or when two things of the file have the name that is in
 [see above](#what-is-inside-out)), `faces_in_conflict` (two faces share a plane:
 [see above](#what-shares-a-plane)), `stretched` and `flat_uvs` (the picture of a material is stretched
 on a part, or its coordinates hold no surface: [see above](#how-a-picture-lies-on-a-surface)), `no_uvs` (a material has a picture, and a surface no
-texture coordinates to put it with), `too_small` (the longest side is under 1 cm), `too_big` (over
+texture coordinates to put it with), `cuts_nothing` (a material is cut out by the alpha of a picture that has
+none, as a JPEG: only the beginning of the picture is read), `too_small` (the longest side is under 1 cm), `too_big` (over
 1 km), `not_corrected` (the size is the one the file says: `kassets.toml` is not understood, or its factor
 is too large for the model), `not_left_out` (the table `[checks]` of `kassets.toml` is not understood, and
 something is said of the pictures of the model), `animation_only` (the file holds an animation and no mesh) and
