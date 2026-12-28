@@ -11,7 +11,7 @@ use kassets_core::export::one::{self, Pictures};
 use kassets_core::export::painting::{self, Run};
 use kassets_core::layout::{self, Picture};
 use kassets_core::made_of::MadeOf;
-use kassets_core::model::{Model, Transparency};
+use kassets_core::model::{Model, TextureSource, Transparency};
 use kassets_core::solids::Detail;
 
 use crate::words::{plain, quoted};
@@ -37,6 +37,8 @@ pub struct Shared {
     numbers: BTreeMap<String, f32>,
     /// As the script asks it: the picture may be at half its density.
     wanted: layout::Asked,
+    /// What the models kept take in memory, counted as [`bytes_of`] does.
+    held: u64,
 }
 
 /// The run of the setting that is exported, as [`Shared::in_picture`] takes it.
@@ -105,12 +107,16 @@ impl Shared {
         let mut runs: Vec<(Vec<Given>, Range<usize>)> = Vec::new();
         let mut models = Vec::new();
         let mut numbers = BTreeMap::new();
+        let mut held = 0_u64;
+        // Within the memory of an export, which paints the pictures with what is left.
+        let most = Limits::default().memory;
         let unmade = |why: String| Self {
             picture: Picture::unmade(wanted, why),
             runs: Vec::new(),
             models: Vec::new(),
             numbers: BTreeMap::new(),
             wanted,
+            held: 0,
         };
         let written = BTreeMap::new();
         for (at, settings) in [&written].into_iter().chain(sharing).enumerate() {
@@ -149,6 +155,15 @@ impl Shared {
                 numbers.entry(key).or_insert(number);
             }
             if keep {
+                // Counted before it is kept.
+                held = held.saturating_add(bytes_of(&made.reading.model));
+                if held > most {
+                    let most = most >> 30;
+                    return unmade(format!(
+                        "{name}: not kept, the models of the settings take more than {most} GiB \
+                         together"
+                    ));
+                }
                 models.push(made.reading.model);
             }
         }
@@ -158,6 +173,7 @@ impl Shared {
             models,
             numbers,
             wanted,
+            held,
         }
     }
 
@@ -243,11 +259,13 @@ impl Shared {
             islands: islands.clone(),
         });
         let runs: Vec<Run> = runs.collect();
-        // The distances are counted in the same memory as the pictures.
+        // The models and the distances are counted in the same memory as the pictures.
+        let distances_held = distances.texels.len() as u64 * 2;
         let left = Limits {
             memory: limits
                 .memory
-                .saturating_sub(distances.texels.len() as u64 * 2),
+                .saturating_sub(self.held)
+                .saturating_sub(distances_held),
             ..limits.clone()
         };
         let painted = painting::paint(&runs, picture, numbers, &left, still_wanted)?;
@@ -283,6 +301,24 @@ impl Shared {
         let changed = changed.map(|(_, it)| (it.setting.name.clone(), it.value.clone()));
         values(&changed.collect())
     }
+}
+
+/// What a model takes in memory: its geometry and the pictures inside it.
+fn bytes_of(model: &Model) -> u64 {
+    let surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
+    let geometry = surfaces.map(|surface| {
+        let sets: usize = surface.uv_sets.iter().map(Vec::len).sum();
+        let bytes = (surface.positions.len() + surface.normals.len()) * 12
+            + (surface.tangents.len() + surface.colours.len()) * 16
+            + sets * 8
+            + surface.triangles.len() * 12;
+        bytes as u64
+    });
+    let pictures = model.textures.iter().map(|texture| match &texture.source {
+        TextureSource::Embedded(bytes) => bytes.len() as u64,
+        _ => 0,
+    });
+    geometry.chain(pictures).sum()
 }
 
 fn chosen(settings: &[Chosen]) -> Vec<Given> {
