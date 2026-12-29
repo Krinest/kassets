@@ -45,6 +45,9 @@ pub struct Making {
     looking: Option<Task<()>>,
     /// What they were last looked for in.
     looked: Option<Looked>,
+    /// How many times the script ran again for what is seen of its settings.
+    #[cfg(test)]
+    pub runs: usize,
 }
 
 /// A model, by its number, and what was said of its parts.
@@ -192,6 +195,10 @@ impl Library {
         }
         self.view.update(cx, |view, _| view.timing.asks(&with));
         self.making.ask(&path, &with);
+        #[cfg(test)]
+        {
+            self.making.runs += 1;
+        }
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
         }

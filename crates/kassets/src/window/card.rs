@@ -62,6 +62,9 @@ pub struct Card {
     /// The models that were sent, and the times changes were put on one.
     #[cfg(test)]
     pub counts: [usize; 2],
+    /// Each picture that was drawn: of which model, and of which time of a movement.
+    #[cfg(test)]
+    pub pictures: Vec<(u64, Option<f32>)>,
 }
 
 /// All that a picture depends on, but for what the models wear.
@@ -149,6 +152,8 @@ impl Card {
             question: None,
             #[cfg(test)]
             counts: [0; 2],
+            #[cfg(test)]
+            pictures: Vec::new(),
         }
     }
 
@@ -576,6 +581,8 @@ impl Card {
         if !is_exact {
             self.drawn = None;
         }
+        #[cfg(test)]
+        self.pictures.push((id, None));
         if !is_measured() {
             return Ok(Duration::ZERO);
         }

@@ -32,6 +32,7 @@ mod lines;
 mod looks;
 mod made_of;
 mod marks;
+mod motions;
 mod nothing_lost;
 mod panel;
 mod pixels;

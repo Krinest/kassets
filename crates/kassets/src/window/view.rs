@@ -16,6 +16,7 @@ mod losing;
 mod luau;
 mod made_of;
 mod marking;
+mod motions;
 mod numbers;
 mod panel;
 mod pixels;
