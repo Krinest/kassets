@@ -66,16 +66,25 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
     // Those inside were given first, and what holds them was given with them.
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
+    let signs = assembly.signs.into_keys().map(|(file, _)| file).collect();
     Ok((
         assembly.model,
         assembly.leads,
         assembly.noted,
         assembly.engines,
+        signs,
     ))
 }
 
-/// A model, what led to each part, what is noted of each, and the numbers for the engine.
-pub type Assembled = (Model, Vec<Lead>, Vec<Noted>, BTreeMap<String, f32>);
+/// A model, what led to each part, what is noted of each, the numbers for the engine, and the images
+/// laid with `:sign`.
+pub type Assembled = (
+    Model,
+    Vec<Lead>,
+    Vec<Noted>,
+    BTreeMap<String, f32>,
+    BTreeSet<PathBuf>,
+);
 
 struct Assembly<'a> {
     bench: &'a Bench,
@@ -611,7 +620,8 @@ impl Assembly<'_> {
 
     /// The material of a sign: the one it lies on, whose colour is the image, on the second set of
     /// coordinates. Without one picture, an image is not mixed with what is under it: its alpha is not
-    /// looked at.
+    /// looked at. It hides what is under it, however seen through that is: what it keeps of the
+    /// surface is its light, its relief, roughness and metal.
     fn sign(&mut self, image: &Rc<Image>, under: Option<&Look>) -> usize {
         let key = (image.file.clone(), under.map(std::ptr::from_ref));
         if let Some(&known) = self.signs.get(&key) {
@@ -637,6 +647,10 @@ impl Assembly<'_> {
                 uv_transform: Affine2::IDENTITY,
                 wrap: [Wrap::Clamp; 2],
             }),
+            opacity: 1.0,
+            opacity_map: None,
+            transparency: Transparency::Opaque,
+            transmission: 0.0,
             ..under
         };
         let index = self.model.materials.len();

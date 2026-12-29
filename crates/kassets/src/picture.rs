@@ -1,7 +1,7 @@
 //! The export of a script that asks for one picture, by the command and by the window alike: see
 //! `docs/one-picture.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::File;
 use std::io::BufReader;
@@ -10,7 +10,6 @@ use std::path::PathBuf;
 use kassets_core::changes::{Changes, Piece, Places};
 use kassets_core::export::{self, Seen, one};
 use kassets_core::layout;
-use kassets_core::model::{Model, TextureSource};
 use kassets_core::pictures;
 use kassets_core::solids::Detail;
 use kassets_core::{Folder, Limits};
@@ -25,19 +24,9 @@ pub const NO_NUMBERS: &str =
 pub const NO_ALPHA: &str =
     "an image laid with :sign hides all that is under it: its alpha is not looked at";
 
-/// Whether an image laid on a model of a script with `:sign` has an alpha. Only the colour of a sign is
-/// read on the second set of coordinates there.
-pub fn has_sign_with_alpha(model: &Model) -> bool {
-    let colours = model
-        .materials
-        .iter()
-        .filter_map(|it| it.base_color_map.as_ref());
-    let mut signs = colours.filter(|map| map.uv_set == 1);
-    signs.any(|map| {
-        let Some(TextureSource::File(path)) = model.textures.get(map.texture).map(|it| &it.source)
-        else {
-            return false;
-        };
+/// Whether one of the images that a script lays with `:sign` has an alpha.
+pub fn has_sign_with_alpha(signs: &BTreeSet<PathBuf>) -> bool {
+    signs.iter().any(|path| {
         let Ok(file) = File::open(path) else {
             return false;
         };
