@@ -148,7 +148,11 @@ impl Outline {
     /// How far out of a line a place is. Nearer than [`ON`], it is on it.
     fn out(&self, line: usize, at: DVec2) -> f64 {
         let along = line / 2;
-        let at = if line % 2 == 0 { at[along] } else { -at[along] };
+        let at = if line.is_multiple_of(2) {
+            at[along]
+        } else {
+            -at[along]
+        };
         let out = at - self.half[along];
         if out.abs() < ON { 0.0 } else { out }
     }
@@ -268,7 +272,7 @@ struct Layer<'a> {
     local: HashMap<u32, DVec2>,
     /// Where the outline meets each side, by its two points, the lower first, with the vertices it
     /// was found on.
-    sides: HashMap<(u32, u32), ((u32, u32), Vec<Met>)>,
+    sides: HashMap<(u32, u32), Side>,
     /// The face that each corner of the rectangle is in, when it is neither at a point of the shape
     /// nor on a side.
     corner_in: [Option<usize>; 4],
@@ -985,6 +989,9 @@ fn add(face: &Face, nodes: [Piece; 3], mark: u32, made: &mut Vec<Face>) -> f64 {
     area(&nodes.map(|node| node.at)).abs()
 }
 
+/// The vertices a side of the shape was found on, and where the outline meets it.
+type Side = ((u32, u32), Vec<Met>);
+
 /// Outlines, each with the holes in it.
 type Rings = Vec<(Vec<Piece>, Vec<Vec<Piece>>)>;
 
@@ -1018,7 +1025,7 @@ fn walk(edges: &[(Piece, Piece)], turns: f64) -> Result<Rings, Refusal> {
                 (way.perp_dot(out) * turns).atan2(way.dot(out))
             };
             let out = from.get(&next.point).map(Vec::as_slice).unwrap_or_default();
-            let Some(&chosen) = out.iter().max_by(|a, b| turn(*a).total_cmp(&turn(*b))) else {
+            let Some(&chosen) = out.iter().max_by(|a, b| turn(a).total_cmp(&turn(b))) else {
                 return Err(doubt());
             };
             if chosen == start {
