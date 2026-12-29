@@ -939,3 +939,55 @@ fn what_is_judged_waits_for_the_hand(cx: &mut TestAppContext) {
     assert!(bench.was_read_without_gaps());
     assert_eq!(bench.to_know(), known);
 }
+
+impl Bench {
+    /// What is said of the model that is shown, in its facts.
+    fn findings(&self) -> Vec<String> {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            let facts = &view.shown().expect("a model").facts;
+            facts.findings.iter().map(|it| it.what.clone()).collect()
+        })
+    }
+}
+
+#[gpui_kit::test]
+fn what_is_said_of_a_model_waits_for_the_hand_to_rest(cx: &mut TestAppContext) {
+    // Two legs of one name: what is checked of the stool says it.
+    let legs = "table.insert(parts, ka.part('leg', { ka.box(0.1, 0.4, 0.1):move(-0.3, -0.2, 0) }))\n\
+                table.insert(parts, ka.part('leg', { ka.box(0.1, 0.4, 0.1):move(0.3, -0.2, 0) }))\n\
+                return ka.part('stool', parts)";
+    let legged = STOOL.replace("return ka.part('stool', parts)", legs);
+    let (mut bench, _) = stool(&legged, cx);
+    bench.wait("the legs", |bench| bench.to_know() > 0);
+    let (known, said) = (bench.to_know(), bench.findings());
+    assert!(!said.is_empty());
+    let words = bench.label("findings");
+
+    // Under the hand, nothing is checked: what was said stays in its place, and says it waits.
+    bench.stays(0.5);
+    assert_eq!(
+        bench.findings(),
+        Vec::<String>::new(),
+        "checked under the hand"
+    );
+    assert_eq!(bench.to_know(), known);
+    let waiting = bench.label("findings");
+    assert_ne!(waiting, words);
+    bench.moves("width", 0.6);
+    bench.rests();
+    assert_eq!(
+        bench.findings(),
+        Vec::<String>::new(),
+        "checked under the hand"
+    );
+    assert_eq!(bench.label("findings"), waiting);
+
+    // At rest, the model that is there is checked, without being made again.
+    bench.lets_go("width", 0.6);
+    bench.wait("the findings", |bench| !bench.findings().is_empty());
+    bench.rests();
+    assert_eq!(bench.findings(), said);
+    assert_eq!(bench.to_know(), known);
+    assert_eq!(bench.label("findings"), words);
+}

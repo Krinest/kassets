@@ -541,6 +541,31 @@ return ka.model({ version = 1,
         return ka.part('building', parts)
     end })";
 
+/// Two doors in a block of four hundred windows that do not move: one opens as the other closes.
+const BLOCK: &str = "local door = require('./door')
+return ka.model({ version = 1,
+    settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+    make = function(s)
+        local stone = ka.material('stone', { tint = '#b8b2a7', roughness = 0.8 })
+        local glass = ka.material('glass', { tint = '#9fb4c0', roughness = 0.1, opacity = 0.4 })
+        local bar = ka.box(1.2, 0.08, 0.2, { round = 0.01 }):paint(stone)
+        local side = ka.box(0.08, 1.2, 0.2, { round = 0.01 }):paint(stone)
+        local pane = ka.box(1.1, 1.1, 0.02):paint(glass)
+        local parts = {
+            door:make({ open = s.open }):named('front'):move(-2, 0, 0.3),
+            door:make({ open = 90 - s.open }):named('back'):move(2, 0, 0.3),
+        }
+        for floor = 1, 8 do
+            for at = 1, 50 do
+                local frame = { bar:move(0, -0.6, 0), bar:move(0, 0.6, 0), side:move(-0.6, 0, 0), side:move(0.6, 0, 0), pane }
+                local window = ka.part('window_' .. floor .. '_' .. at, frame)
+                table.insert(parts, window:move((at - 25.5) * 1.6, floor * 3, 0.1))
+            end
+        end
+        table.insert(parts, ka.part('wall', { ka.box(82, 26, 0.2):move(0, 13, 0):paint(stone) }))
+        return ka.part('block', parts)
+    end })";
+
 fn opened(degrees: f64) -> With {
     let mut with = With::default();
     (with.kept).put("open", Some(Value::Number(degrees)), &["open"]);
@@ -555,12 +580,18 @@ fn a_door_is_timed_alone_and_in_its_building() {
     let bench = Bench::trusted(&[
         ("door.luau", DOOR),
         ("building.luau", BUILDING),
+        ("block.luau", BLOCK),
         ("kassets.toml", "[limits]\napart = 0.002\n"),
     ]);
     let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
     let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
     let ms = |time: Duration| time.as_secs_f64() * 1e3;
-    for (name, parts) in [("door.luau", 4), ("building.luau", 102)] {
+    let models = [
+        ("door.luau", 4),
+        ("building.luau", 102),
+        ("block.luau", 410),
+    ];
+    for (name, parts) in models {
         let path = bench.path(name);
         for degrees in [0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0] {
             let start = Instant::now();
@@ -594,15 +625,49 @@ fn a_door_is_timed_alone_and_in_its_building() {
             assert!(counted <= all, "{times}");
             let rest = ms(all - counted);
             let start = Instant::now();
-            let mut measures = (*loaded.measures).clone();
-            measures.measure_apart(&loaded.model, &loaded.facts);
-            let gaps = ms(start.elapsed());
+            let judging = loaded.judging.as_ref().expect("it is judged at rest");
+            let (_, measures) = judging(&|| true).expect("it is wanted");
+            assert!(measures.is_measured_apart());
+            let judged = ms(start.elapsed());
             println!(
-                "{name} open {degrees}: {times}, of which {rest:.1} said by none; then at rest, gaps {gaps:.1} ms"
+                "{name} open {degrees}: {times}, of which {rest:.1} said by none; then at rest, judged {judged:.1} ms"
             );
             scene.free();
         }
     }
+}
+
+/// What is judged of a model that a hand moved is what is judged of the same model read at rest, to the
+/// last digit, and none of it was on the way to its picture.
+#[test]
+fn a_model_that_follows_a_hand_is_judged_once_it_rests() {
+    let bench = Bench::trusted(&[
+        ("block.luau", BLOCK),
+        ("door.luau", DOOR),
+        ("kassets.toml", "[limits]\napart = 0.002\n"),
+    ]);
+    let path = bench.path("block.luau");
+    bench.loader.follow(&bench.folder, &path, &opened(30.0));
+    let held = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    assert!(held.facts.findings.is_empty());
+    assert_eq!(held.spent.measures + held.spent.gaps, Duration::ZERO);
+    let judging = held.judging.as_ref().expect("it is judged at rest");
+    assert!(judging(&|| false).is_none(), "judged for nobody");
+    let (facts, measures) = judging(&|| true).expect("it is wanted");
+
+    let beside = bench.loader.beside().unwrap();
+    beside.ask(&bench.folder, &path, &opened(30.0));
+    let at_rest = loop {
+        let woken = bench.woken.recv_timeout(TOO_LONG);
+        woken.expect("no answer comes");
+        if let Some(answer) = beside.take() {
+            break answer.unwrap_or_else(|error| panic!("{error}"));
+        }
+    };
+    assert!(at_rest.judging.is_none());
+    assert!(at_rest.measures.is_measured_apart());
+    assert_eq!(format!("{facts:?}"), format!("{:?}", at_rest.facts));
+    assert_eq!(format!("{measures:?}"), format!("{:?}", at_rest.measures));
 }
 
 #[test]
