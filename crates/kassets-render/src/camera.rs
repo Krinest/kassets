@@ -167,7 +167,7 @@ impl Camera {
     /// How far the near plane can be from the camera without cutting what is in a ball. A plane cuts
     /// by the depth along the view, which is less than the distance to a ball beside its middle.
     pub(crate) fn near(&self, center: Vec3, radius: f32) -> f32 {
-        let depth = (self.eye() - center).length();
+        let depth = (self.eye() - center).dot(self.axes()[2]);
         (depth - radius * 1.01).max(radius * 1e-3)
     }
 
