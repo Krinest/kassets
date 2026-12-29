@@ -381,7 +381,8 @@ fn a_movement_is_played_stopped_and_played_again_and_again(cx: &mut TestAppConte
         let there =
             line.left() + knob.size.width / 2.0 + (line.size.width - knob.size.width) * share;
         let away = (knob.center().x - there).abs();
-        assert!(away < px(3.0), "{slider}: {away:?} away at {share}");
+        // The panel is laid out with the time of the image before. A glide would be 40 px late.
+        assert!(away < px(9.0), "{slider}: {away:?} away at {share}");
     }
     // It stays on its last moment.
     bench.pass(500);
