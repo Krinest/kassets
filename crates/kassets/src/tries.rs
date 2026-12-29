@@ -182,20 +182,23 @@ pub fn check(
     Ok(tried)
 }
 
-/// The movements of the script as it is written that cannot be noted: each is an error of the model.
+/// The movements of the script as it is written that cannot be noted: each is an error of the model,
+/// but for one that takes too long, which says as much of the machine.
 fn refused(script: &Script, made: &Made) -> Vec<Finding> {
     let mut found = Vec::new();
     for motion in &made.motions {
         let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
-        let what = match note(motion, made, &Asked::default(), &Stop::default(), run) {
+        let (kind, what) = match note(motion, made, &Asked::default(), &Stop::default(), run) {
             Ok(_) | Err(Unnoted::Stopped) => continue,
-            Err(Unnoted::Refused(what)) => what,
+            Err(Unnoted::Refused(what)) => (FindingKind::MotionRefused, what),
+            Err(Unnoted::TooLong(what)) => (FindingKind::NotTried, what),
             Err(Unnoted::Run { with, error }) => {
                 let name = &motion.name;
-                format!("the movement {name} gives no model with {with}: {error}")
+                let what = format!("the movement {name} gives no model with {with}: {error}");
+                (FindingKind::MotionRefused, what)
             }
         };
-        found.push(Finding::new(FindingKind::MotionRefused, "", what));
+        found.push(Finding::new(kind, "", what));
     }
     found
 }

@@ -432,8 +432,8 @@ error: chair.luau
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
 - Each [movement](movements.md) of the script as written is noted. One that cannot be, as one that changes the
   shape of a part on its way, is an error, `motion_refused`, that says the first part and the value. The code is 1.
-- All these runs take a minute at most for each script, and are 10,000 at most. What was left out is a
-  warning, `not_tried`.
+- The runs with other settings take a minute at most for each script, and are 10,000 at most; those of a movement
+  take a minute at most for each. What was left out is a warning, `not_tried`.
 - Only the fine detail is made.
 
 ### A limit of the project

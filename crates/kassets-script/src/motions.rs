@@ -56,6 +56,8 @@ pub enum Unnoted {
     },
     /// The movement is not one: a fault of the model, in a sentence.
     Refused(String),
+    /// Its runs take longer than [`LONGEST`]: a sentence, that another machine may not say.
+    TooLong(String),
     /// Someone asked for it.
     Stopped,
 }
@@ -64,7 +66,7 @@ impl fmt::Display for Unnoted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Run { with, error } => write!(f, "{error}, with {with}"),
-            Self::Refused(what) => f.write_str(what),
+            Self::Refused(what) | Self::TooLong(what) => f.write_str(what),
             Self::Stopped => f.write_str("it was stopped"),
         }
     }
@@ -161,7 +163,7 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
         }
         if self.start.elapsed() > LONGEST {
             let (name, seconds) = (&self.motion.name, LONGEST.as_secs());
-            return Err(Unnoted::Refused(format!(
+            return Err(Unnoted::TooLong(format!(
                 "the movement {name} is not noted in {seconds} s: the script takes too long to be run at so many values of {}",
                 self.motion.setting
             )));
