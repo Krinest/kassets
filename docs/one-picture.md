@@ -127,6 +127,8 @@ share texels. `ka inspect` names them by their name.
   the byte, and an FBX the same files beside it ([named by their content](kassets-toml.md#export)).
 - **Another setting**, of a variant or of `--set`, which is not in the list, has a picture of its own, laid in the
   same way from itself, and it is said: `chair (width=0.6) is not among picture.settings: it has a picture of its own`.
+  The runs of the settings that share the picture have no part in it: when one of them gives no model, the script
+  as written too, it is laid all the same.
   A variant that changes a material, a zone or a layer is not in the picture: it is painted as the script made it,
   and it is said. Only what it hides is taken from it, and so of a variant that the script places.
 - In an engine, the parts of each export wear materials of the same name and the same pictures. The [importer of Unity

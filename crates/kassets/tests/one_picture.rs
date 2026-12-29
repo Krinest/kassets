@@ -983,3 +983,48 @@ fn the_alpha_of_a_sign_is_said_only_without_one_picture() {
         assert_eq!(stderr.contains(said), is_said, "{picture}: {stderr}");
     }
 }
+
+/// A crate of so many planks, which has none as written. `sharing` is what `picture.settings` is.
+fn planks(sharing: &str) -> String {
+    format!(
+        "local wood = ka.material('wood', {{ tint = '#8a6a44' }})\n\
+         return ka.model({{ version = 1,\n\
+         \tsettings = {{ ka.whole('planks', 0, {{ min = 0, max = 6 }}) }},\n\
+         \tpicture = {{ density = 128{sharing} }},\n\
+         \tmake = function(s)\n\
+         \t\tassert(s.planks > 0, 'a crate needs at least one plank')\n\
+         \t\tlocal list = {{}}\n\
+         \t\tfor i = 1, s.planks do\n\
+         \t\t\ttable.insert(list, ka.box(0.6, 0.08, 0.4):move(0, i * 0.1, 0):paint(wood))\n\
+         \t\tend\n\
+         \t\treturn ka.part('crate', list)\n\
+         \tend }})\n"
+    )
+}
+
+#[test]
+fn a_picture_of_its_own_does_not_need_the_script_as_written() {
+    let project = Project::new();
+    project.put("planks.luau", planks(""));
+    let export = |set: &str, to: &str| {
+        let args = ["export", "planks.luau", "--set", set, "--to", to];
+        project.run(&args)
+    };
+    let output = export("planks=3", "three.glb");
+    ended(&output, 0);
+    let said = "planks (planks=3) is not among picture.settings: it has a picture of its own";
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains(said), "{stderr}");
+    assert!(!stderr.contains("no model"), "{stderr}");
+    assert_eq!(project.images("three.glb").len(), 3);
+
+    // The settings that share the picture still need each of its runs.
+    project.put("planks.luau", planks(", settings = { { planks = 2 } }"));
+    let output = export("planks=2", "two.glb");
+    ended(&output, 1);
+    let said = "the script as written: no model";
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains(said), "{stderr}");
+    assert!(!project.at("two.glb").exists());
+    ended(&export("planks=4", "four.glb"), 0);
+}

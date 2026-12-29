@@ -39,6 +39,11 @@ pub struct Shared {
     signs: Vec<Signs>,
     /// As the script asks it: the picture may be at half its density.
     wanted: layout::Asked,
+    /// The settings that share it, as `picture.settings` writes them: when a run gives no model,
+    /// they still say which settings have a picture of their own.
+    sharing: Vec<BTreeMap<String, Given>>,
+    /// A file is placed in one of the runs: no setting has a picture then.
+    is_refused: bool,
     /// What the models kept take in memory, counted as [`bytes_of`] does.
     held: u64,
 }
@@ -117,13 +122,15 @@ impl Shared {
         let mut held = 0_u64;
         // Within the memory of an export, which paints the pictures with what is left.
         let most = Limits::default().memory;
-        let unmade = |why: String| Self {
+        let unmade = |why: String, is_refused: bool| Self {
             picture: Picture::unmade(wanted, why),
             runs: Vec::new(),
             models: Vec::new(),
             numbers: Vec::new(),
             signs: Vec::new(),
             wanted,
+            sharing: sharing.to_vec(),
+            is_refused,
             held: 0,
         };
         let written = BTreeMap::new();
@@ -134,9 +141,10 @@ impl Shared {
             };
             if start.elapsed() >= LONGEST {
                 let longest = LONGEST.as_secs();
-                return unmade(format!(
-                    "{name}: not made, the others took {longest} s already"
-                ));
+                return unmade(
+                    format!("{name}: not made, the others took {longest} s already"),
+                    false,
+                );
             }
             let asked = Asked {
                 settings: settings.clone(),
@@ -145,11 +153,11 @@ impl Shared {
             };
             let made = match run(&asked) {
                 Ok(made) => made,
-                Err(error) => return unmade(format!("{name}: no model, {error}")),
+                Err(error) => return unmade(format!("{name}: no model, {error}"), false),
             };
             // One picture takes only what a script made: a file placed in any setting refuses it all.
             if let Some(why) = distances::placed_file(&made.reading.model, &made.made_of) {
-                return unmade(format!("{name}: {why}"));
+                return unmade(format!("{name}: {why}"), true);
             }
             let chosen = chosen(&made.settings);
             // Made the same, it is the same islands.
@@ -169,10 +177,13 @@ impl Shared {
                 held = held.saturating_add(bytes_of(&made.reading.model));
                 if held > most {
                     let most = most >> 30;
-                    return unmade(format!(
-                        "{name}: not kept, the models of the settings take more than {most} GiB \
-                         together"
-                    ));
+                    return unmade(
+                        format!(
+                            "{name}: not kept, the models of the settings take more than {most} \
+                             GiB together"
+                        ),
+                        false,
+                    );
                 }
                 models.push(made.reading.model);
             }
@@ -184,6 +195,8 @@ impl Shared {
             numbers,
             signs,
             wanted,
+            sharing: sharing.to_vec(),
+            is_refused: false,
             held,
         }
     }
@@ -281,23 +294,41 @@ impl Shared {
 
     /// Shows the islands of the run with these settings. False when none has them.
     fn show(&mut self, settings: &[Chosen]) -> bool {
-        if self.picture.layout.is_ok() {
-            let chosen = chosen(settings);
-            let Some((_, islands)) = self.runs.iter().find(|(values, _)| *values == chosen) else {
-                return false;
-            };
-            self.picture.shown = islands.clone();
+        if self.picture.layout.is_err() {
+            // The runs that failed are of those that share the picture: another setting has a
+            // picture of its own, and needs none of them. A placed file refuses them all.
+            return self.is_refused || self.is_shared(settings);
         }
+        let chosen = chosen(settings);
+        let Some((_, islands)) = self.runs.iter().find(|(values, _)| *values == chosen) else {
+            return false;
+        };
+        self.picture.shown = islands.clone();
         true
+    }
+
+    /// Whether these settings are those of the script as written or of one of `picture.settings`,
+    /// by what they ask and not by their runs.
+    fn is_shared(&self, settings: &[Chosen]) -> bool {
+        let written = BTreeMap::new();
+        let mut asked = [&written].into_iter().chain(&self.sharing);
+        asked.any(|asked| {
+            let named = |name: &String| settings.iter().any(|it| it.setting.name == *name);
+            asked.keys().all(named)
+                && settings.iter().all(|it| {
+                    asked.get(&it.setting.name).unwrap_or(&it.setting.written) == &it.value
+                })
+        })
     }
 
     /// The settings that are not as the script is written: `width=0.6`.
     pub fn changed(&self, settings: &[Chosen]) -> String {
         let written = self.runs.first().map(|(values, _)| values);
-        let changed = settings
-            .iter()
-            .enumerate()
-            .filter(|(at, chosen)| written.and_then(|it| it.get(*at)) != Some(&chosen.value));
+        // Without a run as written, as the script writes them.
+        let changed = settings.iter().enumerate().filter(|(at, chosen)| {
+            let written = written.map_or(Some(&chosen.setting.written), |it| it.get(*at));
+            written != Some(&chosen.value)
+        });
         let changed = changed.map(|(_, it)| (it.setting.name.clone(), it.value.clone()));
         values(&changed.collect())
     }
