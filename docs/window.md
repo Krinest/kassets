@@ -374,6 +374,13 @@ control that its limits allow. Nothing chosen is the whole model: they are in si
   it](kassets-toml.md#pieces-that-touch-nothing): until then, the line of what there is to know stays in its place
   and says `Things to know once the hand rests`, the limits say `once the hand rests`, and no number nor part is
   marked by what was judged of the model before. Its size, its parts and its numbers are counted at once.
+- **A hand on the setting of a [movement](#the-movements) runs no script** while its value is between the two ends
+  of that movement and the movement is noted: the model takes the moment of that value, from the places that were
+  noted, at each image. Of several movements along one setting, the first whose ends hold the value is taken. The
+  same goes for the keys or the wheel held on its slider, and for the setting played over its range. Once the hand
+  is off, the value is tried as above and the script runs once: its model takes the place of the moment, without
+  a jump, nor another place between, and the eyes stay. Past an end, or as long as the movement is not noted, the
+  script follows the hand as above, and one turns into the other in the middle of a drag.
 - **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
   `Not kept`, one gesture is one step of the history, and only `Keep` writes it in a file, a variant. A variant
   is seen with its own settings, also when it is only pointed at, in the small pictures of the list, and in the
@@ -435,6 +442,37 @@ for any number that has both limits, whatever it is for.
 - A setting without both limits has no such menu, and Space does nothing on its line.
 - Where the desktop asks for less movement, it plays all the same: somebody asked for it.
 - [`ka render`](cli.md#render) makes a picture at a value with `--set`: the command line has nothing more.
+
+### The movements
+
+**The [movements](movements.md) that a script declares are under `Animations`**, in the panel of the whole model,
+after its settings: a line for each, with the button that plays it or stops it, its name, and how long it lasts.
+The one that was played last, or whose line was chosen, has the slider of its time under its line, and beside it
+the button that plays it again and again. The section is there only for a script that declares some.
+
+| | Mouse | Keys |
+|---|---|---|
+| Play one, or stop it | Its button | Space, on its line |
+| Play it again and again, or stop it | The button beside the slider of its time | |
+| Stop it | | Escape |
+| Go along it | The slider of its time | ← →, by a small step, with the keyboard in the slider |
+
+- **Played, it goes from its start to its end in the time it says, evenly**, as it will be in an export, and stays
+  on its last moment. Again and again, it starts from its start after each end.
+- **Gone along by hand, it stays on the moment where it is let go**: nothing moves then, and the light is the exact
+  one of that moment.
+- **Nothing of it runs the script**: what is shown are the places that were noted. The points and the pivot over
+  the picture follow what moves, and so do the outline and the zones. The distances and the numbers of the panel
+  stay those of the model at rest.
+- **Stopped, the model is at rest again, as it is made**: by its button, Escape, another model, a change of any
+  setting, or a script that is saved.
+- **It is looked at, and never kept**, as a setting that is played: no trial, no dot on the tab, no history, and
+  neither an export nor a picture that is saved has it. The slider of its setting shows the value it goes by.
+- **They are noted once the model rests**: at once in a tab, after a second for a model chosen in the list, never
+  for one that is only gone through, nor for a model beside it. One that is asked to be played is noted at once;
+  until then its button waits, with the sign of what is on its way, and it is played as soon as it is noted.
+- **One that is refused says why**: its line is in the colour of what is wrong, with the whole sentence under it,
+  and it has no button.
 
 ### The script beside its model
 
@@ -833,8 +871,9 @@ model that is shown, from a file or from a script, in the library and in a tab.
   picture. Without a model behind, it leaves the script.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
-- **What is chosen is in sections, one under the other**: for the whole model `Settings`, `Look`, `Numbers` and
-  `Made of`, the look folded at first; for a part, its `Look`. They scroll together under the name of what is
+- **What is chosen is in sections, one under the other**: for the whole model `Settings`,
+  [`Animations`](#the-movements) when its script declares movements, `Look`, `Numbers` and `Made of`, the look
+  folded at first; for a part, its `Look`. They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
@@ -1791,8 +1830,8 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
   `gaps` say 0.
 - `moment: door.luau: places 0.01, light 1.20, picture 0.40, in all 1.61 ms`: each image of a
   [movement](movements.md#a-moment-without-the-script) that is played without its script, on the processor: the
-  places of what moves written for the card, its light, and the rest of the picture. It is `Posing` of
-  `kassets-render`, which the controls of the movements write once they are there.
+  places of what moves written for the card, its light, and the rest of the picture: one for each image of a
+  movement that is played or gone along, and of a hand on its setting.
 
 ### Large models
 

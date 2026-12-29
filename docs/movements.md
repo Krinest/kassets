@@ -7,8 +7,9 @@ would run again for each pose. This page says how it is written, what is refused
 what waits.
 
 Of it are built: the declaration, the noting with its checks, [`ka inspect`](cli.md#inspect),
-[`ka validate`](cli.md#validate), and [what plays a moment](#a-moment-without-the-script) on the card. The controls of
-the window and the clips of an export come after, on the same noted places.
+[`ka validate`](cli.md#validate), [what plays a moment](#a-moment-without-the-script) on the card, and
+[the window](window.md#the-movements), which plays them and shows them under a hand on their setting. The clips of
+an export come after, on the same noted places.
 
 | Question | Answer |
 |---|---|
@@ -131,8 +132,8 @@ movements (2)
 
 What the window will play is made of two things, without a control yet.
 
-**The loader notes the movements of the model that is shown**, when it is asked to: once all that is seen of the
-model is there, as the exact light, the facts and the small pictures are now. It runs on a thread of its own, one
+**The loader notes the movements of the model that is shown**, when it is asked to: once the model rests, at once
+in a tab and after a second in the list, or when one of them is asked to be played. It runs on a thread of its own, one
 movement after the other, with the settings as they are, and lets the models that are looked at run first. It
 leaves at once when anything else is asked of it: a model, a hand on a setting, a stop; the movement it was on waits
 to be asked again. Each movement of a model is then **waiting**, **on its way**, **noted**, or **refused**, with its
@@ -142,8 +143,9 @@ sentence, which it keeps.
   default is the rest all the same: the noted places are of the parts that move, relative to what holds them, and
   the others are those of the model.
 - **What was noted is kept with the model** as long as its script, what it reads and its other settings are the
-  same. The value of the setting of the movement does not count: a door left half open is not noted again. Another
-  value of another setting is another model, noted again.
+  same. The value of the setting of the movement does not count while it is between the ends of the movement: a door
+  left half open is not noted again. Past an end it does, for a part that moves only there would be shown where
+  another value has it. Another value of another setting is another model, noted again.
 
 **A scene takes the places of a moment** (`Scene::pose`): the parts that the movement moves, from `Noted::at`, and
 all that they hold, are put where they are in the model, and only their places are written for the card, 96 bytes
@@ -165,8 +167,6 @@ the byte.
 
 ## What waits
 
-- **The window**: a movement is chosen, played, stopped, played again and again, and gone along by hand on the noted
-  places, under `Animations` in the panel of the model, from [what is built](#a-moment-without-the-script).
 - **The clips** of an export, from the same noted places: in a GLB first, then in an FBX. A picture of a moment on the
   command line.
 - A material that changes on the way, as a lamp that flashes while a gate opens: it is refused, and stays out of a
