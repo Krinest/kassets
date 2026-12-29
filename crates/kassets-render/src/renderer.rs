@@ -11,12 +11,13 @@ use crate::gpu::{with_memory, with_support};
 use crate::layers::{Kit, Layered};
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
 use crate::offscreen::{check_size, extent};
+use crate::packed::Packed;
 use crate::parts::Marks;
 use crate::pipelines::{
     ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT, Zones,
 };
-use crate::prepared::LookKind;
-use crate::scene::{Piece, Samplers, Sent, bind};
+use crate::prepared::{self, LookKind};
+use crate::scene::{OnCard, Piece, Samplers, Sent, Shape, bind};
 use crate::sending::{Stop, wait};
 use crate::studio::{self, SIDE};
 use crate::{
@@ -83,13 +84,20 @@ pub(crate) struct Common {
     /// What an image may ask of the card for a light that moves.
     pub triangles_an_image: usize,
     /// The pictures of the models that are there.
-    sent: Mutex<Sent>,
+    sent: Mutex<Sent<Packed, OnCard>>,
+    /// Their shapes.
+    shapes: Mutex<Sent<prepared::Shape, Shape>>,
 }
 
 impl Common {
-    pub fn sent(&self) -> MutexGuard<'_, Sent> {
+    pub fn sent(&self) -> MutexGuard<'_, Sent<Packed, OnCard>> {
         // Nothing that can panic is done while it is held.
         self.sent.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn shapes(&self) -> MutexGuard<'_, Sent<prepared::Shape, Shape>> {
+        // The same.
+        self.shapes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -304,6 +312,7 @@ impl Renderer {
                 zones: Default::default(),
                 triangles_an_image: TRIANGLES_AN_IMAGE,
                 sent: Mutex::default(),
+                shapes: Mutex::default(),
             }),
         }
     }

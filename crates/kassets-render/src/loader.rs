@@ -17,7 +17,7 @@
 //! on: this is what lets a window ask and look between two images.
 
 use std::any::Any;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -40,6 +40,7 @@ use crate::decoded::Decoded;
 use crate::freed;
 use crate::packed::Packed;
 use crate::pixels::Pixels;
+use crate::prepared::Shape;
 use crate::script::{Given, How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
 use crate::{Prepared, Scripted, Scripts, Unread, With};
@@ -827,13 +828,8 @@ impl State {
         } else {
             self.seen.push_front(entry);
         }
-        let mut held: u64 = self.seen.iter().map(|(_, seen)| seen.0.memory()).sum();
-        while held > memory {
-            let Some((_, oldest)) = self.seen.pop_front() else {
-                break;
-            };
-            // Its pixels may have been let go since they were counted.
-            held -= oldest.0.memory();
+        while held(&self.seen) > memory {
+            self.seen.pop_front();
         }
     }
 }
@@ -939,6 +935,24 @@ impl Drop for Held {
     }
 }
 
+/// The bytes of the models that are kept, whose pixels may have been let go since they were read. A
+/// shape that several have counts once.
+fn held(seen: &VecDeque<(Key, Loaded)>) -> u64 {
+    let mut counted: HashSet<*const Shape> = HashSet::new();
+    let mut held = 0;
+    for (_, seen) in seen {
+        held += seen.0.memory();
+        let own = seen.prepared.shapes.iter();
+        let own: HashMap<_, _> = own
+            .map(|shape| (Arc::as_ptr(shape), shape.held()))
+            .collect();
+        let theirs = own.iter().filter(|(shape, _)| counted.contains(*shape));
+        held -= theirs.map(|(_, bytes)| bytes).sum::<u64>();
+        counted.extend(own.into_keys());
+    }
+    held
+}
+
 /// The bytes of the geometry of a model.
 fn geometry(model: &Model) -> u64 {
     let surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
@@ -967,12 +981,15 @@ impl Prepared {
         fn of<T>(list: &Vec<T>) -> usize {
             list.capacity() * size_of::<T>()
         }
-        let shapes = self.shapes.iter();
-        let shapes =
-            shapes.map(|shape| of(&shape.vertices) + of(&shape.colours) + of(&shape.triangles));
+        // One that it has twice counts once.
+        let mut seen = HashSet::new();
+        let shapes = self
+            .shapes
+            .iter()
+            .filter(|shape| seen.insert(Arc::as_ptr(*shape)));
         let files = self.pictures.iter().map(|picture| picture.packed());
         let lists = of(&self.shapes) + of(&self.places) + of(&self.pieces) + of(&self.materials);
-        (lists + shapes.sum::<usize>()) as u64 + files.sum::<u64>()
+        lists as u64 + shapes.map(|shape| shape.held()).sum::<u64>() + files.sum::<u64>()
     }
 }
 

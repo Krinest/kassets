@@ -8,11 +8,18 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use kassets_core::changes::Given as Value;
+use kassets_core::changes::{
+    Changes, Layer, LayerId, Layers, Mask, Said, Settings, Share, Target, Tint,
+};
 use kassets_core::glam::Vec3;
 use tempfile::TempDir;
 
 use super::*;
-use crate::{COLOR_FORMAT, Driver, Gpu, Loaded, Loader, Renderer, Scene, Times};
+use crate::prepared::Shape;
+use crate::{
+    COLOR_FORMAT, Camera, Counted, Driver, Gpu, Loaded, Loader, Picture, Renderer, Request, Scene,
+    Times, View, Wardrobe,
+};
 
 const TOO_LONG: Duration = Duration::from_secs(60);
 const ENDLESS: &str = "while true do end return ka.model({})";
@@ -602,10 +609,226 @@ fn a_door_is_timed_alone_and_in_its_building() {
             println!(
                 "{name} open {degrees}: {times}, of which {rest:.1} said by none; then at rest, gaps {gaps:.1} ms"
             );
-            before.replace(scene).map(Scene::free);
+            if let Some(before) = before.replace(scene) {
+                before.free();
+            }
         }
-        before.map(Scene::free);
+        if let Some(before) = before {
+            before.free();
+        }
     }
+}
+
+/// Whether two lists hold the same values, and not only equal ones.
+fn all_shared<T>(one: &[Arc<T>], other: &[Arc<T>]) -> bool {
+    one.len() == other.len()
+        && one
+            .iter()
+            .zip(other)
+            .all(|(one, other)| Arc::ptr_eq(one, other))
+}
+
+#[test]
+fn a_pose_that_only_moves_parts_sends_no_mesh() {
+    let bench = Bench::trusted(&[("door.luau", DOOR)]);
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let common = &renderer.common;
+    let path = bench.path("door.luau");
+    let make = |degrees: f64| {
+        bench.loader.follow(&bench.folder, &path, &opened(degrees));
+        let loaded = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+        let scene = Scene::new(common, &loaded.prepared, 16, &|| true);
+        (loaded, scene.unwrap_or_else(|_| panic!("it is not sent")))
+    };
+    let shut = make(0.0);
+    let sent = common.shapes().count;
+    let count = shut.0.prepared.shapes.len();
+    assert!(count > 1 && sent == count, "{sent} sent");
+    let open = make(40.0);
+    assert!(shut.0.model.parts != open.0.model.parts, "nothing moved");
+    // Neither laid out, nor sent again.
+    assert!(all_shared(&shut.0.prepared.shapes, &open.0.prepared.shapes));
+    assert_eq!(common.shapes().count, sent);
+    let on_card = |scene: &Scene| scene.shapes.iter().flatten().cloned().collect::<Vec<_>>();
+    assert!(all_shared(&on_card(&shut.1), &on_card(&open.1)));
+
+    // They are counted once.
+    let mut counted = Counted::default();
+    assert_eq!(shut.1.memory_beside(&mut counted), shut.1.memory);
+    let shapes: u64 = on_card(&open.1).iter().map(|shape| shape.memory).sum();
+    assert!(shapes > 0);
+    assert_eq!(open.1.memory_beside(&mut counted), open.1.memory - shapes);
+
+    // What no scene has leaves the card.
+    assert_eq!(common.shapes().there(), count);
+    for (_, scene) in [shut, open] {
+        scene.free();
+    }
+    assert_eq!(common.shapes().there(), 0);
+}
+
+/// A table so wide, and legs that stay as they are.
+const TABLE: &str = "return ka.model({ version = 1,
+    settings = { ka.length('width', 1, { min = 0.5, max = 4 }) },
+    make = function(s)
+        local wood = ka.material('wood', { tint = '#8a6a4a', roughness = 0.6 })
+        local parts = { ka.part('top', { ka.box(s.width, 0.05, 0.8):move(0, 0.7, 0):paint(wood) }) }
+        for at = 1, 6 do
+            local leg = ka.box(0.05, 0.7, 0.05):move(at * 0.1, 0.35, 0)
+            table.insert(parts, ka.part('leg_' .. at, { leg }))
+        end
+        return ka.part('table', parts)
+    end })";
+
+#[test]
+fn a_shape_that_changes_is_sent_alone() {
+    let bench = Bench::trusted(&[("table.luau", TABLE)]);
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let common = &renderer.common;
+    let path = bench.path("table.luau");
+    let make = |width: f64| {
+        bench.loader.follow(&bench.folder, &path, &wide(width));
+        let loaded = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+        let scene = Scene::new(common, &loaded.prepared, 16, &|| true);
+        (loaded, scene.unwrap_or_else(|_| panic!("it is not sent")))
+    };
+    let narrow = make(1.0);
+    let sent = common.shapes().count;
+    let count = narrow.0.prepared.shapes.len();
+    assert!(count > 1 && sent == count, "{sent} sent");
+    let wider = make(2.0);
+    assert_eq!(common.shapes().count, sent + 1);
+    let [before, now] = [&narrow, &wider].map(|(loaded, _)| &loaded.prepared.shapes);
+    let other = (before.iter().zip(now.iter())).filter(|(one, other)| !Arc::ptr_eq(*one, *other));
+    let other: Vec<_> = other.collect();
+    assert_eq!(other.len(), 1);
+    let width = |shape: &Arc<Shape>| {
+        let x = shape.vertices.iter().map(|vertex| vertex[0]);
+        x.clone().fold(f32::MIN, f32::max) - x.fold(f32::MAX, f32::min)
+    };
+    let (one, wider_one) = other[0];
+    assert_eq!(width(wider_one), 2.0 * width(one));
+
+    // Nor is one that comes back.
+    let back = make(1.0);
+    assert!(all_shared(
+        &narrow.0.prepared.shapes,
+        &back.0.prepared.shapes
+    ));
+    assert_eq!(common.shapes().count, sent + 1);
+    for (_, scene) in [narrow, wider, back] {
+        scene.free();
+    }
+    assert_eq!(common.shapes().there(), 0);
+}
+
+/// A gate whose leaf turns, beside things of glass, of cloth and of stone.
+const GATE: &str = "return ka.model({ version = 1,
+    settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+    make = function(s)
+        local wood = ka.material('wood', { tint = '#8a6a4a', roughness = 0.6 })
+        local glass = ka.material('glass', { tint = '#9fb4c0', roughness = 0.1, opacity = 0.4 })
+        local cloth = ka.material('cloth', { texture = { color = './cloth.png' } })
+        local leaf = ka.part('leaf', {
+            ka.box(0.9, 2, 0.04, { round = 0.01 }):move(0.45, 1, 0):paint(wood),
+        })
+        return ka.part('gate', {
+            ka.part('post', { ka.box(0.1, 2.2, 0.1):move(-0.05, 1.1, 0):paint(wood) }),
+            ka.part('pane', { ka.box(1, 1, 0.02):move(0.5, 1, -0.4):paint(glass) }),
+            ka.part('mat', { ka.box(1.2, 0.02, 0.8):move(0.4, 0.01, 0.3):paint(cloth) }),
+            ka.part('stone', { ka.box(0.3, 0.3, 0.3):move(1.2, 0.15, 0.5) }),
+            leaf:turn('y', -s.open),
+        })
+    end })";
+
+/// What a hand changed on the gate: layers and worn edges on its leaf, its post in another material,
+/// and its stone hidden.
+fn by_hand(model: &Model) -> Changes {
+    let path = |name: &str| {
+        let part = model.parts.iter().position(|part| part.name == name);
+        Target::Object(model.part_path(part.expect(name)))
+    };
+    let tint = |color| Settings {
+        tint: Some(Said::To(Tint(color))),
+        ..Settings::default()
+    };
+    let layer = |id, mask, strength, settings| Layer {
+        id: LayerId::new(id).unwrap(),
+        name: "made".into(),
+        strength: Share::new(strength).unwrap(),
+        mask,
+        settings,
+    };
+    let list = vec![
+        layer(1, Mask::Everywhere, 0.5, tint([20, 40, 220])),
+        layer(2, Mask::Edges, 1.0, tint([250, 240, 230])),
+    ];
+    let mut changes = Changes::default();
+    let layers = Layers {
+        list,
+        ..Layers::default()
+    };
+    changes.put_layers(path("leaf"), layers);
+    let metal = Settings {
+        metallic: Some(Said::To(Share::new(1.0).unwrap())),
+        ..tint([30, 160, 60])
+    };
+    changes.put(path("post"), metal);
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    changes.put(path("stone"), hidden);
+    changes
+}
+
+/// A picture of the gate open so wide, with what a hand changed, on a card that had it at the other
+/// angles before: with what is still there of them. And how many shapes that one sent.
+fn gate(gpu: &Gpu, before: &[f64], degrees: f64) -> (Picture, usize) {
+    let bench = Bench::trusted(&[("gate.luau", GATE)]);
+    cloth(&bench.path("cloth.png"), [200, 40, 30]);
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let wardrobe = Wardrobe::new(&renderer.uploader(), Limits::default(), 1 << 26, wake).unwrap();
+    let path = bench.path("gate.luau");
+    let make = |degrees: f64| {
+        bench.loader.follow(&bench.folder, &path, &opened(degrees));
+        let loaded = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+        let scene = renderer.upload(&loaded.prepared);
+        (loaded, scene.unwrap_or_else(|error| panic!("{error}")))
+    };
+    let kept: Vec<_> = before.iter().map(|degrees| make(*degrees)).collect();
+    let sent = renderer.common.shapes().count;
+    let (loaded, mut scene) = make(degrees);
+    let sent = renderer.common.shapes().count - sent;
+    let looks = loaded.places.looks(&by_hand(&loaded.model));
+    while wardrobe.dress(&mut scene, &bench.folder, &looks).is_waiting {
+        woken.recv_timeout(TOO_LONG).expect("it never comes");
+    }
+    assert!(scene.has_masks());
+    let bounds = loaded.prepared.bounds.unwrap();
+    let request = Request::new(Camera::named(View::Front, &bounds, 1.0), 128, 128);
+    let picture = renderer.picture(&scene, &request).unwrap();
+    for (_, scene) in kept.into_iter().chain([(loaded, scene)]) {
+        scene.free();
+    }
+    (picture, sent)
+}
+
+#[test]
+fn the_picture_is_that_of_a_model_made_from_nothing() {
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    let (alone, sent) = gate(&gpu, &[], 40.0);
+    assert!(sent > 0);
+    let (after, sent) = gate(&gpu, &[0.0, 20.0], 40.0);
+    // Nothing was sent for it.
+    assert_eq!(sent, 0);
+    assert!(after == alone, "it is not the same");
 }
 
 #[test]

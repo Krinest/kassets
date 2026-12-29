@@ -1,8 +1,9 @@
-//! The pictures that were decoded for the models that are still there. The next model takes those
-//! whose file did not change: they are neither read, nor decoded, nor sent to the card again.
+//! The pictures that were decoded for the models that are still there, and the shapes that were laid
+//! out for them. The next model takes those whose file, or whose mesh, did not change: they are neither
+//! read, nor decoded, nor laid out, nor sent to the card again.
 //!
-//! Nothing is held here: a picture leaves with the last model that has it. One whose pixels were let
-//! go, since they are on the card, is taken all the same.
+//! Nothing is held here: a picture or a shape leaves with the last model that has it. One whose pixels
+//! were let go, since they are on the card, is taken all the same.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -12,11 +13,15 @@ use kassets_core::Folder;
 
 use crate::packed::Packed;
 use crate::pixels::{Header, Kind};
+use crate::prepared::{Shape, ShapeKey};
 use crate::thumbnails::Stamp;
 
-/// By the real paths of their files.
+/// The pictures by the real paths of their files, and the shapes by what they were laid out from.
 #[derive(Default)]
-pub(crate) struct Decoded(Mutex<HashMap<PathBuf, Known>>);
+pub(crate) struct Decoded {
+    pictures: Mutex<HashMap<PathBuf, Known>>,
+    shapes: Mutex<HashMap<ShapeKey, Weak<Shape>>>,
+}
 
 /// A file as it was when it was read.
 #[derive(Clone)]
@@ -43,7 +48,33 @@ pub(crate) struct Again {
 impl Decoded {
     fn lock(&self) -> MutexGuard<'_, HashMap<PathBuf, Known>> {
         // Nothing that can panic is done while it is held.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.pictures.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn shapes(&self) -> MutexGuard<'_, HashMap<ShapeKey, Weak<Shape>>> {
+        // The same.
+        self.shapes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The shapes that the models still there have, laid out from the same: None for one that has to
+    /// be.
+    pub fn find_shapes(&self, keys: &[ShapeKey]) -> Vec<Option<Arc<Shape>>> {
+        let all = self.shapes();
+        let find = |key: &ShapeKey| all.get(key).and_then(Weak::upgrade);
+        keys.iter().map(find).collect()
+    }
+
+    /// Remembers the shapes that were laid out, and forgets those that all the models let go.
+    pub fn keep_shapes(&self, laid: Vec<(ShapeKey, &Arc<Shape>)>) {
+        if laid.is_empty() {
+            return;
+        }
+        let mut all = self.shapes();
+        all.retain(|_, shape| shape.strong_count() > 0);
+        all.extend(
+            laid.into_iter()
+                .map(|(key, shape)| (key, Arc::downgrade(shape))),
+        );
     }
 
     /// The pictures of a file that did not change and may still be read. None when one of them is not

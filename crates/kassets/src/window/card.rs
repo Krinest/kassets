@@ -13,8 +13,8 @@ use gpui_kit::{AppContext, Bounds, Context, Pixels, Task, Window};
 use kassets_core::changes::Looks;
 use kassets_core::{Folder, Limits};
 use kassets_render::{
-    Answer, Beside, Companion, Draft, Dressed, Error, Guest, Light, Outline, Prepared, Question,
-    Renderer, Request, Scene, Uploader, Wardrobe,
+    Answer, Beside, Companion, Counted, Draft, Dressed, Error, Guest, Light, Outline, Prepared,
+    Question, Renderer, Request, Scene, Uploader, Wardrobe,
 };
 
 use super::controls::Click;
@@ -361,10 +361,9 @@ impl Card {
             let shown = self.scenes.remove(at);
             self.scenes.push(shown);
         }
-        let others = &self.scenes[..self.scenes.len().saturating_sub(1)];
-        let guest = self.guest.as_ref().map_or(0, |guest| guest.scene.memory);
+        let (guest, sizes) = self.sizes();
         let most = SEEN.saturating_sub(guest);
-        let too_many = beyond(most, others.iter().map(|(_, scene)| scene.memory));
+        let too_many = beyond(most, sizes.into_iter());
         let oldest = self.scenes.drain(..too_many);
         free(oldest.map(|(_, scene)| scene).collect(), cx);
     }
@@ -385,12 +384,30 @@ impl Card {
         free(scenes.into_iter().map(|(_, scene)| scene).collect(), cx);
     }
 
+    /// The bytes of the guest, and those of each model beside the one that is shown, from the oldest:
+    /// what a model shares with the guest, the one that is shown or a newer one is theirs, and is not
+    /// given back when it goes.
+    fn sizes(&self) -> (u64, Vec<u64>) {
+        let mut counted = Counted::default();
+        let (others, shown) = self.scenes.split_at(self.scenes.len().saturating_sub(1));
+        for (_, scene) in shown {
+            scene.memory_beside(&mut counted);
+        }
+        let guest = self.guest.as_ref();
+        let guest = guest.map_or(0, |guest| guest.scene.memory_beside(&mut counted));
+        let others = others.iter().rev();
+        let mut sizes: Vec<u64> = others
+            .map(|(_, scene)| scene.memory_beside(&mut counted))
+            .collect();
+        sizes.reverse();
+        (guest, sizes)
+    }
+
     /// How many models are there beside the one that is shown, and the bytes they take.
     #[cfg(test)]
     pub fn seen(&self) -> (usize, u64) {
-        let others = &self.scenes[..self.scenes.len().saturating_sub(1)];
-        let memory = others.iter().map(|(_, scene)| scene.memory);
-        (others.len(), memory.sum())
+        let (_, sizes) = self.sizes();
+        (sizes.len(), sizes.iter().sum())
     }
 
     /// A hand is changing the settings of this model, or was: its exact light and its masks come once
