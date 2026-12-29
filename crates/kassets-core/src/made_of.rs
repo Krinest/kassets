@@ -26,6 +26,8 @@ pub struct Source {
     /// The real path of the file it is, for one that `ka.file` gives. `script` and `line`
     /// are then where it is asked for.
     pub file: Option<Arc<Path>>,
+    /// How many movements its model declares: a model that places it does not write them.
+    pub motions: usize,
     /// Every setting of its script, with the value it was made with. Empty for a file. The parts
     /// are cloned with their source: it is shared.
     pub made_with: Arc<MadeWith>,

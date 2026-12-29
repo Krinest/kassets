@@ -93,6 +93,8 @@ pub struct Occurrence {
     pub declared: Rc<[Rc<Setting>]>,
     /// The value of each of them, read or not once the run is over.
     pub values: Rc<Vec<Valued>>,
+    /// How many movements its model declares.
+    pub motions: usize,
 }
 
 /// A variant that a call was given.
@@ -252,6 +254,8 @@ pub struct Making {
     /// Its movements, in the order of the script. They are its own: one that places it has none of
     /// them.
     pub motions: Vec<Motion>,
+    /// Whether an export writes them as clips in the file of the model.
+    pub clips: bool,
 }
 
 /// What `make` reads.

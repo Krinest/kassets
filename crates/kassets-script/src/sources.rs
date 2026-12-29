@@ -91,6 +91,7 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
                     settings,
                     variant,
                     file,
+                    motions: given.motions,
                     made_with: Arc::new(MadeWith {
                         settings: settings_of_model,
                         values,

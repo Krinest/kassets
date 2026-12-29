@@ -468,6 +468,27 @@ impl Model {
 }
 
 impl Model {
+    /// Puts parts at other places relative to the parts that hold them, as a moment of a movement
+    /// gives them: see [`Noted::at`](crate::motions::Noted::at). What they hold follows them.
+    pub fn put_places(&mut self, places: impl IntoIterator<Item = (usize, Mat4)>) {
+        let mut is_moved = vec![false; self.parts.len()];
+        for (part, local) in places {
+            if let Some(it) = self.parts.get_mut(part) {
+                it.local = local;
+                is_moved[part] = true;
+            }
+        }
+        // A part comes after the one that holds it.
+        for part in 0..self.parts.len() {
+            let parent = self.parts[part].parent;
+            is_moved[part] |= parent.is_some_and(|parent| is_moved[parent]);
+            if is_moved[part] {
+                let above = parent.map_or(Mat4::IDENTITY, |parent| self.parts[parent].world);
+                self.parts[part].world = above * self.parts[part].local;
+            }
+        }
+    }
+
     /// Makes the whole model so many times as large, around the origin. False, and nothing is
     /// changed, when it would be larger than a file may say.
     pub(crate) fn scale(&mut self, factor: f64) -> bool {

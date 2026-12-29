@@ -25,8 +25,9 @@ pub struct Against {
         conflicts_with_all = ["beside", "with_reference"]
     )]
     curtain: Option<PathBuf>,
-    /// With --curtain, where the line is: from 0, at the left, to 1 [default: 0.5]
-    #[arg(long, value_name = "SHARE", value_parser = share, allow_hyphen_values = true)]
+    /// With --curtain, where the line is: from 0, at the left, to 1 [default: 0.5]. With --motion,
+    /// the time in seconds from its start
+    #[arg(long, value_name = "SHARE OR SECONDS", allow_hyphen_values = true)]
     at: Option<f32>,
     /// The other model with one of its variants, by its name or by its file
     #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
@@ -35,12 +36,6 @@ pub struct Against {
     /// times
     #[arg(long = "other-set", value_name = "NAME=VALUE", value_parser = setting)]
     other_settings: Vec<(String, String)>,
-}
-
-fn share(text: &str) -> Result<f32, String> {
-    let share = text.parse::<f32>().ok();
-    let share = share.filter(|share| (0.0..=1.0).contains(share));
-    share.ok_or_else(|| "the line goes from 0 to 1".to_owned())
 }
 
 /// How the two share the picture.
@@ -60,10 +55,17 @@ pub struct Other<'a> {
 }
 
 impl Against {
-    /// `own` is what is asked of the first model.
-    pub fn other(&self, own: &Making) -> Result<Option<Other<'_>>, Failure> {
-        if self.at.is_some() && self.curtain.is_none() {
-            let what = "--at goes with --curtain: it says where the line is";
+    /// `own` is what is asked of the first model, and `has_motion` whether a moment of it is.
+    pub fn other(&self, own: &Making, has_motion: bool) -> Result<Option<Other<'_>>, Failure> {
+        if self.at.is_some() && self.curtain.is_none() && !has_motion {
+            let what = "--at goes with --curtain, where it says where the line is, or with --motion, \
+                        where it says the time";
+            return Err(Failure::usage(what));
+        }
+        if let Some(at) = self.at.filter(|at| !(0.0..=1.0).contains(at))
+            && self.curtain.is_some()
+        {
+            let what = format!("--at is {at}: the line goes from 0 to 1");
             return Err(Failure::usage(what));
         }
         let (model, way) = match (&self.beside, &self.curtain) {
@@ -84,6 +86,13 @@ impl Against {
             making: own.of_other(model, &self.other_settings),
             variant: self.other_variant.as_deref(),
         }))
+    }
+}
+
+impl Against {
+    /// The time of the moment of `--motion`, in seconds.
+    pub fn seconds(&self) -> Option<f32> {
+        self.at
     }
 }
 
