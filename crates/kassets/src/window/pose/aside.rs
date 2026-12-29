@@ -152,18 +152,6 @@ impl Pose {
         self.glide(PANEL, at);
     }
 
-    /// The same once a hand gave it another shape: it glides out of what cuts it now, but never
-    /// back toward where the camera puts it, which would move the picture as the hand lets go.
-    pub(super) fn keep_clear(&mut self, at: Moment) {
-        let was = self.aside.across.target();
-        self.cover(self.aside.taken, true);
-        let home = self.aside.home;
-        if self.aside.place == Place::Clear && (self.aim().0 - home).abs() < (was - home).abs() {
-            return;
-        }
-        self.glide(PANEL, at);
-    }
-
     /// Is beside the same thing as another pose, at once.
     pub fn share_room(&mut self, other: &Self) {
         self.has_grown();

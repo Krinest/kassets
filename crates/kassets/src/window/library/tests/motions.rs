@@ -534,27 +534,6 @@ fn points_and_pivots_follow_what_moves(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_door_let_go_stays_where_it_is_on_the_screen(cx: &mut TestAppContext) {
-    let (mut bench, _) = door(cx);
-    bench.press("shift-p");
-    bench.takes("open", 0.25);
-    bench.moves("open", 0.5);
-    bench.settle();
-    assert!(bench.moment().is_some());
-    let held = bench.point_named("handle").at;
-    bench.lets_go("open", 0.5);
-    bench.rests();
-    assert_eq!(bench.moment(), None);
-    // The model of the script is where the moment was: the picture does not jump.
-    let made = bench.point_named("handle").at;
-    assert!(
-        apart(held, made) < 2.0,
-        "{} pixels away: {held:?} {made:?}",
-        apart(held, made)
-    );
-}
-
-#[gpui_kit::test]
 fn a_value_refused_at_the_release_shows_the_model_as_for_any_setting(cx: &mut TestAppContext) {
     let (mut bench, _) = opened("door.luau", &refusing_door(), cx);
     bench.noted();

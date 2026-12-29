@@ -300,7 +300,7 @@ impl Pose {
         };
         // The numbers of the eye level say where the eyes are, whatever is seen from there.
         if self.is_at_eye_level || !was_whole || self.is_whole() {
-            return self.keep_clear(at);
+            return self.clear(at);
         }
         self.frame();
         self.travel(COVER, at);

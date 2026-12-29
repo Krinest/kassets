@@ -1117,8 +1117,6 @@ turns around.
   closer by hand, it stays where it is instead, and `Centre` puts it back in the middle. At eye level
   it always comes back, and its distance is never changed.
 - Another part that is chosen brings out a model that was moved under the list.
-- A shape that a hand gives to the model only moves it further out, never back: once the hand is off, the picture
-  does not slide under the eyes.
 - The second of two fast clicks is for what was under the first one, even when the model leaves.
 - What is kept until the next start is the camera without the slide.
 
