@@ -673,7 +673,9 @@ impl ModelView {
     }
 
     /// For the whole model, the list keeps a share of the panel, or all of its rows when they are
-    /// fewer. For a part, it has what the look leaves, down to a row: the look is at the foot.
+    /// fewer. For a part, it has what the look leaves, down to a row: the look is at the foot. Where
+    /// there is not even a row left, the look is whole and the list is gone, unless the colour is
+    /// unfolded: that one takes its room from the look, which scrolls.
     fn list_height(&self) -> f32 {
         let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
         let room = height - HEAD - FOOT;
@@ -684,7 +686,11 @@ impl ModelView {
             }
             false => {
                 let under = room - self.changing.head() - self.sections.height();
-                under.max(ROW + 12.0)
+                let row = ROW + 12.0;
+                match under >= row || self.changing.is_picking() {
+                    true => under.max(row),
+                    false => 0.0,
+                }
             }
         }
     }

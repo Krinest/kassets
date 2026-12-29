@@ -836,7 +836,8 @@ model that is shown, from a file or from a script, in the library and in a tab.
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
-  the panel for the whole model, and gives way to the look of a part, down to a row.
+  the panel for the whole model, and gives way to the look of a part, down to a row; in a window too low for
+  that row, the look is whole and the list goes until the part is let go, but for a colour that unfolds.
 - There is nothing at its place while no model is shown: before the first one, in an empty folder, for a model
   that cannot be read or a script that may not run. It stays, with what it holds, while the next model is read.
 - The first model is beside it from its first picture. Then the panel moves only [what it would
