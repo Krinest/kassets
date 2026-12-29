@@ -2,7 +2,7 @@
 //! The script and the noting of its movements run for real; the time of the window is given by the
 //! test.
 
-use gpui_kit::{Modifiers, MouseButton, px, size};
+use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, px, size};
 use kassets_core::glam::Vec3;
 use kassets_render::Noting;
 
@@ -29,6 +29,14 @@ const DOOR: &str = "return ka.model({ version = 1,
             leaf:turn('y', -s.open),
         })
     end })";
+
+/// The same door, whose script refuses a value between two noted moments of its movement.
+fn refusing_door() -> String {
+    DOOR.replace(
+        "make = function(s)\n",
+        "make = function(s)\n        if s.open > 62 and s.open < 66.5 then error('the lock is in the way') end\n",
+    )
+}
 
 /// A lid whose shape turns, which no movement may do.
 const LID: &str = "return ka.model({ version = 1,
@@ -149,6 +157,86 @@ impl Bench {
         self.library.read_with(&self.cx, |library, cx| {
             library.view.read(cx).marks().clone()
         })
+    }
+
+    /// The middle of the leaf, where the picture shows it.
+    fn leaf_middle(&self) -> Vec3 {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            let shown = view.shown().expect("a model");
+            let parts = &shown.read.as_ref().expect("read").model.parts;
+            let object = parts.iter().position(|part| part.name == "leaf");
+            let object = object.expect("the leaf");
+            let moved = view.card().and_then(|card| card.moved(shown.id(), object));
+            let world = moved.unwrap_or(parts[object].world);
+            world.transform_point3(Vec3::new(0.45, 1.0, 0.0))
+        })
+    }
+
+    /// The row of the leaf among the parts.
+    fn leaf_row(&self) -> usize {
+        self.library.read_with(&self.cx, |library, cx| {
+            let tree = library.view.read(cx).parts.tree().clone();
+            let is_leaf = |row: &usize| tree.get(*row).is_some_and(|part| part.name == "leaf");
+            (0..64).find(is_leaf).expect("the row of the leaf")
+        })
+    }
+
+    fn rows_chosen(&self) -> Vec<usize> {
+        self.library.read_with(&self.cx, |library, cx| {
+            library.view.read(cx).parts.chosen().to_vec()
+        })
+    }
+
+    /// Where the camera sees a place of the model, in the window.
+    fn seen_at(&self, place: Vec3) -> Point<Pixels> {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            let (camera, aside) = view.pose.seen(cx.background_executor().now());
+            let picture = view.picture();
+            let [right, up, back] = camera.axes();
+            let seen = 2.0 * (camera.field_of_view.to_radians() / 2.0).tan();
+            let away = place - camera.eye();
+            let far = -away.dot(back) * seen;
+            let height = f32::from(picture.size.height);
+            let across = (away.dot(right) / far + aside) * height;
+            let down = -away.dot(up) / far * height;
+            picture.center() + gpui_kit::point(px(across), px(down))
+        })
+    }
+
+    /// Two clicks at once, at a place of the window.
+    fn double_clicks(&mut self, at: Point<Pixels>) {
+        for click_count in [1, 2] {
+            let press = |window: &mut Window, cx: &mut App| {
+                let button = MouseButton::Left;
+                let pressed = MouseDownEvent {
+                    button,
+                    position: at,
+                    click_count,
+                    ..MouseDownEvent::default()
+                };
+                let released = MouseUpEvent {
+                    button,
+                    position: at,
+                    click_count,
+                    ..MouseUpEvent::default()
+                };
+                window.dispatch_event(PlatformInput::MouseDown(pressed), cx);
+                window.dispatch_event(PlatformInput::MouseUp(released), cx);
+            };
+            self.cx.update(press);
+            self.pass(16);
+        }
+    }
+
+    /// The value that the slider of a setting writes.
+    fn written(&self, setting: &str) -> String {
+        let id = SharedString::from(format!("setting-{setting}-track"));
+        let value = |window: &mut Window| window.find(id).value().map(str::to_owned);
+        self.cx
+            .update(|window, _| value(window))
+            .unwrap_or_default()
     }
 
     fn point_named(&self, name: &str) -> DrawnPoint {
@@ -441,4 +529,140 @@ fn points_and_pivots_follow_what_moves(cx: &mut TestAppContext) {
     let pivot = bench.marks_now().pivot.expect("a pivot");
     let at = bench.point_named("handle").at;
     assert!(apart(pivot, at) < 1.0, "{} pixels away", apart(pivot, at));
+}
+
+#[gpui_kit::test]
+fn a_door_let_go_stays_where_it_is_on_the_screen(cx: &mut TestAppContext) {
+    let (mut bench, _) = door(cx);
+    bench.press("shift-p");
+    bench.takes("open", 0.25);
+    bench.moves("open", 0.5);
+    bench.settle();
+    assert!(bench.moment().is_some());
+    let held = bench.point_named("handle").at;
+    bench.lets_go("open", 0.5);
+    bench.rests();
+    assert_eq!(bench.moment(), None);
+    // The model of the script is where the moment was: the picture does not jump.
+    let made = bench.point_named("handle").at;
+    assert!(
+        apart(held, made) < 2.0,
+        "{} pixels away: {held:?} {made:?}",
+        apart(held, made)
+    );
+}
+
+#[gpui_kit::test]
+fn a_value_refused_at_the_release_shows_the_model_as_for_any_setting(cx: &mut TestAppContext) {
+    let (mut bench, _) = opened("door.luau", &refusing_door(), cx);
+    bench.noted();
+    assert!(matches!(bench.noting("open"), Some(Noting::Noted(_))));
+    let model = bench.reading();
+    bench.takes("open", 0.25);
+    bench.moves("open", 0.5333);
+    bench.settle();
+    assert!(bench.moment().is_some());
+    let value = bench.number("open");
+    assert!(value > 62.0 && value < 66.5, "{value}");
+    bench.lets_go("open", 0.5333);
+    bench.wait("the error", |bench| bench.wrong().is_some());
+    bench.settle();
+    // The last good model, as it is made, with what is wrong over it; the control keeps the value.
+    assert_eq!(bench.moment(), None, "{:?}", bench.pictures());
+    assert_eq!(bench.reading(), model);
+    assert_eq!(bench.number("open"), value);
+}
+
+#[gpui_kit::test]
+fn a_moved_part_is_chosen_and_framed_where_it_is_seen(cx: &mut TestAppContext) {
+    let (mut bench, _) = door(cx);
+    let leaf = bench.leaf_row();
+    // The door closes from wide open, in two seconds.
+    bench.presses("motion-close-play");
+    bench.pass(16);
+    bench.pass(16);
+    assert!(bench.moment().is_some());
+    // A click where the picture shows the leaf chooses it.
+    let at = bench.seen_at(bench.leaf_middle());
+    bench.cx.simulate_click(at, Modifiers::none());
+    for _ in 0..100 {
+        bench.pass(16);
+        if bench.rows_chosen() == [leaf] {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(bench.rows_chosen(), [leaf]);
+    // Alone, it is framed where it is now.
+    let now = bench.leaf_middle();
+    bench.press("o");
+    let (camera, _) = bench.looks();
+    assert!(camera.target.distance(now) < 0.01, "{camera:?} {now}");
+    // Closed, a double click beside it frames it where it is then.
+    bench.pass(1100);
+    bench.pass(16);
+    let closed = bench.leaf_middle();
+    assert!(closed.distance(now) > 0.2, "{closed} {now}");
+    let picture = bench
+        .library
+        .read_with(&bench.cx, |library, cx| library.view.read(cx).picture());
+    let beside = picture.origin + gpui_kit::point(px(20.0), picture.size.height * 0.1);
+    bench.double_clicks(beside);
+    for _ in 0..100 {
+        bench.settle();
+        if bench.looks().0.target.distance(closed) < 0.01 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let (camera, _) = bench.looks();
+    assert!(camera.target.distance(closed) < 0.01, "{camera:?} {closed}");
+}
+
+#[gpui_kit::test]
+fn the_value_of_a_setting_under_a_movement_is_written_to_its_step(cx: &mut TestAppContext) {
+    let (mut bench, _) = door(cx);
+    assert_eq!(bench.written("open"), "0°");
+    bench.presses("motion-open-play");
+    let mut moments = Vec::new();
+    for _ in 0..6 {
+        bench.pass(70);
+        let written = bench.written("open");
+        let degrees: f64 = written.trim_end_matches('°').parse().expect("a number");
+        // As the hand writes it: by half a degree, without a zero after the point.
+        assert!(
+            (degrees * 2.0).fract() == 0.0 && !written.ends_with(".0°"),
+            "{written}"
+        );
+        moments.extend(bench.moment());
+    }
+    // The pose is not rounded.
+    let is_on_step = |moment: &f32| ((moment * 90.0 * 2.0).fract()).abs() < 1e-3;
+    assert!(!moments.iter().all(is_on_step), "{moments:?}");
+}
+
+#[gpui_kit::test]
+fn a_picture_that_is_saved_during_a_movement_is_of_the_model_at_rest(cx: &mut TestAppContext) {
+    let (mut bench, _) = door(cx);
+    bench.presses("motion-open-play");
+    bench.pass(1200);
+    assert_eq!(bench.moment(), Some(1.0));
+    // What the pictures of the model are drawn from is the model as it is made, never the card:
+    // the leaf is along the frame there, while the picture shows it open.
+    let (rest, open) = bench.library.read_with(&bench.cx, |library, cx| {
+        let view = library.view.read(cx);
+        let shown = view.shown().expect("a model");
+        let rest = (*shown.ready).as_ref().bounds.expect("bounds");
+        let parts = &shown.read.as_ref().expect("read").model.parts;
+        let leaf = parts
+            .iter()
+            .position(|part| part.name == "leaf")
+            .expect("the leaf");
+        (
+            rest,
+            view.card().and_then(|card| card.moved(shown.id(), leaf)),
+        )
+    });
+    assert!((rest.size().x - 1.0).abs() < 1e-4, "{rest:?}");
+    assert!(open.is_some());
 }
