@@ -17,8 +17,8 @@ use tempfile::TempDir;
 use super::*;
 use crate::prepared::Shape;
 use crate::{
-    COLOR_FORMAT, Camera, Counted, Driver, Gpu, Loaded, Loader, Picture, Renderer, Request, Scene,
-    Times, View, Wardrobe,
+    COLOR_FORMAT, Camera, Counted, Driver, Gpu, Loaded, Loader, Noting, Picture, Renderer, Request,
+    Scene, Times, View, Wardrobe,
 };
 
 const TOO_LONG: Duration = Duration::from_secs(60);
@@ -955,4 +955,166 @@ fn a_model_to_write_waits_for_those_that_are_looked_at() {
     assert_eq!(made.folder.root(), bench.folder.root());
     let used = ["wide.luau", "size.luau"].map(|name| bench.path(name));
     assert_eq!(made.files.scripts, used);
+}
+
+/// A door that opens and closes, as wide as a setting that is no movement says.
+const MOVING: &str = "return ka.model({ version = 1,
+    settings = {
+        ka.angle('open', 0, { min = 0, max = 90 }),
+        ka.length('width', 0.9, { min = 0.5, max = 2 }),
+    },
+    motions = {
+        ka.motion('open', 'open', 0, 90, { seconds = 1 }),
+        ka.motion('close', 'open', 90, 0, { seconds = 2 }),
+    },
+    make = function(s)
+        local leaf = ka.part('leaf', { ka.box(s.width, 2, 0.04):move(s.width / 2, 1, 0) })
+        return ka.part('door', {
+            ka.part('frame', { ka.box(0.1, 2.2, 0.1):move(-0.05, 1.1, 0) }),
+            leaf:turn('y', -s.open):move(s.width - 0.9, 0, 0),
+        })
+    end })";
+
+/// A wheel whose script never ends once it turns.
+const STUCK: &str = "return ka.model({ version = 1,
+    settings = { ka.angle('turn', 0, { min = 0, max = 90 }) },
+    motions = { ka.motion('turn', 'turn', 0, 90, { seconds = 1 }) },
+    make = function(s)
+        while s.turn > 0 do end
+        return ka.part('cart', { ka.part('wheel', { ka.box(1, 1, 0.1) }):turn('z', s.turn) })
+    end })";
+
+/// What becomes of a movement once it is no longer waited for.
+fn noted(loaded: &Loaded, motion: &str) -> Noting {
+    let start = Instant::now();
+    loop {
+        match loaded.noting(motion).expect("it is declared") {
+            Noting::Waits | Noting::Coming => {}
+            other => return other,
+        }
+        assert!(start.elapsed() < TOO_LONG, "it is never noted");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn noted_well(loaded: &Loaded, motion: &str) -> Arc<Noted> {
+    match noted(loaded, motion) {
+        Noting::Noted(noted) => noted,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// How many times the loader looked at the movements of a model, and how many it noted.
+fn notings(bench: &Bench) -> [usize; 2] {
+    bench.loader.notings()
+}
+
+/// Waits until the loader looked at the movements of models so many times.
+fn looked_at(bench: &Bench, times: usize) {
+    let start = Instant::now();
+    while notings(bench)[0] < times {
+        assert!(start.elapsed() < TOO_LONG, "they are not looked at");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn the_movements_are_noted_once_and_leave_for_what_is_asked() {
+    let bench = Bench::trusted(&[("door.luau", MOVING), ("stuck.luau", STUCK)]);
+    let door = bench
+        .ask("door.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(door.noting("open"), Some(Noting::Waits));
+    assert_eq!(door.noting("width"), None);
+    bench.loader.note(&door);
+    let open = noted_well(&door, "open");
+    let close = noted_well(&door, "close");
+    assert_eq!((open.seconds(), close.seconds()), (1.0, 2.0));
+    assert_eq!(open.tracks.len(), 1);
+
+    // Once: asked again, nothing is noted.
+    looked_at(&bench, 1);
+    let before = notings(&bench);
+    bench.loader.note(&door);
+    looked_at(&bench, 2);
+    assert_eq!(notings(&bench)[1], before[1]);
+    // Neither at another value of its setting: a door left half open is the same door.
+    bench
+        .loader
+        .follow(&bench.folder, &bench.path("door.luau"), &opened(45.0));
+    let half = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(half.script.with, opened(45.0));
+    let Some(Noting::Noted(same)) = half.noting("open") else {
+        panic!("it is not there");
+    };
+    assert!(Arc::ptr_eq(&same, &open));
+
+    // It leaves for what is asked, in the middle of a run that would not end.
+    let stuck = bench
+        .ask("stuck.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    bench.loader.note(&stuck);
+    let start = Instant::now();
+    while stuck.noting("turn") != Some(Noting::Coming) {
+        assert!(start.elapsed() < TOO_LONG, "it is not noted");
+        thread::sleep(Duration::from_millis(1));
+    }
+    bench.until_run_for(Who::Small);
+    thread::sleep(Duration::from_millis(100));
+    let again = bench
+        .ask("door.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(again.noting("close"), Some(Noting::Noted(close)));
+    let start = Instant::now();
+    while stuck.noting("turn") == Some(Noting::Coming) {
+        assert!(start.elapsed() < TOO_LONG, "it does not leave");
+        thread::sleep(Duration::from_millis(1));
+    }
+    // Not refused for its time: it left before.
+    assert_eq!(stuck.noting("turn"), Some(Noting::Waits));
+}
+
+#[test]
+fn another_setting_has_its_movements_noted_again() {
+    let bench = Bench::trusted(&[("door.luau", MOVING)]);
+    let door = bench
+        .ask("door.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    bench.loader.note(&door);
+    let open = noted_well(&door, "open");
+    bench
+        .loader
+        .ask(&bench.folder, &bench.path("door.luau"), &wide(1.5));
+    let wider = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(wider.noting("open"), Some(Noting::Waits));
+    bench.loader.note(&wider);
+    let wider_open = noted_well(&wider, "open");
+    assert!(*wider_open != *open, "it is noted as it was");
+    assert_eq!(wider_open.times, open.times);
+    // The first one is still known to the door as it was.
+    assert_eq!(door.noting("open"), Some(Noting::Noted(open)));
+}
+
+#[test]
+fn a_movement_that_is_refused_says_why() {
+    let lid = "return ka.model({ version = 1,
+        settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+        motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
+        make = function(s)
+            return ka.part('lid', { ka.box(1, 0.1, 1):turn('x', s.open) })
+        end })";
+    let bench = Bench::trusted(&[("lid.luau", lid)]);
+    let loaded = bench
+        .ask("lid.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    bench.loader.note(&loaded);
+    let why = "the movement open changes the shape of lid at open = 22.5";
+    assert_eq!(noted(&loaded, "open"), Noting::Refused(why.to_owned()));
+    // It keeps its sentence, and is not noted again.
+    looked_at(&bench, 1);
+    let before = notings(&bench);
+    bench.loader.note(&loaded);
+    looked_at(&bench, 2);
+    assert_eq!(notings(&bench)[1], before[1]);
+    assert_eq!(loaded.noting("open"), Some(Noting::Refused(why.to_owned())));
 }

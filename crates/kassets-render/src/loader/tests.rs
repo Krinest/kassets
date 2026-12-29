@@ -540,6 +540,7 @@ fn a_model_that_nobody_holds_is_freed_by_another_thread() {
     let loaded = Loaded(Arc::new(Held {
         ready: Some((ready(&folder, "chair", 0), made_of)),
         memory: 0,
+        notes: None,
         freed,
     }));
     let other = loaded.clone();

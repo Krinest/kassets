@@ -10,9 +10,11 @@ use std::fs;
 use std::hint::black_box;
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kassets_core::glam::Vec3;
+use kassets_core::glam::{Quat, Vec3};
+use kassets_core::motions::{Noted, Place, Track};
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Limits};
 use kassets_script::{Files, Stop};
@@ -23,7 +25,7 @@ use crate::prepared::LookKind;
 use crate::renderer::Common;
 use crate::scene::{Piece, Scene};
 use crate::studio::{MAIN, RAYS};
-use crate::{COLOR_FORMAT, Camera, Error, Gpu, Outline, Prepared, Renderer, Request, View};
+use crate::{COLOR_FORMAT, Camera, Error, Gpu, Outline, Posing, Prepared, Renderer, Request, View};
 
 /// Why an assembly is not measured, on one line.
 type Failed = String;
@@ -270,7 +272,7 @@ impl Assembly<'_> {
             ),
         );
         let start = Instant::now();
-        let scene = renderer.upload(prepared)?;
+        let mut scene = renderer.upload(prepared)?;
         let common = renderer.common.clone();
         done(&common);
         say(
@@ -346,6 +348,41 @@ impl Assembly<'_> {
             format!("  light moving, {maps}: {}", Taken::median(&lit)),
         );
 
+        // Two pieces turn along a movement, as the window plays it: held, and without the script.
+        let noted = Arc::new(turning(prepared));
+        let mut placed = Vec::with_capacity(asked.pictures);
+        let mut posed = Vec::with_capacity(asked.pictures);
+        scene.hold(true);
+        for at in 0..asked.pictures {
+            let start = Instant::now();
+            scene.pose(&noted, at as f32 / asked.pictures.max(1) as f32);
+            placed.push(start.elapsed());
+            posed.push(picture(renderer, &scene, &request, &view)?);
+        }
+        let median = |mut all: Vec<Duration>| {
+            all.sort();
+            all.get(all.len() / 2).copied().unwrap_or_default()
+        };
+        let taken = |time: fn(&Taken) -> Duration| median(posed.iter().map(time).collect());
+        let posing = Posing {
+            places: median(placed),
+            light: taken(|it| it.lit),
+            picture: taken(|it| it.written + it.translated + it.submitted),
+        };
+        say(
+            out,
+            format!(
+                "  two pieces moving, without the script: {posing}; {}",
+                Taken::median(&posed)
+            ),
+        );
+        scene.hold(false);
+        scene.rest();
+        let mut images = 0;
+        while !picture(renderer, &scene, &request, &view)?.exact && images < MOST_IMAGES {
+            images += 1;
+        }
+
         let start = Instant::now();
         let middle = [width as f32 / 2.0, height as f32 / 2.0];
         let question = renderer.ask(&scene, &request, middle)?;
@@ -380,6 +417,35 @@ impl Assembly<'_> {
             map_draws,
             exact,
         })
+    }
+}
+
+/// A movement of a second along which the first two pieces turn half a turn, each around its own
+/// pivot.
+fn turning(prepared: &Prepared) -> Noted {
+    let mut parts: Vec<usize> = prepared.pieces.iter().map(|piece| piece.key.part).collect();
+    parts.dedup();
+    parts.truncate(2);
+    parts.sort_unstable();
+    let turns = [0.0, 0.25, 0.5].map(|turn| Quat::from_rotation_y(turn * std::f32::consts::TAU));
+    let tracks = parts.into_iter().map(|part| {
+        let local = &prepared.tree.locals[part];
+        let place = Place::of(local).unwrap_or(Place {
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: Vec3::ONE,
+        });
+        Track {
+            part,
+            translations: vec![place.translation; turns.len()],
+            rotations: turns.iter().map(|turn| place.rotation * *turn).collect(),
+            scales: vec![place.scale],
+        }
+    });
+    Noted {
+        times: vec![0.0, 0.5, 1.0],
+        values: vec![0.0, 0.5, 1.0],
+        tracks: tracks.collect(),
     }
 }
 

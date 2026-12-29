@@ -21,7 +21,7 @@ use crate::pipelines::{Lit, Zones};
 use crate::pixels::{self, Kind, Pixels};
 use crate::prepared::channel;
 use crate::renderer::Common;
-use crate::scene::{Shape, bind};
+use crate::scene::{Shape, ball, bind};
 use crate::wardrobe::Cloth;
 use crate::{Error, Scene};
 
@@ -289,7 +289,8 @@ impl StackValues {
         Self {
             count: layers.len() as u32,
             is_near: u32::from(layers.iter().any(|(layer, _)| is_near(layer))),
-            patches: masks::reach_of(scene.radius * 2.0) * PATCH,
+            // Of the model as it is made: they do not change with a moment of a movement.
+            patches: masks::reach_of(ball(scene.bounds.as_ref()).1 * 2.0) * PATCH,
             unused: 0,
             layers: all,
         }

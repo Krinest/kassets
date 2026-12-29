@@ -8,7 +8,8 @@
 //!   half way when another model is asked for. When all of them are held, the last model asked for
 //!   waits for the first to be free, and those asked for before it are never begun. A model already
 //!   seen still comes back at once;
-//! - one frees the models that nobody holds any more: giving back a gigabyte takes time too.
+//! - one frees the models that nobody holds any more: giving back a gigabyte takes time too;
+//! - one notes the movements of the model that is shown, when it is asked to: see [`Loader::note`].
 //!
 //! Of all the models that are kept, only the last one that was given holds decoded pixels, until it is
 //! on a card: see `packed.rs`.
@@ -30,11 +31,13 @@ use std::{fs, io, mem, thread};
 use kassets_core::changes::Places;
 use kassets_core::facts::Facts;
 use kassets_core::limits::{Kind, Measures};
+use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::{self, LeftOut};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::{Correction, SaidSize};
 use kassets_core::{Folder, Limits, Model, ReadError, ReadErrorKind, Sources, same_pictures};
 use kassets_script::Took;
+use kassets_script::motions::Unnoted;
 
 use crate::decoded::Decoded;
 use crate::freed;
@@ -153,6 +156,29 @@ struct Held {
     /// The bytes of what stays as long as it does: all but the pixels.
     memory: u64,
     freed: Sender<(Ready, MadeOf)>,
+    /// Those of a script that declares movements.
+    notes: Option<Notes>,
+}
+
+/// What became of a movement of a model that was read: see [`Loader::note`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Noting {
+    /// It was not asked for yet, or it was left for something else that was.
+    Waits,
+    /// Its places are being noted.
+    Coming,
+    Noted(Arc<Noted>),
+    /// Why it is not, in a sentence. It is not noted again.
+    Refused(String),
+}
+
+/// The movements of a model, and what it was asked as: they are noted with its settings.
+struct Notes {
+    key: Key,
+    folder: Folder,
+    path: PathBuf,
+    /// Each with what became of it, shared with the same model at other values of its setting.
+    motions: Vec<(Motion, Arc<Mutex<Noting>>)>,
 }
 
 /// What a model was read from.
@@ -207,6 +233,13 @@ struct State {
     next: Option<Ask>,
     /// The user stopped the script of what is wanted, whether it runs yet or not.
     is_stopped: bool,
+    /// How many times something was asked: a movement that is noted leaves for the next one.
+    asked: u64,
+    /// The model whose movements are to be noted, and when it was asked.
+    to_note: Option<(Loaded, u64)>,
+    /// How many times the movements of a model were looked at, and how many were noted.
+    #[cfg(test)]
+    notings: [usize; 2],
     /// The one of the last model asked for, until it is taken.
     answer: Option<Result<Loaded, Unread>>,
     /// What the readers are at, wanted or not, by the number of each reading. Those begun before a
@@ -269,6 +302,24 @@ struct Key {
 }
 
 impl Key {
+    /// Whether it is the same reading but for the value of a setting.
+    fn is_same_but(&self, other: &Self, setting: &str) -> bool {
+        let without = |with: &With| {
+            let mut kept = with.kept.clone();
+            kept.put(setting, None, &[]);
+            kept
+        };
+        self.folder == other.folder
+            && self.file == other.file
+            && self.version == other.version
+            && self.size == other.size
+            && self.left_out == other.left_out
+            && self.apart == other.apart
+            && self.with.detail == other.with.detail
+            && self.with.typed == other.with.typed
+            && without(&self.with) == without(&other.with)
+    }
+
     /// Whether it is of the same file, whatever became of it.
     fn is_of(&self, other: &Self) -> bool {
         self.folder == other.folder && self.file == other.file
@@ -375,6 +426,8 @@ impl Loader {
         };
         let shared = loader.shared.clone();
         spawn("find models", move || shared.look())?;
+        let (shared, scripts) = (loader.shared.clone(), loader.scripts.clone());
+        spawn("note movements", move || shared.note(&scripts))?;
         for _ in 0..READERS {
             let shared = loader.shared.clone();
             spawn("read models", move || shared.read())?;
@@ -410,6 +463,7 @@ impl Loader {
             is_held: true,
         };
         let mut state = self.shared.lock();
+        state.asked += 1;
         let is_running = match state.want {
             Want::Nothing | Want::Asked(_) | Want::ToRead(..) => false,
             Want::Looking => true,
@@ -434,6 +488,7 @@ impl Loader {
     /// Nothing that was asked for is wanted any more.
     pub fn leave(&self) {
         let mut state = self.shared.lock();
+        state.asked += 1;
         state.want = Want::Nothing;
         state.next = None;
         state.is_stopped = false;
@@ -444,6 +499,7 @@ impl Loader {
     /// Nothing follows it.
     pub fn stop(&self) {
         let mut state = self.shared.lock();
+        state.asked += 1;
         state.next = None;
         state.is_stopped = !matches!(state.want, Want::Nothing);
     }
@@ -457,6 +513,7 @@ impl Loader {
             is_held: false,
         };
         let mut state = self.shared.lock();
+        state.asked += 1;
         if is_again {
             state.running.clear();
         }
@@ -465,6 +522,25 @@ impl Loader {
         state.is_stopped = false;
         state.answer = None;
         self.shared.changed.notify_all();
+    }
+
+    /// Notes the movements that a model declares, those that are not noted yet, one after the other,
+    /// with its settings: the model it was given as is where each starts from. It is for the model
+    /// that is shown, once all that is seen of it is there, and it leaves as soon as anything else is
+    /// asked for: a model, or a stop. Never waits. What becomes of each is in [`Loaded::noting`].
+    ///
+    /// What is noted is kept with the model, and with the same one at any other value of the setting
+    /// of each movement, as long as the script and what it reads are the same.
+    pub fn note(&self, loaded: &Loaded) {
+        let mut state = self.shared.lock();
+        state.to_note = Some((loaded.clone(), state.asked));
+        self.shared.changed.notify_all();
+    }
+
+    /// How many times the movements of a model were looked at, and how many of them were noted.
+    #[cfg(test)]
+    pub(crate) fn notings(&self) -> [usize; 2] {
+        self.shared.lock().notings
     }
 
     /// The answer to the last model asked for, once, when it is there. Never waits.
@@ -708,7 +784,7 @@ impl Shared {
                     match result {
                         Ok(mut ready) => {
                             ready.gaps_wait = key.apart && !ready.measures.is_measured_apart();
-                            Ok(self.hold(ready, made_of))
+                            Ok(self.hold(ready, made_of, (&key, &ask.path)))
                         }
                         Err(error) => Err((Arc::new(made_of), error)),
                     }
@@ -752,13 +828,80 @@ impl Shared {
         }
     }
 
-    fn hold(&self, ready: Ready, made_of: MadeOf) -> Loaded {
+    fn hold(&self, ready: Ready, made_of: MadeOf, (key, path): (&Key, &Path)) -> Loaded {
+        let motions = &ready.script.motions;
+        let notes = (!motions.is_empty()).then(|| {
+            let state = self.lock();
+            let motions = motions.iter().map(|motion| {
+                let known = state.noting_of(key, &made_of, motion);
+                (
+                    motion.clone(),
+                    known.unwrap_or_else(|| Arc::new(Mutex::new(Noting::Waits))),
+                )
+            });
+            Notes {
+                key: key.clone(),
+                folder: made_of.folder.clone(),
+                path: path.to_owned(),
+                motions: motions.collect(),
+            }
+        });
         Loaded(Arc::new(Held {
             memory: ready.prepared.lasting() + geometry(&ready.model),
             ready: Some((ready, made_of)),
             freed: self.freed.clone(),
+            notes,
         }))
     }
+
+    /// The thread that notes movements.
+    fn note(&self, scripts: &Scripts) {
+        while let Some((loaded, asked)) = self.wait(|state| state.to_note.take()) {
+            let go_on = || {
+                let state = self.lock();
+                state.asked == asked && !state.closed
+            };
+            let notes = loaded.0.notes.iter();
+            let motions = notes.flat_map(|notes| notes.motions.iter().map(move |it| (notes, it)));
+            for (notes, (motion, noting)) in motions {
+                if !go_on() {
+                    break;
+                }
+                {
+                    let mut noting = lock(noting);
+                    if *noting != Noting::Waits {
+                        continue;
+                    }
+                    *noting = Noting::Coming;
+                }
+                #[cfg(test)]
+                {
+                    self.lock().notings[1] += 1;
+                }
+                let from = (&notes.folder, notes.path.as_path(), &notes.key.with);
+                let now = match scripts.note(from, motion, &go_on) {
+                    Ok(noted) => Noting::Noted(Arc::new(noted)),
+                    Err(Unnoted::Stopped) => Noting::Waits,
+                    Err(Unnoted::Run { with, error }) => Noting::Refused(format!(
+                        "the movement {} gives no model with {with}: {error}",
+                        motion.name
+                    )),
+                    Err(other) => Noting::Refused(other.to_string()),
+                };
+                *lock(noting) = now;
+                (self.wake)();
+            }
+            #[cfg(test)]
+            {
+                self.lock().notings[0] += 1;
+            }
+        }
+    }
+}
+
+/// Nothing that can panic is done while one is held.
+fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
+    held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl State {
@@ -809,6 +952,28 @@ impl State {
             Some(Err((made_of.clone(), error.clone())))
         };
         loaded.map(Ok).into_iter().chain(failed()).collect()
+    }
+
+    /// What became of a movement of the same model that differs at most by the value of its setting,
+    /// read from the same files. None when there is none.
+    fn noting_of(
+        &self,
+        key: &Key,
+        made_of: &MadeOf,
+        motion: &Motion,
+    ) -> Option<Arc<Mutex<Noting>>> {
+        let given = self.given.as_ref().and_then(|(_, given)| given.upgrade());
+        let seen = self.seen.iter().map(|(_, seen)| &seen.0);
+        let mut known = seen.chain(given.as_ref());
+        known.find_map(|held| {
+            let notes = held.notes.as_ref()?;
+            let (_, other) = held.ready.as_ref()?;
+            let is_same =
+                notes.key.is_same_but(key, &motion.setting) && other.files == made_of.files;
+            let mut motions = notes.motions.iter().filter(|_| is_same);
+            let (_, noting) = motions.find(|(it, _)| it == motion)?;
+            Some(noting.clone())
+        })
     }
 
     /// This one is given again: it goes last.
@@ -888,6 +1053,14 @@ impl Loaded {
 
     fn made_of(&self) -> &MadeOf {
         &self.held().1
+    }
+
+    /// What became of the movement of this name, as [`Loader::note`] leaves it. None when the model
+    /// declares no such movement.
+    pub fn noting(&self, motion: &str) -> Option<Noting> {
+        let notes = self.0.notes.as_ref()?;
+        let (_, noting) = notes.motions.iter().find(|(it, _)| it.name == motion)?;
+        Some(lock(noting).clone())
     }
 
     /// The scripts that the one of this model read while it ran, by their real paths, itself aside.
@@ -1027,7 +1200,8 @@ impl Prepared {
             .filter(|shape| seen.insert(Arc::as_ptr(*shape)));
         let files = self.pictures.iter().map(|picture| picture.packed());
         let lists = of(&self.shapes) + of(&self.places) + of(&self.pieces) + of(&self.materials);
-        lists as u64 + shapes.map(|shape| shape.held()).sum::<u64>() + files.sum::<u64>()
+        let tree = of(&self.tree.parents) + of(&self.tree.locals);
+        (lists + tree) as u64 + shapes.map(|shape| shape.held()).sum::<u64>() + files.sum::<u64>()
     }
 }
 

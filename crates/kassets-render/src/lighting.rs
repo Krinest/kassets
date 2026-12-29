@@ -325,6 +325,15 @@ impl Lighting {
         state.making = None;
     }
 
+    /// Pieces moved along a movement: the same, but a light of a few directions that is half way is
+    /// finished first, as under a hand.
+    pub fn was_posed(&mut self) {
+        let state = self.state.get_mut();
+        state.has_around = false;
+        state.is_old = true;
+        state.making.take_if(|making| making.main.maps == EXACT);
+    }
+
     /// Starts to draw the maps of a light, or goes on when it was started already.
     fn make<'a>(
         &self,
@@ -517,7 +526,8 @@ impl Scene {
         let is_begun = is_there && shown.as_ref().is_some_and(|shown| shown.step > 1);
         let is_late = |shown: &Main| is_begun || few > 0 && (is_old || *shown != exact);
         let Some(shown) = shown.filter(is_late) else {
-            let is_coarse = self.is_held && around > 1;
+            // A scene that moves along a movement under a hand came with its exact light.
+            let is_coarse = self.is_held && (around > 1 || self.is_posed());
             let main = if is_coarse {
                 Main::coarse(light)
             } else {

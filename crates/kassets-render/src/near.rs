@@ -43,6 +43,14 @@ impl Lent {
             places: self.places.upgrade()?,
         })
     }
+
+    /// The same with the parts at other places: those of a moment of a movement.
+    pub fn at(&self, places: Vec<[f32; PLACE_FLOATS]>) -> Option<Geometry> {
+        Some(Geometry {
+            shapes: self.shapes.upgrade()?,
+            places: Arc::new(places),
+        })
+    }
 }
 
 /// Where the masks of a scene come. It is held by the scene, and by the thread that makes them: they
