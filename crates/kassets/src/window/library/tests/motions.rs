@@ -72,7 +72,7 @@ impl Bench {
     }
 
     /// How many times the script ran again for the settings.
-    fn runs(&self) -> usize {
+    fn script_runs(&self) -> usize {
         self.read(|library| library.making.runs)
     }
 
@@ -160,7 +160,7 @@ fn is_near(moment: Option<f32>, of: f32, slack: f32) -> bool {
 #[gpui_kit::test]
 fn a_door_that_is_dragged_runs_no_script(cx: &mut TestAppContext) {
     let (mut bench, _) = door(cx);
-    let runs = bench.runs();
+    let runs = bench.script_runs();
     bench.takes("open", 0.25);
     bench.settle();
     for share in [0.5, 0.7] {
@@ -173,10 +173,10 @@ fn a_door_that_is_dragged_runs_no_script(cx: &mut TestAppContext) {
             bench.moment()
         );
     }
-    assert_eq!(bench.runs(), runs, "it ran while it was dragged");
+    assert_eq!(bench.script_runs(), runs, "it ran while it was dragged");
     bench.lets_go("open", 0.7);
     bench.rests();
-    assert_eq!(bench.runs(), runs + 1);
+    assert_eq!(bench.script_runs(), runs + 1);
     assert_eq!(bench.moment(), None);
 }
 
@@ -228,17 +228,17 @@ fn a_door_let_go_is_the_model_of_the_script(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn past_the_end_of_a_movement_the_script_follows_the_hand(cx: &mut TestAppContext) {
     let (mut bench, _) = door(cx);
-    let runs = bench.runs();
+    let runs = bench.script_runs();
     bench.takes("open", 0.25);
     bench.settle();
     assert!(bench.moment().is_some());
-    assert_eq!(bench.runs(), runs);
+    assert_eq!(bench.script_runs(), runs);
     // Past 90 degrees, no movement holds the value.
     bench.moves("open", 0.95);
     bench.made();
     bench.settle();
     assert!(bench.number("open") > 90.0);
-    assert!(bench.runs() > runs);
+    assert!(bench.script_runs() > runs);
     assert_eq!(bench.moment(), None);
     bench.lets_go("open", 0.95);
     bench.rests();
@@ -264,7 +264,7 @@ fn a_movement_is_played_stopped_and_played_again_and_again(cx: &mut TestAppConte
     assert_eq!(bench.moment(), Some(1.0));
     assert_eq!(bench.label("motion-open-play"), "Stop Open (Space)");
     // Its button stops it: the model is at rest, without its script.
-    let runs = bench.runs();
+    let runs = bench.script_runs();
     bench.presses("motion-open-play");
     bench.pass(16);
     assert_eq!((bench.moment(), bench.moved_by()), (None, None));
@@ -284,13 +284,13 @@ fn a_movement_is_played_stopped_and_played_again_and_again(cx: &mut TestAppConte
     bench.tap("space");
     bench.pass(500);
     assert!(is_near(bench.moment(), 0.5, 0.05), "{:?}", bench.moment());
-    assert_eq!(bench.runs(), runs);
+    assert_eq!(bench.script_runs(), runs);
 }
 
 #[gpui_kit::test]
 fn a_movement_is_gone_along_by_hand(cx: &mut TestAppContext) {
     let (mut bench, _) = door(cx);
-    let runs = bench.runs();
+    let runs = bench.script_runs();
     // Its line is chosen: the slider over its time is under it.
     bench.presses("motion-open-line");
     bench.settle();
@@ -307,7 +307,7 @@ fn a_movement_is_gone_along_by_hand(cx: &mut TestAppContext) {
     let step = bench.moment().expect("a moment") - still;
     assert!(step > 0.0 && step <= 0.011, "{step}");
     // Nothing was run nor tried.
-    assert_eq!(bench.runs(), runs);
+    assert_eq!(bench.script_runs(), runs);
     assert!(bench.choices().is_empty());
 }
 
