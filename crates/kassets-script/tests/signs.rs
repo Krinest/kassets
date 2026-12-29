@@ -3,11 +3,16 @@
 
 mod common;
 
-use kassets_core::glam::Vec3;
-use kassets_core::model::Transparency;
-use kassets_script::Made;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
-use common::{Project, png};
+use kassets_core::glam::{Vec2, Vec3};
+use kassets_core::model::{Surface, Transparency};
+use kassets_core::pictures;
+use kassets_core::solids::Detail;
+use kassets_script::{Asked, InPicture, Made, Shared, Shown};
+
+use common::{Project, png, rgba_png};
 
 /// A crate of pine that the lines given are laid on, as `box`.
 fn crate_with(lines: &str) -> Project {
@@ -158,4 +163,232 @@ end })";
     assert_ne!(glass.emissive, Vec3::ZERO);
     assert_eq!(sign.emissive, Vec3::ZERO);
     assert!(sign.emissive_map.is_none());
+}
+
+/// The image of the signs laid in one picture, in pixels: each of its own colour and opaque, but the
+/// first, which is seen through.
+const PIXELS: [u32; 2] = [24, 12];
+
+fn pixel(x: u32, y: u32) -> [u8; 4] {
+    match (x, y) {
+        (0, 0) => [0, 0, 0, 0],
+        _ => [(x * 10) as u8, (y * 20) as u8, (100 + x + y) as u8, 255],
+    }
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// A script that asks for one picture, whose part holds `shape`, which the lines make, of pine.
+fn asking_one_picture(lines: &str, pine: &str) -> Project {
+    let script = format!(
+        "local pine = ka.material('pine', {pine})
+return ka.model({{ version = 1, picture = {{ density = 128 }}, make = function()
+	{lines}
+	return ka.part('crate', {{ shape }})
+end }})"
+    );
+    let project = Project::new(&[("main.luau", &script)]);
+    let [wide, high] = PIXELS;
+    project.write("number.png", &rgba_png(wide, high, pixel));
+    project.copy_folder(&root().join("assets/demo/textures"), "textures");
+    project
+}
+
+/// A model in its one picture, with the picture of its colours decoded.
+struct Painted {
+    made: Made,
+    shared: Shared,
+    in_picture: InPicture,
+    size: [u32; 2],
+    /// Red, green, blue and alpha, row after row from the top.
+    colour: Vec<u8>,
+}
+
+#[track_caller]
+fn painted(project: &Project) -> Painted {
+    let made = project.model("main.luau");
+    let made = made.unwrap_or_else(|error| panic!("{error}"));
+    let wanted = made.picture.expect("the script asks for one picture");
+    let run = |asked: &Asked| project.model_with("main.luau", asked).0;
+    let mut shared = Shared::with_models(wanted, &made.sharing, Detail::Fine, run);
+    let limits = kassets_core::Limits::default();
+    let in_picture = shared.in_picture(Shown::from(&made), "crate", &limits, &|| true);
+    let in_picture = in_picture.unwrap_or_else(|why| panic!("{why}"));
+    let colour = &in_picture.pictures.colour;
+    let header = pictures::header(colour, false).unwrap();
+    let size = [header.width, header.height];
+    let colour = pictures::decode(colour, &header).unwrap();
+    Painted {
+        made,
+        shared,
+        in_picture,
+        size,
+        colour,
+    }
+}
+
+/// The places of the corners of the sign, and where they are on its image, from 0 to 1.
+fn sign_corners(painted: &Painted) -> Vec<(Vec3, Vec2)> {
+    let model = &painted.made.reading.model;
+    let mut found = Vec::new();
+    for surface in model.meshes.iter().flat_map(|mesh| &mesh.surfaces) {
+        if is_sign(&painted.made, surface) {
+            let images = &surface.uv_sets[1];
+            found.extend(
+                surface
+                    .positions
+                    .iter()
+                    .copied()
+                    .zip(images.iter().copied()),
+            );
+        }
+    }
+    found
+}
+
+fn is_sign(made: &Made, surface: &Surface) -> bool {
+    let materials = &made.reading.model.materials;
+    surface
+        .material
+        .is_some_and(|at| materials[at].name == "number")
+}
+
+/// Where the image of the sign starts in the picture, in texels: each of its corners is there as it is
+/// on the image, a pixel to a texel.
+#[track_caller]
+fn image_at(name: &str, painted: &Painted) -> [i64; 2] {
+    let corners = sign_corners(painted);
+    let size = Vec2::new(painted.size[0] as f32, painted.size[1] as f32);
+    let pixels = Vec2::new(PIXELS[0] as f32, PIXELS[1] as f32);
+    let mut origin: Option<Vec2> = None;
+    let mut seen = 0;
+    let laid = &painted.in_picture.model;
+    for surface in laid.meshes.iter().flat_map(|mesh| &mesh.surfaces) {
+        if !is_sign(&painted.made, surface) {
+            continue;
+        }
+        for (at, place) in surface.positions.iter().enumerate() {
+            let (_, image) = corners
+                .iter()
+                .find(|(it, _)| it == place)
+                .unwrap_or_else(|| panic!("{name}: {place} is not a corner of the sign"));
+            let here = surface.uv_sets[0][at] * size - *image * pixels;
+            let first = *origin.get_or_insert(here);
+            assert!(
+                (here - first).abs().max_element() < 0.01,
+                "{name}: the image starts at {here} and at {first}"
+            );
+            seen += 1;
+        }
+    }
+    assert!(seen >= 4, "{name}: {seen} corners");
+    let origin = origin.unwrap();
+    let whole = origin.round();
+    assert!(
+        (origin - whole).abs().max_element() < 0.01,
+        "{name}: {origin}"
+    );
+    [whole.x as i64, whole.y as i64]
+}
+
+#[track_caller]
+fn laid_pixel_for_pixel(name: &str, lines: &str) {
+    let project = asking_one_picture(lines, "{ tint = '#c8a165' }");
+    let painted = painted(&project);
+    let [x0, y0] = image_at(name, &painted);
+    let width = i64::from(painted.size[0]);
+    let texel = |x: i64, y: i64| {
+        let at = ((y0 + y) * width + x0 + x) as usize * 4;
+        [0, 1, 2].map(|it| painted.colour[at + it])
+    };
+    let [wide, high] = PIXELS;
+    for y in 0..high {
+        for x in 0..wide {
+            let [red, green, blue, alpha] = pixel(x, y);
+            if alpha == 255 {
+                let at = texel(i64::from(x), i64::from(y));
+                assert_eq!(at, [red, green, blue], "{name}: the pixel {x}, {y}");
+            }
+        }
+    }
+    // Where it is seen through, what is under it shows: the pine of its margin.
+    assert_eq!(texel(0, 0), texel(-1, 0), "{name}");
+    assert_eq!(texel(-1, 0), texel(-4, -4), "{name}");
+}
+
+#[test]
+fn an_image_is_laid_pixel_for_pixel() {
+    let front = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine)
+	shape = shape:sign('./number.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.24";
+    laid_pixel_for_pixel("straight", &format!("{front})"));
+    laid_pixel_for_pixel("turned", &format!("{front}, {{ turn = 30 }})"));
+    laid_pixel_for_pixel(
+        "round a drum",
+        "local shape = ka.turned({ { 0, -0.2 }, { 0.2, -0.2 }, { 0.2, 0.2 }, { 0, 0.2 } }):paint(pine)
+	shape = shape:sign('./number.png', { 0, 0.05, 0.2 }, { 0, 0, 1 }, 0.24)",
+    );
+    let mirrored = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine):move(0.5, 0, 0)
+	shape = shape:sign('./number.png', { 0.5, 0, 0.2 }, { 0, 0, 1 }, 0.24):mirror('x')";
+    laid_pixel_for_pixel("on a mirrored part", mirrored);
+    // Read the right way: from the front, its left is at the left of the image.
+    for (name, lines) in [
+        ("straight", format!("{front})")),
+        ("mirrored", mirrored.to_owned()),
+    ] {
+        let painted = painted(&asking_one_picture(&lines, "{ tint = '#c8a165' }"));
+        let corners = sign_corners(&painted);
+        let left = corners
+            .iter()
+            .min_by(|a, b| a.0.x.total_cmp(&b.0.x))
+            .unwrap();
+        assert!(left.1.x < 0.01, "{name}: {left:?}");
+    }
+}
+
+/// The texels of the rectangles of pine, of the colour, whatever their places.
+fn pine_texels(painted: &Painted) -> Vec<Vec<u8>> {
+    let picture = &painted.shared.picture;
+    let layout = picture.layout.as_ref().unwrap();
+    let width = painted.size[0] as usize;
+    let mut found = BTreeMap::new();
+    for (island, place) in picture.islands.iter().zip(&layout.places) {
+        if island.material != "pine" {
+            continue;
+        }
+        let [x0, y0] = place.at.map(|it| it as usize);
+        let [wide, tall] = place.size.map(|it| it as usize);
+        let rows = (y0..y0 + tall).flat_map(|y| {
+            let at = (y * width + x0) * 4;
+            painted.colour[at..at + wide * 4].to_vec()
+        });
+        found.insert(place.at, (place.size, rows.collect::<Vec<u8>>()));
+    }
+    let mut found: Vec<Vec<u8>> = found
+        .into_values()
+        .map(|([wide, tall], mut rows)| {
+            rows.extend(wide.to_le_bytes());
+            rows.extend(tall.to_le_bytes());
+            rows
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// In one picture: the texels of the surface around a sign are those it has without it.
+#[test]
+fn nothing_changes_around_a_sign() {
+    let pine = "{ texture = { color = './textures/fabric_basecolor.png' }, pattern = 0.3 }";
+    let plain = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine)";
+    let signed = format!(
+        "{plain}
+	shape = shape:sign('./number.png', {{ 0, 0, 0.2 }}, {{ 0, 0, 1 }}, 0.24)"
+    );
+    let plain = painted(&asking_one_picture(plain, pine));
+    let signed = painted(&asking_one_picture(&signed, pine));
+    let before = pine_texels(&plain);
+    assert!(!before.is_empty());
+    assert_eq!(pine_texels(&signed), before);
 }

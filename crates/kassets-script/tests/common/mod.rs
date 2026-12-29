@@ -147,6 +147,26 @@ fn keep_as_seed(bytes: &[u8]) {
 
 /// A PNG of that many pixels, all black: only what it begins with is read here.
 pub fn png(width: u32, height: u32) -> Vec<u8> {
+    // Eight bits of grey, as it is simplest.
+    let raw = vec![0_u8; (width as usize + 1) * height as usize];
+    png_of(width, height, 0, &raw)
+}
+
+/// A PNG of that many pixels, each red, green, blue and alpha as `pixel` says, from the upper left.
+pub fn rgba_png(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+    let mut raw = Vec::new();
+    for y in 0..height {
+        // Each row says how it is filtered: not at all.
+        raw.push(0);
+        for x in 0..width {
+            raw.extend(pixel(x, y));
+        }
+    }
+    png_of(width, height, 6, &raw)
+}
+
+/// Its rows as they are, `kind` the colours of the PNG: 0 grey, 6 red, green, blue and alpha.
+fn png_of(width: u32, height: u32, kind: u8, raw: &[u8]) -> Vec<u8> {
     fn crc(bytes: &[u8]) -> u32 {
         let mut crc = u32::MAX;
         for &byte in bytes {
@@ -173,12 +193,9 @@ pub fn png(width: u32, height: u32) -> Vec<u8> {
     let mut header = Vec::new();
     header.extend(width.to_be_bytes());
     header.extend(height.to_be_bytes());
-    // Eight bits of grey, as it is simplest.
-    header.extend([8, 0, 0, 0, 0]);
+    header.extend([8, kind, 0, 0, 0]);
     chunk(&mut file, b"IHDR", &header);
-    // Rows of nothing, kept in one block that is not packed.
-    let row = width as usize + 1;
-    let raw = vec![0_u8; row * height as usize];
+    // Kept in blocks that are not packed.
     let mut packed = vec![0x78, 0x01];
     for (index, block) in raw.chunks(0xffff).enumerate() {
         let last = (index + 1) * 0xffff >= raw.len();
@@ -189,7 +206,7 @@ pub fn png(width: u32, height: u32) -> Vec<u8> {
         packed.extend(block);
     }
     let (mut a, mut b) = (1_u32, 0_u32);
-    for &byte in &raw {
+    for &byte in raw {
         a = (a + u32::from(byte)) % 65_521;
         b = (b + a) % 65_521;
     }
