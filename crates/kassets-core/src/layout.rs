@@ -373,6 +373,9 @@ pub fn islands(model: &Model, asked: Asked, signs: &Signs) -> Vec<Island> {
                 join(&mut parent, a, b);
                 join(&mut parent, a, c);
             }
+            if signed.is_some() {
+                join_same(&mut parent, surface);
+            }
             let mut of_root = vec![usize::MAX; count];
             for (t, triangle) in surface.triangles.iter().enumerate() {
                 if !is_whole(triangle) {
@@ -440,6 +443,26 @@ fn signed_island(island: &mut Island, surface: &Surface, signed: &Signed) {
     first.copy_from_slice(&number[..8]);
     // Never 0, which is no sign.
     island.same = u64::from_le_bytes(first).max(1);
+}
+
+/// A sign is one piece of its image, even where its faces have corners of their own at one place:
+/// around the axis of a lid, or after `:warp`. Corners whose place on the shape, in metres and on the
+/// image have the same bits are joined. Two signs side by side are not at the same place on the image.
+fn join_same(parent: &mut [u32], surface: &Surface) {
+    let mut first: HashMap<[u32; 7], u32> = HashMap::new();
+    for corner in 0..parent.len() as u32 {
+        let at = corner as usize;
+        let (place, metres, image) = (
+            surface.positions[at],
+            surface.uv_sets[0][at],
+            surface.uv_sets[1][at],
+        );
+        let bits = [
+            place.x, place.y, place.z, metres.x, metres.y, image.x, image.y,
+        ];
+        let seen = *first.entry(bits.map(f32::to_bits)).or_insert(corner);
+        join(parent, seen, corner);
+    }
 }
 
 fn root(parent: &mut [u32], mut at: u32) -> u32 {
