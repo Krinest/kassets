@@ -1809,7 +1809,8 @@ until the card is done, and of its commands on the card by its own clock; what a
 and a click. No time makes the test fail. CI times up to a thousand pieces with its software driver
 (`the_pictures_of_a_large_assembly_are_timed`), and ten thousand when
 `the_pictures_of_the_largest_assembly_are_timed` is asked for by its name. A card is timed by
-the third program of the same archive, without a window, in some seconds:
+the third program of the same archive, without a window. The light of ten thousand pieces is drawn again
+several times: it lasts some seconds on a card, minutes without one.
 
 ```
 ./camera-times

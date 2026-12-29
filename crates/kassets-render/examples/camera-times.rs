@@ -20,6 +20,8 @@ fn main() {
         counts: &[10, 100, 1_000, 10_000],
         pictures: 20,
         lights: 3,
+        // About a window that takes most of a screen.
+        size: (1600, 1000),
     };
     let measured = measure::assemblies(&gpu, folder.path(), &asked, &mut io::stdout());
     if let Err(error) = measured {

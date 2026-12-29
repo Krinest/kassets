@@ -28,9 +28,6 @@ use crate::{COLOR_FORMAT, Camera, Error, Gpu, Outline, Prepared, Renderer, Reque
 /// Why an assembly is not measured, on one line.
 type Failed = String;
 
-/// The size of the pictures: about the one of a window that takes most of a screen.
-const WIDTH: u32 = 1600;
-const HEIGHT: u32 = 1000;
 /// How far the camera turns between two pictures, and the light, in degrees.
 const TURN: f32 = 3.0;
 const LIGHT_TURN: f32 = 15.0;
@@ -44,6 +41,8 @@ pub struct Asked<'a> {
     pub pictures: usize,
     /// Those while the light moves, after them.
     pub lights: usize,
+    /// The size of the pictures. What the processor does does not depend on it.
+    pub size: (u32, u32),
 }
 
 /// What was measured of an assembly, beside the times that are written.
@@ -192,7 +191,7 @@ pub fn assemblies(
     for &count in asked.counts {
         for different in [false, true] {
             let start = Instant::now();
-            let (prepared, camera) = made(folder, count, different)?;
+            let (prepared, camera) = made(folder, count, different, asked.size)?;
             let assembly = Assembly {
                 count,
                 different,
@@ -208,7 +207,12 @@ pub fn assemblies(
 }
 
 /// The model of an assembly, ready for the card, and the camera of its first picture.
-fn made(folder: &Path, count: usize, different: bool) -> Result<(Prepared, Camera), Failed> {
+fn made(
+    folder: &Path,
+    count: usize,
+    different: bool,
+    (width, height): (u32, u32),
+) -> Result<(Prepared, Camera), Failed> {
     let path = folder.join(format!("assembly-{count}-{different}.luau"));
     fs::write(&path, script(count, different)).map_err(|error| error.to_string())?;
     let folder = Folder::open(folder).map_err(|error| error.to_string())?;
@@ -219,7 +223,7 @@ fn made(folder: &Path, count: usize, different: bool) -> Result<(Prepared, Camer
     let made = made.map_err(|error| error.to_string())?;
     let model = &made.reading.model;
     let bounds = model.bounds().ok_or("the assembly is empty")?;
-    let camera = Camera::named(View::ThreeQuarters, &bounds, WIDTH as f32 / HEIGHT as f32);
+    let camera = Camera::named(View::ThreeQuarters, &bounds, width as f32 / height as f32);
     Ok((Prepared::new(&folder, model, &Limits::default()), camera))
 }
 
@@ -269,9 +273,10 @@ impl Assembly<'_> {
             out,
             format!("  sent in {}, without its light", ms(start.elapsed())),
         );
+        let (width, height) = asked.size;
         let texture = common.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("measured picture"),
-            size: extent(WIDTH, HEIGHT),
+            size: extent(width, height),
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -281,7 +286,7 @@ impl Assembly<'_> {
             texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&Default::default());
-        let mut request = Request::new(self.camera, WIDTH, HEIGHT);
+        let mut request = Request::new(self.camera, width, height);
         let few = lighting::few(triangles, common.triangles_an_image);
 
         let first = picture(renderer, &scene, &request, &view)?;
@@ -331,7 +336,7 @@ impl Assembly<'_> {
         );
 
         let start = Instant::now();
-        let middle = [WIDTH as f32 / 2.0, HEIGHT as f32 / 2.0];
+        let middle = [width as f32 / 2.0, height as f32 / 2.0];
         let question = renderer.ask(&scene, &request, middle)?;
         let asked_in = start.elapsed();
         let answer = loop {

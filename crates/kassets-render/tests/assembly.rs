@@ -25,8 +25,10 @@ fn timed(counts: &[usize]) {
     let gpu = Gpu::timed(Driver::Software).expect("the tests need lavapipe");
     let asked = Asked {
         counts,
-        pictures: 6,
-        lights: 2,
+        pictures: 4,
+        lights: 1,
+        // Small: the software driver takes its time over each pixel, and says nothing of a card.
+        size: (640, 400),
     };
     // Not `eprintln!`, which a test that passes keeps for itself.
     let measured = measure::assemblies(&gpu, folder.path(), &asked, &mut io::stderr());
