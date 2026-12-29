@@ -42,6 +42,9 @@ fn timed(counts: &[usize]) {
         assert_eq!(it.pieces, it.count, "{it:?}");
         // Each piece once for its depth, and once for its light.
         assert!(it.draws >= 2 * it.count, "{it:?}");
+        // The pieces of one mesh and one material are drawn together in the maps of the light.
+        let meshes = if it.different { it.count } else { 3 };
+        assert_eq!(it.map_draws, meshes, "{it:?}");
         assert!(it.exact, "{it:?}");
     }
 }

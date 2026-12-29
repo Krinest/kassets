@@ -9,6 +9,9 @@ struct Toward {
 
 @group(0) @binding(0) var<uniform> toward: Toward;
 @group(0) @binding(1) var corner_colours: texture_2d<u32>;
+// The rows of `Place`, of each piece. Pieces of one mesh are drawn together, in another order than
+// theirs: each instance says which piece it is.
+@group(0) @binding(2) var<storage, read> places: array<array<vec4<f32>, 6>>;
 
 struct Seen {
     @builtin(position) clip: vec4<f32>,
@@ -18,9 +21,10 @@ struct Seen {
 }
 
 @vertex
-fn from_light(in: Vertex, place: Place, @builtin(instance_index) piece: u32) -> Seen {
+fn from_light(in: Vertex, @location(11) piece: u32) -> Seen {
+    let place = places[piece];
     let point = vec4(in.position, 1.0);
-    let world = vec3(dot(place.x, point), dot(place.y, point), dot(place.z, point));
+    let world = vec3(dot(place[0], point), dot(place[1], point), dot(place[2], point));
     let at = (world - toward.center.xyz) / toward.center.w;
     let depth = 0.5 - 0.5 * dot(at, toward.to_light.xyz);
     let clip = vec4(dot(at, toward.right.xyz), dot(at, toward.up.xyz), depth, 1.0);
