@@ -625,15 +625,49 @@ fn a_door_is_timed_alone_and_in_its_building() {
             assert!(counted <= all, "{times}");
             let rest = ms(all - counted);
             let start = Instant::now();
-            let mut measures = (*loaded.measures).clone();
-            measures.measure_apart(&loaded.model, &loaded.facts);
-            let gaps = ms(start.elapsed());
+            let judging = loaded.judging.as_ref().expect("it is judged at rest");
+            let (_, measures) = judging(&|| true).expect("it is wanted");
+            assert!(measures.is_measured_apart());
+            let judged = ms(start.elapsed());
             println!(
-                "{name} open {degrees}: {times}, of which {rest:.1} said by none; then at rest, gaps {gaps:.1} ms"
+                "{name} open {degrees}: {times}, of which {rest:.1} said by none; then at rest, judged {judged:.1} ms"
             );
             scene.free();
         }
     }
+}
+
+/// What is judged of a model that a hand moved is what is judged of the same model read at rest, to the
+/// last digit, and none of it was on the way to its picture.
+#[test]
+fn a_model_that_follows_a_hand_is_judged_once_it_rests() {
+    let bench = Bench::trusted(&[
+        ("block.luau", BLOCK),
+        ("door.luau", DOOR),
+        ("kassets.toml", "[limits]\napart = 0.002\n"),
+    ]);
+    let path = bench.path("block.luau");
+    bench.loader.follow(&bench.folder, &path, &opened(30.0));
+    let held = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    assert!(held.facts.findings.is_empty());
+    assert_eq!(held.spent.measures + held.spent.gaps, Duration::ZERO);
+    let judging = held.judging.as_ref().expect("it is judged at rest");
+    assert!(judging(&|| false).is_none(), "judged for nobody");
+    let (facts, measures) = judging(&|| true).expect("it is wanted");
+
+    let beside = bench.loader.beside().unwrap();
+    beside.ask(&bench.folder, &path, &opened(30.0));
+    let at_rest = loop {
+        let woken = bench.woken.recv_timeout(TOO_LONG);
+        woken.expect("no answer comes");
+        if let Some(answer) = beside.take() {
+            break answer.unwrap_or_else(|error| panic!("{error}"));
+        }
+    };
+    assert!(at_rest.judging.is_none());
+    assert!(at_rest.measures.is_measured_apart());
+    assert_eq!(format!("{facts:?}"), format!("{:?}", at_rest.facts));
+    assert_eq!(format!("{measures:?}"), format!("{:?}", at_rest.measures));
 }
 
 #[test]

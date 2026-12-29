@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::rows::TWO_LINES;
@@ -19,6 +20,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Task, TestSupportExt, Transformation, Window, canvas, div,
     px, radians,
 };
+use kassets_core::facts::Facts;
 use kassets_core::limits::{Kind, Line as Limit, Measures};
 use kassets_render::PieceKey;
 
@@ -32,6 +34,11 @@ const LEAST: f32 = 120.0;
 const SHARE: f32 = 0.4;
 /// The most of the words of the one that is chosen: past that, they scroll.
 const WORDS: f32 = 90.0;
+/// The line while what is said of a model waits for the hand that moves it.
+const AWAITED: &str = "Things to know once the hand rests";
+
+/// What is judged of a reading once nothing moves.
+type Judged = (Arc<Facts>, Arc<Measures>);
 
 pub struct Knowing {
     /// It stays as it was left, from a model to the next.
@@ -64,9 +71,22 @@ pub struct Knowing {
     tall: Rc<Cell<f32>>,
     /// What is still to be gone to, once its model is there.
     sought: Option<Sought>,
-    /// The gaps of a reading, by its number: None while they are measured.
-    gaps: Option<(u64, Option<Arc<Measures>>)>,
+    /// What is judged of a reading once nothing moves, its gaps too, by its number: None while it is.
+    gaps: Option<(u64, Option<Judged>)>,
     _measuring: Option<Task<()>>,
+    /// Tells it to stop once it is of no use.
+    _wanted: Option<Wanted>,
+    /// What is said is of a pose before: the model that is shown waits for the hand to rest.
+    awaits: bool,
+}
+
+/// Whether what is judged away from the window is still wanted: no longer once this is dropped.
+struct Wanted(Arc<AtomicBool>);
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
 }
 
 /// Something of a model that may not be there yet.
@@ -103,6 +123,8 @@ impl Knowing {
             sought: None,
             gaps: None,
             _measuring: None,
+            _wanted: None,
+            awaits: false,
         }
     }
 
@@ -135,12 +157,19 @@ impl Knowing {
 
     /// The parts that have the sign, and those that hold one.
     pub fn signs(&self) -> (Rc<HashMap<usize, bool>>, Rc<HashSet<usize>>) {
-        (self.signs.clone(), self.holding.clone())
+        match self.awaits {
+            // Those of a pose before.
+            true => Default::default(),
+            false => (self.signs.clone(), self.holding.clone()),
+        }
     }
 
-    /// The limits that the model goes over, each with what it may have.
+    /// The limits that the model goes over, each with what it may have. None of a pose before.
     pub fn over(&self) -> Rc<BTreeMap<Kind, SharedString>> {
-        self.over.clone()
+        match self.awaits {
+            true => Rc::default(),
+            false => self.over.clone(),
+        }
     }
 
     /// Nothing is gone to any more.
@@ -172,12 +201,24 @@ impl ModelView {
     /// one that takes the place of the same one, what was said stays until then: nothing blinks. So it is
     /// when the limits of the project change, or the category of the model.
     ///
-    /// What was said stays too while the gaps of the model wait for the hand, and follows once.
+    /// What was said stays too while the gaps of the model wait for the hand, and follows once. So it
+    /// does while its facts wait, and says that it is of a pose before.
     pub(super) fn know(&mut self, is_same: bool, cx: &mut Context<Self>) {
         if !is_same {
             self.knowing.leave();
         }
+        // What is judged of a reading that is not there any more is of no use.
+        let read = self.shown.as_ref().map(Model::read_id);
+        if matches!(self.knowing.gaps, Some((it, None)) if Some(it) != read) {
+            self.knowing.gaps = None;
+            self.knowing._measuring = None;
+            self.knowing._wanted = None;
+        }
         self.put_gaps();
+        self.knowing.awaits = self.shown.as_ref().is_some_and(Model::waits_for_facts);
+        if self.knowing.awaits {
+            return self.judge_tried(cx);
+        }
         if is_same && self.shown.as_ref().is_some_and(Model::waits_for_gaps) {
             return;
         }
@@ -224,26 +265,29 @@ impl ModelView {
         }));
     }
 
-    /// Gives the model that is shown the gaps that were measured of its reading.
+    /// Gives the model that is shown what was judged of its reading, its gaps too.
     fn put_gaps(&mut self) {
-        let (Some(shown), Some((read, Some(measures)))) = (&mut self.shown, &self.knowing.gaps)
+        let (Some(shown), Some((read, Some((facts, measures))))) =
+            (&mut self.shown, &self.knowing.gaps)
         else {
             return;
         };
-        if shown.read_id() == *read && shown.waits_for_gaps() {
+        if shown.read_id() == *read && (shown.waits_for_facts() || shown.waits_for_gaps()) {
+            shown.facts = facts.clone();
             shown.measures = measures.clone();
         }
     }
 
-    /// Measures how far the pieces of the model that is there are from each other, once nothing moves,
-    /// and judges it again: it was left out of what a hand asked for, as it may take seconds. The model
-    /// is not made again for it.
+    /// Checks and measures the model that is there once nothing moves, how far its pieces are from each
+    /// other too, and judges it again: it was left out of what a hand asked for, as it may take seconds.
+    /// The model is not made again for it.
     pub(super) fn settle_gaps(&mut self, cx: &mut Context<Self>) {
         let is_other = self.waiting.is_some() || self.coming.is_some() || self.next.is_some();
         if is_other || self.is_setting_moved() {
             return;
         }
-        let Some(shown) = self.shown.as_ref().filter(|shown| shown.waits_for_gaps()) else {
+        let waits = |shown: &&Model| shown.waits_for_facts() || shown.waits_for_gaps();
+        let Some(shown) = self.shown.as_ref().filter(waits) else {
             return;
         };
         let (read, loaded) = (shown.read_id(), shown.read.clone());
@@ -256,16 +300,24 @@ impl ModelView {
         }
         let Some(loaded) = loaded else { return };
         self.knowing.gaps = Some((read, None));
+        let wanted = Arc::new(AtomicBool::new(true));
+        self.knowing._wanted = Some(Wanted(wanted.clone()));
         let measured = cx.background_spawn(async move {
+            let still_wanted = || wanted.load(Ordering::Relaxed);
+            if let Some(judging) = &loaded.judging {
+                let (facts, measures) = judging(&still_wanted)?;
+                return Some((Arc::new(facts), Arc::new(measures)));
+            }
             let mut measures = (*loaded.measures).clone();
             measures.measure_apart(&loaded.model, &loaded.facts);
-            Arc::new(measures)
+            Some((loaded.facts.clone(), Arc::new(measures)))
         });
         self.knowing._measuring = Some(cx.spawn(async move |view, cx| {
-            let measures = measured.await;
+            // None once it is of no use.
+            let Some(judged) = measured.await else { return };
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
-                view.knowing.gaps = Some((read, Some(measures)));
+                view.knowing.gaps = Some((read, Some(judged)));
                 if view
                     .shown
                     .as_ref()
@@ -388,6 +440,7 @@ impl ModelView {
         let colors = palette(cx);
         let is_open = self.knowing.is_open;
         let words = match self.knowing.count {
+            _ if self.knowing.awaits => AWAITED.to_owned(),
             1 => "1 thing to know".to_owned(),
             many => format!("{many} things to know"),
         };
