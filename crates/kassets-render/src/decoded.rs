@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use kassets_core::Folder;
+use kassets_core::coordinates::Coordinates;
 
 use crate::packed::Packed;
 use crate::pixels::{Header, Kind};
-use crate::prepared::{Shape, ShapeKey};
+use crate::prepared::{MeasuredKey, Shape, ShapeKey};
 use crate::thumbnails::Stamp;
 
 /// The pictures by the real paths of their files, and the shapes by what they were laid out from.
@@ -21,6 +22,8 @@ use crate::thumbnails::Stamp;
 pub(crate) struct Decoded {
     pictures: Mutex<HashMap<PathBuf, Known>>,
     shapes: Mutex<HashMap<ShapeKey, Weak<Shape>>>,
+    /// What the coordinates of the pieces were found worth, as long as their shapes are there.
+    measured: Mutex<HashMap<MeasuredKey, (Weak<Shape>, Coordinates)>>,
 }
 
 /// A file as it was when it was read.
@@ -62,6 +65,28 @@ impl Decoded {
         let all = self.shapes();
         let find = |key: &ShapeKey| all.get(key).and_then(Weak::upgrade);
         keys.iter().map(find).collect()
+    }
+
+    /// What the coordinates of pieces were found worth on the models still there: None for a piece
+    /// whose shape, place or coordinates were not there.
+    pub fn find_measured(&self, keys: &[MeasuredKey]) -> Vec<Option<Coordinates>> {
+        // Nothing that can panic is done while it is held.
+        let all = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
+        let find = |key: &MeasuredKey| all.get(key).map(|(_, measured)| *measured);
+        keys.iter().map(find).collect()
+    }
+
+    /// Remembers them, and forgets those whose shapes all the models let go.
+    pub fn keep_measured(&self, new: Vec<(MeasuredKey, Weak<Shape>, Coordinates)>) {
+        if new.is_empty() {
+            return;
+        }
+        let mut all = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
+        all.retain(|_, (shape, _)| shape.strong_count() > 0);
+        let new = new
+            .into_iter()
+            .map(|(key, shape, measured)| (key, (shape, measured)));
+        all.extend(new);
     }
 
     /// Remembers the shapes that were laid out, and forgets those that all the models let go.

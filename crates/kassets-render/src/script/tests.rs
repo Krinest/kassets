@@ -602,12 +602,19 @@ fn a_door_is_timed_alone_and_in_its_building() {
             let counted: Duration = parts.iter().sum();
             assert!(counted <= all, "{times}");
             let rest = ms(all - counted);
+            // What a mesh is known by, which is part of `meshes`.
+            let start = Instant::now();
+            for mesh in &loaded.model.meshes {
+                std::hint::black_box(mesh.number());
+            }
+            let compared = ms(start.elapsed());
             let start = Instant::now();
             let mut measures = (*loaded.measures).clone();
             measures.measure_apart(&loaded.model, &loaded.facts);
             let gaps = ms(start.elapsed());
             println!(
-                "{name} open {degrees}: {times}, of which {rest:.1} said by none; then at rest, gaps {gaps:.1} ms"
+                "{name} open {degrees}: {times}, of which {rest:.1} said by none and {compared:.1} to \
+                 compare; then at rest, gaps {gaps:.1} ms"
             );
             if let Some(before) = before.replace(scene) {
                 before.free();

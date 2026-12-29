@@ -92,6 +92,8 @@ pub(crate) struct Shape {
     /// Of the vertices, linear, and their opacity. Empty when the surface has none.
     pub colours: Vec<[u16; 4]>,
     pub triangles: Vec<[u32; 3]>,
+    /// The lowest corner of the box around it, and the highest: each piece that has it needs them.
+    pub around: [Vec3; 2],
 }
 
 /// What a shape is laid out from, to the last bit: two shapes that have the same are the same.
@@ -115,6 +117,28 @@ impl ShapeKey {
             mesh: mesh.clone(),
             surface,
             tangents: made.map(|map| (uv_set(map), transform(map))),
+        }
+    }
+}
+
+/// What the coordinates of a piece are measured from, to the last bit: see [`measured`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct MeasuredKey {
+    /// Where its shape is, which a `Weak` beside the key keeps its own.
+    shape: usize,
+    world: [u32; 16],
+    /// The transform of the coordinates and their set.
+    uvs: [u32; 7],
+}
+
+impl MeasuredKey {
+    fn of(shape: &Arc<Shape>, uvs: &MapValues, world: Mat4) -> Self {
+        let [a, b, c, d] = uvs.turn.map(f32::to_bits);
+        let [e, f] = uvs.shift.map(f32::to_bits);
+        Self {
+            shape: Arc::as_ptr(shape) as usize,
+            world: world.to_cols_array().map(f32::to_bits),
+            uvs: [a, b, c, d, e, f, uvs.uv_set],
         }
     }
 }
@@ -173,7 +197,7 @@ pub(crate) fn told(coordinates: Coordinates) -> f32 {
 
 impl Piece {
     fn new(key: PieceKey, shape: usize, material: usize, of: &Shape, world: Mat4) -> Self {
-        let [low, high] = around(of);
+        let [low, high] = of.around;
         let corner = |index: usize| {
             let side = |axis: usize| [low, high][index >> axis & 1][axis];
             world.transform_point3(Vec3::new(side(0), side(1), side(2)))
@@ -437,7 +461,7 @@ impl Prepared {
         let laid = laid.into_iter().map(|at| (keys[at].clone(), &shapes[at]));
         decoded.keep_shapes(laid.collect());
 
-        let mut pieces = Vec::new();
+        let (mut pieces, mut measures) = (Vec::new(), Vec::new());
         for (part_index, part) in model.parts.iter().enumerate() {
             let Some(mesh) = part.mesh else { continue };
             for (index, surface) in model.meshes[mesh].surfaces.iter().enumerate() {
@@ -449,12 +473,24 @@ impl Prepared {
                     material: surface.material,
                 };
                 let of = &shapes[shape];
-                let mut piece = Piece::new(key, shape, material, of, part.world);
+                pieces.push(Piece::new(key, shape, material, of, part.world));
                 let uvs = looks[material].own_coordinates();
-                piece.coordinates = measured(of, &uvs, part.world);
-                pieces.push(piece);
+                measures.push(MeasuredKey::of(of, &uvs, part.world));
             }
         }
+        // Those of a shape that is where it was are as they were.
+        let found = decoded.find_measured(&measures);
+        let mut new = Vec::new();
+        for ((piece, key), found) in pieces.iter_mut().zip(&measures).zip(found) {
+            piece.coordinates = found.unwrap_or_else(|| {
+                let shape = &shapes[piece.shape];
+                let uvs = looks[piece.material].own_coordinates();
+                let measured = measured(shape, &uvs, model.parts[piece.key.part].world);
+                new.push((*key, Arc::downgrade(shape), measured));
+                measured
+            });
+        }
+        decoded.keep_measured(new);
         if model.zones.iter().flatten().next().is_some() {
             put_zones(model, &materials, &looks, &mut shapes, &mut pieces);
         }
@@ -779,6 +815,7 @@ impl Shape {
             vertices: Vec::new(),
             colours: Vec::new(),
             triangles: Vec::with_capacity(surface.triangles.len()),
+            around: [Vec3::ZERO; 2],
         };
         let mut known: HashMap<(u32, [u32; 4]), u32> = HashMap::new();
         for (face, triangle) in surface.triangles.iter().enumerate() {
@@ -811,6 +848,7 @@ impl Shape {
                     })
             }));
         }
+        shape.around = around(&shape);
         shape
     }
 }
