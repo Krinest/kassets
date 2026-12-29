@@ -6,8 +6,9 @@ it then needs the script no more: a door is dragged in a large assembly, and two
 would run again for each pose. This page says how it is written, what is refused, how the places are noted, and
 what waits.
 
-Of it are built: the declaration, the noting with its checks, [`ka inspect`](cli.md#inspect) and
-[`ka validate`](cli.md#validate). The window and the clips of an export come after, on the same noted places.
+Of it are built: the declaration, the noting with its checks, [`ka inspect`](cli.md#inspect),
+[`ka validate`](cli.md#validate), and [what plays a moment](#a-moment-without-the-script) on the card. The controls of
+the window and the clips of an export come after, on the same noted places.
 
 | Question | Answer |
 |---|---|
@@ -126,10 +127,46 @@ movements (2)
 [`ka validate`](cli.md#validate) notes each one of the script as written. One that is refused is an error of the model,
 `motion_refused`.
 
+## A moment without the script
+
+What the window will play is made of two things, without a control yet.
+
+**The loader notes the movements of the model that is shown**, when it is asked to: once all that is seen of the
+model is there, as the exact light, the facts and the small pictures are now. It runs on a thread of its own, one
+movement after the other, with the settings as they are, and lets the models that are looked at run first. It
+leaves at once when anything else is asked of it: a model, a hand on a setting, a stop; the movement it was on waits
+to be asked again. Each movement of a model is then **waiting**, **on its way**, **noted**, or **refused**, with its
+sentence, which it keeps.
+
+- **The model as it was asked is where a movement starts from.** A setting of the movement that is not at its
+  default is the rest all the same: the noted places are of the parts that move, relative to what holds them, and
+  the others are those of the model.
+- **What was noted is kept with the model** as long as its script, what it reads and its other settings are the
+  same. The value of the setting of the movement does not count: a door left half open is not noted again. Another
+  value of another setting is another model, noted again.
+
+**A scene takes the places of a moment** (`Scene::pose`): the parts that the movement moves, from `Noted::at`, and
+all that they hold, are put where they are in the model, and only their places are written for the card, 96 bytes
+for each of their pieces. Nothing is laid out, sent or freed, and nothing that an image does is in proportion to the
+triangles. With them follow what reads a place: where each piece is drawn, its middle, by which glass is sorted, its
+corners, by which it is picked and outlined, whether it is mirrored, the zones drawn on it, and the place of each part
+for the points and the pivot over the picture (`Scene::moved`). `Scene::rest` puts back the places of the model, to
+the byte.
+
+- **The ball and the ground** of the scene are those of all that the movement reaches, from its first moment: the
+  box of the model, and that of the pieces that move at each noted moment. They grow, rarely, when what is between two
+  moments reaches further. So the light, its shadows on the ground and the near side of the camera do not move with
+  each image; at rest they are those of the model again. The ground that the window gives goes on being its own.
+- **The light** is drawn again at each moment: from one direction of four while the scene is held, as under a hand,
+  from a few for a very large model; then the exact one once it is let go.
+- **What waits for the hand to rest**: the masks of the layers on the edges and in the hollows, which are looked for
+  again for the moment where it stops, and are those of the model again at rest; how far the pieces are from each
+  other, which the window measures on the model. The patches of a layer keep the size of the model at rest.
+
 ## What waits
 
 - **The window**: a movement is chosen, played, stopped, played again and again, and gone along by hand on the noted
-  places, under `Animations` in the panel of the model.
+  places, under `Animations` in the panel of the model, from [what is built](#a-moment-without-the-script).
 - **The clips** of an export, from the same noted places: in a GLB first, then in an FBX. A picture of a moment on the
   command line.
 - A material that changes on the way, as a lamp that flashes while a gate opens: it is refused, and stays out of a

@@ -532,9 +532,6 @@ impl Loader {
     /// What is noted is kept with the model, and with the same one at any other value of the setting
     /// of each movement, as long as the script and what it reads are the same.
     pub fn note(&self, loaded: &Loaded) {
-        if loaded.0.notes.is_some() {
-            return;
-        }
         let mut state = self.shared.lock();
         state.to_note = Some((loaded.clone(), state.asked));
         self.shared.changed.notify_all();

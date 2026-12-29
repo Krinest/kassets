@@ -25,7 +25,7 @@ use crate::prepared::LookKind;
 use crate::renderer::Common;
 use crate::scene::{Piece, Scene};
 use crate::studio::{MAIN, RAYS};
-use crate::{COLOR_FORMAT, Camera, Error, Gpu, Outline, Prepared, Renderer, Request, View};
+use crate::{COLOR_FORMAT, Camera, Error, Gpu, Outline, Posing, Prepared, Renderer, Request, View};
 
 /// Why an assembly is not measured, on one line.
 type Failed = String;
@@ -359,13 +359,20 @@ impl Assembly<'_> {
             placed.push(start.elapsed());
             posed.push(picture(renderer, &scene, &request, &view)?);
         }
-        placed.sort();
-        let placed = placed.get(placed.len() / 2).copied().unwrap_or_default();
+        let median = |mut all: Vec<Duration>| {
+            all.sort();
+            all.get(all.len() / 2).copied().unwrap_or_default()
+        };
+        let taken = |time: fn(&Taken) -> Duration| median(posed.iter().map(time).collect());
+        let posing = Posing {
+            places: median(placed),
+            light: taken(|it| it.lit),
+            picture: taken(|it| it.written + it.translated + it.submitted),
+        };
         say(
             out,
             format!(
-                "  two pieces moving, without the script: places {}, then {}",
-                ms(placed),
+                "  two pieces moving, without the script: {posing}; {}",
                 Taken::median(&posed)
             ),
         );

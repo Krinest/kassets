@@ -1789,6 +1789,10 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
   checked of a model, its measures and its gaps are not on the way to its picture and wait for the hand to
   rest: they are not in the line. `facts` is only what is counted of it for the panel, and `measures` and
   `gaps` say 0.
+- `moment: door.luau: places 0.01, light 1.20, picture 0.40, in all 1.61 ms`: each image of a
+  [movement](movements.md#a-moment-without-the-script) that is played without its script, on the processor: the
+  places of what moves written for the card, its light, and the rest of the picture. It is `Posing` of
+  `kassets-render`, which the controls of the movements write once they are there.
 
 ### Large models
 
@@ -1822,7 +1826,8 @@ tools/measure.sh ./kassets ./large-models
 thousand times, then as many that are all different, made by a script. For each, the time of its first
 picture, then of those while the camera moves and while the light moves: on the processor step by step,
 until the card is done, and of its commands on the card by its own clock; what a picture asks of the card;
-and a click. No time makes the test fail. CI times up to a thousand pieces with its software driver
+and a click; then two of its pieces that turn along a movement, held as the window plays it, without the script,
+with the same line as `moment` above. No time makes the test fail. CI times up to a thousand pieces with its software driver
 (`the_pictures_of_a_large_assembly_are_timed`), and ten thousand when
 `the_pictures_of_the_largest_assembly_are_timed` is asked for by its name. A card is timed by
 the third program of the same archive, without a window. The light of ten thousand pieces is drawn again

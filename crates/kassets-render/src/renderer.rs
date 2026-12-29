@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable, bytes_of};
 use kassets_core::glam::{Mat4, Vec3};
@@ -43,6 +43,8 @@ pub struct Renderer {
     pub(crate) beside: Option<Companion>,
     /// Only for what measures it.
     pub(crate) watch: Option<Watch>,
+    /// What the light of the last picture took: see [`Self::light_took`].
+    light_took: Duration,
 }
 
 /// What is beside a model, on the device of a [`Renderer`]. It has a light of its own, so that the
@@ -302,6 +304,7 @@ impl Renderer {
             target: None,
             beside: None,
             watch: None,
+            light_took: Duration::ZERO,
             common: Arc::new(Common {
                 device: device.clone(),
                 queue: queue.clone(),
@@ -554,6 +557,7 @@ impl Renderer {
             Some((marks, outlined))
         });
         let lit = Instant::now();
+        self.light_took = lit - start;
         let mut encoder = common.device.create_command_encoder(&Default::default());
         let clock = self.watch.as_ref().and_then(|watch| watch.clock.as_ref());
         if let Some(clock) = clock {
@@ -736,6 +740,12 @@ impl Renderer {
             });
         }
         Ok(is_exact)
+    }
+
+    /// How long the light of the last picture took on the processor: the maps that it drew, and what
+    /// the picture is drawn with.
+    pub fn light_took(&self) -> Duration {
+        self.light_took
     }
 
     /// Draws without a window, and reads the picture.

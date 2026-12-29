@@ -82,6 +82,12 @@ is not looked for again. What is hidden is not drawn, by the light either, which
 again: at once for a model of a usual size; over the next images for a very large one, its main shadow
 first. Neither the camera nor the ground moves for it.
 
+A moment of a movement that was noted is played the same way, without its script: the places of the pieces
+that move, and of what they hold, are written over those of the model, 96 bytes each, and the light is drawn
+again, coarsely while it moves. The ball and the ground of the model are those of the whole movement, so they do
+not move with each image. The loader notes the movements of the model that is shown, on a thread of its own,
+and leaves as soon as something else is asked: see [`movements.md`](movements.md#a-moment-without-the-script).
+
 The textures of the changes are files, so a `Wardrobe` of `kassets-render` reads them, with two threads of its
 own that decode them and send them as a model is sent. A part is drawn as it was until its texture is
 there. Only what was asked for last is read: a pointer that goes over twenty textures reads the last one,

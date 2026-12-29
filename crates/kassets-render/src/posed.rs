@@ -2,8 +2,10 @@
 //! places of the pieces that move, and of all that they hold, are written over those of the model,
 //! and nothing else is sent. How the places are noted is in `docs/movements.md`.
 
+use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use kassets_core::glam::{Mat4, Vec3, Vec4};
 use kassets_core::model::Bounds;
@@ -12,6 +14,32 @@ use kassets_core::motions::Noted;
 use crate::near::Geometry;
 use crate::prepared::{FIRST_FACE, LENGTH, PLACE_FLOATS, boxed, place_of, told};
 use crate::scene::{Piece, Scene, ball};
+
+/// Where the time of an image of a movement went, without its script: the line that `KASSETS_TIMES`
+/// writes for it. See [`Renderer::light_took`](crate::Renderer::light_took).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Posing {
+    /// To write the places of what moves.
+    pub places: Duration,
+    pub light: Duration,
+    /// The rest of the picture, until it is given to the card.
+    pub picture: Duration,
+}
+
+impl fmt::Display for Posing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ms = |time: Duration| time.as_secs_f64() * 1e3;
+        let all = self.places + self.light + self.picture;
+        write!(
+            f,
+            "places {:.2}, light {:.2}, picture {:.2}, in all {:.2} ms",
+            ms(self.places),
+            ms(self.light),
+            ms(self.picture),
+            ms(all)
+        )
+    }
+}
 
 /// A moment of a movement that a scene showed: the movement, by a number of its own, and the time.
 pub(crate) type Moment = (u64, u32);
@@ -234,9 +262,6 @@ impl Scene {
     /// The ball around the model and its lowest point are those of all that the movement reaches,
     /// from its first moment: the light and the ground do not move with each image.
     pub fn pose(&mut self, noted: &Arc<Noted>, seconds: f32) {
-        if seconds.is_finite() {
-            return;
-        }
         if (self.posed.as_ref()).is_some_and(|posed| !Arc::ptr_eq(&posed.noted, noted)) {
             self.rest();
         }
@@ -289,6 +314,14 @@ impl Scene {
     /// Whether it shows a moment of a movement, and not the model as it is made.
     pub fn is_posed(&self) -> bool {
         self.posed.is_some()
+    }
+
+    /// Where a part is in the model at the moment it shows, when a movement moved it: the points and
+    /// the pivot over the picture follow it. None when it is where the model has it.
+    pub fn moved(&self, part: usize) -> Option<Mat4> {
+        let posed = self.posed.as_ref()?;
+        let at = posed.parts.iter().position(|it| *it == part)?;
+        Some(posed.worlds[at])
     }
 
     /// The moment it shows. None at rest.
