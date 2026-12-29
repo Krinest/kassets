@@ -45,6 +45,7 @@ mod parts;
 mod pipelines;
 mod pixels;
 mod portrait;
+mod posed;
 mod prepared;
 mod reference;
 mod renderer;
@@ -71,7 +72,7 @@ pub use kassets_core::eyes::EyeLevel;
 /// How a texture is seen from close.
 pub use kassets_core::pixels::Filter;
 pub use laid::Laid;
-pub use loader::{Judging, Loaded, Loader, Ready, Spent, Times, panicked};
+pub use loader::{Judging, Loaded, Loader, Noting, Ready, Spent, Times, panicked};
 pub use memory::memory;
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
 pub use parts::{Answer, Marked, Outline, Question};

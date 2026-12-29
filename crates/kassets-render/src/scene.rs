@@ -6,7 +6,7 @@ use std::sync::{Arc, Weak};
 use kassets_core::changes::{LayerLook, Worn};
 use kassets_core::coordinates::Coordinates;
 use kassets_core::glam::Vec3;
-use kassets_core::model::Wrap;
+use kassets_core::model::{Bounds, Wrap};
 use kassets_core::{Finding, FindingKind};
 use wgpu::util::DeviceExt;
 
@@ -20,8 +20,9 @@ use crate::offscreen::extent;
 use crate::packed::{Packed, at_once, pixels_of};
 use crate::pipelines::{COLOURS_FORMAT, Layouts};
 use crate::pixels::{Kind, Pixels};
+use crate::posed::{Moment, Posed};
 use crate::prepared::{
-    self, FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES, told,
+    self, FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES, Tree, told,
 };
 use crate::renderer::Common;
 use crate::sending::{Steps, Stop, wait};
@@ -46,12 +47,21 @@ pub struct Scene {
     pub(crate) geometry: near::Lent,
     /// Those masks, once a layer has needed them.
     pub(crate) near: Option<Arc<Slot>>,
+    /// The moment of a movement they were looked for at. None at rest.
+    pub(crate) masks_at: Option<Moment>,
     /// Whether `memory` has them.
     pub(crate) counts_near: bool,
     /// What came of its textures the last time, and of which arrivals. None when they changed since.
     pub(crate) dressed: Option<(u64, Dressed)>,
     /// Where each piece is, in the same order.
     pub(crate) places: wgpu::Buffer,
+    /// Where each part is in the model, and who holds it: a movement starts from there.
+    pub(crate) rest: Arc<Vec<[f32; PLACE_FLOATS]>>,
+    pub(crate) tree: Arc<Tree>,
+    /// The box around the model as it is made.
+    pub(crate) bounds: Option<Bounds>,
+    /// The moment of a movement it shows, if any: see [`Self::pose`].
+    pub(crate) posed: Option<Posed>,
     /// The pieces whose shadows are drawn, in the order of the maps: see [`lighting::casters`].
     pub(crate) casters: Vec<u32>,
     /// The same on the card.
@@ -138,7 +148,11 @@ pub(crate) struct Piece {
     pub corners: [Vec3; 8],
     pub center: Vec3,
     pub mirrored: bool,
+    /// The lowest corner of the box around its shape, and the highest, in the space of its part.
+    pub around: [Vec3; 2],
     pub coordinates: Coordinates,
+    /// The rank of its first triangle among those of the model, as its place on the card says it.
+    pub first_face: f32,
     /// The texture it should wear, and the one it is drawn with until that one is there.
     pub asked: Option<Worn>,
     pub worn: Option<Arc<Outfit>>,
@@ -270,6 +284,7 @@ impl Scene {
                 place
             })
             .collect();
+        let first_faces: Vec<f32> = places.iter().map(|place| place[FIRST_FACE]).collect();
         // A model without pieces has one all the same: the maps read them.
         let none = [0_u8; PLACE_FLOATS * 4];
         let places: &[u8] = if places.is_empty() {
@@ -422,8 +437,8 @@ impl Scene {
         let lighting = with_memory(device, || {
             Lighting::new(common, map_side, few, [&buffer, &places], colours)
         })?;
-        let pieces = (0..).zip(&prepared.pieces).zip(over);
-        let pieces = pieces.map(|((index, piece), over)| Piece {
+        let pieces = (0..).zip(&prepared.pieces).zip(over).zip(first_faces);
+        let pieces = pieces.map(|(((index, piece), over), first_face)| Piece {
             index,
             key: piece.key,
             shape: piece.shape,
@@ -431,7 +446,9 @@ impl Scene {
             corners: piece.corners,
             center: piece.center,
             mirrored: prepared.places[piece.key.part][15] < 0.0,
+            around: prepared.shapes[piece.shape].around,
             coordinates: piece.coordinates,
+            first_face,
             asked: None,
             worn: None,
             asked_layers: Arc::default(),
@@ -440,14 +457,7 @@ impl Scene {
             instead_of: piece.instead_of,
             is_hidden: false,
         });
-        let (center, radius, ground) = match &prepared.bounds {
-            Some(bounds) => (
-                camera::center(bounds),
-                (bounds.size().length() / 2.0).max(1e-6),
-                bounds.min.y,
-            ),
-            None => (Vec3::ZERO, 1.0, 0.0),
-        };
+        let (center, radius, ground) = ball(prepared.bounds.as_ref());
         Ok(Self {
             id: prepared.id,
             pieces: pieces.collect(),
@@ -456,9 +466,14 @@ impl Scene {
             pictures,
             geometry: near::Lent::by(prepared),
             near: None,
+            masks_at: None,
             counts_near: false,
             dressed: None,
             places,
+            rest: prepared.places.clone(),
+            tree: prepared.tree.clone(),
+            bounds: prepared.bounds,
+            posed: None,
             casters,
             casters_buffer,
             changed: Changed::new(buffer, changes),
@@ -504,6 +519,17 @@ impl Scene {
         self.near.is_some()
     }
 
+    /// Lets go of those masks, which are not of its places any more.
+    pub(crate) fn forget_masks(&mut self) {
+        let near = self.near.take();
+        if std::mem::take(&mut self.counts_near)
+            && let Some(Ok(near)) = near.as_ref().and_then(|slot| slot.get())
+        {
+            self.memory -= near.buffer.size();
+        }
+        self.masks_at = None;
+    }
+
     pub(crate) fn pieces_shown(&self) -> impl Iterator<Item = &Piece> {
         self.pieces.iter().filter(|piece| !piece.is_hidden)
     }
@@ -530,6 +556,18 @@ impl Scene {
     pub fn free(self) {
         // After all that was asked with it.
         wait(&self.device, self.queue.submit([]));
+    }
+}
+
+/// The middle of the ball around a model in a box, its radius, and its lowest point.
+pub(crate) fn ball(bounds: Option<&Bounds>) -> (Vec3, f32, f32) {
+    match bounds {
+        Some(bounds) => (
+            camera::center(bounds),
+            (bounds.size().length() / 2.0).max(1e-6),
+            bounds.min.y,
+        ),
+        None => (Vec3::ZERO, 1.0, 0.0),
     }
 }
 

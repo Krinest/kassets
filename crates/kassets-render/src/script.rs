@@ -14,12 +14,14 @@ use std::time::Duration;
 use kassets_core::changes::{Changes, Choices, Known, Places};
 use kassets_core::folder::FolderError;
 use kassets_core::made_of::{MadeOf, ModelKind};
+use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::root_of;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
 use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError, Trusted};
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
+use kassets_script::motions::{Unnoted, note};
 use kassets_script::{
     Asked, Chosen, Files, Inscribed, Lines, Made, ScriptError, ScriptErrorKind, Sleeping, Stop,
     Took, Unmet, inscribe,
@@ -167,6 +169,8 @@ pub struct Scripted {
     pub unmet: Vec<Unmet>,
     /// The lines that led to each of its parts.
     pub lines: Arc<Lines>,
+    /// The movements it declares, in its order: see [`Loader::note`](crate::Loader::note).
+    pub motions: Vec<Motion>,
     pub took: Took,
 }
 
@@ -327,6 +331,7 @@ impl Scripts {
                 settings: made.settings,
                 unmet: made.unmet,
                 lines: Arc::new(made.lines),
+                motions: made.motions,
                 took: made.took,
             },
             made_of: made.made_of,
@@ -399,6 +404,44 @@ impl Scripts {
             return Some(to_write.map_err(Unread::Script));
         }
         None
+    }
+
+    /// Notes the places of the parts along a movement of the model of a script, with the settings of
+    /// `with`: see [`note`]. Its runs wait for the models that are looked at, and it is given up as
+    /// soon as `go_on` says no.
+    pub(crate) fn note(
+        &self,
+        (folder, path, with): (&Folder, &Path, &With),
+        motion: &Motion,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Noted, Unnoted> {
+        let script = self.runnable(folder, path);
+        let script = script.map_err(|error| Unnoted::Refused(error.to_string()))?;
+        let script = script.with(with.typed.clone());
+        let run = |asked: &Asked| {
+            while go_on() {
+                if let Some((made, _)) = self.run(&script, Who::Small, asked, (&|| false, go_on)) {
+                    return made;
+                }
+            }
+            Err(ScriptError {
+                kind: ScriptErrorKind::Stopped,
+                file: script.path().to_owned(),
+                line: None,
+                what: "it was stopped".to_owned(),
+            })
+        };
+        let asked = Asked {
+            kept: with.kept.clone(),
+            detail: with.detail,
+            ..Asked::default()
+        };
+        // The model that is shown, from which it goes.
+        let rest = run(&asked).map_err(|error| match error.kind {
+            ScriptErrorKind::Stopped => Unnoted::Stopped,
+            _ => Unnoted::Refused(error.to_string()),
+        })?;
+        note(motion, &rest, &asked, &Stop::default(), run)
     }
 
     /// Puts the settings that are tried in the text of a script, which stands for what its file holds:

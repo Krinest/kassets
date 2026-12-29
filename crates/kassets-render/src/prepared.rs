@@ -56,8 +56,8 @@ pub struct Prepared {
     pub(crate) shapes: Arc<Vec<Arc<Shape>>>,
     /// Of each part.
     pub(crate) places: Arc<Vec<[f32; PLACE_FLOATS]>>,
-    /// The part that holds each part.
-    parents: Vec<Option<usize>>,
+    /// Who holds each part: what a movement needs, with [`Self::places`].
+    pub(crate) tree: Arc<Tree>,
     pub(crate) pieces: Vec<Piece>,
     pub(crate) materials: Vec<Look>,
     /// Shared with the models made from the same files, and on the card too.
@@ -67,6 +67,21 @@ pub struct Prepared {
     /// What could not be shown as the model says.
     pub findings: Vec<Finding>,
     same: OnceLock<Arc<Same>>,
+}
+
+/// The part that holds each part, and where it is relative to that one.
+pub(crate) struct Tree {
+    pub parents: Vec<Option<usize>>,
+    pub locals: Vec<Mat4>,
+}
+
+impl Tree {
+    fn of(parts: &[Part]) -> Arc<Self> {
+        Arc::new(Self {
+            parents: parts.iter().map(|part| part.parent).collect(),
+            locals: parts.iter().map(|part| part.local).collect(),
+        })
+    }
 }
 
 /// How far the pictures of a model are read.
@@ -204,22 +219,29 @@ pub(crate) fn told(coordinates: Coordinates) -> f32 {
 
 impl Piece {
     fn new(key: PieceKey, shape: usize, material: usize, of: &Shape, world: Mat4) -> Self {
-        let [low, high] = of.around;
-        let corner = |index: usize| {
-            let side = |axis: usize| [low, high][index >> axis & 1][axis];
-            world.transform_point3(Vec3::new(side(0), side(1), side(2)))
-        };
+        let (corners, center) = boxed(of.around, &world);
         Self {
             key,
             shape,
             material,
-            corners: std::array::from_fn(corner),
-            center: world.transform_point3(low + (high - low) / 2.0),
+            corners,
+            center,
             coordinates: Coordinates::None,
             over: None,
             instead_of: None,
         }
     }
+}
+
+/// The corners of a box, from its lowest corner and its highest, and its middle, where a part puts
+/// them.
+pub(crate) fn boxed([low, high]: [Vec3; 2], world: &Mat4) -> ([Vec3; 8], Vec3) {
+    let corner = |index: usize| {
+        let side = |axis: usize| [low, high][index >> axis & 1][axis];
+        world.transform_point3(Vec3::new(side(0), side(1), side(2)))
+    };
+    let center = world.transform_point3(low + (high - low) / 2.0);
+    (std::array::from_fn(corner), center)
 }
 
 /// A material, as numbers and as what they are for.
@@ -506,7 +528,7 @@ impl Prepared {
             id: next(),
             shapes: Arc::new(shapes),
             places: Arc::new(places),
-            parents: model.parts.iter().map(|part| part.parent).collect(),
+            tree: Tree::of(&model.parts),
             pieces,
             materials: looks,
             pictures,
@@ -549,7 +571,7 @@ impl Prepared {
             id: next(),
             shapes: Arc::new(shapes),
             places: Arc::new(zoned.parts.iter().map(place).collect()),
-            parents: zoned.parts.iter().map(|part| part.parent).collect(),
+            tree: Tree::of(&zoned.parts),
             pieces,
             materials: self.materials.clone(),
             pictures: self.pictures.clone(),
@@ -590,7 +612,7 @@ impl Prepared {
             pieces: vec![Piece::new(key, 0, 0, &shape, world)],
             shapes: Arc::new(vec![Arc::new(shape)]),
             places: Arc::new(vec![place(&part)]),
-            parents: vec![None],
+            tree: Tree::of(std::slice::from_ref(&part)),
             materials: vec![look(material, &known, &mut Vec::new())],
             pictures: usual_pictures(),
             bounds: Some(bounds),
@@ -624,7 +646,7 @@ impl Prepared {
     /// away from the window. The next ones have its answer.
     pub fn same(&self) -> Arc<Same> {
         let same = self.same.get_or_init(|| {
-            let parts = self.parents.iter().zip(self.places.iter());
+            let parts = self.tree.parents.iter().zip(self.places.iter());
             let object = |(parent, place): (&Option<usize>, &[f32; PLACE_FLOATS])| {
                 let row = |row: usize| Vec4::from_slice(&place[row * 4..]);
                 Object {
@@ -748,10 +770,15 @@ fn usual_pictures() -> Vec<Arc<Packed>> {
 }
 
 fn place(part: &Part) -> [f32; PLACE_FLOATS] {
-    let world = part.world;
+    place_of(&part.world)
+}
+
+/// The place of a part that is there in the model: the same as [`Part::is_mirrored`] says.
+pub(crate) fn place_of(world: &Mat4) -> [f32; PLACE_FLOATS] {
+    let world = *world;
     // The cofactors are the matrix of the normals up to a scale, even for a part that is flat.
     let [x, y, z] = [world.x_axis, world.y_axis, world.z_axis].map(|axis| axis.truncate());
-    let mirrored = part.is_mirrored();
+    let mirrored = world.determinant() < 0.0;
     let side = if mirrored { -1.0 } else { 1.0 };
     let longest = x.length().max(y.length()).max(z.length()).max(1e-30);
     let [x, y, z] = [x / longest, y / longest, z / longest];
