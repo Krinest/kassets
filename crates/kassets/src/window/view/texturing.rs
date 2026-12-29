@@ -487,11 +487,14 @@ impl ModelView {
         cx.notify();
     }
 
-    /// Something was read in the background: a texture that is worn, or a picture of the page.
+    /// Something was read in the background: a texture that is worn, a picture of the page, or the
+    /// places of a movement.
     pub fn woken(&mut self, cx: &mut Context<Self>) {
         let is_waiting = |card: &Card| card.is_waiting() || card.is_guest_waiting();
         let is_waiting = self.card.as_ref().is_some_and(is_waiting);
-        if is_waiting || self.has_panel() {
+        // A movement that waited may be noted now.
+        let has_noted = self.has_noted();
+        if is_waiting || has_noted || self.has_panel() {
             cx.notify();
         }
     }

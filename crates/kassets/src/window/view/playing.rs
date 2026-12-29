@@ -120,6 +120,7 @@ impl ModelView {
         let Some((min, max)) = ends(setting) else {
             return;
         };
+        self.stop_motion(cx);
         let played = Played {
             setting: setting.clone(),
             min,

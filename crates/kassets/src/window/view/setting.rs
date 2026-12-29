@@ -160,7 +160,7 @@ impl ModelView {
     pub fn with(&self) -> With {
         let kept = match self.comparing.is_on() {
             true => Choices::default(),
-            false => self.played_over(self.trials.choices()),
+            false => self.posed_over(self.played_over(self.trials.choices())),
         };
         With {
             kept,
@@ -172,6 +172,7 @@ impl ModelView {
     /// All of those of the script, in one step. What it does not have is not among them, and stays.
     fn all_as_written(&mut self, cx: &mut Context<Self>) {
         self.stop_playing(cx);
+        self.stop_motion(cx);
         if let Some(settings) = self.shown.as_ref().map(|shown| shown.settings.clone()) {
             self.trials.all_as_written(&settings.chosen);
         }
@@ -216,6 +217,7 @@ impl ModelView {
         };
         // A hand takes it where it is.
         self.stop_playing(cx);
+        self.stop_motion(cx);
         self.trials.choose(&settings.chosen, name, to, is_done);
         // The outline of a part would hide what it changes.
         self.changing.is_judged = true;
@@ -431,8 +433,9 @@ impl ModelView {
             false => format!("{words}, changes nothing for now").into(),
         };
         let tip = tip(setting, &words, is_read);
-        // What is played is seen on its control, and is no trial.
-        let seen = self.played_value(&name).or(said);
+        // What is played is seen on its control, and is no trial: a movement too.
+        let moved = self.moved_value(&name);
+        let seen = self.played_value(&name).or(moved.as_ref()).or(said);
         let control = self.setting_control(setting, (label, seen), menu, cx);
         let written = setting.written.clone();
         let by_key = name.clone();

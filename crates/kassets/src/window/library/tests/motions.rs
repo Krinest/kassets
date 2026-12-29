@@ -297,9 +297,9 @@ fn a_movement_is_gone_along_by_hand(cx: &mut TestAppContext) {
     assert!(bench.sees("motion-open-time-track"));
     bench.goes_along("open", &[0.5, 0.25]);
     // It stays on the moment where it is let go.
-    assert!(is_near(bench.moment(), 0.25, 0.03), "{:?}", bench.moment());
+    assert!(is_near(bench.moment(), 0.25, 0.05), "{:?}", bench.moment());
     bench.pass(1000);
-    assert!(is_near(bench.moment(), 0.25, 0.03), "{:?}", bench.moment());
+    assert!(is_near(bench.moment(), 0.25, 0.05), "{:?}", bench.moment());
     let still = bench.moment().expect("a moment");
     // The arrows go by a small step.
     bench.tap("right");

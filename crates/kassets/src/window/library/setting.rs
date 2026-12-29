@@ -14,7 +14,7 @@ use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits};
-use kassets_render::{Filter, Portrait, Scripts, Unread, With};
+use kassets_render::{Filter, Noting, Portrait, Scripts, Unread, With};
 use kassets_script::Sleeping;
 
 use super::Library;
@@ -24,6 +24,9 @@ use crate::window::pictures;
 
 /// What runs for nobody who looks waits so long before it tries again, and so many times.
 const PAUSE: Duration = Duration::from_millis(300);
+/// How long a model that is chosen in the list rests before its movements are noted: one that is
+/// only gone through is not.
+const NOTED_AFTER: Duration = Duration::from_secs(1);
 const TRIES: usize = 40;
 
 #[derive(Default)]
@@ -45,6 +48,8 @@ pub struct Making {
     looking: Option<Task<()>>,
     /// What they were last looked for in.
     looked: Option<Looked>,
+    /// The model whose movements are about to be noted, by its number.
+    noting: Option<(u64, Task<()>)>,
     /// How many times the script ran again for what is seen of its settings.
     #[cfg(test)]
     pub runs: usize,
@@ -225,10 +230,56 @@ impl Library {
         if self.view.read(cx).is_setting_moved() || self.is_awaiting() {
             return;
         }
+        self.note_soon(cx);
         if mem::take(&mut self.making.is_held) {
             self.pictures_go_on(cx);
         }
         self.look_for_parts(cx);
+    }
+
+    /// The movements of the model that is shown are noted once it rests: at once in a tab, after a
+    /// second in the list, so that one that is only gone through is not. Never for another model.
+    fn note_soon(&mut self, cx: &mut Context<Self>) {
+        let view = self.view.read(cx);
+        let Some(shown) = view.shown() else { return };
+        let id = shown.id();
+        let motions = shown.read.iter().flat_map(|read| &read.script.motions);
+        let waits = motions.filter(|motion| view.noting(&motion.name) == Some(Noting::Waits));
+        let is_on_its_way = (self.making.noting.as_ref()).is_some_and(|(of, _)| *of == id);
+        if waits.count() == 0 || is_on_its_way {
+            return;
+        }
+        let after = match self.tabs.is_library() {
+            true => NOTED_AFTER,
+            false => Duration::ZERO,
+        };
+        let task = cx.spawn(async move |library, cx| {
+            cx.background_executor().timer(after).await;
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                library.making.noting = None;
+                // Another one may be shown since.
+                let view = library.view.read(cx);
+                let shown = view.shown().filter(|shown| shown.id() == id);
+                if let Some(read) = shown.and_then(|shown| shown.read.clone()) {
+                    library.loader.note(&read);
+                }
+            });
+        });
+        self.making.noting = Some((id, task));
+    }
+
+    /// A movement is asked to be played: those of the model that is shown are noted at once.
+    pub(super) fn note_motions(&mut self, cx: &mut Context<Self>) {
+        let shown = self
+            .view
+            .read(cx)
+            .shown()
+            .and_then(|shown| shown.read.clone());
+        if let Some(read) = shown {
+            self.making.noting = None;
+            self.loader.note(&read);
+        }
     }
 
     /// The script gives nothing with a value that is played: it stops, and the model is made again

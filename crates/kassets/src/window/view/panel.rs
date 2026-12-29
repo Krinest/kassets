@@ -1085,6 +1085,7 @@ impl ModelView {
         let mut drawn = Vec::new();
         if is_whole {
             drawn.extend(self.settings_section(window, cx));
+            drawn.extend(self.motions_section(window, cx));
         }
         drawn.push(self.look_section(is_whole, window, cx));
         if !is_whole {
