@@ -462,6 +462,13 @@ fn a_movement_is_a_clip_of_the_glb_under_its_name() {
     again.export("door.luau", &[]);
     let file = |workshop: &Workshop| fs::read(workshop.at("door.glb")).unwrap();
     assert_eq!(file(&workshop), file(&again));
+
+    // An FBX is written without them, and it is said.
+    let output = workshop.run(&["export", "door.luau", "--to", "door.fbx"]);
+    ended(&output, 0);
+    let line = "the movements are not written in an FBX yet: a GLB holds them as clips";
+    let said = text(&output.stderr);
+    assert_eq!(said.matches(line).count(), 1, "{said}");
 }
 
 #[test]
