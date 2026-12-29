@@ -10,8 +10,10 @@ use std::sync::Arc;
 
 use gpui_kit::SharedString;
 use kassets_core::Model;
-use kassets_core::changes::Target;
+use kassets_core::changes::{Given, Target};
+use kassets_core::declared::Setting;
 use kassets_core::facts::Facts;
+use kassets_core::made_of::ValueFrom;
 use kassets_core::same::Same;
 use kassets_core::search::{Index, Query};
 use kassets_render::PieceKey;
@@ -779,6 +781,41 @@ pub struct Said {
     pub occurrence: Option<Occurrence>,
     /// The nearest occurrence that it is in, or that all of them are in.
     pub around: Option<Around>,
+    /// What the occurrences that are chosen were made with, when they are all of one script that has
+    /// settings.
+    pub placed: Option<Arc<Placed>>,
+}
+
+/// The settings of the script of the occurrences that are chosen, with the values they were made with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    /// In the order and the groups of the script.
+    pub settings: Arc<[Setting]>,
+    /// Those of each setting, in the same order.
+    pub values: Vec<PlacedValue>,
+    /// That of the first one, without its folders: `tray.luau`.
+    pub source: SharedString,
+    /// The script whose line placed the first one, without its folders.
+    pub by: SharedString,
+    /// The variant that the first one was given.
+    pub variant: Option<SharedString>,
+    /// How many occurrences are chosen.
+    pub count: usize,
+}
+
+/// The value of a setting over the occurrences that are chosen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedValue {
+    /// The lowest of a number, else the first one.
+    pub low: Given,
+    /// The highest of a number, else the first one.
+    pub high: Given,
+    /// All of them have the same.
+    pub is_alike: bool,
+    /// Some of them read it.
+    pub is_read: bool,
+    /// None when they do not all have it from the same place.
+    pub from: Option<ValueFrom>,
 }
 
 /// The occurrence that what is chosen is in, as its row says it.
@@ -797,11 +834,13 @@ pub struct Around {
 pub struct Occurrence {
     /// That of its source.
     pub name: SharedString,
-    pub settings: Option<SharedString>,
     /// How many occurrences that source has in the list, with itself.
     pub count: usize,
     /// Its source has no tab: it is a line of a script.
     pub is_line: bool,
+    /// Its script can be opened with the values it was made with: it is no line of a script nor a
+    /// file, and it has settings or a variant.
+    pub can_be_placed: bool,
 }
 
 /// A material of what the look is of, with the pieces that have it there.
@@ -1201,6 +1240,76 @@ impl Parts {
         })
     }
 
+    /// What the occurrences that are chosen were made with. None unless each row is one, all of the
+    /// same script, which has settings. Their sources are read once each: occurrences of one source were
+    /// made with the same values.
+    fn placed(&self) -> Option<Arc<Placed>> {
+        if self.material.is_some() {
+            return None;
+        }
+        let (mut seen, mut ranks) = (HashSet::new(), Vec::new());
+        for row in &self.chosen {
+            let rank = self.tree.parts.get(*row)?.source?;
+            if seen.insert(rank) {
+                ranks.push(rank);
+            }
+        }
+        let sources = ranks.iter().map(|rank| self.tree.sources.get(*rank));
+        let sources: Vec<&Source> = sources.collect::<Option<_>>()?;
+        let first = sources.first()?;
+        let settings = &first.made_with.settings;
+        let is_one_script = |source: &&Source| {
+            let with = &source.made_with;
+            !source.is_file
+                && source.script == first.script
+                && source.line == first.line
+                && (Arc::ptr_eq(&with.settings, settings) || with.settings == *settings)
+                && with.values.len() == settings.len()
+        };
+        if first.is_file || settings.is_empty() || !sources.iter().all(is_one_script) {
+            return None;
+        }
+        let values = (0..settings.len()).map(|at| {
+            let mut each = sources.iter().map(|source| &source.made_with.values[at]);
+            let one = each.next()?;
+            let mut value = PlacedValue {
+                low: one.value.clone(),
+                high: one.value.clone(),
+                is_alike: true,
+                is_read: one.is_read,
+                from: Some(one.from),
+            };
+            for other in each {
+                value.is_alike &= other.value == one.value;
+                value.is_read |= other.is_read;
+                if value.from != Some(other.from) {
+                    value.from = None;
+                }
+                if let (Given::Number(low), Given::Number(high), Given::Number(it)) =
+                    (&value.low, &value.high, &other.value)
+                {
+                    let (low, high) = (low.min(*it), high.max(*it));
+                    value.low = Given::Number(low);
+                    value.high = Given::Number(high);
+                }
+            }
+            Some(value)
+        });
+        let values = values.collect::<Option<Vec<_>>>()?;
+        // The line that placed it is in the script of the occurrence around, or in that of the model.
+        let around = self.tree.around(self.chosen[0]);
+        let by = around.and_then(|row| self.tree.source_of(row));
+        let by = by.or(self.tree.sources.first())?;
+        Some(Arc::new(Placed {
+            settings: settings.clone(),
+            values,
+            source: first.short.clone(),
+            by: by.short.clone(),
+            variant: first.variant.clone(),
+            count: self.chosen.len(),
+        }))
+    }
+
     /// Chooses all the occurrences of the source of the one that is chosen.
     pub fn choose_source(&mut self) {
         let Some((on, source)) = self.on().zip(self.source()) else {
@@ -1464,6 +1573,7 @@ impl Parts {
                 what: self.tree.counted(&self.chosen).into(),
                 everywhere,
                 around: self.said_around(),
+                placed: self.placed(),
                 ..Said::default()
             });
         }
@@ -1507,11 +1617,14 @@ impl Parts {
             same: self.twins(),
             occurrence: self.source().map(|source| Occurrence {
                 name: source.name.clone(),
-                settings: source.settings.clone(),
                 count: source.rows.len(),
                 is_line: source.line.is_some(),
+                can_be_placed: source.line.is_none()
+                    && !source.is_file
+                    && (!source.made_with.settings.is_empty() || source.variant.is_some()),
             }),
             around: self.said_around(),
+            placed: self.placed(),
         })
     }
 }

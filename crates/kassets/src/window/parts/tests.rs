@@ -226,6 +226,7 @@ fn what_is_chosen_is_said() {
         same: None,
         occurrence: None,
         around: None,
+        placed: None,
     };
     let leg = Said {
         everywhere: Some(2),
