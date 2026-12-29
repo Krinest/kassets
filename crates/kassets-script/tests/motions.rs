@@ -216,8 +216,11 @@ fn a_movement_of_a_gate_moves_two_occurrences_at_two_times() {
     let still = |side: &str, seconds: f32| board(side, seconds).abs_diff_eq(board(side, 0.0), 1e-5);
     assert!(still("right", 0.5) && still("right", 1.0) && !still("left", 0.5));
     assert!(!still("right", 1.5) && board("left", 1.5).abs_diff_eq(board("left", 2.0), 1e-5));
-    // Open, each goes away from the post, towards the front.
-    assert!(board("left", 2.0).z > 0.99 && board("right", 2.0).z > 0.99);
+    // Open, each has turned by a quarter of a turn.
+    for side in ["left", "right"] {
+        let turned = board(side, 2.0).dot(board(side, 0.0));
+        assert!(turned.abs() < 1e-4, "{side}: {turned}");
+    }
 }
 
 fn locals_with(model: &Model, part: usize, local: Mat4) -> Vec<Mat4> {
