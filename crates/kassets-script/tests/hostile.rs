@@ -475,6 +475,7 @@ fn a_script_that_calls_each_function() {
             ka.switch('foot', true),
             ka.choice('form', 'round', { 'round', 'square' }),
         },
+        motions = { ka.motion('raise', 'high', 0.4, 1, { seconds = 2 }) },
         make = function(s)
             local wood = ka.material('wood', { tint = '#8a5a3c', roughness = 0.5, metallic = 0, pattern = 0.2 })
             local things = {
