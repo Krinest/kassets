@@ -620,8 +620,8 @@ impl Assembly<'_> {
 
     /// The material of a sign: the one it lies on, whose colour is the image, on the second set of
     /// coordinates. Without one picture, an image is not mixed with what is under it: its alpha is not
-    /// looked at. It hides what is under it, however seen through that is: what it keeps of the
-    /// surface is its light, its relief, roughness and metal.
+    /// looked at. It hides what is under it, however seen through or glowing that is: what it keeps of
+    /// the surface is its relief, roughness and metal.
     fn sign(&mut self, image: &Rc<Image>, under: Option<&Look>) -> usize {
         let key = (image.file.clone(), under.map(std::ptr::from_ref));
         if let Some(&known) = self.signs.get(&key) {
@@ -651,6 +651,8 @@ impl Assembly<'_> {
             opacity_map: None,
             transparency: Transparency::Opaque,
             transmission: 0.0,
+            emissive: Vec3::ZERO,
+            emissive_map: None,
             ..under
         };
         let index = self.model.materials.len();
