@@ -12,7 +12,7 @@ use kassets_core::{Folder, Limits, Sources, zones};
 use crate::script::{Given, How, Who};
 use crate::{
     COLOR_FORMAT, Camera, Error, Filter, Picture, Prepared, Renderer, Request, Scene, Scripts,
-    View, Wardrobe, With,
+    View, Wardrobe, With, with_signs_shown,
 };
 
 /// The size of a portrait.
@@ -56,14 +56,22 @@ impl Portrait<'_> {
         let (limits, mut sources) = (&self.limits, Sources::default());
         let read = scripts.read(self.folder, path, limits, how, &mut sources, &|| true);
         let Given {
-            reading, textures, ..
+            mut reading,
+            textures,
+            signs,
+            picture,
+            ..
         } = match read? {
             Ok(given) => given,
             Err(error) => return Some(Err(error.to_string())),
         };
-        let (model, _) = zones::on(&reading.model, changes);
-        let prepared = Prepared::small(&textures, &model, limits, LONGEST);
-        Some(self.draw(&prepared, &Places::of(&model).looks(changes)))
+        let shown = (picture, &signs);
+        let (prepared, looks) = with_signs_shown(&mut reading.model, shown, limits, |model| {
+            let (model, _) = zones::on(model, changes);
+            let prepared = Prepared::small(&textures, &model, limits, LONGEST);
+            (prepared, Places::of(&model).looks(changes))
+        });
+        Some(self.draw(&prepared, &looks))
     }
 
     /// Of a model that was read, from its own looks.

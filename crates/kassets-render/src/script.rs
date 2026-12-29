@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use kassets_core::changes::{Changes, Choices, Known, Places};
 use kassets_core::folder::FolderError;
-use kassets_core::layout::Signs;
+use kassets_core::layout::{self, Signs};
 use kassets_core::made_of::{MadeOf, ModelKind};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::root_of;
@@ -198,6 +198,8 @@ pub(crate) struct Given {
     pub kind: Option<ModelKind>,
     /// The images its signs lay, by their materials.
     pub signs: Signs,
+    /// What its script asks of one picture. None when it asks none.
+    pub picture: Option<layout::Asked>,
 }
 
 /// A model that was made to be written in a file.
@@ -310,6 +312,7 @@ impl Scripts {
                 made_of: MadeOf::default(),
                 kind: None,
                 signs: Signs::new(),
+                picture: None,
             });
             return Some(given.map_err(Unread::File));
         }
@@ -341,6 +344,7 @@ impl Scripts {
             made_of: made.made_of,
             kind: made.kind,
             signs: made.signs,
+            picture: made.picture,
         });
         Some(given.map_err(Unread::Script))
     }

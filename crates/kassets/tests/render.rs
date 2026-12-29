@@ -1317,3 +1317,101 @@ fn a_render_from_a_kept_view_has_its_light() {
     keep("light = \"dusk\"\n");
     assert!(drawn(&kept) == usual);
 }
+
+/// A green block with an image on five faces, red on its left half and not there at all on its
+/// right one, drawn by the script and by its export. `asked` is what `ka.model` is given of one
+/// picture. With the pixels of the two pictures that are not alike.
+fn signed_and_exported(asked: &str) -> (Picture, Picture, usize) {
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("kassets.toml"), "").unwrap();
+    let half = image::RgbaImage::from_fn(64, 64, |x, _| match x < 32 {
+        true => image::Rgba([230, 0, 0, 255]),
+        false => image::Rgba([0, 0, 0, 0]),
+    });
+    half.save(folder.path().join("half.png")).unwrap();
+    let lay = |way: &str| format!(":sign('./half.png', {{ {way} }}, {{ {way} }}, 0.8)");
+    let ways = [
+        "0, 0, 0.5",
+        "0.5, 0, 0",
+        "0, 0.5, 0",
+        "-0.5, 0, 0",
+        "0, 0, -0.5",
+    ];
+    let signs = ways.map(lay).concat();
+    let script = format!(
+        "local green = ka.material('green', {{ tint = '#30a030', roughness = 1 }})
+return ka.model({{ version = 1, {asked}make = function()
+local block = ka.box(1, 1, 1):paint(green){signs}
+return ka.part('block', {{ block }})
+end }})"
+    );
+    fs::write(folder.path().join("block.luau"), script).unwrap();
+    done(&run(
+        folder.path(),
+        &["export", "block.luau", "--to", "block.glb"],
+    ));
+    let drawn = |model: &str, name: &str| {
+        let mut args = vec!["render", model, "--driver", "software"];
+        args.extend(["--size", "128x128", "--output", name]);
+        done(&run(folder.path(), &args));
+        picture(&folder.path().join(name))
+    };
+    let script = drawn("block.luau", "script.png");
+    let exported = drawn("block.glb", "exported.png");
+    let pixels = |picture: &Picture| picture.rgba.as_chunks::<4>().0.to_vec();
+    let both = pixels(&script).into_iter().zip(pixels(&exported));
+    let apart = both.filter(|(one, other)| (0..3).any(|at| one[at].abs_diff(other[at]) > 32));
+    let apart = apart.count();
+    (script, exported, apart)
+}
+
+/// The pixels of a picture that are red, and those that are dark.
+fn red_and_dark(picture: &Picture) -> (usize, usize) {
+    let pixels = picture.rgba.as_chunks::<4>().0.iter();
+    let red = pixels
+        .clone()
+        .filter(|&&[r, g, b, _]| r > 120 && g < 60 && b < 60);
+    let dark = pixels.filter(|&&[r, g, b, _]| r.max(g).max(b) < 40);
+    (red.count(), dark.count())
+}
+
+/// Where the image is not there, the green under it is drawn, as the export paints it.
+#[test]
+fn a_sign_of_one_picture_shows_what_is_under_it_before_the_export() {
+    let (script, exported, apart) = signed_and_exported("picture = { density = 64 }, ");
+    assert!(apart < 128 * 128 / 50, "{apart} pixels are not alike");
+    let (red, dark) = red_and_dark(&script);
+    assert!(red > 128 * 128 / 40, "{red} red pixels");
+    assert_eq!(red_and_dark(&exported).1, dark);
+    // Nothing is darker than without the signs.
+    assert!(
+        dark <= red_and_dark(&unsigned()).1 + 16,
+        "{dark} dark pixels"
+    );
+}
+
+/// The same block without its signs, as the script draws it.
+fn unsigned() -> Picture {
+    let folder = TempDir::new().unwrap();
+    let script = "local green = ka.material('green', { tint = '#30a030', roughness = 1 })
+return ka.model({ version = 1, make = function()
+return ka.part('block', { ka.box(1, 1, 1):paint(green) })
+end })";
+    fs::write(folder.path().join("block.luau"), script).unwrap();
+    let mut args = vec!["render", "block.luau", "--driver", "software"];
+    args.extend(["--size", "128x128", "--output", "plain.png"]);
+    done(&run(folder.path(), &args));
+    picture(&folder.path().join("plain.png"))
+}
+
+/// Without one picture, the image hides all that is under it, black where it is not there, in the
+/// export too.
+#[test]
+fn a_sign_without_one_picture_is_drawn_as_it_is_exported() {
+    let (script, _, apart) = signed_and_exported("");
+    assert!(apart < 128 * 128 / 50, "{apart} pixels are not alike");
+    let (red, dark) = red_and_dark(&script);
+    assert!(red > 128 * 128 / 40, "{red} red pixels");
+    let unsigned = red_and_dark(&unsigned()).1;
+    assert!(dark > unsigned + 128 * 128 / 40, "{dark} dark pixels");
+}
