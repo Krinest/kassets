@@ -750,19 +750,19 @@ fn a_moment_is_drawn_on_the_command_line() {
     ended(&workshop.run(&["export", "still.luau"]), 0);
     for (args, why) in [
         (
-            vec!["render", "door.luau", "--motion", "opne"],
+            &["render", "door.luau", "--motion", "opne"][..],
             "it has no movement \"opne\": \"open\"?",
         ),
         (
-            vec!["render", "door.luau", "--motion", "open", "--at", "3"],
+            &["render", "door.luau", "--motion", "open", "--at", "3"][..],
             "the movement open lasts 2 s: --at goes from 0 to 2",
         ),
         (
-            vec!["render", "still.luau", "--motion", "open"],
+            &["render", "still.luau", "--motion", "open"][..],
             "--motion goes with a script that declares movements: this one declares none",
         ),
         (
-            vec!["render", "still.glb", "--motion", "open"],
+            &["render", "still.glb", "--motion", "open"][..],
             "--motion goes with a script: a file declares no movement",
         ),
     ] {

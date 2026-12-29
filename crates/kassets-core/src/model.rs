@@ -478,13 +478,14 @@ impl Model {
                 is_moved[part] = true;
             }
         }
+        let parents: Vec<Option<usize>> = self.parts.iter().map(|it| it.parent).collect();
         // A part comes after the one that holds it.
-        for part in 0..self.parts.len() {
-            let parent = self.parts[part].parent;
+        for (part, parent) in parents.into_iter().enumerate() {
             is_moved[part] |= parent.is_some_and(|parent| is_moved[parent]);
             if is_moved[part] {
                 let above = parent.map_or(Mat4::IDENTITY, |parent| self.parts[parent].world);
-                self.parts[part].world = above * self.parts[part].local;
+                let it = &mut self.parts[part];
+                it.world = above * it.local;
             }
         }
     }

@@ -429,12 +429,15 @@ struct Out {
     lost: Vec<String>,
 }
 
+/// A model as an export writes it: the files beside it, by their names, and its clips.
+pub type ToWrite<'a> = (&'a Model, &'a [(String, Vec<u8>)], &'a [Clip]);
+
 impl Out {
     /// `pictures` is the folder of those of an FBX, beside it, where the files of `beside` go too.
     /// `clips` are not written in an FBX.
     fn of_model(
         file: &Path,
-        (model, more, clips): (&Model, &[(String, Vec<u8>)], &[Clip]),
+        (model, more, clips): ToWrite<'_>,
         pictures: &str,
         volumes: Volumes,
     ) -> Result<Self, ExportError> {
@@ -1121,7 +1124,7 @@ impl Exports {
         origin: &Origin,
         file: &str,
         before: Option<&Export>,
-        (model, beside, clips): (&Model, &[(String, Vec<u8>)], &[Clip]),
+        (model, beside, clips): ToWrite<'_>,
     ) -> Result<Written, ExportError> {
         self.write_with(origin, file, before, (model, beside, clips), |_| {})
     }
@@ -1132,7 +1135,7 @@ impl Exports {
         origin: &Origin,
         file: &str,
         before: Option<&Export>,
-        (model, beside, clips): (&Model, &[(String, Vec<u8>)], &[Clip]),
+        (model, beside, clips): ToWrite<'_>,
         meanwhile: impl FnMut(&Path),
     ) -> Result<Written, ExportError> {
         // Beside each model, in the folder of the models, the pictures of all of them are in one: their
