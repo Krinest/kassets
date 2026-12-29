@@ -1,6 +1,6 @@
 //! `ka inspect`: what a model contains.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,7 +11,8 @@ use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
-use kassets_core::layout::{Picture, Texels};
+use kassets_core::glam::{DMat2, DVec2};
+use kassets_core::layout::{Picture, Signs, Texels};
 use kassets_core::made_of::ModelKind;
 use kassets_core::project;
 use kassets_core::same::Same;
@@ -63,6 +64,8 @@ struct Inspection {
     kind: Option<ModelKind>,
     /// The one picture its script asks for. None for a file, and for a script that asks none.
     picture: Option<PictureFacts>,
+    /// Each sign once on each part that shows it. None for a file.
+    signs: Option<Vec<SignFacts>>,
     /// The one that was asked for.
     variant: Option<Named>,
     /// What is tried on it was asked for.
@@ -100,6 +103,72 @@ struct PictureFacts {
     islands: Vec<IslandFacts>,
     /// None when the picture is not laid.
     distances: Option<DistancesFacts>,
+    /// The texels of a pixel of a sign: 1, or less when the picture was halved.
+    #[serde(skip)]
+    by_pixel: f64,
+}
+
+/// An image laid on a part.
+#[derive(Serialize)]
+struct SignFacts {
+    part: String,
+    /// From the opened folder.
+    image: String,
+    /// Across and down, in metres, as it lies on its largest triangle, to the micrometre.
+    size: [f64; 2],
+    /// Across and down: its pixels, or fewer in one picture that was halved.
+    texels: [u32; 2],
+}
+
+/// The signs of a model, whose texels each have `by_pixel` of a pixel.
+fn signs_of(folder: &Folder, model: &Model, signs: &Signs, by_pixel: f64) -> Vec<SignFacts> {
+    let mut found = Vec::new();
+    for (at, part) in model.parts.iter().enumerate() {
+        let Some(mesh) = part.mesh else { continue };
+        let world = part.world.as_dmat4();
+        // By material: the area of the largest triangle on the image, and the metres of the sign by it.
+        let mut largest: BTreeMap<usize, (f64, [f64; 2])> = BTreeMap::new();
+        for surface in &model.meshes[mesh].surfaces {
+            let Some(material) = surface.material else {
+                continue;
+            };
+            let (Some(signed), Some(spots)) = (signs.get(&material), surface.uv_sets.get(1)) else {
+                continue;
+            };
+            let pixels = DVec2::from(signed.pixels.map(f64::from));
+            for triangle in &surface.triangles {
+                let place =
+                    |at: u32| world.transform_point3(surface.positions[at as usize].as_dvec3());
+                let [a, b, c] = triangle.map(place);
+                let [u, v, w] = triangle.map(|at| spots[at as usize].as_dvec2() * pixels);
+                let [right, down] = [v - u, w - u];
+                let area = right.perp_dot(down).abs();
+                let known = largest.get(&material).map_or(0.0, |(area, _)| *area);
+                if !(area > known && area.is_finite()) {
+                    continue;
+                }
+                // From a pixel to metres: the sides of the triangle over those it has on the image.
+                let inverse = DMat2::from_cols(right, down).inverse();
+                let [one, other] = [b - a, c - a];
+                let across = one * inverse.x_axis.x + other * inverse.x_axis.y;
+                let downward = one * inverse.y_axis.x + other * inverse.y_axis.y;
+                let size = [across.length() * pixels.x, downward.length() * pixels.y];
+                largest.insert(material, (area, size.map(|it| (it * 1e6).round() / 1e6)));
+            }
+        }
+        for (material, (_, size)) in largest {
+            let signed = &signs[&material];
+            found.push(SignFacts {
+                part: model.part_path(at),
+                image: facts::relative(folder, &signed.image),
+                size,
+                texels: signed
+                    .pixels
+                    .map(|it| (f64::from(it) * by_pixel).ceil() as u32),
+            });
+        }
+    }
+    found
 }
 
 /// The picture of how far each place is from an edge and a hollow.
@@ -185,6 +254,13 @@ impl PictureFacts {
             own,
             islands: islands.collect(),
             distances: laid.is_ok().then(|| DistancesFacts::of(models, picture)),
+            by_pixel: picture.islands[picture.shown.clone()]
+                .iter()
+                .find_map(|island| match island.texels {
+                    Texels::ByPixel(by_pixel) => Some(by_pixel),
+                    Texels::Plain | Texels::ByMetre(_) => None,
+                })
+                .unwrap_or(1.0),
         }
     }
 }
@@ -305,6 +381,11 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
         };
         PictureFacts::of((&*name, model), &[model], &alone, Some(own))
     });
+    let by_pixel = picture.as_ref().map_or(1.0, |picture| picture.by_pixel);
+    let signs = script.as_ref().map(|_| {
+        let model = &opened.reading.model;
+        signs_of(&opened.folder, model, &opened.signs, by_pixel)
+    });
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
         asked.trial || opened.variant.is_some() || asked.making.has_zones() || is_dressed;
@@ -343,6 +424,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
         }),
         kind: opened.kind,
         picture,
+        signs,
         variant: opened.variant.map(Named::from),
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
@@ -501,6 +583,7 @@ fn text(inspection: &Inspection) -> String {
     section(&mut lines, "materials", materials.len(), table(rows));
     lines.extend(more);
     textures(&mut lines, &facts.textures);
+    signs_listed(&mut lines, inspection.signs.as_deref().unwrap_or_default());
     if let Some(picture) = &inspection.picture {
         islands_of(&mut lines, picture);
     }
@@ -565,6 +648,25 @@ fn islands_of(lines: &mut Vec<String>, picture: &PictureFacts) {
     let count = picture.islands.len();
     section(lines, "rectangles of the picture", count, table(rows));
     lines.extend(more);
+}
+
+/// Each sign, with its size on its part and in texels. Nothing for a model without any.
+fn signs_listed(lines: &mut Vec<String>, signs: &[SignFacts]) {
+    if signs.is_empty() {
+        return;
+    }
+    let rows = signs.iter().take(MOST_ROWS).map(|sign| {
+        let [across, down] = sign.size;
+        let [wide, high] = sign.texels;
+        vec![
+            shown(&sign.part),
+            shown(&sign.image),
+            format!("{} × {}", length(across), length(down)),
+            format!("{wide} × {high} texels"),
+        ]
+    });
+    section(lines, "signs", signs.len(), table(rows.collect()));
+    lines.extend(left_out(signs.len()));
 }
 
 /// Each setting under the title of its group.
