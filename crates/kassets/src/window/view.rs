@@ -953,6 +953,9 @@ impl ModelView {
     }
 
     pub fn act(&mut self, act: Act, cx: &mut Context<Self>) {
+        if matches!(act, Act::Centre | Act::Look(_)) {
+            self.frame_alone_now();
+        }
         self.pose.act(act, act.duration(), moment(cx));
         cx.notify();
     }

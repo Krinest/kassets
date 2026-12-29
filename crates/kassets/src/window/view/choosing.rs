@@ -474,7 +474,7 @@ impl ModelView {
         }
     }
 
-    /// The line of sight through a point of the window, in the space of the object at rest.
+    /// The line of sight through a point of the window, in the space of the object.
     fn sight(&self, at: Point<Pixels>) -> Option<(Vec3, Vec3)> {
         let page = self.choosing.page.as_ref()?;
         let bounds = self.hand.picture;
@@ -487,7 +487,12 @@ impl ModelView {
         let request = self.zone_request(width, height);
         let from = at - bounds.origin;
         let (eye, way) = request.ray([f32::from(from.x), f32::from(from.y)]);
-        let to_object = page.model.parts[page.on].world.inverse();
+        // The object is where the picture shows it, which a movement may have moved.
+        let id = self.shown.as_ref().map(Model::id);
+        let moved = (self.card.as_ref())
+            .zip(id)
+            .and_then(|(card, id)| card.moved(id, page.on));
+        let to_object = moved.unwrap_or(page.model.parts[page.on].world).inverse();
         let line = (
             to_object.transform_point3(eye),
             to_object.transform_vector3(way),
