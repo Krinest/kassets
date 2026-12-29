@@ -1113,6 +1113,8 @@ turns around.
 - A model that the picture cuts already is looked at from close, and stays. So does any model when
   nearly nothing is left of the picture.
 - `Centre` and the views put it in the middle of what is left, as in a picture of that size.
+- A setting that makes it narrower, as a door that is open, leaves it where it is: nothing jumps when the hand lets
+  go. One that makes it wider moves it further only if the list would cut it.
 - When the list goes away, the model comes back to where it was. Once it is turned, moved or brought
   closer by hand, it stays where it is instead, and `Centre` puts it back in the middle. At eye level
   it always comes back, and its distance is never changed.
