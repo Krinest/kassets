@@ -656,8 +656,9 @@ fn flattest(surface: &Surface) -> f64 {
 }
 
 /// How the image of a sign goes in space, in each of its triangles large enough to be measured: the
-/// way that the whole width of it goes, along its right, and the whole height, down.
-fn stretches(surface: &Surface) -> Vec<(DVec3, DVec3)> {
+/// way that the whole width of it goes, along its right, the whole height, down, and how much its
+/// places rounded to the micrometre may change them, as a share.
+fn stretches(surface: &Surface) -> Vec<(DVec3, DVec3, f64)> {
     let image = &surface.uv_sets[1];
     let large = corners(surface).filter(|&triangle| height_of(places(surface, triangle)) > 5e-4);
     large
@@ -670,6 +671,7 @@ fn stretches(surface: &Surface) -> Vec<(DVec3, DVec3)> {
             (
                 (one * u.y - other * s.y) / det,
                 (other * s.x - one * u.x) / det,
+                4e-6 / height_of([a, b, c]),
             )
         })
         .collect()
@@ -717,29 +719,30 @@ const FLAT_FACE: Expected = Expected {
 fn measured(name: &str, surface: &Surface, size: [f64; 2], expected: Expected) {
     let stretches = stretches(surface);
     assert!(!stretches.is_empty(), "{name}: nothing to measure");
-    for (across, down) in stretches {
+    for (across, down, rounding) in stretches {
+        let room = 1e-3 + rounding;
         let high = across.cross(down).length() / across.length();
         assert!(
-            (high - size[1]).abs() < 1e-3 * size[1],
+            (high - size[1]).abs() < room * size[1],
             "{name}: {high} high for {}",
             size[1]
         );
         if expected.exact {
             let wide = across.length();
             assert!(
-                (wide - size[0]).abs() < 1e-3 * size[0],
+                (wide - size[0]).abs() < room * size[0],
                 "{name}: {wide} wide for {}",
                 size[0]
             );
             let lean = across.normalize().dot(down.normalize());
-            assert!(lean.abs() < 1e-3, "{name}: its sides lean by {lean}");
+            assert!(lean.abs() < room, "{name}: its sides lean by {lean}");
         }
         if let Some((_, _, most)) = expected.round {
             let lean = across.normalize().y;
-            assert!(lean.abs() < 1e-3, "{name}: its top leans by {lean}");
+            assert!(lean.abs() < room, "{name}: its top leans by {lean}");
             let round = DVec3::Y.cross(across.cross(down)).normalize();
             let lean = down.normalize().dot(round).abs().asin();
-            assert!(lean < most + 1e-3, "{name}: it leans by {lean} down");
+            assert!(lean < most + room, "{name}: it leans by {lean} down");
         }
     }
     if let Some((y, room, _)) = expected.round {
@@ -768,8 +771,9 @@ fn laid_as_asked(name: &str, plain: &Solid, on: &Solid, asked: Sign, expected: E
         "{name}: {made}"
     );
     whole(name, plain, &laid, signs);
+    // Its places are rounded to the micrometre.
     let thinnest = flattest(&seen(&laid));
-    assert!(thinnest > 1e-6, "{name}: a triangle {thinnest} m high");
+    assert!(thinnest > 1e-7, "{name}: a triangle {thinnest} m high");
     measured(name, &sign_surface(&laid, count - 1), asked.size, expected);
     laid
 }
