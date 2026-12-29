@@ -319,3 +319,191 @@ fn a_part_of_a_large_model_is_hidden_without_waiting() {
     studio.scene.lighting.state.take();
     assert!(rest == studio.exact());
 }
+
+/// A renderer and a model that a script makes, with a picture beside it whose alpha is a checker.
+struct Made {
+    _home: tempfile::TempDir,
+    _gpu: Gpu,
+    renderer: Renderer,
+    scene: Scene,
+    request: Request,
+    /// The name of the part of each piece.
+    names: Vec<String>,
+}
+
+impl Made {
+    fn new(script: &str) -> Self {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("holes.png"), holes()).unwrap();
+        let path = home.path().join("model.luau");
+        std::fs::write(&path, script).unwrap();
+        let folder = Folder::open(home.path()).unwrap();
+        let runnable = kassets_core::trust::Runnable::named(&folder, &path).unwrap();
+        let limits = kassets_script::Limits::default();
+        let (stop, mut files) = (kassets_script::Stop::default(), Default::default());
+        let made =
+            kassets_script::model(&runnable, &Default::default(), &limits, &stop, &mut files);
+        let made = made.unwrap_or_else(|error| panic!("{error}"));
+        let model = &made.reading.model;
+        let prepared = Prepared::new(&folder, model, &Limits::default());
+        let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+        let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+        let scene = renderer.upload(&prepared).unwrap();
+        let camera = Camera::named(View::ThreeQuarters, &prepared.bounds.unwrap(), 1.25);
+        let pieces = scene.pieces.iter();
+        let names = pieces.map(|piece| model.parts[piece.key.part].name.clone());
+        Self {
+            _home: home,
+            _gpu: gpu,
+            names: names.collect(),
+            renderer,
+            scene,
+            request: Request::new(camera, 200, 160),
+        }
+    }
+
+    /// The picture of `ka render`, its light drawn again from nothing, each piece alone or not, and
+    /// the draws of its maps.
+    fn picture(&mut self, alone: bool) -> (Picture, usize) {
+        let lighting = &self.scene.lighting;
+        lighting.alone.set(alone);
+        lighting.state.take();
+        lighting.drawn.take();
+        let picture = self.renderer.picture(&self.scene, &self.request).unwrap();
+        (picture, self.scene.lighting.drawn.take())
+    }
+
+    /// Hides the pieces of the part of that name, and shows the others.
+    fn hide(&mut self, name: &str) {
+        let pieces = self.scene.pieces.iter().zip(&self.names);
+        let keys: Vec<_> = pieces
+            .filter(|(_, own)| *own == name)
+            .map(|(piece, _)| piece.key)
+            .collect();
+        assert!(!keys.is_empty(), "no part is {name}");
+        self.scene.wear_each(|key| Look {
+            hidden: keys.contains(&key),
+            ..Look::default()
+        });
+    }
+}
+
+/// A picture of 8 x 8 whose alpha is a checker.
+fn holes() -> Vec<u8> {
+    let rgba: Vec<u8> = (0..64)
+        .flat_map(|at| {
+            [
+                200,
+                160,
+                90,
+                if (at % 8 + at / 8) % 2 == 0 { 255 } else { 0 },
+            ]
+        })
+        .collect();
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, 8, 8);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&rgba).unwrap();
+    writer.finish().unwrap();
+    bytes
+}
+
+/// Five posts in a row, all of one mesh, the second one where `second` says.
+fn posts(second: &str) -> String {
+    format!(
+        "return ka.model({{ version = 1, make = function()
+    local steel = ka.material('steel', {{ tint = '#8a8f94', roughness = 0.3 }})
+    local post = ka.part('post', {{ ka.box(0.1, 0.6, 0.1):paint(steel) }})
+    return ka.part('row', {{
+        post:move(0, 0, 0):named('post_1'),
+        post:move({second}):named('post_2'),
+        post:move(0.6, 0, 0):named('post_3'),
+        post:move(0.9, 0, 0):named('post_4'),
+        post:move(1.2, 0, 0):named('post_5'),
+    }})
+end }})
+"
+    )
+}
+
+#[test]
+fn the_light_of_pieces_of_one_mesh_is_drawn_together() {
+    // Three meshes placed again and again, one of them glass.
+    let mut made = Made::new(&crate::measure::script(30, false));
+    assert_eq!(made.scene.pieces.len(), 30);
+    let (_, drawn) = made.picture(false);
+    assert_eq!(drawn, RAYS * 3);
+    assert_eq!(made.scene.shadow_draws(), 3);
+    // Pieces that are all different are drawn each alone.
+    let mut made = Made::new(&crate::measure::script(30, true));
+    let (_, drawn) = made.picture(false);
+    assert_eq!(drawn, RAYS * 30);
+}
+
+#[test]
+fn the_light_drawn_together_is_the_same_light() {
+    // A mirrored step beside the same, posts placed again and again, a piece with holes, glass.
+    let mut made = Made::new(
+        "return ka.model({ version = 1, make = function()
+    local steel = ka.material('steel', { tint = '#8a8f94', roughness = 0.3 })
+    local glass = ka.material('glass', { tint = '#9fb4c0', roughness = 0.1, opacity = 0.4 })
+    local leaf = ka.material('leaf', { color = 'holes.png', cutout = 0.5 })
+    local step = ka.part('step', {
+        ka.box(0.4, 0.1, 0.1):move(0.15, 0, 0):paint(steel),
+        ka.box(0.1, 0.5, 0.1):paint(steel),
+    })
+    local post = ka.part('post', { ka.box(0.1, 0.6, 0.1):paint(steel) })
+    local pane = ka.part('pane', { ka.box(0.5, 0.4, 0.02):paint(glass) })
+    local screen = ka.part('screen', { ka.box(0.5, 0.5, 0.02):paint(leaf) })
+    return ka.part('assembly', {
+        step:move(-0.6, 0, 0):named('step'),
+        step:mirror('x'):move(0.6, 0, 0):named('mirrored'),
+        post:move(0, 0, -0.4):named('post_1'),
+        post:move(0.3, 0, -0.4):named('post_2'),
+        post:move(-0.3, 0, -0.4):named('post_3'),
+        post:move(0, 0, 0.4):named('hidden'),
+        pane:move(0, 0.3, 0.2):named('pane_1'),
+        pane:move(0, 0.3, -0.2):named('pane_2'),
+        screen:move(0, 0.4, 0):named('screen'),
+    })
+end })
+",
+    );
+    made.hide("hidden");
+    let (alone, each) = made.picture(true);
+    let (together, drawn) = made.picture(false);
+    assert!(
+        drawn < each,
+        "{drawn} draws, and {each} for each piece alone"
+    );
+    assert!(together == alone, "it is not the same light");
+}
+
+#[test]
+fn a_hidden_piece_has_no_shadow_when_its_mesh_is_drawn_together() {
+    let mut made = Made::new(&posts("0.3, 0, 0"));
+    let (shown, _) = made.picture(false);
+    made.hide("post_3");
+    let (alone, _) = made.picture(true);
+    let (together, drawn) = made.picture(false);
+    // The posts before it, and those after it.
+    assert_eq!(drawn, RAYS * 2);
+    assert!(together == alone, "it has a shadow");
+    assert!(together != shown);
+}
+
+#[test]
+fn what_moves_keeps_the_groups_of_its_light() {
+    let mut there = Made::new(&posts("0.3, 0, 0"));
+    let mut moved = Made::new(&posts("0.3, 0.2, 0.3"));
+    let (_, drawn) = there.picture(false);
+    assert_eq!(drawn, RAYS);
+    assert_eq!(moved.scene.shadow_draws(), there.scene.shadow_draws());
+    // Its shadow follows it.
+    let (alone, _) = moved.picture(true);
+    let (together, drawn) = moved.picture(false);
+    assert_eq!(drawn, RAYS);
+    assert!(together == alone, "its shadow did not follow it");
+}

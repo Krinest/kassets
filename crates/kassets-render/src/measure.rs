@@ -54,6 +54,8 @@ pub struct Measured {
     pub pieces: usize,
     /// Those a picture asks for while the camera moves.
     pub draws: usize,
+    /// Those a map of its light asks for.
+    pub map_draws: usize,
     /// Whether every picture was the exact one.
     pub exact: bool,
 }
@@ -360,12 +362,14 @@ impl Assembly<'_> {
             ),
         );
         drop(question);
+        let map_draws = scene.shadow_draws();
         scene.free();
         Ok(Measured {
             count: self.count,
             different,
             pieces: count,
             draws: calls.draws,
+            map_draws,
             exact,
         })
     }

@@ -89,6 +89,12 @@ pub(crate) struct Lighting {
     /// The triangles that were asked for its maps.
     #[cfg(test)]
     asked: std::cell::Cell<usize>,
+    /// The draws that were asked for them.
+    #[cfg(test)]
+    drawn: std::cell::Cell<usize>,
+    /// Whether each piece is drawn alone, as it was before they were drawn together.
+    #[cfg(test)]
+    alone: std::cell::Cell<bool>,
 }
 
 /// The main light at a place, and the maps of its directions.
@@ -255,6 +261,10 @@ impl Lighting {
             state: RefCell::default(),
             #[cfg(test)]
             asked: Default::default(),
+            #[cfg(test)]
+            drawn: Default::default(),
+            #[cfg(test)]
+            alone: Default::default(),
         }
     }
 
@@ -589,6 +599,13 @@ impl Scene {
         self.lighting.draw_ground(common);
     }
 
+    /// The draws a map of its light asks for.
+    pub(crate) fn shadow_draws(&self) -> usize {
+        let pieces = self.pieces_shown();
+        let drawn = pieces.filter(|piece| piece.over.is_none() && self.triangles(piece) > 0);
+        drawn.count()
+    }
+
     /// Draws the next maps, up to so many triangles: a map of a huge model takes several goes. Gives
     /// how many there were.
     fn draw_maps(
@@ -637,6 +654,10 @@ impl Scene {
                 };
                 let end = count.min(first + left);
                 put_some(&mut pass, self, piece, first..end);
+                #[cfg(test)]
+                lighting
+                    .drawn
+                    .set(lighting.drawn.get() + usize::from(end > first));
                 left -= end - first;
                 making.triangle = end;
                 if end == count {
