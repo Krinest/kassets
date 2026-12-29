@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use kassets_core::changes::{Changes, Choices, Known, Places};
 use kassets_core::folder::FolderError;
+use kassets_core::layout::Signs;
 use kassets_core::made_of::{MadeOf, ModelKind};
 use kassets_core::project::root_of;
 use kassets_core::scripts::is_script;
@@ -191,6 +192,8 @@ pub(crate) struct Given {
     pub made_of: MadeOf,
     /// What the script says the model is.
     pub kind: Option<ModelKind>,
+    /// The images its signs lay, by their materials.
+    pub signs: Signs,
 }
 
 /// A model that was made to be written in a file.
@@ -302,6 +305,7 @@ impl Scripts {
                 script: Scripted::default(),
                 made_of: MadeOf::default(),
                 kind: None,
+                signs: Signs::new(),
             });
             return Some(given.map_err(Unread::File));
         }
@@ -331,6 +335,7 @@ impl Scripts {
             },
             made_of: made.made_of,
             kind: made.kind,
+            signs: made.signs,
         });
         Some(given.map_err(Unread::Script))
     }

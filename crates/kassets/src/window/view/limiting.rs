@@ -882,8 +882,7 @@ impl ModelView {
                 continue;
             }
             if !heading.is_empty() {
-                // The window does not measure the signs.
-                let has = (form == Form::Most && !is_least && is_beside).then_some("It has");
+                let has = (form == Form::Most && is_beside).then_some("It has");
                 let row = Self::limit_row(div(), div().child(heading), div().children(has));
                 let row = row
                     .h(px(LINE - 4.0))

@@ -404,6 +404,9 @@ pub struct Measures {
     /// the project asks.
     apart: Option<Apart>,
     signs: Vec<SignSide>,
+    /// The keys of the materials that lay an image: `density` leaves them out, as they have the pixels
+    /// of their images.
+    signed: BTreeSet<String>,
 }
 
 /// A sign on a part, by the key of its material, and the texels of its smaller side.
@@ -423,12 +426,15 @@ impl Measures {
             memory,
             apart: None,
             signs: Vec::new(),
+            signed: BTreeSet::new(),
         }
     }
 
     /// Of a model whose materials `signs` lay an image: `density` leaves them out, and `sign_texels`
     /// judges the pixels of their images.
-    pub fn with_signs(self, _model: &Model, _signs: &Signs) -> Self {
+    pub fn with_signs(mut self, model: &Model, signs: &Signs) -> Self {
+        self.signs = sign_sides(model, signs);
+        self.signed = signed(model, signs);
         self
     }
 
@@ -557,10 +563,8 @@ impl ModelLimits {
             measures.sides = longest_sides(folder, model);
         }
         if is_limited(Kind::Density) || self.judges_stretch() {
-            let keys: BTreeSet<String> =
-                signs.keys().map(|at| model.materials[*at].key()).collect();
             measures.laid = stretch::laid(model, folder);
-            measures.laid.retain(|laid| !keys.contains(&*laid.material));
+            measures.signed = signed(model, signs);
         }
         if is_limited(Kind::SignTexels) {
             measures.signs = sign_sides(model, signs);
@@ -639,7 +643,9 @@ impl ModelLimits {
             match line.allowed {
                 Allowed::Named(style) => findings.extend(line.names(style, file, facts)),
                 Allowed::Between(from, to) if line.kind == Kind::Density => {
-                    findings.extend(line.densities([from, to], facts, &measures.laid));
+                    let laid = measures.laid.iter();
+                    let laid = laid.filter(|laid| !measures.signed.contains(&*laid.material));
+                    findings.extend(line.densities([from, to], facts, laid));
                 }
                 Allowed::Between(from, to) => findings.extend(line.side(from, to, facts)),
                 Allowed::Most(_) if line.kind.is_of_stretch() => {
@@ -736,7 +742,12 @@ impl Line {
         Some(self.finding(what, has.into()))
     }
 
-    fn densities(&self, [from, to]: [f64; 2], facts: &Facts, laid: &[Laid]) -> Vec<Finding> {
+    fn densities<'a>(
+        &self,
+        [from, to]: [f64; 2],
+        facts: &Facts,
+        laid: impl Iterator<Item = &'a Laid>,
+    ) -> Vec<Finding> {
         let mut listed = Listed::new();
         for laid in laid {
             let Some((has, share)) = laid.outside([from, to]) else {
@@ -1012,6 +1023,12 @@ fn sign_sides(model: &Model, signs: &Signs) -> Vec<SignSide> {
     sides
 }
 
+/// The keys of the materials that lay an image.
+fn signed(model: &Model, signs: &Signs) -> BTreeSet<String> {
+    let materials = signs.keys().filter_map(|&at| model.materials.get(at));
+    materials.map(|material| material.key()).collect()
+}
+
 /// The same in the one picture that lays them: the texels they are painted with, which are fewer than
 /// their pixels when the picture was halved.
 fn signs_in(model: &Model, picture: &Picture) -> Vec<SignSide> {
@@ -1144,6 +1161,7 @@ mod tests {
             memory,
             apart: None,
             signs: Vec::new(),
+            signed: BTreeSet::new(),
         };
         (facts, measures)
     }

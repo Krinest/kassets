@@ -519,6 +519,7 @@ fn read(
         textures,
         script,
         made_of,
+        signs,
         ..
     } = match read {
         Ok(given) => given,
@@ -550,7 +551,8 @@ fn read(
         let (prepared, pictures) = Prepared::after(&textures, &reading.model, limits, decoded);
         spent.meshes = lap().saturating_sub(pictures);
         spent.pictures = pictures;
-        let mut measures = Measures::of(&reading.model, &textures, prepared.on_card());
+        let measures = Measures::of(&reading.model, &textures, prepared.on_card());
+        let mut measures = measures.with_signs(&reading.model, &signs);
         spent.measures = lap();
         if apart {
             measures.measure_apart(&reading.model, &facts);
