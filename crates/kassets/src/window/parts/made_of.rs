@@ -3,9 +3,11 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui_kit::SharedString;
 use kassets_core::facts::{Facts, SourceFacts};
+use kassets_core::made_of::MadeWith;
 
 use crate::output::shown;
 use crate::script;
@@ -22,6 +24,12 @@ pub struct Source {
     pub script: PathBuf,
     /// That of a model that stays in its script.
     pub line: Option<u32>,
+    /// It is a file that a script places.
+    pub is_file: bool,
+    /// The variant it was given, by the name of its file.
+    pub variant: Option<SharedString>,
+    /// Every setting of its script, with the value it was made with. Shared by its occurrences.
+    pub made_with: Arc<MadeWith>,
     /// What gave it back as it is, when it has no occurrence of its own.
     pub given_by: Option<SharedString>,
     /// How many occurrences it has. The whole model is that of the script itself.
@@ -46,6 +54,9 @@ impl Source {
             // A file is opened in its tab, as the model of a script.
             script: PathBuf::from(facts.file.as_ref().unwrap_or(&facts.script)),
             line: facts.line.filter(|_| facts.file.is_none()),
+            is_file: facts.file.is_some(),
+            variant: facts.variant.as_ref().map(|it| it.clone().into()),
+            made_with: facts.made_with.clone(),
             given_by: by.map(|by| shown(&all[by].name()).into()),
             times: 0,
             once: 0,
