@@ -434,7 +434,7 @@ impl ModelView {
         };
         let tip = tip(setting, &words, is_read);
         // What is played is seen on its control, and is no trial: a movement too.
-        let moved = self.moved_value(&name);
+        let moved = self.moved_value(&name).map(|value| on_step(setting, value));
         let seen = self.played_value(&name).or(moved.as_ref()).or(said);
         let control = self.setting_control(setting, (label, seen), menu, cx);
         let written = setting.written.clone();
@@ -723,6 +723,20 @@ fn menu_width() -> Pixels {
     const EDGE: f32 = 1.0;
     let line = px(panel::WIDTH - EDGE - 2.0 * SIDE);
     line - px(LABEL) - look().sizes.icon_button - space::SM * 2.0
+}
+
+/// A value as a hand gives it on the slider of its setting: on one of its steps.
+fn on_step(setting: &Setting, value: Given) -> Given {
+    match (control(setting), value) {
+        (Control::Slider(how), Given::Number(number)) => {
+            let from = how.min.unwrap_or(0.0);
+            let stepped = from + ((number - from) / how.step).round() * how.step;
+            // Without what the sum leaves after the last digit of a step.
+            let stepped = format!("{stepped:.*}", how.decimals).parse();
+            Given::Number(stepped.unwrap_or(number))
+        }
+        (_, value) => value,
+    }
 }
 
 fn slider(id: SharedString, label: SharedString, value: f64, how: Number) -> Slider {
