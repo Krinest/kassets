@@ -174,7 +174,7 @@ type Read = dyn Fn(
         Who,
         &Folder,
         &Path,
-        (&SaidSize, &With, &dyn Fn() -> bool, Held),
+        (&SaidSize, &With, &dyn Fn() -> bool, Asked),
         &mut Sources,
         &dyn Fn() -> bool,
     ) -> Option<Result<Ready, Unread>>
@@ -182,7 +182,7 @@ type Read = dyn Fn(
     + Sync;
 
 /// Whether the project asks how far the pieces of a model are, and whether a hand moves it.
-type Held = (bool, bool);
+type Asked = (bool, bool);
 
 type Wake = dyn Fn() + Send + Sync;
 
@@ -302,7 +302,7 @@ impl Loader {
         let read = move |who: Who,
                          folder: &Folder,
                          path: &Path,
-                         as_asked: (&SaidSize, &With, &dyn Fn() -> bool, Held),
+                         as_asked: (&SaidSize, &With, &dyn Fn() -> bool, Asked),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
             let how = (&limits, &theirs, &decoded);
@@ -339,7 +339,7 @@ impl Loader {
         let read = move |_: Who,
                          folder: &Folder,
                          path: &Path,
-                         _: (&SaidSize, &With, &dyn Fn() -> bool, Held),
+                         _: (&SaidSize, &With, &dyn Fn() -> bool, Asked),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
             let read = read(folder, path, sources, still_wanted);
@@ -517,7 +517,7 @@ fn free(to_free: &Receiver<(Ready, MadeOf)>) {
 fn read(
     (who, folder, path): (Who, &Folder, &Path),
     (limits, scripts, decoded): (&Limits, &Scripts, &Decoded),
-    (size, with, is_stopped, (apart, is_held)): (&SaidSize, &With, &dyn Fn() -> bool, Held),
+    (size, with, is_stopped, (apart, is_held)): (&SaidSize, &With, &dyn Fn() -> bool, Asked),
     sources: &mut Sources,
     still_wanted: &dyn Fn() -> bool,
 ) -> Option<Result<Ready, Unread>> {
