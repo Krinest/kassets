@@ -872,3 +872,114 @@ fn a_variant_with_a_texture_and_a_pattern_moves_no_set() {
     assert_eq!(project.images("striped.glb"), project.images("plain.glb"));
     assert_eq!(project.sets("striped.glb"), project.sets("plain.glb"));
 }
+
+/// An image of so many pixels, seen through by `alpha`.
+fn sign_image(width: u32, height: u32, alpha: u8) -> Vec<u8> {
+    let picture = image::RgbaImage::from_fn(width, height, |x, y| {
+        image::Rgba([(x * 5) as u8, (y * 5) as u8, 90, alpha])
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    png.into_inner()
+}
+
+/// A board of oak with the image `image` laid on it, 0.24 m wide. `picture` is what `ka.model` is
+/// given of one picture.
+fn signed_board(image: &str, picture: &str) -> String {
+    format!(
+        "local oak = ka.material('oak', {{ texture = {{ color = './oak.png' }} }})\n\
+         return ka.model({{ version = 1, {picture}make = function()\n\
+         \tlocal board = ka.box(1, 0.5, 0.02):paint(oak)\n\
+         \tboard = board:sign('./{image}', {{ 0, 0, 0.01 }}, {{ 0, 0, 1 }}, 0.24)\n\
+         \treturn ka.part('board', {{ board }})\n\
+         end }})\n"
+    )
+}
+
+/// The findings of a limit of that name that `ka validate` gives a model.
+fn over(project: &Project, model: &str, name: &str) -> Vec<Value> {
+    let output = project.run(&["validate", model, "--json"]);
+    let findings = document(&output)["models"][0]["findings"].clone();
+    let findings = findings.as_array().cloned().unwrap_or_default();
+    let of_it = findings
+        .into_iter()
+        .filter(|it| it["limit"]["name"] == name);
+    of_it.collect()
+}
+
+#[test]
+fn a_sign_of_too_few_texels_is_said() {
+    let project = Project::new();
+    project.put("number.png", sign_image(24, 12, 255));
+    project.put("large.png", sign_image(64, 48, 255));
+    project.put("kassets.toml", "[limits]\nsign_texels = 32\n");
+    for picture in ["", "picture = { density = 100 }, "] {
+        project.put("small.luau", signed_board("number.png", picture));
+        project.put("large.luau", signed_board("large.png", picture));
+        let found = over(&project, "small.luau", "sign_texels");
+        assert_eq!(found.len(), 1, "{picture}: {found:#?}");
+        assert_eq!(found[0]["limit"]["has"], 12, "{picture}");
+        let said = found[0]["message"].as_str().unwrap();
+        let words = "the sign \"number\" on the part \"board\" has 12 texels on its smaller side, 32 at least";
+        assert!(said.contains(words), "{picture}: {said}");
+        assert!(
+            over(&project, "large.luau", "sign_texels").is_empty(),
+            "{picture}"
+        );
+    }
+    // `density` does not look at a sign, which has the texels of its image.
+    project.put("kassets.toml", "[limits]\ndensity = [90, 110]\n");
+    project.put(
+        "small.luau",
+        signed_board("number.png", "picture = { density = 100 }, "),
+    );
+    assert!(over(&project, "small.luau", "density").is_empty());
+}
+
+#[test]
+fn inspect_says_each_sign() {
+    let project = Project::new();
+    project.put("number.png", sign_image(24, 12, 255));
+    for picture in ["", "picture = { density = 100 }, "] {
+        project.put("board.luau", signed_board("number.png", picture));
+        let output = project.run(&["inspect", "board.luau", "--json"]);
+        ended(&output, 0);
+        let signs = document(&output)["signs"].clone();
+        let signs = signs.as_array().cloned().unwrap_or_default();
+        assert_eq!(signs.len(), 1, "{picture}: {signs:#?}");
+        let sign = &signs[0];
+        assert_eq!(sign["part"], "board", "{picture}");
+        assert_eq!(sign["image"], "number.png", "{picture}");
+        let size = sign["size"].as_array().unwrap();
+        let size = size
+            .iter()
+            .map(|it| it.as_f64().unwrap())
+            .collect::<Vec<_>>();
+        assert!(
+            (size[0] - 0.24).abs() < 1e-4 && (size[1] - 0.12).abs() < 1e-4,
+            "{size:?}"
+        );
+        assert_eq!(sign["texels"], serde_json::json!([24, 12]), "{picture}");
+        let output = project.run(&["inspect", "board.luau"]);
+        let said = text(&output.stdout);
+        assert!(
+            said.contains("number.png") && said.contains("24 × 12"),
+            "{said}"
+        );
+    }
+}
+
+/// In one picture, an image that is seen through shows what is under it: it is not said otherwise.
+#[test]
+fn the_alpha_of_a_sign_is_said_only_without_one_picture() {
+    let project = Project::new();
+    project.put("glassy.png", sign_image(24, 12, 128));
+    let said = "its alpha is not looked at";
+    for (picture, is_said) in [("", true), ("picture = { density = 100 }, ", false)] {
+        project.put("board.luau", signed_board("glassy.png", picture));
+        let output = project.run(&["export", "board.luau"]);
+        ended(&output, 0);
+        let stderr = text(&output.stderr);
+        assert_eq!(stderr.contains(said), is_said, "{picture}: {stderr}");
+    }
+}

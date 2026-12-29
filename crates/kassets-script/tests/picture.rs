@@ -11,7 +11,7 @@ use kassets_core::Folder;
 use kassets_core::Model;
 use kassets_core::distances::Distances;
 use kassets_core::export::painting;
-use kassets_core::layout::{self, Asked, Island, Picture, Texels, lay};
+use kassets_core::layout::{self, Asked, Island, Picture, Signs, Texels, lay};
 use kassets_core::solids::Detail;
 use kassets_core::trust::Runnable;
 use kassets_script::{Asked as Run, Files, Given, Limits, Made, ScriptErrorKind, Shared, Stop};
@@ -51,7 +51,7 @@ fn picture_of(project: &Project) -> (Model, Picture) {
         .unwrap_or_else(|error| panic!("{error}"));
     let asked = made.picture.expect("the script asks for a picture");
     let model = made.reading.model;
-    let picture = Picture::of(&model, asked);
+    let picture = Picture::of(&model, asked, &made.signs);
     (model, picture)
 }
 
@@ -143,6 +143,7 @@ fn a_plain_material_spares_texels_in_the_demo() {
                 density: 512,
                 distances: None,
             },
+            &Signs::new(),
         );
         let as_any: Vec<Island> = islands
             .iter()
@@ -301,11 +302,12 @@ fn painted_stool(script: &str) -> (Picture, painting::Painted, Vec<u8>) {
         .unwrap_or_else(|error| panic!("{error}"));
     let asked = made.picture.expect("the script asks for a picture");
     let model = &made.reading.model;
-    let picture = Picture::of(model, asked);
+    let picture = Picture::of(model, asked, &made.signs);
     let runs = [painting::Run {
         model,
         islands: 0..picture.islands.len(),
         numbers: &made.numbers,
+        signs: &made.signs,
     }];
     let limits = kassets_core::Limits::default();
     let painted = painting::paint(&runs, &picture, &limits, &|| true);

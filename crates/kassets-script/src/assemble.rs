@@ -8,6 +8,7 @@ use std::sync::Arc;
 use kassets_core::Model;
 use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
+use kassets_core::layout::{Signed, Signs};
 use kassets_core::model::{
     BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
@@ -46,6 +47,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
         numbers: HashMap::new(),
         materials: HashMap::new(),
         signs: HashMap::new(),
+        laid: Signs::new(),
         textures: HashMap::new(),
         of_files: HashMap::new(),
         file_ranks: HashMap::new(),
@@ -66,7 +68,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
     // Those inside were given first, and what holds them was given with them.
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
-    let signs = assembly.signs.into_keys().map(|(file, _)| file).collect();
+    let signs = assembly.laid;
     Ok((
         assembly.model,
         assembly.leads,
@@ -77,14 +79,8 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
 }
 
 /// A model, what led to each part, what is noted of each, the numbers for the engine, and the images
-/// laid with `:sign`.
-pub type Assembled = (
-    Model,
-    Vec<Lead>,
-    Vec<Noted>,
-    BTreeMap<String, f32>,
-    BTreeSet<PathBuf>,
-);
+/// laid with `:sign`, by their materials.
+pub type Assembled = (Model, Vec<Lead>, Vec<Noted>, BTreeMap<String, f32>, Signs);
 
 struct Assembly<'a> {
     bench: &'a Bench,
@@ -99,6 +95,8 @@ struct Assembly<'a> {
     materials: HashMap<*const Look, usize>,
     /// Those of the signs, by the file of their image and the material they lie on.
     signs: HashMap<(PathBuf, Option<*const Look>), usize>,
+    /// What each of them lays, by its index.
+    laid: Signs,
     textures: HashMap<PathBuf, usize>,
     /// Those of the files that are placed, by the file and their place in it.
     of_files: HashMap<(*const FileModel, usize), usize>,
@@ -627,11 +625,9 @@ impl Assembly<'_> {
         if let Some(&known) = self.signs.get(&key) {
             return known;
         }
-        let under = match under {
-            Some(look) => {
-                let at = self.material(look);
-                self.model.materials[at].clone()
-            }
+        let under_at = under.map(|look| self.material(look));
+        let under = match under_at {
+            Some(at) => self.model.materials[at].clone(),
             None => Material::default(),
         };
         let name = image.file.file_stem().unwrap_or_default();
@@ -658,6 +654,12 @@ impl Assembly<'_> {
         let index = self.model.materials.len();
         self.model.materials.push(material);
         self.signs.insert(key, index);
+        let signed = Signed {
+            image: image.file.clone(),
+            pixels: image.pixels,
+            under: under_at,
+        };
+        self.laid.insert(index, signed);
         index
     }
 
