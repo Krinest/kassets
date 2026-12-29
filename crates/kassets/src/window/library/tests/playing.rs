@@ -283,13 +283,12 @@ fn a_setting_that_plays_has_its_stop_on_its_line(cx: &mut TestAppContext) {
     let stop = bench.bounds("setting-width-play");
     assert!(line.contains(&stop.center()), "{stop:?} out of {line:?}");
     assert_eq!(bench.bounds("setting-width-line"), line);
-    // The slider says its value, which is not always as long.
-    assert_eq!(bench.bounds("setting-width-track").origin, track.origin);
+    assert_eq!(bench.bounds("setting-width-track"), track);
     // It stops, and the square goes with it.
     bench.stops("width");
     bench.settle();
     assert!(!bench.sees("setting-width-play"));
-    assert_eq!(bench.bounds("setting-width-track").origin, track.origin);
+    assert_eq!(bench.bounds("setting-width-track"), track);
 }
 
 #[gpui_kit::test]

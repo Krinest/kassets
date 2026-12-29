@@ -359,6 +359,7 @@ fn room(parts: Vec<Placed>) -> (Model, MadeOf) {
         settings,
         variant: None,
         file: None,
+        made_with: Arc::default(),
     };
     made_of.sources = vec![
         source("room.luau", Vec::new()),

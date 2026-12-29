@@ -63,7 +63,7 @@ There is no option; `--json` alone is a wrong command. Without a screen (neither
 or when no window can open, it says so and the code is 4.
 
 With `KASSETS_TIMES` set, each picture of the model writes the time it took on the error output, the
-work of the card included.
+work of the card included, and each model of a setting [where its time went](window.md#the-times).
 
 The commands below open no window and need no screen.
 
@@ -185,11 +185,12 @@ settings (10)
 A script that uses others, or models of its own, says what it is [made of](assemblies.md#what-it-is-made-of): each with
 the variant and the settings it was given, how many times it is there, and which one asked for it. A number after the script is the
 line of a model that stays in it. One that is there 0 times gave its part to the one that asked, which gave it back as
-it is.
+it is. `not given` are the other settings of its script, with the values it was made with: `(variant)` after one that
+its variant gives, the first eight only.
 
 ```text
 made of (3)
-  source          times  asked by        settings
+  source          times  asked by        settings   not given
   street.luau     1
   street.luau:16  2      street.luau     lamps = 6
   street.luau:5   10     street.luau:16
@@ -882,9 +883,9 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
   material and three sets of coordinates. The picture of its distances is a plain PNG beside it, where the pictures
   of an FBX go, named by its content and ending in `_distances`: every setting of the picture writes the same one. The
   files that any of those runs read are in the record: a picture that only another setting wears makes it out of
-  date. A material seen through or cut out is refused, with its name, before anything is painted. An FBX has the
-  same pictures beside it: that of the occlusion, roughness and metal is put whole on the three, which it cannot say,
-  and it is said.
+  date. A material seen through or cut out keeps a material of its own, `chair - seen through` or `chair - cut out
+  0.5`, which reads the same pictures. An FBX has the same pictures beside it: that of the occlusion, roughness and
+  metal is put whole on the three, which it cannot say, and it is said.
 - Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
 - What the model holds and the file does not, as the layers or the [labels](assemblies.md#the-label), is a warning. A
   part that the variant says and that the model does not have any more is one too.
@@ -1154,6 +1155,7 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `sources[].file` | The [file](assemblies.md#with-settings-a-variant-or-a-file) that the source is, from the opened folder, for one that `ka.file` gives: its `script` and its `line` are then where it is asked for. `null` for the others |
 | `sources[].by` | The place in `sources` of the one that asked for it, which comes before it. `null` for the script itself |
 | `sources[].occurrences` | How many parts have it as their `source`. 0 for one whose part was given back as it is by the one that asked |
+| `sources[].other_settings` | Each other setting of its script, in its order, with the value the model was made with: `name`, `value`, `is_read` (`false` when the script did not ask for it) and `from`: `variant` (the one it was given) or `script` (as it writes it). What a script says of a setting, its kind and its limits, is in `settings` of that script. Empty for a file |
 | `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
 | `variants[].lost[].zone` | The name of a [zone](zones.md) of that object. Only there for one |

@@ -2906,7 +2906,7 @@ def references(binary, folder, home, environment, mouse, theme=""):
     row, over, keep = HEIGHT - BAR - 23, 95, WIDTH - 34
 
     def files():
-        return {path: path.read_bytes() for path in opened.glob("kassets/references/*")}
+        return {path: path.read_bytes() for path in opened.glob("kassets/references/[!.]*")}
 
     def text():
         return next(iter(opened.glob("kassets/references/*.toml"))).read_text()

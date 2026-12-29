@@ -528,6 +528,7 @@ fn street_and(lamps: usize, more: &[(&str, &[&str], Option<usize>)]) -> Arc<Tree
             settings,
             by: (at > 0).then_some(0),
             occurrences: count(at),
+            made_with: Arc::default(),
         };
     let given = vec![
         ("high".to_owned(), Given::Number(4.0)),

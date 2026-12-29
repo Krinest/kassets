@@ -56,9 +56,9 @@ impl Runs {
     }
 
     /// The model `shown` as a file holds it: in the picture, with its changes, in one material named
-    /// `name`, and the picture of its distances, which goes beside it. What it does not hold is in its
-    /// `lost`. Takes seconds for a large model: away from the
-    /// window. An error says in a sentence why it is not made.
+    /// `name` and one beside it for each way a material is seen through or cut out, and the picture of
+    /// its distances, which goes beside it. What it does not hold is in its `lost`. Takes seconds for a
+    /// large model: away from the window. An error says in a sentence why it is not made.
     pub fn seen(
         mut self,
         shown: Shown,

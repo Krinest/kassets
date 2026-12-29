@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::Output;
 
 use kassets_core::glam::{Affine2, Vec2, Vec3};
-use kassets_core::model::{Channel, Material, TextureSource, Wrap};
+use kassets_core::model::{Channel, Material, TextureSource, Transparency, Wrap};
 use kassets_core::{Folder, Limits, Model, read_model};
 use serde_json::Value;
 use tempfile::TempDir;
@@ -125,8 +125,14 @@ impl Project {
     /// The colour and the occlusion, roughness, metal and number of the texels under each point of a
     /// GLB in one picture.
     fn under_points(&self, file: &str) -> Vec<([u8; 4], [u8; 4])> {
+        let points = self.under_each(file).into_iter();
+        points.map(|(_, colour, orm)| (colour, orm)).collect()
+    }
+
+    /// The same, with the name of the material of each point.
+    fn under_each(&self, file: &str) -> Vec<(String, [u8; 4], [u8; 4])> {
         let images = self.images(file);
-        let (json, _) = glb(&self.at(file));
+        let (json, binary) = glb(&self.at(file));
         let picture = |ending: &str| {
             let names = json["images"].as_array().unwrap().iter();
             let mut names = names.map(|image| image["name"].as_str().unwrap_or_default());
@@ -135,10 +141,15 @@ impl Project {
             image::load_from_memory(&images[at]).unwrap().to_rgba8()
         };
         let (colour, orm) = (picture(" colour"), picture(" occlusion roughness metal"));
-        let sets = self.sets(file).into_iter().flatten();
-        let first = sets.filter(|(name, _)| name == "TEXCOORD_0");
+        let meshes = json["meshes"].as_array().unwrap();
+        let primitives = meshes
+            .iter()
+            .flat_map(|mesh| mesh["primitives"].as_array().unwrap());
         let mut found = Vec::new();
-        for (_, set) in first {
+        for primitive in primitives {
+            let material = &json["materials"][primitive["material"].as_u64().unwrap() as usize];
+            let name = material["name"].as_str().unwrap().to_owned();
+            let set = floats(&json, &binary, &primitive["attributes"]["TEXCOORD_0"]);
             for spot in set.chunks(2) {
                 let texel = |picture: &image::RgbaImage| {
                     let x = (spot[0] * picture.width() as f32) as u32;
@@ -147,10 +158,26 @@ impl Project {
                         .get_pixel(x.min(picture.width() - 1), y.min(picture.height() - 1))
                         .0
                 };
-                found.push((texel(&colour), texel(&orm)));
+                found.push((name.clone(), texel(&colour), texel(&orm)));
             }
         }
         found
+    }
+
+    /// The names of the materials of a GLB, and those of the materials of each of its primitives.
+    fn materials(&self, file: &str) -> (Vec<String>, Vec<Vec<String>>) {
+        let (json, _) = glb(&self.at(file));
+        let names = json["materials"].as_array().unwrap().iter();
+        let names: Vec<String> = names
+            .map(|it| it["name"].as_str().unwrap().to_owned())
+            .collect();
+        let meshes = json["meshes"].as_array().unwrap().iter().map(|mesh| {
+            let primitives = mesh["primitives"].as_array().unwrap().iter();
+            let material = |it: &Value| names[it["material"].as_u64().unwrap() as usize].clone();
+            primitives.map(material).collect()
+        });
+        let meshes = meshes.collect();
+        (names, meshes)
     }
 }
 
@@ -207,6 +234,9 @@ fn each_setting_of_the_picture_writes_the_same_pictures() {
     let pictures = project.images("crate.glb");
     assert_eq!(pictures.len(), 3);
     assert_eq!(project.images("lid.glb"), pictures);
+    // Nothing is seen through: the colour has no alpha.
+    let colour = image::load_from_memory(&pictures[0]).unwrap();
+    assert_eq!(colour.color(), image::ColorType::Rgb8);
     let (json, _) = glb(&project.at("crate.glb"));
     assert_eq!(json["materials"].as_array().unwrap().len(), 1, "{json:#}");
     assert_eq!(json["materials"][0]["name"], "crate");
@@ -253,23 +283,208 @@ fn a_picture_that_only_another_setting_reads_makes_the_export_late() {
     assert_eq!(check(), (Some(1), Value::from("out_of_date")));
 }
 
+/// A frame of oak, glazed as written and bare in the other setting that shares its picture.
+const WINDOW: &str = r##"
+local oak = ka.material("oak", { texture = { color = "./oak.png" } })
+return ka.model({
+	version = 1,
+	settings = { ka.switch("glazed", true) },
+	picture = { density = 100, settings = { { glazed = false } } },
+	make = function(s)
+		local shapes = { ka.box(1, 1, 0.1):paint(oak) }
+		if s.glazed then
+			local glass = ka.material("glass", { tint = "#88aacc", opacity = 0.5 })
+			shapes[2] = ka.box(0.8, 0.8, 0.01):move(0, 0, 0.1):paint(glass)
+		end
+		return ka.part("window", shapes)
+	end,
+})
+"##;
+
+/// A picture whose alpha is `alpha` all over.
+fn see_through(colour: [u8; 3], alpha: u8) -> Vec<u8> {
+    let picture = image::RgbaImage::from_fn(16, 16, |x, _| {
+        let [r, g, b] = colour;
+        image::Rgba([r.saturating_add(x as u8 * 3), g, b, alpha])
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    png.into_inner()
+}
+
+/// What `alphaMode` and `alphaCutoff` a material of a GLB says.
+fn alpha_of(json: &Value, name: &str) -> (Value, Value) {
+    let materials = json["materials"].as_array().unwrap();
+    let material = materials.iter().find(|it| it["name"] == name);
+    let material = material.unwrap_or_else(|| panic!("no material {name}: {json:#}"));
+    (
+        material["alphaMode"].clone(),
+        material["alphaCutoff"].clone(),
+    )
+}
+
+/// The pictures that each material of a GLB reads: colour, normals, occlusion.
+fn read_by(json: &Value) -> Vec<[Value; 3]> {
+    let materials = json["materials"].as_array().unwrap().iter();
+    let read = materials.map(|it| {
+        [
+            it["pbrMetallicRoughness"]["baseColorTexture"]["index"].clone(),
+            it["normalTexture"]["index"].clone(),
+            it["occlusionTexture"]["index"].clone(),
+        ]
+    });
+    read.collect()
+}
+
 #[test]
-fn a_material_seen_through_is_refused() {
+fn a_material_seen_through_keeps_its_own() {
     let project = Project::new();
-    let pane = "local glass = ka.material('glass', { tint = '#88aacc', opacity = 0.5 })\n\
-                return ka.model({ version = 1, picture = { density = 100 }, make = function()\n\
-                \treturn ka.part('pane', { ka.box(1, 1, 0.01):paint(glass) })\n\
-                end })\n";
-    project.put("pane.luau", pane);
-    let output = project.run(&["export", "pane.luau"]);
-    ended(&output, 1);
-    let said = "the material \"glass\" is seen through: one picture does not hold it yet";
-    assert!(
-        text(&output.stderr).contains(said),
-        "{}",
-        text(&output.stderr)
+    project.put("window.luau", WINDOW);
+    let output = project.run(&["export", "window.luau"]);
+    ended(&output, 0);
+    let (names, meshes) = project.materials("window.glb");
+    assert_eq!(names, ["window", "window - seen through"]);
+    assert_eq!(meshes, [["window", "window - seen through"]]);
+    let (json, _) = glb(&project.at("window.glb"));
+    assert_eq!(alpha_of(&json, "window"), (Value::Null, Value::Null));
+    assert_eq!(
+        alpha_of(&json, "window - seen through"),
+        (Value::from("BLEND"), Value::Null)
     );
-    assert!(!project.at("pane.glb").exists());
+    // The same pictures, the opacity in the alpha of the colour.
+    let read = read_by(&json);
+    assert!(read[0][0].is_u64(), "{json:#}");
+    assert_eq!(read[0], read[1]);
+    let pictures = project.images("window.glb");
+    assert_eq!(pictures.len(), 3);
+    let points = project.under_each("window.glb");
+    assert!(points.iter().any(|(name, ..)| name == "window"));
+    for (name, colour, _) in &points {
+        let wanted = if name == "window" { 255 } else { 128 };
+        assert_eq!(colour[3], wanted, "{name}: {colour:?}");
+    }
+
+    // A setting without the glass wears the same pictures, with the same materials.
+    let output = project.run(&[
+        "export",
+        "window.luau",
+        "--set",
+        "glazed=false",
+        "--to",
+        "bare.glb",
+    ]);
+    ended(&output, 0);
+    assert_eq!(project.images("bare.glb"), pictures);
+    let (bare, meshes) = project.materials("bare.glb");
+    assert_eq!(bare, names);
+    assert_eq!(meshes, [["window"]]);
+
+    // An FBX has a slot for each, and the same files beside it in every setting.
+    for (setting, file) in [("glazed=true", "window.fbx"), ("glazed=false", "bare.fbx")] {
+        let output = project.run(&["export", "window.luau", "--set", setting, "--to", file]);
+        ended(&output, 0);
+    }
+    assert!(project.files("window_textures") == project.files("bare_textures"));
+    let fbx = project.read("window.fbx");
+    let names: Vec<&str> = fbx.materials.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["window", "window - seen through"]);
+    assert_eq!(fbx.materials[1].transparency, Transparency::Blend);
+    let slots: Vec<usize> = fbx.meshes.iter().map(|it| it.surfaces.len()).collect();
+    assert_eq!(slots, [2]);
+}
+
+/// A board of oak with a leaf on it, cut out by the alpha of its picture.
+const LEAF: &str = r##"
+local oak = ka.material("oak", { texture = { color = "./oak.png" } })
+local leaf = ka.material("leaf", { texture = { color = "./leaf.png" }, cutout = 0.5 })
+return ka.model({
+	version = 1,
+	picture = { density = 100 },
+	make = function()
+		return ka.part("board", {
+			ka.box(1, 0.02, 0.5):paint(oak),
+			ka.box(0.2, 0.01, 0.2):move(0, 0.02, 0):paint(leaf),
+		})
+	end,
+})
+"##;
+
+#[test]
+fn a_material_cut_out_keeps_its_own() {
+    let project = Project::new();
+    project.put("board.luau", LEAF);
+    project.put("leaf.png", see_through([40, 160, 40], 77));
+    let output = project.run(&["export", "board.luau"]);
+    ended(&output, 0);
+    let (names, meshes) = project.materials("board.glb");
+    assert_eq!(names, ["board", "board - cut out 0.5"]);
+    assert_eq!(meshes, [["board", "board - cut out 0.5"]]);
+    let (json, _) = glb(&project.at("board.glb"));
+    assert_eq!(
+        alpha_of(&json, "board - cut out 0.5"),
+        (Value::from("MASK"), Value::from(0.5))
+    );
+    let read = read_by(&json);
+    assert_eq!(read[0], read[1]);
+    assert_eq!(project.images("board.glb").len(), 3);
+    for (name, colour, _) in project.under_each("board.glb") {
+        match name.as_str() {
+            "board" => assert_eq!(colour[3], 255, "{colour:?}"),
+            _ => assert!(colour[3].abs_diff(77) <= 1, "{name}: {colour:?}"),
+        }
+    }
+
+    // Kassets reads the threshold again in an FBX. The board wears the colour without its alpha.
+    let output = project.run(&["export", "board.luau", "--to", "board.fbx"]);
+    ended(&output, 0);
+    let fbx = project.read("board.fbx");
+    let drawn: Vec<Transparency> = fbx.materials.iter().map(|it| it.transparency).collect();
+    assert_eq!(drawn, [Transparency::Opaque, Transparency::Cutout(0.5)]);
+    let colour = |at: usize| fbx.materials[at].base_color_map.as_ref().unwrap().texture;
+    assert_ne!(colour(0), colour(1));
+}
+
+/// Leaves cut out by two thresholds, the higher first, and a third at the threshold of one of them.
+const LEAVES: &str = r##"
+local oak = ka.material("oak", { texture = { color = "./oak.png" } })
+local high = ka.material("high", { texture = { color = "./leaf.png" }, cutout = 0.6 })
+local low = ka.material("low", { texture = { color = "./leaf.png" }, cutout = 0.3 })
+local other = ka.material("other", { texture = { color = "./pine.png" }, cutout = 0.3 })
+return ka.model({
+	version = 1,
+	picture = { density = 100 },
+	make = function()
+		return ka.part("board", {
+			ka.box(1, 0.02, 0.5):paint(oak),
+			ka.box(0.2, 0.01, 0.2):move(-0.3, 0.02, 0):paint(high),
+			ka.box(0.2, 0.01, 0.2):move(0, 0.02, 0):paint(low),
+			ka.box(0.2, 0.01, 0.2):move(0.3, 0.02, 0):paint(other),
+		})
+	end,
+})
+"##;
+
+#[test]
+fn two_thresholds_are_two_materials() {
+    let project = Project::new();
+    project.put("board.luau", LEAVES);
+    project.put("leaf.png", see_through([40, 160, 40], 200));
+    project.put("pine.png", see_through([200, 180, 120], 120));
+    let output = project.run(&["export", "board.luau"]);
+    ended(&output, 0);
+    let (names, meshes) = project.materials("board.glb");
+    let wanted = ["board", "board - cut out 0.3", "board - cut out 0.6"];
+    assert_eq!(names, wanted);
+    assert_eq!(meshes, [wanted]);
+    let (json, _) = glb(&project.at("board.glb"));
+    for (name, cutoff) in [(wanted[1], 0.3), (wanted[2], 0.6)] {
+        let (mode, at) = alpha_of(&json, name);
+        assert_eq!(mode, "MASK");
+        assert!((at.as_f64().unwrap() - cutoff).abs() < 1e-6, "{name}: {at}");
+    }
+    let read = read_by(&json);
+    assert!(read.iter().all(|it| *it == read[0]), "{read:?}");
+    assert_eq!(project.images("board.glb").len(), 3);
 }
 
 /// Each corner of each triangle of each part, in their order: the part, its place and its sets.
