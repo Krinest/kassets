@@ -26,7 +26,7 @@ use crate::gpu::until;
 use crate::script::{Given, How, Who};
 use crate::{
     COLOR_FORMAT, Camera, Error, Filter, Picture, Prepared, Renderer, Request, Scripts, Unread,
-    View, Wardrobe, With,
+    View, Wardrobe, With, with_signs_shown,
 };
 
 /// The longest side a texture is kept at. A tile shows most of the model, and a part of a texture
@@ -171,10 +171,12 @@ impl Maker for Drawing {
             return Made::GivenUp;
         };
         let Given {
-            reading,
+            mut reading,
             textures: files,
             made_of,
             kind,
+            signs,
+            picture,
             ..
         } = match read {
             Ok(given) => given,
@@ -230,7 +232,10 @@ impl Maker for Drawing {
             };
             return Made::Right(Thumbnail::unshown(reason, what), None, sources);
         };
-        let prepared = Prepared::small(&files, &reading.model, &self.limits, LONGEST);
+        let (shown, limits) = ((picture, &signs), &self.limits);
+        let prepared = with_signs_shown(&mut reading.model, shown, limits, |model| {
+            Prepared::small(&files, model, limits, LONGEST)
+        });
         // A thumbnail is of the model as it is opened.
         let is_dressed = !reading.model.dressed.is_empty();
         let looks = is_dressed.then(|| Places::of(&reading.model).looks(&Changes::default()));

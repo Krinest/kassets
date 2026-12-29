@@ -124,7 +124,7 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 | `sign_texels` | A whole number: the texels of the smaller side of each [sign](scripts.md#a-sign), at least. In [one picture](one-picture.md), those it is painted with; without one, the pixels of its image. `density` does not judge a sign |
 | `stretch` | A number from 1 up: how many times longer one way than the other a picture may be on the surface, [measured](cli.md#how-a-picture-lies-on-a-surface) by part and material. 4 without the line, when `stretch_share` is there |
 | `stretch_share` | A number from 0 to 100: the percent of that surface that may be stretched more. 25 without the line, when `stretch` is there |
-| `memory_mb` | A number: what `ka inspect` says that the model takes on a graphics card, in millions of bytes, at most |
+| `memory_mb` | A number: what `ka inspect` says that the model takes on a graphics card, in millions of bytes, at most. Of a script that asks for [one picture](one-picture.md#the-memory-it-takes), what its export takes |
 | `width`, `depth`, `height` | Two lengths in metres, from and to, the two included: `[0.4, 1.4]`. It is the [corrected](#scale) size that is judged, to the micrometre |
 | `apart` | A length in metres, from 0: `0.002`. How far each [piece](#pieces-that-touch-nothing) of a model may be from all the others. A part of a script may [say its own](#pieces-that-touch-nothing) |
 | `names` | How the file of the model, without its extension, and its parts are written: `snake_case`, `kebab-case`, `PascalCase` or `camelCase`. Not its materials |

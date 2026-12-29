@@ -10,6 +10,9 @@ and export a GLB that says when it is out of date.
 An object is made of [others](docs/assemblies.md): a script places the model of another, one of its variants, or a file
 of the project. Ten lamps are one lamp in the file, and what an object is made of is said and seen.
 
+A model can go out with [one picture](docs/one-picture.md) and one
+material, that all its settings share, and a sign or a number is laid on it pixel for pixel.
+
 A folder of models that are already files opens as it is too. Turn around one, change the texture or
 the tint of one of its parts, keep the result as a variant. No engine, no network but to update,
 nothing is saved unless you say so, and the files are never modified.

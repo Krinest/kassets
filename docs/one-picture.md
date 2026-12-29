@@ -56,7 +56,8 @@ return ka.model({
 `ka inspect` gives the size of the picture, the share of it that is on a triangle of the setting that is shown, and
 each rectangle that has texels of its own, with its material, its texels by metre and how many islands of all the
 settings lie there. It says whether the setting shown is among those that share it.
-`ka validate` judges the picture by `texture_size` and `density`, and its signs by `sign_texels`. The window exports the same, by the same code.
+`ka validate` judges the picture by `texture_size` and `density`, its signs by `sign_texels`, and [its
+memory](#the-memory-it-takes) by `memory_mb`. The window exports the same, by the same code.
 
 ## Islands
 
@@ -127,6 +128,8 @@ share texels. `ka inspect` names them by their name.
   the byte, and an FBX the same files beside it ([named by their content](kassets-toml.md#export)).
 - **Another setting**, of a variant or of `--set`, which is not in the list, has a picture of its own, laid in the
   same way from itself, and it is said: `chair (width=0.6) is not among picture.settings: it has a picture of its own`.
+  The runs of the settings that share the picture have no part in it: when one of them gives no model, the script
+  as written too, it is laid all the same.
   A variant that changes a material, a zone or a layer is not in the picture: it is painted as the script made it,
   and it is said. Only what it hides is taken from it, and so of a variant that the script places.
 - In an engine, the parts of each export wear materials of the same name and the same pictures. The [importer of Unity
@@ -271,6 +274,23 @@ the corners cannot hold it: all those of a box are on an edge.
   material wears a copy of the colour without its alpha, as any material that nothing is seen through does in an
   FBX: one more file beside it.
 
+## The memory it takes
+
+**`ka inspect` says what the export takes on a graphics card, and `memory_mb` judges it**, in `ka validate`
+and in the check of a folder in the window, as `texture_size` and `density` judge the picture: `memory     134.2 MB on the card in
+one picture`. It is what `ka inspect` says of the GLB that is written, by the same code, and nothing is painted
+to know it: the three pictures of the size of the picture, each with its smaller copies, and the shapes of
+the model.
+
+- **The GLB is the reference**, as it is for `texture_size` and `density`, which judge the picture whatever
+  the file. An FBX of a material seen through has a copy of the colour more beside it.
+- The corners that the export splits for [the places of the distances](#how-far-from-an-edge-and-a-hollow),
+  and the meshes it writes again for them, are not counted: on the demo, [12 % and 38 % more
+  points](#how-far-from-an-edge-and-a-hollow), far less than the pictures take.
+- A setting that does not share the picture is judged on its own.
+- The model that is looked at in the window lays no picture: `memory_mb` judges there what the script takes on
+  the card, with the pictures of its materials, and the check of its folder what its export takes.
+
 ## When it does not fit
 
 **8192 texels on a side at most.** When the islands at their density do not fit, all the texels by metre are halved,
@@ -305,9 +325,15 @@ In one picture:
   without one picture.
 - **Its margin is the material it lies on**, 4 texels of it at its metres there, as the margin of any island.
 - **Where the image is seen through, what is under it shows**: the colour of the image is mixed with that of the
-  material under it by its alpha, in light. Relief, roughness, metal and the number for the engine are those of the
-  surface under it, all over the sign. The sign is opaque: it gives the colour no alpha. A pixel opaque is written as
-  the file has it, and one not there at all is the material under it.
+  material under it by its alpha, in light. `ka render`, the window and the small pictures draw it so before the
+  export, by the same code, a pixel of the image each: a sign that is halved is drawn finer than it is exported.
+  Signs of one image on one material are drawn over what is under the first of them, which shows only where
+  the image is seen through and what is under it is not one colour. An image without alpha costs nothing: it hides
+  all. Another is painted again only when its image, what is under it, or its place on a picture under it changed:
+  a setting that is dragged elsewhere reads its picture again, and nothing more. One that moves over a picture is
+  painted at each run: 1.2 s for an image of 1024 x 512 seen through all over, on CI, unoptimised. Relief, roughness, metal and
+  the number for the engine are those of the surface under it, all over the sign. The sign is opaque: it gives the
+  colour no alpha. A pixel opaque is written as the file has it, and one not there at all is the material under it.
 - **Its relief is turned with the image**: an engine reads the normals of the sign along its image, those of the
   surface along the metres. They are turned from the one to the other, in its margin too, as the sign is turned by
   `turn`, on a face that looks down, or on a part that a mirror or a turn of the shape laid otherwise.

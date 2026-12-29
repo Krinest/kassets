@@ -487,7 +487,7 @@ for `width`. Its middle is where the line from `point` along `way` meets the sha
   hides what is under them: it is opaque even on a glass or a cutout, gives off no light even on a `glow`, and only
   its relief, roughness and metal are those of the surface. Without `picture` in `ka.model`, its alpha is not looked
   at, and an export says so. In [one picture](one-picture.md#a-sign), it is laid pixel for pixel, and what is under it
-  shows where it is seen through.
+  shows where it is seen through, drawn so before the export too.
 - **It may lie along an edge**, as high as a drum or as wide as a face, or beside another sign: the faces across take
   the same points there, and keep their material, their normals and their picture.
 - **It is refused with a sentence** where it would not be one piece: over an edge, over the seam where the picture of
