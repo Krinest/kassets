@@ -336,88 +336,92 @@ fn one_gesture_is_one_undo(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_settings_stay_beside_a_part_when_there_is_room(cx: &mut TestAppContext) {
+fn the_settings_are_those_of_the_whole_model(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     bench.resize(WIDE, HIGH);
+    // Nothing is chosen: the panel is of the whole model, whose look is folded.
     assert!(bench.has_settings() && !bench.has_part());
-    bench.choose_a_part();
-    let chosen = bench.chosen_pieces();
-    assert!(!chosen.is_empty());
-    assert!(bench.has_settings() && bench.has_part());
-    // The part is whole: its last control is over the foot.
-    let foot = bench.over_the_foot();
-    assert!(bench.along("part-metal-track", 0.5).y < foot);
-
-    // They work, and the part stays chosen.
+    assert!(bench.chosen_pieces().is_empty());
     bench.drags("width", &[0.4]);
     assert!(bench.width() > 1.0);
-    assert!(!bench.chosen_pieces().is_empty());
-    assert!(bench.has_settings() && bench.has_part());
+    assert!(bench.has_settings());
 
-    // The script and back: each is as it was.
+    // The script and back: they are as they were.
     bench.press("ctrl-e");
     assert!(!bench.has_settings());
     bench.press("ctrl-e");
-    assert!(bench.has_settings() && bench.has_part());
+    assert!(bench.has_settings());
 
-    // Nothing blinks when the part comes and goes.
+    // A part has none, and they are back at once without it.
+    bench.choose_a_part();
+    assert!(!bench.has_settings() && bench.has_part());
     bench.calm(false);
     bench.tap("escape");
     for _ in 0..40 {
         assert!(bench.has_settings());
         bench.pass(16);
     }
-    bench.tap("down");
-    for _ in 0..40 {
-        assert!(bench.has_settings());
-        bench.pass(16);
-    }
-    assert!(bench.has_part());
 }
 
 #[gpui_kit::test]
-fn a_low_window_still_folds_the_settings(cx: &mut TestAppContext) {
-    let (mut bench, folder) = stool(STOOL, cx);
-    assert!(bench.has_settings() && !bench.has_part());
+fn what_paints_is_in_the_look_of_what_is_chosen(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.resize(WIDE, HIGH);
+    let bounds =
+        |bench: &mut Bench, id: &'static str| bench.cx.update(|window, _| window.find(id).bounds());
+    // The whole model: the list, then its settings, then its look. Nothing of it is over the list.
+    assert!(bench.has_settings());
+    let list = bench
+        .cx
+        .update(|window, _| window.find(("part", 0_usize)).bounds());
+    let (settings, look) = (bounds(&mut bench, "settings"), bounds(&mut bench, "look"));
+    assert!(list.bottom() <= settings.top(), "{list:?} {settings:?}");
+    assert!(settings.bottom() <= look.top(), "{settings:?} {look:?}");
+
+    // A part has its look alone, and all that paints is in it.
     bench.choose_a_part();
     assert!(!bench.has_settings() && bench.has_part());
-    // They are back without the part.
-    bench.press("escape");
-    assert!(bench.has_settings() && !bench.has_part());
-    bench.choose_a_part();
-
-    // They come as the window gets higher, and go as it gets lower: once each, not at one height.
-    let mut turns = Vec::new();
-    let heights: Vec<u16> = (600..=900).step_by(4).collect();
-    for height in heights.iter().chain(heights.iter().rev()) {
-        let before = bench.has_settings();
-        bench.resize(WIDE, f32::from(*height));
-        assert!(bench.has_part());
-        if bench.has_settings() != before {
-            turns.push(*height);
-        }
+    let look = bounds(&mut bench, "section-look");
+    for id in [
+        "layer-add",
+        "part-texture",
+        "part-tint",
+        "part-roughness-track",
+        "part-metal-track",
+    ] {
+        let it = bounds(&mut bench, id);
+        assert!(
+            look.top() <= it.top() && it.bottom() <= look.bottom(),
+            "{id}"
+        );
     }
-    let [comes, goes] = turns[..] else {
-        panic!("{turns:?}");
-    };
-    assert!(comes > goes + 4, "{turns:?}");
 
-    // A script that has fewer of them needs less.
-    bench.resize(WIDE, f32::from(goes));
-    assert!(!bench.has_settings());
-    let text = STOOL
-        .replace("ka.switch('foot', true),\n", "")
-        .replace(
-            "ka.length('foot_height', 0.5, { min = 0.2, max = 1 }),\n",
-            "",
-        )
-        .replace("if s.foot then", "if true then")
-        .replace("s.foot_height", "0.5");
-    let (first, file) = (bench.reading(), folder.join("a.luau"));
-    bench.save(&file, &text);
-    bench.wait("the new script", |bench| bench.reading() != first);
-    bench.rests();
-    assert!(bench.has_settings() && bench.has_part());
+    // The settings are a click away: on the first line of the list.
+    bench.click_row(0);
+    assert!(bench.has_settings());
+}
+
+#[gpui_kit::test]
+fn a_low_window_keeps_every_title_in_sight(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let bounds =
+        |bench: &mut Bench, id: &'static str| bench.cx.update(|window, _| window.find(id).bounds());
+    for height in [600.0, 700.0, 900.0] {
+        bench.press("escape");
+        bench.resize(WIDE, height);
+        let foot = bench.over_the_foot();
+        // Each title is over the foot, whole.
+        for id in ["settings", "look", "numbers"] {
+            let title = bounds(&mut bench, id);
+            assert!(title.bottom() <= foot, "{id} at {height}: {title:?}");
+        }
+        // The look of a part has all its controls in sight.
+        bench.choose_a_part();
+        let metal = bounds(&mut bench, "part-metal-track");
+        assert!(metal.bottom() <= foot, "at {height}: {metal:?}");
+        let list = bounds(&mut bench, "parts");
+        assert!(list.size.height >= px(28.0), "at {height}: {list:?}");
+    }
 }
 
 #[gpui_kit::test]
@@ -431,26 +435,16 @@ fn settings_folded_by_hand_stay_folded(cx: &mut TestAppContext) {
     bench.press("escape");
     assert!(!bench.has_settings() && !bench.has_part());
 
-    // Unfolded by hand, they stay so too, and the part with them, where there is little room.
+    // Unfolded by hand, they stay so too.
+    bench.click("settings");
+    assert!(bench.has_settings());
     bench.choose_a_part();
+    bench.press("escape");
+    assert!(bench.has_settings());
     bench.click("settings");
-    assert!(bench.has_settings() && bench.has_part());
-    bench.resize(1000.0, 600.0);
-    assert!(bench.has_settings() && bench.has_part());
-    // Both are over the foot, and the list has a row left.
-    let foot = bench.over_the_foot();
-    let bounds =
-        |bench: &mut Bench, id: &'static str| bench.cx.update(|window, _| window.find(id).bounds());
-    let (settings, part) = (
-        bounds(&mut bench, "setting-lines"),
-        bounds(&mut bench, "part-controls"),
-    );
-    assert!(settings.bottom() + px(28.0) < part.top());
-    assert!(part.bottom() <= foot && part.size.height > px(60.0));
-    bench.click("settings");
-    assert!(!bench.has_settings() && bench.has_part());
+    assert!(!bench.has_settings());
 
-    // Another model is as the window has room for.
+    // Another model has its own.
     bench.library.update(&mut bench.cx, |library, cx| {
         library.show(1, How::Alone, cx);
     });
@@ -531,8 +525,8 @@ fn the_colours_of_a_choice_are_in_the_field_and_the_menu(cx: &mut TestAppContext
 fn the_detail_is_with_the_triangles(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(TUBE, cx);
     bench.resize(WIDE, HIGH);
-    // It is of the whole model.
-    assert!(!bench.sees("model-detail-light"));
+    // It is of the whole model, which the panel is of as the model opens.
+    assert!(bench.sees("model-detail-light"));
     bench.click_row(0);
     let fine = bench.label("model-triangles");
     assert!(!bench.sees("line-light"));
@@ -558,12 +552,12 @@ fn the_settings_of_a_script_have_no_detail(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     bench.resize(WIDE, HIGH);
     assert!(bench.has_settings());
-    // Under the last of them, there is only the list.
+    // It is not one of them: it is with the numbers, under the last of them.
+    assert!(!bench.sees("setting-detail-line"));
     let last = bench.bounds("setting-foot_height-line").bottom();
-    let first = |window: &mut Window, _: &mut App| window.find(("part", 0_usize)).bounds();
-    let list = bench.cx.update(first).top();
-    assert!(list - last < px(24.0), "{last:?} {list:?}");
-    assert!(!bench.sees("model-detail-light"));
+    let numbers = bench.bounds("numbers").top();
+    assert!(last <= numbers, "{last:?} {numbers:?}");
+    assert!(bench.sees("model-detail-light"));
 }
 
 #[gpui_kit::test]

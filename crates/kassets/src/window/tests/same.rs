@@ -153,12 +153,23 @@ fn what_is_under_the_hand_does_not_move_when_the_same_parts_are_counted(cx: &mut
         assert!(has("part-same", &mut cx));
         assert_eq!(under_the_hand(&mut cx), before);
 
-        // Others, with another count, or none.
-        for (row, is_counted) in [(PADS[0], true), (LOAD, false), (CASTERS[1], true)] {
+        // Others, with another count, or none. The look of a part of one material has no line for
+        // its materials: it is compared with that of another part of one material.
+        let mut alone = None;
+        for (row, is_counted, is_of_two) in [
+            (PADS[0], true, false),
+            (LOAD, false, false),
+            (CASTERS[1], true, true),
+        ] {
             choose(row, &mut cx);
             settle(&mut cx);
             assert_eq!(has("part-same", &mut cx), is_counted);
-            assert_eq!(under_the_hand(&mut cx), before, "row {row}, {tall} high");
+            let now = under_the_hand(&mut cx);
+            let like = match is_of_two {
+                true => &before,
+                false => &*alone.get_or_insert_with(|| now.clone()),
+            };
+            assert_eq!(&now, like, "row {row}, {tall} high");
         }
 
         // A long name is cut for the count, which is whole.
@@ -176,6 +187,9 @@ fn what_is_under_the_hand_does_not_move_when_the_same_parts_are_counted(cx: &mut
 #[gpui_kit::test]
 fn a_change_on_all_of_them_is_one_step(cx: &mut TestAppContext) {
     let (view, mut cx) = open_trolley(cx);
+    // High enough for the look of the casters, which have two materials, to be whole.
+    cx.simulate_resize(around(1500.0, 800.0));
+    settle(&mut cx);
     click_row(CASTERS[0], &mut cx);
     press("a", &mut cx);
     click("part-metal-track", &mut cx);

@@ -277,6 +277,9 @@ impl Made {
                 if !opened.numbers.is_empty() {
                     seen.lost.push(picture::NO_NUMBERS.to_owned());
                 }
+                if picture::has_sign_with_alpha(&opened.signs) {
+                    seen.lost.push(picture::NO_ALPHA.to_owned());
+                }
                 (seen, Beside::new())
             }
         };

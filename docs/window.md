@@ -356,7 +356,8 @@ window.
 
 ### Its settings
 
-They are over the list of the parts, in [the panel](#the-panel), each with the control that its limits allow:
+They are the first section of `Whole model`, under the list of the parts, in [the panel](#the-panel), each with the
+control that its limits allow. Nothing chosen is the whole model: they are in sight as the model opens.
 
 | In the script | In the panel |
 |---|---|
@@ -386,12 +387,10 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
   settings of a variant stay in it.
 - **A setting that did nothing is grey**, and still works: the height of armrests that are not there. Pointing
   at a name reads all of it, and the note of the script.
-- **They stay beside a part that is chosen when the panel is high enough** for four of their lines (or all, when
-  there are fewer), some rows of the list and all of the part, whatever is unfolded in it. Else they fold to
-  their title until it is let go, or until there is room again. They scroll in what the others leave; only the
-  lines in sight are drawn.
-- **Folded or unfolded by hand, they stay so** until another model is shown. Unfolded where there is no room, the
-  part stays too: both scroll, and the list keeps a row.
+- **They are those of the whole model, and of nothing else**: a part that is chosen has its look alone. Escape,
+  or U up to the first row, brings them back. A setting that a hand moves, plays or types keeps its place while
+  the model follows: what is chosen meanwhile is said once the hand is off. Only the lines in sight are drawn.
+- **Folded or unfolded by hand, they stay so** until another model is shown.
 - **`Detail` is not one of them**: it is under the triangles, with the numbers of the whole model. `Light` makes round
   shapes coarser, with fewer triangles. It is of no trial, has no dot, and is `Fine` again with the next model. As
   long as it is `Light`, the line over the picture says `Light detail`.
@@ -816,7 +815,7 @@ changes nothing in what is seen.
 
 ## The panel
 
-At the right of the picture is what can be done of the model: the settings of its script, its parts, what is
+At the right of the picture is what can be done of the model: the list of its parts, under it all of what is
 chosen of them, and [the script itself](#the-script-beside-its-model). It is there from the start for every
 model that is shown, from a file or from a script, in the library and in a tab.
 
@@ -828,13 +827,19 @@ model that is shown, from a file or from a script, in the library and in a tab.
 - **Closing it is a choice, and is kept**: for the next model, in every tab, and at the next start, until it is
   opened again. It lets go of the part that is chosen.
 - **A part that is chosen brings a closed panel**, and it goes away once none is. So does a name that is asked for
-  [a variant](#keeping-it-as-a-variant). Neither changes what is kept. Unfolding the settings while a part is
-  chosen opens it as the button does.
+  [a variant](#keeping-it-as-a-variant). Neither changes what is kept.
 - **Escape never closes it.** It goes, one press at a time: out of a field, a layer or a control that has the keys,
   then out of [what is seen alone](#seen-alone), then it lets go of the part, then gives the keyboard back to the
   picture. Without a model behind, it leaves the script.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
+- **What is chosen is in sections, one under the other**: for the whole model `Settings`, `Look`, `Numbers` and
+  `Made of`, the look folded at first; for a part, its `Look`. They scroll together under the name of what is
+  chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
+  its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
+  stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
+  the panel for the whole model, and gives way to the look of a part, down to a row; in a window too low for
+  that row, the look is whole and the list goes until the part is let go, but for a colour that unfolds.
 - There is nothing at its place while no model is shown: before the first one, in an empty folder, for a model
   that cannot be read or a script that may not run. It stays, with what it holds, while the next model is read.
 - The first model is beside it from its first picture. Then the panel moves only [what it would
@@ -953,7 +958,7 @@ The list is in [the panel](#the-panel), over the picture. When it comes with a p
 the second click lands where the first one did. Only a model that the list would cut
 [glides beside it](#beside-the-list). Under the list is what is chosen: its name, the objects
 it is in and [the occurrence](#the-occurrences-of-an-assembly) around it, its material and on how many objects of the model that one is, then [what changes
-it](#changing-a-part).
+it](#changing-a-part). Nothing chosen is the whole model, whose row is then neither marked nor outlined.
 
 When the list has more than 24 lines to choose, the objects come folded, but for those that hold [an
 occurrence](#the-occurrences-of-an-assembly), and it has a search, which looks in
@@ -1086,10 +1091,18 @@ beside `Open`; any other part an eye in a frame beside its name, and several tha
 
 ## Changing a part
 
-Every part of any model has the same controls, under its name:
+Every part of any model, and the whole model, has the same controls, in its `Look`. All that paints is there:
+layers, texture, pattern, tint, roughness and metal. The look says first what it changes: `All 4 materials`,
+and under it `What is changed here goes to all 4 materials, on 12 parts.` One of them, chosen there by its colour
+and its name, narrows the look and nothing else: what is chosen in the list and in the picture stays, and so does
+the camera. It then says `Only gravel is changed, on 3 parts.`, and `All 6 that have it` chooses them, as M does.
+On the whole model, what it changes is then that material, as with `×14`. T, N, Ctrl V, Delete and the controls
+follow the look; H, A, O, Z and Ctrl C stay with what is chosen.
+A part of one material says that one, by its colour and its name.
 
 | | Mouse | Keys |
 |---|---|---|
+| What the look changes: all of its materials, or one | The menu over its controls | |
 | Texture | Click on its line, which shows [those of the folder](#choosing-a-texture) | T |
 | Pattern: how long a texture that was put there is, from 0.01 to 10 m | Drag, or click on the number and type it | As for the roughness: an arrow makes it 6 % longer |
 | Tint | Click on its line, which unfolds a square, a line of hues and a field for `#rrggbb` | Enter on its line, then the arrows; Escape folds it |
@@ -1116,8 +1129,11 @@ light.
 is not as it was stands out. `texture` in place of a value says that a picture gives it, which no
 single value is the same as: the first one that is chosen takes its place.
 
-**Several parts** have the same controls. `mixed` says that they are not alike, and what is then
-done gives one value to all. With `×14`, what is changed is the material and not each part: a part
+**Several parts** have the same controls. When they are not alike, a number says both its ends,
+`35–95`, in no more room than a value takes, else `mixed`; the tint how many colours it stands for, the texture
+how many there are and whether some places have none. A line under the controls says the ends whole, `35–100 %`
+or `0.30–1.00 m`, and what they stand for. What is then done gives one
+value to all. With `×14`, what is changed is the material and not each part: a part
 that said otherwise follows too, and so does one that has this material when the model is saved
 again. What is chosen in the list or in the view after that is parts again.
 
