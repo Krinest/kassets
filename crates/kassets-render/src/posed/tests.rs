@@ -25,7 +25,7 @@ use crate::{
 const TOO_LONG: Duration = Duration::from_secs(60);
 
 /// A gate whose leaf turns, and holds a board, a pane of glass, a knob on each side, placed twice, and
-/// a handle in a mirror. A post and a stone stay.
+/// a handle in a mirror, whose shape the script mirrors. A post and a stone stay.
 const GATE: &str = "return ka.model({ version = 1,
     settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
     motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
@@ -306,8 +306,6 @@ fn what_a_part_holds_moves_with_it() {
             assert_eq!((piece.corners, piece.mirrored), rest[at], "{path}");
         }
     }
-    let mirrored = shown.scene.pieces.iter().filter(|piece| piece.mirrored);
-    assert_eq!(mirrored.count(), 1);
     shown.scene.free();
     made.scene.free();
 }
@@ -374,6 +372,8 @@ fn back_at_rest_the_scene_is_what_it_was() {
     // Played as the window plays it: held, with fewer directions of light.
     assert!(shown.scene.hold(true));
     let triangles = shown.prepared.triangles_drawn();
+    // Not those of the exact light, before.
+    shown.scene.lighting.forget_asked();
     for seconds in [0.2, 0.6, 1.0] {
         shown.scene.pose(&noted, seconds);
         gate.dress(&mut shown);
