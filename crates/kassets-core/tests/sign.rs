@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use kassets_core::glam::{Vec2, Vec3};
+use kassets_core::glam::{DVec3, Vec2, Vec3};
 use kassets_core::model::Surface;
 use kassets_core::solids::{Budget, Detail, Refusal, SIGNS, Sign, Solid, cuboid, sign_of, turned};
 
@@ -606,4 +606,406 @@ fn many_placements_are_laid_or_refused_with_a_true_sentence() {
             }
         }
     }
+
+    // Turned shapes whose line ends on the axis, of many sides and of few: on their lids, and round
+    // them, a sign and another above it, each measured.
+    for (name, plain, sides, [bottom, top], [low, high]) in [
+        ("drum", drum(), 64.0, [-0.2, 0.2], [0.2, 0.2]),
+        (
+            "drum of 6 sides",
+            drum_of(Some(6.0)),
+            6.0,
+            [-0.2, 0.2],
+            [0.2, 0.2],
+        ),
+        ("pot", pot(None), 52.0, [0.0, 0.2], [0.05, 0.12]),
+        (
+            "pot of 12 sides",
+            pot(Some(12.0)),
+            12.0,
+            [0.0, 0.2],
+            [0.05, 0.12],
+        ),
+    ] {
+        for (y, radius, way) in [(top, high, 1.0), (bottom, low, -1.0)] {
+            for middle in [[0.0, 0.0], [0.2, -0.1]] {
+                let size = [0.5 * radius, 0.3 * radius];
+                let name = format!("{name}, lid at {y}, {middle:?}");
+                let at = [middle[0] * radius, y, middle[1] * radius];
+                let asked = sign(at, [0.0, way, 0.0], size);
+                laid_as_asked(&name, &plain, &plain, asked, FLAT_FACE);
+            }
+        }
+        let radius = |y: f64| low + (high - low) * (y - bottom) / (top - bottom);
+        let half = std::f64::consts::PI / sides;
+        // Within a face where they are edges.
+        let size = match sides > 24.0 {
+            true => [0.06, 0.03],
+            false => [1.2 * low * half.sin(), 0.03],
+        };
+        let expected = |y: f64| match low == high {
+            true => Expected {
+                exact: true,
+                round: Some((y, 1e-4)),
+            },
+            false => Expected {
+                exact: false,
+                round: Some((y, room(sides.min(48.0), low, high))),
+            },
+        };
+        // Away from the seam where the picture starts.
+        for quarter in [1.0, 2.0, 3.0] {
+            let face = (quarter * sides / 4.0).floor();
+            let angle = (face + 0.5) * 360.0 / sides;
+            let [first, second] = [0.3, 0.7].map(|share| bottom + share * (top - bottom));
+            let at = |y: f64| round_sign(angle, y, radius(y), sides, size);
+            let name = format!("{name}, face {face}");
+            let laid = laid_as_asked(&name, &plain, &plain, at(first), expected(first));
+            laid_as_asked(&name, &plain, &laid, at(second), expected(second));
+        }
+    }
+}
+
+/// The surface of the sign of that number, with its image.
+fn sign_surface(solid: &Solid, number: usize) -> Surface {
+    let surfaces = solid.surfaces(|_| None, &mut Budget::default()).unwrap();
+    let mut found = surfaces.into_iter();
+    let found = found.find(|(mark, _)| sign_of(*mark) == Some(number));
+    found.expect("the sign").1
+}
+
+fn places(surface: &Surface, triangle: [usize; 3]) -> [DVec3; 3] {
+    triangle.map(|at| surface.positions[at].as_dvec3())
+}
+
+/// Its least height: twice its area over its longest side.
+fn height_of([a, b, c]: [DVec3; 3]) -> f64 {
+    let longest = a.distance(b).max(b.distance(c)).max(c.distance(a));
+    (b - a).cross(c - a).length() / longest
+}
+
+/// The least height of the triangles of a surface, in metres.
+fn flattest(surface: &Surface) -> f64 {
+    let heights = corners(surface).map(|triangle| height_of(places(surface, triangle)));
+    heights.fold(f64::MAX, f64::min)
+}
+
+/// How the image of a sign goes in space, in each of its triangles large enough to be measured: the
+/// way that the whole width of it goes, along its right, and the whole height, down.
+fn stretches(surface: &Surface) -> Vec<(DVec3, DVec3)> {
+    let image = &surface.uv_sets[1];
+    let large = corners(surface).filter(|&triangle| height_of(places(surface, triangle)) > 5e-4);
+    large
+        .map(|triangle| {
+            let [a, b, c] = places(surface, triangle);
+            let [p, q, r] = triangle.map(|at| image[at].as_dvec2());
+            let (one, other) = (b - a, c - a);
+            let (s, u) = (q - p, r - p);
+            let det = s.x * u.y - u.x * s.y;
+            (
+                (one * u.y - other * s.y) / det,
+                (other * s.x - one * u.x) / det,
+            )
+        })
+        .collect()
+}
+
+/// How wide a surface is where the plane at the height `y` cuts it.
+fn wide_at(surface: &Surface, y: f64) -> f64 {
+    let of_one = |triangle: [usize; 3]| {
+        let at = places(surface, triangle);
+        let mut cut = Vec::new();
+        for side in 0..3 {
+            let (p, q) = (at[side], at[(side + 1) % 3]);
+            let (a, b) = (p.y - y, q.y - y);
+            if (a < 0.0) != (b < 0.0) {
+                cut.push(p.lerp(q, a / (a - b)));
+            }
+        }
+        match cut[..] {
+            [p, q] => p.distance(q),
+            _ => 0.0,
+        }
+    };
+    corners(surface).map(of_one).sum()
+}
+
+/// How a sign is expected in space.
+#[derive(Clone, Copy, Debug)]
+struct Expected {
+    /// As wide as asked in each of its triangles, its right across its top: on a flat face, and
+    /// round a turned shape whose radius does not change.
+    exact: bool,
+    /// Round a turned shape: its top along the rings, and at the height of its middle, as wide as
+    /// asked to within the room.
+    round: Option<(f64, f64)>,
+}
+
+const FLAT_FACE: Expected = Expected {
+    exact: true,
+    round: None,
+};
+
+/// A sign of `size`, measured in space: as high as asked everywhere, no lean, as wide as asked as
+/// expected.
+#[track_caller]
+fn measured(name: &str, surface: &Surface, size: [f64; 2], expected: Expected) {
+    let stretches = stretches(surface);
+    assert!(!stretches.is_empty(), "{name}: nothing to measure");
+    for (across, down) in stretches {
+        let high = across.cross(down).length() / across.length();
+        assert!(
+            (high - size[1]).abs() < 1e-3 * size[1],
+            "{name}: {high} high for {}",
+            size[1]
+        );
+        if expected.exact {
+            let wide = across.length();
+            assert!(
+                (wide - size[0]).abs() < 1e-3 * size[0],
+                "{name}: {wide} wide for {}",
+                size[0]
+            );
+            let lean = across.normalize().dot(down.normalize());
+            assert!(lean.abs() < 1e-3, "{name}: its sides lean by {lean}");
+        }
+        if expected.round.is_some() {
+            let lean = across.normalize().y;
+            assert!(lean.abs() < 1e-3, "{name}: its top leans by {lean}");
+        }
+    }
+    if let Some((y, room)) = expected.round {
+        let wide = wide_at(surface, y);
+        assert!(
+            (wide - size[0]).abs() < room,
+            "{name}: {wide} wide at its middle for {}",
+            size[0]
+        );
+    }
+}
+
+/// Laid as asked, the shape whole, no triangle without area in space, and the sign of that number
+/// measured.
+#[track_caller]
+fn laid_as_asked(name: &str, plain: &Solid, on: &Solid, asked: Sign, expected: Expected) -> Solid {
+    let laid = signed(on, asked);
+    let count = laid.marks().iter().filter(|&&mark| mark >= SIGNS).count();
+    let signs: f64 = (0..count)
+        .map(|number| area(&sign_surface(&laid, number)))
+        .sum();
+    let made = area(&sign_surface(&laid, count - 1));
+    let asked_area = asked.size[0] * asked.size[1];
+    assert!(
+        (made - asked_area).abs() < 0.3 * asked_area,
+        "{name}: {made}"
+    );
+    whole(name, plain, &laid, signs);
+    let thinnest = flattest(&seen(&laid));
+    assert!(thinnest > 1e-6, "{name}: a triangle {thinnest} m high");
+    measured(name, &sign_surface(&laid, count - 1), asked.size, expected);
+    laid
+}
+
+/// A pot, wider at its top, and a drum, along Y, their line ending on the axis, of that many sides.
+fn pot(sides: Option<f64>) -> Solid {
+    let line = [
+        [0.0, 0.0, 0.0],
+        [0.05, 0.0, 0.0],
+        [0.12, 0.2, 0.0],
+        [0.0, 0.2, 0.0],
+    ];
+    turned(&line, sides, Detail::Fine, &mut Budget::default()).unwrap()
+}
+
+fn drum_of(sides: Option<f64>) -> Solid {
+    let line = [
+        [0.0, -0.2, 0.0],
+        [0.2, -0.2, 0.0],
+        [0.2, 0.2, 0.0],
+        [0.0, 0.2, 0.0],
+    ];
+    turned(&line, sides, Detail::Fine, &mut Budget::default()).unwrap()
+}
+
+/// A sign at the height `y` of a turned shape, in the middle of the face round it at `angle`
+/// degrees, the radius of the shape being `radius` there and the faces `sides`, seen from the axis.
+fn round_sign(angle: f64, y: f64, radius: f64, sides: f64, size: [f64; 2]) -> Sign {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let out = radius * (std::f64::consts::PI / sides).cos();
+    sign([out * cos, y, out * sin], [cos, 0.0, sin], size)
+}
+
+/// The room of the width of a sign round a turned shape whose radius goes from `low` to `high`
+/// between two rings: a quarter of the difference between the widths of a face on them.
+fn room(sides: f64, low: f64, high: f64) -> f64 {
+    (std::f64::consts::PI / sides).sin() * (high - low).abs() / 2.0 + 2e-4
+}
+
+#[test]
+fn a_sign_on_a_lid_whose_line_ends_on_the_axis_is_laid() {
+    for (name, plain, top, radius) in [
+        ("drum", drum(), 0.2, 0.2),
+        ("drum of 12 sides", drum_of(Some(12.0)), 0.2, 0.2),
+        ("pot", pot(None), 0.2, 0.12),
+        ("pot of 12 sides", pot(Some(12.0)), 0.2, 0.12),
+        ("bottom of the pot", pot(None), 0.0, 0.05),
+    ] {
+        let way = if top > 0.0 { 1.0 } else { -1.0 };
+        for (middle, size) in [
+            ([0.0, 0.0], [0.6, 0.4]),
+            ([0.0, 0.0], [0.3, 0.6]),
+            ([0.2, -0.1], [0.4, 0.3]),
+            ([-0.3, 0.25], [0.2, 0.2]),
+        ] {
+            let (middle, size) = (middle.map(|at| at * radius), size.map(|at| at * radius));
+            let name = format!("{name}, {size:?} at {middle:?}");
+            let asked = sign([middle[0], top, middle[1]], [0.0, way, 0.0], size);
+            laid_as_asked(&name, &plain, &plain, asked, FLAT_FACE);
+        }
+    }
+}
+
+#[test]
+fn a_second_sign_is_as_wide_as_asked_over_a_first() {
+    // 52 sides: a room for 48 is wider.
+    let plain = pot(None);
+    let radius = |y: f64| 0.05 + 0.35 * y;
+    let room = room(48.0, 0.05, 0.12);
+    let at = |angle: f64, y: f64| round_sign(angle, y, radius(y), 52.0, [0.06, 0.03]);
+    let round = |y: f64| Expected {
+        exact: false,
+        round: Some((y, room)),
+    };
+    for (first, second) in [
+        (0.05, 0.15),
+        (0.15, 0.05),
+        (0.05, 0.1),
+        (0.1, 0.05),
+        (0.1, 0.15),
+    ] {
+        for angle in [86.0, 87.0, 88.8, 90.5, 92.8] {
+            let name = format!("pot, at {first} then at {second}, {angle} degrees round");
+            let laid = laid_as_asked(&name, &plain, &plain, at(angle, first), round(first));
+            laid_as_asked(&name, &plain, &laid, at(angle, second), round(second));
+        }
+    }
+    // After a cut.
+    for top in [0.12, 0.15, 0.19] {
+        let cut = plain.cut([0.0, top, 0.0], [0.0, 1.0, 0.0], 0, &mut Budget::default());
+        let cut = cut.unwrap().unwrap();
+        for y in [0.05, 0.09] {
+            if y + 0.015 > top {
+                continue;
+            }
+            let name = format!("pot cut at {top}, at {y}");
+            laid_as_asked(&name, &cut, &cut, at(88.8, y), round(y));
+        }
+    }
+}
+
+#[test]
+fn a_sign_round_a_turned_shape_of_few_sides_does_not_lean() {
+    // Straight, it is as asked on each face.
+    for sides in [6.0, 12.0] {
+        let plain = drum_of(Some(sides));
+        for (face, y) in [(1.0, 0.1), (2.0, -0.1), (4.0, 0.0)] {
+            let name = format!("drum of {sides} sides, face {face}, at {y}");
+            let angle = (face + 0.5) * 360.0 / sides;
+            let asked = round_sign(angle, y, 0.2, sides, [0.08, 0.05]);
+            let expected = Expected {
+                exact: true,
+                round: Some((y, 1e-4)),
+            };
+            laid_as_asked(&name, &plain, &plain, asked, expected);
+        }
+    }
+    // Wider at the top, it is as high as asked, its top along the rings.
+    let plain = pot(Some(12.0));
+    for y in [0.05, 0.1, 0.15] {
+        for face in [1.0, 2.0, 3.0] {
+            let name = format!("pot of 12 sides, face {face}, at {y}");
+            let angle = (face + 0.5) * 30.0;
+            let asked = round_sign(angle, y, 0.05 + 0.35 * y, 12.0, [0.03, 0.02]);
+            let expected = Expected {
+                exact: false,
+                round: Some((y, room(12.0, 0.05, 0.12))),
+            };
+            laid_as_asked(&name, &plain, &plain, asked, expected);
+        }
+    }
+    let line = [
+        [0.0, 0.0, 0.0],
+        [0.12, 0.0, 0.0],
+        [0.07, 0.3, 0.0],
+        [0.0, 0.3, 0.0],
+    ];
+    let foot = turned(&line, Some(6.0), Detail::Fine, &mut Budget::default()).unwrap();
+    for off in [0.0, 0.01, -0.01] {
+        let name = format!("six sides, off its middle by {off}");
+        let (sin, cos) = 30_f64.to_radians().sin_cos();
+        let out = 0.095 * cos;
+        let point = [out * cos - off * sin, 0.15, out * sin + off * cos];
+        let asked = sign(point, [cos, 0.0, sin], [0.03, 0.02]);
+        let expected = Expected {
+            exact: false,
+            round: Some((0.15, room(6.0, 0.07, 0.12))),
+        };
+        laid_as_asked(&name, &foot, &foot, asked, expected);
+    }
+}
+
+#[test]
+fn a_corner_near_a_side_leaves_no_triangle_without_area() {
+    let plain = crate_box();
+    for (point, width) in [([0.0, -0.2, -0.02], 0.03), ([-0.08, -0.2, 0.04], 0.02)] {
+        let name = format!("{point:?}");
+        let size = [width, width * 533.0 / 800.0];
+        let asked = sign(point, [0.0, -1.0, 0.0], size);
+        laid_as_asked(&name, &plain, &plain, asked, FLAT_FACE);
+    }
+}
+
+#[test]
+fn a_piece_too_thin_for_a_file_is_refused_with_how_far_to_go() {
+    let line = [
+        [0.0, 0.0, 0.0],
+        [0.02, 0.0, 0.0],
+        [0.02, 3.0, 0.0],
+        [0.0, 3.0, 0.0],
+    ];
+    let pole = turned(&line, None, Detail::Fine, &mut Budget::default()).unwrap();
+    let under_top = |gap: f64| sign([0.0, 3.0 - gap - 0.05, 0.02], [0.0, 0.0, 1.0], [0.03, 0.1]);
+    let thin = refused(&pole, under_top(1e-4));
+    assert!(thin.contains("too thin for a file"), "{thin}");
+    assert!(thin.contains("m or more from that point"), "{thin}");
+    let expected = Expected {
+        exact: true,
+        round: Some((3.0 - 0.01 - 0.05, 1e-4)),
+    };
+    laid_as_asked("a centimetre", &pole, &pole, under_top(0.01), expected);
+}
+
+#[test]
+fn a_label_all_round_says_what_helps() {
+    let plain = drum();
+    let surface = seen(&plain);
+    let mut rim: Vec<DVec3> = surface
+        .positions
+        .iter()
+        .map(|at| at.as_dvec3())
+        .filter(|at| (at.y - 0.2).abs() < 1e-6 && at.x.hypot(at.z) > 0.19)
+        .collect();
+    rim.sort_by(|a, b| a.z.atan2(a.x).total_cmp(&b.z.atan2(b.x)));
+    rim.dedup_by(|a, b| a.distance(*b) < 1e-6);
+    let next = rim.iter().cycle().skip(1);
+    let round: f64 = rim.iter().zip(next).map(|(a, b)| a.distance(*b)).sum();
+
+    let label = |width: f64| sign([-0.2, 0.0, 0.0], [-1.0, 0.0, 0.0], [width, 0.1]);
+    let all_round = refused(&plain, label(round));
+    assert!(all_round.contains("a little narrower"), "{all_round}");
+    let expected = Expected {
+        exact: true,
+        round: Some((0.0, 1e-3)),
+    };
+    laid_as_asked("narrower", &plain, &plain, label(round - 0.002), expected);
 }
