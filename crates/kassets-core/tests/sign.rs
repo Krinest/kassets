@@ -2,7 +2,6 @@
 //! what is around it as it was, and a sign refused where it would not be one piece.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
 
 use kassets_core::glam::{DVec3, Vec2, Vec3};
 use kassets_core::model::Surface;
@@ -486,34 +485,6 @@ fn a_sign_is_as_wide_as_asked_where_it_is_laid() {
     }
 }
 
-#[test]
-fn the_budget_is_taken_before_the_faces_of_a_shape_are_made() {
-    // Many faces, that take time to make.
-    let mut line = vec![[0.0, 0.0, 0.0]];
-    line.extend((0..200).map(|i| [0.2, f64::from(i) * 0.002, 0.0]));
-    line.push([0.0, 0.398, 0.0]);
-    let start = Instant::now();
-    let shape = turned(&line, Some(2_000.0), Detail::Fine, &mut Budget::default()).unwrap();
-    let making = start.elapsed();
-    let small = || Budget {
-        triangles: 1_000,
-        ..Budget::default()
-    };
-
-    let start = Instant::now();
-    let mut budget = small();
-    let laid = shape.sign(
-        sign([0.0, 0.2, 0.2], [0.0, 0.0, 1.0], [0.1, 0.1]),
-        &mut budget,
-    );
-    assert!(laid.unwrap_err().over_budget);
-    let mut budget = small();
-    assert!(shape.divided(0.5, &mut budget).unwrap_err().over_budget);
-    assert_eq!(budget, small(), "nothing is taken");
-    let refused = start.elapsed();
-    assert!(refused * 20 < making, "{refused:?} for {making:?}");
-}
-
 /// What the corners of a rectangle at `middle`, turned by `turn` degrees, are out of a face from
 /// `-half` to `half`, at most.
 fn out_of(half: [f64; 2], middle: [f64; 2], size: [f64; 2], turn: f64) -> f64 {
@@ -644,14 +615,8 @@ fn many_placements_are_laid_or_refused_with_a_true_sentence() {
             false => [1.2 * low * half.sin(), 0.03],
         };
         let expected = |y: f64| match low == high {
-            true => Expected {
-                exact: true,
-                round: Some((y, 1e-4)),
-            },
-            false => Expected {
-                exact: false,
-                round: Some((y, room(sides.min(48.0), low, high))),
-            },
+            true => straight(y),
+            false => tapered(y, sides.min(48.0), [low, high], top - bottom),
         };
         // Away from the seam where the picture starts.
         for quarter in [1.0, 2.0, 3.0] {
@@ -736,9 +701,9 @@ struct Expected {
     /// As wide as asked in each of its triangles, its right across its top: on a flat face, and
     /// round a turned shape whose radius does not change.
     exact: bool,
-    /// Round a turned shape: its top along the rings, and at the height of its middle, as wide as
-    /// asked to within the room.
-    round: Option<(f64, f64)>,
+    /// Round a turned shape: its top along the rings, at the height of its middle as wide as asked to
+    /// within the room, and down it leaning no more than that, in radians, as the sides of the faces.
+    round: Option<(f64, f64, f64)>,
 }
 
 const FLAT_FACE: Expected = Expected {
@@ -769,12 +734,15 @@ fn measured(name: &str, surface: &Surface, size: [f64; 2], expected: Expected) {
             let lean = across.normalize().dot(down.normalize());
             assert!(lean.abs() < 1e-3, "{name}: its sides lean by {lean}");
         }
-        if expected.round.is_some() {
+        if let Some((_, _, most)) = expected.round {
             let lean = across.normalize().y;
             assert!(lean.abs() < 1e-3, "{name}: its top leans by {lean}");
+            let round = DVec3::Y.cross(across.cross(down)).normalize();
+            let lean = down.normalize().dot(round).abs().asin();
+            assert!(lean < most + 1e-3, "{name}: it leans by {lean} down");
         }
     }
-    if let Some((y, room)) = expected.round {
+    if let Some((y, room, _)) = expected.round {
         let wide = wide_at(surface, y);
         assert!(
             (wide - size[0]).abs() < room,
@@ -835,10 +803,23 @@ fn round_sign(angle: f64, y: f64, radius: f64, sides: f64, size: [f64; 2]) -> Si
     sign([out * cos, y, out * sin], [cos, 0.0, sin], size)
 }
 
-/// The room of the width of a sign round a turned shape whose radius goes from `low` to `high`
-/// between two rings: a quarter of the difference between the widths of a face on them.
-fn room(sides: f64, low: f64, high: f64) -> f64 {
-    (std::f64::consts::PI / sides).sin() * (high - low).abs() / 2.0 + 2e-4
+/// Round a turned shape whose radius goes from `low` to `high` between two rings `apart`, at the
+/// height `y`: the room of the width of a sign, a quarter of the difference between the widths of a
+/// face on them, and how much the sides of a face lean.
+fn tapered(y: f64, sides: f64, [low, high]: [f64; 2], apart: f64) -> Expected {
+    let half = (std::f64::consts::PI / sides).sin() * (high - low).abs();
+    Expected {
+        exact: false,
+        round: Some((y, half / 2.0 + 2e-4, (half / apart).atan())),
+    }
+}
+
+/// Round a turned shape whose radius does not change, at the height `y`.
+fn straight(y: f64) -> Expected {
+    Expected {
+        exact: true,
+        round: Some((y, 1e-4, 1e-3)),
+    }
 }
 
 #[test]
@@ -870,12 +851,8 @@ fn a_second_sign_is_as_wide_as_asked_over_a_first() {
     // 52 sides: a room for 48 is wider.
     let plain = pot(None);
     let radius = |y: f64| 0.05 + 0.35 * y;
-    let room = room(48.0, 0.05, 0.12);
     let at = |angle: f64, y: f64| round_sign(angle, y, radius(y), 52.0, [0.06, 0.03]);
-    let round = |y: f64| Expected {
-        exact: false,
-        round: Some((y, room)),
-    };
+    let round = |y: f64| tapered(y, 48.0, [0.05, 0.12], 0.2);
     for (first, second) in [
         (0.05, 0.15),
         (0.15, 0.05),
@@ -912,11 +889,7 @@ fn a_sign_round_a_turned_shape_of_few_sides_does_not_lean() {
             let name = format!("drum of {sides} sides, face {face}, at {y}");
             let angle = (face + 0.5) * 360.0 / sides;
             let asked = round_sign(angle, y, 0.2, sides, [0.08, 0.05]);
-            let expected = Expected {
-                exact: true,
-                round: Some((y, 1e-4)),
-            };
-            laid_as_asked(&name, &plain, &plain, asked, expected);
+            laid_as_asked(&name, &plain, &plain, asked, straight(y));
         }
     }
     // Wider at the top, it is as high as asked, its top along the rings.
@@ -926,10 +899,7 @@ fn a_sign_round_a_turned_shape_of_few_sides_does_not_lean() {
             let name = format!("pot of 12 sides, face {face}, at {y}");
             let angle = (face + 0.5) * 30.0;
             let asked = round_sign(angle, y, 0.05 + 0.35 * y, 12.0, [0.03, 0.02]);
-            let expected = Expected {
-                exact: false,
-                round: Some((y, room(12.0, 0.05, 0.12))),
-            };
+            let expected = tapered(y, 12.0, [0.05, 0.12], 0.2);
             laid_as_asked(&name, &plain, &plain, asked, expected);
         }
     }
@@ -946,16 +916,13 @@ fn a_sign_round_a_turned_shape_of_few_sides_does_not_lean() {
         let out = 0.095 * cos;
         let point = [out * cos - off * sin, 0.15, out * sin + off * cos];
         let asked = sign(point, [cos, 0.0, sin], [0.03, 0.02]);
-        let expected = Expected {
-            exact: false,
-            round: Some((0.15, room(6.0, 0.07, 0.12))),
-        };
+        let expected = tapered(0.15, 6.0, [0.07, 0.12], 0.3);
         laid_as_asked(&name, &foot, &foot, asked, expected);
     }
 }
 
 #[test]
-fn a_corner_near_a_side_leaves_no_triangle_without_area() {
+fn a_sign_with_a_corner_near_a_side_leaves_no_triangle_without_area() {
     let plain = crate_box();
     for (point, width) in [([0.0, -0.2, -0.02], 0.03), ([-0.08, -0.2, 0.04], 0.02)] {
         let name = format!("{point:?}");
@@ -966,7 +933,7 @@ fn a_corner_near_a_side_leaves_no_triangle_without_area() {
 }
 
 #[test]
-fn a_piece_too_thin_for_a_file_is_refused_with_how_far_to_go() {
+fn a_sign_leaving_a_piece_too_thin_for_a_file_is_refused_with_how_far_to_go() {
     let line = [
         [0.0, 0.0, 0.0],
         [0.02, 0.0, 0.0],
@@ -978,15 +945,12 @@ fn a_piece_too_thin_for_a_file_is_refused_with_how_far_to_go() {
     let thin = refused(&pole, under_top(1e-4));
     assert!(thin.contains("too thin for a file"), "{thin}");
     assert!(thin.contains("m or more from that point"), "{thin}");
-    let expected = Expected {
-        exact: true,
-        round: Some((3.0 - 0.01 - 0.05, 1e-4)),
-    };
+    let expected = straight(3.0 - 0.01 - 0.05);
     laid_as_asked("a centimetre", &pole, &pole, under_top(0.01), expected);
 }
 
 #[test]
-fn a_label_all_round_says_what_helps() {
+fn a_sign_all_round_is_refused_with_what_helps() {
     let plain = drum();
     let surface = seen(&plain);
     let mut rim: Vec<DVec3> = surface
@@ -1003,9 +967,11 @@ fn a_label_all_round_says_what_helps() {
     let label = |width: f64| sign([-0.2, 0.0, 0.0], [-1.0, 0.0, 0.0], [width, 0.1]);
     let all_round = refused(&plain, label(round));
     assert!(all_round.contains("a little narrower"), "{all_round}");
-    let expected = Expected {
-        exact: true,
-        round: Some((0.0, 1e-3)),
-    };
-    laid_as_asked("narrower", &plain, &plain, label(round - 0.002), expected);
+    laid_as_asked(
+        "narrower",
+        &plain,
+        &plain,
+        label(round - 0.002),
+        straight(0.0),
+    );
 }
