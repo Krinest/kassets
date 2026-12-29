@@ -346,6 +346,7 @@ impl Solid {
             .ok()
             .and_then(|count| SIGNS.checked_add(count))
             .ok_or_else(|| Refusal::new("the shape has too many signs"))?;
+        budget.take_faces(self.geometry.triangles.len())?;
         let faced;
         let mesh = match &self.geometry.source {
             Source::Skin(skin) => {
@@ -354,7 +355,6 @@ impl Solid {
             }
             Source::Mesh(mesh) => mesh,
         };
-        budget.take_faces(mesh.faces())?;
         let place = &self.place;
         // Its top goes along the axis of a turned shape, or towards +Y, or towards -Z on a face that
         // looks up or down: in the world, as the shape is now.
@@ -370,6 +370,7 @@ impl Solid {
             turn: place::sin_cos(turn),
             ups,
             mirrored: place.is_mirrored(),
+            turned: self.made.is_turned,
             mark,
         };
         let (mesh, frame) = sign::lay(mesh, &asked, budget)?;
@@ -396,6 +397,21 @@ impl Solid {
     /// cut. How many it makes is taken from the budget before anything is made.
     pub fn divided(&self, length: f64, budget: &mut Budget) -> Result<Self, Refusal> {
         let length = size(format_args!("the length"), length)?;
+        let left = budget.triangles.min(Budget::MOST);
+        let over = |least: u64| {
+            let (least, left) = (grouped(least), grouped(left));
+            Refusal {
+                what: format!(
+                    "it would make {least} triangles at least, and {left} may still be made"
+                ),
+                over_budget: true,
+            }
+        };
+        // It makes as many as it has at least: known before its faces are made.
+        let has = self.geometry.triangles.len() as u64;
+        if has > left {
+            return Err(over(has));
+        }
         let faced;
         let mesh = match &self.geometry.source {
             Source::Skin(skin) => {
@@ -405,18 +421,9 @@ impl Solid {
             Source::Mesh(mesh) => mesh,
         };
         // Far over what is left, it is refused at once, before each row of each face is counted.
-        let (least, left) = (
-            mesh.divided_least(length),
-            budget.triangles.min(Budget::MOST),
-        );
+        let least = mesh.divided_least(length);
         if least > left {
-            let (least, left) = (grouped(least), grouped(left));
-            return Err(Refusal {
-                what: format!(
-                    "it would make {least} triangles at least, and {left} may still be made"
-                ),
-                over_budget: true,
-            });
+            return Err(over(least));
         }
         let count = mesh.divided_count(length);
         budget.take_faces(usize::try_from(count).unwrap_or(usize::MAX))?;

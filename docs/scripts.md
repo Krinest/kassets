@@ -473,14 +473,20 @@ for `width`. Its middle is where the line from `point` along `way` meets the sha
 - **It is laid on the picture of the shape**, in metres: flat on a face, around a turned shape as a label is. Its top
   goes along the axis of a turned shape, else up, else away on a face that looks up or down; `turn`, in degrees, turns
   it the other way to a clock as it is seen.
-- **Its material is that of the faces under it**, with the image for colour, on a second set of coordinates. Without
-  `picture` in `ka.model`, the image hides what is under it: its alpha is not looked at, and an export says so. A
-  model that asks for one picture with a sign is not laid yet, and it is said.
+- **Its width and its height are those of the surface where it is laid.** Around a turned shape that gets wider or
+  narrower under it, a bottle or a pot, the sign gets wider or narrower there with it.
+- **Its material is that of the faces under it**, with the image for colour, on a second set of coordinates, and it
+  hides what is under them: it is opaque even on a glass or a cutout, and only its relief, roughness and metal are
+  those of the surface. Without `picture` in `ka.model`, its alpha is not looked at, and an export says so. A model
+  that asks for one picture with a sign is not laid yet, and it is said.
+- **It may lie along an edge**, as high as a drum or as wide as a face, or beside another sign: the faces across take
+  the same points there, and keep their material, their normals and their picture.
 - **It is refused with a sentence** where it would not be one piece: over an edge, over the seam where the picture of
   the shape starts, over another sign, out of the shape. A shape is signed before [`:warp`](#a-shape-divided), which
-  bends the sign with the rest; a shape bent already is refused.
-- A run lays 1,000 signs at most. A sign takes as many triangles of the budget as the shape has, and 18 for each face
-  its outline crosses, before it is made.
+  bends the sign with the rest; a shape bent already is refused. An outline that passes nearer than a hundredth of a
+  millimetre to a point of the faces, without being on it, is refused too: a millimetre further, it is laid.
+- A run lays 1,000 signs at most. A sign takes as many triangles of the budget as the shape has, before its faces are
+  made, and 18 for each face its outline crosses or touches.
 
 #### A shape divided
 

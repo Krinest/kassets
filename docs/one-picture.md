@@ -297,6 +297,10 @@ A sign is then no more pixel for pixel, and `sign_texels` says it.
   around a `ka.turned`, along its axis. `turn` turns it by so many degrees, the other way to a clock as it is seen.
 - **The limit is `sign_texels`**: the smaller side of each sign, in texels, at least.
 
+What is laid today is the image, cut in the faces and drawn on a second set of coordinates. Not yet: a material in place
+of the image, the limit `sign_texels`, and the image pixel for pixel in the picture of the model. A model with a sign
+asks for no one picture yet, and it is said.
+
 ## What was measured
 
 The trial is commit `c50fb0e2` of the branch `trial/465-one-picture`, which is never merged:

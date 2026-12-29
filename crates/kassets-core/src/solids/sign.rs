@@ -5,16 +5,19 @@
 //! the image, whatever the faces are. The faces it covers are cut along it and nowhere else; those
 //! beside it keep their points, and a point that is added takes its place, its normal, its picture
 //! and what goes round there between those of the side or of the face it is on.
+//!
+//! Where the outline meets a side of a face is found once for that side, and both faces across it
+//! take the same points there: a corner of the rectangle on a side is one point, known as such. What
+//! is made is looked at where it was cut, and a doubt is a refusal, never a broken shape.
 
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
-use glam::{DVec2, DVec3, I64Vec3};
+use glam::{DVec2, DVec3};
 
-use super::caps::cut_holed;
 use super::mesh::{Mesh, ON};
 use super::skin::{Face, Vertex};
-use super::{Budget, NEAR, Refusal, Said};
+use super::{Budget, Refusal, Said};
 
 /// Farther than this from the shape, along its way, the point of a sign is not on it, in metres: the
 /// faces of a round shape are within a millimetre of its true curve.
@@ -24,6 +27,16 @@ const REACH: f64 = 0.01;
 const ALONG: f64 = std::f64::consts::FRAC_1_SQRT_2;
 /// The most triangles that one face crossed by the outline becomes, its outline and its holes cut.
 const MOST_PIECES: usize = 18;
+/// Nearer than this to a corner of the rectangle, a point of the shape is on it: it is then on both
+/// its lines, each nearer than [`ON`].
+const AT_CORNER: f64 = 2.0 * ON;
+/// Under this, in metres, a triangle has no height, and a point is on a side.
+const FLAT: f64 = 1e-9;
+/// Under this, twice the area of a triangle in square metres, it has none.
+const NO_AREA: f64 = 1e-12;
+/// The lines that each corner of the rectangle is on, from its upper right one the other way to a
+/// clock: 0 is its right, 1 its left, 2 its top and 3 its bottom.
+const CORNERS: [u8; 4] = [0b0101, 0b0110, 0b1010, 0b1001];
 
 /// What a sign asks, in the space of the points of the shape.
 pub(super) struct Asked {
@@ -38,12 +51,15 @@ pub(super) struct Asked {
     pub ups: Vec<DVec3>,
     /// Whether the place of the shape is that of a mirror: its right is then the other way.
     pub mirrored: bool,
+    /// Whether the shape is a `turned`, round its own Y.
+    pub turned: bool,
     /// That of its faces.
     pub mark: u32,
 }
 
-/// Where a sign lies on the picture of its shape, in metres: its image is the rectangle of `size`
-/// around `middle`, its right along `right` and its top along `up`.
+/// Where a sign lies on the picture of its shape: its image is the rectangle of `size` around
+/// `middle`, `right` and `up` being what a metre of the surface is on the picture there, along its
+/// right and its top.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Frame {
     middle: DVec2,
@@ -57,12 +73,20 @@ pub(super) struct Frame {
 }
 
 impl Frame {
+    /// Where a place of the picture of the shape is on the sign, in metres from its middle: along its
+    /// right, then along its top.
+    fn local(&self, uv: DVec2) -> DVec2 {
+        let at = uv - self.middle;
+        let whole = self.right.perp_dot(self.up);
+        DVec2::new(at.perp_dot(self.up), self.right.perp_dot(at)) / whole
+    }
+
     /// Where a place of the picture of the shape is on the image: from 0 to 1, from its upper left
     /// corner, V going down. Read in a mirror, the image would be: it is turned back.
     pub fn image(&self, uv: DVec2, mirrored: bool) -> DVec2 {
-        let at = uv - self.middle;
-        let across = 0.5 + at.dot(self.right) / self.size.x;
-        let down = 0.5 - at.dot(self.up) / self.size.y;
+        let at = self.local(uv);
+        let across = 0.5 + at.x / self.size.x;
+        let down = 0.5 - at.y / self.size.y;
         let across = if mirrored == self.mirrored {
             across
         } else {
@@ -85,101 +109,189 @@ impl Frame {
     }
 }
 
-/// The four sides of the rectangle, each one the line where a point is as far out as `half` along
-/// `across`. Out of it is more than 0.
+/// The rectangle of a sign in its own frame, from `-half` to `half`: its right along X, its top along
+/// Y, in metres of the surface where it is laid.
 struct Outline {
-    middle: DVec2,
-    across: [DVec2; 4],
-    half: [f64; 4],
+    frame: Frame,
+    half: DVec2,
+}
+
+/// A place where the outline meets a side of a face, by its share of the side from its lower point.
+#[derive(Clone, Copy, Debug)]
+struct Met {
+    share: f64,
+    at: Where,
+    lines: u8,
+}
+
+/// What of the outline meets a side there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Where {
+    Corner(usize),
+    Line(usize),
+}
+
+/// A point that laying a sign adds: a corner of the rectangle, or where a line of it meets the side
+/// between two points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Node {
+    Corner(usize),
+    Line(u32, u32, usize),
 }
 
 impl Outline {
-    /// How far out of the side `line` a place is. Nearer than [`ON`], it is on it.
-    fn out(&self, line: usize, uv: DVec2) -> f64 {
-        let out = (uv - self.middle).dot(self.across[line]) - self.half[line];
+    fn corner(&self, corner: usize) -> DVec2 {
+        let [x, y] = [[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]][corner];
+        self.half * DVec2::new(x, y)
+    }
+
+    /// How far out of a line a place is. Nearer than [`ON`], it is on it.
+    fn out(&self, line: usize, at: DVec2) -> f64 {
+        let along = line / 2;
+        let at = if line % 2 == 0 { at[along] } else { -at[along] };
+        let out = at - self.half[along];
         if out.abs() < ON { 0.0 } else { out }
     }
 
-    /// Where a side of a face goes through the rectangle, from its lower point `from` to its higher
-    /// one: the shares of it where it comes in and goes out, and the lines there. None when it does
-    /// not, or touches it at one place only.
-    fn within(&self, from: DVec2, to: DVec2) -> Option<Span> {
-        let mut span = Span {
-            from: 0.0,
-            to: 1.0,
-            line_from: None,
-            line_to: None,
-            along: None,
-        };
-        for line in 0..4 {
-            let (a, b) = (self.out(line, from), self.out(line, to));
-            if a > 0.0 && b > 0.0 {
-                return None;
-            }
-            if a == 0.0 && b == 0.0 {
-                span.along = Some(line);
-            } else if a > 0.0 {
-                let share = a / (a - b);
-                if share > span.from {
-                    (span.from, span.line_from) = (share, Some(line));
-                }
-            } else if b > 0.0 {
-                let share = a / (a - b);
-                if share < span.to {
-                    (span.to, span.line_to) = (share, Some(line));
-                }
+    fn is_in(&self, at: DVec2) -> bool {
+        (0..4).all(|line| self.out(line, at) <= 0.0)
+    }
+
+    /// A place of the picture in the frame of the sign: on a corner or on a line, when it is that
+    /// near.
+    fn snapped(&self, uv: DVec2) -> DVec2 {
+        let mut at = self.frame.local(uv);
+        if let Some(corner) = (0..4).find(|&corner| at.distance(self.corner(corner)) < AT_CORNER) {
+            return self.corner(corner);
+        }
+        for along in 0..2 {
+            if (at[along].abs() - self.half[along]).abs() < ON {
+                at[along] = self.half[along].copysign(at[along]);
             }
         }
-        (span.from < span.to).then_some(span)
+        at
+    }
+
+    /// The same place, set on the lines it was found on.
+    fn onto(&self, mut at: DVec2, lines: u8) -> DVec2 {
+        for line in (0..4).filter(|line| lines & 1 << line != 0) {
+            let along = line / 2;
+            let half = self.half[along];
+            at[along] = if line % 2 == 0 { half } else { -half };
+        }
+        at
+    }
+
+    /// Where the outline meets the side from `from` to `to`, in the frame, by their shares from
+    /// `from`, and whether some of the side is inside it. A corner nearer than [`ON`] to it is on it,
+    /// and so where it meets both lines of that corner.
+    fn met(&self, from: DVec2, to: DVec2) -> Result<(Vec<Met>, bool), Refusal> {
+        let way = to - from;
+        let long = way.length_squared();
+        let mut found = Vec::new();
+        if long == 0.0 {
+            return Ok((found, false));
+        }
+        for (corner, &lines) in CORNERS.iter().enumerate() {
+            let at = self.corner(corner);
+            if at == from || at == to {
+                continue;
+            }
+            let share = (at - from).dot(way) / long;
+            let off = way.perp_dot(at - from).abs() / long.sqrt();
+            if share > 0.0 && share < 1.0 && off < ON {
+                let at = Where::Corner(corner);
+                found.push(Met { share, at, lines });
+            }
+        }
+        let near = found.iter().fold(0, |lines, met| lines | met.lines);
+        for line in (0..4).filter(|line| near & 1 << line == 0) {
+            let (along, other) = (line / 2, 1 - line / 2);
+            let half = self.half[along];
+            let value = if line % 2 == 0 { half } else { -half };
+            let (a, b) = (from[along] - value, to[along] - value);
+            if !((a < 0.0 && b > 0.0) || (a > 0.0 && b < 0.0)) {
+                continue;
+            }
+            let share = a / (a - b);
+            let across = from[other] + share * way[other];
+            let half = self.half[other];
+            if across.abs() < half - ON {
+                let at = Where::Line(line);
+                found.push(Met {
+                    share,
+                    at,
+                    lines: 1 << line,
+                });
+            } else if across.abs() <= half + ON {
+                // As near to a corner, it would be on the side.
+                return Err(doubt());
+            }
+        }
+        found.sort_by(|one, other| one.share.total_cmp(&other.share));
+        let mut stops = vec![0.0];
+        stops.extend(found.iter().map(|met| met.share));
+        stops.push(1.0);
+        let inside = stops.windows(2).any(|pair| {
+            let at = from.lerp(to, (pair[0] + pair[1]) / 2.0);
+            (0..4).all(|line| self.out(line, at) < 0.0)
+        });
+        Ok((found, inside))
     }
 }
 
-/// The piece of a side that is in the rectangle.
-#[derive(Clone, Copy)]
-struct Span {
-    from: f64,
-    to: f64,
-    /// The lines it comes in and goes out by, when that is not at its ends.
-    line_from: Option<usize>,
-    line_to: Option<usize>,
-    /// The line it lies along, all of it.
-    along: Option<usize>,
+/// When what is made would be in doubt.
+fn doubt() -> Refusal {
+    Refusal::new("its outline cannot be cut in the faces there: move it by a millimetre")
 }
 
-impl Span {
-    /// The points it adds to its side, each with its share and its line.
-    fn added(&self) -> impl Iterator<Item = (f64, usize)> + use<> {
-        let from = self.line_from.filter(|_| self.from > 0.0);
-        let from = from.map(|line| (self.from, line));
-        let to = self.line_to.filter(|_| self.to < 1.0);
-        let to = to.map(|line| (self.to, line));
-        from.into_iter().chain(to)
-    }
-}
-
-/// A corner of a piece of a face: its point, its vertex and its place on the picture. `sides` are
-/// those of the face it is on, a bit each, and `lines` those of the rectangle.
+/// A corner of a piece of a face: its point, its vertex, its place in the frame of the sign, or on
+/// the face alone for one out of the piece of picture. `sides` are those of the face it is on, a bit
+/// each.
 #[derive(Clone, Copy, Debug)]
-struct Node {
+struct Piece {
     point: u32,
     spot: u32,
-    uv: DVec2,
+    at: DVec2,
     sides: u8,
-    lines: u8,
+    /// Where the outline meets a side of the face, found on the picture of this face.
+    is_met: bool,
 }
 
 /// What laying a sign makes, as it goes.
 struct Layer<'a> {
     mesh: &'a Mesh,
-    outline: Outline,
+    outline: &'a Outline,
+    region: &'a [bool],
+    twins: &'a HashMap<(u32, u32), usize>,
+    /// Where each vertex of the piece of picture is in the frame of the sign.
+    local: HashMap<u32, DVec2>,
+    /// Where the outline meets each side, by its two points, the lower first, with the vertices it
+    /// was found on.
+    sides: HashMap<(u32, u32), ((u32, u32), Vec<Met>)>,
+    /// The face that each corner of the rectangle is in, when it is neither at a point of the shape
+    /// nor on a side.
+    corner_in: [Option<usize>; 4],
     points: Vec<DVec3>,
     vertices: Vec<Vertex>,
-    /// The point where a side meets a line, by the two points of the side and the line; its vertex by
-    /// their vertices.
-    crossings: HashMap<(u32, u32, usize), u32>,
-    laid: HashMap<(u32, u32, usize), u32>,
-    /// The corners of the rectangle, by the two lines they are on: one face makes each.
-    corners: HashMap<(usize, usize), (u32, u32)>,
+    nodes: HashMap<Node, u32>,
+    /// The vertex of each node on a side, by the vertices of that side.
+    laid: HashMap<(u32, u32, Node), u32>,
+    corners: [Option<u32>; 4],
+    /// The sides of faces that no face goes along the other way, from point to point.
+    rims: HashSet<(u32, u32)>,
+}
+
+/// How a face is made again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Kept,
+    /// All in the rectangle.
+    Inside,
+    /// Crossed by its outline, or with points on a side.
+    Crossed,
+    /// Out of the piece of picture, with points on a side that the face across has.
+    Patched,
 }
 
 /// Lays a sign on a shape of plain triangles. Refused when it is not on one piece of its picture:
@@ -191,21 +303,14 @@ pub(super) fn lay(
     budget: &mut Budget,
 ) -> Result<(Mesh, Frame), Refusal> {
     let faces = &mesh.faces;
-    let hit = hit(mesh, asked.point, asked.way)?;
-    let (on, shares) = hit;
+    let (on, shares) = hit(mesh, asked.point, asked.way)?;
     let face = &faces[on];
     if super::sign_of(face.mark).is_some() {
         return Err(Refusal::new("it is laid over another sign"));
     }
     let uv = |corner: usize| mesh.vertices[face.spots[corner] as usize].uv;
     let middle = uv(0) * shares[0] + uv(1) * shares[1] + uv(2) * shares[2];
-    let (right, up) = axes(mesh, face, asked)?;
-    let half = asked.size / 2.0;
-    let outline = Outline {
-        middle,
-        across: [right, -right, up, -up],
-        half: [half.x, half.x, half.y, half.y],
-    };
+    let (right, up) = axes(mesh, face, shares, asked)?;
     let frame = Frame {
         middle,
         right,
@@ -214,47 +319,66 @@ pub(super) fn lay(
         mirrored: asked.mirrored,
         under: face.mark,
     };
+    let outline = Outline {
+        frame,
+        half: asked.size / 2.0,
+    };
 
     let twins = twins(faces);
     let region = region(mesh, on, &twins);
+    let mut local = HashMap::new();
+    for (index, face) in faces.iter().enumerate() {
+        if region[index] {
+            for spot in face.spots {
+                let uv = mesh.vertices[spot as usize].uv;
+                local.entry(spot).or_insert_with(|| outline.snapped(uv));
+            }
+        }
+    }
     let mut layer = Layer {
         mesh,
-        outline,
+        outline: &outline,
+        region: &region,
+        twins: &twins,
+        local,
+        sides: HashMap::new(),
+        corner_in: [None; 4],
         points: mesh.points.clone(),
         vertices: mesh.vertices.clone(),
-        crossings: HashMap::new(),
+        nodes: HashMap::new(),
         laid: HashMap::new(),
-        corners: HashMap::new(),
+        corners: [None; 4],
+        rims: HashSet::new(),
     };
-    layer.no_edge_under(&region, &twins)?;
+    layer.meet()?;
+    layer.place_corners()?;
 
-    // How each face of it is made again: a face that the outline does not cross keeps itself.
-    let mut crossed = 0_usize;
-    let mut kinds = vec![Kind::Kept; faces.len()];
+    let kinds: Vec<Kind> = (0..faces.len()).map(|index| layer.kind(index)).collect();
+    let changed = kinds
+        .iter()
+        .filter(|kind| matches!(kind, Kind::Crossed | Kind::Patched))
+        .count();
+    budget.take_faces(changed.saturating_mul(MOST_PIECES))?;
+    let mut made: Vec<Face> = Vec::with_capacity(faces.len() + changed * MOST_PIECES);
+    let mut new = Vec::new();
     let mut covered = 0.0;
-    for (index, face) in faces.iter().enumerate() {
-        if !region[index] {
-            continue;
-        }
-        let kind = layer.kind(face);
-        if let Kind::Inside(area) = kind {
-            covered += area;
-        }
-        crossed += usize::from(matches!(kind, Kind::Crossed));
-        kinds[index] = kind;
-    }
-    budget.take_faces(crossed.saturating_mul(MOST_PIECES))?;
-    let made_most = faces.len() + crossed * MOST_PIECES;
-    let first_new = layer.points.len();
-    let mut made: Vec<Face> = Vec::with_capacity(made_most);
-    for (face, kind) in faces.iter().zip(&kinds) {
+    for (index, (face, kind)) in faces.iter().zip(&kinds).enumerate() {
+        let before = made.len();
         match kind {
             Kind::Kept => made.push(face.clone()),
-            Kind::Inside(_) => made.push(Face {
-                mark: asked.mark,
-                ..face.clone()
-            }),
-            Kind::Crossed => covered += layer.cut(face, asked.mark, &mut made)?,
+            Kind::Inside => {
+                let at = face.spots.map(|spot| layer.local[&spot]);
+                covered += area(&at).abs() / 2.0;
+                made.push(Face {
+                    mark: asked.mark,
+                    ..face.clone()
+                });
+            }
+            Kind::Crossed => covered += layer.cut(index, asked.mark, &mut made)?,
+            Kind::Patched => layer.patch(index, &mut made)?,
+        }
+        if matches!(kind, Kind::Crossed | Kind::Patched) {
+            new.extend(before..made.len());
         }
     }
     let whole = asked.size.x * asked.size.y;
@@ -267,12 +391,10 @@ pub(super) fn lay(
             "the picture of the shape goes over itself there",
         ));
     }
+    layer.check(&made, &new)?;
     let Layer {
-        mut points,
-        mut vertices,
-        ..
+        points, vertices, ..
     } = layer;
-    weld(&mut points, &mut vertices, &mut made, first_new);
     let mut laid = Mesh::new(&points, &vertices, made, mesh.is_open);
     laid.cuts = mesh.cuts;
     Ok((laid, frame))
@@ -321,8 +443,14 @@ fn hit(mesh: &Mesh, point: DVec3, way: DVec3) -> Result<(usize, [f64; 3]), Refus
     }
 }
 
-/// Its right and its top on the picture of the face it is laid on, of length 1 and square.
-fn axes(mesh: &Mesh, face: &Face, asked: &Asked) -> Result<(DVec2, DVec2), Refusal> {
+/// What a metre of the surface along its right and along its top is on the picture of the face it is
+/// laid on, at its point.
+fn axes(
+    mesh: &Mesh,
+    face: &Face,
+    shares: [f64; 3],
+    asked: &Asked,
+) -> Result<(DVec2, DVec2), Refusal> {
     let normal = face.area.normalize();
     let up = asked
         .ups
@@ -348,13 +476,40 @@ fn axes(mesh: &Mesh, face: &Face, asked: &Asked) -> Result<(DVec2, DVec2), Refus
         let (k, l) = ((tt * x - ot * y) / det, (oo * y - ot * x) / det);
         (q - p) * k + (r - p) * l
     };
-    let no_picture = || Refusal::new("the shape has no picture where it is laid");
-    let right = on_picture(right).try_normalize().ok_or_else(no_picture)?;
-    let up = on_picture(up);
-    let up = (up - right * up.dot(right))
-        .try_normalize()
-        .ok_or_else(no_picture)?;
+    let round = if asked.turned {
+        ring_scale(mesh, face, shares)
+    } else {
+        1.0
+    };
+    let scaled = |way: DVec2| DVec2::new(way.x * round, way.y);
+    let (right, up) = (scaled(on_picture(right)), scaled(on_picture(up)));
+    let whole = right.perp_dot(up).abs();
+    // Not a number either, on a face of no area.
+    if !whole.is_finite() || whole <= FLAT * right.length() * up.length() {
+        return Err(Refusal::new("the shape has no picture where it is laid"));
+    }
     Ok((right, up))
+}
+
+/// Round a turned shape, the picture is laid by the mean of its rings: U is as long on each of them,
+/// and is longer than the surface where it is narrower. A face has that of the ring of one of its
+/// sides: how much more there is at the point, by their distances to the axis.
+fn ring_scale(mesh: &Mesh, face: &Face, shares: [f64; 3]) -> f64 {
+    let out = |point: u32| {
+        let at = mesh.points[point as usize];
+        DVec2::new(at.x, at.z).length()
+    };
+    for side in 0..3 {
+        let (next, other) = ((side + 1) % 3, (side + 2) % 3);
+        let [a, b] = [side, next].map(|corner| mesh.vertices[face.spots[corner] as usize]);
+        if a.around > 0.0 && a.uv.y == b.uv.y && a.uv.x != b.uv.x {
+            let ring = out(face.points[side]);
+            let here =
+                (shares[side] + shares[next]) * ring + shares[other] * out(face.points[other]);
+            return if here > 0.0 { ring / here } else { 1.0 };
+        }
+    }
+    1.0
 }
 
 /// The face and the side that each side of a face meets going the other way, by its two points.
@@ -405,322 +560,163 @@ fn region(mesh: &Mesh, from: usize, twins: &HashMap<(u32, u32), usize>) -> Vec<b
     region
 }
 
-/// How a face of the piece of picture is made again.
-#[derive(Clone, Copy)]
-enum Kind {
-    Kept,
-    /// All in the rectangle, of this area on the picture.
-    Inside(f64),
-    /// Crossed by its outline, or given a point on a side by the face across.
-    Crossed,
+/// The corners of a side of a face, the one of the lower point first.
+fn ends(face: &Face, side: usize) -> (usize, usize) {
+    let next = (side + 1) % 3;
+    if face.points[side] < face.points[next] {
+        (side, next)
+    } else {
+        (next, side)
+    }
 }
 
 impl Layer<'_> {
-    fn uv(&self, spot: u32) -> DVec2 {
-        self.vertices[spot as usize].uv
-    }
-
-    fn kind(&self, face: &Face) -> Kind {
-        let uv = face.spots.map(|spot| self.uv(spot));
-        let mut is_inside = true;
-        for side in 0..3 {
-            let (a, b) = (side, (side + 1) % 3);
-            let (from, to) = if face.points[a] < face.points[b] {
-                (uv[a], uv[b])
-            } else {
-                (uv[b], uv[a])
-            };
-            match self.outline.within(from, to) {
-                Some(span) if span.added().next().is_some() => return Kind::Crossed,
-                Some(span) => is_inside &= span.from == 0.0 && span.to == 1.0,
-                None => is_inside = false,
-            }
-        }
-        if is_inside {
-            return Kind::Inside(area(&uv).abs() / 2.0);
-        }
-        // Its corners are out, and the rectangle may be inside it.
-        let middle = self.outline.middle;
-        if is_in_triangle(uv, middle) {
-            Kind::Crossed
-        } else {
-            Kind::Kept
-        }
-    }
-
-    /// The sides where the picture has a seam, or where the shape ends, are not crossed by the
-    /// outline nor in it: there, the sign would not be one piece. It may lie along one.
-    fn no_edge_under(
-        &self,
-        region: &[bool],
-        twins: &HashMap<(u32, u32), usize>,
-    ) -> Result<(), Refusal> {
-        for (index, face) in self.mesh.faces.iter().enumerate() {
-            if !region[index] {
+    /// Where the outline meets each side of the piece of picture. A side where the picture has a
+    /// seam, or where the shape ends, is not crossed: there, the sign would not be one piece. It may
+    /// go along one, or touch it, and the face across then has the same points.
+    fn meet(&mut self) -> Result<(), Refusal> {
+        let mesh = self.mesh;
+        for (index, face) in mesh.faces.iter().enumerate() {
+            if !self.region[index] {
                 continue;
             }
             for side in 0..3 {
-                if across(self.mesh, twins, face, side).is_some() {
+                let (low, high) = ends(face, side);
+                let spots = (face.spots[low], face.spots[high]);
+                let (from, to) = (self.local[&spots.0], self.local[&spots.1]);
+                let (mets, inside) = self.outline.met(from, to)?;
+                if inside && across(mesh, self.twins, face, side).is_none() {
+                    return Err(self.over(face, side));
+                }
+                if mets.is_empty() {
                     continue;
                 }
-                let (a, b) = (side, (side + 1) % 3);
-                let (low, high) = if face.points[a] < face.points[b] {
-                    (a, b)
-                } else {
-                    (b, a)
-                };
-                let (from, to) = (self.uv(face.spots[low]), self.uv(face.spots[high]));
-                let Some(span) = self.outline.within(from, to) else {
-                    continue;
-                };
-                let is_along = span.along.is_some() && span.from == 0.0 && span.to == 1.0;
-                if is_along {
-                    continue;
+                match self.sides.entry((face.points[low], face.points[high])) {
+                    Entry::Vacant(new) => {
+                        new.insert((spots, mets));
+                    }
+                    // Both sides of a seam would be under the sign.
+                    Entry::Occupied(known) if known.get().0 != spots => return Err(doubt()),
+                    Entry::Occupied(_) => {}
                 }
-                let (p, q) = (face.points[a], face.points[b]);
-                let Some(&twin) = twins.get(&(q, p)) else {
-                    return Err(Refusal::new("it goes out of the shape"));
-                };
-                let other = &self.mesh.faces[twin / 3];
-                let normal = |face: &Face, corner: usize| {
-                    self.mesh.vertices[face.spots[corner] as usize].normal
-                };
-                let at = twin % 3;
-                let is_smooth = other.mark == face.mark
-                    && normal(other, at) == normal(face, b)
-                    && normal(other, (at + 1) % 3) == normal(face, a);
-                return Err(Refusal::new(if super::sign_of(other.mark).is_some() {
-                    "it goes over another sign"
-                } else if is_smooth {
-                    "it goes over the seam where the picture of the shape starts"
-                } else {
-                    "it goes over an edge of the shape"
-                }));
             }
         }
         Ok(())
     }
 
-    /// A face crossed by the outline: what is in the rectangle is of `mark`, what is out keeps its
-    /// own, and the points along its sides are those that the face across has. Gives the area of
-    /// what is in, on the picture.
-    fn cut(&mut self, face: &Face, mark: u32, made: &mut Vec<Face>) -> Result<f64, Refusal> {
-        let uv = face.spots.map(|spot| self.uv(spot));
-        let turns = area(&uv).signum();
-        let turns = if turns == 0.0 { 1.0 } else { turns };
-
-        // The points along each side, from its corner to the next, with their shares that way.
-        let mut along: [Vec<(f64, Node)>; 3] = Default::default();
-        let mut spans: [Option<Span>; 3] = [None; 3];
-        for side in 0..3 {
-            let (a, b) = (side, (side + 1) % 3);
-            let is_up = face.points[a] < face.points[b];
-            let (low, high) = if is_up {
-                (uv[a], uv[b])
-            } else {
-                (uv[b], uv[a])
-            };
-            let Some(span) = self.outline.within(low, high) else {
-                continue;
-            };
-            spans[side] = Some(span);
-            for (share, line) in span.added() {
-                let node = self.on_side(face, side, line);
-                let share = if is_up { share } else { 1.0 - share };
-                along[side].push((share, node));
-            }
-            along[side].sort_by(|x, y| x.0.total_cmp(&y.0));
-        }
-
-        // What is in: the face cut by each line in turn.
-        let mut inside: Vec<Node> = (0..3)
-            .map(|corner| Node {
-                point: face.points[corner],
-                spot: face.spots[corner],
-                uv: uv[corner],
-                sides: 1 << corner | 1 << ((corner + 2) % 3),
-                lines: self.lines_at(uv[corner]),
-            })
-            .collect();
-        for line in 0..4 {
-            if inside.len() < 3 {
-                break;
-            }
-            let mut kept = Vec::with_capacity(inside.len() + 1);
-            for at in 0..inside.len() {
-                let (here, next) = (inside[at], inside[(at + 1) % inside.len()]);
-                let (a, b) = (self.out_of(line, &here), self.out_of(line, &next));
-                if a <= 0.0 {
-                    kept.push(here);
-                }
-                if (a < 0.0 && b > 0.0) || (a > 0.0 && b < 0.0) {
-                    kept.push(self.crossing(face, here, next, line));
-                }
-            }
-            inside = kept;
-        }
-        let inside_uv: Vec<DVec2> = inside.iter().map(|node| node.uv).collect();
-        let in_area = area_of(&inside_uv) * turns;
-        if inside.len() < 3 || in_area <= ON * ON {
-            inside.clear();
-        }
-
-        // What is out: the sides of the face out of the rectangle, and those of what is in that are
-        // not on a side of the face, the other way.
-        let corner = |at: usize| Node {
-            point: face.points[at],
-            spot: face.spots[at],
-            uv: uv[at],
-            sides: 1 << at | 1 << ((at + 2) % 3),
-            lines: 0,
+    /// Why a side that the outline crosses cannot be.
+    fn over(&self, face: &Face, side: usize) -> Refusal {
+        let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
+        let Some(&twin) = self.twins.get(&(q, p)) else {
+            return Refusal::new("it goes out of the shape");
         };
-        let mut edges: Vec<(Node, Node)> = Vec::new();
-        for side in 0..3 {
-            let mut nodes = vec![(0.0, corner(side))];
-            nodes.extend(along[side].iter().copied());
-            nodes.push((1.0, corner((side + 1) % 3)));
-            let is_up = face.points[side] < face.points[(side + 1) % 3];
-            for pair in nodes.windows(2) {
-                let (from, to) = (pair[0], pair[1]);
-                let half = (from.0 + to.0) / 2.0;
-                let half = if is_up { half } else { 1.0 - half };
-                let is_in = !inside.is_empty()
-                    && spans[side].is_some_and(|span| span.from < half && half < span.to);
-                if !is_in {
-                    edges.push((from.1, to.1));
-                }
-            }
-        }
-        for at in 0..inside.len() {
-            let (here, next) = (inside[at], inside[(at + 1) % inside.len()]);
-            if here.sides & next.sides == 0 {
-                edges.push((next, here));
-            }
-        }
-
-        // Its triangles, of its mark, then those of what is in.
-        let before = made.len();
-        for (outline, holes) in loops(&edges, turns) {
-            let mut nodes = outline;
-            let mut ends = vec![nodes.len()];
-            for hole in holes {
-                nodes.extend(hole);
-                ends.push(nodes.len());
-            }
-            let flat: Vec<DVec2> = nodes.iter().map(|node| node.uv).collect();
-            let triangles = cut_holed(&flat, &ends)
-                .ok_or_else(|| Refusal::new("its outline cannot be cut in the faces there"))?;
-            for triangle in triangles {
-                self.add(face, triangle.map(|at| nodes[at]), face.mark, turns, made);
-            }
-        }
-        for at in 1..inside.len().saturating_sub(1) {
-            let triangle = [inside[0], inside[at], inside[at + 1]];
-            self.add(face, triangle, mark, turns, made);
-        }
-        if made.len() - before > MOST_PIECES {
-            return Err(Refusal::new("its outline cannot be cut in the faces there"));
-        }
-        Ok(if inside.is_empty() {
-            0.0
+        let other = &self.mesh.faces[twin / 3];
+        let normal =
+            |face: &Face, corner: usize| self.mesh.vertices[face.spots[corner] as usize].normal;
+        let at = twin % 3;
+        let is_smooth = other.mark == face.mark
+            && normal(other, at) == normal(face, (side + 1) % 3)
+            && normal(other, (at + 1) % 3) == normal(face, side);
+        Refusal::new(if super::sign_of(other.mark).is_some() {
+            "it goes over another sign"
+        } else if is_smooth {
+            "it goes over the seam where the picture of the shape starts"
         } else {
-            in_area / 2.0
+            "it goes over an edge of the shape"
         })
     }
 
-    /// A triangle of a piece of a face, turned as the face is. A side is round where it is on a side
-    /// of the face that is round; inside the face, whether it is smooth is found again if it is moved.
-    fn add(&self, face: &Face, nodes: [Node; 3], mark: u32, turns: f64, made: &mut Vec<Face>) {
-        let [a, b, c] = nodes.map(|node| node.point);
-        if a == b || b == c || c == a {
-            return;
-        }
-        let uv = nodes.map(|node| node.uv);
-        let nodes = if area(&uv) * turns < 0.0 {
-            [nodes[0], nodes[2], nodes[1]]
-        } else {
-            nodes
-        };
-        let round = [0, 1, 2].map(|at| {
-            let common = nodes[at].sides & nodes[(at + 1) % 3].sides;
-            common != 0 && face.round[common.trailing_zeros() as usize]
-        });
-        made.push(Face {
-            points: nodes.map(|node| node.point),
-            spots: nodes.map(|node| node.spot),
-            round,
-            area: DVec3::ZERO,
-            is_half: false,
-            cut: face.cut,
-            mark,
-        });
-    }
-
-    /// How far out of a line a corner of a piece is: 0 when it was made on it.
-    fn out_of(&self, line: usize, node: &Node) -> f64 {
-        if node.lines & 1 << line != 0 {
-            0.0
-        } else {
-            self.outline.out(line, node.uv)
-        }
-    }
-
-    /// The lines of the rectangle that a place is on.
-    fn lines_at(&self, uv: DVec2) -> u8 {
-        (0..4).fold(0, |lines, line| {
-            if self.outline.out(line, uv) == 0.0 {
-                lines | 1 << line
-            } else {
-                lines
+    /// Where each corner of the rectangle is: at a point of the shape, on a side, or in a face. In
+    /// one place only.
+    fn place_corners(&mut self) -> Result<(), Refusal> {
+        let mesh = self.mesh;
+        let faces = &mesh.faces;
+        let mut corner_in = [None; 4];
+        for (corner, found) in corner_in.iter_mut().enumerate() {
+            let at = self.outline.corner(corner);
+            let mets = self.sides.values().flat_map(|(_, mets)| mets);
+            let on_sides = mets.filter(|met| met.at == Where::Corner(corner)).count();
+            let mut points = HashSet::new();
+            for (index, face) in faces.iter().enumerate() {
+                for (point, spot) in face.points.iter().zip(face.spots) {
+                    if self.region[index] && self.local[&spot] == at {
+                        points.insert(*point);
+                    }
+                }
             }
-        })
-    }
-
-    /// Where a line cuts a piece of a face, from `here` to `next`: on a side of the face, where the
-    /// face across finds it too; or a corner of the rectangle.
-    fn crossing(&mut self, face: &Face, here: Node, next: Node, line: usize) -> Node {
-        let sides = here.sides & next.sides;
-        if sides != 0 {
-            return self.on_side(face, sides.trailing_zeros() as usize, line);
+            match on_sides + points.len() {
+                0 => {}
+                1 => continue,
+                _ => return Err(doubt()),
+            }
+            let mut inside = (0..faces.len()).filter(|&index| {
+                let corners = faces[index]
+                    .spots
+                    .map(|spot| self.local.get(&spot).copied());
+                self.region[index] && is_strictly_in(corners.map(Option::unwrap_or_default), at)
+            });
+            let Some(face) = inside.next() else {
+                return Err(Refusal::new("it goes out of the shape"));
+            };
+            if inside.next().is_some() {
+                return Err(doubt());
+            }
+            *found = Some(face);
         }
-        let lines = here.lines & next.lines;
-        let other = if lines != 0 {
-            lines.trailing_zeros() as usize
-        } else {
-            // A piece of a face has no other side: this is never reached.
-            line
-        };
-        self.corner(face, other, line)
+        self.corner_in = corner_in;
+        Ok(())
     }
 
-    /// The point where a line meets a side of a face, from its lower point: one for the faces on both
-    /// sides of it, to the last bit.
-    fn on_side(&mut self, face: &Face, side: usize, line: usize) -> Node {
-        let (a, b) = (side, (side + 1) % 3);
-        let (low, high) = if face.points[a] < face.points[b] {
-            (a, b)
-        } else {
-            (b, a)
+    fn met_at(&self, face: &Face, side: usize) -> bool {
+        let (low, high) = ends(face, side);
+        let key = (face.points[low], face.points[high]);
+        self.sides.contains_key(&key)
+    }
+
+    fn kind(&self, index: usize) -> Kind {
+        let face = &self.mesh.faces[index];
+        let is_met = (0..3).any(|side| self.met_at(face, side));
+        if !self.region[index] {
+            return if is_met { Kind::Patched } else { Kind::Kept };
+        }
+        if is_met || self.corner_in.contains(&Some(index)) {
+            return Kind::Crossed;
+        }
+        // Nothing crosses its sides: it is all in or all out.
+        let is_in = face.spots.iter().all(|spot| {
+            let at = self.local[spot];
+            self.outline.is_in(at)
+        });
+        if is_in { Kind::Inside } else { Kind::Kept }
+    }
+
+    /// The point of a node on a side, made once.
+    fn node_point(&mut self, key: (u32, u32), met: Met) -> u32 {
+        let node = match met.at {
+            Where::Corner(corner) => Node::Corner(corner),
+            Where::Line(line) => Node::Line(key.0, key.1, line),
         };
-        let (p, q) = (face.points[low], face.points[high]);
-        let (s, t) = (face.spots[low], face.spots[high]);
-        let (from, to) = (
-            self.outline.out(line, self.uv(s)),
-            self.outline.out(line, self.uv(t)),
-        );
-        let share = from / (from - to);
-        let point = match self.crossings.entry((p, q, line)) {
+        match self.nodes.entry(node) {
             Entry::Occupied(known) => *known.get(),
             Entry::Vacant(new) => {
-                let place = self.points[p as usize].lerp(self.points[q as usize], share);
-                self.points.push(place);
+                let [p, q] = [key.0, key.1].map(|point| self.points[point as usize]);
+                self.points.push(p.lerp(q, met.share));
                 *new.insert(self.points.len() as u32 - 1)
             }
+        }
+    }
+
+    /// Its vertex on the side between two vertices: what it has is between theirs.
+    fn node_spot(&mut self, spots: (u32, u32), key: (u32, u32), met: Met, point: u32) -> u32 {
+        let node = match met.at {
+            Where::Corner(corner) => Node::Corner(corner),
+            Where::Line(line) => Node::Line(key.0, key.1, line),
         };
-        let spot = match self.laid.entry((s, t, line)) {
+        match self.laid.entry((spots.0, spots.1, node)) {
             Entry::Occupied(known) => *known.get(),
             Entry::Vacant(new) => {
-                let (s, t) = (self.vertices[s as usize], self.vertices[t as usize]);
+                let [s, t] = [spots.0, spots.1].map(|spot| self.vertices[spot as usize]);
+                let share = met.share;
                 self.vertices.push(Vertex {
                     place: self.points[point as usize],
                     normal: s.normal.lerp(t.normal, share).normalize_or(s.normal),
@@ -729,115 +725,423 @@ impl Layer<'_> {
                 });
                 *new.insert(self.vertices.len() as u32 - 1)
             }
-        };
-        Node {
-            point,
-            spot,
-            uv: self.uv(spot),
-            sides: 1 << side,
-            lines: 1 << line,
         }
     }
 
-    /// A corner of the rectangle, inside a face: what it has is that of the face there.
-    fn corner(&mut self, face: &Face, one: usize, other: usize) -> Node {
-        let key = (one.min(other), one.max(other));
-        let lines = 1 << one | 1 << other;
-        if let Some(&(point, spot)) = self.corners.get(&key) {
-            return Node {
-                point,
-                spot,
-                uv: self.uv(spot),
-                sides: 0,
-                lines,
-            };
-        }
-        let outline = &self.outline;
-        // Where both lines are: along the one, as far as the other says.
-        let at = |line: usize| outline.across[line] * outline.half[line];
-        let uv = outline.middle + at(one) + at(other);
-        let corners = face.spots.map(|spot| self.vertices[spot as usize]);
-        let shares = shares(corners.map(|corner| corner.uv), uv);
-        let mix = |of: fn(&Vertex) -> DVec3| {
-            corners
-                .iter()
-                .zip(shares)
-                .map(|(corner, share)| of(corner) * share)
-                .sum::<DVec3>()
+    /// A face with the points of its sides, in its order: in the frame of the sign when it is in
+    /// the piece of picture, or on a triangle of its own.
+    fn ring(&mut self, face: &Face, is_own: bool) -> Vec<Piece> {
+        let at: [DVec2; 3] = if is_own {
+            face.spots.map(|spot| self.local[&spot])
+        } else {
+            [DVec2::ZERO, DVec2::X, DVec2::Y]
         };
-        let place = mix(|vertex| vertex.place);
-        let normal = mix(|vertex| vertex.normal).normalize_or(corners[0].normal);
-        let around = corners
-            .iter()
-            .zip(shares)
-            .map(|(corner, share)| corner.around * share)
-            .sum();
-        self.points.push(place);
-        self.vertices.push(Vertex {
-            place,
-            normal,
-            uv,
-            around,
-        });
-        let (point, spot) = (self.points.len() as u32 - 1, self.vertices.len() as u32 - 1);
-        self.corners.insert(key, (point, spot));
-        Node {
+        let mut ring = Vec::with_capacity(9);
+        for corner in 0..3 {
+            let next = (corner + 1) % 3;
+            ring.push(Piece {
+                point: face.points[corner],
+                spot: face.spots[corner],
+                at: at[corner],
+                sides: 1 << corner | 1 << ((corner + 2) % 3),
+                is_met: false,
+            });
+            let (low, high) = ends(face, corner);
+            let key = (face.points[low], face.points[high]);
+            let Some((spots, mets)) = self.sides.get(&key).cloned() else {
+                continue;
+            };
+            let mine = (face.spots[low], face.spots[high]);
+            let is_met = is_own && mine == spots;
+            let start = ring.len();
+            for met in mets {
+                let point = self.node_point(key, met);
+                let spot = self.node_spot(mine, key, met, point);
+                let share = if low == corner {
+                    met.share
+                } else {
+                    1.0 - met.share
+                };
+                let mut place = at[corner].lerp(at[next], share);
+                if is_met {
+                    place = self.outline.onto(place, met.lines);
+                }
+                ring.push(Piece {
+                    point,
+                    spot,
+                    at: place,
+                    sides: 1 << corner,
+                    is_met,
+                });
+            }
+            if low != corner {
+                ring[start..].reverse();
+            }
+        }
+        // What is made along a side with no face across is not met from the other side.
+        for at in 0..ring.len() {
+            let (here, next) = (ring[at], ring[(at + 1) % ring.len()]);
+            let common = here.sides & next.sides;
+            if common == 0 {
+                continue;
+            }
+            let side = common.trailing_zeros() as usize;
+            let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
+            if !self.twins.contains_key(&(q, p)) {
+                self.rims.insert((here.point, next.point));
+            }
+        }
+        ring
+    }
+
+    /// A corner of the rectangle inside a face: what it has is that of the face there.
+    fn corner_piece(&mut self, face: &Face, corner: usize) -> Piece {
+        let at = self.outline.corner(corner);
+        let (point, spot) = match self.corners[corner] {
+            Some(spot) => (self.nodes[&Node::Corner(corner)], spot),
+            None => {
+                let corners = face.spots.map(|spot| self.vertices[spot as usize]);
+                let shares = shares(face.spots.map(|spot| self.local[&spot]), at);
+                let mix = |of: fn(&Vertex) -> DVec3| {
+                    corners
+                        .iter()
+                        .zip(shares)
+                        .map(|(corner, share)| of(corner) * share)
+                        .sum::<DVec3>()
+                };
+                let place = mix(|vertex| vertex.place);
+                let normal = mix(|vertex| vertex.normal).normalize_or(corners[0].normal);
+                let uv = corners
+                    .iter()
+                    .zip(shares)
+                    .map(|(corner, share)| corner.uv * share)
+                    .sum();
+                let around = corners
+                    .iter()
+                    .zip(shares)
+                    .map(|(corner, share)| corner.around * share)
+                    .sum();
+                self.points.push(place);
+                self.vertices.push(Vertex {
+                    place,
+                    normal,
+                    uv,
+                    around,
+                });
+                let (point, spot) = (self.points.len() as u32 - 1, self.vertices.len() as u32 - 1);
+                self.nodes.insert(Node::Corner(corner), point);
+                self.corners[corner] = Some(spot);
+                (point, spot)
+            }
+        };
+        Piece {
             point,
             spot,
-            uv,
+            at,
             sides: 0,
-            lines,
+            is_met: true,
         }
+    }
+
+    /// A face crossed by the outline: what is in the rectangle is of `mark`, what is out keeps its
+    /// own, and the points along its sides are those that the faces across have. Gives the area of
+    /// what is in.
+    fn cut(&mut self, index: usize, mark: u32, made: &mut Vec<Face>) -> Result<f64, Refusal> {
+        let mesh = self.mesh;
+        let face = &mesh.faces[index];
+        let ring = self.ring(face, true);
+        let all: Vec<DVec2> = ring.iter().map(|piece| piece.at).collect();
+        let whole = area_of(&all);
+        let turns = if whole < 0.0 { -1.0 } else { 1.0 };
+
+        // What is in is the hull of the corners of the face in the rectangle, of where its outline
+        // meets the sides, and of its corners inside the face.
+        let mut inside: Vec<Piece> = ring
+            .iter()
+            .copied()
+            .filter(|piece| {
+                let is_corner = piece.sides.count_ones() == 2;
+                piece.is_met || (is_corner && self.outline.is_in(piece.at))
+            })
+            .collect();
+        let corners = (0..4).filter(|&corner| self.corner_in[corner] == Some(index));
+        for corner in corners.collect::<Vec<_>>() {
+            inside.push(self.corner_piece(face, corner));
+        }
+        let mut in_area = 0.0;
+        if inside.len() >= 3 {
+            let count = inside.len() as f64;
+            let middle = inside.iter().map(|piece| piece.at).sum::<DVec2>() / count;
+            let angle = |piece: &Piece| {
+                let at = piece.at - middle;
+                at.y.atan2(at.x) * turns
+            };
+            inside.sort_by(|one, other| angle(one).total_cmp(&angle(other)));
+            let at: Vec<DVec2> = inside.iter().map(|piece| piece.at).collect();
+            in_area = area_of(&at) * turns;
+        }
+        if in_area <= NO_AREA {
+            (inside, in_area) = (Vec::new(), 0.0);
+        }
+
+        let before = made.len();
+        let mut pieces = 0.0;
+        if !inside.is_empty() {
+            let triangles = ear(&inside, turns).ok_or_else(doubt)?;
+            for triangle in triangles {
+                pieces += add(face, triangle.map(|at| inside[at]), mark, made);
+            }
+        }
+        // What is out: the sides of the face that are not those of what is in, and those of what is
+        // in that are not on a side of the face, the other way.
+        let pairs = |ring: &[Piece]| -> Vec<(Piece, Piece)> {
+            let count = ring.len();
+            (0..count)
+                .map(|at| (ring[at], ring[(at + 1) % count]))
+                .collect()
+        };
+        let named = |(here, next): &(Piece, Piece)| (here.point, next.point);
+        let of_face = pairs(&ring);
+        let of_inside = pairs(&inside);
+        let face_sides: HashSet<(u32, u32)> = of_face.iter().map(named).collect();
+        let inside_sides: HashSet<(u32, u32)> = of_inside.iter().map(named).collect();
+        let mut edges: Vec<(Piece, Piece)> = of_face
+            .into_iter()
+            .filter(|edge| !inside_sides.contains(&named(edge)))
+            .collect();
+        let back = of_inside
+            .into_iter()
+            .filter(|edge| !face_sides.contains(&named(edge)));
+        edges.extend(back.map(|(here, next)| (next, here)));
+        for (outline, holes) in walk(&edges, turns)? {
+            let joined = bridged(outline, holes)?;
+            let triangles = ear(&joined, turns).ok_or_else(doubt)?;
+            for triangle in triangles {
+                pieces += add(face, triangle.map(|at| joined[at]), face.mark, made);
+            }
+        }
+        // The pieces cover the face, once.
+        if made.len() - before > MOST_PIECES || (pieces - whole.abs()).abs() > 1e-9 * whole.abs() {
+            return Err(doubt());
+        }
+        Ok(in_area / 2.0)
+    }
+
+    /// A face out of the piece of picture, with the points of a side that the face across has.
+    fn patch(&mut self, index: usize, made: &mut Vec<Face>) -> Result<(), Refusal> {
+        let mesh = self.mesh;
+        let face = &mesh.faces[index];
+        let ring = self.ring(face, false);
+        let triangles = ear(&ring, 1.0).ok_or_else(doubt)?;
+        let mut pieces = 0.0;
+        for triangle in triangles {
+            pieces += add(face, triangle.map(|at| ring[at]), face.mark, made);
+        }
+        if (pieces - 1.0).abs() > 1e-9 {
+            return Err(doubt());
+        }
+        Ok(())
+    }
+
+    /// Each side of what was made has the same side the other way, or is where the shape ends.
+    fn check(&self, made: &[Face], new: &[usize]) -> Result<(), Refusal> {
+        let mut sides: HashMap<(u32, u32), u32> = HashMap::with_capacity(made.len() * 3);
+        for face in made {
+            for side in 0..3 {
+                let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
+                *sides.entry((p, q)).or_default() += 1;
+            }
+        }
+        for &index in new {
+            let face = &made[index];
+            for side in 0..3 {
+                let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
+                let is_met = sides.contains_key(&(q, p)) || self.rims.contains(&(p, q));
+                if sides.get(&(p, q)) != Some(&1) || !is_met {
+                    return Err(doubt());
+                }
+            }
+        }
+        Ok(())
     }
 }
 
-/// The outlines that the sides out of the rectangle make, each with its holes: those that turn as
-/// the face, and those that turn the other way inside them.
-fn loops(edges: &[(Node, Node)], turns: f64) -> Vec<(Vec<Node>, Vec<Vec<Node>>)> {
+/// A triangle of a piece of a face, turned as the face is. A side is round where it is on a side of
+/// the face that is round. Gives twice its area in the frame it was cut in.
+fn add(face: &Face, nodes: [Piece; 3], mark: u32, made: &mut Vec<Face>) -> f64 {
+    let round = [0, 1, 2].map(|at| {
+        let common = nodes[at].sides & nodes[(at + 1) % 3].sides;
+        common != 0 && face.round[common.trailing_zeros() as usize]
+    });
+    made.push(Face {
+        points: nodes.map(|node| node.point),
+        spots: nodes.map(|node| node.spot),
+        round,
+        area: DVec3::ZERO,
+        is_half: false,
+        cut: face.cut,
+        mark,
+    });
+    area(&nodes.map(|node| node.at)).abs()
+}
+
+/// Outlines, each with the holes in it.
+type Rings = Vec<(Vec<Piece>, Vec<Vec<Piece>>)>;
+
+/// The rings that the edges make, each traced keeping what it holds on its left, at each point
+/// turning the most to the left: outlines that turn as the face, each with the holes in it.
+fn walk(edges: &[(Piece, Piece)], turns: f64) -> Result<Rings, Refusal> {
+    let mut from: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (index, (here, _)) in edges.iter().enumerate() {
+        from.entry(here.point).or_default().push(index);
+    }
     let mut used = vec![false; edges.len()];
-    let mut rings: Vec<Vec<Node>> = Vec::new();
+    let mut rings: Vec<Vec<Piece>> = Vec::new();
     for start in 0..edges.len() {
         if used[start] {
             continue;
         }
-        used[start] = true;
-        let first = edges[start].0.point;
-        let mut ring = vec![edges[start].0];
-        let mut at = edges[start].1;
-        while at.point != first {
-            ring.push(at);
-            let next =
-                (0..edges.len()).find(|&edge| !used[edge] && edges[edge].0.point == at.point);
-            let Some(next) = next else {
-                break;
+        let mut ring = Vec::new();
+        let mut edge = start;
+        loop {
+            // An unfinished ring is a doubt.
+            if used[edge] {
+                return Err(doubt());
+            }
+            used[edge] = true;
+            let (here, next) = edges[edge];
+            ring.push(here);
+            let way = next.at - here.at;
+            let turn = |&other: &usize| {
+                let (one, two) = edges[other];
+                let out = two.at - one.at;
+                (way.perp_dot(out) * turns).atan2(way.dot(out))
             };
-            used[next] = true;
-            at = edges[next].1;
+            let out = from.get(&next.point).map(Vec::as_slice).unwrap_or_default();
+            let Some(&chosen) = out.iter().max_by(|a, b| turn(*a).total_cmp(&turn(*b))) else {
+                return Err(doubt());
+            };
+            if chosen == start {
+                break;
+            }
+            edge = chosen;
         }
-        if ring.len() >= 3 {
-            rings.push(ring);
-        }
+        rings.push(ring);
     }
-    let area = |ring: &[Node]| {
-        let uv: Vec<DVec2> = ring.iter().map(|node| node.uv).collect();
-        area_of(&uv) * turns
+    let area = |ring: &[Piece]| {
+        let at: Vec<DVec2> = ring.iter().map(|piece| piece.at).collect();
+        area_of(&at) * turns
     };
     let (outlines, holes): (Vec<_>, Vec<_>) = rings.into_iter().partition(|ring| area(ring) > 0.0);
-    let mut found: Vec<(Vec<Node>, Vec<Vec<Node>>)> = outlines
+    let mut found: Rings = outlines
         .into_iter()
         .map(|ring| (ring, Vec::new()))
         .collect();
     for hole in holes {
-        let point = hole[0].uv;
+        let point = hole[0].at;
         let around = found.iter().position(|(outline, _)| {
-            let ring: Vec<DVec2> = outline.iter().map(|node| node.uv).collect();
+            let ring: Vec<DVec2> = outline.iter().map(|piece| piece.at).collect();
             is_inside(point, &ring)
         });
-        if let Some(around) = around {
-            found[around].1.push(hole);
-        }
+        let Some(around) = around else {
+            return Err(doubt());
+        };
+        found[around].1.push(hole);
     }
-    found
+    Ok(found)
+}
+
+/// An outline with its holes as one ring: each hole joined to it by a way there and back, from one of
+/// its points to one of the outline that it sees.
+fn bridged(outline: Vec<Piece>, holes: Vec<Vec<Piece>>) -> Result<Vec<Piece>, Refusal> {
+    let mut ring = outline;
+    for hole in holes {
+        let joined = (0..hole.len()).find_map(|at| {
+            let to = hole[at].at;
+            let rings = [ring.as_slice(), hole.as_slice()];
+            let seen = (0..ring.len()).find(|&on| is_clear(ring[on].at, to, rings));
+            seen.map(|on| (at, on))
+        });
+        let Some((at, on)) = joined else {
+            return Err(doubt());
+        };
+        let mut next = Vec::with_capacity(ring.len() + hole.len() + 2);
+        next.extend_from_slice(&ring[..=on]);
+        next.extend_from_slice(&hole[at..]);
+        next.extend_from_slice(&hole[..=at]);
+        next.extend_from_slice(&ring[on..]);
+        ring = next;
+    }
+    Ok(ring)
+}
+
+/// Whether the way from `a` to `b` goes through no side of the rings, but where they end.
+fn is_clear(a: DVec2, b: DVec2, rings: [&[Piece]; 2]) -> bool {
+    if a == b {
+        return false;
+    }
+    let side = |p: DVec2, q: DVec2, r: DVec2| (q - p).perp_dot(r - p);
+    rings.iter().all(|ring| {
+        (0..ring.len()).all(|at| {
+            let (c, d) = (ring[at].at, ring[(at + 1) % ring.len()].at);
+            if c == a || c == b || d == a || d == b {
+                return true;
+            }
+            let (one, two) = (side(a, b, c), side(a, b, d));
+            let (three, four) = (side(c, d, a), side(c, d, b));
+            let meets = one * two <= 0.0 && three * four <= 0.0;
+            !meets || (one == 0.0 && two == 0.0)
+        })
+    })
+}
+
+/// The triangles of a ring that turns as `turns` says, by their places in it: a corner that goes out
+/// and that has no other point in it nor on its sides is cut off, until three are left. A point that
+/// is twice in the ring is not in the way of itself. None when no corner can be cut.
+fn ear(ring: &[Piece], turns: f64) -> Option<Vec<[usize; 3]>> {
+    if ring.len() < 3 {
+        return None;
+    }
+    let side = |p: DVec2, q: DVec2, r: DVec2| (q - p).perp_dot(r - p) * turns;
+    let is_corner = |[a, b, c]: [DVec2; 3]| {
+        let longest = a.distance(b).max(b.distance(c)).max(c.distance(a));
+        side(a, b, c) > NO_AREA.max(FLAT * longest)
+    };
+    let mut left: Vec<usize> = (0..ring.len()).collect();
+    let mut made = Vec::with_capacity(ring.len() - 2);
+    while left.len() > 3 {
+        let count = left.len();
+        let around = |at: usize| {
+            [
+                left[(at + count - 1) % count],
+                left[at],
+                left[(at + 1) % count],
+            ]
+        };
+        let found = (0..count).find(|&at| {
+            let corner = around(at);
+            let [a, b, c] = corner.map(|index| ring[index].at);
+            if !is_corner([a, b, c]) {
+                return false;
+            }
+            let names = corner.map(|index| ring[index].point);
+            !left.iter().any(|&other| {
+                let piece = &ring[other];
+                let sides = [(a, b), (b, c), (c, a)];
+                !names.contains(&piece.point)
+                    && sides
+                        .iter()
+                        .all(|&(p, q)| side(p, q, piece.at) >= -FLAT * p.distance(q))
+            })
+        })?;
+        made.push(around(found));
+        left.remove(found);
+    }
+    let corner = [left[0], left[1], left[2]];
+    is_corner(corner.map(|index| ring[index].at)).then(|| {
+        made.push(corner);
+        made
+    })
 }
 
 /// Twice the area of a triangle, more than 0 when it turns anticlockwise.
@@ -862,10 +1166,10 @@ fn shares([a, b, c]: [DVec2; 3], at: DVec2) -> [f64; 3] {
     [1.0 - u - v, u, v]
 }
 
-/// Whether a triangle holds a place, on its sides too, whichever way it turns.
-fn is_in_triangle([a, b, c]: [DVec2; 3], at: DVec2) -> bool {
+/// Whether a triangle holds a place inside it, not on its sides, whichever way it turns.
+fn is_strictly_in([a, b, c]: [DVec2; 3], at: DVec2) -> bool {
     let sides = [(a, b), (b, c), (c, a)].map(|(p, q)| (q - p).perp_dot(at - p));
-    sides.iter().all(|&side| side >= 0.0) || sides.iter().all(|&side| side <= 0.0)
+    sides.iter().all(|&side| side > 0.0) || sides.iter().all(|&side| side < 0.0)
 }
 
 /// Whether a place is inside a ring, by the number of its sides that a line to its right goes through.
@@ -881,50 +1185,4 @@ fn is_inside(point: DVec2, ring: &[DVec2]) -> bool {
         }
     }
     inside
-}
-
-/// New points nearer to each other than [`NEAR`] are one, the first of them by its number: a corner of
-/// the rectangle on a side of a face is found twice. The faces left with no area go.
-fn weld(points: &mut [DVec3], vertices: &mut [Vertex], faces: &mut Vec<Face>, first_new: usize) {
-    let cell = |at: DVec3| (at / NEAR).floor().as_i64vec3();
-    let mut grid: HashMap<I64Vec3, Vec<u32>> = HashMap::new();
-    let mut one: Vec<u32> = (0..points.len() as u32).collect();
-    let mut is_welded = false;
-    for (point, &at) in points.iter().enumerate().skip(first_new) {
-        let near = cell(at);
-        let mut found = None;
-        for step in 0..27_i64 {
-            let by = I64Vec3::new(step % 3 - 1, step / 3 % 3 - 1, step / 9 - 1);
-            let Some(known) = grid.get(&(near + by)) else {
-                continue;
-            };
-            found = known
-                .iter()
-                .copied()
-                .find(|&other| points[other as usize].distance(at) < NEAR);
-            if found.is_some() {
-                break;
-            }
-        }
-        match found {
-            Some(other) => {
-                one[point] = other;
-                is_welded = true;
-            }
-            None => grid.entry(near).or_default().push(point as u32),
-        }
-    }
-    if !is_welded {
-        return;
-    }
-    for face in faces.iter_mut() {
-        face.points = face.points.map(|point| one[point as usize]);
-        for (&spot, &point) in face.spots.iter().zip(&face.points) {
-            vertices[spot as usize].place = points[point as usize];
-        }
-    }
-    faces.retain(|face| {
-        let [a, b, c] = face.points;
-        a != b && b != c && c != a
-    });
 }
