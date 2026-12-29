@@ -29,6 +29,7 @@ mod setting;
 mod sizing;
 mod stacking;
 mod texturing;
+mod timing;
 mod zoning;
 
 use std::mem;
@@ -61,6 +62,7 @@ use super::shared::Shared;
 use super::sizes::{Framing, Overlay};
 use super::tabs::{Id, LIBRARY};
 use super::trials::Trials;
+use super::variants::Of;
 use crate::output::message_line;
 use alone::Lonely;
 use changing::Changing;
@@ -110,6 +112,7 @@ use sizing::Sizing;
 use stacking::Stacking;
 use texturing::Texturing;
 pub use texturing::Trouble;
+use timing::Timing;
 use zoning::Zoning;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
@@ -158,6 +161,8 @@ pub struct ModelView {
     waiting: Option<Waiting>,
     /// The model came where there was none: it is beside the panel from its first picture.
     comes_alone: bool,
+    /// The variant the ground of the pose was found on.
+    grounded_on: Option<Of>,
     /// Its name, which is still read while the words go away.
     name: SharedString,
     /// What is in place of the picture.
@@ -244,6 +249,8 @@ pub struct ModelView {
     /// The time of the image that is being drawn, the same for the picture and what is over it.
     now: Instant,
     beat: Option<Beat>,
+    /// Where the time of each pose goes, when it is asked.
+    pub timing: Timing,
     /// The pictures drawn since the start.
     #[cfg(test)]
     pub draws: usize,
@@ -293,6 +300,7 @@ impl ModelView {
             after: None,
             waiting: None,
             comes_alone: false,
+            grounded_on: None,
             name: SharedString::default(),
             page: None,
             is_gone: false,
@@ -343,6 +351,7 @@ impl ModelView {
             fields: cx.focus_handle(),
             now: cx.background_executor().now(),
             beat: None,
+            timing: Timing::default(),
             #[cfg(test)]
             draws: 0,
             #[cfg(test)]
@@ -478,6 +487,7 @@ impl ModelView {
             return self.tell(Page::nothing(&model), cx);
         };
         let is_same = |coming: &Coming| coming.model.file == model.file;
+        self.timing.comes(&model);
         self.after = None;
         let is_read_again = self.shown.as_ref().map(Model::read_id) != Some(model.read_id());
         if is_read_again {
@@ -657,6 +667,7 @@ impl ModelView {
         };
         let light = pose.light(moment(cx).now);
         let has_sizes = pose.has_sizes();
+        let ground = pose.ground();
         let is_held = self.is_setting_moved();
         let guest = self.guesting.wanted();
         let card = self
@@ -676,7 +687,21 @@ impl ModelView {
             }
             None => bounds.map(|_| *self.pose.bounds()),
         };
-        let beside = standing.filter(|_| has_sizes).as_ref().map(Beside::of);
+        // On the ground that the model will have: only a hand on a setting keeps the one of before.
+        let is_by_hand = self.shown.as_ref().is_some_and(|shown| {
+            let (before, with) = (&shown.settings.with, &model.settings.with);
+            shown.file == model.file && before != with && before.typed == with.typed
+        });
+        let keeps_ground = self.coming.is_none() || (is_by_hand && self.next.is_none());
+        let ground = |bounds: &Bounds3| match keeps_ground {
+            true => ground.min(bounds.min.y),
+            false => bounds.min.y,
+        };
+        let beside = standing.filter(|_| has_sizes).map(|bounds| {
+            let mut beside = Beside::of(&bounds);
+            beside.place.y = ground(&bounds);
+            beside
+        });
         // What is beside it comes with it: it does not leave, then come back.
         let is_beside = beside.is_none_or(|beside| card.is_beside_known(&beside));
         if !card.has(model.id()) || !is_beside {
@@ -727,6 +752,13 @@ impl ModelView {
         }
         self.parts.show(model.parts.clone(), before.is_some());
         (self.trials).show(&model.file, &model.opened, &model.parts);
+        // Only a hand on a setting keeps the ground: another variant, another text of the script or
+        // the script saved start from the model again.
+        let worn = self.trials.worn();
+        if !is_by_hand || is_typed || worn != self.grounded_on {
+            self.pose.stand_anew();
+        }
+        self.grounded_on = worn;
         let is_same = before.is_some();
         if !is_same {
             self.comparing.release();
@@ -774,6 +806,9 @@ impl ModelView {
     pub fn sent(&mut self, id: u64, sent: Sent, cx: &mut Context<Self>) {
         let Some(card) = &mut self.card else { return };
         let is_guest = sent.is_guest();
+        if !is_guest {
+            self.timing.sent(id, sent.took());
+        }
         if let Err(error) = card.receive(id, sent, cx) {
             if card.is_lost() {
                 self.loses(moment(cx).now, cx);
@@ -1205,6 +1240,9 @@ impl ModelView {
         request.inside = self.pose.inside(self.now);
         request.textures = self.pixels.seen();
         request.growth = growth;
+        // In the space of the model that is drawn, which may be on its way to another size.
+        let ground = self.pose.ground() - growth.to.y;
+        request.ground = Some(growth.from.y + ground / growth.by);
         request.beside = self.pose.beside(self.now).and_then(|it| {
             if card.has_beside(&it) {
                 return Some(it);
@@ -1258,6 +1296,7 @@ impl ModelView {
                 if let Some(beat) = &mut self.beat {
                     beat.leave_out(measuring);
                 }
+                self.timing.drawn(id);
             });
             #[cfg(test)]
             {
@@ -1315,6 +1354,7 @@ impl Render for ModelView {
         let is_held = self.hand.is_holding() || self.is_dragging_reference() || is_painting;
         self.trials.settle();
         self.settle_zones(cx);
+        self.settle_gaps(cx);
         self.pose.end_growth(moment(cx));
         self.settle_known();
         self.settle_sought(window, cx);

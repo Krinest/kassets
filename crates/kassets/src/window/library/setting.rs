@@ -190,6 +190,7 @@ impl Library {
             // What was typed before may never end, and nobody waits for it: it is stopped.
             false => self.loader.ask(folder, &path, &with),
         }
+        self.view.update(cx, |view, _| view.timing.asks(&with));
         self.making.ask(&path, &with);
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();

@@ -1064,7 +1064,7 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         _ => (None, Vec::new()),
     };
     let making = Making {
-        settings,
+        settings: settings.into(),
         kind,
         make: Some(make),
         home: Rc::new(home),
@@ -1149,7 +1149,7 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         file: Some(filed),
     };
     let making = Making {
-        settings: Vec::new(),
+        settings: Vec::new().into(),
         kind: None,
         make: None,
         home: Rc::new(home),
@@ -1252,6 +1252,8 @@ pub fn part_of_model(
         detail: given_detail,
         variant,
         name: Rc::clone(&part.name),
+        declared: Rc::clone(&making.settings),
+        values: Rc::clone(&values),
     });
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());

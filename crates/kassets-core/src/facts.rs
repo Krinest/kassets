@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
 
 use glam::Vec3;
 use serde::{Serialize, Serializer};
@@ -12,7 +13,7 @@ use serde_json::Value;
 
 use crate::changes::Given;
 use crate::folder::Folder;
-use crate::made_of::{MadeOf, Source};
+use crate::made_of::{MadeOf, MadeWith, Source, ValueFrom};
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::{Reading, checks, faces};
@@ -122,6 +123,11 @@ pub struct SourceFacts {
     pub by: Option<usize>,
     /// How many parts have it as their source.
     pub occurrences: usize,
+    /// Every setting of its script, with the value it was made with. Those that were not given are
+    /// written beside `settings`, without what their script says of them: that is the same for all
+    /// its sources.
+    #[serde(rename = "other_settings", serialize_with = "not_given")]
+    pub made_with: Arc<MadeWith>,
 }
 
 impl SourceFacts {
@@ -142,6 +148,26 @@ fn as_object<S: Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     serializer.collect_map(settings.iter().map(|(name, value)| (name, json(value))))
+}
+
+/// A setting that was not given, as `ka inspect` writes it.
+#[derive(Serialize)]
+struct NotGiven<'a> {
+    name: &'a str,
+    value: Value,
+    is_read: bool,
+    from: ValueFrom,
+}
+
+fn not_given<S: Serializer>(made_with: &Arc<MadeWith>, serializer: S) -> Result<S::Ok, S::Error> {
+    let all = made_with.settings.iter().zip(&made_with.values);
+    let not_given = all.filter(|(_, made)| made.from != ValueFrom::Given);
+    serializer.collect_seq(not_given.map(|(setting, made)| NotGiven {
+        name: &setting.name,
+        value: json(&made.value),
+        is_read: made.is_read,
+        from: made.from,
+    }))
 }
 
 /// A whole number is written as one.
@@ -427,6 +453,7 @@ fn sources(
                         settings,
                         variant,
                         file,
+                        made_with,
                     } = &made_of.sources[source];
                     let script = relative(folder, script);
                     let file = file.as_ref().map(|file| relative(folder, file));
@@ -436,7 +463,17 @@ fn sources(
                     });
                     let variant_text = variant.as_ref().map_or(0, String::len);
                     let file_text = file.as_ref().map_or(0, String::len);
-                    let texts = script.len() + variant_text + file_text + texts.sum::<usize>();
+                    let others = made_with.settings.iter().zip(&made_with.values);
+                    let others = others.filter(|(_, made)| made.from != ValueFrom::Given);
+                    let others = others.map(|(setting, made)| match &made.value {
+                        Given::Word(word) => setting.name.len() + word.len(),
+                        Given::Number(_) | Given::Switch(_) => setting.name.len(),
+                    });
+                    let texts = script.len()
+                        + variant_text
+                        + file_text
+                        + texts.sum::<usize>()
+                        + others.sum::<usize>();
                     *left = left.checked_sub(texts)?;
                     all.push(SourceFacts {
                         script,
@@ -446,6 +483,7 @@ fn sources(
                         file,
                         by,
                         occurrences: 0,
+                        made_with: Arc::clone(made_with),
                     });
                     all.len() - 1
                 }

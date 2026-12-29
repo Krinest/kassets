@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use kassets_core::coordinates::Coordinates;
 use kassets_core::folder::FolderError;
@@ -325,16 +325,17 @@ impl Prepared {
     /// `limits` holds for the files of the pictures, one by one, and for the memory of all of them
     /// together once decoded.
     pub fn new(folder: &Folder, model: &Model, limits: &Limits) -> Self {
-        Self::after(folder, model, limits, &Decoded::default())
+        Self::after(folder, model, limits, &Decoded::default()).0
     }
 
-    /// The same after other models, whose pictures it takes when they come from the same files.
+    /// The same after other models, whose pictures it takes when they come from the same files. With
+    /// the time its pictures took, which is part of the whole.
     pub(crate) fn after(
         folder: &Folder,
         model: &Model,
         limits: &Limits,
         decoded: &Decoded,
-    ) -> Self {
+    ) -> (Self, Duration) {
         let whole = Detail {
             longest: u32::MAX,
             at_once: 8,
@@ -349,7 +350,7 @@ impl Prepared {
             longest,
             at_once: 2,
         };
-        Self::with(folder, model, limits, small, &Decoded::default())
+        Self::with(folder, model, limits, small, &Decoded::default()).0
     }
 
     fn with(
@@ -358,7 +359,7 @@ impl Prepared {
         limits: &Limits,
         detail: Detail,
         decoded: &Decoded,
-    ) -> Self {
+    ) -> (Self, Duration) {
         let mut findings = Vec::new();
         let mut materials = model.materials.clone();
         // The one of the surfaces that have none.
@@ -370,7 +371,9 @@ impl Prepared {
         }
 
         let from = (folder, decoded);
+        let start = Instant::now();
         let (pictures, known) = pictures(from, model, &materials, limits, detail, &mut findings);
+        let pictures_took = start.elapsed();
         let looks: Vec<Look> = materials
             .iter()
             .map(|material| look(material, &known, &mut findings))
@@ -413,7 +416,7 @@ impl Prepared {
             put_zones(model, &materials, &looks, &mut shapes, &mut pieces);
         }
         let places = model.parts.iter().map(place).collect();
-        Self {
+        let prepared = Self {
             id: next(),
             shapes: Arc::new(shapes),
             places: Arc::new(places),
@@ -424,7 +427,8 @@ impl Prepared {
             bounds: model.bounds(),
             findings,
             same: OnceLock::new(),
-        }
+        };
+        (prepared, pictures_took)
     }
 
     /// The same model with its zones. `zoned` is the one that this was made from, once

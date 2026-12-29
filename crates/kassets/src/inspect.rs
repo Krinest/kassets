@@ -590,15 +590,21 @@ fn made_of(lines: &mut Vec<String>, sources: &[SourceFacts]) {
     if sources.len() < 2 {
         return;
     }
-    let titles = ["source", "times", "asked by", "settings"];
+    let titles = ["source", "times", "asked by", "settings", "not given"];
     let mut rows = vec![titles.map(str::to_owned).to_vec()];
     rows.extend(sources.iter().take(MOST_ROWS).map(|source| {
         let by = source.by.map(|by| shown(&sources[by].name()));
+        // Those of the script itself are said above.
+        let not_given = match source.by {
+            Some(_) => shown(&script::not_given(source)),
+            None => String::new(),
+        };
         vec![
             shown(&source.name()),
             source.occurrences.to_string(),
             by.unwrap_or_default(),
             shown(&script::given(source)),
+            not_given,
         ]
     }));
     section(lines, "made of", sources.len(), table(rows));

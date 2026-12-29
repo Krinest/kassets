@@ -116,9 +116,15 @@ pub struct Sent {
     /// None when it was given up, or was there already.
     scene: Option<Result<Scene, Error>>,
     beside: Option<(Beside, Result<Companion, Error>)>,
+    /// What the model took to be sent.
+    took: Duration,
 }
 
 impl Sent {
+    pub fn took(&self) -> Duration {
+        self.took
+    }
+
     /// A guest may be the model that is shown as it was, of the same number.
     pub fn is_guest(&self) -> bool {
         self.is_guest
@@ -224,11 +230,13 @@ impl Card {
                             renderer: None,
                             scene: Some(Err(error)),
                             beside: None,
+                            took: Duration::ZERO,
                         };
                     }
                 },
             };
             let still_wanted = || still_wanted.load(Ordering::Relaxed);
+            let start = Instant::now();
             let scene = match is_there {
                 true => None,
                 false if sent_as == As::Held => {
@@ -236,6 +244,7 @@ impl Card {
                 }
                 false => uploader.upload((*ready).as_ref(), light, &still_wanted),
             };
+            let took = start.elapsed();
             let is_shown = is_there || matches!(scene, Some(Ok(_)));
             let beside = beside.filter(|_| is_shown && still_wanted());
             Sent {
@@ -243,6 +252,7 @@ impl Card {
                 renderer,
                 scene,
                 beside: beside.map(|beside| (beside, uploader.beside(&beside, light))),
+                took,
             }
         });
         let task = cx.spawn(async move |view, cx| {
