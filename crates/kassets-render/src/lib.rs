@@ -35,6 +35,8 @@ mod laid;
 mod layers;
 mod lighting;
 mod loader;
+#[doc(hidden)]
+pub mod measure;
 mod memory;
 mod near;
 mod offscreen;
