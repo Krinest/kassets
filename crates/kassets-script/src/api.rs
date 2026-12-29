@@ -1241,6 +1241,39 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::cut,
     },
     Function {
+        name: "sign",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[
+            needed(
+                "image",
+                Kind::Text,
+                "A .png or .jpg file of the project, from the folder of the script: ./signs/12.png",
+            ),
+            needed("point", Kind::Way, "Where its middle is, on the shape"),
+            needed("way", Kind::Way, "Where it is seen from"),
+            needed(
+                "width",
+                SIZE,
+                "In metres: its height is that of the image, and each pixel is a texel",
+            ),
+        ],
+        options: &[or(
+            "turn",
+            ANGLE,
+            Without::Says("0"),
+            "Degrees, the other way to a clock as it is seen",
+        )],
+        gives: Gives::Shape,
+        says: "The same shape, with an image laid at a place of it: its outline is cut in the faces, on a flat face or around a turned shape. Its top goes up, or away on a face that looks up or down, or along the axis of a turned shape. Before :warp, which bends it with the rest.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):sign(\"./door.gif\", { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
+            ":sign: the image \"./door.gif\" is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for",
+        )],
+        example: include_str!("api/examples/sign.luau"),
+        does: library::sign,
+    },
+    Function {
         name: "divided",
         on: On::Shape,
         group: Group::Things,
@@ -1274,7 +1307,7 @@ pub const FUNCTIONS: &[Function] = &[
         errors: &[
             mistake(
                 "ka.box(1, 1, 1):named(\"lid\")",
-                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"divided\"",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"sign\", \"divided\"",
             ),
             mistake(
                 "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",

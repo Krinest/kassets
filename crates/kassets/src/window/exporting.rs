@@ -424,6 +424,9 @@ pub fn write(
                 if !made.made.numbers.is_empty() {
                     seen.lost.push(sentence(picture::NO_NUMBERS));
                 }
+                if picture::has_sign_with_alpha(&made.made.signs) {
+                    seen.lost.push(sentence(picture::NO_ALPHA));
+                }
                 (seen, not_there, picture::Beside::new())
             }
         };

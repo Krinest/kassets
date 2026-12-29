@@ -514,6 +514,8 @@ impl Skin {
 
     /// The same as plain triangles, with their picture and their normals.
     pub fn faces(&self) -> Result<Mesh, Refusal> {
+        #[cfg(test)]
+        FACES_MADE.with(|made| made.set(made.get() + 1));
         let (points, spots, mut faces) = self.clone().faced()?;
         let (vertices, triangles) = finish(&points, &spots, &faces);
         for (face, vertices) in faces.iter_mut().zip(triangles) {
@@ -521,6 +523,13 @@ impl Skin {
         }
         Ok(Mesh::new(&points, &vertices, faces, self.is_open))
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times the faces of a skin were made on this thread: what is refused before them does
+    /// not change it.
+    pub(super) static FACES_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A plane that a picture is laid on.

@@ -49,6 +49,8 @@ pub struct Bench {
     /// What is to be known of what was made, where it was made, each once: the model is made all the
     /// same.
     warnings: RefCell<Vec<(FindingKind, Said)>>,
+    /// The signs laid so far.
+    pub signs: Cell<usize>,
 }
 
 impl Bench {
@@ -65,6 +67,7 @@ impl Bench {
             shaping: Cell::default(),
             until: Cell::default(),
             warnings: RefCell::default(),
+            signs: Cell::default(),
         }
     }
 

@@ -23,7 +23,7 @@ mod words;
 mod writing;
 
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -186,6 +186,8 @@ pub struct Made {
     /// What its materials are for the shader of an engine, by their keys: see
     /// [`Material::key`](kassets_core::model::Material::key). Those that say nothing are not there.
     pub numbers: BTreeMap<String, f32>,
+    /// The images that it lays with `:sign`, each once.
+    pub signs: BTreeSet<PathBuf>,
     pub took: Took,
 }
 
@@ -478,7 +480,7 @@ impl Ran<'_> {
         })?);
         let (part, values) = library::part_of_model(self.bench, &making, given, None, None)?;
         let assembling = Instant::now();
-        let (model, leads, noted, numbers) = assemble::model(&part, self.bench)?;
+        let (model, leads, noted, numbers, signs) = assemble::model(&part, self.bench)?;
         let shapes = self.bench.shaping.get();
         let took = Took {
             script: (assembling - self.start).saturating_sub(shapes),
@@ -531,6 +533,7 @@ impl Ran<'_> {
             picture: making.picture,
             sharing: making.sharing.clone(),
             numbers,
+            signs,
             took,
         })
     }
