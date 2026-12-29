@@ -2,6 +2,7 @@
 //! what is around it as it was, and a sign refused where it would not be one piece.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use kassets_core::glam::{Vec2, Vec3};
 use kassets_core::model::Surface;
@@ -323,4 +324,286 @@ fn a_sign_over_an_edge_is_refused() {
     let laid = signed(&plain, sign_at([0.0, 0.0, 0.2], [0.0, 0.0, 1.0]));
     let over_sign = refused(&laid, sign_at([0.08, 0.0, 0.2], [0.0, 0.0, 1.0]));
     assert!(over_sign.contains("another sign"), "{over_sign}");
+}
+
+fn panel(width: f64, height: f64, deep: f64) -> Solid {
+    cuboid(
+        [width, height, deep],
+        0.0,
+        Detail::Fine,
+        &mut Budget::default(),
+    )
+    .unwrap()
+}
+
+fn turned_sign(point: [f64; 3], size: [f64; 2], turn: f64) -> Sign {
+    Sign {
+        turn,
+        ..sign(point, [0.0, 0.0, 1.0], size)
+    }
+}
+
+/// Closed, as large and of the same volume, the sign as large as asked and the rest as it was.
+#[track_caller]
+fn whole(name: &str, plain: &Solid, laid: &Solid, signs: f64) {
+    let (before, after) = (seen(plain), seen(laid));
+    check(name, &after);
+    let volume = (volume(&after) - volume(&before)).abs();
+    assert!(volume < 1e-6, "{name}: {volume}");
+    let area_after = area(&after);
+    assert!(
+        (area_after - area(&before)).abs() < 1e-6,
+        "{name}: {area_after}"
+    );
+    let surfaces = laid.surfaces(|_| None, &mut Budget::default()).unwrap();
+    let of_signs: f64 = surfaces
+        .iter()
+        .filter(|(mark, _)| *mark >= SIGNS)
+        .map(|(_, surface)| area(surface))
+        .sum();
+    assert!(
+        (of_signs - signs).abs() < 1e-6,
+        "{name}: {of_signs} for {signs}"
+    );
+}
+
+#[test]
+fn a_centred_sign_of_the_proportions_of_its_face_is_closed() {
+    for (face, deep, size) in [
+        ([0.8, 0.6], 0.02, [0.4, 0.3]),
+        ([0.6, 0.4], 0.4, [0.45, 0.3]),
+        ([0.6, 0.4], 0.4, [0.15, 0.1]),
+        ([0.2, 0.3], 0.02, [0.1, 0.15]),
+        ([1.6, 0.9], 0.05, [0.8, 0.45]),
+        ([0.297, 0.21], 0.002, [0.198, 0.14]),
+    ] {
+        let name = format!("{face:?} {size:?}");
+        let plain = panel(face[0], face[1], deep);
+        let laid = signed(&plain, sign([0.0, 0.0, deep / 2.0], [0.0, 0.0, 1.0], size));
+        whole(&name, &plain, &laid, size[0] * size[1]);
+    }
+}
+
+#[test]
+fn a_sign_with_a_corner_on_a_side_of_a_face_is_laid() {
+    for (face, point, size) in [
+        ([0.9, 0.6], [0.1, 0.15], [0.35, 0.2]),
+        ([0.8, 0.8], [0.05, 0.3], [0.65, 0.05]),
+        ([0.95, 0.95], [-0.1, -0.25], [0.55, 0.15]),
+    ] {
+        let name = format!("{face:?} {point:?} {size:?}");
+        let plain = panel(face[0], face[1], 0.4);
+        let laid = signed(
+            &plain,
+            sign([point[0], point[1], 0.2], [0.0, 0.0, 1.0], size),
+        );
+        whole(&name, &plain, &laid, size[0] * size[1]);
+    }
+}
+
+#[test]
+fn a_sign_flush_with_an_edge_is_laid() {
+    // A band across the whole front, a sign on its lower edge, one as large as its face.
+    let plain = crate_box();
+    for (point, size) in [
+        ([0.0, 0.0], [0.6, 0.2]),
+        ([0.0, -0.1], [0.2, 0.2]),
+        ([0.2, 0.15], [0.2, 0.1]),
+        ([0.0, 0.0], [0.6, 0.4]),
+    ] {
+        let name = format!("{point:?} {size:?}");
+        let laid = signed(
+            &plain,
+            sign([point[0], point[1], 0.2], [0.0, 0.0, 1.0], size),
+        );
+        whole(&name, &plain, &laid, size[0] * size[1]);
+    }
+
+    // A label as high as its drum.
+    let round = drum();
+    let label = signed(&round, sign([0.0, 0.0, 0.2], [0.0, 0.0, 1.0], [0.3, 0.4]));
+    whole("label", &round, &label, 0.3 * 0.4);
+
+    // A sign beside another, and one under it on the drum.
+    let first = signed(&plain, sign([-0.1, 0.0, 0.2], [0.0, 0.0, 1.0], [0.2, 0.1]));
+    let beside = signed(&first, sign([0.1, 0.0, 0.2], [0.0, 0.0, 1.0], [0.2, 0.1]));
+    whole("beside", &plain, &beside, 0.04);
+    let top = signed(&round, sign([0.0, 0.1, 0.2], [0.0, 0.0, 1.0], [0.2, 0.2]));
+    let under = signed(&top, sign([0.0, -0.1, 0.2], [0.0, 0.0, 1.0], [0.2, 0.2]));
+    whole("under", &round, &under, 0.08);
+    // The faces across keep their own normals and their own picture, and their material: the area
+    // of the signs is theirs alone.
+    let band = signed(&plain, sign([0.0, 0.0, 0.2], [0.0, 0.0, 1.0], [0.6, 0.2]));
+    for (name, before, after) in [
+        ("band", &plain, &band),
+        ("label", &round, &label),
+        ("beside", &plain, &beside),
+        ("under", &round, &under),
+    ] {
+        as_it_was(name, &seen(before), &seen(after));
+    }
+}
+
+#[test]
+fn a_sign_is_as_wide_as_asked_where_it_is_laid() {
+    // A bottle: its body is wider than the mean of its rings.
+    let bottle = [
+        [0.0, 0.0, 0.0],
+        [0.04, 0.0, 0.0],
+        [0.04, 0.15, 0.0],
+        [0.015, 0.19, 0.0],
+        [0.015, 0.25, 0.0],
+        [0.0, 0.25, 0.0],
+    ];
+    // A pot, wider at its top: at its middle, it is as round as the mean of its rings.
+    let pot = [
+        [0.0, 0.0, 0.0],
+        [0.05, 0.0, 0.0],
+        [0.12, 0.2, 0.0],
+        [0.0, 0.2, 0.0],
+    ];
+    for (name, line, point, size, room) in [
+        (
+            "bottle",
+            &bottle[..],
+            [0.0, 0.075, 0.04],
+            [0.06, 0.04],
+            1e-3,
+        ),
+        ("pot", &pot[..], [0.0, 0.1, 0.085], [0.08, 0.04], 2e-3),
+    ] {
+        let shape = turned(line, None, Detail::Fine, &mut Budget::default()).unwrap();
+        let laid = signed(&shape, sign(point, [0.0, 0.0, 1.0], size));
+        check(name, &seen(&laid));
+        let laid_sign = of_sign(&laid);
+        let round = point[2] as f32;
+        let angles = laid_sign.positions.iter().map(|at| at.x.atan2(at.z));
+        let (least, most) = angles.fold((f32::MAX, f32::MIN), |(least, most), angle| {
+            (least.min(angle), most.max(angle))
+        });
+        let wide = f64::from((most - least) * round);
+        assert!((wide - size[0]).abs() < room, "{name}: {wide}");
+    }
+}
+
+#[test]
+fn the_budget_is_taken_before_the_faces_of_a_shape_are_made() {
+    // Many faces, that take time to make.
+    let mut line = vec![[0.0, 0.0, 0.0]];
+    line.extend((0..200).map(|i| [0.2, f64::from(i) * 0.002, 0.0]));
+    line.push([0.0, 0.398, 0.0]);
+    let start = Instant::now();
+    let shape = turned(&line, Some(2_000.0), Detail::Fine, &mut Budget::default()).unwrap();
+    let making = start.elapsed();
+    let small = || Budget {
+        triangles: 1_000,
+        ..Budget::default()
+    };
+
+    let start = Instant::now();
+    let mut budget = small();
+    let laid = shape.sign(
+        sign([0.0, 0.2, 0.2], [0.0, 0.0, 1.0], [0.1, 0.1]),
+        &mut budget,
+    );
+    assert!(laid.unwrap_err().over_budget);
+    let mut budget = small();
+    assert!(shape.divided(0.5, &mut budget).unwrap_err().over_budget);
+    assert_eq!(budget, small(), "nothing is taken");
+    let refused = start.elapsed();
+    assert!(refused * 20 < making, "{refused:?} for {making:?}");
+}
+
+/// What the corners of a rectangle at `middle`, turned by `turn` degrees, are out of a face from
+/// `-half` to `half`, at most.
+fn out_of(half: [f64; 2], middle: [f64; 2], size: [f64; 2], turn: f64) -> f64 {
+    let (sin, cos) = turn.to_radians().sin_cos();
+    let mut out = f64::MIN;
+    for (x, y) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
+        let (x, y) = (x * size[0] / 2.0, y * size[1] / 2.0);
+        let at = [middle[0] + x * cos - y * sin, middle[1] + x * sin + y * cos];
+        out = out.max(at[0].abs() - half[0]).max(at[1].abs() - half[1]);
+    }
+    out
+}
+
+/// Laid and whole, or refused because it goes over an edge, which it does.
+#[track_caller]
+fn laid_or_over(name: &str, plain: &Solid, asked: Sign, out: f64, signs: f64) {
+    match plain.sign(asked, &mut Budget::default()) {
+        Ok(laid) => {
+            assert!(out < 1e-6, "{name}: laid, {out} m out of its face");
+            whole(name, plain, &laid, signs);
+        }
+        Err(refusal) => {
+            assert!(out > 1e-6, "{name}: {refusal}");
+            assert!(refusal.what.contains("over an edge"), "{name}: {refusal}");
+        }
+    }
+}
+
+#[test]
+fn many_placements_are_laid_or_refused_with_a_true_sentence() {
+    let step = |count: i32| f64::from(count) * 0.05;
+    for [width, height] in [[0.6, 0.4], [0.4, 0.6], [0.8, 0.6], [0.3, 0.3], [1.6, 0.9]] {
+        let plain = panel(width, height, 0.4);
+        let half = [width / 2.0, height / 2.0];
+        // Centred with the proportions of the face, turned.
+        for share in [0.2, 0.25, 0.4, 0.5, 0.75, 0.8, 1.0] {
+            for turn in [0.0, 90.0, 45.0] {
+                let size = [width * share, height * share];
+                let name = format!("{width}x{height}, {share} of it, {turn}");
+                let out = out_of(half, [0.0, 0.0], size, turn);
+                let asked = turned_sign([0.0, 0.0, 0.2], size, turn);
+                laid_or_over(&name, &plain, asked, out, size[0] * size[1]);
+            }
+        }
+        // Side by side, each flush with the one before.
+        for count in [2, 3, 5] {
+            let wide = width / f64::from(count);
+            let mut laid = plain.clone();
+            for at in 0..count {
+                let x = -half[0] + wide * (f64::from(at) + 0.5);
+                let asked = turned_sign([x, 0.0, 0.2], [wide, height / 2.0], 0.0);
+                laid = signed(&laid, asked);
+            }
+            let name = format!("{width}x{height}, {count} side by side");
+            whole(&name, &plain, &laid, width * height / 2.0);
+        }
+        // On steps of 5 cm, flush with its edges too, on the smaller ones.
+        if width * height > 0.5 {
+            continue;
+        }
+        let (wide, high) = (
+            (width / 0.05).round() as i32,
+            (height / 0.05).round() as i32,
+        );
+        for w in (1..=wide).step_by(3) {
+            for h in (1..=high).step_by(2) {
+                for x in (-wide / 2..=wide / 2).step_by(2) {
+                    for y in (-high / 2..=high / 2).step_by(3) {
+                        let (size, middle) = ([step(w), step(h)], [step(x) / 2.0, step(y) / 2.0]);
+                        let name = format!("{width}x{height}, {size:?} at {middle:?}");
+                        let out = out_of(half, middle, size, 0.0);
+                        let asked = turned_sign([middle[0], middle[1], 0.2], size, 0.0);
+                        laid_or_over(&name, &plain, asked, out, size[0] * size[1]);
+                    }
+                }
+            }
+        }
+    }
+
+    // Around a drum, of 5 cm steps: over its rims, it is refused.
+    let round = drum();
+    for w in (1..=10).step_by(3) {
+        for h in 1..=8 {
+            for y in -4..=4 {
+                let (size, middle) = ([step(w), step(h)], [0.0, step(y)]);
+                let name = format!("drum, {size:?} at {middle:?}");
+                let out = middle[1].abs() + size[1] / 2.0 - 0.2;
+                let asked = turned_sign([0.0, middle[1], 0.2], size, 0.0);
+                laid_or_over(&name, &round, asked, out, size[0] * size[1]);
+            }
+        }
+    }
 }

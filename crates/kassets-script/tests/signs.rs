@@ -3,6 +3,7 @@
 
 mod common;
 
+use kassets_core::model::Transparency;
 use kassets_script::Made;
 
 use common::{Project, png};
@@ -105,4 +106,29 @@ fn signs_are_counted_before_they_are_made() {
 		local _ = ka.box(0.1, 0.1, 0.1):sign('./number.png', { 0, 0, 0.05 }, { 0, 0, 1 }, 0.05)
 	end";
     refused(lines, "a run lays 1000 signs at most");
+}
+
+#[test]
+fn a_sign_hides_what_is_under_it() {
+    let script = "local glass = ka.material('glass', { tint = '#c8a165', opacity = 0.4, roughness = 0.2, metallic = 0.5 })
+return ka.model({ version = 1, make = function()
+	local pane = ka.box(0.6, 0.4, 0.4):paint(glass)
+	pane = pane:sign('./number.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.2)
+	return ka.part('pane', { pane })
+end })";
+    let project = Project::new(&[("main.luau", script)]);
+    project.write("number.png", &png(32, 16));
+    let made = project.model("main.luau");
+    let made = made.unwrap_or_else(|error| panic!("{error}"));
+    let materials = &made.reading.model.materials;
+    let glass = materials.iter().find(|it| it.name == "glass").unwrap();
+    assert_eq!(glass.transparency, Transparency::Blend);
+    let sign = materials.iter().find(|it| it.name == "number").unwrap();
+    assert_eq!(sign.transparency, Transparency::Opaque);
+    assert_eq!(sign.opacity, 1.0);
+    assert!(sign.opacity_map.is_none());
+    assert_eq!(sign.transmission, 0.0);
+    // What its light is stays that of the surface.
+    assert_eq!(sign.roughness, glass.roughness);
+    assert_eq!(sign.metallic, glass.metallic);
 }
