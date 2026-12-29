@@ -2,6 +2,8 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::BufReader;
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -10,11 +12,12 @@ use std::sync::Arc;
 use kassets_core::changes::Tint;
 use kassets_core::folder::FolderError;
 use kassets_core::glam::Vec3;
+use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
 use kassets_core::model::Volume;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
-use kassets_core::{Folder, Role, is_texture, unsaved};
+use kassets_core::{Folder, Role, is_texture, pictures, unsaved};
 use mlua::{Lua, Result, Table, Value};
 
 use crate::api::{DETAILS, FUNCTIONS, Function, On, TEXTURES, VERSION};
@@ -24,8 +27,8 @@ use crate::files::Used;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Carried, Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence,
-    Paint, Part, Placed, Set, Settings, Shape, Valued, held, no_setting,
+    Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model,
+    Occurrence, Paint, Part, Placed, Set, Settings, Shape, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -36,7 +39,7 @@ pub type Does = fn(&Lua, &Desk, Call) -> std::result::Result<Value, Said>;
 pub const NAME: &str = "ka";
 
 /// More than any function takes, by one.
-type Six = (Value, Value, Value, Value, Value, Value);
+type Seven = (Value, Value, Value, Value, Value, Value, Value);
 
 const MOST_THINGS: usize = 100_000;
 pub(crate) const MOST_PARTS: u64 = 100_000;
@@ -48,6 +51,8 @@ const MOST_SETTINGS: usize = 1_000;
 const MOST_CHOICES: usize = 1_000;
 /// Luau keeps their functions in a place that is not large.
 const MOST_MODELS: usize = 1_000;
+/// Signs laid in a run: each is a material of its own, and will be a place of its own in one picture.
+pub(crate) const MOST_SIGNS: usize = 1_000;
 
 /// What a value kept out of Luau weighs, its names included, by excess.
 pub(crate) const ONE: usize = 1_024;
@@ -68,8 +73,10 @@ pub struct Desk {
 impl Desk {
     fn function(self: &Rc<Self>, lua: &Lua, of: &'static Function) -> Result<mlua::Function> {
         let desk = Rc::clone(self);
-        lua.create_function(move |lua, given: Six| {
-            let given = [given.0, given.1, given.2, given.3, given.4, given.5];
+        lua.create_function(move |lua, given: Seven| {
+            let given = [
+                given.0, given.1, given.2, given.3, given.4, given.5, given.6,
+            ];
             let (this, given) = match of.on {
                 On::Ka => (Value::Nil, &given[..]),
                 _ => (this_of(of, &given[0])?, &given[1..]),
@@ -164,6 +171,7 @@ fn shape(
             solid,
             paint,
             insides: Rc::new([]),
+            signs: Rc::new([]),
             calls,
         },
     )
@@ -336,6 +344,87 @@ pub fn cut(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     }
 }
 
+pub fn sign(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Some(shape) = held::<Shape>(&call.this) else {
+        return Err(lost());
+    };
+    let laid = desk.bench.signs.get() + 1;
+    if laid > MOST_SIGNS {
+        let what = format!("a run lays {MOST_SIGNS} signs at most");
+        return Err(call.failed(Said::failed(what)));
+    }
+    let written = call.text("image").unwrap_or_default();
+    // A shape has the same functions for all the scripts: the path is from the folder of the one that
+    // calls, as the others are.
+    let script = place_in(lua).and_then(|(script, _)| desk.shelf.folder_of(script));
+    let from = script.unwrap_or_else(|| desk.from.to_path_buf());
+    let image = image(desk, &from, written).map_err(|said| call.failed(said))?;
+    let [point, way] = ["point", "way"].map(|name| {
+        let numbers = call.numbers(name);
+        [numbers[0], numbers[1], numbers[2]]
+    });
+    let width = call.number("width");
+    let [across, down] = image.pixels.map(f64::from);
+    let sign = solids::Sign {
+        point,
+        way,
+        size: [width, width * down / across],
+        turn: call.number("turn"),
+    };
+    let solid = desk.bench.shape(|budget, _| {
+        let made = shape.solid.sign(sign, budget);
+        made.map_err(|refusal| call.failed(refusal.into()))
+    })?;
+    desk.bench.signs.set(laid);
+    let signs: Vec<Rc<Image>> = shape
+        .signs
+        .iter()
+        .cloned()
+        .chain([Rc::new(image)])
+        .collect();
+    give(
+        lua,
+        Shape {
+            solid,
+            signs: signs.into(),
+            ..shape
+        },
+    )
+}
+
+/// The image of a sign: a PNG or a JPEG of the project, as long on a side as one picture at most.
+fn image(desk: &Desk, from: &Path, written: &str) -> std::result::Result<Image, Said> {
+    let named = quoted(written);
+    let kind = Path::new(written).extension().and_then(|it| it.to_str());
+    let kind = kind.map(str::to_ascii_lowercase);
+    if !matches!(kind.as_deref(), Some("png" | "jpg" | "jpeg")) {
+        return Err(Said::failed(format!(
+            "the image {named} is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for"
+        )));
+    }
+    let unreadable = |why: String| Said {
+        kind: ScriptErrorKind::Unreadable,
+        ..Said::failed(format!("the image {named}: {why}"))
+    };
+    let file = desk.folder.find(from, written).map_err(|refused| {
+        unreadable(why_not(&desk.folder, &desk.used, from, written, &refused))
+    })?;
+    desk.used.texture(&file);
+    let opened = File::open(&file).map_err(|error| unreadable(error.to_string()))?;
+    let header = pictures::header_in(BufReader::new(opened), false).map_err(unreadable)?;
+    let (width, height) = (header.width, header.height);
+    if width.max(height) > layout::LONGEST {
+        let longest = layout::LONGEST;
+        return Err(Said::failed(format!(
+            "the image {named} has {width} x {height} pixels: {longest} on a side at most, as one picture"
+        )));
+    }
+    Ok(Image {
+        file,
+        pixels: [width, height],
+    })
+}
+
 pub fn divided(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let Some(shape) = held::<Shape>(&call.this) else {
         return Err(lost());
@@ -418,7 +507,7 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             ))
         })
     })?;
-    part_of(lua, desk, name, things, None)
+    part_of(lua, desk, name, things, None, call.maybe("apart"))
 }
 
 pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
@@ -427,6 +516,7 @@ pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         desk,
         call.text("name").unwrap_or_default(),
         Vec::new(),
+        None,
         None,
     )
 }
@@ -458,7 +548,7 @@ pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             Carried::Shape { shape, is_convex }
         }
     };
-    part_of(lua, desk, name, Vec::new(), Some(carried))
+    part_of(lua, desk, name, Vec::new(), Some(carried), None)
 }
 
 /// Counted as they are made: a few parts that hold each other twice would be more than any memory
@@ -469,6 +559,7 @@ fn part_of(
     name: &str,
     things: Vec<Held>,
     volume: Option<Carried>,
+    apart: Option<f64>,
 ) -> Answer {
     desk.bench.keep(ONE)?;
     let (mut parts, mut triangles, mut deep) = (1_u64, 0_u64, 0);
@@ -517,6 +608,7 @@ fn part_of(
                 content: Rc::new(content),
                 named: None,
                 label: None,
+                apart,
                 given_by: None,
             },
         );
@@ -566,6 +658,7 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         cutout: call.maybe("cutout"),
         // One that says 1 is the one that says nothing, as for the opacity.
         strength: strength.filter(|strength| *strength != 1.0),
+        engine: call.maybe("engine"),
         ..LookSaid::default()
     };
     if let Some(tint) = call.text("tint") {
@@ -961,13 +1054,80 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     // The word was checked.
     let kind = call.text("kind").and_then(ModelKind::of_word);
+    let (picture, sharing) = match call.value("picture") {
+        Value::Table(picture) => {
+            let (asked, sharing) = picture_of(&picture, &settings)?;
+            (Some(asked), sharing)
+        }
+        _ => (None, Vec::new()),
+    };
     let making = Making {
-        settings,
+        settings: settings.into(),
         kind,
         make: Some(make),
         home: Rc::new(home),
+        picture,
+        sharing,
     };
     give(lua, Model(Rc::new(making)))
+}
+
+/// What a model asks of its one picture, whose kinds were checked: its texels by metre, and the
+/// settings that share it.
+fn picture_of(
+    picture: &Table,
+    settings: &[Rc<Setting>],
+) -> std::result::Result<(layout::Asked, Vec<BTreeMap<String, Given>>), Said> {
+    let failed = |error: mlua::Error| Said::of(&error);
+    // A whole number within its limits.
+    let density: f64 = picture.raw_get("density").map_err(failed)?;
+    // Checked with the density, so a whole number within its limits when it is there.
+    let distances: Option<f64> = picture.raw_get("distances").map_err(failed)?;
+    let asked = layout::Asked {
+        density: density as u32,
+        distances: distances.map(|it| it as u32),
+    };
+    let Value::Table(list) = picture.raw_get::<Value>("settings").map_err(failed)? else {
+        return Ok((asked, Vec::new()));
+    };
+    // A plain list of plain tables, 16 at most.
+    let mut sharing = Vec::new();
+    for at in 1..=list.raw_len() {
+        let values: Table = list.raw_get(at).map_err(failed)?;
+        let mut given = BTreeMap::new();
+        for pair in values.pairs::<Value, Value>() {
+            let (name, value) = pair.map_err(failed)?;
+            let Some(written) = text_of(&name, "the name of a setting")? else {
+                return Err(no_setting(settings, &key(&name)));
+            };
+            if written == DETAIL {
+                let what = "\"settings\" of \"picture\" of ka.model say the detail: each is made at the detail of the model";
+                return Err(Said::failed(what.to_owned()));
+            }
+            if !settings.iter().any(|it| it.name == written) {
+                return Err(no_setting(settings, &written));
+            }
+            let value = given_of(&written, &value)?;
+            given.insert(written, value);
+        }
+        sharing.push(given);
+    }
+    Ok((asked, sharing))
+}
+
+/// The value of a setting, as a script gives it.
+fn given_of(name: &str, value: &Value) -> std::result::Result<Given, Said> {
+    Ok(match value {
+        Value::Boolean(value) => Given::Switch(*value),
+        Value::String(_) => {
+            let name = format!("the setting {}", quoted(name));
+            Given::Word(text_of(value, &name)?.unwrap_or_default())
+        }
+        other => Given::Number(number_of(other).ok_or_else(|| {
+            let (name, is) = (quoted(name), kind_of(other));
+            Said::failed(format!("the setting {name} is {is}"))
+        })?),
+    })
 }
 
 /// A model, of no settings, that is a file of the project.
@@ -987,10 +1147,12 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         file: Some(filed),
     };
     let making = Making {
-        settings: Vec::new(),
+        settings: Vec::new().into(),
         kind: None,
         make: None,
         home: Rc::new(home),
+        picture: None,
+        sharing: Vec::new(),
     };
     give(lua, Model(Rc::new(making)))
 }
@@ -1028,18 +1190,7 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             let Some(at) = making.settings.iter().position(|it| it.name == written) else {
                 return Err(no_setting(&making.settings, &written));
             };
-            let value = match &value {
-                Value::Boolean(value) => Given::Switch(*value),
-                Value::String(_) => {
-                    let name = format!("the setting {}", quoted(&written));
-                    Given::Word(text_of(&value, &name)?.unwrap_or_default())
-                }
-                other => Given::Number(number_of(other).ok_or_else(|| {
-                    let (name, is) = (quoted(&written), kind_of(other));
-                    Said::failed(format!("the setting {name} is {is}"))
-                })?),
-            };
-            given.push((at, value));
+            given.push((at, given_of(&written, &value)?));
         }
     }
     let variant = match call.text("variant") {
@@ -1099,6 +1250,8 @@ pub fn part_of_model(
         detail: given_detail,
         variant,
         name: Rc::clone(&part.name),
+        declared: Rc::clone(&making.settings),
+        values: Rc::clone(&values),
     });
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());

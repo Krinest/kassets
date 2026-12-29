@@ -13,7 +13,7 @@ use std::sync::Arc;
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
     Button, CutText, Icon, KeyList, ListKeys, SearchField, Segmented, Tooltip, TreeNode, TreeRow,
-    Type, enter, fade, follow_theme, palette, presence, quoted_title,
+    Type, enter, fade, follow_theme, palette, quoted_title,
 };
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
@@ -24,10 +24,12 @@ use gpui_kit::{
     Styled, Subscription, TestSupportExt, Window, div, point, px,
 };
 
-use super::changing::eye;
+use super::changing::{LOOK_END, eye};
+use super::history::FOOT;
 use super::knowing::sign;
 use super::made_of::sign_of_source;
 use super::script::{NOT_SAVED, NeedsRoom};
+use super::sections::{Drawn, Section};
 use super::{ModelView, moment};
 use crate::window::card::Ready;
 use crate::window::choice::How;
@@ -46,6 +48,9 @@ const MODEL_NAME: f32 = 150.0;
 const SOURCE_NAME: f32 = 110.0;
 /// What is left of the dot of a row that only holds a changed part.
 const HELD_DOT: f32 = 0.45;
+/// The share of the panel that the list keeps, and the least it keeps of it: three rows.
+const LIST_SHARE: f32 = 0.36;
+const LIST_LEAST: f32 = 3.0 * ROW + 12.0;
 
 pub struct Panel {
     /// The hand did not close it. It is what the window keeps.
@@ -69,6 +74,9 @@ pub struct Panel {
     is_comparing: bool,
     /// The side that the last image had: that of the script.
     was_script: bool,
+    /// A setting is under a hand, or plays: what is said stays that of the whole model, whatever is
+    /// chosen meanwhile.
+    is_held: bool,
 }
 
 impl Panel {
@@ -104,6 +112,7 @@ impl Panel {
             said: Said::default(),
             is_comparing: false,
             was_script: false,
+            is_held: false,
         }
     }
 
@@ -376,7 +385,8 @@ impl ModelView {
         }
         // What these do is on the side of the parts.
         let is_of_parts = matches!(pressed.key.as_str(), "n" | "t" | "f2");
-        if is_of_parts && self.is_script_side() && self.parts.on().is_some() {
+        // The look of the whole model is there when nothing is chosen.
+        if is_of_parts && self.is_script_side() {
             self.turn_side(false, false, window, cx);
         }
         match pressed.key.as_str() {
@@ -414,12 +424,22 @@ impl ModelView {
                 }
             }
             "u" if self.parts.holder().is_some() => self.widen(cx),
-            "n" if self.parts.on().is_some() => self.add_layer(window, cx),
+            "n" if self.can_look_here() => {
+                self.unfold_look();
+                self.add_layer(window, cx);
+            }
             "f2" if self.name_chosen(window, cx) || self.name_zone(window, cx) => {}
             "delete" if self.panel.is_moved_in(window) && self.remove_zone(cx) => {}
             "z" if self.choose_zone(window, cx) => {}
-            "t" if self.parts.on().is_some() => self.open_textures(window, cx),
+            "t" if self.can_look_here() => {
+                self.unfold_look();
+                self.open_textures(window, cx);
+            }
             "h" if self.can_hide() => self.turn_chosen(cx),
+            "m" if self.parts.reach().is_some() => {
+                self.parts.choose_reached();
+                self.chose_by_hand(cx);
+            }
             "m" if self
                 .parts
                 .said()
@@ -482,6 +502,19 @@ impl ModelView {
         .detach();
     }
 
+    /// Whether the keys of the look have something to change: what is chosen, or the whole model
+    /// while the panel shows it.
+    fn can_look_here(&self) -> bool {
+        let is_seen = self.parts.on().is_some() || self.has_panel();
+        is_seen && !self.parts.looked().is_empty()
+    }
+
+    /// What a key of the look does is seen.
+    fn unfold_look(&mut self) {
+        let is_whole = self.panel.said().of.is_some();
+        self.sections.unfold(Section::Look, is_whole);
+    }
+
     pub(super) fn choose_material(&mut self, cx: &mut Context<Self>) {
         self.parts.choose_material();
         self.chose_by_hand(cx);
@@ -502,7 +535,7 @@ impl ModelView {
         }
         // The page may be about a layer that is not there any more.
         let is_lost = self.hold_stack(cx);
-        if self.texturing.is_open() && (is_lost || !(is_there && self.parts.on().is_some())) {
+        if self.texturing.is_open() && (is_lost || !is_there) {
             if is_there && self.texturing.has_keys(window, cx) {
                 self.panel.focus(window, cx);
             }
@@ -583,10 +616,12 @@ impl ModelView {
     /// The parts, what is chosen of them, and what can be done of it all.
     fn parts_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.look_for_same(cx);
-        let said = self.parts.said();
-        let is_chosen = said.is_some();
-        if let Some(said) = said {
-            self.panel.said = said;
+        // What is under a hand never moves: a click in the picture while a setting plays chooses a
+        // part, which is said once the hand is off.
+        let is_whole = self.panel.said.of.is_some();
+        self.panel.is_held = is_whole && self.is_setting_held(window, cx);
+        if !self.panel.is_held {
+            self.panel.said = self.parts.said().unwrap_or_else(|| self.parts.whole());
         }
         self.hold_values();
         let on = self.parts.on();
@@ -597,22 +632,21 @@ impl ModelView {
         let (covered, page) = self.texture_page(window, cx);
         let (chosen, zone_page) = self.zone_page(window, cx);
         let parts = (covered.max(chosen) < 1.0).then(|| {
-            let settings = self.settings(window, cx);
+            let list = self.list_height();
             let chosen = self.chosen_part(window, cx);
             div()
                 .size_full()
                 .flex()
                 .flex_col()
-                .children(settings)
                 .child(
                     div()
                         .relative()
-                        .flex_1()
-                        .min_h_0()
+                        .flex_none()
+                        .h(px(list))
                         .child(div().size_full().p(px(6.0)).child(self.parts_list(cx)))
                         .children(self.no_part_found(cx)),
                 )
-                .child(presence("part-chosen", is_chosen, chosen))
+                .child(chosen)
         });
         div()
             .size_full()
@@ -631,6 +665,35 @@ impl ModelView {
             .child(self.panel_foot(window, cx))
             .child(self.pictures_end(cx))
             .child(div().absolute().children(self.looking.menu.clone()))
+    }
+
+    /// Whether a setting is moved, played or typed.
+    fn is_setting_held(&self, window: &Window, cx: &App) -> bool {
+        self.is_setting_moved() || self.deciding.is_typed(window, cx)
+    }
+
+    /// For the whole model, the list keeps a share of the panel, or all of its rows when they are
+    /// fewer. For a part, it has what the look leaves, down to a row: the look is at the foot. Where
+    /// there is not even a row left, the look is whole and the list is gone, unless the colour is
+    /// unfolded: that one takes its room from the look, which scrolls.
+    fn list_height(&self) -> f32 {
+        let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
+        let room = height - HEAD - FOOT;
+        match self.panel.said.of.is_some() {
+            true => {
+                let rows = self.parts.rows().len() as f32 * ROW + 12.0;
+                rows.min((room * LIST_SHARE).max(LIST_LEAST))
+            }
+            false => {
+                let under = room - self.changing.head() - self.sections.height();
+                let row = ROW + 12.0;
+                // What is under the last control may go under the foot.
+                match under + LOOK_END >= row || self.changing.is_picking() {
+                    true => under.max(row),
+                    false => 0.0,
+                }
+            }
+        }
     }
 
     /// `script` is how much of the script is there, in the place of the parts.
@@ -917,6 +980,7 @@ impl ModelView {
     fn chosen_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let said = self.panel.said.clone();
+        let is_whole = said.of.is_some();
         let line = |text: Div| {
             text.text_size(px(12.0))
                 .line_height(px(17.0))
@@ -997,15 +1061,77 @@ impl ModelView {
             .children(place)
             .child(around)
             .child(occurrence)
-            .child(self.measure_part(true));
+            .child(self.measure_part());
+        let drawn = self.drawn_sections(is_whole, window, cx);
         div()
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .border_t_1()
             .border_color(colors.line)
             .ui_text()
-            .child(head)
-            .children(self.part_controls(window, cx))
+            .child(head.flex_none())
+            .child(self.sections(drawn, (is_whole, self.panel.is_held), window, cx))
+    }
+
+    /// Those of the whole model, its settings first; for a part, the settings it was placed with, then
+    /// its look.
+    fn drawn_sections(
+        &mut self,
+        is_whole: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Drawn> {
+        let mut drawn = Vec::new();
+        if is_whole {
+            drawn.extend(self.settings_section(window, cx));
+        } else if let Some(placed) = self.panel.said.placed.clone() {
+            drawn.push(self.placed_section(&placed, cx));
+        }
+        drawn.push(self.look_section(is_whole, window, cx));
+        if !is_whole {
+            return drawn;
+        }
+        let has_sources = !self.parts.tree().sources().is_empty();
+        // Without sources, the models that place it are under its numbers.
+        if let Some(numbers) = self.numbers(cx) {
+            let under = if has_sources { None } else { self.used_by(cx) };
+            let body = div()
+                .flex()
+                .flex_col()
+                .pt(px(4.0))
+                .child(numbers)
+                .children(under);
+            drawn.push(Drawn {
+                section: Section::Numbers,
+                note: None,
+                label: None,
+                dot: 0.0,
+                beside: None,
+                focus: self.sections.title(Section::Numbers, cx),
+                body: body.into_any_element(),
+            });
+        }
+        if let Some(made_of) = self.made_of(cx) {
+            let under = self.used_by(cx);
+            let body = div()
+                .flex()
+                .flex_col()
+                .pt(px(4.0))
+                .child(made_of)
+                .children(under);
+            drawn.push(Drawn {
+                section: Section::MadeOf,
+                note: None,
+                label: None,
+                dot: 0.0,
+                beside: None,
+                focus: self.sections.title(Section::MadeOf, cx),
+                body: body.into_any_element(),
+            });
+        }
+        drawn
     }
 }
 

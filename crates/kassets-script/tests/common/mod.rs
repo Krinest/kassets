@@ -144,3 +144,74 @@ fn keep_as_seed(bytes: &[u8]) {
     bytes.hash(&mut hasher);
     fs::write(folder.join(format!("{:016x}", hasher.finish())), bytes).unwrap();
 }
+
+/// A PNG of that many pixels, all black: only what it begins with is read here.
+pub fn png(width: u32, height: u32) -> Vec<u8> {
+    // Eight bits of grey, as it is simplest.
+    let raw = vec![0_u8; (width as usize + 1) * height as usize];
+    png_of(width, height, 0, &raw)
+}
+
+/// A PNG of that many pixels, each red, green, blue and alpha as `pixel` says, from the upper left.
+pub fn rgba_png(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+    let mut raw = Vec::new();
+    for y in 0..height {
+        // Each row says how it is filtered: not at all.
+        raw.push(0);
+        for x in 0..width {
+            raw.extend(pixel(x, y));
+        }
+    }
+    png_of(width, height, 6, &raw)
+}
+
+/// Its rows as they are, `kind` the colours of the PNG: 0 grey, 6 red, green, blue and alpha.
+fn png_of(width: u32, height: u32, kind: u8, raw: &[u8]) -> Vec<u8> {
+    fn crc(bytes: &[u8]) -> u32 {
+        let mut crc = u32::MAX;
+        for &byte in bytes {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xedb8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+    fn chunk(file: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        file.extend((data.len() as u32).to_be_bytes());
+        let start = file.len();
+        file.extend(kind);
+        file.extend(data);
+        let crc = crc(&file[start..]);
+        file.extend(crc.to_be_bytes());
+    }
+    let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = Vec::new();
+    header.extend(width.to_be_bytes());
+    header.extend(height.to_be_bytes());
+    header.extend([8, kind, 0, 0, 0]);
+    chunk(&mut file, b"IHDR", &header);
+    // Kept in blocks that are not packed.
+    let mut packed = vec![0x78, 0x01];
+    for (index, block) in raw.chunks(0xffff).enumerate() {
+        let last = (index + 1) * 0xffff >= raw.len();
+        packed.push(u8::from(last));
+        let length = block.len() as u16;
+        packed.extend(length.to_le_bytes());
+        packed.extend((!length).to_le_bytes());
+        packed.extend(block);
+    }
+    let (mut a, mut b) = (1_u32, 0_u32);
+    for &byte in raw {
+        a = (a + u32::from(byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    packed.extend(((b << 16) | a).to_be_bytes());
+    chunk(&mut file, b"IDAT", &packed);
+    chunk(&mut file, b"IEND", &[]);
+    file
+}

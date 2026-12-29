@@ -143,7 +143,7 @@ impl ModelView {
     }
 
     fn put_look(&mut self, cx: &mut Context<Self>) {
-        let targets = self.parts.targets();
+        let targets = self.parts.look_targets();
         if let Some(shown) = self.shown.as_ref().filter(|_| !targets.is_empty()) {
             let file = shown.file.clone();
             cx.emit(AboutLook::Put(Onto { file, targets }));
@@ -164,7 +164,7 @@ impl ModelView {
     pub(super) fn tell_look(&mut self, change: Change, cx: &mut Context<Self>) {
         self.changing.is_judged = true;
         let parts = &self.parts;
-        self.trials.change(change, None, || parts.targets());
+        self.trials.change(change, None, || parts.look_targets());
         cx.notify();
     }
 
@@ -217,6 +217,9 @@ impl ModelView {
         let [chosen, named, removed] = [(); 3].map(|()| cx.weak_entity());
         let is_zone = self.chosen_zone().is_some();
         let can_choose = self.zone_button(cx).is_some();
+        let occurrence = self.parts.said().and_then(|said| said.occurrence);
+        let can_place = occurrence.as_ref().is_some_and(|it| it.can_be_placed);
+        let [opened, placed] = [(); 2].map(|()| cx.weak_entity());
         let menu = cx.new(|cx| {
             let menu = Menu::new("part-more", "Part", cx)
                 .context()
@@ -240,6 +243,29 @@ impl ModelView {
                     },
                 )
                 .detail("Ctrl V");
+            // As the buttons under the name of an occurrence.
+            let menu = match occurrence.is_some() {
+                true => {
+                    let open = move |window: &mut Window, cx: &mut App| {
+                        let view = opened.clone();
+                        window.defer(cx, move |window, cx| {
+                            let _ = view.update(cx, |view, cx| view.open_source(window, cx));
+                        });
+                    };
+                    menu.entry("part-open", "Open", Some(Icon::Lucide("box")), open)
+                }
+                false => menu,
+            };
+            let menu = match can_place {
+                true => {
+                    let open = move |_: &mut Window, cx: &mut App| {
+                        let _ = placed.update(cx, |view, cx| view.open_placed(cx));
+                    };
+                    let glyph = Some(Icon::Lucide("component"));
+                    menu.entry("part-open-placed", "Open as placed", glyph, open)
+                }
+                false => menu,
+            };
             let menu = match can_choose {
                 true => {
                     let what = if is_zone {

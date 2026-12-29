@@ -185,11 +185,12 @@ settings (10)
 A script that uses others, or models of its own, says what it is [made of](assemblies.md#what-it-is-made-of): each with
 the variant and the settings it was given, how many times it is there, and which one asked for it. A number after the script is the
 line of a model that stays in it. One that is there 0 times gave its part to the one that asked, which gave it back as
-it is.
+it is. `not given` are the other settings of its script, with the values it was made with: `(variant)` after one that
+its variant gives, the first eight only.
 
 ```text
 made of (3)
-  source          times  asked by        settings
+  source          times  asked by        settings   not given
   street.luau     1
   street.luau:16  2      street.luau     lamps = 6
   street.luau:5   10     street.luau:16
@@ -434,7 +435,7 @@ error: stool.luau
 
 - For a script, each run above is judged too: a limit is said once, with the first setting that goes over it. Each
   piece [apart](kassets-toml.md#pieces-that-touch-nothing) is said, by its part and the part it is the nearest to, with
-  the first setting where it is so.
+  the first setting where it is so. The length it is judged by is that of its part, when the script says one.
 - One line says a limit that several pictures, or the names of several parts, go over: it names the largest
   picture, or the first part, and says how many they are.
 - The density has a line for each part and material.
@@ -563,7 +564,7 @@ Lists what the models of the project [may be](kassets-toml.md#limits), or change
 
 | Command | |
 |---|---|
-| `set <limit> <value>` | `triangles 20000`, `unique_triangles 2000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `apart 2mm`: at most, with its unit. `names snake_case` |
+| `set <limit> <value>` | `triangles 20000`, `unique_triangles 2000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `sign_texels 32`: at least. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `apart 2mm`: at most, with its unit. `names snake_case` |
 | `unset <limit>...` | Takes them back. For a category, the limit of the project then counts, and is said |
 
 With `--category <category>`, it is for the models of that category only. No model has to be in it, and none is
@@ -877,6 +878,14 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 - `--to chair.fbx` writes the pictures too, in `chair_textures/` beside it: the two go together. In the folder of the
   models, they are in `textures/`, beside the file, and the models there share it. A picture there that somebody
   changed is left, and nothing is written. Those of an export of before stay.
+- A script that asks for [one picture](one-picture.md) is written in it, in a GLB or an FBX: the script as written and
+  each of `picture.settings` are run first, laid and painted together, and the model of the settings asked for has one
+  material and three sets of coordinates. The picture of its distances is a plain PNG beside it, where the pictures
+  of an FBX go, named by its content and ending in `_distances`: every setting of the picture writes the same one. The
+  files that any of those runs read are in the record: a picture that only another setting wears makes it out of
+  date. A material seen through or cut out keeps a material of its own, `chair - seen through` or `chair - cut out
+  0.5`, which reads the same pictures. An FBX has the same pictures beside it: that of the occlusion, roughness and
+  metal is put whole on the three, which it cannot say, and it is said.
 - Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
 - What the model holds and the file does not, as the layers or the [labels](assemblies.md#the-label), is a warning. A
   part that the variant says and that the model does not have any more is one too.
@@ -1065,7 +1074,7 @@ Each of `takes` and of `options` has:
 | Field | |
 |---|---|
 | `name`, `says` | Its name, and a sentence |
-| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, or `values` (those of settings, by their names) |
+| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, `values` (those of settings, by their names), or `picture` (`{ density = 512, settings = { { lid = true } }, distances = 128 }`) |
 | `needed` | `false` when it may be left out |
 | `unit` | `m`, `degrees` or `null` |
 | `min`, `max` | The limits of a `number`, of each of the `numbers`, or of a `whole`. `null` for the others |
@@ -1086,6 +1095,12 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
 | `kind` | What the script [says it is](assemblies.md#what-a-script-says-it-is): `asset` or `assembly`. `null` for a file, and for a script that says nothing |
+| `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles` (of the settings shown), `not_laid`, `shared` (`false` when the settings shown are not among those that share it, and the picture is their own), `islands`, and `distances`: their `texels_by_metre`, `reach` in metres, `width` and `height`, or why they are `not_painted`. The distances are those of all the settings that share the picture, so that the reach and the size are those of the shared picture; the picture of its own has those of its model alone. `halved`: that its texels by metre were halved to fit, in the sentence that the export says, or `null`. `null` for a file, and for a script that asks none |
+| `picture.width`, `height` | In texels, powers of two. `null` when the islands are not laid |
+| `picture.on_triangles` | The percent of its texels whose middle is on a triangle, to a tenth. `null` when they are not counted: past 400 million looks, or when the islands are not laid |
+| `picture.not_laid` | Why its islands are not laid, or `null` |
+| `picture.islands` | Each rectangle that has texels of its own, the highest first: `material` (its key), `texels_by_metre` (`null` for a material without a picture, whose islands share one block), `at` and `size` (in texels, its margin included) and `islands` (how many lie there) |
+| `signs` | Each [sign](scripts.md#a-sign) once on each part that shows it: `part`, `image` (from the opened folder), `size` (across and down, in metres, as it lies on its largest triangle) and `texels` (across and down: the pixels of its image, or fewer in [one picture](one-picture.md) that was halved). `null` for a file |
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
@@ -1141,6 +1156,7 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `sources[].file` | The [file](assemblies.md#with-settings-a-variant-or-a-file) that the source is, from the opened folder, for one that `ka.file` gives: its `script` and its `line` are then where it is asked for. `null` for the others |
 | `sources[].by` | The place in `sources` of the one that asked for it, which comes before it. `null` for the script itself |
 | `sources[].occurrences` | How many parts have it as their `source`. 0 for one whose part was given back as it is by the one that asked |
+| `sources[].other_settings` | Each other setting of its script, in its order, with the value the model was made with: `name`, `value`, `is_read` (`false` when the script did not ask for it) and `from`: `variant` (the one it was given) or `script` (as it writes it). What a script says of a setting, its kind and its limits, is in `settings` of that script. Empty for a file |
 | `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
 | `variants[].lost[].zone` | The name of a [zone](zones.md) of that object. Only there for one |

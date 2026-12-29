@@ -18,12 +18,8 @@ use crate::window::parts::Source;
 
 /// The height of the line of a source, with its buttons.
 const LINE: f32 = 26.0;
-/// What the two lines of an occurrence take, with the room over them.
-pub const OCCURRENCE: f32 = 2.0 + LINE + 17.0;
 /// The height of the line of the occurrence that a part is in.
 const AROUND_LINE: f32 = 20.0;
-/// What that line takes, with the room over it.
-pub const AROUND: f32 = 2.0 + AROUND_LINE;
 /// How many sources are listed, at most: the others are counted.
 const LISTED: usize = 12;
 
@@ -67,30 +63,29 @@ impl ModelView {
                         view.choose_source(window, cx);
                     }))
             });
-            // It was given none: they are those that its script says.
-            let settings = it.settings.unwrap_or("As written".into());
+            let placed = it.can_be_placed.then(|| {
+                Button::quiet("part-source-placed", "Open as placed")
+                    .tooltip("Its model in its own tab, with the values it has here, to try others")
+                    .on_click(cx.listener(|view, _, _, cx| view.open_placed(cx)))
+            });
+            // What it was made with is in its section, under it.
+            let line = || div().flex().items_center().gap(px(2.0)).h(px(LINE));
             div()
                 .pt(px(2.0))
                 .text_size(px(12.0))
                 .line_height(px(17.0))
                 .text_color(colors.mute)
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(2.0))
-                        .h(px(LINE))
+                    line()
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
                                 .child(CutText::new("part-source-name", it.name)),
                         )
-                        .child(alone)
-                        .child(open)
                         .children(all),
                 )
-                .child(CutText::new("part-source-settings", settings))
+                .child(line().child(alone).child(open).children(placed))
         });
         let block = div().children(lines);
         // The head leaves 2 px over each of its lines, which would stay under a part that has none of this.
@@ -159,7 +154,7 @@ impl ModelView {
     }
 
     /// Opens the model of the source, or goes to its line when it stays in a script.
-    fn open_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(source), Some(folder)) = (self.parts.source(), &self.folder) else {
             return;
         };
@@ -187,17 +182,8 @@ impl ModelView {
         if sources.is_empty() {
             return None;
         }
+        // Its title is that of its section.
         let colors = palette(cx);
-        let title = div()
-            .id("made-of")
-            .role(Role::Label)
-            .aria_label("Made of")
-            .pb(px(2.0))
-            .text_size(px(12.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.text)
-            .child("Made of")
-            .test_support();
         let listed = sources.iter().take(LISTED).enumerate();
         let listed = listed.map(|(at, source)| line_of(at, source, cx));
         let more = sources.get(LISTED..).filter(|more| !more.is_empty());
@@ -221,7 +207,7 @@ impl ModelView {
             .flex_col()
             .px(px(14.0))
             .pb(px(10.0));
-        Some(block.ui_text().child(title).children(listed).children(more))
+        Some(block.ui_text().children(listed).children(more))
     }
 }
 

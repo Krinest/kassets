@@ -82,6 +82,8 @@ fn a_changed_part_has_a_dot_in_the_list(cx: &mut TestAppContext) {
 
     // What is said of the whole model is seen there, and on all it reaches.
     on_row(WHOLE_ROW, &mut cx);
+    // Its look comes folded: its settings are what it is chosen for.
+    on("look", &mut cx);
     on("part-metal-track", &mut cx);
     assert_eq!(dotted(&mut cx), [WHOLE_ROW, LEFT, LEFT_WOOD, CORE, RIGHT]);
     on("part-all", &mut cx);

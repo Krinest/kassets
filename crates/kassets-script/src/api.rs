@@ -212,6 +212,8 @@ pub enum Kind {
     Function,
     /// Values for the settings of a model, by their names, and `detail`.
     Values,
+    /// What a model asks of its one picture: `{ density = 512, settings = { { lid = true } }, distances = 128 }`.
+    Picture,
 }
 
 /// What a picture of a material may be for.
@@ -251,6 +253,7 @@ impl Kind {
             Self::ShapeOrSize { .. } => "a shape, or a number",
             Self::Function => "a function",
             Self::Values => "a list of settings, as { width = 0.5 }",
+            Self::Picture => "{ density = 512, settings = { { lid = true } }, distances = 128 }",
         }
     }
 
@@ -479,6 +482,11 @@ pub const FUNCTIONS: &[Function] = &[
                 Without::Says("either, or both"),
                 "An asset draws and places no other model, an assembly places others and draws nothing: what it is not is an error",
             ),
+            may(
+                "picture",
+                Kind::Picture,
+                "One picture for all its materials, of so many texels by metre, from 16 to 4096, shared by the script as written and by settings, 16 at most: ka inspect lays it and ka validate judges it. distances, from 1 to 4096, are the texels by metre of the picture of how far each place is from an edge and a hollow, shared the same way: a quarter of density without it. A GLB or an FBX is written in it, with the picture of the distances beside",
+            ),
             needed(
                 "make",
                 Kind::Function,
@@ -491,6 +499,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.model({ version = 1 })",
                 "ka.model needs \"make\" between { }: a function",
+            ),
+            mistake(
+                "ka.model({ version = 1, picture = { density = 8 }, make = function(s) return ka.point(\"a\") end })",
+                "\"density\" of \"picture\" of ka.model is 8: from 16 to 4096",
             ),
             mistake(
                 "ka.model({ version = 1, make = function(s) return ka.box(1, 1, 1) end }):make()",
@@ -690,7 +702,12 @@ pub const FUNCTIONS: &[Function] = &[
             needed("name", Kind::Name, "What it is found by, once exported too"),
             needed("things", Kind::Things, "The shapes and the parts it holds"),
         ],
-        options: &[],
+        options: &[or(
+            "apart",
+            SIZE,
+            Without::Says("the limit apart of the project"),
+            "How far, in metres, a piece of it, or of what it holds, may be from the nearest one: the limit apart is this length there",
+        )],
         gives: Gives::Part,
         says: "A piece of the model that has a name.",
         errors: &[
@@ -701,6 +718,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.part(\"leg/left\", {})",
                 "the name of ka.part is \"leg/left\": a name has no \"/\", \"#\" nor \"~\"",
+            ),
+            mistake(
+                "ka.part(\"wheel\", {}, { apart = 0 })",
+                "\"apart\" of ka.part is 0: from 0.00001 to 1000000 metres",
             ),
         ],
         example: PARTS_EXAMPLE,
@@ -839,6 +860,12 @@ pub const FUNCTIONS: &[Function] = &[
                 // Not a number that is the same as saying nothing: it is an error without a glow.
                 Without::Says("1"),
                 "How strong that light is, over 1 for one that dazzles: only with glow",
+            ),
+            or(
+                "engine",
+                SHARE,
+                Without::Number(1.0),
+                "A number for the shader of an engine, which one picture writes in the alpha of its occlusion, roughness and metal, and Kassets never reads",
             ),
         ],
         gives: Gives::Material,
@@ -1214,6 +1241,39 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::cut,
     },
     Function {
+        name: "sign",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[
+            needed(
+                "image",
+                Kind::Text,
+                "A .png or .jpg file of the project, from the folder of the script: ./signs/12.png",
+            ),
+            needed("point", Kind::Way, "Where its middle is, on the shape"),
+            needed("way", Kind::Way, "Where it is seen from"),
+            needed(
+                "width",
+                SIZE,
+                "In metres: its height is that of the image, and each pixel is a texel",
+            ),
+        ],
+        options: &[or(
+            "turn",
+            ANGLE,
+            Without::Says("0"),
+            "Degrees, the other way to a clock as it is seen",
+        )],
+        gives: Gives::Shape,
+        says: "The same shape, with an image laid at a place of it: its outline is cut in the faces, on a flat face or around a turned shape. Its top goes up, or away on a face that looks up or down, or along the axis of a turned shape. Before :warp, which bends it with the rest.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):sign(\"./door.gif\", { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
+            ":sign: the image \"./door.gif\" is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for",
+        )],
+        example: include_str!("api/examples/sign.luau"),
+        does: library::sign,
+    },
+    Function {
         name: "divided",
         on: On::Shape,
         group: Group::Things,
@@ -1247,7 +1307,7 @@ pub const FUNCTIONS: &[Function] = &[
         errors: &[
             mistake(
                 "ka.box(1, 1, 1):named(\"lid\")",
-                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"divided\"",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"sign\", \"divided\"",
             ),
             mistake(
                 "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",

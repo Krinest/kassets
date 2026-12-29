@@ -1,16 +1,29 @@
 //! What the library does of the scripts among its models: it asks before they run, says that one
 //! runs, and keeps the last model of one that gives none any more.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_design_system::{Toast, keys_held};
-use gpui_kit::{AppContext, Context, SharedString, Window};
+use gpui_kit::{App, AppContext, Context, SharedString, Window};
+use kassets_core::changes::Given;
 use kassets_core::scripts::is_script;
 use kassets_render::{Loaded, Unread, Untrusted};
 
 use super::{Library, text};
 use crate::window::said::{Model, Wrong};
-use crate::window::view::{Answer, StopRun};
+use crate::window::trials::Way;
+use crate::window::variants::Of;
+use crate::window::view::{Answer, OpenPlaced, StopRun};
+
+/// A script that is opened as an occurrence was placed: its values wait for its model, with what it
+/// wears.
+pub(super) struct Placing {
+    script: PathBuf,
+    of: Of,
+    values: Vec<(String, Option<Given>)>,
+    /// What the occurrence is called.
+    name: SharedString,
+}
 
 impl Library {
     /// From the parts of the model to its script, or back.
@@ -44,6 +57,88 @@ impl Library {
         }
         self.tabs.open(row);
         self.turn_to_shown(window, cx);
+    }
+
+    /// Opens the model that a script gives as an occurrence was placed: it wears the variant that the
+    /// occurrence was given, and its values are tried, as a hand would, once the model is there.
+    pub(super) fn open_placed(
+        &mut self,
+        asked: &OpenPlaced,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.placing = None;
+        self.open_source(&asked.script, window, cx);
+        // It is not opened: it was said why.
+        let is_opened = self.tabs.of(&asked.script).is_some();
+        let Some(file) = self.file_of(&asked.script).filter(|_| is_opened) else {
+            return;
+        };
+        let of = Of {
+            file,
+            variant: asked.variant.clone(),
+        };
+        // As the library wears a variant that is not read yet.
+        let is_read = self.view.read(cx).trials.variants.get(&of).is_some();
+        match of.variant.is_some() && !is_read {
+            true => self.varying.to_wear = Some(of.clone()),
+            false => self.view.update(cx, |view, cx| {
+                view.trials.wear(&of);
+                cx.notify();
+            }),
+        }
+        self.placing = Some(Placing {
+            script: asked.script.clone(),
+            of,
+            values: asked.values.clone(),
+            name: asked.name.clone(),
+        });
+        self.place(cx);
+    }
+
+    /// The model that waits for the values of an occurrence is there: they are tried on it, in one step.
+    /// What was tried on it before is the step back. Another tab gives them up.
+    pub(super) fn place(&mut self, cx: &mut Context<Self>) {
+        let Some(placing) = &self.placing else {
+            return;
+        };
+        if self.tabs.of(&placing.script) != Some(self.tabs.shown()) {
+            self.placing = None;
+            return;
+        }
+        let file = &placing.of.file;
+        let view = self.view.read(cx);
+        let is_there = view.shown().is_some_and(|it| it.file == *file) && view.told().is_none();
+        let is_worn = self
+            .varying
+            .to_wear
+            .as_ref()
+            .is_none_or(|it| it.file != *file);
+        if !is_there || !is_worn || self.is_awaiting() {
+            return;
+        }
+        let Some(placing) = self.placing.take() else {
+            return;
+        };
+        let trials = &view.trials;
+        let had = trials.worn().is_some_and(|worn| trials.is_unkept(&worn));
+        self.view
+            .update(cx, |view, cx| view.try_placed(placing.values, cx));
+        let script = text(Path::new(placing.script.file_name().unwrap_or_default()));
+        let title = format!("{script} with the values of {}", placing.name);
+        let said = match had {
+            true => {
+                let library = cx.weak_entity();
+                let undo = move |_: &mut Window, cx: &mut App| {
+                    // The window may be closed.
+                    let _ = library.update(cx, |library, cx| library.travel(Way::Undo, cx));
+                };
+                let said = Toast::success(title).detail("What was tried there is one step back.");
+                said.action("Undo", undo)
+            }
+            false => Toast::success(title).detail("They are tried: nothing is written."),
+        };
+        self.toasts.update(cx, |toasts, cx| toasts.push(said, cx));
     }
 
     /// Says to the view which script the model comes from, and what its run says of the text.

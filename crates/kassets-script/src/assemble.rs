@@ -1,24 +1,27 @@
 //! Makes the model of `kassets-core` from the part a script gave.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::Model;
 use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
+use kassets_core::layout::{Signed, Signs};
 use kassets_core::model::{
     BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
     Wrap, convex,
 };
-use kassets_core::solids::{Axis, Budget, Place};
+use kassets_core::solids::{Axis, Budget, Place, sign_of};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{Lead, Shaped};
-use crate::things::{Carried, Content, FileModel, Grafted, Held, Look, Noted, Part, Placed, Shape};
+use crate::things::{
+    Carried, Content, FileModel, Grafted, Held, Image, Look, Noted, Part, Placed, Shape,
+};
 use crate::words::quoted;
 
 /// The places that all the variants change, and the materials of the parts they are put on with their
@@ -26,8 +29,9 @@ use crate::words::quoted;
 const MOST_DRESSED: u64 = 2_000_000;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
-/// it. With what led to each part and what is noted of it, in the same order.
-pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>), Said> {
+/// it. With what led to each part and what is noted of it, in the same order, and the numbers that its
+/// materials give the engine, by their keys.
+pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
     let mut assembly = Assembly {
         bench,
         // Those of the shapes were counted as they were made, and what a model shows is counted with
@@ -42,6 +46,8 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
         meshes: HashMap::new(),
         numbers: HashMap::new(),
         materials: HashMap::new(),
+        signs: HashMap::new(),
+        laid: Signs::new(),
         textures: HashMap::new(),
         of_files: HashMap::new(),
         file_ranks: HashMap::new(),
@@ -54,6 +60,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
         dressed: Vec::new(),
         volumes: HashMap::new(),
         outlined: 0,
+        engines: BTreeMap::new(),
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
@@ -61,8 +68,19 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
     // Those inside were given first, and what holds them was given with them.
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
-    Ok((assembly.model, assembly.leads, assembly.noted))
+    let signs = assembly.laid;
+    Ok((
+        assembly.model,
+        assembly.leads,
+        assembly.noted,
+        assembly.engines,
+        signs,
+    ))
 }
+
+/// A model, what led to each part, what is noted of each, the numbers for the engine, and the images
+/// laid with `:sign`, by their materials.
+pub type Assembled = (Model, Vec<Lead>, Vec<Noted>, BTreeMap<String, f32>, Signs);
 
 struct Assembly<'a> {
     bench: &'a Bench,
@@ -75,6 +93,10 @@ struct Assembly<'a> {
     /// whatever made them.
     numbers: HashMap<(String, bool), usize>,
     materials: HashMap<*const Look, usize>,
+    /// Those of the signs, by the file of their image and the material they lie on.
+    signs: HashMap<(PathBuf, Option<*const Look>), usize>,
+    /// What each of them lays, by its index.
+    laid: Signs,
     textures: HashMap<PathBuf, usize>,
     /// Those of the files that are placed, by the file and their place in it.
     of_files: HashMap<(*const FileModel, usize), usize>,
@@ -96,6 +118,8 @@ struct Assembly<'a> {
     /// The triangles of the shapes of the volumes that were outlined: see
     /// [`MOST_OUTLINED`](kassets_core::model::MOST_OUTLINED).
     outlined: usize,
+    /// What its materials are for the engine, by their keys.
+    engines: BTreeMap<String, f32>,
 }
 
 impl Assembly<'_> {
@@ -150,6 +174,7 @@ impl Assembly<'_> {
         self.leads.push(lead);
         self.noted.push(Noted {
             label: part.label.clone(),
+            apart: part.apart,
             given_by: part.given_by.clone(),
             mirrored,
         });
@@ -420,7 +445,7 @@ impl Assembly<'_> {
                 }
             })?;
             for (mark, surface) in made {
-                let material = look_of(shape, mark).map(|look| self.material(look));
+                let material = self.material_of(shape, mark);
                 match by_material.get(&material) {
                     Some(&at) => join(&mut surfaces[at], surface),
                     None => {
@@ -562,7 +587,7 @@ impl Assembly<'_> {
                 continue;
             };
             for mark in shape.solid.marks() {
-                let material = look_of(shape, mark).map(|look| self.material(look));
+                let material = self.material_of(shape, mark);
                 // Those that are alike are one: most shapes of a loop end here.
                 if !seen.insert((material, Arc::as_ptr(&shape.calls))) {
                     continue;
@@ -580,6 +605,77 @@ impl Assembly<'_> {
         let all: Arc<[Shaped]> = all.into();
         self.shaped.insert(key, Arc::clone(&all));
         all
+    }
+
+    /// That of the faces of a mark of a shape: of a sign, of a cut, or of the shape.
+    fn material_of(&mut self, shape: &Shape, mark: u32) -> Option<usize> {
+        let under = look_of(shape, shape.solid.under(mark));
+        match sign_of(mark).and_then(|sign| shape.signs.get(sign)) {
+            Some(image) => Some(self.sign(image, under)),
+            None => under.map(|look| self.material(look)),
+        }
+    }
+
+    /// The material of a sign: the one it lies on, whose colour is the image, on the second set of
+    /// coordinates. Without one picture, an image is not mixed with what is under it: its alpha is not
+    /// looked at. It hides what is under it, however seen through or glowing that is: what it keeps of
+    /// the surface is its relief, roughness and metal.
+    fn sign(&mut self, image: &Rc<Image>, under: Option<&Look>) -> usize {
+        let key = (image.file.clone(), under.map(std::ptr::from_ref));
+        if let Some(&known) = self.signs.get(&key) {
+            return known;
+        }
+        let under_at = under.map(|look| self.material(look));
+        let under = match under_at {
+            Some(at) => self.model.materials[at].clone(),
+            None => Material::default(),
+        };
+        let name = image.file.file_stem().unwrap_or_default();
+        let name = name.to_string_lossy().into_owned();
+        let material = Material {
+            rank: self.rank_of(&name),
+            name,
+            base_color: Vec3::ONE,
+            base_color_map: Some(Map {
+                texture: self.picture(&image.file),
+                channel: Channel::Rgb,
+                uv_set: 1,
+                uv_transform: Affine2::IDENTITY,
+                wrap: [Wrap::Clamp; 2],
+            }),
+            opacity: 1.0,
+            opacity_map: None,
+            transparency: Transparency::Opaque,
+            transmission: 0.0,
+            emissive: Vec3::ZERO,
+            emissive_map: None,
+            ..under
+        };
+        let index = self.model.materials.len();
+        self.model.materials.push(material);
+        self.signs.insert(key, index);
+        let signed = Signed {
+            image: image.file.clone(),
+            pixels: image.pixels,
+            under: under_at,
+        };
+        self.laid.insert(index, signed);
+        index
+    }
+
+    /// The texture of a file, once for all the materials that wear it.
+    fn picture(&mut self, file: &Path) -> usize {
+        let next = self.model.textures.len();
+        let texture = *self.textures.entry(file.to_path_buf()).or_insert(next);
+        if texture == next {
+            let name = file.file_stem().unwrap_or_default();
+            self.model.textures.push(Texture {
+                name: name.to_string_lossy().into_owned(),
+                source: TextureSource::File(file.to_path_buf()),
+                found: Some(Found::Path),
+            });
+        }
+        texture
     }
 
     fn material(&mut self, look: &Look) -> usize {
@@ -636,6 +732,9 @@ impl Assembly<'_> {
             },
             ..neutral
         };
+        if let Some(number) = said.engine {
+            self.engines.insert(material.key(), number as f32);
+        }
         let index = self.model.materials.len();
         self.model.materials.push(material);
         self.materials.insert(std::ptr::from_ref(look), index);
@@ -649,16 +748,7 @@ impl Assembly<'_> {
         let in_packed = matches!(role, Role::Occlusion | Role::Roughness | Role::Metallic);
         let packed = textures.get(&Role::Packed).filter(|_| in_packed);
         let (file, is_packed) = own.or(packed.map(|file| (file, true)))?;
-        let next = self.model.textures.len();
-        let texture = *self.textures.entry(file.clone()).or_insert(next);
-        if texture == next {
-            let name = file.file_stem().unwrap_or_default();
-            self.model.textures.push(Texture {
-                name: name.to_string_lossy().into_owned(),
-                source: TextureSource::File(file.clone()),
-                found: Some(Found::Path),
-            });
-        }
+        let texture = self.picture(file);
         Some(Map {
             texture,
             channel: role.channel(is_packed),
@@ -677,7 +767,8 @@ fn file_material_name(file: &FileModel, at: usize) -> String {
     }
 }
 
-/// The material of the faces of a mark: those of a cut that was given none are of the shape.
+/// The material of the faces of a mark: those of a cut that was given none are of the shape. That of
+/// a sign is the one under it: see [`Assembly::material_of`].
 fn look_of(shape: &Shape, mark: u32) -> Option<&Look> {
     let inside = mark
         .checked_sub(1)

@@ -5,12 +5,15 @@ use std::mem;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
+use kassets_core::distances;
 use kassets_core::facts::{Facts, Memory};
+use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
 use kassets_core::{Finding, FindingKind, Limits};
 use kassets_render::memory;
 use kassets_script::{
-    Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Sleeping,
+    Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Shared,
+    Sleeping,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -67,6 +70,8 @@ struct Tries<'a> {
     tried: Tried,
     /// Why nothing more is tried.
     over: Option<String>,
+    /// The picture of the settings that share it, laid once for all the runs.
+    shared: Option<Shared>,
 }
 
 pub fn check(
@@ -80,7 +85,11 @@ pub fn check(
     let made = script.run(&Asked::default());
     let (made, _) = made.map_err(|error| script.failure(error))?;
     let on_card = on_card(script, &made);
-    let (found, facts) = findings(script, &made, allowed, || on_card)?;
+    let mut shared = made.picture.map(|wanted| {
+        let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
+        Shared::of(wanted, &made.sharing, Asked::default().detail, run)
+    });
+    let (found, facts) = findings(script, &made, allowed, shared.as_mut(), || on_card)?;
     let mut tries = Tries {
         script,
         allowed,
@@ -93,6 +102,7 @@ pub fn check(
             ..Tried::default()
         },
         over: None,
+        shared,
     };
     let model = &made.reading.model;
     let places = Places::of(model);
@@ -208,7 +218,8 @@ impl Tries<'_> {
         };
         self.tried.count += 1;
         let on_card = || on_card(self.script, &made);
-        let found = match findings(self.script, &made, self.allowed, on_card) {
+        let shared = self.shared.as_mut();
+        let found = match findings(self.script, &made, self.allowed, shared, on_card) {
             Ok((found, _)) => found,
             Err(failure) => return Some(Err(failure.into_error())),
         };
@@ -258,16 +269,34 @@ fn on_card(script: &Script, made: &Made) -> Memory {
 }
 
 /// With the facts they are about. `on_card` is only asked when it is limited: it takes as long as
-/// preparing the shapes.
+/// preparing the shapes. A model whose settings do not share the picture has one of its own.
 fn findings(
     script: &Script,
     made: &Made,
     allowed: &ModelLimits,
+    shared: Option<&mut Shared>,
     on_card: impl Fn() -> Memory,
 ) -> Result<(Vec<Finding>, Facts), Failure> {
     let (file, folder, model) = (script.given(), script.folder(), &made.reading.model);
     let mut facts = script.facts(made)?;
-    let over = allowed.judge(file, &facts, model, folder, on_card);
+    let over = match made.picture {
+        Some(asked) => {
+            let own;
+            let picture = match shared.and_then(|it| it.picture_of(&made.settings)) {
+                Some(picture) => picture,
+                None => {
+                    // One picture takes only what a script made, and this one is its own.
+                    own = match distances::placed_file(model, &made.made_of) {
+                        Some(why) => Picture::unmade(asked, why),
+                        None => Picture::of(model, asked, &made.signs),
+                    };
+                    &own
+                }
+            };
+            allowed.judge_with_picture(file, &facts, model, folder, picture, on_card)
+        }
+        None => allowed.judge(file, &facts, model, folder, &made.signs, on_card),
+    };
     let mut findings = mem::take(&mut facts.findings);
     findings.retain(|finding| !allowed.replaces(finding));
     findings.extend(over);

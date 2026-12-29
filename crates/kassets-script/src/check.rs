@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use kassets_core::distances::DISTANCES;
+use kassets_core::layout::{DENSITIES, MOST_SHARING};
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail, Refusal, grouped};
 use mlua::{Lua, Table, Value};
@@ -47,6 +49,8 @@ pub struct Bench {
     /// What is to be known of what was made, where it was made, each once: the model is made all the
     /// same.
     warnings: RefCell<Vec<(FindingKind, Said)>>,
+    /// The signs laid so far.
+    pub signs: Cell<usize>,
 }
 
 impl Bench {
@@ -63,6 +67,7 @@ impl Bench {
             shaping: Cell::default(),
             until: Cell::default(),
             warnings: RefCell::default(),
+            signs: Cell::default(),
         }
     }
 
@@ -486,6 +491,66 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
         }
         Kind::Function => {
             value.as_function().ok_or_else(wrong)?;
+            Taken::Value(value.clone())
+        }
+        Kind::Picture => {
+            let picture = value.as_table().ok_or_else(wrong)?;
+            is_plain(picture, what)?;
+            for pair in picture.pairs::<Value, Value>() {
+                let (name, _) = pair.map_err(|error| Said::of(&error))?;
+                let is_known = matches!(&name, Value::String(name)
+                    if ["density", "settings", "distances"].contains(&&*name.to_string_lossy()));
+                if !is_known {
+                    let name = key(&name);
+                    let what = format!(
+                        "{what} has no {name}: it takes \"density\", \"settings\" and \"distances\""
+                    );
+                    return Err(Said::failed(what));
+                }
+            }
+            let settings: Value = picture
+                .raw_get("settings")
+                .map_err(|error| Said::of(&error))?;
+            if !settings.is_nil() {
+                let what = format!("\"settings\" of {what}");
+                let Value::Table(list) = &settings else {
+                    let is = kind_of(&settings);
+                    return Err(Said::failed(format!(
+                        "{what} is {is}: a list of settings is asked for, as {{ {{ width = 0.5 }} }}"
+                    )));
+                };
+                is_plain(list, &what)?;
+                each_of(list, &what, MOST_SHARING, bench, |at, values| {
+                    let Value::Table(values) = &values else {
+                        let is = kind_of(&values);
+                        return Err(Said::failed(format!(
+                            "thing {at} of {what} is {is}: settings are asked for, as {{ width = 0.5 }}"
+                        )));
+                    };
+                    is_plain(values, &what)
+                })?;
+            }
+            let density: Value = picture
+                .raw_get("density")
+                .map_err(|error| Said::of(&error))?;
+            let [min, max] = DENSITIES.map(f64::from);
+            if density.is_nil() {
+                let (min, max) = (plain(min), plain(max));
+                return Err(Said::failed(format!(
+                    "{what} needs \"density\": how many texels a metre has, from {min} to {max}"
+                )));
+            }
+            let what_density = format!("\"density\" of {what}");
+            take(&Kind::Whole { min, max }, &density, &what_density, bench)?;
+            // The texels by metre of the picture of the distances, when they are said.
+            let distances: Value = picture
+                .raw_get("distances")
+                .map_err(|error| Said::of(&error))?;
+            if !distances.is_nil() {
+                let [min, max] = DISTANCES.map(f64::from);
+                let what = format!("\"distances\" of {what}");
+                take(&Kind::Whole { min, max }, &distances, &what, bench)?;
+            }
             Taken::Value(value.clone())
         }
         Kind::Material => {

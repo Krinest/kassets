@@ -6,6 +6,8 @@
 //! `docs/changes.md`. An image test holds the two together.
 
 mod laying;
+pub mod one;
+pub mod painting;
 mod pictures;
 
 use std::borrow::Cow;

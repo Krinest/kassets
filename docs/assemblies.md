@@ -450,7 +450,7 @@ number says both: `triangles  2,140, in 20 meshes`.
 the street and the row:
 
 ```json
-{ "script": "street.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10 }
+{ "script": "street.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10, "other_settings": [] }
 ```
 
 - **One entry for each source with its settings**, in the order of the parts. The first is the script itself, with
@@ -460,6 +460,10 @@ the street and the row:
   entries, of one mesh. `detail` is among them when it is written there.
 - **`variant`** is the one that was given, by its file, or `null`. Its settings are not among `settings`: they are in
   that file. The same source under another variant is another entry.
+- **`other_settings`** are those that were not given, in the order of its script, with the values it was made with
+  and where each comes from: `variant` or `script`. A value that was given beside a variant comes over it, and is
+  in `settings`. That a value given by an assembly was computed from one of its own settings is not said: the line
+  that placed it says it. A tray placed with `{ width = 1.2 }` says its length there.
 - **`line`** is that of a model that stays in its script, and `null` for the one that a script gives back.
 - **`by`** is the entry that asked for it: the one whose part holds it, the first one when there are several. It comes
   before it in the list, and is `null` for the script itself.
@@ -528,9 +532,12 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 - **The list of the parts** has a sign on an occurrence, with its key, and the name of its source in grey. It comes
   folded.
 - **A part that has a label** is read by it, with its key beside: `Lamp by the door · lamp_1`.
-- **An occurrence that is chosen** says its source, its variant and its settings, with `Open` for the script, and
-  `All 10 of them`, which chooses those of that source with that variant and those settings. [`×5`](same.md) stays.
-- **Its settings are read there, not changed**: the script of the assembly says them. `<>` goes to the line.
+- **An occurrence that is chosen** says its source, with `Open` for the script, and `All 10 of them`, which chooses
+  those of that source with that variant and those settings. [`×5`](same.md) stays.
+- **Its `Settings` are all those of its script**, in a section of their own, with the values it was made with and where
+  each comes from: the assembly, the variant, or its script. They are read there, not changed: the script of the
+  assembly says them, and a click on `assembly` goes to the line, as `<>` does.
+- **`Open as placed`** opens its script with these values, tried and not written, and the variant it was given.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
 - **The list of the library** says under a script what it places itself, `wheel · handle · +2`, and `Assemblies`

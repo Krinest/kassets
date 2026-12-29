@@ -25,6 +25,7 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
             volume_triangles: None,
             volume_corners: None,
             is_partly_bare: false,
+            apart: None,
         }
     });
     let mut keys: Vec<&str> = Vec::new();
@@ -225,6 +226,7 @@ fn what_is_chosen_is_said() {
         same: None,
         occurrence: None,
         around: None,
+        placed: None,
     };
     let leg = Said {
         everywhere: Some(2),
@@ -527,6 +529,7 @@ fn street_and(lamps: usize, more: &[(&str, &[&str], Option<usize>)]) -> Arc<Tree
             settings,
             by: (at > 0).then_some(0),
             occurrences: count(at),
+            made_with: Arc::default(),
         };
     let given = vec![
         ("high".to_owned(), Given::Number(4.0)),

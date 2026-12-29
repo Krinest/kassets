@@ -192,6 +192,7 @@ fn kind(kind: &Kind) -> &'static str {
         Kind::ShapeOrSize { .. } => "shape or size",
         Kind::Function => "function",
         Kind::Values => "values",
+        Kind::Picture => "picture",
     }
 }
 

@@ -88,6 +88,7 @@ use self::recent::Recent;
 use self::references::Referring;
 use self::retrying::Retrying;
 use self::scaling::Scaling;
+use self::scripts::Placing;
 use self::setting::Making;
 use self::sizing::Sizing;
 use self::starting::Starting;
@@ -104,8 +105,8 @@ use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
     AboutLook, Ask, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference,
-    OnSizes, OnView, OpenSource, Resize, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
-    WriteSettings, size_keys,
+    OnSizes, OnView, OpenPlaced, OpenSource, Resize, Retry, RunScripts, Save, StopRun, TakeBack,
+    Trouble, WriteSettings, size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -191,6 +192,8 @@ pub struct Library {
     starting: Starting,
     /// The texts whose script is gone.
     waiting: Waiting,
+    /// A script that is opened as an occurrence was placed, until its model is there.
+    placing: Option<Placing>,
     recent: Recent,
     /// The categories, at the left of the list.
     column: Column,
@@ -227,6 +230,7 @@ pub struct Library {
     _stop: Subscription,
     _room: Subscription,
     _source: Subscription,
+    _placed: Subscription,
     _guests: Subscription,
     _active: Subscription,
     _changed: Subscription,
@@ -471,6 +475,9 @@ impl Library {
         let source = cx.subscribe_in(&view, window, |this, _, asked: &OpenSource, window, cx| {
             this.open_source(&asked.0, window, cx);
         });
+        let placed = cx.subscribe_in(&view, window, |this, _, asked: &OpenPlaced, window, cx| {
+            this.open_placed(asked, window, cx);
+        });
         let guests = cx.subscribe(&view, |this, _, asked: &Ask, cx| {
             this.guest_asked(asked, cx);
         });
@@ -484,6 +491,7 @@ impl Library {
             this.stir(cx);
             this.keep_trials(cx);
             this.follow_worn(cx);
+            this.place(cx);
             this.keep_texts(cx);
             this.keep_references(cx);
             this.follow_settings(cx);
@@ -530,6 +538,7 @@ impl Library {
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
             waiting: Waiting::new(cx),
+            placing: None,
             recent: Recent::new(cx),
             column: Column::new(cx),
             checks: Checks::new(cx),
@@ -560,6 +569,7 @@ impl Library {
             _stop: stop,
             _room: room,
             _source: source,
+            _placed: placed,
             _guests: guests,
             _active: active,
             _changed: changed,

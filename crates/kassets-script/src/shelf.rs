@@ -91,6 +91,12 @@ impl Shelf {
         self.left.borrow().clone()
     }
 
+    /// The folder of a script of the run, by its rank: the one it writes its paths from.
+    pub fn folder_of(&self, script: usize) -> Option<PathBuf> {
+        let ran = self.ran.borrow();
+        ran.get(script)?.path.parent().map(Path::to_path_buf)
+    }
+
     /// A variant of the file, or of the script that gives this model back, by the name of its file.
     pub fn variant(&self, bench: &Bench, making: &Making, file: &str) -> Answer {
         let path = match (&making.home.file, making.home.given_back.get()) {
@@ -611,6 +617,7 @@ fn file_part(
         content: Rc::new(content),
         named: None,
         label: None,
+        apart: None,
         given_by: None,
     }
 }

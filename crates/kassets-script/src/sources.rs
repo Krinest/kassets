@@ -1,17 +1,18 @@
 //! What the parts of a model came from, and their labels, once it is made: it leaves the thread of
 //! the script then.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::changes::Given;
-use kassets_core::made_of::{MadeOf, Source};
+use kassets_core::made_of::{MadeOf, MadeValue, MadeWith, Source, ValueFrom};
 
 use crate::check::Bench;
 use crate::error::Said;
 use crate::lines::RanScript;
+use crate::settings::{Setting, SettingKind};
 use crate::things::{DETAIL, Noted, Occurrence, word_of};
 
 /// `parts` are in the order of the model, and `ran` are the scripts, by their rank.
@@ -27,11 +28,14 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
     let mut known: HashMap<*const Occurrence, usize> = HashMap::new();
     // By all that is said of them: two calls that say the same are one source.
     let mut said: HashMap<(usize, Option<u32>, String), usize> = HashMap::new();
+    // The settings of a model, once for all its calls.
+    let mut declared: HashMap<*const Rc<Setting>, Arc<[Setting]>> = HashMap::new();
     for part in parts {
         bench.go_on()?;
         // The copies of a part share the text.
         made_of.labels.push(part.label.clone());
         made_of.mirrored.push(part.mirrored);
+        made_of.apart.push(part.apart);
         let Some(given_by) = &part.given_by else {
             made_of.parts.push(None);
             continue;
@@ -65,12 +69,32 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
             let next = made_of.sources.len();
             let rank = *said.entry((script, line, in_words)).or_insert(next);
             if rank == next {
+                let settings_of_model = match declared.get(&given.declared.as_ptr()) {
+                    Some(them) => Arc::clone(them),
+                    None => {
+                        let them = given.declared.iter();
+                        bench.keep(them.clone().map(|it| weight(it)).sum())?;
+                        let them: Arc<[Setting]> = them.map(|it| Setting::clone(it)).collect();
+                        declared.insert(given.declared.as_ptr(), Arc::clone(&them));
+                        them
+                    }
+                };
+                let values = values_of(given);
+                let words = values.iter().map(|it| match &it.value {
+                    Given::Word(word) => word.len(),
+                    Given::Number(_) | Given::Switch(_) => 0,
+                });
+                bench.keep(values.len() * size_of::<MadeValue>() + words.sum::<usize>())?;
                 made_of.sources.push(Source {
                     script: Arc::clone(&paths[script]),
                     line,
                     settings,
                     variant,
                     file,
+                    made_with: Arc::new(MadeWith {
+                        settings: settings_of_model,
+                        values,
+                    }),
                 });
             }
             known.insert(occurrence, rank);
@@ -98,4 +122,61 @@ fn settings_of(given: &Occurrence) -> Vec<(String, Given)> {
         (DETAIL.to_owned(), word)
     });
     settings.chain(detail).collect()
+}
+
+/// The value of each setting of its model, and where it comes from: what was given comes over the
+/// variant, which comes over the script.
+fn values_of(given: &Occurrence) -> Vec<MadeValue> {
+    let mut from = vec![ValueFrom::Script; given.declared.len()];
+    let of_variant = given.variant.iter().flat_map(|it| &it.settings);
+    for (at, _) in of_variant {
+        if let Some(from) = from.get_mut(*at) {
+            *from = ValueFrom::Variant;
+        }
+    }
+    let given_ones: HashSet<*const Setting> = given
+        .settings
+        .iter()
+        .map(|(it, _)| Rc::as_ptr(it))
+        .collect();
+    for (setting, from) in given.declared.iter().zip(&mut from) {
+        if given_ones.contains(&Rc::as_ptr(setting)) {
+            *from = ValueFrom::Given;
+        }
+    }
+    let values = given.values.iter().zip(from);
+    let values = values.map(|(valued, from)| MadeValue {
+        value: valued.value.clone(),
+        is_read: valued.is_read.get(),
+        from,
+    });
+    values.collect()
+}
+
+/// The bytes that a copy of a setting takes.
+fn weight(setting: &Setting) -> usize {
+    let words = |it: &Option<String>| it.as_ref().map_or(0, String::len);
+    let choices = match &setting.kind {
+        SettingKind::Choice(all) => all
+            .iter()
+            .map(|it| size_of::<String>() + it.len())
+            .sum::<usize>(),
+        _ => 0,
+    };
+    let colours = setting
+        .colours
+        .keys()
+        .map(|it| 64 + it.len())
+        .sum::<usize>();
+    let written = match &setting.written {
+        Given::Word(word) => word.len(),
+        Given::Number(_) | Given::Switch(_) => 0,
+    };
+    size_of::<Setting>()
+        + setting.name.len()
+        + words(&setting.group)
+        + words(&setting.note)
+        + choices
+        + colours
+        + written
 }

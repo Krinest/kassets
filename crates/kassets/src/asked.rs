@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::{Args, ValueEnum};
 use kassets_core::changes::text::read_zone;
 use kassets_core::changes::{Changes, Choices, Given, Known, Places};
+use kassets_core::layout;
 use kassets_core::made_of::{MadeOf, ModelKind};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
@@ -205,6 +206,14 @@ pub struct Opened {
     pub made_of: MadeOf,
     /// What the script says its model is. None for a file, and for a script that says nothing.
     pub kind: Option<ModelKind>,
+    /// What the script asks of its one picture. None for a file, and for a script that asks none.
+    pub picture: Option<layout::Asked>,
+    /// The settings that share that picture.
+    pub sharing: Vec<BTreeMap<String, Given>>,
+    /// What the materials of a script give the engine, by their keys.
+    pub numbers: BTreeMap<String, f32>,
+    /// The images that a script lays with `:sign`, by the materials of their faces.
+    pub signs: layout::Signs,
 }
 
 impl Opened {
@@ -239,6 +248,10 @@ impl Asked<'_> {
             lines: None,
             made_of: MadeOf::default(),
             kind: None,
+            picture: None,
+            sharing: Vec::new(),
+            numbers: BTreeMap::new(),
+            signs: layout::Signs::new(),
         })
     }
 
@@ -275,6 +288,10 @@ impl Asked<'_> {
             lines: Some(made.lines),
             made_of: made.made_of,
             kind: made.kind,
+            picture: made.picture,
+            sharing: made.sharing,
+            numbers: made.numbers,
+            signs: made.signs,
         })
     }
 

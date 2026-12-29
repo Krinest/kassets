@@ -15,6 +15,7 @@ use glam::{DMat3, DVec2, DVec3, Vec2};
 
 use crate::checks::maps;
 use crate::facts::PartFacts;
+use crate::layout::Picture;
 use crate::limits::size_in_pixels;
 use crate::model::{Material, Model, Texture};
 use crate::project::{self, LeftOut};
@@ -324,27 +325,32 @@ pub(crate) fn find(
     let mut listed = Listed::new();
     let mut not_left_out = None;
     let mut left_out: Option<LeftOut> = None;
-    each(model, folder, Worn::add, |worn, part, material| {
-        let part = &parts[part].path;
-        let material = &model.materials[material];
-        let said = say(&worn, part, material);
-        if said.is_empty() {
-            return ControlFlow::Continue(());
-        }
-        // Read only when it matters: most models are right.
-        let left_out = left_out.get_or_insert_with(|| {
-            project::left_out(folder).unwrap_or_else(|error| {
-                not_left_out = Some(error.to_string());
-                LeftOut::default()
-            })
-        });
-        if left_out.has(material) {
-            return ControlFlow::Continue(());
-        }
-        let key = material.key();
-        let mut said = said.into_iter();
-        said.try_for_each(|finding| listed.add(finding, part, &key))
-    });
+    each(
+        model,
+        of_materials(model, folder),
+        Worn::add,
+        |worn, part, material| {
+            let part = &parts[part].path;
+            let material = &model.materials[material];
+            let said = say(&worn, part, material);
+            if said.is_empty() {
+                return ControlFlow::Continue(());
+            }
+            // Read only when it matters: most models are right.
+            let left_out = left_out.get_or_insert_with(|| {
+                project::left_out(folder).unwrap_or_else(|error| {
+                    not_left_out = Some(error.to_string());
+                    LeftOut::default()
+                })
+            });
+            if left_out.has(material) {
+                return ControlFlow::Continue(());
+            }
+            let key = material.key();
+            let mut said = said.into_iter();
+            said.try_for_each(|finding| listed.add(finding, part, &key))
+        },
+    );
     Found {
         findings: listed.findings,
         not_left_out,
@@ -354,6 +360,25 @@ pub(crate) fn find(
 /// How the picture of each material lies on each part, but for the materials that the project leaves
 /// out. When they are not known, all are there: it is said with the warnings.
 pub(crate) fn laid(model: &Model, folder: &Folder) -> Vec<Laid> {
+    laid_onto(model, folder, of_materials(model, folder))
+}
+
+/// The same for the one picture that its script asks for, in place of those of its materials: a
+/// material without a picture is not in it.
+pub(crate) fn laid_in(model: &Model, folder: &Folder, picture: &Picture) -> Vec<Laid> {
+    let by_surface = picture.by_surface();
+    let onto = |mesh: usize, rank: usize, _: usize| {
+        let by_metre = *by_surface.get(&(mesh, rank))?;
+        Some((0, [DVec2::X * by_metre, DVec2::Y * by_metre]))
+    };
+    laid_onto(model, folder, onto)
+}
+
+fn laid_onto(
+    model: &Model,
+    folder: &Folder,
+    onto: impl FnMut(usize, usize, usize) -> Onto,
+) -> Vec<Laid> {
     type Steps = BTreeMap<i32, Spread>;
     let mut found = Vec::new();
     let mut left_out: Option<LeftOut> = None;
@@ -370,62 +395,67 @@ pub(crate) fn laid(model: &Model, folder: &Folder) -> Vec<Laid> {
             in_step(stretched, more, times);
         }
     };
-    each(
-        model,
-        folder,
-        add,
-        |(area, [seen, times]), part, material| {
-            let left_out =
-                left_out.get_or_insert_with(|| project::left_out(folder).unwrap_or_default());
-            if !seen.is_empty() && !left_out.has(&model.materials[material]) {
-                let key = || model.materials[material].key().into();
-                found.push(Laid {
-                    part,
-                    material: keys[material].get_or_insert_with(key).clone(),
-                    area,
-                    seen: seen.into_values().collect(),
-                    times: times.into_values().collect(),
-                });
-            }
-            ControlFlow::Continue(())
-        },
-    );
+    each(model, onto, add, |(area, [seen, times]), part, material| {
+        let left_out =
+            left_out.get_or_insert_with(|| project::left_out(folder).unwrap_or_default());
+        if !seen.is_empty() && !left_out.has(&model.materials[material]) {
+            let key = || model.materials[material].key().into();
+            found.push(Laid {
+                part,
+                material: keys[material].get_or_insert_with(key).clone(),
+                area,
+                seen: seen.into_values().collect(),
+                times: times.into_values().collect(),
+            });
+        }
+        ControlFlow::Continue(())
+    });
     found
 }
 
+/// From the coordinates of a surface to the pixels of its picture: the set of coordinates, and the
+/// pixels that a step of one along each of them is.
+type Onto = Option<(usize, [DVec2; 2])>;
+
+/// How the picture of each material lies, by the material: that of the colour, or else the first of
+/// the others, in the size of its file.
+fn of_materials(model: &Model, folder: &Folder) -> impl FnMut(usize, usize, usize) -> Onto {
+    let mut sizes: Vec<Option<Option<DVec2>>> = vec![None; model.textures.len()];
+    move |_, _, material| {
+        let map = maps(&model.materials[material]).next()?;
+        let texture = model.textures.get(map.texture)?;
+        let pixels = (*sizes[map.texture].get_or_insert_with(|| size(folder, texture)))?;
+        let turn = map.uv_transform.matrix2;
+        let onto = [turn.x_axis, turn.y_axis].map(|axis| axis.as_dvec2() * pixels);
+        Some((map.uv_set, onto))
+    }
+}
+
 /// Gives to `found` each material of each part, by their ranks, with what `add` made of its triangles:
-/// their surface, and how the picture lies on them where it can be told. The picture is that of the
-/// colour, or else the first of the others. A part is measured as it stands in the model.
+/// their surface, and how the picture lies on them where it can be told. `onto` gives it for a surface,
+/// by its mesh, its rank there and its material. A part is measured as it stands in the model.
 fn each<T: Clone + Default>(
     model: &Model,
-    folder: &Folder,
+    mut onto: impl FnMut(usize, usize, usize) -> Onto,
     add: impl Fn(&mut T, f64, Option<Lies>),
     mut found: impl FnMut(T, usize, usize) -> ControlFlow<()>,
 ) {
-    let mut sizes: Vec<Option<Option<DVec2>>> = vec![None; model.textures.len()];
     // By material, for one part at a time.
     let mut worn = vec![T::default(); model.materials.len()];
     let mut used = Vec::new();
     for (at, part) in model.parts.iter().enumerate() {
         let Some(mesh) = part.mesh else { continue };
         let world = DMat3::from_mat4(part.world.as_dmat4());
-        for surface in &model.meshes[mesh].surfaces {
+        for (rank, surface) in model.meshes[mesh].surfaces.iter().enumerate() {
             let Some(material) = surface.material else {
                 continue;
             };
-            let Some(map) = maps(&model.materials[material]).next() else {
+            let Some((set, [right, down])) = onto(mesh, rank, material) else {
                 continue;
             };
-            let Some(spots) = surface.uv_sets.get(map.uv_set) else {
+            let Some(spots) = surface.uv_sets.get(set) else {
                 continue;
             };
-            let Some(texture) = model.textures.get(map.texture) else {
-                continue;
-            };
-            let known = sizes[map.texture].get_or_insert_with(|| size(folder, texture));
-            let Some(pixels) = *known else { continue };
-            let turn = map.uv_transform.matrix2;
-            let [right, down] = [turn.x_axis, turn.y_axis].map(|axis| axis.as_dvec2() * pixels);
             used.push(material);
             let worn = &mut worn[material];
             for triangle in &surface.triangles {

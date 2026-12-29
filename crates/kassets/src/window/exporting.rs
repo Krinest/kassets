@@ -14,10 +14,11 @@ use kassets_core::solids::Detail;
 use kassets_core::variants::{Variant, Variants};
 use kassets_core::{Folder, Limits, export, glb, zones};
 use kassets_render::{Scripts, Unread};
-use kassets_script::Asked;
+use kassets_script::{Asked, Shown};
 
 use super::said::sentence;
 use crate::output::shown;
+use crate::picture;
 use crate::variants::unfound;
 
 /// An export that is there, whatever its file became.
@@ -373,8 +374,23 @@ pub fn write(
             return Ok(None);
         };
         let made = made.map_err(|error| not_made(&error))?;
+        // By the same door as the command line: the settings that share its picture are run first,
+        // and it is made from what they read too.
+        let run = |asked: &Asked| match scripts.make(folder, script, asked, go_on) {
+            Some(Ok(it)) => Ok((it.made, it.files)),
+            Some(Err(error)) => Err(not_made(&error)),
+            None => Err("it is not wanted any more".to_owned()),
+        };
+        let runs = picture::Runs::of((made.made.picture, &made.made.sharing), detail, run);
+        if !go_on() {
+            return Ok(None);
+        }
         let used = made.files.read().chain(&made.files.missing);
         let files: Vec<PathBuf> = used.cloned().collect();
+        let files = match &runs {
+            Some(runs) => runs.files_after(&files),
+            None => files,
+        };
         let inputs = Inputs {
             script: &made.script,
             variant: variant.as_ref(),
@@ -384,11 +400,36 @@ pub fn write(
         };
         // First: what changes while the pictures are read is then seen.
         let origin: Origin = exports.origin(&inputs).map_err(said)?;
-        let (model, not_there) = zones::on(&made.made.reading.model, &changes);
-        let looks = Places::of(&model).looks(&changes);
-        let seen = export::as_seen(&model, &looks, &project, &Limits::default());
-        let mut seen = seen.map_err(|error| sentence(&error.to_string()))?;
-        seen.say_labels(&made.made.made_of);
+        let (seen, not_there, beside) = match runs {
+            Some(runs) => {
+                let name = made
+                    .script
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                let shown = Shown::from(&made.made);
+                let seen = runs.seen(shown, &name, &changes, &project, go_on);
+                if !go_on() {
+                    return Ok(None);
+                }
+                let (seen, beside) = seen.map_err(|why| sentence(&why))?;
+                (seen, Vec::new(), beside)
+            }
+            None => {
+                let (model, not_there) = zones::on(&made.made.reading.model, &changes);
+                let looks = Places::of(&model).looks(&changes);
+                let seen = export::as_seen(&model, &looks, &project, &Limits::default());
+                let mut seen = seen.map_err(|error| sentence(&error.to_string()))?;
+                seen.say_labels(&made.made.made_of);
+                if !made.made.numbers.is_empty() {
+                    seen.lost.push(sentence(picture::NO_NUMBERS));
+                }
+                if picture::has_sign_with_alpha(&made.made.signs) {
+                    seen.lost.push(sentence(picture::NO_ALPHA));
+                }
+                (seen, not_there, picture::Beside::new())
+            }
+        };
         let (file, before, is_named) = match order {
             Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone()), true),
             Order::New(wanted) => {
@@ -407,7 +448,7 @@ pub fn write(
         }
         let is_new = before.is_none();
         // By the same door as the command line.
-        let written = exports.write(&origin, &file, before.as_ref(), &seen.model);
+        let written = exports.write_beside(&origin, &file, before.as_ref(), &seen.model, &beside);
         let written = written.map_err(said)?;
         let mut lost = seen.lost;
         lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));

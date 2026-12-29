@@ -1094,6 +1094,29 @@ fn a_new_label_puts_an_export_out_of_date() {
     workshop.assert_state("up_to_date", 0);
 }
 
+/// What a part says of how far its pieces may be is for the limits: the file is the same, and nothing is
+/// lost.
+#[test]
+fn what_a_part_allows_is_not_in_the_export() {
+    let workshop = Workshop::new();
+    let export = |file: &str| {
+        let asked = ["export", "furniture/stool.luau", "--json", "--to", file];
+        let output = workshop.run(&asked);
+        ended(&output, 0);
+        assert_eq!(document(&output)["lost"], json!([]), "{file}");
+        fs::read(workshop.at(file)).unwrap()
+    };
+    let allowing = STOOL.replace(":paint(wood) }),", ":paint(wood) }, { apart = 0.03 }),");
+    assert_ne!(allowing, STOOL);
+    for file in ["furniture/stool.glb", "furniture/stool.fbx"] {
+        let before = export(file);
+        workshop.put("furniture/stool.luau", &allowing);
+        let after = export(file);
+        workshop.put("furniture/stool.luau", STOOL);
+        assert!(after == before, "{file}");
+    }
+}
+
 const TYRE: &str = "\
 local rubber = ka.material('rubber', { texture = { color = 'textures/rubber.png' } })
 local steel = ka.material('steel', { tint = '#888888', metallic = 1 })
@@ -1932,4 +1955,54 @@ fn a_table_that_is_not_understood_writes_no_volume_again() {
     let output = workshop.run(&["export", "furniture/stool.luau", "--to", "stool.glb"]);
     ended(&output, 0);
     assert!(workshop.at("stool.glb").is_file());
+}
+
+/// A picture of four pixels, half seen through.
+fn seen_through() -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 40, 40, 128]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    png.into_inner()
+}
+
+#[test]
+fn an_export_speaks_of_a_sign_only_when_one_is_laid() {
+    let workshop = Workshop::new();
+    workshop.put("furniture/glassy.png", seen_through());
+    // A file whose colour is read on its second set of coordinates, from a picture with alpha: what
+    // a sign gives, but no script laid it.
+    let more = json!({
+        "meshes": [{"primitives": [{
+            "attributes": {"POSITION": 0, "TEXCOORD_0": 1, "TEXCOORD_1": 1},
+            "material": 0,
+        }]}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC2"},
+        ],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "texCoord": 1}}}],
+        "textures": [{"source": 0}],
+        "images": [{"uri": "glassy.png"}],
+    });
+    let placed = common::gltf(json!([{"name": "thing", "mesh": 0}]), more);
+    workshop.put("furniture/thing.gltf", placed);
+    workshop.put("furniture/room.luau", room_of("thing.gltf"));
+    let output = workshop.run(&["export", "furniture/room.luau", "--json"]);
+    ended(&output, 0);
+    assert_eq!(document(&output)["lost"], json!([]));
+
+    let signed = "return ka.model({ version = 1, make = function()
+	local plate = ka.box(0.4, 0.3, 0.02):sign('./glassy.png', { 0, 0, 0.01 }, { 0, 0, 1 }, 0.2)
+	return ka.part('plate', { plate })
+end })";
+    workshop.put("furniture/plate.luau", signed);
+    let output = workshop.run(&["export", "furniture/plate.luau", "--json"]);
+    ended(&output, 0);
+    let lost = document(&output)["lost"].clone();
+    let lost = lost.as_array().unwrap();
+    assert!(
+        lost.iter().any(|it| it.as_str().unwrap().contains(":sign")),
+        "{lost:?}"
+    );
 }

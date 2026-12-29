@@ -139,6 +139,9 @@ fn named(entry: &Entry) -> String {
             "(x: number, y: number, z: number) -> (number, number, number)".to_owned()
         }
         Kind::Values => "Values".to_owned(),
+        Kind::Picture => {
+            "{ density: number, settings: { Values }?, distances: number? }".to_owned()
+        }
     };
     match (entry.needed, of.contains(" | ")) {
         (true, _) => format!("{name}: {of}"),

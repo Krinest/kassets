@@ -762,3 +762,37 @@ fn a_name_is_typed_for_the_folder_of_the_project(cx: &mut TestAppContext) {
     bench.click("export-do");
     assert!(out.join("stool.glb").is_file());
 }
+
+#[gpui_kit::test]
+fn a_script_of_one_picture_is_exported_in_it(cx: &mut TestAppContext) {
+    let script = "return ka.model({ version = 1, picture = { density = 64 }, make = function()\n\
+                  return ka.part('stool', { ka.part('top', { ka.box(1, 0.1, 1) }) })\n\
+                  end })";
+    let (mut bench, folder) = trusted(&[("stool.luau", script)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.exports();
+    let made = records(&folder);
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].1.is_current, Ok(true));
+
+    // One material, named as the script, three sets, and the distances beside: as the command
+    // writes it.
+    let opened = Folder::open(&folder).unwrap();
+    let file = folder.join("stool.glb");
+    let model = kassets_core::read_model(&opened, &file, &Limits::default()).unwrap();
+    let names: Vec<&str> = model.model.materials.iter().map(|it| &*it.name).collect();
+    assert_eq!(names, ["stool"]);
+    let surfaces = model.model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
+    assert!(
+        surfaces
+            .into_iter()
+            .all(|surface| surface.uv_sets.len() == 3)
+    );
+    let all = all_of(&folder);
+    let distances = all.keys().filter(|path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        name.starts_with("stool-") && name.ends_with("_distances.png")
+    });
+    assert_eq!(distances.count(), 1, "{:?}", all.keys().collect::<Vec<_>>());
+}

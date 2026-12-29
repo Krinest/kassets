@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::changes::{Changes, Tint};
+use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
 use kassets_core::model::Volume;
 use kassets_core::solids::{Detail, Place, Solid};
@@ -35,8 +36,18 @@ pub struct Shape {
     /// The materials given to its cuts: the faces of a cut of mark 1 are of the first one. Those of
     /// the cuts that were given none are of `paint`.
     pub insides: Rc<[Rc<Look>]>,
+    /// The images laid on it with `:sign`, by the numbers of their signs.
+    pub signs: Rc<[Rc<Image>]>,
     /// Where it was made. What is done with it since is the same shape.
     pub calls: Calls,
+}
+
+/// An image laid on a shape.
+pub struct Image {
+    /// Its real path.
+    pub file: PathBuf,
+    /// Its pixels across and down.
+    pub pixels: [u32; 2],
 }
 
 #[derive(Clone)]
@@ -48,12 +59,16 @@ pub struct Part {
     pub named: Option<Calls>,
     /// What is read beside the name it was given with.
     pub label: Option<Arc<str>>,
+    /// How far a piece that it draws, or that what it holds draws, may be from the nearest one, in
+    /// metres. A copy says the same.
+    pub apart: Option<f64>,
     pub given_by: GivenBy,
 }
 
 /// What is said of a part, and that the model does not hold.
 pub struct Noted {
     pub label: Option<Arc<str>>,
+    pub apart: Option<f64>,
     pub given_by: GivenBy,
     /// Its shapes are those of a mirror.
     pub mirrored: bool,
@@ -73,6 +88,10 @@ pub struct Occurrence {
     pub variant: Option<Rc<Placed>>,
     /// The name of the part when `make` gave it back: the changes of the variant go from it.
     pub name: Rc<str>,
+    /// Those of its model, which all its calls share.
+    pub declared: Rc<[Rc<Setting>]>,
+    /// The value of each of them, read or not once the run is over.
+    pub values: Rc<Vec<Valued>>,
 }
 
 /// A variant that a call was given.
@@ -180,6 +199,8 @@ pub struct LookSaid {
     pub glow: Option<Tint>,
     /// None when it is 1, as it is without saying it. Only with a glow.
     pub strength: Option<f64>,
+    /// What it is for the shader of an engine, from 0 to 1, in one picture.
+    pub engine: Option<f64>,
 }
 
 impl LookSaid {
@@ -195,6 +216,7 @@ impl LookSaid {
             ("cutout", self.cutout == other.cutout),
             ("glow", self.glow == other.glow),
             ("strength", self.strength == other.strength),
+            ("engine", self.engine == other.engine),
         ]
         .into_iter()
         .find_map(|(name, is_same)| (!is_same).then_some(name))
@@ -212,12 +234,16 @@ pub struct Model(pub Rc<Making>);
 
 /// How a model is made.
 pub struct Making {
-    pub settings: Vec<Rc<Setting>>,
+    pub settings: Rc<[Rc<Setting>]>,
     /// What its script says it is. None for a file, and for a script that says nothing.
     pub kind: Option<ModelKind>,
     /// None for a file, whose part Kassets makes.
     pub make: Option<Function>,
     pub home: Rc<Home>,
+    /// What it asks of its one picture. None for a file, and for a script that asks none.
+    pub picture: Option<layout::Asked>,
+    /// The settings that share that picture.
+    pub sharing: Vec<BTreeMap<String, Given>>,
 }
 
 /// What `make` reads.

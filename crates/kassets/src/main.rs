@@ -12,6 +12,7 @@ mod looks;
 mod named;
 mod new;
 mod output;
+mod picture;
 mod references;
 mod remove;
 mod render;

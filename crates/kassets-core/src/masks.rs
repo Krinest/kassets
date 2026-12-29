@@ -101,10 +101,27 @@ impl Masks {
             looks: 0,
             still_wanted,
         };
-        Self::make(model, &mut work).map_err(|Stopped| NoMasks::NotWanted)
+        Self::make(model, None, &mut work).map_err(|Stopped| NoMasks::NotWanted)
     }
 
-    fn make(model: &Model, work: &mut Work) -> Result<Self, Stopped> {
+    /// The same, with a reach of another length in metres: that of a larger model that they are
+    /// compared with. The edges and the hollows are found as they are.
+    pub fn reaching(
+        model: &Model,
+        reach: f32,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Result<Self, NoMasks> {
+        if model.triangle_count() > MOST {
+            return Err(NoMasks::TooLarge);
+        }
+        let mut work = Work {
+            looks: 0,
+            still_wanted,
+        };
+        Self::make(model, Some(reach), &mut work).map_err(|Stopped| NoMasks::NotWanted)
+    }
+
+    fn make(model: &Model, reach: Option<f32>, work: &mut Work) -> Result<Self, Stopped> {
         let mut surfaces = Vec::new();
         let mut firsts = HashMap::new();
         let mut count = 0;
@@ -122,7 +139,7 @@ impl Masks {
         let shape = Shape::of(&surfaces);
         work.ask()?;
         let diagonal = diagonal(&shape);
-        let reach = diagonal * f64::from(REACH);
+        let reach = reach.map_or(diagonal * f64::from(REACH), f64::from);
         let sides = Sides::new(&shape, work)?;
         let mut lines = sides.lines(&shape, diagonal, work)?;
         meets::meet(&shape, &sides, &mut lines, diagonal, work)?;
@@ -425,7 +442,7 @@ mod tests {
             looks: 0,
             still_wanted: &|| true,
         };
-        let Ok(masks) = Masks::make(&model, &mut work) else {
+        let Ok(masks) = Masks::make(&model, None, &mut work) else {
             panic!("they are wanted");
         };
         // Twenty to build the tree of the pieces, and some for the rest.

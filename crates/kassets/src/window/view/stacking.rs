@@ -23,9 +23,8 @@ use super::{LATE, ModelView, moment};
 use crate::output::shown;
 use crate::window::trials::{Row, Stack, Swatch, hundredths};
 
-/// The height of the row that adds a layer, and the one of the stack when it has none.
+/// The height of the row that adds a layer.
 const ADD: f32 = 30.0;
-pub const LEAST: f32 = ADD + super::panel::ROW + 8.0;
 /// The space under each layer.
 const GAP: f32 = 2.0;
 /// The side of what stands for a layer.
@@ -141,11 +140,11 @@ impl ModelView {
     /// Reads the layers of what is chosen. Whether the one that the controls changed is not there
     /// any more.
     pub(super) fn hold_stack(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.parts.on().is_none() {
+        self.stack_of_another();
+        let pieces = self.parts.looked();
+        if pieces.is_empty() {
             return false;
         }
-        self.stack_of_another();
-        let pieces = self.parts.pieces();
         let stacking = &mut self.stacking;
         let stack = self.trials.stack(&stacking.of, &pieces);
         let is_there = |id: &LayerId| stack.rows.iter().any(|row| row.id == *id);
@@ -164,7 +163,7 @@ impl ModelView {
 
     /// Something else may be chosen: a layer is one of what it was chosen on.
     pub(super) fn stack_of_another(&mut self) {
-        let targets = self.parts.targets();
+        let targets = self.parts.look_targets();
         if self.stacking.of != targets {
             self.stacking.leave();
             self.stacking.of = targets;
@@ -200,7 +199,7 @@ impl ModelView {
             return;
         }
         self.stack_of_another();
-        let (targets, pieces) = (self.parts.targets(), self.parts.pieces());
+        let (targets, pieces) = (self.parts.look_targets(), self.parts.looked());
         let Some(id) = self.trials.add_layer(&targets, &pieces) else {
             return;
         };
@@ -234,7 +233,7 @@ impl ModelView {
 
     fn remove_layer(&mut self, id: LayerId, cx: &mut Context<Self>) {
         self.changing.is_judged = true;
-        self.trials.remove_layer(&self.parts.targets(), id);
+        self.trials.remove_layer(&self.parts.look_targets(), id);
         if self.stacking.on == Some(id) {
             self.choose_layer(None, cx);
         }
@@ -245,7 +244,7 @@ impl ModelView {
         let rows = &self.stacking.held.rows;
         if let Some(row) = rows.iter().find(|row| row.id == id) {
             self.changing.is_judged = true;
-            let targets = self.parts.targets();
+            let targets = self.parts.look_targets();
             self.trials.hide_layer(&targets, id, !row.is_hidden);
             cx.notify();
         }
@@ -257,7 +256,7 @@ impl ModelView {
         let others: Vec<LayerId> = rows.filter(|other| *other != id).collect();
         self.changing.is_judged = true;
         let over = others.get(at).copied();
-        self.trials.move_layer(&self.parts.targets(), id, over);
+        self.trials.move_layer(&self.parts.look_targets(), id, over);
         cx.notify();
     }
 

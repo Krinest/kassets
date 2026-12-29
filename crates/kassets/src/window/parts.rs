@@ -10,8 +10,10 @@ use std::sync::Arc;
 
 use gpui_kit::SharedString;
 use kassets_core::Model;
-use kassets_core::changes::Target;
+use kassets_core::changes::{Given, Target};
+use kassets_core::declared::Setting;
 use kassets_core::facts::Facts;
+use kassets_core::made_of::ValueFrom;
 use kassets_core::same::Same;
 use kassets_core::search::{Index, Query};
 use kassets_render::PieceKey;
@@ -43,6 +45,8 @@ pub struct Tree {
     /// Each one is followed by those it holds. The first is the whole model.
     parts: Vec<Part>,
     materials: Vec<SharedString>,
+    /// The key of each material, as the changes say it.
+    keys: Vec<String>,
     /// The path of the object that all the others are in, when there is one: it has no row, for it
     /// is the whole model under another name.
     root: Option<String>,
@@ -339,6 +343,7 @@ impl Tree {
         Self {
             parts,
             materials,
+            keys: facts.materials.iter().map(|it| it.key.clone()).collect(),
             root,
             sources,
             has_labels: objects.iter().any(|object| object.label.is_some()),
@@ -467,6 +472,17 @@ impl Tree {
     fn of_material(&self, material: Option<usize>) -> impl Iterator<Item = PieceKey> + '_ {
         self.pieces(0)
             .filter(move |piece| piece.material == material)
+    }
+
+    /// How many materials the model has.
+    pub fn materials(&self) -> usize {
+        self.materials.len()
+    }
+
+    /// The key of a material, as the changes say it: empty for the surfaces that have none.
+    fn key_of(&self, material: Option<usize>) -> &str {
+        let key = material.and_then(|material| self.keys.get(material));
+        key.map_or("", String::as_str)
     }
 
     /// How many pieces the model has.
@@ -765,6 +781,41 @@ pub struct Said {
     pub occurrence: Option<Occurrence>,
     /// The nearest occurrence that it is in, or that all of them are in.
     pub around: Option<Around>,
+    /// What the occurrences that are chosen were made with, when they are all of one script that has
+    /// settings.
+    pub placed: Option<Arc<Placed>>,
+}
+
+/// The settings of the script of the occurrences that are chosen, with the values they were made with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    /// In the order and the groups of the script.
+    pub settings: Arc<[Setting]>,
+    /// Those of each setting, in the same order.
+    pub values: Vec<PlacedValue>,
+    /// That of the first one, without its folders: `tray.luau`.
+    pub source: SharedString,
+    /// The script whose line placed the first one, without its folders.
+    pub by: SharedString,
+    /// The variant that the first one was given.
+    pub variant: Option<SharedString>,
+    /// How many occurrences are chosen.
+    pub count: usize,
+}
+
+/// The value of a setting over the occurrences that are chosen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedValue {
+    /// The lowest of a number, else the first one.
+    pub low: Given,
+    /// The highest of a number, else the first one.
+    pub high: Given,
+    /// All of them have the same.
+    pub is_alike: bool,
+    /// Some of them read it.
+    pub is_read: bool,
+    /// None when they do not all have it from the same place.
+    pub from: Option<ValueFrom>,
 }
 
 /// The occurrence that what is chosen is in, as its row says it.
@@ -783,11 +834,22 @@ pub struct Around {
 pub struct Occurrence {
     /// That of its source.
     pub name: SharedString,
-    pub settings: Option<SharedString>,
     /// How many occurrences that source has in the list, with itself.
     pub count: usize,
     /// Its source has no tab: it is a line of a script.
     pub is_line: bool,
+    /// Its script can be opened with the values it was made with: it is no line of a script nor a
+    /// file, and it has settings or a variant.
+    pub can_be_placed: bool,
+}
+
+/// A material of what the look is of, with the pieces that have it there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Material {
+    /// As the changes say it: empty for the surfaces that have none.
+    pub key: String,
+    pub name: SharedString,
+    pub pieces: Vec<PieceKey>,
 }
 
 /// How many times an object is there.
@@ -824,6 +886,9 @@ pub struct Parts {
     same: Option<Arc<Same>>,
     /// What was said of the part that was chosen when its file was read again.
     same_before: Option<(Target, Twins)>,
+    /// The material that the look of what is chosen is narrowed to, by its key. What is chosen does
+    /// not change for it.
+    reach: Option<String>,
 }
 
 impl Parts {
@@ -856,6 +921,8 @@ impl Parts {
             if let Some(key) = before.material {
                 self.take_material(key);
             }
+            // It is gone with its material, if it is.
+            self.reach = before.reach;
             self.search(&before.words);
         } else if self.is_many() || !self.tree.sources.is_empty() {
             self.folded = self.tree.folded_at_first();
@@ -951,6 +1018,7 @@ impl Parts {
         }
         self.clicked = None;
         self.material = None;
+        self.reach = None;
         match how {
             How::Alone => self.chosen = vec![part],
             How::Also => match self.chosen.iter().position(|one| *one == part) {
@@ -1042,6 +1110,22 @@ impl Parts {
         }
     }
 
+    /// Chooses the material that the look is narrowed to, wherever it is.
+    pub fn choose_reached(&mut self) {
+        if let Some(key) = self.reach().map(str::to_owned) {
+            self.take_material(key);
+        }
+    }
+
+    /// How many pieces of the model have the material the look is narrowed to.
+    pub fn reached_everywhere(&self) -> usize {
+        let Some(key) = self.reach() else { return 0 };
+        let pieces = self.tree.pieces(0);
+        pieces
+            .filter(|piece| self.tree.key_of(piece.material) == key)
+            .count()
+    }
+
     /// Whether the objects have to be compared for what is chosen to be said.
     pub fn wants_same(&self) -> bool {
         self.same.is_none() && matches!(self.chosen[..], [one] if one > 0)
@@ -1115,6 +1199,7 @@ impl Parts {
 
     /// Chooses other rows with the one that is chosen: the keys of the list stay on it.
     fn choose_with(&mut self, on: usize, others: Vec<usize>) {
+        self.reach = None;
         self.chosen = others;
         self.chosen.push(on);
         self.from = Some(on);
@@ -1155,6 +1240,76 @@ impl Parts {
         })
     }
 
+    /// What the occurrences that are chosen were made with. None unless each row is one, all of the
+    /// same script, which has settings. Their sources are read once each: occurrences of one source were
+    /// made with the same values.
+    fn placed(&self) -> Option<Arc<Placed>> {
+        if self.material.is_some() {
+            return None;
+        }
+        let (mut seen, mut ranks) = (HashSet::new(), Vec::new());
+        for row in &self.chosen {
+            let rank = self.tree.parts.get(*row)?.source?;
+            if seen.insert(rank) {
+                ranks.push(rank);
+            }
+        }
+        let sources = ranks.iter().map(|rank| self.tree.sources.get(*rank));
+        let sources: Vec<&Source> = sources.collect::<Option<_>>()?;
+        let first = sources.first()?;
+        let settings = &first.made_with.settings;
+        let is_one_script = |source: &&Source| {
+            let with = &source.made_with;
+            !source.is_file
+                && source.script == first.script
+                && source.line == first.line
+                && (Arc::ptr_eq(&with.settings, settings) || with.settings == *settings)
+                && with.values.len() == settings.len()
+        };
+        if first.is_file || settings.is_empty() || !sources.iter().all(is_one_script) {
+            return None;
+        }
+        let values = (0..settings.len()).map(|at| {
+            let mut each = sources.iter().map(|source| &source.made_with.values[at]);
+            let one = each.next()?;
+            let mut value = PlacedValue {
+                low: one.value.clone(),
+                high: one.value.clone(),
+                is_alike: true,
+                is_read: one.is_read,
+                from: Some(one.from),
+            };
+            for other in each {
+                value.is_alike &= other.value == one.value;
+                value.is_read |= other.is_read;
+                if value.from != Some(other.from) {
+                    value.from = None;
+                }
+                if let (Given::Number(low), Given::Number(high), Given::Number(it)) =
+                    (&value.low, &value.high, &other.value)
+                {
+                    let (low, high) = (low.min(*it), high.max(*it));
+                    value.low = Given::Number(low);
+                    value.high = Given::Number(high);
+                }
+            }
+            Some(value)
+        });
+        let values = values.collect::<Option<Vec<_>>>()?;
+        // The line that placed it is in the script of the occurrence around, or in that of the model.
+        let around = self.tree.around(self.chosen[0]);
+        let by = around.and_then(|row| self.tree.source_of(row));
+        let by = by.or(self.tree.sources.first())?;
+        Some(Arc::new(Placed {
+            settings: settings.clone(),
+            values,
+            source: first.short.clone(),
+            by: by.short.clone(),
+            variant: first.variant.clone(),
+            count: self.chosen.len(),
+        }))
+    }
+
     /// Chooses all the occurrences of the source of the one that is chosen.
     pub fn choose_source(&mut self) {
         let Some((on, source)) = self.on().zip(self.source()) else {
@@ -1181,6 +1336,7 @@ impl Parts {
         self.from = self.on();
         self.clicked = None;
         self.material = Some(key);
+        self.reach = None;
     }
 
     /// Chooses what these pieces are, and unfolds what holds them: the row that is just them, else
@@ -1209,6 +1365,7 @@ impl Parts {
                     self.from = self.on();
                     self.clicked = None;
                     self.material = None;
+                    self.reach = None;
                 }
             }
         }
@@ -1228,6 +1385,7 @@ impl Parts {
         self.from = self.on();
         self.clicked = None;
         self.material = None;
+        self.reach = None;
         self.unfold_chosen();
         self.reveal();
     }
@@ -1267,6 +1425,106 @@ impl Parts {
         self.from = None;
         self.clicked = None;
         self.material = None;
+        self.reach = None;
+    }
+
+    /// The rows that the look is of: what is chosen, or the whole model when nothing is.
+    fn looked_rows(&self) -> &[usize] {
+        match self.chosen.is_empty() {
+            true => &[0],
+            false => &self.chosen,
+        }
+    }
+
+    /// Whether the look is of the whole model.
+    pub fn looks_whole(&self) -> bool {
+        self.chosen.is_empty() || self.chosen.contains(&0)
+    }
+
+    /// The materials of what the look is of, in the order of their first piece.
+    pub fn worn(&self) -> Vec<Material> {
+        let mut seen = HashSet::new();
+        let rows = self.looked_rows().iter();
+        let pieces = rows.flat_map(|row| self.tree.pieces(*row));
+        let mut worn: Vec<Material> = Vec::new();
+        // A model has many pieces and few materials: each is found by its key.
+        let mut at: HashMap<&str, usize> = HashMap::new();
+        for piece in pieces.filter(|piece| seen.insert(*piece)) {
+            let key = self.tree.key_of(piece.material);
+            match at.get(key) {
+                Some(it) => worn[*it].pieces.push(piece),
+                None => {
+                    at.insert(key, worn.len());
+                    worn.push(Material {
+                        key: key.to_owned(),
+                        name: named(&self.tree.materials, piece.material),
+                        pieces: vec![piece],
+                    });
+                }
+            }
+        }
+        worn
+    }
+
+    /// The key of the material that the look is narrowed to, while what it is of has it.
+    pub fn reach(&self) -> Option<&str> {
+        let key = self.reach.as_deref()?;
+        let rows = self.looked_rows().iter();
+        let mut pieces = rows.flat_map(|row| self.tree.pieces(*row));
+        pieces
+            .any(|piece| self.tree.key_of(piece.material) == key)
+            .then_some(key)
+    }
+
+    /// Narrows the look to a material, or gives it all of them again. Nothing else is chosen.
+    pub fn narrow(&mut self, key: Option<String>) {
+        self.reach = key;
+    }
+
+    /// The pieces that the look changes: those of what is chosen, or of the whole model, that have
+    /// the material it is narrowed to.
+    pub fn looked(&self) -> Vec<PieceKey> {
+        let reach = self.reach();
+        let mut seen = HashSet::new();
+        let rows = self.looked_rows().iter();
+        let pieces = rows.flat_map(|row| self.tree.pieces(*row));
+        let pieces = pieces.filter(|piece| seen.insert(*piece));
+        let is_reached =
+            |piece: &PieceKey| reach.is_none_or(|key| self.tree.key_of(piece.material) == key);
+        pieces.filter(is_reached).collect()
+    }
+
+    /// What a change of the look is said of. Narrowed on the whole model, it is the material wherever
+    /// it is; on some parts, that material on each of them.
+    pub fn look_targets(&self) -> Vec<Target> {
+        let Some(key) = self.reach() else {
+            return match self.chosen.is_empty() {
+                true => vec![Target::Model],
+                false => self.targets(),
+            };
+        };
+        if self.looks_whole() {
+            return vec![Target::Material(key.to_owned())];
+        }
+        // The row of each piece, among those of what is chosen.
+        let mut rows: HashMap<PieceKey, usize> = HashMap::new();
+        for row in &self.chosen {
+            let end = self.tree.parts.get(*row).map_or(*row, |it| it.end);
+            let held = self.tree.parts.iter().enumerate().take(end).skip(*row);
+            for (at, part) in held {
+                for piece in part.own() {
+                    rows.entry(piece).or_insert(at);
+                }
+            }
+        }
+        let mut targets = Vec::new();
+        for piece in self.looked() {
+            let target = rows.get(&piece).map(|row| &self.tree.parts[*row].target);
+            if let Some(target) = target.filter(|it| !targets.contains(*it)) {
+                targets.push(target.clone());
+            }
+        }
+        targets
     }
 
     /// The row of the last one chosen is in the list.
@@ -1277,6 +1535,17 @@ impl Parts {
         }
         for up in self.tree.above(on) {
             self.folded.remove(&up);
+        }
+    }
+
+    /// What is said of the whole model while nothing is chosen: the panel is of it.
+    pub fn whole(&self) -> Said {
+        let name = self.tree.get(0).map(|it| it.name.clone());
+        Said {
+            name: WHOLE.into(),
+            of: Some(name.unwrap_or_default()),
+            what: self.tree.counted(&[0]).into(),
+            ..Said::default()
         }
     }
 
@@ -1304,6 +1573,7 @@ impl Parts {
                 what: self.tree.counted(&self.chosen).into(),
                 everywhere,
                 around: self.said_around(),
+                placed: self.placed(),
                 ..Said::default()
             });
         }
@@ -1347,11 +1617,14 @@ impl Parts {
             same: self.twins(),
             occurrence: self.source().map(|source| Occurrence {
                 name: source.name.clone(),
-                settings: source.settings.clone(),
                 count: source.rows.len(),
                 is_line: source.line.is_some(),
+                can_be_placed: source.line.is_none()
+                    && !source.is_file
+                    && (!source.made_with.settings.is_empty() || source.variant.is_some()),
             }),
             around: self.said_around(),
+            placed: self.placed(),
         })
     }
 }

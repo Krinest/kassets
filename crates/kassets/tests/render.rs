@@ -1029,6 +1029,47 @@ end }})"
     assert_eq!(without.rgba, with.rgba);
 }
 
+/// Without one picture, the image of a sign is drawn over the faces it lies on.
+#[test]
+fn a_sign_is_drawn_without_one_picture() {
+    let folder = TempDir::new().unwrap();
+    let red = image::RgbImage::from_pixel(64, 64, image::Rgb([230, 0, 0]));
+    red.save(folder.path().join("red.png")).unwrap();
+    let drawn = |name: &str, signs: &str| {
+        let script = format!(
+            "local white = ka.material('white', {{ tint = '#e0e0e0' }})
+return ka.model({{ version = 1, make = function()
+local block = ka.box(1, 1, 1):paint(white){signs}
+return ka.part('block', {{ block }})
+end }})"
+        );
+        fs::write(folder.path().join("block.luau"), script).unwrap();
+        let mut args = vec!["render", "block.luau", "--driver", "software"];
+        args.extend(["--size", "128x128", "--output", name]);
+        done(&run(folder.path(), &args));
+        picture(&folder.path().join(name))
+    };
+    let red_pixels = |picture: &Picture| {
+        let pixels = picture.rgba.as_chunks::<4>().0.iter();
+        pixels
+            .filter(|&&[r, g, b, _]| r > 120 && g < 60 && b < 60)
+            .count()
+    };
+    let lay = |way: &str| format!(":sign('./red.png', {{ {way} }}, {{ {way} }}, 0.8)");
+    let signs = [
+        "0, 0, 0.5",
+        "0.5, 0, 0",
+        "0, 0.5, 0",
+        "-0.5, 0, 0",
+        "0, 0, -0.5",
+    ]
+    .map(lay);
+    let without = drawn("without.png", "");
+    let with = drawn("with.png", &signs.concat());
+    assert_eq!(red_pixels(&without), 0);
+    assert!(red_pixels(&with) > 128 * 128 / 20, "{}", red_pixels(&with));
+}
+
 #[test]
 fn a_script_is_drawn_beside_what_it_was_with_other_settings() {
     let folder = TempDir::new().unwrap();

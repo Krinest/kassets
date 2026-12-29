@@ -350,6 +350,53 @@ pub struct Shown<T> {
     pub opened: Option<T>,
     /// It is not as the model says somewhere.
     pub is_changed: bool,
+    /// The values that are not alike, when they are not.
+    pub spread: Option<Spread<T>>,
+}
+
+/// What several values that are not alike go over, read in place of a single one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spread<T> {
+    pub low: T,
+    pub high: T,
+    /// How many values there are.
+    pub kinds: usize,
+}
+
+/// What tells the values of a setting apart, in their order.
+trait Ranked: Copy + PartialEq {
+    fn rank(self) -> u32;
+}
+
+impl Ranked for Share {
+    fn rank(self) -> u32 {
+        (self.get() * 1000.0).round() as u32
+    }
+}
+
+impl Ranked for Length {
+    fn rank(self) -> u32 {
+        (f64::from(self.get()) * 1000.0).round() as u32
+    }
+}
+
+impl Ranked for Tint {
+    fn rank(self) -> u32 {
+        let [red, green, blue] = self.0;
+        u32::from_be_bytes([0, red, green, blue])
+    }
+}
+
+/// Those of the values given, once they are mixed. A picture is no value.
+fn spread_of<T: Ranked>(values: Vec<T>) -> Option<Spread<T>> {
+    let low = *values.iter().min_by_key(|it| it.rank())?;
+    let high = *values.iter().max_by_key(|it| it.rank())?;
+    let kinds = values
+        .iter()
+        .map(|it| it.rank())
+        .collect::<HashSet<_>>()
+        .len();
+    Some(Spread { low, high, kinds })
 }
 
 /// The textures of a place: of all that is chosen.
@@ -458,9 +505,7 @@ pub struct Stack {
 }
 
 /// From what the model says for each piece, and what the changes do.
-fn over<T: Copy + PartialEq>(
-    mut pieces: impl Iterator<Item = (Given<T>, Option<T>)>,
-) -> Option<Shown<T>> {
+fn over<T: Ranked>(mut pieces: impl Iterator<Item = (Given<T>, Option<T>)>) -> Option<Shown<T>> {
     let now = |(own, said): (Given<T>, Option<T>)| {
         let said = said.map(|value| Given { value, word: None });
         said.unwrap_or(own)
@@ -470,6 +515,7 @@ fn over<T: Copy + PartialEq>(
     let mut opened = own.word.is_none().then_some(own.value);
     let mut is_changed = is != own;
     let mut word = is.word;
+    let mut values = Vec::from_iter(is.word.is_none().then_some(is.value));
     for piece in pieces {
         let (other, there) = (piece.0, now(piece));
         opened = opened.filter(|value| other.word.is_none() && *value == other.value);
@@ -479,12 +525,17 @@ fn over<T: Copy + PartialEq>(
         if is.word != there.word || !is_alike {
             word = Some(MIXED);
         }
+        if there.word.is_none() {
+            values.push(there.value);
+        }
     }
+    let is_mixed = word == Some(MIXED);
     Some(Shown {
         value: is.value,
         word,
         opened,
         is_changed,
+        spread: is_mixed.then(|| spread_of(values)).flatten(),
     })
 }
 
@@ -497,18 +548,22 @@ fn patterns(
     let first = lengths.next()?;
     let mut word = first.is_none().then_some(as_was);
     let mut is_changed = first.is_some();
+    let mut given = Vec::from_iter(first);
     for length in lengths {
         is_changed |= length.is_some();
         if length != first {
             word = Some(MIXED);
         }
+        given.extend(length);
     }
+    let is_mixed = word == Some(MIXED);
     Some(Shown {
         value: first.unwrap_or(Length::new(1.0).expect("it is a length")),
         word,
         // A model says where its picture goes, not how long it is.
         opened: None,
         is_changed,
+        spread: is_mixed.then(|| spread_of(given)).flatten(),
     })
 }
 

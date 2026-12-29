@@ -13,6 +13,7 @@ mod lines;
 mod maths;
 mod scripts;
 mod settings;
+mod shared;
 mod shelf;
 mod sleeping;
 mod sources;
@@ -32,6 +33,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::Choices;
+use kassets_core::layout;
 use kassets_core::made_of::{MadeOf, ModelKind};
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::{Budget, Detail};
@@ -44,6 +46,7 @@ pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
 pub use lines::{Calls, Line, Lines, RanScript};
 pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose};
+pub use shared::{InPicture, Shared, Shown};
 pub use sleeping::Sleeping;
 pub use value::Value;
 pub use words::plain;
@@ -54,6 +57,7 @@ use error::Said;
 use files::Used;
 use scripts::Scripts;
 use value::Taking;
+use words::quoted;
 
 /// Where the random numbers of a script start. It is always there: the same script gives the same
 /// model.
@@ -176,6 +180,15 @@ pub struct Made {
     pub made_of: MadeOf,
     /// What the script says the model is. None when it says nothing.
     pub kind: Option<ModelKind>,
+    /// What it asks of its one picture. None when it asks none.
+    pub picture: Option<layout::Asked>,
+    /// The settings that share that picture, as `picture.settings` writes them.
+    pub sharing: Vec<BTreeMap<String, Given>>,
+    /// What its materials are for the shader of an engine, by their keys: see
+    /// [`Material::key`](kassets_core::model::Material::key). Those that say nothing are not there.
+    pub numbers: BTreeMap<String, f32>,
+    /// The images that it lays with `:sign`, by the materials of their faces.
+    pub signs: layout::Signs,
     pub took: Took,
 }
 
@@ -447,6 +460,24 @@ impl Work {
     }
 }
 
+/// The image of each sign, with the margin that one picture lays around it, fits in it.
+fn fits_one_picture(signs: &layout::Signs) -> Result<(), String> {
+    let margin = layout::MARGIN as u32;
+    let most = layout::LONGEST - 2 * margin;
+    for signed in signs.values() {
+        let [width, height] = signed.pixels;
+        if width.max(height) > most {
+            let name = signed.image.file_name().unwrap_or_default();
+            return Err(format!(
+                "the image {} has {width} x {height} pixels: {most} on a side at most in one \
+                 picture, which lays {margin} texels around it",
+                quoted(&name.to_string_lossy())
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Ran<'_> {
     fn value(self) -> Result<Value, Said> {
         Taking::new(self.memory, &self.bench.is_over).take(&self.value)
@@ -468,7 +499,14 @@ impl Ran<'_> {
         })?);
         let (part, values) = library::part_of_model(self.bench, &making, given, None, None)?;
         let assembling = Instant::now();
-        let (model, leads, noted) = assemble::model(&part, self.bench)?;
+        let (model, leads, noted, numbers, signs) = assemble::model(&part, self.bench)?;
+        if making.picture.is_some() {
+            let refused = |what: String| Said {
+                at: making.home.at,
+                ..Said::failed(what)
+            };
+            fits_one_picture(&signs).map_err(refused)?;
+        }
         let shapes = self.bench.shaping.get();
         let took = Took {
             script: (assembling - self.start).saturating_sub(shapes),
@@ -518,6 +556,10 @@ impl Ran<'_> {
             lines: Lines::new(ran, leads),
             made_of,
             kind: making.kind,
+            picture: making.picture,
+            sharing: making.sharing.clone(),
+            numbers,
+            signs,
             took,
         })
     }

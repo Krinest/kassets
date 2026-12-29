@@ -1,24 +1,27 @@
 //! `ka inspect`: what a model contains.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
+use kassets_core::distances::{self, Distances};
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
 };
 use kassets_core::folder::FolderError;
+use kassets_core::glam::{DMat2, DVec2};
+use kassets_core::layout::{Picture, Signs, Texels};
 use kassets_core::made_of::ModelKind;
 use kassets_core::project;
 use kassets_core::same::Same;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
-use kassets_core::{Finding, Folder, Limits, Reading, read_model};
+use kassets_core::{Finding, Folder, Limits, Model, Reading, read_model};
 use kassets_render::memory;
-use kassets_script::{Chosen, Sleeping};
+use kassets_script::{Chosen, Shared, Sleeping};
 use serde::{Serialize, Serializer};
 
 use crate::asked::{Asked, Making};
@@ -59,6 +62,10 @@ struct Inspection {
     detail: Option<&'static str>,
     /// What the script says the model is. None for a file, and for a script that says nothing.
     kind: Option<ModelKind>,
+    /// The one picture its script asks for. None for a file, and for a script that asks none.
+    picture: Option<PictureFacts>,
+    /// Each sign once on each part that shows it. None for a file.
+    signs: Option<Vec<SignFacts>>,
     /// The one that was asked for.
     variant: Option<Named>,
     /// What is tried on it was asked for.
@@ -71,6 +78,191 @@ struct Inspection {
     /// By name.
     variants: Vec<Entry>,
     unread_variants: Vec<Unread>,
+}
+
+/// The one picture of a script, as it is laid.
+#[derive(Serialize)]
+struct PictureFacts {
+    /// Texels by metre.
+    density: u32,
+    /// None when its islands are not laid.
+    width: Option<u32>,
+    height: Option<u32>,
+    /// How much of it is on a triangle, in percent. None when it is not counted.
+    on_triangles: Option<f64>,
+    /// Why its islands are not laid. None when they are.
+    not_laid: Option<String>,
+    /// That its texels by metre were halved to fit, as the export says it. None when they were not.
+    halved: Option<String>,
+    /// Whether it is that of the settings that share it. When it is not, it is the model's own.
+    shared: bool,
+    /// What the text says when it is not.
+    #[serde(skip)]
+    own: Option<String>,
+    /// Each rectangle with texels of its own, the highest first.
+    islands: Vec<IslandFacts>,
+    /// None when the picture is not laid.
+    distances: Option<DistancesFacts>,
+    /// The texels of a pixel of a sign: 1, or less when the picture was halved.
+    #[serde(skip)]
+    by_pixel: f64,
+}
+
+/// An image laid on a part.
+#[derive(Serialize)]
+struct SignFacts {
+    part: String,
+    /// From the opened folder.
+    image: String,
+    /// Across and down, in metres, as it lies on its largest triangle, to the micrometre.
+    size: [f64; 2],
+    /// Across and down: its pixels, or fewer in one picture that was halved.
+    texels: [u32; 2],
+}
+
+/// The signs of a model, whose texels each have `by_pixel` of a pixel.
+fn signs_of(folder: &Folder, model: &Model, signs: &Signs, by_pixel: f64) -> Vec<SignFacts> {
+    let mut found = Vec::new();
+    for (at, part) in model.parts.iter().enumerate() {
+        let Some(mesh) = part.mesh else { continue };
+        let world = part.world.as_dmat4();
+        // By material: the area of the largest triangle on the image, and the metres of the sign by it.
+        let mut largest: BTreeMap<usize, (f64, [f64; 2])> = BTreeMap::new();
+        for surface in &model.meshes[mesh].surfaces {
+            let Some(material) = surface.material else {
+                continue;
+            };
+            let (Some(signed), Some(spots)) = (signs.get(&material), surface.uv_sets.get(1)) else {
+                continue;
+            };
+            let pixels = DVec2::from(signed.pixels.map(f64::from));
+            for triangle in &surface.triangles {
+                let place =
+                    |at: u32| world.transform_point3(surface.positions[at as usize].as_dvec3());
+                let [a, b, c] = triangle.map(place);
+                let [u, v, w] = triangle.map(|at| spots[at as usize].as_dvec2() * pixels);
+                let [right, down] = [v - u, w - u];
+                let area = right.perp_dot(down).abs();
+                let known = largest.get(&material).map_or(0.0, |(area, _)| *area);
+                if !(area > known && area.is_finite()) {
+                    continue;
+                }
+                // From a pixel to metres: the sides of the triangle over those it has on the image.
+                let inverse = DMat2::from_cols(right, down).inverse();
+                let [one, other] = [b - a, c - a];
+                let across = one * inverse.x_axis.x + other * inverse.x_axis.y;
+                let downward = one * inverse.y_axis.x + other * inverse.y_axis.y;
+                let size = [across.length() * pixels.x, downward.length() * pixels.y];
+                largest.insert(material, (area, size.map(|it| (it * 1e6).round() / 1e6)));
+            }
+        }
+        for (material, (_, size)) in largest {
+            let signed = &signs[&material];
+            found.push(SignFacts {
+                part: model.part_path(at),
+                image: facts::relative(folder, &signed.image),
+                size,
+                texels: signed
+                    .pixels
+                    .map(|it| (f64::from(it) * by_pixel).ceil() as u32),
+            });
+        }
+    }
+    found
+}
+
+/// The picture of how far each place is from an edge and a hollow.
+#[derive(Serialize)]
+struct DistancesFacts {
+    texels_by_metre: f64,
+    /// In metres: 255 in the picture.
+    reach: f32,
+    /// None when it is not painted.
+    width: Option<u32>,
+    height: Option<u32>,
+    /// Why it is not painted. None when it is.
+    not_painted: Option<String>,
+}
+
+impl DistancesFacts {
+    /// `models` are those of all the settings that share the picture: its reach is the largest one's.
+    fn of(models: &[&Model], picture: &Picture) -> Self {
+        let painted = Distances::of(models, picture.asked, &|| true);
+        Self {
+            texels_by_metre: distances::by_metre(picture.asked),
+            reach: distances::reach(models),
+            width: painted.as_ref().ok().map(|it| it.width),
+            height: painted.as_ref().ok().map(|it| it.height),
+            not_painted: painted.err().map(|why| why.to_string()),
+        }
+    }
+}
+
+/// A rectangle of the picture, and the islands that lie in it.
+#[derive(Serialize)]
+struct IslandFacts {
+    material: String,
+    /// None for a plain material, each of whose islands has its own to fit in its block, and for a sign.
+    texels_by_metre: Option<f64>,
+    /// For a sign, the texels of a pixel of its image: 1, or less in a picture that was halved.
+    texels_by_pixel: Option<f64>,
+    /// Where it starts and its size, its margin included, in texels.
+    at: [u32; 2],
+    size: [u32; 2],
+    islands: usize,
+}
+
+impl PictureFacts {
+    /// `own` says why it is the model's own, when it is not shared. `models` are those whose
+    /// distances the picture holds: that of the model shown, among them.
+    /// `name` is that of the model.
+    fn of(
+        (name, model): (&str, &Model),
+        models: &[&Model],
+        picture: &Picture,
+        own: Option<String>,
+    ) -> Self {
+        let laid = picture.layout.as_ref();
+        let on = picture.on_triangles(model);
+        let share = laid.ok().zip(on).map(|(layout, on)| {
+            let all = u64::from(layout.width) * u64::from(layout.height);
+            (on as f64 / all as f64 * 1000.0).round() / 10.0
+        });
+        let rectangles = picture.rectangles().unwrap_or_default();
+        let islands = rectangles.into_iter().map(|rectangle| IslandFacts {
+            material: rectangle.material.to_owned(),
+            texels_by_metre: match rectangle.texels {
+                Texels::ByMetre(by_metre) => Some(by_metre),
+                Texels::Plain | Texels::ByPixel(_) => None,
+            },
+            texels_by_pixel: match rectangle.texels {
+                Texels::ByPixel(by_pixel) => Some(by_pixel),
+                Texels::Plain | Texels::ByMetre(_) => None,
+            },
+            at: rectangle.at,
+            size: rectangle.size,
+            islands: rectangle.islands,
+        });
+        Self {
+            density: picture.asked.density,
+            width: laid.ok().map(|it| it.width),
+            height: laid.ok().map(|it| it.height),
+            on_triangles: share,
+            not_laid: laid.err().map(ToString::to_string),
+            halved: picture.halved(name),
+            shared: own.is_none(),
+            own,
+            islands: islands.collect(),
+            distances: laid.is_ok().then(|| DistancesFacts::of(models, picture)),
+            by_pixel: picture.islands[picture.shown.clone()]
+                .iter()
+                .find_map(|island| match island.texels {
+                    Texels::ByPixel(by_pixel) => Some(by_pixel),
+                    Texels::Plain | Texels::ByMetre(_) => None,
+                })
+                .unwrap_or(1.0),
+        }
+    }
 }
 
 /// The parts that are the same, in the order of the model.
@@ -163,6 +355,37 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     let places = Places::of(&opened.reading.model);
     // Of that one too: a copy that a variant paints otherwise is still a copy.
     let same = Same::of_model(&opened.reading.model);
+    // Of the model as its script gives it: a variant does not change the picture of its settings.
+    let picture = opened.picture.zip(script.as_ref()).map(|(wanted, script)| {
+        let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
+        let sharing = &opened.sharing;
+        // Their models are kept: the distances are those of all the settings that share the picture.
+        let mut shared = Shared::with_models(wanted, sharing, asked.making.detail(), run);
+        let model = &opened.reading.model;
+        let name = asked
+            .model
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy();
+        if let Some((picture, models)) = shared.picture_and_models(&opened.settings) {
+            return PictureFacts::of((&*name, model), &models, picture, None);
+        }
+        let changed = shared.changed(&opened.settings);
+        let own = format!(
+            "{name} ({changed}) is not among picture.settings: it has a picture of its own"
+        );
+        // One picture takes only what a script made, and the model has a picture of its own too.
+        let alone = match distances::placed_file(model, &opened.made_of) {
+            Some(why) => Picture::unmade(wanted, why),
+            None => Picture::of(model, wanted, &opened.signs),
+        };
+        PictureFacts::of((&*name, model), &[model], &alone, Some(own))
+    });
+    let by_pixel = picture.as_ref().map_or(1.0, |picture| picture.by_pixel);
+    let signs = script.as_ref().map(|_| {
+        let model = &opened.reading.model;
+        signs_of(&opened.folder, model, &opened.signs, by_pixel)
+    });
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
         asked.trial || opened.variant.is_some() || asked.making.has_zones() || is_dressed;
@@ -200,6 +423,8 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
             Detail::Light => "light",
         }),
         kind: opened.kind,
+        picture,
+        signs,
         variant: opened.variant.map(Named::from),
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
@@ -317,6 +542,14 @@ fn text(inspection: &Inspection) -> String {
         bytes(memory.shapes),
         bytes(memory.textures)
     ));
+    if let Some(picture) = &inspection.picture {
+        lines.push(format!("picture    {}", picture_line(picture)));
+        lines.extend(picture.own.iter().map(|own| format!("           {own}")));
+        lines.extend(picture.halved.iter().map(|it| format!("           {it}")));
+        if let Some(distances) = &picture.distances {
+            lines.push(format!("distances  {}", distances_line(distances)));
+        }
+    }
 
     // What is wrong comes before the lists, which may be long.
     if !facts.findings.is_empty() {
@@ -350,9 +583,90 @@ fn text(inspection: &Inspection) -> String {
     section(&mut lines, "materials", materials.len(), table(rows));
     lines.extend(more);
     textures(&mut lines, &facts.textures);
+    signs_listed(&mut lines, inspection.signs.as_deref().unwrap_or_default());
+    if let Some(picture) = &inspection.picture {
+        islands_of(&mut lines, picture);
+    }
     variants_of(&mut lines, &inspection.variants);
     lines.push(String::new());
     lines.join("\n")
+}
+
+/// Its size and how much of it is on a triangle, or why it is not laid.
+fn picture_line(picture: &PictureFacts) -> String {
+    let density = picture.density;
+    let (Some(width), Some(height)) = (picture.width, picture.height) else {
+        let why = picture.not_laid.as_deref().unwrap_or_default();
+        return format!("not laid at {density} texels by metre: {why}");
+    };
+    let (width, height) = (grouped(width.into()), grouped(height.into()));
+    let on = match picture.on_triangles {
+        Some(share) => format!(", {share}% on a triangle"),
+        None => String::new(),
+    };
+    format!("{width} × {height} texels at {density} by metre{on}")
+}
+
+/// Its size, its texels by metre and its reach, or why it is not painted.
+fn distances_line(distances: &DistancesFacts) -> String {
+    let by_metre = distances.texels_by_metre;
+    let reach = length(distances.reach.into());
+    let (Some(width), Some(height)) = (distances.width, distances.height) else {
+        let why = distances.not_painted.as_deref().unwrap_or_default();
+        return format!("not painted at {by_metre} texels by metre: {why}");
+    };
+    let (width, height) = (grouped(width.into()), grouped(height.into()));
+    format!("{width} × {height} texels at {by_metre} by metre, a reach of {reach}")
+}
+
+fn islands_of(lines: &mut Vec<String>, picture: &PictureFacts) {
+    if picture.islands.is_empty() {
+        return;
+    }
+    let rows = picture.islands.iter().map(|island| {
+        let texels = match (island.texels_by_metre, island.texels_by_pixel) {
+            (Some(by_metre), _) => format!("{by_metre} by metre"),
+            (None, Some(by_pixel)) => format!("{by_pixel} by pixel"),
+            (None, None) => "plain".to_owned(),
+        };
+        let [x, y] = island.at;
+        let [width, height] = island.size;
+        let count = match island.islands {
+            1 => "1 island".to_owned(),
+            count => format!("{count} islands"),
+        };
+        vec![
+            shown(&island.material),
+            texels,
+            format!("at {x}, {y}"),
+            format!("{width} × {height}"),
+            count,
+        ]
+    });
+    let mut rows: Vec<_> = rows.collect();
+    let more = cut(&mut rows);
+    let count = picture.islands.len();
+    section(lines, "rectangles of the picture", count, table(rows));
+    lines.extend(more);
+}
+
+/// Each sign, with its size on its part and in texels. Nothing for a model without any.
+fn signs_listed(lines: &mut Vec<String>, signs: &[SignFacts]) {
+    if signs.is_empty() {
+        return;
+    }
+    let rows = signs.iter().take(MOST_ROWS).map(|sign| {
+        let [across, down] = sign.size;
+        let [wide, high] = sign.texels;
+        vec![
+            shown(&sign.part),
+            shown(&sign.image),
+            format!("{} × {}", length(across), length(down)),
+            format!("{wide} × {high} texels"),
+        ]
+    });
+    section(lines, "signs", signs.len(), table(rows.collect()));
+    lines.extend(left_out(signs.len()));
 }
 
 /// Each setting under the title of its group.
@@ -385,15 +699,21 @@ fn made_of(lines: &mut Vec<String>, sources: &[SourceFacts]) {
     if sources.len() < 2 {
         return;
     }
-    let titles = ["source", "times", "asked by", "settings"];
+    let titles = ["source", "times", "asked by", "settings", "not given"];
     let mut rows = vec![titles.map(str::to_owned).to_vec()];
     rows.extend(sources.iter().take(MOST_ROWS).map(|source| {
         let by = source.by.map(|by| shown(&sources[by].name()));
+        // Those of the script itself are said above.
+        let not_given = match source.by {
+            Some(_) => shown(&script::not_given(source)),
+            None => String::new(),
+        };
         vec![
             shown(&source.name()),
             source.occurrences.to_string(),
             by.unwrap_or_default(),
             shown(&script::given(source)),
+            not_given,
         ]
     }));
     section(lines, "made of", sources.len(), table(rows));
@@ -768,6 +1088,7 @@ mod tests {
             volume_triangles: None,
             volume_corners: None,
             is_partly_bare: true,
+            apart: None,
         };
         let said = |complete: bool| {
             let groups = Vec::new();
