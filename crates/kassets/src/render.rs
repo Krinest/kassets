@@ -16,7 +16,7 @@ use kassets_core::views::{Views, taken};
 use kassets_core::{Finding, FindingKind, Folder, Limits, zones};
 use kassets_render::{
     Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, Guest, LONGEST_SIDE, Light,
-    Prepared, Renderer, Request, SIDE, Scene, View, Viewpoint, Wardrobe,
+    Prepared, Renderer, Request, SIDE, Scene, View, Viewpoint, Wardrobe, with_signs_shown,
 };
 use serde::{Deserialize, Serialize};
 
@@ -301,7 +301,12 @@ impl<'a> Laid<'a> {
         let (model, mut worked) = (&mut opened.reading.model, zones::Worked::default());
         let unfound = zones::put(model, &opened.changes, &mut worked, &|| true);
         let unfound = unfound.unwrap_or_default();
-        let prepared = Prepared::new(&opened.folder, &opened.reading.model, limits);
+        // Its signs are drawn as its export paints them.
+        let shown = (opened.picture, &opened.signs);
+        let folder = &opened.folder;
+        let prepared = with_signs_shown(&mut opened.reading.model, shown, limits, |model| {
+            Prepared::new(folder, model, limits)
+        });
         let bounds = bounds(&prepared, asked.model)?;
         let is_dressed = !opened.reading.model.dressed.is_empty();
         let is_changed =

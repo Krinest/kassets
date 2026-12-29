@@ -6,6 +6,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use kassets_core::export::painting;
 use kassets_core::glam::{Vec2, Vec3};
 use kassets_core::layout::{Island, Texels};
 use kassets_core::model::{Surface, Transparency};
@@ -574,4 +575,27 @@ fn an_image_replaced_by_a_huge_one_is_said() {
         said.contains("it changed since the script laid it"),
         "{said}"
     );
+}
+
+/// What is drawn of a sign of one picture: an image without alpha hides all that is under it, and
+/// nothing is painted for it.
+#[test]
+fn an_opaque_sign_of_one_picture_is_drawn_as_it_is() {
+    let script = "local pine = ka.material('pine', { tint = '#c8a165' })
+return ka.model({ version = 1, picture = { density = 64 }, make = function()
+	local box = ka.box(0.6, 0.4, 0.4):paint(pine)
+	box = box:sign('./number.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.2)
+	return ka.part('crate', { box })
+end })";
+    let half = rgba_png(32, 16, |x, _| [200, 0, 0, if x < 16 { 255 } else { 0 }]);
+    for (image, painted) in [(png(32, 16), 0), (half, 1)] {
+        let project = Project::new(&[("main.luau", script)]);
+        project.write("number.png", &image);
+        let made = project.model("main.luau");
+        let made = made.unwrap_or_else(|error| panic!("{error}"));
+        let model = &made.reading.model;
+        let limits = kassets_core::Limits::default();
+        let over = painting::signs_over(model, &made.signs, made.picture.unwrap(), &limits);
+        assert_eq!(over.len(), painted);
+    }
 }

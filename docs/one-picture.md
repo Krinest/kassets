@@ -325,9 +325,15 @@ In one picture:
   without one picture.
 - **Its margin is the material it lies on**, 4 texels of it at its metres there, as the margin of any island.
 - **Where the image is seen through, what is under it shows**: the colour of the image is mixed with that of the
-  material under it by its alpha, in light. Relief, roughness, metal and the number for the engine are those of the
-  surface under it, all over the sign. The sign is opaque: it gives the colour no alpha. A pixel opaque is written as
-  the file has it, and one not there at all is the material under it.
+  material under it by its alpha, in light. `ka render`, the window and the small pictures draw it so before the
+  export, by the same code, a pixel of the image each: a sign that is halved is drawn finer than it is exported.
+  Signs of one image on one material are drawn over what is under the first of them, which shows only where
+  the image is seen through and what is under it is not one colour. An image without alpha costs nothing: it hides
+  all. Another is painted again only when its image, what is under it, or its place on a picture under it changed:
+  a setting that is dragged elsewhere reads its picture again, and nothing more. One that moves over a picture is
+  painted at each run: 1.2 s for an image of 1024 x 512 seen through all over, on CI, unoptimised. Relief, roughness, metal and
+  the number for the engine are those of the surface under it, all over the sign. The sign is opaque: it gives the
+  colour no alpha. A pixel opaque is written as the file has it, and one not there at all is the material under it.
 - **Its relief is turned with the image**: an engine reads the normals of the sign along its image, those of the
   surface along the metres. They are turned from the one to the other, in its margin too, as the sign is turned by
   `turn`, on a face that looks down, or on a part that a mirror or a turn of the shape laid otherwise.
