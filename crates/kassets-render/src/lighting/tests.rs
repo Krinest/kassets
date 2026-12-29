@@ -338,7 +338,8 @@ impl Made {
         let path = home.path().join("model.luau");
         std::fs::write(&path, script).unwrap();
         let folder = Folder::open(home.path()).unwrap();
-        let runnable = kassets_core::trust::Runnable::named(&folder, &path).unwrap();
+        let runnable = kassets_core::trust::Runnable::named(&folder, &path);
+        let runnable = runnable.unwrap_or_else(|error| panic!("{error}"));
         let limits = kassets_script::Limits::default();
         let (stop, mut files) = (kassets_script::Stop::default(), Default::default());
         let made =
@@ -501,6 +502,7 @@ fn what_moves_keeps_the_groups_of_its_light() {
     let (_, drawn) = there.picture(false);
     assert_eq!(drawn, RAYS);
     assert_eq!(moved.scene.shadow_draws(), there.scene.shadow_draws());
+    assert_eq!(moved.scene.casters, there.scene.casters);
     // Its shadow follows it.
     let (alone, _) = moved.picture(true);
     let (together, drawn) = moved.picture(false);

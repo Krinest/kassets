@@ -52,6 +52,10 @@ pub struct Scene {
     pub(crate) dressed: Option<(u64, Dressed)>,
     /// Where each piece is, in the same order.
     pub(crate) places: wgpu::Buffer,
+    /// The pieces whose shadows are drawn, in the order of the maps: see [`lighting::casters`].
+    pub(crate) casters: Vec<u32>,
+    /// The same on the card.
+    pub(crate) casters_buffer: wgpu::Buffer,
     /// What each of them has in place of what its material says.
     pub(crate) changed: Changed,
     /// The ball around the model.
@@ -241,13 +245,16 @@ impl Scene {
         } = common;
         let limits = device.limits();
         let mut findings = Vec::new();
-        let few = lighting::few(prepared.triangles_drawn(), common.triangles_an_image);
+        let (casters, draws) = lighting::casters(prepared);
+        let few = lighting::few(prepared.triangles_drawn(), draws, common.triangles_an_image);
         let mut memory = lighting::memory(map_side, few);
         let count = prepared.pieces.len();
         let changes = vec![Change::NONE; count.max(1)];
         let changes_size = size_of_val(changes.as_slice()) as u64;
-        if (count * PLACE_FLOATS * 4) as u64 > limits.max_buffer_size
-            || changes_size > limits.max_storage_buffer_binding_size
+        // The maps of the light read the places too.
+        let places_size = (count * PLACE_FLOATS * 4) as u64;
+        if places_size > limits.max_buffer_size
+            || places_size.max(changes_size) > limits.max_storage_buffer_binding_size
         {
             return Err(Error::Memory(format!("{count} pieces")).into());
         }
@@ -263,7 +270,13 @@ impl Scene {
                 place
             })
             .collect();
-        let places: &[u8] = bytemuck::cast_slice(&places);
+        // A model without pieces has one all the same: the maps read them.
+        let none = [0_u8; PLACE_FLOATS * 4];
+        let places: &[u8] = if places.is_empty() {
+            &none
+        } else {
+            bytemuck::cast_slice(&places)
+        };
         let mut steps = Steps::new(device, queue, still_wanted)?;
         let longest = limits.max_texture_dimension_2d;
         let mut there = Vec::with_capacity(prepared.pictures.len());
@@ -387,10 +400,18 @@ impl Scene {
                 None
             }
         };
-        memory += places.len() as u64 + changes_size;
+        // The same: a buffer is never empty.
+        let one = [0_u8; 4];
+        let casters_bytes: &[u8] = if casters.is_empty() {
+            &one
+        } else {
+            bytemuck::cast_slice(&casters)
+        };
+        memory += (places.len() + casters_bytes.len()) as u64 + changes_size;
         let vertex = wgpu::BufferUsages::VERTEX;
-        let places = filled(device, &mut steps, "places", places, vertex)?;
         let storage = wgpu::BufferUsages::STORAGE;
+        let places = filled(device, &mut steps, "places", places, vertex | storage)?;
+        let casters_buffer = filled(device, &mut steps, "casters", casters_bytes, vertex)?;
         let bytes: &[u8] = bytemuck::cast_slice(&changes);
         let buffer = filled(device, &mut steps, "changes", bytes, storage)?;
         steps.go()?;
@@ -399,7 +420,7 @@ impl Scene {
         common.shapes().keep(new_shapes);
         let colours = colours.as_ref().unwrap_or(&common.no_colours);
         let lighting = with_memory(device, || {
-            Lighting::new(common, map_side, few, &buffer, colours)
+            Lighting::new(common, map_side, few, [&buffer, &places], colours)
         })?;
         let pieces = (0..).zip(&prepared.pieces).zip(over);
         let pieces = pieces.map(|((index, piece), over)| Piece {
@@ -438,6 +459,8 @@ impl Scene {
             counts_near: false,
             dressed: None,
             places,
+            casters,
+            casters_buffer,
             changed: Changed::new(buffer, changes),
             center,
             radius,
