@@ -300,6 +300,9 @@ fn the_changes_are_not_those_of_the_model(cx: &mut TestAppContext) {
     let folder = Folder::open(home.path()).unwrap();
     let reading = read_model(&folder, &file, &Limits::default()).unwrap();
     let (_, view, mut cx) = open_these(shown_as("chair", &reading), cx);
+    // As low as a window may be: the look of a part is whole under a row of the list.
+    cx.simulate_resize(around(1500.0, 600.0));
+    settle(&mut cx);
 
     press("p", &mut cx);
     // The first one after the whole model.
