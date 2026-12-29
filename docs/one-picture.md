@@ -56,7 +56,8 @@ return ka.model({
 `ka inspect` gives the size of the picture, the share of it that is on a triangle of the setting that is shown, and
 each rectangle that has texels of its own, with its material, its texels by metre and how many islands of all the
 settings lie there. It says whether the setting shown is among those that share it.
-`ka validate` judges the picture by `texture_size` and `density`, and its signs by `sign_texels`. The window exports the same, by the same code.
+`ka validate` judges the picture by `texture_size` and `density`, its signs by `sign_texels`, and [its
+memory](#the-memory-it-takes) by `memory_mb`. The window exports the same, by the same code.
 
 ## Islands
 
@@ -272,6 +273,23 @@ the corners cannot hold it: all those of a box are on an edge.
   opacity. That a material is cut out only Kassets reads there, and it is said, as without `picture`. The one
   material wears a copy of the colour without its alpha, as any material that nothing is seen through does in an
   FBX: one more file beside it.
+
+## The memory it takes
+
+**`ka inspect` says what the export takes on a graphics card, and `memory_mb` judges it**, in `ka validate`
+and in the check of a folder in the window, as `texture_size` and `density` judge the picture: `memory     134.2 MB on the card in
+one picture`. It is what `ka inspect` says of the GLB that is written, by the same code, and nothing is painted
+to know it: the three pictures of the size of the picture, each with its smaller copies, and the shapes of
+the model.
+
+- **The GLB is the reference**, as it is for `texture_size` and `density`, which judge the picture whatever
+  the file. An FBX of a material seen through has a copy of the colour more beside it.
+- The corners that the export splits for [the places of the distances](#how-far-from-an-edge-and-a-hollow),
+  and the meshes it writes again for them, are not counted: on the demo, [12 % and 38 % more
+  points](#how-far-from-an-edge-and-a-hollow), far less than the pictures take.
+- A setting that does not share the picture is judged on its own.
+- The model that is looked at in the window lays no picture: `memory_mb` judges there what the script takes on
+  the card, with the pictures of its materials, and the check of its folder what its export takes.
 
 ## When it does not fit
 

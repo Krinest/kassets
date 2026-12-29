@@ -1028,3 +1028,66 @@ fn a_picture_of_its_own_does_not_need_the_script_as_written() {
     assert!(!project.at("two.glb").exists());
     ended(&export("planks=4", "four.glb"), 0);
 }
+
+/// A gate of one sheet, whose picture takes far more memory than the picture of its material.
+const GATE: &str = r##"
+local sheet = ka.material("sheet", { texture = { color = "./oak.png" }, pattern = 0.5 })
+return ka.model({ version = 1, picture = { density = 64 },
+	make = function(s) return ka.part("gate", { ka.box(6, 4, 0.1):paint(sheet) }) end })
+"##;
+
+/// What a picture of this size takes on a card, with its smaller levels.
+fn on_card(mut width: u64, mut height: u64) -> u64 {
+    let mut bytes = 4 * width * height;
+    while width > 1 || height > 1 {
+        (width, height) = ((width / 2).max(1), (height / 2).max(1));
+        bytes += 4 * width * height;
+    }
+    bytes
+}
+
+#[test]
+fn the_memory_of_one_picture_is_said_before_the_export() {
+    let project = Project::new();
+    project.put("gate.luau", GATE);
+    let output = project.run(&["inspect", "gate.luau", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    let side = |of: &str| found["picture"][of].as_u64().unwrap();
+    let (width, height) = (side("width"), side("height"));
+    // The colour, the normals, and the occlusion, roughness and metal.
+    let textures = 3 * on_card(width, height);
+    assert_eq!(found["memory_bytes"]["textures"], textures, "{found:#}");
+    let output = project.run(&["inspect", "gate.luau"]);
+    let said = text(&output.stdout);
+    assert!(said.contains("on the card in one picture"), "{said}");
+}
+
+#[test]
+fn a_script_whose_picture_takes_too_much_memory_is_refused() {
+    let project = Project::new();
+    project.put("gate.luau", GATE);
+    project.put("kassets.toml", "[limits]\nmemory_mb = 2\n");
+    let found = over(&project, "gate.luau", "memory_mb");
+    assert_eq!(found.len(), 1, "{found:#?}");
+    let has = found[0]["limit"]["has"].as_f64().unwrap();
+    assert!(has > 2.0, "{found:#?}");
+    ended(&project.run(&["validate", "gate.luau"]), 1);
+}
+
+#[test]
+fn the_memory_said_for_a_script_is_the_one_of_its_export() {
+    let project = Project::new();
+    project.put("gate.luau", GATE);
+    ended(&project.run(&["export", "gate.luau"]), 0);
+    let memory = |model: &str| {
+        let output = project.run(&["inspect", model, "--json"]);
+        ended(&output, 0);
+        document(&output)["memory_bytes"].clone()
+    };
+    let exported = memory("gate.glb");
+    assert_eq!(memory("gate.luau"), exported);
+    let output = project.run(&["validate", "gate.luau", "--json"]);
+    ended(&output, 0);
+    assert_eq!(document(&output)["models"][0]["memory_bytes"], exported);
+}

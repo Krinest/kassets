@@ -29,14 +29,18 @@ impl Header {
 
     /// The bytes of the picture as it is sent to a graphics card, for one kind, its levels included.
     pub fn on_card(&self) -> u64 {
-        let (mut width, mut height) = (self.width, self.height);
-        let mut bytes = 4 * u64::from(width) * u64::from(height);
-        while width > 1 || height > 1 {
-            (width, height) = ((width / 2).max(1), (height / 2).max(1));
-            bytes += 4 * u64::from(width) * u64::from(height);
-        }
-        bytes
+        on_card((self.width, self.height))
     }
+}
+
+/// The same for a picture of this size.
+pub fn on_card((mut width, mut height): (u32, u32)) -> u64 {
+    let mut bytes = 4 * u64::from(width) * u64::from(height);
+    while width > 1 || height > 1 {
+        (width, height) = ((width / 2).max(1), (height / 2).max(1));
+        bytes += 4 * u64::from(width) * u64::from(height);
+    }
+    bytes
 }
 
 /// The same for a picture of this size.
