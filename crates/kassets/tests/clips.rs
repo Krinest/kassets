@@ -766,13 +766,8 @@ fn a_moment_is_drawn_on_the_command_line() {
             "--motion goes with a script: a file declares no movement",
         ),
     ] {
-        let output = workshop.run(
-            &[
-                &args[..],
-                &["--output", "wrong.png", "--driver", "software"],
-            ]
-            .concat(),
-        );
+        let output =
+            workshop.run(&[args, &["--output", "wrong.png", "--driver", "software"]].concat());
         ended(&output, 2);
         assert!(
             text(&output.stderr).contains(why),
