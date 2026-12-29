@@ -296,12 +296,12 @@ impl Assembly<'_> {
 
         let first = picture(renderer, &scene, &request, &view)?;
         let mut exact = first.exact;
-        let maps = if few > 0 {
-            format!("its light from {few} directions while it moves")
-        } else {
-            format!("{} draws for its light", RAYS * map_draws)
-        };
-        say(out, format!("  first picture, {maps}: {first}"));
+        // A model that has no light yet has all of it at once.
+        let maps = RAYS * map_draws;
+        say(
+            out,
+            format!("  first picture, {maps} draws for its light: {first}"),
+        );
 
         let mut moving = Vec::with_capacity(asked.pictures);
         for _ in 0..asked.pictures {
