@@ -57,6 +57,7 @@ use error::Said;
 use files::Used;
 use scripts::Scripts;
 use value::Taking;
+use words::quoted;
 
 /// Where the random numbers of a script start. It is always there: the same script gives the same
 /// model.
@@ -459,6 +460,24 @@ impl Work {
     }
 }
 
+/// The image of each sign, with the margin that one picture lays around it, fits in it.
+fn fits_one_picture(signs: &layout::Signs) -> Result<(), String> {
+    let margin = layout::MARGIN as u32;
+    let most = layout::LONGEST - 2 * margin;
+    for signed in signs.values() {
+        let [width, height] = signed.pixels;
+        if width.max(height) > most {
+            let name = signed.image.file_name().unwrap_or_default();
+            return Err(format!(
+                "the image {} has {width} x {height} pixels: {most} on a side at most in one \
+                 picture, which lays {margin} texels around it",
+                quoted(&name.to_string_lossy())
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Ran<'_> {
     fn value(self) -> Result<Value, Said> {
         Taking::new(self.memory, &self.bench.is_over).take(&self.value)
@@ -481,6 +500,13 @@ impl Ran<'_> {
         let (part, values) = library::part_of_model(self.bench, &making, given, None, None)?;
         let assembling = Instant::now();
         let (model, leads, noted, numbers, signs) = assemble::model(&part, self.bench)?;
+        if making.picture.is_some() {
+            let refused = |what: String| Said {
+                at: making.home.at,
+                ..Said::failed(what)
+            };
+            fits_one_picture(&signs).map_err(refused)?;
+        }
         let shapes = self.bench.shaping.get();
         let took = Took {
             script: (assembling - self.start).saturating_sub(shapes),

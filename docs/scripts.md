@@ -464,7 +464,8 @@ Twenty pieces of a shelf, each the shelf cut by the planes half way to the ten n
 #### A sign
 
 `shape:sign(image, point, way, width, { turn })` lays an image at one place of a shape: a number on a crate, a label
-on a drum. `image` is a PNG or a JPEG of the project, 8,192 pixels on a side at most; its height is that of the image
+on a drum. `image` is a PNG or a JPEG of the project, 8,192 pixels on a side at most, and 8,184 when the model asks for
+[one picture](one-picture.md#a-sign), whose margin takes 4 on each side; its height is that of the image
 for `width`. Its middle is where the line from `point` along `way` meets the shape, 1 cm away at most.
 
 - **It is part of the surface**: its outline is cut in the faces it covers, as [a cut](#a-cut) cuts them. The shape

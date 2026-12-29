@@ -173,7 +173,7 @@ back over its first turn, is cut in two, and its two corners at the fold are wri
 | Picture | Channels | |
 |---|---|---|
 | Colour | sRGB. Its alpha is the opacity, linear, when a material is [seen through or cut out](#materials-apart): without one, it has no alpha | The tint times the picture of the material, at its metres |
-| Normals | As in glTF (OpenGL) | Copied, as no island is turned |
+| Normals | As in glTF (OpenGL) | Copied, as no island is turned. Under [a sign](#a-sign), turned with its image |
 | Occlusion, roughness, metal | Red, green, blue, linear | As glTF reads them, from one picture. Its alpha is [the number for the engine](#a-number-for-the-engine), when a material has one |
 | Distances | Red the edge, green the hollow, linear. Beside the file, where the pictures of an FBX are | [Below](#how-far-from-an-edge-and-a-hollow) |
 
@@ -308,6 +308,9 @@ In one picture:
   material under it by its alpha, in light. Relief, roughness, metal and the number for the engine are those of the
   surface under it, all over the sign. The sign is opaque: it gives the colour no alpha. A pixel opaque is written as
   the file has it, and one not there at all is the material under it.
+- **Its relief is turned with the image**: an engine reads the normals of the sign along its image, those of the
+  surface along the metres. They are turned from the one to the other, in its margin too, as the sign is turned by
+  `turn`, on a face that looks down, or on a part that a mirror or a turn of the shape laid otherwise.
 - **What is under it is read at the metres of the surface**, as they are on its largest triangle. That is exact on a
   flat face and round a shape as wide everywhere; round one whose radius changes under the sign, a pot, it may be a
   little off, which shows only where the image is seen through.
@@ -315,11 +318,20 @@ In one picture:
   a mesh that several parts show or in two settings that share the picture, are the same texels. Another sign has
   texels of its own, of the same image too: what shows under it may not be the same. It is the simpler of the two:
   an image that is opaque could be shared, but each of its pixels would have to be looked at.
-- **`density` does not judge it.** When the picture is halved to fit, signs are halved with the rest, and the
-  sentence says each: `chair: painted at 256 texels by metre, not 512: 8192 is the most on a side; the sign number of
-  24 x 12 pixels has 12 x 6 texels`.
-- Its image is read as the pictures of the materials are, in the memory of the export. One that is no more the size it
-  had when the script ran is not painted, and it is said.
+- **It is one island, however its faces are made**: around the axis of a lid, or after `:warp`, each face may have
+  corners of its own at one place. Those whose places on the shape, in metres and on the image have the same bits are
+  one corner. Two signs side by side are two: they are not at the same place on the image.
+- **`density` does not judge it**, in `ka validate` and in the window: it has the pixels of its image. How far it
+  is stretched is judged as for any picture.
+- **When the picture is halved to fit, signs are halved with the rest**, and the sentence says each: `chair: painted
+  at 256 texels by metre, not 512: 8192 is the most on a side; the sign number of 24 x 12 pixels has 12 x 6 texels`.
+  A texel is then the mean, in light, of the pixels it holds, each over what is under it: a pixel that is not there
+  gives nothing of the colour it hides, and an image taller than wide is read as finely as one wider.
+- **8,184 pixels on a side at most**: with its margin of 4 texels on each side, an image fits in a picture of 8,192.
+  A script that asks for one picture and lays a larger image is refused with a sentence.
+- Its image is read as the pictures of the materials are, in the memory of the export, at its first level alone. One
+  that is no more the size it had when the script ran is not painted, and it is said: its size is read before it is
+  decoded, however large it became.
 
 - **`sign_texels` judges it** by the texels it is painted with, halved or not, and without one picture by the pixels
   of its image. `ka inspect` says each sign: its part, its image, its size in metres and its texels.
