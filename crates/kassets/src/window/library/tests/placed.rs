@@ -37,7 +37,8 @@ length = 0.6
 const ROOM: &str = "\
 local tray = require('./tray')
 local lamp = ka.model({ version = 1, settings = { ka.switch('lit', true) }, make = function(s)
-return ka.part('lamp', { ka.box(0.1, 1, 0.1) })
+local high = if s.lit then 1 else 0.9
+return ka.part('lamp', { ka.box(0.1, high, 0.1) })
 end })
 return ka.model({ version = 1, make = function()
 return ka.part('room', {
@@ -204,8 +205,8 @@ fn a_source_is_opened_as_it_is_placed(cx: &mut TestAppContext) {
     bench.rests();
     let both = vec!["room".to_owned(), "tray".to_owned()];
     assert_eq!(bench.tabs(), (both, 2));
-    // It wears the variant that it was given, and has the value of the assembly over it.
-    assert_eq!(bench.worn(), "Variant: Narrow");
+    // It wears the variant that it was given, and has the value of the assembly tried over it.
+    assert_eq!(bench.worn(), "Variant: Narrow, changed");
     assert_eq!((bench.number("width"), bench.number("length")), (1.2, 0.6));
     let said = bench.toasts().pop().unwrap_or_default();
     assert!(
