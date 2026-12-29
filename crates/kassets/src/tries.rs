@@ -295,7 +295,7 @@ fn findings(
             };
             allowed.judge_with_picture(file, &facts, model, folder, picture, on_card)
         }
-        None => allowed.judge(file, &facts, model, folder, on_card),
+        None => allowed.judge(file, &facts, model, folder, &made.signs, on_card),
     };
     let mut findings = mem::take(&mut facts.findings);
     findings.retain(|finding| !allowed.replaces(finding));

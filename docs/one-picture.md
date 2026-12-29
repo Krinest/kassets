@@ -56,7 +56,7 @@ return ka.model({
 `ka inspect` gives the size of the picture, the share of it that is on a triangle of the setting that is shown, and
 each rectangle that has texels of its own, with its material, its texels by metre and how many islands of all the
 settings lie there. It says whether the setting shown is among those that share it.
-`ka validate` judges the picture by `texture_size` and `density`. The window exports the same, by the same code.
+`ka validate` judges the picture by `texture_size` and `density`, and its signs by `sign_texels`. The window exports the same, by the same code.
 
 ## Islands
 
@@ -321,7 +321,10 @@ In one picture:
 - Its image is read as the pictures of the materials are, in the memory of the export. One that is no more the size it
   had when the script ran is not painted, and it is said.
 
-Not yet: a material in place of the image, and the limit `sign_texels`.
+- **`sign_texels` judges it** by the texels it is painted with, halved or not, and without one picture by the pixels
+  of its image. `ka inspect` says each sign: its part, its image, its size in metres and its texels.
+
+Not yet: a material in place of the image.
 
 ## What was measured
 

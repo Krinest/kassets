@@ -4,7 +4,7 @@
 //! Not to be taken for [`crate::Limits`], what a file may ask for before it is refused.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
@@ -17,7 +17,7 @@ use crate::apart::{self, Apart, Floating};
 use crate::categories;
 use crate::checks::percent;
 use crate::facts::{Facts, Memory};
-use crate::layout::Picture;
+use crate::layout::{Picture, Signs, Texels};
 use crate::model::{Model, Texture, TextureSource};
 use crate::pictures::Header;
 use crate::project::FILE;
@@ -46,6 +46,8 @@ pub enum Kind {
     TextureSize,
     /// The pixels by metre of the pictures on the surface.
     Density,
+    /// The smaller side of each sign, in texels: the least, where the others say the most.
+    SignTexels,
     /// How many times longer one way than the other a picture may be.
     Stretch,
     /// The percent of a surface over which it is judged.
@@ -62,7 +64,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Triangles,
         Self::UniqueTriangles,
         Self::Parts,
@@ -70,6 +72,7 @@ impl Kind {
         Self::Textures,
         Self::TextureSize,
         Self::Density,
+        Self::SignTexels,
         Self::Stretch,
         Self::StretchShare,
         Self::MemoryMb,
@@ -90,6 +93,7 @@ impl Kind {
             Self::Textures => "textures",
             Self::TextureSize => "texture_size",
             Self::Density => "density",
+            Self::SignTexels => "sign_texels",
             Self::Stretch => "stretch",
             Self::StretchShare => "stretch_share",
             Self::MemoryMb => "memory_mb",
@@ -116,6 +120,11 @@ impl Kind {
             Self::Width | Self::Depth | Self::Height | Self::Apart => "m",
             _ => "",
         }
+    }
+
+    /// Whether its number is the least a model may have, not the most.
+    pub fn is_least(self) -> bool {
+        self == Self::SignTexels
     }
 
     /// Whether it is one of the two that say how far a picture may be stretched.
@@ -172,7 +181,8 @@ impl Kind {
             | Self::Parts
             | Self::Materials
             | Self::Textures
-            | Self::TextureSize => (
+            | Self::TextureSize
+            | Self::SignTexels => (
                 matches!(said, Some(Allowed::Most(most)) if is_number(most) && most.fract() == 0.0),
                 "not a whole number from 0 up",
             ),
@@ -216,6 +226,7 @@ pub enum Form {
 /// What a limit lets through.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Allowed {
+    /// The least, for a limit that [is one](Kind::is_least).
     Most(f64),
     /// In metres, or in pixels by metre for the density. The two are included.
     Between(f64, f64),
@@ -392,6 +403,15 @@ pub struct Measures {
     /// What holds the pieces of the model together. None when it was not measured: it is only when
     /// the project asks.
     apart: Option<Apart>,
+    signs: Vec<SignSide>,
+}
+
+/// A sign on a part, by the key of its material, and the texels of its smaller side.
+#[derive(Clone, Debug)]
+struct SignSide {
+    part: usize,
+    material: String,
+    texels: u32,
 }
 
 impl Measures {
@@ -402,6 +422,7 @@ impl Measures {
             laid: stretch::laid(model, folder),
             memory,
             apart: None,
+            signs: Vec::new(),
         }
     }
 
@@ -429,6 +450,7 @@ pub fn has(own: &ModelLimits, facts: &Facts, measures: &Measures) -> BTreeMap<Ki
             return None;
         }
         let allowed = match kind.form() {
+            Form::Most if kind.is_least() => Allowed::Most(LARGEST),
             Form::Most => Allowed::Most(-1.0),
             Form::Between => Allowed::Between(-1.0, -1.0),
             Form::Named => return None,
@@ -450,6 +472,12 @@ pub fn has(own: &ModelLimits, facts: &Facts, measures: &Measures) -> BTreeMap<Ki
             (Some(Kind::Density), Some(density)) => {
                 let [least, most] = densities.unwrap_or([density; 2]);
                 densities = Some([least.min(density), most.max(density)]);
+            }
+            (Some(Kind::SignTexels), Some(texels)) => {
+                let fewest = has.get(&Kind::SignTexels).and_then(Value::as_f64);
+                if fewest.is_none_or(|fewest| texels < fewest) {
+                    has.insert(Kind::SignTexels, over.has);
+                }
             }
             (Some(kind), _) => {
                 has.insert(kind, over.has);
@@ -505,14 +533,16 @@ impl ModelLimits {
     }
 
     /// What a model goes over: a finding for each limit, two for the names, that of the file and those
-    /// of the parts, and one for each material of each part for its pictures. `file` gives its name, and
-    /// `memory` what it takes on a card, which is asked only when it is limited.
+    /// of the parts, and one for each material of each part for its pictures. `file` gives its name,
+    /// `memory` what it takes on a card, which is asked only when it is limited, and `signs` the
+    /// materials that lay an image: the pixels by metre of those are not judged.
     pub fn judge(
         &self,
         file: &Path,
         facts: &Facts,
         model: &Model,
         folder: &Folder,
+        signs: &Signs,
         memory: impl Fn() -> Memory,
     ) -> Vec<Finding> {
         let is_limited = |kind: Kind| self.0.iter().any(|line| line.kind == kind);
@@ -521,7 +551,13 @@ impl ModelLimits {
             measures.sides = longest_sides(folder, model);
         }
         if is_limited(Kind::Density) || self.judges_stretch() {
+            let keys: BTreeSet<String> =
+                signs.keys().map(|at| model.materials[*at].key()).collect();
             measures.laid = stretch::laid(model, folder);
+            measures.laid.retain(|laid| !keys.contains(&*laid.material));
+        }
+        if is_limited(Kind::SignTexels) {
+            measures.signs = sign_sides(model, signs);
         }
         if is_limited(Kind::MemoryMb) {
             measures.memory = memory();
@@ -534,7 +570,7 @@ impl ModelLimits {
 
     /// The same for a model whose script asks for [one picture](crate::layout): it is judged in place
     /// of the pictures of its materials, by `texture_size` and `density`. When its islands are not laid,
-    /// it is said, and its size is not judged.
+    /// it is said, and its size is not judged. A sign has the texels it is painted with.
     pub fn judge_with_picture(
         &self,
         file: &Path,
@@ -548,6 +584,9 @@ impl ModelLimits {
         let mut measures = Measures::default();
         if is_limited(Kind::Density) || self.judges_stretch() {
             measures.laid = stretch::laid_in(model, folder, picture);
+        }
+        if is_limited(Kind::SignTexels) {
+            measures.signs = signs_in(model, picture);
         }
         if is_limited(Kind::MemoryMb) {
             measures.memory = memory();
@@ -602,6 +641,9 @@ impl ModelLimits {
                         findings.extend(line.stretches(self.stretch(), facts, &measures.laid));
                     }
                 }
+                Allowed::Most(least) if line.kind == Kind::SignTexels => {
+                    findings.extend(line.signs(least, facts, &measures.signs));
+                }
                 Allowed::Most(most) if line.kind == Kind::Apart => {
                     if let Some(apart) = &measures.apart {
                         findings.extend(line.apart(most, facts, apart));
@@ -638,6 +680,7 @@ impl Line {
                 Kind::Stretch => format!("{most} times at most"),
                 Kind::StretchShare => format!("{most}% of a surface at most"),
                 Kind::Apart => format!("{} mm at most", millimetres(most)),
+                Kind::SignTexels => format!("{} at least", grouped(most as u64)),
                 _ => format!("{} at most", grouped(most as u64)),
             },
             Allowed::Between(from, to) => match self.kind {
@@ -739,6 +782,27 @@ impl Line {
             };
             let finding = self.finding(what, has.into());
             if listed.add(finding, part, &laid.material).is_break() {
+                break;
+            }
+        }
+        listed.findings
+    }
+
+    /// Each sign that has fewer texels than the line asks, on each part it is on.
+    fn signs(&self, least: f64, facts: &Facts, signs: &[SignSide]) -> Vec<Finding> {
+        let mut listed = Listed::new();
+        for sign in signs.iter().filter(|sign| f64::from(sign.texels) < least) {
+            let part = &facts.parts[sign.part].path;
+            let what = format!(
+                "the sign {} on the part {} has {} texels on its smaller side, {}{}",
+                quoted(&sign.material),
+                quoted(part),
+                grouped(sign.texels.into()),
+                self.words(),
+                self.whose()
+            );
+            let finding = self.finding(what, sign.texels.into());
+            if listed.add(finding, part, &sign.material).is_break() {
                 break;
             }
         }
@@ -917,6 +981,56 @@ impl Line {
     }
 }
 
+/// Each sign once on each part that shows it, with the pixels of the smaller side of its image.
+fn sign_sides(model: &Model, signs: &Signs) -> Vec<SignSide> {
+    let mut seen = BTreeSet::new();
+    let mut sides = Vec::new();
+    for (at, part) in model.parts.iter().enumerate() {
+        let Some(mesh) = part.mesh else { continue };
+        for surface in &model.meshes[mesh].surfaces {
+            let Some(material) = surface.material else {
+                continue;
+            };
+            let Some(signed) = signs.get(&material) else {
+                continue;
+            };
+            if seen.insert((at, material)) {
+                sides.push(SignSide {
+                    part: at,
+                    material: model.materials[material].key(),
+                    texels: signed.pixels[0].min(signed.pixels[1]),
+                });
+            }
+        }
+    }
+    sides
+}
+
+/// The same in the one picture that lays them: the texels they are painted with, which are fewer than
+/// their pixels when the picture was halved.
+fn signs_in(model: &Model, picture: &Picture) -> Vec<SignSide> {
+    let mut sides = BTreeMap::new();
+    for island in &picture.islands[picture.shown.clone()] {
+        let Texels::ByPixel(by_pixel) = island.texels else {
+            continue;
+        };
+        let pixels = island.high.x.min(island.high.y);
+        let texels = (f64::from(pixels) * by_pixel).ceil() as u32;
+        let parts = model.parts.iter().enumerate();
+        for (at, _) in parts.filter(|(_, part)| part.mesh == Some(island.mesh)) {
+            sides.insert((at, island.material.clone()), texels);
+        }
+    }
+    let sides = sides.into_iter();
+    sides
+        .map(|((part, material), texels)| SignSide {
+            part,
+            material,
+            texels,
+        })
+        .collect()
+}
+
 fn longest_sides(folder: &Folder, model: &Model) -> Vec<Option<u32>> {
     let textures = model.textures.iter();
     textures
@@ -1023,6 +1137,7 @@ mod tests {
             laid: Vec::new(),
             memory,
             apart: None,
+            signs: Vec::new(),
         };
         (facts, measures)
     }
@@ -1032,10 +1147,10 @@ mod tests {
         let (facts, measures) = stool();
         let has = has(&ModelLimits::default(), &facts, &measures);
         for kind in Kind::ALL {
-            // A name is in a style or not: there is no number to say. No part has a picture, and how
-            // far the pieces are from each other was not measured.
-            let is_said =
-                kind.form() != Form::Named && !kind.is_of_pictures() && kind != Kind::Apart;
+            // A name is in a style or not: there is no number to say. No part has a picture nor a sign,
+            // and how far the pieces are from each other was not measured.
+            let is_measured = !matches!(kind, Kind::Apart | Kind::SignTexels);
+            let is_said = kind.form() != Form::Named && !kind.is_of_pictures() && is_measured;
             assert_eq!(has.contains_key(&kind), is_said);
         }
         assert_eq!(has[&Kind::Triangles], 12);
@@ -1144,6 +1259,7 @@ mod tests {
             "2,048 pixels at most"
         );
         assert_eq!(line(Kind::MemoryMb, most(0.5), None), "0.5 MB at most");
+        assert_eq!(line(Kind::SignTexels, most(32.0), None), "32 at least");
         assert_eq!(
             line(Kind::Stretch, most(2.5), seats),
             "2.5 times at most for Seats"

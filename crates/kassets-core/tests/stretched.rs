@@ -10,6 +10,7 @@ use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::glam::{Affine2, Mat4, Vec2, Vec3};
+use kassets_core::layout::Signs;
 use kassets_core::limits::{Allowed, Kind, Measures, ModelLimits, ProjectLimits, has};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Model, Part, Surface, Texture, TextureSource, Wrap,
@@ -328,7 +329,14 @@ fn judged_by(
         is_of_pictures && !limits.replaces(finding)
     };
     let warnings = facts.findings.iter().filter(is_left).cloned().collect();
-    let over = limits.judge(file, &facts, &reading.model, folder, Memory::default);
+    let over = limits.judge(
+        file,
+        &facts,
+        &reading.model,
+        folder,
+        &Signs::new(),
+        Memory::default,
+    );
     // The window judges what was measured before.
     let measures = Measures::of(&reading.model, folder, Memory::default());
     assert_eq!(limits.judge_measured(file, &facts, &measures), over);
@@ -386,7 +394,14 @@ fn the_density_is_judged_again_without_the_shape() {
         let allowed = Allowed::Between(target[0], target[1]);
         let changes = BTreeMap::from([(Kind::Density, Some(allowed))]);
         let limits = ProjectLimits::default().with(None, &changes).of(None);
-        let once = limits.judge(file, &facts, &reading.model, &folder, Memory::default);
+        let once = limits.judge(
+            file,
+            &facts,
+            &reading.model,
+            &folder,
+            &Signs::new(),
+            Memory::default,
+        );
         assert_eq!(limits.judge_measured(file, &facts, &measures), once);
         assert_eq!(
             once.is_empty(),

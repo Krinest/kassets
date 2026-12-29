@@ -870,18 +870,20 @@ impl ModelView {
         let mut children = vec![Self::limits_refused(refused, cx).into_any_element()];
         let mut wanted = None;
         let is_beside = self.shown.is_some() && self.is_page_of_shown();
-        for (form, heading) in [
-            (Form::Most, "At most"),
-            (Form::Between, "From, to"),
-            (Form::Named, ""),
+        for (form, is_least, heading) in [
+            (Form::Most, false, "At most"),
+            (Form::Most, true, "At least"),
+            (Form::Between, false, "From, to"),
+            (Form::Named, false, ""),
         ] {
-            let kinds = Kind::ALL.into_iter().filter(|kind| kind.form() == form);
-            let kinds: Vec<Kind> = kinds.collect();
+            let is_of = |kind: &Kind| kind.form() == form && kind.is_least() == is_least;
+            let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(is_of).collect();
             if kinds.is_empty() {
                 continue;
             }
             if !heading.is_empty() {
-                let has = (form == Form::Most && is_beside).then_some("It has");
+                // The window does not measure the signs.
+                let has = (form == Form::Most && !is_least && is_beside).then_some("It has");
                 let row = Self::limit_row(div(), div().child(heading), div().children(has));
                 let row = row
                     .h(px(LINE - 4.0))
@@ -1062,6 +1064,7 @@ impl ModelView {
             Form::Named => div().child(self.style_menu(line, now, cx)),
             Form::Most | Form::Between => {
                 let names = match line.inputs.len() {
+                    1 if kind.is_least() => vec![format!("{title}, at least")],
                     1 => vec![format!("{title}, at most")],
                     _ => vec![format!("{title}, from"), format!("{title}, to")],
                 };
