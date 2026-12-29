@@ -131,6 +131,11 @@ impl ModelView {
         Some(moment)
     }
 
+    /// The moment that a hand let go stays no longer: the model of its value is not coming.
+    pub(super) fn forget_held_moment(&mut self) {
+        self.motions.by_hand = None;
+    }
+
     /// The scene on the card shows the moment of this image, before anything reads where its parts
     /// are. Once per image changes nothing.
     pub(super) fn pose_card(&mut self) {
