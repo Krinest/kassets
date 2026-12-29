@@ -20,7 +20,7 @@ use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
 use kassets_core::{Finding, Folder, Limits, Model, Reading, read_model};
-use kassets_render::memory;
+use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::note;
 use kassets_script::{Chosen, Shared, Sleeping, Stop, plain};
 use serde::{Serialize, Serializer};
@@ -448,6 +448,12 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         }
         None => Facts::of(model, &reading, &opened.folder)?,
     };
+    // What its export takes, in its one picture when it is laid.
+    let laid = picture.as_ref().and_then(|it| it.width.zip(it.height));
+    let memory_bytes = match laid {
+        Some(size) => memory_in_picture(&reading.model, size),
+        None => memory(&opened.folder, &reading.model, &Limits::default()),
+    };
     Ok(Inspection {
         model: facts::relative(&opened.folder, &opened.real),
         correction: opened.correction,
@@ -464,7 +470,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
         facts,
-        memory_bytes: memory(&opened.folder, &reading.model, &Limits::default()),
+        memory_bytes,
         variants: of_model.variants,
         unread_variants: of_model.unread,
     })
@@ -613,9 +619,14 @@ fn text(inspection: &Inspection) -> String {
     }
     lines.push(format!("triangles  {}", triangles(facts)));
     let memory = &inspection.memory_bytes;
+    let laid = inspection
+        .picture
+        .as_ref()
+        .is_some_and(|it| it.width.is_some());
     lines.push(format!(
-        "memory     {} on the card: shapes {}, textures {}",
+        "memory     {} on the card{}: shapes {}, textures {}",
         bytes(memory.shapes + memory.textures),
+        if laid { " in one picture" } else { "" },
         bytes(memory.shapes),
         bytes(memory.textures)
     ));

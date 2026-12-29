@@ -6,6 +6,7 @@ use std::path::Path;
 
 use kassets_core::facts::Memory;
 use kassets_core::model::TextureSource;
+use kassets_core::pictures::on_card;
 use kassets_core::{Folder, Limits, Model};
 
 use crate::pixels::{self, Header};
@@ -17,15 +18,10 @@ use crate::prepared::{Prepared, Shape, USUAL, is_tga, take, wanted};
 /// counted, nor what a card reduces because it is too large for it, nor the few bytes that say where the
 /// colours of the corners of each piece are.
 pub fn memory(folder: &Folder, model: &Model, limits: &Limits) -> Memory {
-    let mut memory = Memory::default();
-    for surface in model.meshes.iter().flat_map(|mesh| &mesh.surfaces) {
-        if !surface.triangles.is_empty() {
-            let material = surface.material.map(|at| &model.materials[at]);
-            let normal_map = material.and_then(|material| material.normal_map.as_ref());
-            // One at a time: they are as large as the model.
-            memory.shapes += Shape::new(surface, normal_map).bytes();
-        }
-    }
+    let mut memory = Memory {
+        shapes: shapes(model),
+        textures: 0,
+    };
     let mut left = limits.memory;
     for (texture, kinds) in wanted(&model.materials).0 {
         let texture = &model.textures[texture];
@@ -45,6 +41,32 @@ pub fn memory(folder: &Folder, model: &Model, limits: &Limits) -> Memory {
         }
     }
     memory
+}
+
+/// The same for the model of a script that asks for one picture, as its export holds it: its three
+/// pictures of `width` x `height`, the colour, the normals, and the occlusion, roughness and metal,
+/// each read as one kind (see `one::dress`), in place of those of its materials. The pictures are
+/// not painted: their size is enough. The corners that the export splits for the distances are not
+/// counted.
+pub fn memory_in_picture(model: &Model, (width, height): (u32, u32)) -> Memory {
+    Memory {
+        shapes: shapes(model),
+        textures: 3 * on_card((width, height)),
+    }
+}
+
+/// The bytes of the shapes of a model, as [`Shape`] lays them out.
+fn shapes(model: &Model) -> u64 {
+    let mut bytes = 0;
+    for surface in model.meshes.iter().flat_map(|mesh| &mesh.surfaces) {
+        if !surface.triangles.is_empty() {
+            let material = surface.material.map(|at| &model.materials[at]);
+            let normal_map = material.and_then(|material| material.normal_map.as_ref());
+            // One at a time: they are as large as the model.
+            bytes += Shape::new(surface, normal_map).bytes();
+        }
+    }
+    bytes
 }
 
 impl Prepared {
