@@ -8,7 +8,7 @@ use kassets_core::distances::Distances;
 use kassets_core::export::one::{self, Drawn, SETS};
 use kassets_core::export::painting::{self, Painted, Run};
 use kassets_core::glam::{Affine2, DVec2, Mat4, Vec2, Vec3};
-use kassets_core::layout::{Asked, Layout, Picture};
+use kassets_core::layout::{Asked, Island, Layout, Picture, Signed, Signs, Texels};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
@@ -102,11 +102,12 @@ fn asked(density: u32) -> Asked {
 }
 
 fn paint(model: &Model, density: u32, numbers: &BTreeMap<String, f32>) -> (Picture, Painted) {
-    let picture = Picture::of(model, asked(density));
+    let picture = Picture::of(model, asked(density), &Signs::new());
     let runs = [Run {
         model,
         islands: 0..picture.islands.len(),
         numbers,
+        signs: &Signs::new(),
     }];
     let painted = painting::paint(&runs, &picture, &Limits::default(), &|| true);
     (picture, painted.unwrap_or_else(|why| panic!("{why}")))
@@ -151,7 +152,7 @@ fn the_sets_are_the_picture_the_distances_the_metres() {
     surface.uv_sets[0].extend([Vec2::new(0.0, 0.0), Vec2::new(0.0, side)]);
     surface.triangles.extend([[1, 4, 5], [1, 5, 2]]);
     let model = model(vec![surface], vec![plain("paint", Vec3::ONE)], Vec::new());
-    let picture = Picture::of(&model, asked(64));
+    let picture = Picture::of(&model, asked(64), &Signs::new());
     let laid = layout(&picture);
     let distances = Distances::of(&[&model], asked(64), &|| true).unwrap();
     let setting = &distances.settings[0];
@@ -531,7 +532,7 @@ fn a_picture_too_large_halves_its_density() {
     }
     let stripes = picture(4, 4, |x, _| [x as u8 * 60; 3]);
     let model = model(vec![board], vec![textured("oak", 0, 1.0)], vec![stripes]);
-    let picture = Picture::of(&model, asked(512));
+    let picture = Picture::of(&model, asked(512), &Signs::new());
     assert_eq!(picture.asked.density, 256);
     assert_eq!(picture.halved_from, Some(512));
     assert!(layout(&picture).width <= 8192);
@@ -539,7 +540,7 @@ fn a_picture_too_large_halves_its_density() {
         picture.halved("board").as_deref(),
         Some("board: painted at 256 texels by metre, not 512: 8192 is the most on a side")
     );
-    let fits = Picture::of(&model, asked(256));
+    let fits = Picture::of(&model, asked(256), &Signs::new());
     assert_eq!(fits.halved_from, None);
     assert_eq!(fits.halved("board"), None);
     assert_eq!(fits.layout, picture.layout);
@@ -551,12 +552,13 @@ fn paint_within(
     density: u32,
     limits: &Limits,
 ) -> (Picture, Result<Painted, String>) {
-    let picture = Picture::of(model, asked(density));
+    let picture = Picture::of(model, asked(density), &Signs::new());
     let numbers = BTreeMap::new();
     let runs = [Run {
         model,
         islands: 0..picture.islands.len(),
         numbers: &numbers,
+        signs: &Signs::new(),
     }];
     let painted = painting::paint(&runs, &picture, limits, &|| true);
     (picture, painted)
@@ -645,4 +647,111 @@ fn a_picture_that_does_not_fit_refuses_the_export() {
         "{:?}",
         painted.lost
     );
+}
+
+/// The light of a byte of a colour.
+fn light(byte: u8) -> f64 {
+    let value = f64::from(byte) / 255.0;
+    match value {
+        value if value <= 0.04045 => value / 12.92,
+        value => ((value + 0.055) / 1.055).powf(2.4),
+    }
+}
+
+/// The byte of a light.
+fn srgb(light: f64) -> u8 {
+    let value = match light {
+        light if light <= 0.003_130_8 => light * 12.92,
+        light => 1.055 * light.powf(1.0 / 2.4) - 0.055,
+    };
+    (value * 255.0).round() as u8
+}
+
+/// A sign in a picture halved to fit: each texel is the mean, in light, of the pixels it holds, each
+/// over what is under it. An image taller than wide is read no coarser, and what is clear in it gives
+/// nothing of the colour it hides.
+#[test]
+fn a_halved_sign_is_the_mean_of_its_pixels() {
+    // A board of 1,000 metres: 16,000 texels at 16 by metre, 8,000 at 8.
+    let mut board = square(Vec2::ZERO, 1.0, Some(0));
+    for spot in &mut board.uv_sets[0] {
+        spot.x *= 1000.0;
+    }
+    let mut sign = square(Vec2::new(0.0, 2.0), 0.1, Some(2));
+    sign.uv_sets
+        .push([Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y].to_vec());
+    // Each pixel of its own colour, and in the lower half every other one clear, hiding green.
+    let [wide, high] = [8, 16];
+    let pixel = |x: u32, y: u32| match (y >= 8, x % 2) {
+        (true, 1) => [0, 255, 0, 0],
+        _ => [(x * 30 + 10) as u8, (y * 15 + 5) as u8, 100, 255],
+    };
+    let stripes = picture(4, 4, |x, _| [x as u8 * 60; 3]);
+    let number = Material {
+        name: "number".into(),
+        base_color: Vec3::ONE,
+        base_color_map: Some(Map {
+            texture: 1,
+            channel: Channel::Rgb,
+            uv_set: 1,
+            uv_transform: Affine2::IDENTITY,
+            wrap: [Wrap::Clamp; 2],
+        }),
+        ..Material::default()
+    };
+    let materials = vec![
+        textured("oak", 0, 1.0),
+        plain("pine", Vec3::splat(0.5)),
+        number,
+    ];
+    let model = model(
+        vec![board, sign],
+        materials,
+        vec![stripes, see_through(wide, high, pixel)],
+    );
+    let signed = Signed {
+        image: "number.png".into(),
+        pixels: [wide, high],
+        under: Some(1),
+    };
+    let signs = Signs::from([(2, signed)]);
+    let picture = Picture::of(&model, asked(16), &signs);
+    assert_eq!(picture.halved_from, Some(16));
+    let numbers = BTreeMap::new();
+    let runs = [Run {
+        model: &model,
+        islands: 0..picture.islands.len(),
+        numbers: &numbers,
+        signs: &signs,
+    }];
+    let painted = painting::paint(&runs, &picture, &Limits::default(), &|| true);
+    let painted = painted.unwrap_or_else(|why| panic!("{why}"));
+    let laid = layout(&picture);
+    let is_signed = |it: &Island| matches!(it.texels, Texels::ByPixel(_));
+    let at = picture.islands.iter().position(is_signed);
+    let moved = laid.places[at.unwrap()].moved;
+    // The pine, as it is painted.
+    let under = light(srgb(0.5));
+    for y in 0..high / 2 {
+        for x in 0..wide / 2 {
+            let mut sum = [0.0; 3];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let [red, green, blue, alpha] = pixel(x * 2 + dx, y * 2 + dy);
+                let alpha = f64::from(alpha) / 255.0;
+                for (sum, byte) in sum.iter_mut().zip([red, green, blue]) {
+                    *sum += light(byte) * alpha + under * (1.0 - alpha);
+                }
+            }
+            let wanted = sum.map(|it| srgb(it / 4.0));
+            let row = (moved[1] + i64::from(y)) as usize;
+            let texel = row * laid.width as usize + (moved[0] + i64::from(x)) as usize;
+            let colour = rgb(painted.colour[texel]);
+            for (has, wants) in colour.iter().zip(wanted) {
+                assert!(
+                    has.abs_diff(wants) <= 1,
+                    "{x}, {y}: {colour:?}, not {wanted:?}"
+                );
+            }
+        }
+    }
 }

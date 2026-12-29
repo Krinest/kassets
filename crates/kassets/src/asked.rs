@@ -1,7 +1,7 @@
 //! A model as a command asks for it: a file, or what a script makes with some settings, and the
 //! changes of a variant or of a trial. What is to be drawn or exported is opened here.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
@@ -217,8 +217,8 @@ pub struct Opened {
     pub motions: Vec<Motion>,
     /// What a script was run with. None for a file.
     pub run_with: Option<kassets_script::Asked>,
-    /// The images that a script lays with `:sign`.
-    pub signs: BTreeSet<PathBuf>,
+    /// The images that a script lays with `:sign`, by the materials of their faces.
+    pub signs: layout::Signs,
 }
 
 impl Opened {
@@ -258,7 +258,7 @@ impl Asked<'_> {
             numbers: BTreeMap::new(),
             motions: Vec::new(),
             run_with: None,
-            signs: BTreeSet::new(),
+            signs: layout::Signs::new(),
         })
     }
 

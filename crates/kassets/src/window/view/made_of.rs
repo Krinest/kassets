@@ -63,30 +63,29 @@ impl ModelView {
                         view.choose_source(window, cx);
                     }))
             });
-            // It was given none: they are those that its script says.
-            let settings = it.settings.unwrap_or("As written".into());
+            let placed = it.can_be_placed.then(|| {
+                Button::quiet("part-source-placed", "Open as placed")
+                    .tooltip("Its model in its own tab, with the values it has here, to try others")
+                    .on_click(cx.listener(|view, _, _, cx| view.open_placed(cx)))
+            });
+            // What it was made with is in its section, under it.
+            let line = || div().flex().items_center().gap(px(2.0)).h(px(LINE));
             div()
                 .pt(px(2.0))
                 .text_size(px(12.0))
                 .line_height(px(17.0))
                 .text_color(colors.mute)
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(2.0))
-                        .h(px(LINE))
+                    line()
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
                                 .child(CutText::new("part-source-name", it.name)),
                         )
-                        .child(alone)
-                        .child(open)
                         .children(all),
                 )
-                .child(CutText::new("part-source-settings", settings))
+                .child(line().child(alone).child(open).children(placed))
         });
         let block = div().children(lines);
         // The head leaves 2 px over each of its lines, which would stay under a part that has none of this.
@@ -155,7 +154,7 @@ impl ModelView {
     }
 
     /// Opens the model of the source, or goes to its line when it stays in a script.
-    fn open_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(source), Some(folder)) = (self.parts.source(), &self.folder) else {
             return;
         };

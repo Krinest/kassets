@@ -1,7 +1,7 @@
 //! The export of a script that asks for one picture, by the command and by the window alike: see
 //! `docs/one-picture.md`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::File;
 use std::io::BufReader;
@@ -25,9 +25,9 @@ pub const NO_ALPHA: &str =
     "an image laid with :sign hides all that is under it: its alpha is not looked at";
 
 /// Whether one of the images that a script lays with `:sign` has an alpha.
-pub fn has_sign_with_alpha(signs: &BTreeSet<PathBuf>) -> bool {
-    signs.iter().any(|path| {
-        let Ok(file) = File::open(path) else {
+pub fn has_sign_with_alpha(signs: &layout::Signs) -> bool {
+    signs.values().any(|signed| {
+        let Ok(file) = File::open(&signed.image) else {
             return false;
         };
         pictures::header_in(BufReader::new(file), false).is_ok_and(|header| header.alpha)

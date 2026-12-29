@@ -306,6 +306,7 @@ fn in_picture(asked: &Asked, opened: &Opened, runs: Runs) -> Result<(Seen, Besid
         made_of: &opened.made_of,
         settings: &opened.settings,
         numbers: &opened.numbers,
+        signs: &opened.signs,
     };
     let name = opened
         .real

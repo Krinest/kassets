@@ -26,6 +26,8 @@ const NEAR_FOOT: f32 = 120.0;
 pub enum Section {
     /// Those of the script, for the whole model.
     Settings,
+    /// Those that the occurrences that are chosen were made with, read only.
+    Placed,
     /// What paints it.
     Look,
     /// Those of `ka inspect`, for the whole model.
@@ -39,6 +41,7 @@ impl Section {
     pub fn key(self) -> &'static str {
         match self {
             Section::Settings => "settings",
+            Section::Placed => "placed",
             Section::Look => "look",
             Section::Numbers => "numbers",
             Section::MadeOf => "made-of",
@@ -47,7 +50,7 @@ impl Section {
 
     fn title(self) -> &'static str {
         match self {
-            Section::Settings => "Settings",
+            Section::Settings | Section::Placed => "Settings",
             Section::Look => "Look",
             Section::Numbers => "Numbers",
             Section::MadeOf => "Made of",
