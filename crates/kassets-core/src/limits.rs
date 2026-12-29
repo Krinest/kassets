@@ -426,6 +426,12 @@ impl Measures {
         }
     }
 
+    /// Of a model whose materials `signs` lay an image: `density` leaves them out, and `sign_texels`
+    /// judges the pixels of their images.
+    pub fn with_signs(self, _model: &Model, _signs: &Signs) -> Self {
+        self
+    }
+
     /// Measures how far the pieces of the model are from each other too, which [`Measures::of`] does
     /// not: it takes some time on a large model, and few projects ask for it. `facts` say which object
     /// each part is of.

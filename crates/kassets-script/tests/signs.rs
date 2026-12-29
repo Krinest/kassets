@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use kassets_core::glam::{Vec2, Vec3};
+use kassets_core::layout::{Island, Texels};
 use kassets_core::model::{Surface, Transparency};
 use kassets_core::pictures;
 use kassets_core::solids::Detail;
@@ -204,6 +205,8 @@ struct Painted {
     size: [u32; 2],
     /// Red, green, blue and alpha, row after row from the top.
     colour: Vec<u8>,
+    /// The normals, the same way.
+    normals: Vec<u8>,
 }
 
 #[track_caller]
@@ -220,12 +223,15 @@ fn painted(project: &Project) -> Painted {
     let header = pictures::header(colour, false).unwrap();
     let size = [header.width, header.height];
     let colour = pictures::decode(colour, &header).unwrap();
+    let normals = &in_picture.pictures.normals;
+    let normals = pictures::decode(normals, &pictures::header(normals, false).unwrap()).unwrap();
     Painted {
         made,
         shared,
         in_picture,
         size,
         colour,
+        normals,
     }
 }
 
@@ -391,4 +397,181 @@ fn nothing_changes_around_a_sign() {
     let before = pine_texels(&plain);
     assert!(!before.is_empty());
     assert_eq!(pine_texels(&signed), before);
+}
+
+/// How many islands the signs of the script as written have.
+fn sign_islands(painted: &Painted) -> usize {
+    let picture = &painted.shared.picture;
+    let islands = picture.islands[picture.shown.clone()].iter();
+    let signs = islands.filter(|it| matches!(it.texels, Texels::ByPixel(_)));
+    signs.count()
+}
+
+/// A picture of the normals of pine that bends it the same way all over, along no axis.
+const TILTED: [u8; 4] = [230, 90, 200, 255];
+
+/// How the normal painted under the middle of each triangle on the face that looks along `out`, `far`
+/// from the middle, bends it, in the space of the shape: red along the picture there and green up it, as
+/// an engine reads it. Of the sign, then of the pine.
+fn bent_on_face(painted: &Painted, out: Vec3, far: f32) -> [Vec<Vec3>; 2] {
+    let size = Vec2::new(painted.size[0] as f32, painted.size[1] as f32);
+    let width = painted.size[0] as usize;
+    let mut found = [Vec::new(), Vec::new()];
+    let laid = &painted.in_picture.model;
+    for surface in laid.meshes.iter().flat_map(|mesh| &mesh.surfaces) {
+        let which = usize::from(!is_sign(&painted.made, surface));
+        for &triangle in &surface.triangles {
+            let [a, b, c] = triangle.map(|at| surface.positions[at as usize]);
+            let [ta, tb, tc] = triangle.map(|at| surface.uv_sets[0][at as usize] * size);
+            let (one, other) = (b - a, c - a);
+            let normal = one.cross(other);
+            let is_on = normal.length() > 1e-6
+                && normal.normalize().dot(out).abs() > 0.999
+                && (a.dot(out) - far).abs() < 1e-4;
+            let ([du1, dv1], [du2, dv2]) = ((tb - ta).to_array(), (tc - ta).to_array());
+            let twice = du1 * dv2 - du2 * dv1;
+            // A sliver along the outline says little.
+            if !is_on || twice.abs() < 4.0 {
+                continue;
+            }
+            // Where the place moves on the shape when it moves along the picture, then down it.
+            let along = (one * dv2 - other * dv1) / twice;
+            let down = (other * du1 - one * du2) / twice;
+            let middle = (ta + tb + tc) / 3.0;
+            let at = (middle.y as usize * width + middle.x as usize) * 4;
+            let [red, green] =
+                [0, 1].map(|it| f32::from(painted.normals[at + it]) / 255.0 * 2.0 - 1.0);
+            found[which].push(along.normalize() * red - down.normalize() * green);
+        }
+    }
+    found
+}
+
+/// The relief under a sign is that of the surface: its normals are turned with the image, and bend the
+/// light as they do around it.
+#[test]
+fn the_relief_under_a_sign_turns_with_it() {
+    let pine = "{ tint = '#c8a165', texture = { normal = './tilted.png' } }";
+    let front = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine)
+	shape = shape:sign('./number.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.24";
+    let down = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine)
+	shape = shape:sign('./number.png', { 0, -0.2, 0 }, { 0, -1, 0 }, 0.24)";
+    let mirrored = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine):move(0.5, 0, 0)
+	shape = shape:sign('./number.png', { 0.5, 0, 0.2 }, { 0, 0, 1 }, 0.24):mirror('x')";
+    let cases = [
+        ("straight", format!("{front})"), Vec3::Z),
+        (
+            "turned by 90",
+            format!("{front}, {{ turn = 90 }})"),
+            Vec3::Z,
+        ),
+        ("on a face that looks down", down.to_owned(), Vec3::NEG_Y),
+        ("on a mirrored part", mirrored.to_owned(), Vec3::Z),
+    ];
+    for (name, lines, out) in cases {
+        let project = asking_one_picture(&lines, pine);
+        project.write("tilted.png", &rgba_png(4, 4, |_, _| TILTED));
+        let painted = painted(&project);
+        let [signed, around] = bent_on_face(&painted, out, 0.2);
+        assert!(
+            !signed.is_empty() && !around.is_empty(),
+            "{name}: {} and {}",
+            signed.len(),
+            around.len()
+        );
+        let first = around[0];
+        assert!(first.length() > 0.5, "{name}: {first}");
+        for bent in signed.iter().chain(&around) {
+            assert!(
+                (*bent - first).length() < 0.03,
+                "{name}: {bent}, not {first}"
+            );
+        }
+        // Its margin is read along the image too.
+        let picture = &painted.shared.picture;
+        let is_signed = |it: &Island| matches!(it.texels, Texels::ByPixel(_));
+        let at = picture.islands.iter().position(is_signed);
+        let place = &picture.layout.as_ref().unwrap().places[at.unwrap()];
+        let texel = |x: i64, y: i64| {
+            let at = (y * i64::from(painted.size[0]) + x) as usize * 4;
+            [0, 1, 2].map(|it| painted.normals[at + it])
+        };
+        let [x0, y0] = place.at.map(i64::from);
+        let [x1, y1] = place.moved;
+        assert_eq!(texel(x0 + 1, y0 + 1), texel(x1 + 2, y1 + 2), "{name}");
+    }
+}
+
+/// The faces of a sign may have corners of their own at one place: around the axis of a lid, or after
+/// `:warp`. It is still one piece of its image.
+#[test]
+fn a_sign_on_a_lid_is_one_island() {
+    let lid = "local shape = ka.turned({ { 0, -0.2 }, { 0.2, -0.2 }, { 0.2, 0.2 }, { 0, 0.2 } }, { sides = 64 }):paint(pine)
+	shape = shape:sign('./number.png', { 0, 0.2, 0 }, { 0, 1, 0 }, 0.24)";
+    let warped = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine):divided(0.05)
+	shape = shape:sign('./number.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.24)
+	shape = shape:warp(function(x, y, z) return x, y, z + 0.1 * x * x end)";
+    for (name, lines) in [("on a lid", lid), ("warped", warped)] {
+        let painted = painted(&asking_one_picture(lines, "{ tint = '#c8a165' }"));
+        assert_eq!(sign_islands(&painted), 1, "{name}");
+        laid_pixel_for_pixel(name, lines);
+    }
+    // Two signs side by side stay two.
+    let two = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine)
+	shape = shape:sign('./number.png', { -0.12, 0, 0.2 }, { 0, 0, 1 }, 0.24)
+	shape = shape:sign('./number.png', { 0.12, 0, 0.2 }, { 0, 0, 1 }, 0.24)";
+    let painted = painted(&asking_one_picture(two, "{ tint = '#c8a165' }"));
+    assert_eq!(sign_islands(&painted), 2);
+}
+
+/// With the 4 texels of its margin on each side, an image fits in one picture at 8,184 pixels on a side.
+#[test]
+fn an_image_too_large_for_one_picture_is_refused() {
+    let lines = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine)
+	shape = shape:sign('./wide.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.24)";
+    let project = asking_one_picture(lines, "{ tint = '#c8a165' }");
+    project.write("wide.png", &png(8185, 4));
+    match project.model("main.luau") {
+        Ok(_) => panic!("laid"),
+        Err(error) => assert!(
+            error.what.contains("8184 on a side at most in one picture"),
+            "{error}"
+        ),
+    }
+    project.write("wide.png", &png(8184, 4));
+    if let Err(error) = project.model("main.luau") {
+        panic!("{error}");
+    }
+    // Without one picture, it is as large as one picture.
+    let project = crate_with("box = box:sign('./wide.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.2)");
+    project.write("wide.png", &png(8192, 4));
+    if let Err(error) = project.model("main.luau") {
+        panic!("{error}");
+    }
+}
+
+/// An image that is no more the one the script laid is said and left out, however large it became.
+#[test]
+fn an_image_replaced_by_a_huge_one_is_said() {
+    let lines = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine)
+	shape = shape:sign('./number.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.24)";
+    let project = asking_one_picture(lines, "{ tint = '#c8a165' }");
+    let made = project.model("main.luau");
+    let made = made.unwrap_or_else(|error| panic!("{error}"));
+    let wanted = made.picture.expect("the script asks for one picture");
+    let run = |asked: &Asked| project.model_with("main.luau", asked).0;
+    let mut shared = Shared::with_models(wanted, &made.sharing, Detail::Fine, run);
+    // Its pixels would take more than the memory of the export.
+    project.write("number.png", &png(4096, 4096));
+    let limits = kassets_core::Limits {
+        memory: 32 << 20,
+        ..kassets_core::Limits::default()
+    };
+    let in_picture = shared.in_picture(Shown::from(&made), "crate", &limits, &|| true);
+    let in_picture = in_picture.unwrap_or_else(|why| panic!("{why}"));
+    let said = in_picture.said.join("\n");
+    assert!(
+        said.contains("it changed since the script laid it"),
+        "{said}"
+    );
 }
