@@ -98,7 +98,7 @@ fn mixed_says_the_values_it_stands_for(cx: &mut TestAppContext) {
     cx.update(|window, cx| window.click_with_modifiers(("part", LEFT_WOOD), ctrl, cx));
     settle(&mut cx);
     // From which value to which, read before the hand is on it, and what a value given there does.
-    assert_eq!(value("part-metal-track", &mut cx), "0–50 %");
+    assert_eq!(value("part-metal-track", &mut cx), "0–50");
     assert_eq!(
         label("look-mixed-said", &mut cx),
         "0–50 % says that they are not alike. A value given there goes to all 2."

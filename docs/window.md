@@ -836,8 +836,7 @@ model that is shown, from a file or from a script, in the library and in a tab.
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
-  the panel for the whole model, and gives way to the look of a part, which is whole over the foot as long as
-  the panel has room for it.
+  the panel for the whole model, and gives way to the look of a part, down to a row.
 - There is nothing at its place while no model is shown: before the first one, in an empty folder, for a model
   that cannot be read or a script that may not run. It stays, with what it holds, while the next model is read.
 - The first model is beside it from its first picture. Then the panel moves only [what it would
@@ -1128,8 +1127,9 @@ is not as it was stands out. `texture` in place of a value says that a picture g
 single value is the same as: the first one that is chosen takes its place.
 
 **Several parts** have the same controls. When they are not alike, a number says both its ends,
-`35–95 %` or `0.30–1.00 m`, the tint how many colours it stands for, the texture how many there are and whether
-some places have none; a line under the controls says what the ends stand for. What is then done gives one
+`35–95`, in no more room than a value takes, else `mixed`; the tint how many colours it stands for, the texture
+how many there are and whether some places have none. A line under the controls says the ends whole, `35–100 %`
+or `0.30–1.00 m`, and what they stand for. What is then done gives one
 value to all. With `×14`, what is changed is the material and not each part: a part
 that said otherwise follows too, and so does one that has this material when the model is saved
 again. What is chosen in the list or in the view after that is parts again.

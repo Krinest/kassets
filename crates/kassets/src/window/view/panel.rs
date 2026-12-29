@@ -673,8 +673,7 @@ impl ModelView {
     }
 
     /// For the whole model, the list keeps a share of the panel, or all of its rows when they are
-    /// fewer. For a part, it has what the look leaves: the look is whole at the foot, in a low window
-    /// too, as long as it fits.
+    /// fewer. For a part, it has what the look leaves, down to a row: the look is at the foot.
     fn list_height(&self) -> f32 {
         let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
         let room = height - HEAD - FOOT;
@@ -685,7 +684,7 @@ impl ModelView {
             }
             false => {
                 let under = room - self.changing.head() - self.sections.height();
-                under.max(0.0)
+                under.max(ROW + 12.0)
             }
         }
     }

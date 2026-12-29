@@ -64,7 +64,7 @@ fn moved(one: &Picture, other: &Picture) -> Vec<usize> {
 }
 
 /// The list of a picture as low as these keeps few rows: one that is out of it is clicked in a
-/// higher window, which then takes its size back.
+/// window where the whole list is seen, which then takes its size back.
 pub fn click_row(row: usize, cx: &mut VisualTestContext) {
     let (is_seen, before) = cx.update(|window, _| {
         let found = window.try_find(("part", row));
@@ -72,7 +72,7 @@ pub fn click_row(row: usize, cx: &mut VisualTestContext) {
         (is_seen, window.viewport_size())
     });
     if !is_seen {
-        cx.simulate_resize(size(before.width, px(740.0)));
+        cx.simulate_resize(size(before.width, px(1400.0)));
         settle(cx);
     }
     cx.update(|window, cx| window.click(("part", row), cx));
@@ -817,6 +817,9 @@ fn undoing_ends_the_gesture_under_way() {
 fn a_change_on_the_single_root_is_still_drawn(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_boxes(cx);
     press("p", &mut cx);
+    // High enough for the look of the whole model to be in sight under its list.
+    cx.simulate_resize(around(1500.0, 800.0));
+    settle(&mut cx);
     let opened = screen.picture();
     // The object that the boxes are all in has no row.
     let root = Target::Object("frame".into());
@@ -845,6 +848,8 @@ fn a_change_on_the_single_root_is_still_drawn(cx: &mut TestAppContext) {
     press("down", &mut cx);
     assert_eq!(chosen(&view, &cx), [0]);
     assert!(values(&view, &cx).tint.is_changed);
+    // Its look comes folded: its settings are what it is chosen for.
+    click("look", &mut cx);
     click("part-tint-back", &mut cx);
     assert_eq!(changes(&view, &cx), Changes::default());
     press("escape", &mut cx);

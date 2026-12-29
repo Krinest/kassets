@@ -419,6 +419,8 @@ fn a_low_window_keeps_every_title_in_sight(cx: &mut TestAppContext) {
         bench.choose_a_part();
         let metal = bounds(&mut bench, "part-metal-track");
         assert!(metal.bottom() <= foot, "at {height}: {metal:?}");
+        let list = bounds(&mut bench, "parts");
+        assert!(list.size.height >= px(28.0), "at {height}: {list:?}");
     }
 }
 

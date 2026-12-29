@@ -801,26 +801,58 @@ fn share_row(
 }
 
 /// What a slider says for a share: both its ends when its values are not alike, `0.35–0.95` read
-/// as `35–95 %`.
+/// as `35–95`.
 fn share_word(share: &Shown<Share>) -> Option<SharedString> {
+    fitting(share_ends(share), "100 %", share.word)
+}
+
+fn share_ends(share: &Shown<Share>) -> Option<[String; 2]> {
     match share.spread {
         Some(Spread { low, high, .. }) if low != high => {
-            Some(format!("{:.0}–{:.0} %", hundredths(low), hundredths(high)).into())
+            let ends = format!("{:.0}–{:.0}", hundredths(low), hundredths(high));
+            Some([format!("{ends} %"), ends])
         }
-        _ => share.word.map(SharedString::from),
+        _ => None,
     }
 }
 
 /// The same for a pattern: `0.30–1.00 m`.
 fn pattern_word(pattern: &Shown<Length>) -> Option<SharedString> {
+    let longest = Length::new(PATTERN.1 as f32).expect("it is a length");
+    fitting(pattern_ends(pattern), &metres_said(longest), pattern.word)
+}
+
+fn pattern_ends(pattern: &Shown<Length>) -> Option<[String; 2]> {
     match pattern.spread {
         Some(Spread { low, high, .. }) if low != high => {
             let low = metres_said(low);
-            let low = low.trim_end_matches(" m");
-            Some(format!("{low}–{}", metres_said(high)).into())
+            let high = metres_said(high);
+            let ends = format!(
+                "{}–{}",
+                low.trim_end_matches(" m"),
+                high.trim_end_matches(" m")
+            );
+            Some([format!("{ends} m"), ends])
         }
-        _ => pattern.word.map(SharedString::from),
+        _ => None,
     }
+}
+
+/// The ends of a slider's values, as long as they take no more room than its widest value: the line
+/// gets longer when its word goes under the hand, which would then be on another value. Else
+/// without their unit, else its word. The sentence under the controls says them whole.
+fn fitting(
+    ends: Option<[String; 2]>,
+    widest: &str,
+    word: Option<&'static str>,
+) -> Option<SharedString> {
+    let room = widest.chars().count();
+    let fits = ends
+        .into_iter()
+        .flatten()
+        .find(|it| it.chars().count() <= room);
+    fits.map(SharedString::from)
+        .or(word.map(SharedString::from))
 }
 
 /// What a number of the look that is mixed stands for, under the controls: the first of them that
@@ -833,9 +865,9 @@ fn mixed_said(values: &Values, many: usize) -> Option<String> {
     let share = shares
         .into_iter()
         .find(|it| it.spread.is_some_and(|it| it.low != it.high));
-    let word = match pattern {
-        Some(pattern) => pattern_word(pattern),
-        None => share.as_ref().and_then(share_word),
+    let [word, _] = match pattern {
+        Some(pattern) => pattern_ends(pattern),
+        None => share.as_ref().and_then(share_ends),
     }?;
     Some(format!(
         "{word} says that they are not alike. A value given there goes to all {many}."
@@ -954,6 +986,39 @@ mod tests {
             }
             assert_eq!(at, if by > 0.0 { longest } else { shortest });
         }
+    }
+
+    #[test]
+    fn a_mixed_slider_says_no_more_than_its_values_take() {
+        let share = |low: f32, high: f32| Shown {
+            value: Share::new(low).unwrap(),
+            word: Some("mixed"),
+            opened: None,
+            is_changed: false,
+            spread: Some(Spread {
+                low: Share::new(low).unwrap(),
+                high: Share::new(high).unwrap(),
+                kinds: 2,
+            }),
+        };
+        let said = [(0.0, 0.5), (0.35, 0.95), (0.35, 1.0)];
+        let said = said.map(|(low, high)| share_word(&share(low, high)).unwrap().to_string());
+        assert_eq!(said, ["0–50", "35–95", "mixed"]);
+        let pattern = |low: f32, high: f32| Shown {
+            value: Length::new(low).unwrap(),
+            word: Some("mixed"),
+            opened: None,
+            is_changed: false,
+            spread: Some(Spread {
+                low: Length::new(low).unwrap(),
+                high: Length::new(high).unwrap(),
+                kinds: 2,
+            }),
+        };
+        assert_eq!(
+            pattern_word(&pattern(0.3, 1.0)).unwrap().to_string(),
+            "mixed"
+        );
     }
 
     #[test]
