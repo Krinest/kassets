@@ -143,7 +143,7 @@ impl ModelView {
     }
 
     fn put_look(&mut self, cx: &mut Context<Self>) {
-        let targets = self.parts.targets();
+        let targets = self.parts.look_targets();
         if let Some(shown) = self.shown.as_ref().filter(|_| !targets.is_empty()) {
             let file = shown.file.clone();
             cx.emit(AboutLook::Put(Onto { file, targets }));
@@ -164,7 +164,7 @@ impl ModelView {
     pub(super) fn tell_look(&mut self, change: Change, cx: &mut Context<Self>) {
         self.changing.is_judged = true;
         let parts = &self.parts;
-        self.trials.change(change, None, || parts.targets());
+        self.trials.change(change, None, || parts.look_targets());
         cx.notify();
     }
 

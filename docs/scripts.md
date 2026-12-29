@@ -291,6 +291,7 @@ two. What is done is done in the order it is written.
 | `:paint(material)`, on a shape | |
 | `:warp(function)`, on a shape | Each point goes where the function says |
 | `:cut(point, way, { inside })`, on a shape | What is on the side that `way` points to is taken off, by the plane through `point`: [a cut](#a-cut). `nil` when nothing is left |
+| `:sign(image, point, way, width, { turn })`, on a shape | The same shape, with [an image laid](#a-sign) at `point`, seen from `way`, `width` metres wide |
 | `:divided(length)`, on a shape | The same shape, with points enough for `:warp` to bend it: [no side of a triangle is longer](#a-shape-divided) than `length` |
 | `:named(name, { label })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it |
 
@@ -462,6 +463,40 @@ Kassets has no word for it.
 
 Twenty pieces of a shelf, each the shelf cut by the planes half way to the ten nearest of twenty points, take
 8 ms on CI, and 25 ms when its edges are round.
+
+#### A sign
+
+`shape:sign(image, point, way, width, { turn })` lays an image at one place of a shape: a number on a crate, a label
+on a drum. `image` is a PNG or a JPEG of the project, 8,192 pixels on a side at most; its height is that of the image
+for `width`. Its middle is where the line from `point` along `way` meets the shape, 1 cm away at most.
+
+- **It is part of the surface**: its outline is cut in the faces it covers, as [a cut](#a-cut) cuts them. The shape
+  stays closed and as large, and around the sign nothing moves: a point that is added takes the place, the normal and
+  the picture of the side or of the face it is on.
+- **It is laid on the picture of the shape**, in metres: flat on a face, around a turned shape as a label is. Its top
+  goes along the axis of a turned shape, else up, else away on a face that looks up or down; `turn`, in degrees, turns
+  it the other way to a clock as it is seen.
+- **Its width and its height are those of the surface where it is laid.** Around a turned shape that gets wider or
+  narrower under it, a bottle or a pot, the sign gets wider or narrower there with it, its top along the axis. There,
+  the picture of each face between two rings is laid as two triangles, each in the metres of one ring: the sign is
+  as wide as asked over the faces it covers whole, and over those it covers in part, wider or narrower by a quarter of
+  the difference between the widths of a face on these two rings at most. A 3 cm sign on a pot of six sides, of 12 cm
+  radius at its foot and 7 cm at its top, is 3.5 cm wide at its middle; more sides or more rings bring it nearer.
+- **Its material is that of the faces under it**, with the image for colour, on a second set of coordinates, and it
+  hides what is under them: it is opaque even on a glass or a cutout, gives off no light even on a `glow`, and only
+  its relief, roughness and metal are those of the surface. Without `picture` in `ka.model`, its alpha is not looked
+  at, and an export says so. A model that asks for one picture with a sign is not laid yet, and it is said.
+- **It may lie along an edge**, as high as a drum or as wide as a face, or beside another sign: the faces across take
+  the same points there, and keep their material, their normals and their picture.
+- **It is refused with a sentence** where it would not be one piece: over an edge, over the seam where the picture of
+  the shape starts, over another sign, out of the shape. A shape is signed before [`:warp`](#a-shape-divided), which
+  bends the sign with the rest; a shape bent already is refused. An outline that passes nearer than a hundredth of a
+  millimetre to a point of the faces is taken to pass on it. One that would leave a piece of a face thinner than two
+  micrometres, which places rounded to the micrometre would make flat, is refused with how far from the point there it
+  has to pass. A label all round a shape that is not as high as it meets itself at the seam: it is refused, a little
+  narrower it is laid.
+- A run lays 1,000 signs at most. A sign takes as many triangles of the budget as the shape has, before its faces are
+  made, and 18 for each face its outline crosses or touches.
 
 #### A shape divided
 

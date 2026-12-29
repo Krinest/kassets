@@ -21,13 +21,19 @@ for set in "$@"; do
 done
 
 install=(apt-get install -y -qq --no-install-recommends)
+# Where the machines of GitHub list the servers they take packages from, the one near them first.
+mirrors=/etc/apt/apt-mirrors.txt
 
 # The package servers do not always answer, or give a few bytes at a time, so it is tried again, and
 # waited for longer each time. What was downloaded is kept, and nothing is cut once the packages are being
-# put in place.
+# put in place. The first of them is given up after one try: a server that is slow stays so for long, and
+# it takes half a minute when it is well.
 for attempt in 1 2 3; do
-  if sudo timeout $((attempt * 120)) apt-get update -qq \
-    && sudo timeout $((attempt * 180)) "${install[@]}" --download-only "${packages[@]}" >/dev/null \
+  if [ "$attempt" = 2 ] && [ -n "${GITHUB_ACTIONS:-}" ] && grep -qsv azure "$mirrors"; then
+    sudo sed -i /azure/d "$mirrors"
+  fi
+  if sudo timeout $((attempt * 90)) apt-get update -qq \
+    && sudo timeout $((attempt * 120)) "${install[@]}" --download-only "${packages[@]}" >/dev/null \
     && sudo "${install[@]}" "${packages[@]}" >/dev/null; then
     [ -n "$driver" ] || exit 0
     dpkg-query -W mesa-vulkan-drivers

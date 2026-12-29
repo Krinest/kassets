@@ -497,8 +497,8 @@ def given_dark(binary, folder, home, environment, mouse):
 @scene
 def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
     """Hides a part, then clicks to show it while the picture without it is still drawn."""
-    # On the line of the name.
-    eye = WIDTH - 24, 434
+    # On the line of the name, under the list, which gives way to the look of a part.
+    eye = WIDTH - 24, 399
     with Kassets(binary, folder, environment, models_with_parts(home)) as window:
 
         def is_hidden():
@@ -2322,11 +2322,21 @@ def zone(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.key("Return")
         window.shot(f"zone-taken{theme}")
-        # The square unfolds under the line, as for any part.
+        # The square unfolds under the line, as for any part, where the look has room for it: its right
+        # side is red at its top.
         tint = HEIGHT - BAR - FOOT - 27 - 34 * 2
         click(mouse, WIDTH - PANEL + 160, tint)
-        window.shot(f"zone-colour{theme}")
-        drawn_by("the tint", lambda: click(mouse, WIDTH - 60, tint + 10))
+        wide, pixels = window.shot(f"zone-colour{theme}")
+        right = WIDTH - 60
+
+        def is_red(y):
+            red, green, blue = pixels[3 * (y * wide + right) : 3 * (y * wide + right) + 3]
+            return red > 150 and green < 90 and blue < 90
+
+        square = next((y for y in range(HEIGHT) if is_red(y)), None)
+        if square is None:
+            fail("the square of the colour does not unfold")
+        drawn_by("the tint", lambda: click(mouse, right, square + 10))
         mouse.move(WIDTH // 2, 120)
         window.key("Escape")
         window.shot(f"zone-tint{theme}")
@@ -2487,10 +2497,14 @@ def settings(binary, folder, home, environment, mouse, theme=""):
     crate(opened / "crate.luau")
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     before = {path: path.read_bytes() for path in opened.glob("*.*") if path.is_file()}
-    # The lines of the chair, under the head of the panel and the title of the settings: a line is 31
-    # high, the name of a group 26.
-    top = 163
-    width, arms = top + 26 + 15, top + 3 * 26 + 5 * 31 + 15
+    # The lines of the chair, under the list, the name of the whole model and the title of the settings:
+    # a line is 31 high, the name of a group 26. The list of the chair keeps 36 % of the panel, which
+    # the window, its tabs and its head leave.
+    top = settings_top(HEIGHT, 1000)
+    width = top + 26 + 15
+    # Those of the armrests are in sight in a higher window, where the list is 36 % of a higher panel.
+    high = 1200
+    arms = settings_top(high, 1000) + 3 * 26 + 5 * 31 + 15
     line = WIDTH - PANEL + 100
     with Kassets(binary, folder, environment, opened, has_panel=True) as window:
         window.key("Down")
@@ -2532,26 +2546,29 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         if any(path.read_bytes() != text for path, text in before.items()):
             fail("a setting is written in the script")
 
-        click(mouse, line + 15, arms)
+        screen(environment, WIDTH, high, 1)
+        window.shot(f"settings-high{theme}")
+        # The false mouse counts in shares of the screen.
+        click(mouse, line + 15, arms * HEIGHT // high)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         time.sleep(3)
         window.shot(f"settings-grey{theme}")
-        # They stay beside a part. Each key waits for what the one before it changed.
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.is_idle()
+        # A part has its look alone. Each key waits for what the one before it changed.
         for key in ["Escape", "Down", "Down"]:
             window.key(key)
-            window.shot(f"settings-beside{theme}")
+            window.shot(f"settings-part{theme}")
         window.is_idle()
-        # Where the panel is low they fold, and a hand has them back.
+        # Where the panel is low, the part keeps its look, and the whole model its settings.
         screen(environment, WIDTH, 620, 1)
         window.shot(f"settings-low{theme}")
         window.is_idle()
-        # The false mouse counts in shares of the screen.
-        click(mouse, line, (top - 18) * HEIGHT // 620)
-        mouse.move(WIDTH - 1, HEIGHT - 1)
-        window.shot(f"settings-low-open{theme}")
+        window.key("Escape")
+        window.shot(f"settings-low-whole{theme}")
         window.is_idle()
         screen(environment, WIDTH, HEIGHT, 1)
-        window.shot(f"settings-beside-again{theme}")
+        window.shot(f"settings-whole-again{theme}")
 
         # Back in the library, the script with many settings.
         window.key("Prior", "ctrl")
@@ -2560,6 +2577,8 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"settings-library{theme}")
         window.key("Return")
         short = window.shot(f"settings-many{theme}")
+        # Its list has the whole model and the surface that has no material.
+        top = settings_top(HEIGHT, 2)
         click(mouse, line + 60, top + 15)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot(f"settings-choice{theme}")
@@ -2584,10 +2603,9 @@ def play(binary, folder, home, environment, mouse, theme=""):
     before = (opened / "barrier.luau").read_bytes()
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     trials = pathlib.Path(home, "kassets/trials")
-    # Its only line, under the head of the panel and the title of the settings, and the square that stops it:
-    # before the arrow that gives a setting back, each of them as wide as a button of an icon, between gaps
-    # of 8.
-    button = (WIDTH - 14 - 28 - 8 - 14, 163 + 15)
+    # Its only line, under a list of five rows, and the square that stops it: before the arrow that gives a
+    # setting back, each of them as wide as a button of an icon, between gaps of 8.
+    button = (WIDTH - 14 - 28 - 8 - 14, settings_top(HEIGHT, 5) + 15)
     with Kassets(binary, folder, environment, opened, has_panel=True) as window:
         window.key("Down")
         for y in range(440, 600, 12):
@@ -2642,6 +2660,15 @@ def play(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def settings_top(height, rows):
+    """Where the first line of the settings is, in a window so high, for a model whose list has so many
+    rows: under the list, which keeps 36 % of the panel or less, the name of the whole model and the
+    title of the settings."""
+    panel = height - TABS - LINE - BAR - HEAD - FOOT
+    listed = min(rows * 28 + 12, 0.36 * panel)
+    return round(TABS + LINE + HEAD + listed + 34 + 36)
+
+
 def tab_row(picture):
     """The row of the tabs, over all."""
     wide, pixels = picture
@@ -2678,9 +2705,11 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
     subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
     before = {path: path.read_bytes() for path in opened.glob("*.luau")}
     files = opened / "kassets/variants"
-    # The lines of the settings, as in `settings`.
-    top, line = 163, WIDTH - PANEL + 100
-    width, arms, base = top + 26 + 15, top + 3 * 26 + 5 * 31 + 15, top + 4 * 26 + 7 * 31 + 15
+    # The lines of the settings, as in `settings`: those of the armrests and the stand in a higher window.
+    line, high = WIDTH - PANEL + 100, 1200
+    width = settings_top(HEIGHT, 1000) + 26 + 15
+    top = settings_top(high, 1000)
+    arms, base = top + 3 * 26 + 5 * 31 + 15, top + 4 * 26 + 7 * 31 + 15
     pill, over = WIDTH - 435, TABS + LINE // 2
     rows = [TABS + LINE + 22 + 46 * row for row in range(4)]
 
@@ -2690,6 +2719,15 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
             before = len(window.drawn())
             act()
             until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        def high_up(what, x, y):
+            """A click on a setting that is only in sight in the higher window. The false mouse counts in
+            shares of the screen."""
+            screen(environment, WIDTH, high, 1)
+            time.sleep(2)
+            drawn_by(what, lambda: click(mouse, x, y * HEIGHT // high))
+            screen(environment, WIDTH, HEIGHT, 1)
+            time.sleep(2)
 
         def keep(held, name, count):
             window.names(held, name, "-s", "500", "-k", "Return", "-s", "500").wait()
@@ -2710,11 +2748,11 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
         if (opened / "kassets").exists():
             fail("something is in the project before it was asked for")
         keep(["ctrl"], "Wide", 1)
-        drawn_by("a chair without arms", lambda: click(mouse, line + 15, arms))
+        high_up("a chair without arms", line + 15, arms)
         mouse.move(WIDTH // 2, 120)
         window.shot(f"shape-changed{theme}")
         keep(["ctrl", "shift"], "Without arms", 2)
-        drawn_by("a chair on legs", lambda: click(mouse, line + 60, base))
+        high_up("a chair on legs", line + 60, base)
         keep(["ctrl", "shift"], "On legs", 3)
         mouse.move(WIDTH // 2, 120)
         window.shot(f"shape-kept{theme}")
@@ -2736,7 +2774,7 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"shape-left{theme}")
 
         # Of the variant that is worn, one setting is not kept.
-        drawn_by("the arms again", lambda: click(mouse, line + 15, arms))
+        high_up("the arms again", line + 15, arms)
         mouse.move(WIDTH // 2, 120)
         window.shot(f"shape-tried{theme}")
         window.key("w", "ctrl")
@@ -2839,8 +2877,15 @@ def compared(binary, folder, home, environment, mouse, theme=""):
         window.key("Return")
         window.key("p")
         window.shot(f"compare-tab{theme}")
-        arms = 163 + 3 * 26 + 5 * 31 + 15
-        drawn_by("a chair without arms", lambda: click(mouse, WIDTH - PANEL + 115, arms))
+        # Those of the armrests are in sight in a higher window, as in `settings`. The false mouse counts in
+        # shares of the screen.
+        high = 1200
+        arms = settings_top(high, 1000) + 3 * 26 + 5 * 31 + 15
+        screen(environment, WIDTH, high, 1)
+        time.sleep(2)
+        drawn_by("a chair without arms", lambda: click(mouse, WIDTH - PANEL + 115, arms * HEIGHT // high))
+        screen(environment, WIDTH, HEIGHT, 1)
+        time.sleep(2)
         mouse.move(WIDTH // 2, 120)
         window.names(["ctrl"], "Without arms", "-s", "500", "-k", "Return", "-s", "500").wait()
         # The message is over the panel, for four seconds.
@@ -3609,10 +3654,13 @@ def inscribed(binary, folder, home, environment, mouse, theme=""):
     chair = opened / "chair.luau"
     chair.write_text(text)
     subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
-    # The lines of the settings, as in `settings`, and the menu of their title with its second entry.
-    top, line = 163, WIDTH - PANEL + 100
+    # The lines of the settings, as in `settings`, in a window high enough for all of them, and the menu of
+    # their title with its second entry. The false mouse counts in shares of the screen.
+    high = 1200
+    top, line = settings_top(high, 1000), WIDTH - PANEL + 100
     width, lean, arms = top + 26 + 15, top + 2 * 26 + 4 * 31 + 15, top + 3 * 26 + 5 * 31 + 15
-    menu, entry = (WIDTH - 23, top - 18), (WIDTH - 80, top + 49)
+    width, lean, arms = (y * HEIGHT // high for y in (width, lean, arms))
+    menu, entry = (WIDTH - 23, (top - 18) * HEIGHT // high), (WIDTH - 80, (top + 49) * HEIGHT // high)
     beside = WIDTH - SCRIPT
 
     def typed():
@@ -3633,6 +3681,8 @@ def inscribed(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"inscribed-tab{theme}")
         window.key("p")
         window.shot(f"inscribed-written{theme}")
+        screen(environment, WIDTH, high, 1)
+        time.sleep(2)
         drawn_by("a wider chair", lambda: click(mouse, line + 50, width))
         drawn_by("a chair that leans", lambda: click(mouse, line + 60, lean))
         drawn_by("a chair without arms", lambda: click(mouse, line + 15, arms))
@@ -3641,6 +3691,7 @@ def inscribed(binary, folder, home, environment, mouse, theme=""):
         click(mouse, *menu)
         window.shot(f"inscribed-menu{theme}")
         click(mouse, *entry)
+        screen(environment, WIDTH, HEIGHT, 1)
         mouse.move(beside // 2, HEIGHT - 1)
         until("the text that says them", 60, lambda: "LEAN" in typed())
         time.sleep(1.5)
@@ -3665,10 +3716,13 @@ def inscribed(binary, folder, home, environment, mouse, theme=""):
         window.names(["ctrl"], "Leaning", "-s", "500", "-k", "Return", "-s", "500").wait()
         until("a variant", 20, lambda: len(list(opened.glob("kassets/variants/*.toml"))) == 1)
         time.sleep(8)
+        screen(environment, WIDTH, high, 1)
+        time.sleep(2)
         click(mouse, *menu)
         window.shot(f"inscribed-variant{theme}")
         window.key("Escape")
         window.is_idle()
+        screen(environment, WIDTH, HEIGHT, 1)
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
