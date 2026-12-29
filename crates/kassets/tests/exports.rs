@@ -1956,3 +1956,53 @@ fn a_table_that_is_not_understood_writes_no_volume_again() {
     ended(&output, 0);
     assert!(workshop.at("stool.glb").is_file());
 }
+
+/// A picture of four pixels, half seen through.
+fn seen_through() -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 40, 40, 128]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    png.into_inner()
+}
+
+#[test]
+fn an_export_speaks_of_a_sign_only_when_one_is_laid() {
+    let workshop = Workshop::new();
+    workshop.put("furniture/glassy.png", seen_through());
+    // A file whose colour is read on its second set of coordinates, from a picture with alpha: what
+    // a sign gives, but no script laid it.
+    let more = json!({
+        "meshes": [{"primitives": [{
+            "attributes": {"POSITION": 0, "TEXCOORD_0": 1, "TEXCOORD_1": 1},
+            "material": 0,
+        }]}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC2"},
+        ],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "texCoord": 1}}}],
+        "textures": [{"source": 0}],
+        "images": [{"uri": "glassy.png"}],
+    });
+    let placed = common::gltf(json!([{"name": "thing", "mesh": 0}]), more);
+    workshop.put("furniture/thing.gltf", placed);
+    workshop.put("furniture/room.luau", room_of("thing.gltf"));
+    let output = workshop.run(&["export", "furniture/room.luau", "--json"]);
+    ended(&output, 0);
+    assert_eq!(document(&output)["lost"], json!([]));
+
+    let signed = "return ka.model({ version = 1, make = function()
+	local plate = ka.box(0.4, 0.3, 0.02):sign('./glassy.png', { 0, 0, 0.01 }, { 0, 0, 1 }, 0.2)
+	return ka.part('plate', { plate })
+end })";
+    workshop.put("furniture/plate.luau", signed);
+    let output = workshop.run(&["export", "furniture/plate.luau", "--json"]);
+    ended(&output, 0);
+    let lost = document(&output)["lost"].clone();
+    let lost = lost.as_array().unwrap();
+    assert!(
+        lost.iter().any(|it| it.as_str().unwrap().contains(":sign")),
+        "{lost:?}"
+    );
+}

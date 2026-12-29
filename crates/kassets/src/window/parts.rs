@@ -852,6 +852,15 @@ pub struct Material {
     pub pieces: Vec<PieceKey>,
 }
 
+/// A material of what the look is of, with the pieces that have it there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Material {
+    /// As the changes say it: empty for the surfaces that have none.
+    pub key: String,
+    pub name: SharedString,
+    pub pieces: Vec<PieceKey>,
+}
+
 /// How many times an object is there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Twins {

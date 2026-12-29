@@ -111,6 +111,9 @@ fn api_gives_one_function_with_an_example_that_runs() {
             home.path().join("bench.glb"),
         )
         .unwrap();
+        // The image that the example of :sign lays, made here.
+        let number = image::RgbImage::from_pixel(32, 16, image::Rgb([200, 40, 40]));
+        number.save(home.path().join("number.png")).unwrap();
         let output = run(home.path(), &["validate", "example.luau", "--json"]);
         let model = &document(&output)["models"][0];
         assert_eq!(output.status.code(), Some(0), "{called}: {model:#}");

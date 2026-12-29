@@ -36,8 +36,18 @@ pub struct Shape {
     /// The materials given to its cuts: the faces of a cut of mark 1 are of the first one. Those of
     /// the cuts that were given none are of `paint`.
     pub insides: Rc<[Rc<Look>]>,
+    /// The images laid on it with `:sign`, by the numbers of their signs.
+    pub signs: Rc<[Rc<Image>]>,
     /// Where it was made. What is done with it since is the same shape.
     pub calls: Calls,
+}
+
+/// An image laid on a shape.
+pub struct Image {
+    /// Its real path.
+    pub file: PathBuf,
+    /// Its pixels across and down.
+    pub pixels: [u32; 2],
 }
 
 #[derive(Clone)]

@@ -103,7 +103,9 @@ pub fn turned(
     }
     // Who says how many sides may want them seen: six of them are a nut.
     let round_sides = vec![sides.is_none(); count];
-    Solid::new(Skin::new(grid, round_rings, round_sides, Open::None)?)
+    let mut solid = Solid::new(Skin::new(grid, round_rings, round_sides, Open::None)?)?;
+    solid.made.turned = Some(count);
+    Ok(solid)
 }
 
 /// What [`swept`] makes a bar from.
