@@ -191,6 +191,23 @@ fn a_door_let_go_is_the_model_of_the_script(cx: &mut TestAppContext) {
     let from = bench.pictures().len();
     bench.lets_go("open", 0.5);
     bench.rests();
+    // The model of the script took the place of the moment: the model at rest is never seen
+    // between.
+    let made = bench.reading().expect("a model");
+    let pictures = bench.pictures()[from..].to_vec();
+    assert_ne!(made, at_rest, "{pictures:?}");
+    let (before, after): (Vec<_>, Vec<_>) = (pictures.iter()).partition(|(id, _)| *id == at_rest);
+    assert!(
+        before.iter().all(|(_, moment)| moment.is_some()),
+        "{pictures:?}"
+    );
+    assert!(
+        !after.is_empty()
+            && after
+                .iter()
+                .all(|(id, moment)| *id == made && moment.is_none()),
+        "{pictures:?}"
+    );
     // The value is tried, as one step.
     let value = bench.number("open");
     assert!(value > 50.0 && value < 70.0, "{value}");
@@ -212,17 +229,8 @@ fn a_door_let_go_is_the_model_of_the_script(cx: &mut TestAppContext) {
     });
     bench.rests();
     assert_eq!(bench.number("open"), value);
-    // The eyes did not move, and the model of the script took the place of the moment: the model at
-    // rest is never seen between.
+    // The eyes did not move.
     assert_eq!(bench.looks(), camera);
-    let pictures = bench.pictures();
-    let (before, after): (Vec<_>, Vec<_>) =
-        (pictures[from..].iter()).partition(|(id, _)| *id == at_rest);
-    assert!(
-        before.iter().all(|(_, moment)| moment.is_some()),
-        "{before:?}"
-    );
-    assert!(!after.is_empty());
 }
 
 #[gpui_kit::test]
@@ -355,11 +363,16 @@ fn a_play_waits_for_its_movement_to_be_noted(cx: &mut TestAppContext) {
     let (mut bench, _) = trusted(&[("door.luau", &text)], cx);
     bench.cx.simulate_resize(size(px(1500.0), px(1200.0)));
     bench.wait("the model", |bench| bench.draws() > 0);
+    for _ in 0..10 {
+        bench.pass(16);
+    }
     bench.tap("p");
-    bench.pass(16);
-    bench.pass(16);
+    for _ in 0..20 {
+        bench.pass(16);
+    }
     // In the list, nothing is noted before the model rests a second.
     assert_eq!(bench.noting("open"), Some(Noting::Waits));
+    assert!(bench.sees("motion-open-play"), "no button to play it");
     bench.presses("motion-open-play");
     assert_eq!(bench.moved_by().as_deref(), Some("open"));
     bench.wait("the noting", |bench| {
@@ -389,14 +402,17 @@ fn points_and_pivots_follow_what_moves(cx: &mut TestAppContext) {
     assert!(bench.moment().is_some());
     let posed = bench.point_named("handle").at;
     assert!(apart(posed, at_rest) > 10.0, "it did not move");
+    let model = bench.reading();
     bench.lets_go("open", 0.5);
     bench.rests();
     assert_eq!(bench.moment(), None);
+    assert_ne!(bench.reading(), model, "{:?}", bench.pictures());
     let made = bench.point_named("handle").at;
     assert!(
         apart(posed, made) < 1.0,
-        "{} pixels away",
-        apart(posed, made)
+        "{} pixels away: {at_rest:?} {posed:?} {made:?}, {}",
+        apart(posed, made),
+        bench.number("open"),
     );
     // Still on a moment of its movement, the pivot of the handle is with its point.
     bench.presses("motion-open-line");
