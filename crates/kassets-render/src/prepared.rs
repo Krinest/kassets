@@ -141,6 +141,13 @@ impl MeasuredKey {
             uvs: [a, b, c, d, e, f, uvs.uv_set],
         }
     }
+
+    /// That of a shape so far along the first axis.
+    #[cfg(test)]
+    pub fn at(shape: &Arc<Shape>, x: f32) -> Self {
+        let world = Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        Self::of(shape, &bytemuck::Zeroable::zeroed(), world)
+    }
 }
 
 /// A surface of a part, which is what is drawn at once.

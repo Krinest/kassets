@@ -135,6 +135,13 @@ impl Model {
         read.is_some_and(|read| read.gaps_wait) && !self.measures.is_measured_apart()
     }
 
+    /// It follows a hand, and only what its picture needs was counted of it: what is checked of it, its
+    /// measures and its gaps wait for the hand to rest.
+    pub fn waits_for_facts(&self) -> bool {
+        let read = self.read.as_ref();
+        read.is_some_and(|read| read.judging.is_some() && Arc::ptr_eq(&read.facts, &self.facts))
+    }
+
     /// The same number is the same reading, whatever zones it has.
     pub fn read_id(&self) -> u64 {
         let zones = self.zones.as_ref();

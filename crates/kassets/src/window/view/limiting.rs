@@ -52,6 +52,8 @@ const LIT: Duration = Duration::from_secs(2);
 const LEFT: &str = "limits-left";
 /// What the model beside has of a limit that is measured only once it is saved.
 const ONCE_SAVED: &str = "once saved";
+/// The same of a model that a hand moves: nothing is judged before it rests.
+const ONCE_STILL: &str = "once the hand rests";
 
 /// Limits of the project, or of one of its categories, each with what it becomes.
 pub type Set = (Option<String>, BTreeMap<Kind, Option<Allowed>>);
@@ -518,6 +520,12 @@ impl ModelView {
         let Some(shown) = self.shown.as_ref().filter(|_| self.limiting.is_open) else {
             return;
         };
+        // Nothing of the pose before is said of this one.
+        if shown.waits_for_facts() {
+            self.limiting.seen = Seen::default();
+            self.limiting._judging = None;
+            return;
+        }
         let (facts, measures) = (shown.facts.clone(), shown.measures.clone());
         let (file, of) = (shown.file.clone(), self.limiting.of.clone());
         let limits = self.limiting.with_trial();
@@ -1009,8 +1017,10 @@ impl ModelView {
             .shown
             .as_ref()
             .is_some_and(|shown| kind == Kind::Apart && !shown.measures.is_measured_apart());
-        let waits = is_beside && is_set && is_unmeasured;
-        let has = has.or_else(|| waits.then(|| SharedString::from(ONCE_SAVED)));
+        let is_held = (self.shown.as_ref()).is_some_and(|shown| shown.waits_for_facts());
+        let waits = is_beside && is_set && (is_unmeasured || is_held);
+        let once = if is_held { ONCE_STILL } else { ONCE_SAVED };
+        let has = has.or_else(|| waits.then(|| SharedString::from(once)));
         let is_over = is_beside && limiting.seen.over.contains(&kind);
 
         let texts = match tried {
@@ -1030,7 +1040,7 @@ impl ModelView {
             said.push_str(", not saved");
         }
         match &has {
-            Some(_) if waits => said.push_str(&format!(", judged {ONCE_SAVED}")),
+            Some(_) if waits => said.push_str(&format!(", judged {once}")),
             Some(has) => said.push_str(&format!(", it has {has}")),
             None => {}
         }

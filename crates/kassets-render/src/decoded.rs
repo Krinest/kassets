@@ -17,6 +17,10 @@ use crate::pixels::{Header, Kind};
 use crate::prepared::{MeasuredKey, Shape, ShapeKey};
 use crate::thumbnails::Stamp;
 
+/// The most pieces whose coordinates are remembered: what moves is somewhere else at each pose, and its
+/// shape stays. It is some megabytes, and a hundred poses where all moves.
+const MOST_MEASURED: usize = 40_000;
+
 /// The pictures by the real paths of their files, and the shapes by what they were laid out from.
 #[derive(Default)]
 pub(crate) struct Decoded {
@@ -76,13 +80,17 @@ impl Decoded {
         keys.iter().map(find).collect()
     }
 
-    /// Remembers them, and forgets those whose shapes all the models let go.
+    /// Remembers them, up to [`MOST_MEASURED`], and forgets those whose shapes all the models let go.
     pub fn keep_measured(&self, new: Vec<(MeasuredKey, Weak<Shape>, Coordinates)>) {
         if new.is_empty() {
             return;
         }
         let mut all = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
         all.retain(|_, (shape, _)| shape.strong_count() > 0);
+        // All of them: those that are of use are found again at the next pose, once.
+        if all.len() + new.len() > MOST_MEASURED {
+            all.clear();
+        }
         let new = new
             .into_iter()
             .map(|(key, shape, measured)| (key, (shape, measured)));
@@ -134,5 +142,35 @@ impl Decoded {
             source,
         };
         all.insert(known.source.file.clone(), known);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kassets_core::glam::Vec3;
+
+    /// A model that turns whole is somewhere else at each pose, with the same shapes.
+    #[test]
+    fn what_moves_for_long_is_not_remembered_for_ever() {
+        let decoded = Decoded::default();
+        let shape = Arc::new(Shape {
+            vertices: Vec::new(),
+            colours: Vec::new(),
+            triangles: Vec::new(),
+            around: [Vec3::ZERO; 2],
+        });
+        for pose in 0..5_u16 {
+            let places = (0..MOST_MEASURED / 2).map(|place| {
+                let x = f32::from(pose) * 1e6 + place as f32;
+                let key = MeasuredKey::at(&shape, x);
+                (key, Arc::downgrade(&shape), Coordinates::None)
+            });
+            let new: Vec<_> = places.collect();
+            let last = new[0].0;
+            decoded.keep_measured(new);
+            assert!(decoded.measured.lock().unwrap().len() <= MOST_MEASURED);
+            assert!(decoded.find_measured(&[last])[0].is_some());
+        }
     }
 }

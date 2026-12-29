@@ -368,9 +368,11 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 - **The model follows the hand.** The script runs away from the window, once at a time: while a slider moves,
   each model that is finished is shown, then the one of the last value. The eyes stay where they are as long as
   the hand is on the control. They step back at the end, only if the model left the picture. The exact light and
-  the layers on the edges and in the hollows come once the hand rests; nothing else moves then. So does how far
-  each piece is from the others, when [the project asks it](kassets-toml.md#pieces-that-touch-nothing): until
-  then, what there is to know and the limits say what they said of the model before.
+  the layers on the edges and in the hollows come once the hand rests; nothing else moves then. So does what is
+  checked and measured of the model, and how far each piece is from the others, when [the project asks
+  it](kassets-toml.md#pieces-that-touch-nothing): until then, the line of what there is to know stays in its place
+  and says `Things to know once the hand rests`, the limits say `once the hand rests`, and no number nor part is
+  marked by what was judged of the model before. Its size, its parts and its numbers are counted at once.
 - **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
   `Not kept`, one gesture is one step of the history, and only `Keep` writes it in a file, a variant. A variant
   is seen with its own settings, also when it is only pointed at, in the small pictures of the list, and in the
@@ -1767,7 +1769,10 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
   sent 1.2, in all 14.0 ms`: each model of a setting that is shown, by a hand or played, from the value to its
   first picture, and where that time went: the script and its shapes, what is prepared for the card, what is
   judged of the model, and the sending. One that was made before says 0 for what it did not make again. Only
-  the name of the script is said, never its folder: the line can be sent as it is with an issue.
+  the name of the script is said, never its folder: the line can be sent as it is with an issue. What is
+  checked of a model, its measures and its gaps are not on the way to its picture and wait for the hand to
+  rest: they are not in the line. `facts` is only what is counted of it for the panel, and `measures` and
+  `gaps` say 0.
 
 ### Large models
 

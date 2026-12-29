@@ -83,7 +83,15 @@ pub struct Ready {
     /// The project asks how far its pieces are from each other, and that was left to whoever shows it:
     /// it may take seconds, and a hand that moves a setting does not wait for it.
     pub gaps_wait: bool,
+    /// What is judged of a model that follows a hand, which waits for it to rest: its facts once
+    /// [checked](Facts::check), and its measures, with its gaps when the project asks. Whoever shows it
+    /// asks, and the answer is that of a model read at rest. None is given once the argument says it is
+    /// not wanted any more. None when its facts and measures are whole.
+    pub judging: Option<Box<Judging>>,
 }
+
+/// See [`Ready::judging`].
+pub type Judging = dyn Fn(&dyn Fn() -> bool) -> Option<(Facts, Measures)> + Send + Sync;
 
 /// Where the time of a reading goes once its script has given its model: see [`Scripted::took`] for
 /// that of the script.
@@ -93,10 +101,12 @@ pub struct Spent {
     pub meshes: Duration,
     /// The pictures read and decoded, those that were not already.
     pub pictures: Duration,
+    /// Only what is counted, for a model that follows a hand: what is checked waits for it to rest.
     pub facts: Duration,
-    /// What the limits ask of it beside its facts.
+    /// What the limits ask of it beside its facts. Nothing for a model that follows a hand.
     pub measures: Duration,
-    /// How far its pieces are from each other, when the project asks.
+    /// How far its pieces are from each other, when the project asks. Nothing for a model that
+    /// follows a hand.
     pub gaps: Duration,
 }
 
@@ -165,12 +175,15 @@ type Read = dyn Fn(
         Who,
         &Folder,
         &Path,
-        (&SaidSize, &With, &dyn Fn() -> bool, bool),
+        (&SaidSize, &With, &dyn Fn() -> bool, Asked),
         &mut Sources,
         &dyn Fn() -> bool,
     ) -> Option<Result<Ready, Unread>>
     + Send
     + Sync;
+
+/// Whether the project asks how far the pieces of a model are, and whether a hand moves it.
+type Asked = (bool, bool);
 
 type Wake = dyn Fn() + Send + Sync;
 
@@ -290,7 +303,7 @@ impl Loader {
         let read = move |who: Who,
                          folder: &Folder,
                          path: &Path,
-                         as_asked: (&SaidSize, &With, &dyn Fn() -> bool, bool),
+                         as_asked: (&SaidSize, &With, &dyn Fn() -> bool, Asked),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
             let how = (&limits, &theirs, &decoded);
@@ -327,7 +340,7 @@ impl Loader {
         let read = move |_: Who,
                          folder: &Folder,
                          path: &Path,
-                         _: (&SaidSize, &With, &dyn Fn() -> bool, bool),
+                         _: (&SaidSize, &With, &dyn Fn() -> bool, Asked),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
             let read = read(folder, path, sources, still_wanted);
@@ -505,7 +518,7 @@ fn free(to_free: &Receiver<(Ready, MadeOf)>) {
 fn read(
     (who, folder, path): (Who, &Folder, &Path),
     (limits, scripts, decoded): (&Limits, &Scripts, &Decoded),
-    (size, with, is_stopped, apart): (&SaidSize, &With, &dyn Fn() -> bool, bool),
+    (size, with, is_stopped, (apart, is_held)): (&SaidSize, &With, &dyn Fn() -> bool, Asked),
     sources: &mut Sources,
     still_wanted: &dyn Fn() -> bool,
 ) -> Option<Result<Ready, Unread>> {
@@ -539,9 +552,13 @@ fn read(
         let now = Instant::now();
         now - mem::replace(&mut start, now)
     };
-    let facts = match is_script(path) {
-        true => Facts::of_script(path, &reading, folder, &made_of),
-        false => Facts::of(path, &reading, folder),
+    // What is only judged of a model that follows a hand is not on the way to its picture: it waits
+    // for the hand to rest.
+    let waits = is_held && is_script(path);
+    let facts = match (is_script(path), waits) {
+        (true, true) => Facts::counted_of_script(path, &reading.model, folder, &made_of),
+        (true, false) => Facts::of_script(path, &reading, folder, &made_of),
+        (false, _) => Facts::of(path, &reading, folder),
     };
     let mut spent = Spent {
         facts: lap(),
@@ -551,25 +568,46 @@ fn read(
         let (prepared, pictures) = Prepared::after(&textures, &reading.model, limits, decoded);
         spent.meshes = lap().saturating_sub(pictures);
         spent.pictures = pictures;
-        let mut measures = Measures::of(&reading.model, &textures, prepared.on_card());
-        spent.measures = lap();
-        if apart {
-            measures.measure_apart(&reading.model, &facts);
-            spent.gaps = lap();
-        }
+        let mut measures = Measures::default();
         let places = Places::of(&reading.model);
         let mut model = reading.model;
-        model.textures = Vec::new();
+        if !waits {
+            measures = Measures::of(&model, &textures, prepared.on_card());
+            spent.measures = lap();
+            if apart {
+                measures.measure_apart(&model, &facts);
+                spent.gaps = lap();
+            }
+            model.textures = Vec::new();
+        }
+        // The textures stay until it is judged: what is checked reads them.
+        let (model, facts) = (Arc::new(model), Arc::new(facts));
+        let judging = waits.then(|| {
+            let (model, counted, folder) = (model.clone(), facts.clone(), folder.clone());
+            let (findings, on_card) = (reading.findings, prepared.on_card());
+            let judging = move |still_wanted: &dyn Fn() -> bool| {
+                let mut facts = Facts::clone(&counted);
+                facts.check(&model, findings.clone(), &folder);
+                let mut measures =
+                    still_wanted().then(|| Measures::of(&model, &textures, on_card))?;
+                if apart && still_wanted() {
+                    measures.measure_apart(&model, &facts);
+                }
+                still_wanted().then_some((facts, measures))
+            };
+            Box::new(judging) as Box<Judging>
+        });
         Ready {
             prepared,
-            facts: Arc::new(facts),
+            facts,
             measures: Arc::new(measures),
             places: Arc::new(places),
             correction,
             script,
-            model: Arc::new(model),
+            model,
             spent,
             gaps_wait: false,
+            judging,
         }
     }))
 }
@@ -651,7 +689,7 @@ impl Shared {
                         self.who,
                         &ask.folder,
                         &ask.path,
-                        (&key.size, &key.with, &is_stopped, key.apart && !ask.is_held),
+                        (&key.size, &key.with, &is_stopped, (key.apart, ask.is_held)),
                         &mut sources,
                         &still_wanted,
                     )
