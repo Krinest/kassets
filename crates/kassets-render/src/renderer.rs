@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Instant;
 
 use bytemuck::{Pod, Zeroable, bytes_of};
 use kassets_core::glam::{Mat4, Vec3};
@@ -10,6 +11,7 @@ use wgpu::util::DeviceExt;
 use crate::gpu::{with_memory, with_support};
 use crate::layers::{Kit, Layered};
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
+use crate::measure::{Stages, Watch};
 use crate::offscreen::{check_size, extent};
 use crate::packed::Packed;
 use crate::parts::Marks;
@@ -39,6 +41,8 @@ pub struct Renderer {
     target: Option<Target>,
     /// What was last beside a model.
     pub(crate) beside: Option<Companion>,
+    /// Only for what measures it.
+    pub(crate) watch: Option<Watch>,
 }
 
 /// What is beside a model, on the device of a [`Renderer`]. It has a light of its own, so that the
@@ -297,6 +301,7 @@ impl Renderer {
             }),
             target: None,
             beside: None,
+            watch: None,
             common: Arc::new(Common {
                 device: device.clone(),
                 queue: queue.clone(),
@@ -448,6 +453,7 @@ impl Renderer {
         picture: &wgpu::TextureView,
         (is_bounded, columns): (bool, Range<u32>),
     ) -> Result<bool, Error> {
+        let start = Instant::now();
         check_size(&self.common.device, request.width, request.height)?;
         let size = (request.width, request.height);
         if self.target.as_ref().is_none_or(|t| t.size != size) {
@@ -547,7 +553,12 @@ impl Renderer {
             let outlined = scene.outlined(outline, &view_projection, size)?;
             Some((marks, outlined))
         });
+        let lit = Instant::now();
         let mut encoder = common.device.create_command_encoder(&Default::default());
+        let clock = self.watch.as_ref().and_then(|watch| watch.clock.as_ref());
+        if let Some(clock) = clock {
+            encoder.write_timestamp(&clock.set, 0);
+        }
         let of_kind = |kind: LookKind, is_zone: bool| {
             scene.pieces_shown().filter(move |piece| {
                 piece.over.is_some() == is_zone && scene.materials[piece.material].kind == kind
@@ -707,7 +718,23 @@ impl Renderer {
             }
         }
         drop(pass);
-        common.queue.submit([encoder.finish()]);
+        if let Some(clock) = clock {
+            encoder.write_timestamp(&clock.set, 1);
+            encoder.resolve_query_set(&clock.set, 0..2, &clock.resolved, 0);
+        }
+        let written = Instant::now();
+        let commands = encoder.finish();
+        let translated = Instant::now();
+        common.queue.submit([commands]);
+        if let Some(watch) = &mut self.watch {
+            watch.stages = Some(Stages {
+                start,
+                lit,
+                written,
+                translated,
+                submitted: Instant::now(),
+            });
+        }
         Ok(is_exact)
     }
 

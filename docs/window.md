@@ -1802,6 +1802,19 @@ gh workflow run try --ref <branch> -f action=build -f package=kassets
 tools/measure.sh ./kassets ./large-models
 ```
 
+**An assembly while the camera turns around it**: a few pieces placed ten, a hundred, a thousand and ten
+thousand times, then as many that are all different, made by a script. For each, the time of its first
+picture, then of those while the camera moves and while the light moves: on the processor step by step,
+until the card is done, and of its commands on the card by its own clock; what a picture asks of the card;
+and a click. No time makes the test fail. CI times up to a thousand pieces with its software driver
+(`the_pictures_of_a_large_assembly_are_timed`), and ten thousand when
+`the_pictures_of_the_largest_assembly_are_timed` is asked for by its name. A card is timed by
+the third program of the same archive, without a window, in some seconds:
+
+```
+./camera-times
+```
+
 ## The memory
 
 What the window holds in the memory of the machine, beside what is on the card:
