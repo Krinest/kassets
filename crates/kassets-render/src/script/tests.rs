@@ -562,6 +562,8 @@ fn a_door_is_timed_alone_and_in_its_building() {
     let ms = |time: Duration| time.as_secs_f64() * 1e3;
     for (name, parts) in [("door.luau", 4), ("building.luau", 102)] {
         let path = bench.path(name);
+        // As the window keeps the pose before while the next one comes.
+        let mut before: Option<Scene> = None;
         for degrees in [0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0] {
             let start = Instant::now();
             bench.loader.follow(&bench.folder, &path, &opened(degrees));
@@ -600,8 +602,9 @@ fn a_door_is_timed_alone_and_in_its_building() {
             println!(
                 "{name} open {degrees}: {times}, of which {rest:.1} said by none; then at rest, gaps {gaps:.1} ms"
             );
-            scene.free();
+            before.replace(scene).map(Scene::free);
         }
+        before.map(Scene::free);
     }
 }
 
