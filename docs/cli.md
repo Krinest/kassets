@@ -198,6 +198,16 @@ made of (3)
 
 The [label](assemblies.md#the-label) of a part comes after its name, between quotes: `lamp_1 "Lamp by the door"`.
 
+The [movements](movements.md) that a script declares come after its settings: the setting of each, both ends and how
+long it takes. With `--motions` they are noted, which runs the script again along each: the parts that each moves and
+in how many moments, or why it is refused.
+
+```text
+movements (2)
+  open   open from 0 to 110  1.5 s  1 part in 5 moments
+  close  open from 110 to 0  1 s    1 part in 5 moments
+```
+
 Two parts of one name in one place are [a warning](#validate), as for `validate`.
 
 | Option | |
@@ -206,6 +216,7 @@ Two parts of one name in one place are [a warning](#validate), as for `validate`
 | `--set`, `--detail` | With a script, as for [`render`](#the-settings-of-a-script). `--set` also takes [a zone](#a-zone), of any model |
 | `--variant <name or file>` | With a [variant](variants.md) of the model, named as for [`render`](#a-variant) |
 | `--trial` | With what is tried on the model in the window, or on the variant with `--variant`, as for [`render`](#render). It is not kept: nothing is written |
+| `--motions` | With the [movements](movements.md) of a script noted |
 
 All that is said is then of the model so made: `ka inspect chair.luau --set width=0.62 --detail light` says its size
 and its triangles without an export. The variant and the light detail are said under the name of the model.
@@ -419,6 +430,8 @@ error: chair.luau
 - A script that [says what it is](assemblies.md#what-a-script-says-it-is) and is not has an error, `wrong_kind`,
   on the line of its `ka.model`: an assembly that draws, an asset that places another model. It names the first
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
+- Each [movement](movements.md) of the script as written is noted. One that cannot be, as one that changes the
+  shape of a part on its way, is an error, `motion_refused`, that says the first part and the value. The code is 1.
 - All these runs take a minute at most for each script, and are 10,000 at most. What was left out is a
   warning, `not_tried`.
 - Only the fine detail is made.
@@ -1005,8 +1018,8 @@ a lower version without `--yes` included, and 3 that the settings cannot be read
 For `remove`, 1 means that Kassets is running (nothing is removed), 2 that nobody can be asked, and 3
 that something cannot be read or removed. An answer of no is 0.
 
-A missing texture is a warning: the model is shown without it. Every finding is a warning, but `over_limit` and
-`wrong_kind`; any other error is what stops the model from being shown.
+A missing texture is a warning: the model is shown without it. Every finding is a warning, but `over_limit`,
+`wrong_kind` and `motion_refused`; any other error is what stops the model from being shown.
 
 A broken file, or one made to do harm, ends with code 1 in a [bounded time and
 memory](hostile-files.md).
@@ -1065,7 +1078,7 @@ project, `trusted` whether the commands on a folder run its scripts.
 | `functions[].says` | A sentence |
 | `functions[].takes` | What it takes, in this order |
 | `functions[].options` | What it takes after that by name, in a table between `{ }` |
-| `functions[].gives` | `model`, `setting`, `part`, `material`, `shape`, `points` (a list of `{ x, y, z }`), `number` or `same` (a shape for a shape, a part for a part) |
+| `functions[].gives` | `model`, `setting`, `motion` (a movement), `part`, `material`, `shape`, `points` (a list of `{ x, y, z }`), `number` or `same` (a shape for a shape, a part for a part) |
 | `functions[].errors` | Mistakes that are easily made: `writes`, and the `message` that is said of it. Not all of them |
 | `functions[].example` | The text of a whole script that uses it |
 
@@ -1074,7 +1087,7 @@ Each of `takes` and of `options` has:
 | Field | |
 |---|---|
 | `name`, `says` | Its name, and a sentence |
-| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, `values` (those of settings, by their names), or `picture` (`{ density = 512, settings = { { lid = true } }, distances = 128 }`) |
+| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `motions` (a list of movements), `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, `values` (those of settings, by their names), or `picture` (`{ density = 512, settings = { { lid = true } }, distances = 128 }`) |
 | `needed` | `false` when it may be left out |
 | `unit` | `m`, `degrees` or `null` |
 | `min`, `max` | The limits of a `number`, of each of the `numbers`, or of a `whole`. `null` for the others |
@@ -1100,6 +1113,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `picture.on_triangles` | The percent of its texels whose middle is on a triangle, to a tenth. `null` when they are not counted: past 400 million looks, or when the islands are not laid |
 | `picture.not_laid` | Why its islands are not laid, or `null` |
 | `picture.islands` | Each rectangle that has texels of its own, the highest first: `material` (its key), `texels_by_metre` (`null` for a material without a picture, whose islands share one block), `at` and `size` (in texels, its margin included) and `islands` (how many lie there) |
+| `motions` | The [movements](movements.md) of a script, in its order: `name`, `setting`, `from`, `to`, `seconds`, and `noted`: with `--motions`, `parts` (the paths of those that move), `moments` (how many are noted) and `error` (why it is refused, or `null`); `null` without it. `null` for a file |
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
@@ -1181,7 +1195,8 @@ something is said of the pictures of the model), `animation_only` (the file hold
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
 message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`,
 which `inspect` says too, `setting_unmet`, `not_tried`, `side_not_sure` and `wrong_kind`, whose `place` is the line
-of the script, `chair.luau:14`: [see above](#validate). `wrong_kind` is an error: its `object` is the first part that
+of the script, `chair.luau:14`: [see above](#validate), and `motion_refused`, without a place. `wrong_kind` and
+`motion_refused` are errors. The `object` of `wrong_kind` is the first part that
 is drawn, or the first occurrence of a model that is placed.
 
 `over_limit` is the other finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
