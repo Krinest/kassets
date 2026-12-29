@@ -535,9 +535,12 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 - **The list of the parts** has a sign on an occurrence, with its key, and the name of its source in grey. It comes
   folded.
 - **A part that has a label** is read by it, with its key beside: `Lamp by the door · lamp_1`.
-- **An occurrence that is chosen** says its source, its variant and its settings, with `Open` for the script, and
-  `All 10 of them`, which chooses those of that source with that variant and those settings. [`×5`](same.md) stays.
-- **Its settings are read there, not changed**: the script of the assembly says them. `<>` goes to the line.
+- **An occurrence that is chosen** says its source, with `Open` for the script, and `All 10 of them`, which chooses
+  those of that source with that variant and those settings. [`×5`](same.md) stays.
+- **Its `Settings` are all those of its script**, in a section of their own, with the values it was made with and where
+  each comes from: the assembly, the variant, or its script. They are read there, not changed: the script of the
+  assembly says them, and a click on `assembly` goes to the line, as `<>` does.
+- **`Open as placed`** opens its script with these values, tried and not written, and the variant it was given.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
 - **The list of the library** says under a script what it places itself, `wheel · handle · +2`, and `Assemblies`

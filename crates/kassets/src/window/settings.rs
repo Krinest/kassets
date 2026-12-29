@@ -183,6 +183,32 @@ pub fn control(setting: &Setting) -> Control {
     }
 }
 
+/// A value as it is read beside the name of its setting: a number with its unit, `On` or `Off`, the
+/// word of a choice.
+pub fn said(setting: &Setting, value: &Given) -> SharedString {
+    match (control(setting), value) {
+        (Control::Slider(how) | Control::Field(how), Given::Number(number)) => {
+            how.written(*number).into()
+        }
+        (_, Given::Number(number)) => format!("{number}").into(),
+        (_, Given::Switch(true)) => "On".into(),
+        (_, Given::Switch(false)) => "Off".into(),
+        (_, Given::Word(word)) => title(word),
+    }
+}
+
+/// The lowest and the highest of a number, with the unit once: `0.40–0.60 m`.
+pub fn ends(setting: &Setting, low: f64, high: f64) -> SharedString {
+    match control(setting) {
+        Control::Slider(how) | Control::Field(how) => {
+            let low = how.written(low);
+            let low = low.strip_suffix(how.unit.sign()).unwrap_or(&low);
+            format!("{low}–{}", how.written(high)).into()
+        }
+        _ => format!("{low}–{high}").into(),
+    }
+}
+
 /// The round step just under: 1, 2 or 5 of its digit.
 fn round_step(step: f64) -> f64 {
     if !(step.is_finite() && step > 0.0) {

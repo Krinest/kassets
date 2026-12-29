@@ -834,7 +834,8 @@ model that is shown, from a file or from a script, in the library and in a tab.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
 - **What is chosen is in sections, one under the other**: for the whole model `Settings`, `Look`, `Numbers` and
-  `Made of`, the look folded at first; for a part, its `Look`. They scroll together under the name of what is
+  `Made of`, the look folded at first; for a part, its `Look`, after the [`Settings`](#the-occurrences-of-an-assembly)
+  it was made with when it is an occurrence. They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
@@ -1012,22 +1013,34 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 | | Mouse | Keys |
 |---|---|---|
 | See it [alone](#seen-alone), as it is there | `Alone`, under its name | O |
-| Open the source of an occurrence | `Open`, beside it | Tab goes to it, then Enter |
+| Open the source of an occurrence | `Open`, beside it, or in the menu of its row | Tab goes to it, then Enter |
+| Open it with the values of the occurrence | `Open as placed`, beside `Open`, or in the menu of its row | The same |
 | All those of the same source | `All 10 of them`, beside it | The same |
 | Choose the occurrence that a part is in | The line under its name | The same |
 | Read what the whole model is made of | `Made of`, under its numbers | Tab goes from a source to the next |
 
 - **An occurrence comes folded**, however few parts there are, and so does all that holds none. What holds some is
   unfolded. What a hand unfolds stays so from a shape to the next, and an occurrence that comes meanwhile is folded.
-- **One that is chosen says its source and its settings**, those that it was given, as the command line writes them:
-  `height = 0.4, wide = true`. The [variant](assemblies.md#with-settings-a-variant-or-a-file) that it was given comes first:
-  `variant meeting-room-4k2p, height = 0.4`. One that was given none is `As written`. They are read there, not changed: the script of the
-  assembly says them, and [`<>`](#from-a-part-to-its-lines-and-back) goes to the line.
+- **One that is chosen says its source, and all the settings of its script in `Settings`**, a section of its own before
+  its look, which says `read only`: each with its name and its value, with its unit, its colour or its word, in the order
+  and the groups of the script. Nothing there is a control: the script of the assembly says them. What the script did
+  not read is grey, as in its own tab.
+- **Where a value comes from is said when it is known**: `assembly` for one it was given, which goes to the line as
+  [`<>`](#from-a-part-to-its-lines-and-back) does; the name of the [variant](assemblies.md#with-settings-a-variant-or-a-file)
+  it was given; nothing for one as the script writes it, which is fainter. That a value is computed from a setting of the
+  assembly is not known: its line says it. A line over them sums it up: `1 given by room.luau, 1 from narrow, the others
+  as written.`
+- **Several occurrences of one script** have the section too: a number that is not alike has both its ends, `1.20–1.50 m`,
+  a word `Mixed`, and what does not come from the same place says `not all alike`. Of several scripts, there is none.
 - **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
   then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
   When the script is gone, or is not in the list of the opened folder, a message says so and nothing else happens.
   A [file that is placed](assemblies.md#with-settings-a-variant-or-a-file) is opened so too, in its tab: it is the source,
   and not the line that asks for it.
+- **`Open as placed` opens it with the values of the occurrence**, tried and not written, as if a hand had put them, in one
+  step of [the history](#taking-it-back): it is the place to try others on the piece alone. It wears the variant that the
+  occurrence was given, as the list does. What was tried in its tab is not lost: one step back gives it again, and so
+  does `Undo` in the message that says it. A source that stays in a script, and a file, have only `Open`.
 - **A part inside an occurrence says it**, on a line under its name, as the row of that occurrence does: the sign, its
   label or its key, and its source, `lamp_2 · lamp.luau`. The source is the last thing that is cut. That line chooses the
   occurrence, which then has `Open` and `All 10 of them`. The nearest one around is said; the one around that one is said

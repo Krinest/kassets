@@ -9,6 +9,7 @@ use kassets_core::categories::Categories;
 use kassets_core::changes::{Known, Places};
 use kassets_core::facts::{self, Facts, Memory};
 use kassets_core::folder::Models;
+use kassets_core::layout::Signs;
 use kassets_core::limits::{Kind, ModelLimits, ProjectLimits};
 use kassets_core::project::{self, ProjectError};
 use kassets_core::scripts::is_script;
@@ -358,7 +359,9 @@ pub fn check(
     let (reading, _) = reading.corrected(Ok(size));
     let mut facts = Facts::of(file, &reading, folder)?;
     let memory = memory(folder, &reading.model, &Limits::default());
-    let over = allowed.judge(file, &facts, &reading.model, folder, || memory);
+    let over = allowed.judge(file, &facts, &reading.model, folder, &Signs::new(), || {
+        memory
+    });
     let mut findings = mem::take(&mut facts.findings);
     findings.retain(|finding| !allowed.replaces(finding));
     findings.extend(over);

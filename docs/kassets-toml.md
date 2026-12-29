@@ -121,6 +121,7 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 | `unique_triangles` | A whole number: so many at most, each mesh once, however many parts show it. `triangles` counts it each time |
 | `texture_size` | A whole number: the longest side of each picture, in pixels, at most |
 | `density` | Two numbers, from and to, the two included: `[400, 1200]`. How many pixels of its picture a metre of the surface has, [measured](cli.md#how-a-picture-lies-on-a-surface) by part and material: it is out of the limit when more than a quarter of that surface is |
+| `sign_texels` | A whole number: the texels of the smaller side of each [sign](scripts.md#a-sign), at least. In [one picture](one-picture.md), those it is painted with; without one, the pixels of its image. `density` does not judge a sign |
 | `stretch` | A number from 1 up: how many times longer one way than the other a picture may be on the surface, [measured](cli.md#how-a-picture-lies-on-a-surface) by part and material. 4 without the line, when `stretch_share` is there |
 | `stretch_share` | A number from 0 to 100: the percent of that surface that may be stretched more. 25 without the line, when `stretch` is there |
 | `memory_mb` | A number: what `ka inspect` says that the model takes on a graphics card, in millions of bytes, at most |

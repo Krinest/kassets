@@ -32,14 +32,14 @@ use crate::window::said::{self, MOST_LINES, NOTICE};
 use crate::window::settings::{Control, LINE, Line, Number, Settings, control, title, value};
 
 /// The width of a name, and of the field of a number.
-const LABEL: f32 = 76.0;
+pub(super) const LABEL: f32 = 76.0;
 const FIELD: f32 = 118.0;
 /// At both ends of a line.
-const SIDE: f32 = 14.0;
+pub(super) const SIDE: f32 = 14.0;
 /// How far out of sight the lines are drawn, for the next stops of the keyboard to be there.
 const AROUND: f32 = 3.0 * LINE;
 /// What is left of a setting that changes nothing for now.
-const IDLE: f32 = 0.42;
+pub(super) const IDLE: f32 = 0.42;
 /// So many lines of what the script does not take are seen at once.
 const UNFOLDED: usize = 3;
 /// Past so many words, a choice is searched.
@@ -751,7 +751,7 @@ fn opens_menu(pressed: &Keystroke) -> bool {
     }
 }
 
-fn group(name: SharedString, cx: &App) -> Div {
+pub(super) fn group(name: SharedString, cx: &App) -> Div {
     div()
         .px(px(14.0))
         .pt(px(7.0))

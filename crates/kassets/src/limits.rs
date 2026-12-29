@@ -29,13 +29,14 @@ pub struct Options {
 enum Change {
     /// Set a limit of the project, or of one of its categories
     Set {
-        /// triangles, unique_triangles, parts, materials, textures, texture_size, density, stretch,
-        /// stretch_share, memory_mb, width, depth, height, apart or names
+        /// triangles, unique_triangles, parts, materials, textures, texture_size, density,
+        /// sign_texels, stretch, stretch_share, memory_mb, width, depth, height, apart or names
         #[arg(value_name = "LIMIT", value_parser = kind)]
         limit: Kind,
         /// The most there may be, such as 20000. For a side, the smallest and the largest length,
         /// such as 40cm 1.4m. For the density, the fewest and the most pixels by metre, such as 400
-        /// 1200. For the stretch, how many times, such as 2, and for its share a percent, such as 10.
+        /// 1200. For the smaller side of a sign, the fewest texels, such as 32. For the stretch, how
+        /// many times, such as 2, and for its share a percent, such as 10.
         /// For how far a piece may be from all the others, a length, such as 2mm. For the names,
         /// snake_case, kebab-case, PascalCase or camelCase
         #[arg(required = true, num_args = 1..=2, value_name = "VALUE", allow_negative_numbers = true)]

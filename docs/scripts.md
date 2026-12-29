@@ -467,7 +467,8 @@ Twenty pieces of a shelf, each the shelf cut by the planes half way to the ten n
 #### A sign
 
 `shape:sign(image, point, way, width, { turn })` lays an image at one place of a shape: a number on a crate, a label
-on a drum. `image` is a PNG or a JPEG of the project, 8,192 pixels on a side at most; its height is that of the image
+on a drum. `image` is a PNG or a JPEG of the project, 8,192 pixels on a side at most, and 8,184 when the model asks for
+[one picture](one-picture.md#a-sign), whose margin takes 4 on each side; its height is that of the image
 for `width`. Its middle is where the line from `point` along `way` meets the shape, 1 cm away at most.
 
 - **It is part of the surface**: its outline is cut in the faces it covers, as [a cut](#a-cut) cuts them. The shape
@@ -485,7 +486,8 @@ for `width`. Its middle is where the line from `point` along `way` meets the sha
 - **Its material is that of the faces under it**, with the image for colour, on a second set of coordinates, and it
   hides what is under them: it is opaque even on a glass or a cutout, gives off no light even on a `glow`, and only
   its relief, roughness and metal are those of the surface. Without `picture` in `ka.model`, its alpha is not looked
-  at, and an export says so. A model that asks for one picture with a sign is not laid yet, and it is said.
+  at, and an export says so. In [one picture](one-picture.md#a-sign), it is laid pixel for pixel, and what is under it
+  shows where it is seen through.
 - **It may lie along an edge**, as high as a drum or as wide as a face, or beside another sign: the faces across take
   the same points there, and keep their material, their normals and their picture.
 - **It is refused with a sentence** where it would not be one piece: over an edge, over the seam where the picture of
