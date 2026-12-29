@@ -29,6 +29,8 @@ use crate::window::trials::{
 /// The key of the reach of a look that has all its materials, and that of a surface without one.
 const ALL_MATERIALS: &str = "all-materials";
 const NO_MATERIAL: &str = "no-material";
+/// Under the last control of a look.
+pub const LOOK_END: f32 = 10.0;
 /// The height of a control, and the width of its name.
 const LINE: f32 = 34.0;
 const LABEL: f32 = 68.0;
@@ -383,7 +385,7 @@ impl ModelView {
             .flex_col()
             .px(px(6.0))
             .pt(px(4.0))
-            .pb(px(10.0))
+            .pb(px(LOOK_END))
             .on_hover(cx.listener(|view, is_there, _, cx| {
                 if *is_there && !view.changing.is_judged {
                     view.changing.is_judged = true;

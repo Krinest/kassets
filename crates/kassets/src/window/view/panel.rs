@@ -24,7 +24,7 @@ use gpui_kit::{
     Styled, Subscription, TestSupportExt, Window, div, point, px,
 };
 
-use super::changing::eye;
+use super::changing::{LOOK_END, eye};
 use super::history::FOOT;
 use super::knowing::sign;
 use super::made_of::sign_of_source;
@@ -687,7 +687,8 @@ impl ModelView {
             false => {
                 let under = room - self.changing.head() - self.sections.height();
                 let row = ROW + 12.0;
-                match under >= row || self.changing.is_picking() {
+                // What is under the last control may go under the foot.
+                match under + LOOK_END >= row || self.changing.is_picking() {
                     true => under.max(row),
                     false => 0.0,
                 }
