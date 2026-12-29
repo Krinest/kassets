@@ -25,6 +25,21 @@ pub struct Gpu {
 impl Gpu {
     /// Opens a device without a window.
     pub fn open(driver: Driver) -> Result<Self, Error> {
+        Self::with(driver, wgpu::Features::empty())
+    }
+
+    /// The same, with the timestamps of the card when it has them: for what measures it.
+    #[doc(hidden)]
+    pub fn timed(driver: Driver) -> Result<Self, Error> {
+        let wanted = wgpu::Features::TIMESTAMP_QUERY;
+        Self::with(
+            driver,
+            wanted | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS,
+        )
+    }
+
+    /// Asks for those of the features that the adapter has.
+    fn with(driver: Driver, wanted: wgpu::Features) -> Result<Self, Error> {
         let backends = wgpu::Backends::VULKAN;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends,
@@ -50,6 +65,7 @@ impl Gpu {
             .using_alignment(adapter.limits());
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("kassets"),
+            required_features: adapter.features() & wanted,
             required_limits: limits,
             ..Default::default()
         }))

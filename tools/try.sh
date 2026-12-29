@@ -6,8 +6,8 @@
 #   tools/try.sh scene <group, scene or share> [times]
 #                                                scenes of the window, with what is said to the
 #                                                compositor when one fails
-#   tools/try.sh build <package>                 the binary, as it would be published, and what makes the
-#                                                models of tools/measure.sh
+#   tools/try.sh build <package>                 the binary, as it would be published, what makes the
+#                                                models of tools/measure.sh, and camera-times
 set -euo pipefail
 
 # Goes on after a time that fails: how often it does is what is asked.
@@ -32,7 +32,8 @@ action=$1
 case "$action" in
   build)
     cargo build --locked --release -p "$2" --bins
-    cargo build --locked --release -p kassets-core --example large-models ;;
+    cargo build --locked --release -p kassets-core --example large-models
+    cargo build --locked --release -p kassets-render --example camera-times ;;
   lint)
     cargo clippy --locked -p "$2" --all-targets -- -D warnings ;;
   scene)
