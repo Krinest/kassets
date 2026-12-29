@@ -194,8 +194,8 @@ fn several_parts_take_the_same_value(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_hidden_part_is_found_again(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_low(cx);
-    // The list keeps the height of a row over the controls.
-    cx.simulate_resize(around(1560.0, 440.0));
+    // The list keeps the height of a row over the controls, whole.
+    cx.simulate_resize(around(1560.0, 480.0));
     settle(&mut cx);
     open_the_panel(&view, &mut cx);
     let before = screen.picture();
