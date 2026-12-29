@@ -302,12 +302,12 @@ impl Glb {
 
     /// The node and the path of each channel of an animation, in their order.
     fn channels(&self, name: &str) -> Vec<(usize, &str)> {
-        let channels = self.animation(name)["channels"].as_array().unwrap().iter();
-        let target = |it: &Value| {
+        let mut found = Vec::new();
+        for it in self.animation(name)["channels"].as_array().unwrap() {
             let node = it["target"]["node"].as_u64().unwrap() as usize;
-            (node, it["target"]["path"].as_str().unwrap())
-        };
-        channels.map(target).collect()
+            found.push((node, it["target"]["path"].as_str().unwrap()));
+        }
+        found
     }
 
     /// The times and the values of the channel of a node and a path, when there is one.
@@ -418,6 +418,10 @@ impl Glb {
     }
 }
 
+fn strs(args: &[String]) -> Vec<&str> {
+    args.iter().map(String::as_str).collect()
+}
+
 /// The angle between two turns, by the shortest way, in turns.
 fn turns_between(one: Quat, other: Quat) -> f32 {
     2.0 * one.dot(other).abs().min(1.0).acos() / std::f32::consts::TAU
@@ -429,17 +433,17 @@ fn a_movement_is_a_clip_of_the_glb_under_its_name() {
     let (glb, output) = workshop.export("door.luau", &[]);
     assert_eq!(text(&output.stderr), "");
     assert_eq!(glb.animation_names(), ["open", "close"]);
-    let door = glb.node("frame/door");
+    let hinged = glb.node("frame/door");
     for (name, seconds) in [("open", 2.0), ("close", 1.0)] {
         // A hinge turns, and its pivot stays where it is.
-        assert_eq!(glb.channels(name), [(door, "rotation")]);
+        assert_eq!(glb.channels(name), [(hinged, "rotation")]);
         let animation = glb.animation(name);
         let samplers = animation["samplers"].as_array().unwrap();
         assert!(samplers.iter().all(|it| it["interpolation"] == "LINEAR"));
         // One list of times for all the channels.
         let inputs: Vec<&Value> = samplers.iter().map(|it| &it["input"]).collect();
         assert!(inputs.iter().all(|it| *it == inputs[0]), "{inputs:?}");
-        let (times, _) = glb.keys(name, door, "rotation").unwrap();
+        let (times, _) = glb.keys(name, hinged, "rotation").unwrap();
         assert_eq!(times.first(), Some(&0.0));
         assert_eq!(times.last(), Some(&seconds));
         let accessor = &glb.json["accessors"][inputs[0].as_u64().unwrap() as usize];
@@ -447,11 +451,11 @@ fn a_movement_is_a_clip_of_the_glb_under_its_name() {
         assert_eq!(accessor["max"][0].as_f64(), Some(f64::from(seconds)));
     }
     // Open, the door has turned by a quarter of a turn; closed, it is back.
-    let open = glb.local_at("open", door, 2.0);
+    let open = glb.local_at("open", hinged, 2.0);
     let turned = open.transform_vector3(Vec3::X).dot(Vec3::X);
     assert!(turned.abs() < 1e-5, "{turned}");
-    let closed = glb.local_at("close", door, 1.0);
-    assert!(closed.abs_diff_eq(glb.rest_local(door), 1e-5), "{closed}");
+    let closed = glb.local_at("close", hinged, 1.0);
+    assert!(closed.abs_diff_eq(glb.rest_local(hinged), 1e-5), "{closed}");
 
     // The same bytes from a run to the next.
     let again = Workshop::new(&[("door.luau", &door(true, true))]);
@@ -582,7 +586,6 @@ fn the_model_is_at_rest_in_the_file_of_its_clips() {
             args
         };
         let (door_args, still_args) = (args(&door_file), args(&still_file));
-        let strs = |args: &[String]| args.iter().map(String::as_str).collect::<Vec<&str>>();
         let (moving, _) = workshop.export("door.luau", &strs(&door_args));
         let (still, _) = workshop.export("still.luau", &strs(&still_args));
         assert!(still.json.get("animations").is_none());
