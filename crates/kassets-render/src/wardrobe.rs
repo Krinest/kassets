@@ -385,7 +385,7 @@ impl Wardrobe {
         let most = limits.max_storage_buffer_binding_size;
         let is_large = |shape: &Shape| shape.vertices.size().max(shape.triangles.size()) > most;
         let of_piece = |piece: &Piece| {
-            let shape = scene.shapes[piece.shape].as_ref();
+            let shape = scene.shapes[piece.shape].as_deref();
             if all == Edges::There && shape.is_some_and(is_large) {
                 let what = "a part is too large for this graphics card to have layers on its edges \
                             and in its hollows";
@@ -522,7 +522,8 @@ impl Wardrobe {
                     }
                 };
                 let by_faces = layers.iter().any(|(layer, _)| is_near(layer));
-                let of = near.zip(scene.shapes[shape].as_ref()).filter(|_| by_faces);
+                let own = scene.shapes[shape].as_deref();
+                let of = near.zip(own).filter(|_| by_faces);
                 let of = of.map(|(near, own)| (shape, own, near));
                 let key = (Arc::as_ptr(&stack), of.map(|_| shape));
                 if let Some(layered) = groups.get(&key) {

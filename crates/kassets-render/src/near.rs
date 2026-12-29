@@ -19,13 +19,13 @@ use crate::sending::{Steps, Stop};
 /// scenes that it does not show: they do not hold the memory of their model for layers that may never
 /// come.
 pub(crate) struct Lent {
-    shapes: Weak<Vec<Shape>>,
+    shapes: Weak<Vec<Arc<Shape>>>,
     places: Weak<Vec<[f32; PLACE_FLOATS]>>,
 }
 
 /// The same, held while the masks are made.
 pub(crate) struct Geometry {
-    shapes: Arc<Vec<Shape>>,
+    shapes: Arc<Vec<Arc<Shape>>>,
     places: Arc<Vec<[f32; PLACE_FLOATS]>>,
 }
 
@@ -180,7 +180,7 @@ fn near(
 /// The pieces in their order, each as a part: its first triangle is where the scene says. Those of the
 /// zones are not there: they would be faces that touch others everywhere.
 fn model(geometry: &Geometry, pieces: &[Faces]) -> Model {
-    let mesh = |shape: &Shape| {
+    let mesh = |shape: &Arc<Shape>| {
         let vertices = shape.vertices.iter();
         Mesh {
             name: String::new(),

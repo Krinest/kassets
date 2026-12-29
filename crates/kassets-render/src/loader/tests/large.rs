@@ -143,8 +143,10 @@ fn the_models_that_were_seen_are_let_go_beyond_the_limit() {
     let size = (100, 100);
     let name = |at: usize| format!("sheet{at}.glb");
     let home = tempfile::tempdir().unwrap();
-    let sheet = models::sheet(size);
     for at in 0..ALL {
+        // Each its own: those of the same shapes would share them, and count for one.
+        let mut sheet = models::sheet(size);
+        sheet.meshes[0].surfaces[0].positions[0].y = at as f32 / 1000.0;
         models::write(&sheet, &home.path().join(name(at)));
     }
     // Files are dated by a clock that is a little late: one that was just written may be read twice.

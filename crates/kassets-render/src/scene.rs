@@ -1,5 +1,6 @@
 //! A model on the graphics card.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
 use kassets_core::changes::{LayerLook, Worn};
@@ -20,7 +21,7 @@ use crate::packed::{Packed, at_once, pixels_of};
 use crate::pipelines::{COLOURS_FORMAT, Layouts};
 use crate::pixels::{Kind, Pixels};
 use crate::prepared::{
-    FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES, told,
+    self, FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES, told,
 };
 use crate::renderer::Common;
 use crate::sending::{Steps, Stop, wait};
@@ -36,7 +37,8 @@ pub struct Scene {
     /// The one of the [`Prepared`] it was made from.
     pub id: u64,
     pub(crate) pieces: Vec<Piece>,
-    pub(crate) shapes: Vec<Option<Shape>>,
+    /// Shared with the scenes made from the same shapes.
+    pub(crate) shapes: Vec<Option<Arc<Shape>>>,
     pub(crate) materials: Vec<Material>,
     /// Those of the model.
     pub(crate) pictures: Vec<Arc<OnCard>>,
@@ -76,35 +78,48 @@ pub(crate) struct OnCard {
     pub memory: u64,
 }
 
-/// The pictures that some scenes have, by what they were sent from: the next scene does not send
-/// them again. Nothing is held here.
-#[derive(Default)]
-pub(crate) struct Sent {
-    all: Vec<(Weak<Packed>, Weak<OnCard>)>,
+/// What some scenes have on the card, the pictures or the shapes, by what it was sent from: the next
+/// scene does not send it again. Nothing is held here.
+pub(crate) struct Sent<F, T> {
+    /// By where what it was sent from is: no other can be there as long as it is known here.
+    all: HashMap<usize, (Weak<F>, Weak<T>)>,
     /// How many were sent since the start.
     #[cfg(test)]
     pub count: usize,
 }
 
-impl Sent {
-    fn find(&self, picture: &Arc<Packed>) -> Option<Arc<OnCard>> {
-        let is_it = |(from, _): &&(Weak<Packed>, _)| Weak::as_ptr(from) == Arc::as_ptr(picture);
-        self.all.iter().find(is_it)?.1.upgrade()
+impl<F, T> Default for Sent<F, T> {
+    fn default() -> Self {
+        Self {
+            all: HashMap::new(),
+            #[cfg(test)]
+            count: 0,
+        }
+    }
+}
+
+impl<F, T> Sent<F, T> {
+    fn find(&self, from: &Arc<F>) -> Option<Arc<T>> {
+        let (_, sent) = self.all.get(&at(from))?;
+        sent.upgrade()
     }
 
-    fn keep(&mut self, new: Vec<(Weak<Packed>, Weak<OnCard>)>) {
+    fn keep(&mut self, new: Vec<(Weak<F>, Weak<T>)>) {
         #[cfg(test)]
         {
             self.count += new.len();
         }
-        (self.all).retain(|(from, sent)| from.strong_count() > 0 && sent.strong_count() > 0);
+        (self.all).retain(|_, (from, sent)| from.strong_count() > 0 && sent.strong_count() > 0);
+        let new = new
+            .into_iter()
+            .map(|(from, sent)| (Weak::as_ptr(&from) as usize, (from, sent)));
         self.all.extend(new);
     }
 
     /// How many are there.
     #[cfg(test)]
     pub fn there(&self) -> usize {
-        let there = self.all.iter();
+        let there = self.all.values();
         there.filter(|(_, sent)| sent.strong_count() > 0).count()
     }
 }
@@ -145,6 +160,17 @@ pub(crate) struct Shape {
     pub vertices: wgpu::Buffer,
     pub triangles: wgpu::Buffer,
     pub count: u32,
+    /// The bytes of both.
+    pub memory: u64,
+}
+
+/// The shapes of the scenes whose memory was counted: see [`Scene::memory_beside`].
+#[derive(Default)]
+pub struct Counted(HashSet<usize>);
+
+/// Where a value that an [`Arc`] holds is.
+fn at<T>(held: &Arc<T>) -> usize {
+    Arc::as_ptr(held) as usize
 }
 
 pub(crate) struct Material {
@@ -284,31 +310,41 @@ impl Scene {
                 })
                 .collect()
         })?;
+        // Those that another scene has are not sent again, nor those that this one has twice.
+        let found: Vec<_> = {
+            let sent = common.shapes();
+            prepared
+                .shapes
+                .iter()
+                .map(|shape| sent.find(shape))
+                .collect()
+        };
+        let mut here: HashMap<usize, Option<Arc<Shape>>> = HashMap::new();
+        let mut new_shapes = Vec::new();
         let mut shapes = Vec::with_capacity(prepared.shapes.len());
-        for shape in prepared.shapes.iter() {
-            let vertices: &[u8] = bytemuck::cast_slice(&shape.vertices);
-            let triangles: &[u8] = bytemuck::cast_slice(&shape.triangles);
-            if vertices.len().max(triangles.len()) as u64 > limits.max_buffer_size {
-                findings.push(reduced(format!(
-                    "a surface of {} triangles is too large for this graphics card: it is not \
-                     shown",
-                    shape.triangles.len()
-                )));
-                shapes.push(None);
+        for (shape, found) in prepared.shapes.iter().zip(found) {
+            if let Some(there) = here.get(&at(shape)) {
+                shapes.push(there.clone());
                 continue;
             }
-            let mut buffer = |label, bytes: &[u8], usage| {
-                memory += bytes.len() as u64;
-                // Read by the shader too, for some layers.
-                let usage = usage | wgpu::BufferUsages::STORAGE;
-                filled(device, &mut steps, label, bytes, usage)
+            let there = match found {
+                Some(found) => Some(found),
+                None => {
+                    let sent = send_shape(device, &mut steps, shape, &mut findings)?;
+                    if let Some(sent) = &sent {
+                        new_shapes.push((Arc::downgrade(shape), Arc::downgrade(sent)));
+                    }
+                    sent
+                }
             };
-            shapes.push(Some(Shape {
-                vertices: buffer("vertices", vertices, wgpu::BufferUsages::VERTEX)?,
-                triangles: buffer("triangles", triangles, wgpu::BufferUsages::INDEX)?,
-                count: shape.triangles.len() as u32 * 3,
-            }));
+            here.insert(at(shape), there.clone());
+            shapes.push(there);
         }
+        memory += here
+            .values()
+            .flatten()
+            .map(|shape| shape.memory)
+            .sum::<u64>();
         let mut over = Vec::with_capacity(prepared.pieces.len());
         for piece in &prepared.pieces {
             let Some(own) = &piece.over else {
@@ -360,6 +396,7 @@ impl Scene {
         steps.go()?;
         // Not before: another scene would be drawn without them.
         common.sent().keep(new);
+        common.shapes().keep(new_shapes);
         let colours = colours.as_ref().unwrap_or(&common.no_colours);
         let lighting = with_memory(device, || {
             Lighting::new(common, map_side, few, &buffer, colours)
@@ -428,6 +465,17 @@ impl Scene {
         is_new
     }
 
+    /// The bytes it takes beside the scenes that were counted before: what it shares with them is
+    /// theirs. Then it is counted too.
+    pub fn memory_beside(&self, counted: &mut Counted) -> u64 {
+        let own = self.shapes.iter().flatten();
+        let own: HashMap<usize, u64> = own.map(|shape| (at(shape), shape.memory)).collect();
+        let theirs = own.iter().filter(|(shape, _)| counted.0.contains(*shape));
+        let theirs: u64 = theirs.map(|(_, memory)| memory).sum();
+        counted.0.extend(own.into_keys());
+        self.memory - theirs
+    }
+
     /// Whether the masks of its edges and of its hollows were looked for.
     pub fn has_masks(&self) -> bool {
         self.near.is_some()
@@ -494,6 +542,34 @@ fn colours(prepared: &Prepared, side: u32) -> Result<Option<(u32, Vec<u32>)>, St
     }
     words.resize(width * height, 0);
     Ok(Some((width as u32, words)))
+}
+
+/// A shape on the card. None, and a finding, when it is too large for it.
+fn send_shape(
+    device: &wgpu::Device,
+    steps: &mut Steps,
+    shape: &prepared::Shape,
+    findings: &mut Vec<Finding>,
+) -> Result<Option<Arc<Shape>>, Stop> {
+    let vertices: &[u8] = bytemuck::cast_slice(&shape.vertices);
+    let triangles: &[u8] = bytemuck::cast_slice(&shape.triangles);
+    if vertices.len().max(triangles.len()) as u64 > device.limits().max_buffer_size {
+        findings.push(reduced(format!(
+            "a surface of {} triangles is too large for this graphics card: it is not shown",
+            shape.triangles.len()
+        )));
+        return Ok(None);
+    }
+    // Read by the shader too, for some layers.
+    let storage = wgpu::BufferUsages::STORAGE;
+    let index = wgpu::BufferUsages::INDEX | storage;
+    let vertex = wgpu::BufferUsages::VERTEX | storage;
+    Ok(Some(Arc::new(Shape {
+        vertices: filled(device, steps, "vertices", vertices, vertex)?,
+        triangles: filled(device, steps, "triangles", triangles, index)?,
+        count: shape.triangles.len() as u32 * 3,
+        memory: (vertices.len() + triangles.len()) as u64,
+    })))
 }
 
 /// A buffer with those bytes in it.

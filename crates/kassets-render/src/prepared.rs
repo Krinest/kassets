@@ -51,8 +51,9 @@ pub(crate) const USUAL: usize = 3;
 pub struct Prepared {
     /// Not the same for two of them, even of the same file.
     pub id: u64,
-    /// Lent to the scenes, whose edges are only looked for once a layer needs them: see `near.rs`.
-    pub(crate) shapes: Arc<Vec<Shape>>,
+    /// Lent to the scenes, whose edges are only looked for once a layer needs them: see `near.rs`. Each
+    /// is shared with the models made after it whose mesh did not change, on the card too.
+    pub(crate) shapes: Arc<Vec<Arc<Shape>>>,
     /// Of each part.
     pub(crate) places: Arc<Vec<[f32; PLACE_FLOATS]>>,
     /// The part that holds each part.
@@ -91,6 +92,62 @@ pub(crate) struct Shape {
     /// Of the vertices, linear, and their opacity. Empty when the surface has none.
     pub colours: Vec<[u16; 4]>,
     pub triangles: Vec<[u32; 3]>,
+    /// The lowest corner of the box around it, and the highest: each piece that has it needs them.
+    pub around: [Vec3; 2],
+}
+
+/// What a shape is laid out from, to the last bit: two shapes that have the same are the same.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct ShapeKey {
+    /// The [`number`](kassets_core::model::Mesh::number) of its mesh, a SHA-256 of all of it: no two
+    /// meshes have the same by chance.
+    mesh: Arc<str>,
+    /// Its surface in that mesh.
+    surface: usize,
+    /// The set of coordinates and its transform that its tangents are made with, when it has none and
+    /// its material has bumps: see [`Shape::new`].
+    tangents: Option<(usize, [u32; 6])>,
+}
+
+impl ShapeKey {
+    fn of(mesh: &Arc<str>, surface: usize, of: &Surface, normal_map: Option<&Map>) -> Self {
+        let made = normal_map.filter(|_| of.tangents.is_empty());
+        let transform = |map: &Map| map.uv_transform.to_cols_array().map(f32::to_bits);
+        Self {
+            mesh: mesh.clone(),
+            surface,
+            tangents: made.map(|map| (uv_set(map), transform(map))),
+        }
+    }
+}
+
+/// What the coordinates of a piece are measured from, to the last bit: see [`measured`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct MeasuredKey {
+    /// Where its shape is, which a `Weak` beside the key keeps its own.
+    shape: usize,
+    world: [u32; 16],
+    /// The transform of the coordinates and their set.
+    uvs: [u32; 7],
+}
+
+impl MeasuredKey {
+    fn of(shape: &Arc<Shape>, uvs: &MapValues, world: Mat4) -> Self {
+        let [a, b, c, d] = uvs.turn.map(f32::to_bits);
+        let [e, f] = uvs.shift.map(f32::to_bits);
+        Self {
+            shape: Arc::as_ptr(shape) as usize,
+            world: world.to_cols_array().map(f32::to_bits),
+            uvs: [a, b, c, d, e, f, uvs.uv_set],
+        }
+    }
+
+    /// That of a shape so far along the first axis.
+    #[cfg(test)]
+    pub fn at(shape: &Arc<Shape>, x: f32) -> Self {
+        let world = Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        Self::of(shape, &bytemuck::Zeroable::zeroed(), world)
+    }
 }
 
 /// A surface of a part, which is what is drawn at once.
@@ -147,7 +204,7 @@ pub(crate) fn told(coordinates: Coordinates) -> f32 {
 
 impl Piece {
     fn new(key: PieceKey, shape: usize, material: usize, of: &Shape, world: Mat4) -> Self {
-        let [low, high] = around(of);
+        let [low, high] = of.around;
         let corner = |index: usize| {
             let side = |axis: usize| [low, high][index >> axis & 1][axis];
             world.transform_point3(Vec3::new(side(0), side(1), side(2)))
@@ -379,22 +436,39 @@ impl Prepared {
             .map(|material| look(material, &known, &mut findings))
             .collect();
 
-        let mut shapes = Vec::new();
-        let mut shape_of = HashMap::new();
+        // Those that a model still there has are taken as they are.
+        let (mut keys, mut surfaces) = (Vec::new(), Vec::new());
         for (mesh_index, mesh) in model.meshes.iter().enumerate() {
+            let mut number = None;
             for (index, surface) in mesh.surfaces.iter().enumerate() {
                 if surface.triangles.is_empty() {
                     continue;
                 }
+                let number = number.get_or_insert_with(|| Arc::<str>::from(mesh.number()));
                 let bare = model.materials.len() + usize::from(is_bare(surface));
                 let material = surface.material.unwrap_or(bare);
-                let shape = Shape::new(surface, materials[material].normal_map.as_ref());
-                shape_of.insert((mesh_index, index), (shapes.len(), material));
-                shapes.push(shape);
+                let normal_map = materials[material].normal_map.as_ref();
+                keys.push(ShapeKey::of(number, index, surface, normal_map));
+                surfaces.push(((mesh_index, index), material));
             }
         }
+        let mut shapes = Vec::with_capacity(keys.len());
+        let mut shape_of = HashMap::new();
+        let mut laid = Vec::new();
+        for (&(at, material), found) in surfaces.iter().zip(decoded.find_shapes(&keys)) {
+            let shape = found.unwrap_or_else(|| {
+                laid.push(shapes.len());
+                let surface = &model.meshes[at.0].surfaces[at.1];
+                let normal_map = materials[material].normal_map.as_ref();
+                Arc::new(Shape::new(surface, normal_map))
+            });
+            shape_of.insert(at, (shapes.len(), material));
+            shapes.push(shape);
+        }
+        let laid = laid.into_iter().map(|at| (keys[at].clone(), &shapes[at]));
+        decoded.keep_shapes(laid.collect());
 
-        let mut pieces = Vec::new();
+        let (mut pieces, mut measures) = (Vec::new(), Vec::new());
         for (part_index, part) in model.parts.iter().enumerate() {
             let Some(mesh) = part.mesh else { continue };
             for (index, surface) in model.meshes[mesh].surfaces.iter().enumerate() {
@@ -406,12 +480,24 @@ impl Prepared {
                     material: surface.material,
                 };
                 let of = &shapes[shape];
-                let mut piece = Piece::new(key, shape, material, of, part.world);
+                pieces.push(Piece::new(key, shape, material, of, part.world));
                 let uvs = looks[material].own_coordinates();
-                piece.coordinates = measured(of, &uvs, part.world);
-                pieces.push(piece);
+                measures.push(MeasuredKey::of(of, &uvs, part.world));
             }
         }
+        // Those of a shape that is where it was are as they were.
+        let found = decoded.find_measured(&measures);
+        let mut new = Vec::new();
+        for ((piece, key), found) in pieces.iter_mut().zip(&measures).zip(found) {
+            piece.coordinates = found.unwrap_or_else(|| {
+                let shape = &shapes[piece.shape];
+                let uvs = looks[piece.material].own_coordinates();
+                let measured = measured(shape, &uvs, model.parts[piece.key.part].world);
+                new.push((*key, Arc::downgrade(shape), measured));
+                measured
+            });
+        }
+        decoded.keep_measured(new);
         if model.zones.iter().flatten().next().is_some() {
             put_zones(model, &materials, &looks, &mut shapes, &mut pieces);
         }
@@ -455,7 +541,7 @@ impl Prepared {
                     material: surface.material,
                 };
                 pieces.push(Piece::new(key, shapes.len(), material, &shape, part.world));
-                shapes.push(shape);
+                shapes.push(Arc::new(shape));
             }
         }
         put_zones(zoned, &materials, &self.materials, &mut shapes, &mut pieces);
@@ -502,7 +588,7 @@ impl Prepared {
         Self {
             id: next(),
             pieces: vec![Piece::new(key, 0, 0, &shape, world)],
-            shapes: Arc::new(vec![shape]),
+            shapes: Arc::new(vec![Arc::new(shape)]),
             places: Arc::new(vec![place(&part)]),
             parents: vec![None],
             materials: vec![look(material, &known, &mut Vec::new())],
@@ -552,7 +638,8 @@ impl Prepared {
                 let shows = &mut objects[piece.key.part].shows;
                 shows.push((piece.shape, piece.key.material));
             }
-            Arc::new(Same::of(&objects, &self.shapes))
+            let shapes: Vec<&Shape> = self.shapes.iter().map(Arc::as_ref).collect();
+            Arc::new(Same::of(&objects, &shapes))
         });
         same.clone()
     }
@@ -569,7 +656,7 @@ fn put_zones(
     model: &Model,
     materials: &[Material],
     looks: &[Look],
-    shapes: &mut Vec<Shape>,
+    shapes: &mut Vec<Arc<Shape>>,
     pieces: &mut Vec<Piece>,
 ) {
     let mut left = Vec::new();
@@ -612,12 +699,12 @@ fn put_zones(
             };
             pieces[own].instead_of = Some(pieces[under].key);
             let shape = pieces[own].shape;
-            shapes[shape] = of(Some(rank));
+            shapes[shape] = Arc::new(of(Some(rank)));
             // Another part may have the same shape, and no zone.
             if !left.contains(&under) {
                 left.push(under);
                 pieces[under].shape = shapes.len();
-                shapes.push(of(None));
+                shapes.push(Arc::new(of(None)));
             }
         }
     }
@@ -690,7 +777,7 @@ fn around(shape: &Shape) -> [Vec3; 2] {
     [low, high]
 }
 
-impl same::Shape for Shape {
+impl same::Shape for &Shape {
     fn triangles(&self) -> &[[u32; 3]] {
         &self.triangles
     }
@@ -710,6 +797,14 @@ impl same::Shape for Shape {
 }
 
 impl Shape {
+    /// The bytes its lists hold, with the room they have left.
+    pub fn held(&self) -> u64 {
+        fn of<T>(list: &Vec<T>) -> u64 {
+            (list.capacity() * size_of::<T>()) as u64
+        }
+        of(&self.vertices) + of(&self.colours) + of(&self.triangles)
+    }
+
     /// The bytes of its lists, on the card too.
     pub fn bytes(&self) -> u64 {
         size_of_val(&*self.vertices) as u64
@@ -727,6 +822,7 @@ impl Shape {
             vertices: Vec::new(),
             colours: Vec::new(),
             triangles: Vec::with_capacity(surface.triangles.len()),
+            around: [Vec3::ZERO; 2],
         };
         let mut known: HashMap<(u32, [u32; 4]), u32> = HashMap::new();
         for (face, triangle) in surface.triangles.iter().enumerate() {
@@ -759,6 +855,7 @@ impl Shape {
                     })
             }));
         }
+        shape.around = around(&shape);
         shape
     }
 }

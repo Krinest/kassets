@@ -24,3 +24,8 @@ opt-level = 1
 # It builds Luau, which is slow to read a script without it.
 [profile.dev.package.mlua-sys]
 opt-level = 2
+
+# What tells a mesh from another is hashed whole, at each run of a script: unoptimized, the hash took
+# longer in the tests than all that it spares.
+[profile.dev.package.sha2]
+opt-level = 3

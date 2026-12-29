@@ -1813,6 +1813,11 @@ What the window holds in the memory of the machine, beside what is on the card:
 | The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
 | The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
 
+**Two poses of a script share what did not change.** A shape whose mesh is the same to the last bit, as
+its number says (a SHA-256 of all of it), is neither laid out nor sent again: the poses that have it hold
+one copy of it, in memory and on the card, which the bounds above count once. It leaves with the last pose
+that has it.
+
 **A model is sent again** to a new device when the one before is lost, and when it had left the card for
 others. Its textures are then decoded again, eight at once at most, from what is held of their files and
 not from the disk: they are the ones that were seen, whatever became of the files. So are they for the
