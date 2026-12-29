@@ -450,7 +450,7 @@ fn the_light_drawn_together_is_the_same_light() {
         "return ka.model({ version = 1, make = function()
     local steel = ka.material('steel', { tint = '#8a8f94', roughness = 0.3 })
     local glass = ka.material('glass', { tint = '#9fb4c0', roughness = 0.1, opacity = 0.4 })
-    local leaf = ka.material('leaf', { color = 'holes.png', cutout = 0.5 })
+    local leaf = ka.material('leaf', { texture = { color = './holes.png' }, cutout = 0.5 })
     local step = ka.part('step', {
         ka.box(0.4, 0.1, 0.1):move(0.15, 0, 0):paint(steel),
         ka.box(0.1, 0.5, 0.1):paint(steel),
