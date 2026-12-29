@@ -3,6 +3,7 @@
 //! `docs/movements.md`.
 
 use std::collections::{BTreeSet, HashSet};
+use std::f64::consts::{E, FRAC_1_SQRT_2};
 use std::fmt;
 use std::time::{Duration, Instant};
 
@@ -35,7 +36,7 @@ const FIRST: usize = 4;
 /// Where the way between two moments is looked at, as shares of it: 1/e, a half and 1/√2. A part that
 /// makes whole turns between two moments is at the same place at both: it is seen at one of these
 /// unless it makes thousands of turns there (`docs/movements.md`).
-const LOOKS: [f64; 3] = [0.367_879_441_171_442_3, 0.5, 0.707_106_781_186_547_6];
+const LOOKS: [f64; 3] = [1.0 / E, 0.5, FRAC_1_SQRT_2];
 
 /// Moments closer than this share of the movement are one: what moves between them jumps.
 const CLOSEST: f64 = 1e-5;
