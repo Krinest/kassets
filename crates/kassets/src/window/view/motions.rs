@@ -537,6 +537,7 @@ impl ModelView {
             typed.parse().ok()
         })
         .disabled(noted.is_none())
+        .driven(is_it)
         .on_change(move |change: NumberChange, _, cx| {
             let seconds = change.value() as f32;
             // The view may be closed.

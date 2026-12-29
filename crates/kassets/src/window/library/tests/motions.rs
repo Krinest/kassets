@@ -370,6 +370,19 @@ fn a_movement_is_played_stopped_and_played_again_and_again(cx: &mut TestAppConte
     assert!(is_near(bench.moment(), 0.5, 0.05), "{:?}", bench.moment());
     bench.pass(250);
     assert!(is_near(bench.moment(), 0.75, 0.05), "{:?}", bench.moment());
+    // The knobs are where it is, on its time and on its setting, which goes to 120.
+    let moment = bench.moment().expect("a moment");
+    for (slider, share) in [
+        ("motion-open-time", moment),
+        ("setting-open", moment * 0.75),
+    ] {
+        let knob = bench.bounds(&format!("{slider}-knob"));
+        let line = bench.bounds(&format!("{slider}-track"));
+        let there =
+            line.left() + knob.size.width / 2.0 + (line.size.width - knob.size.width) * share;
+        let away = (knob.center().x - there).abs();
+        assert!(away < px(3.0), "{slider}: {away:?} away at {share}");
+    }
     // It stays on its last moment.
     bench.pass(500);
     bench.pass(500);

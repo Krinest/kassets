@@ -532,6 +532,8 @@ impl ModelView {
         let name = setting.name.clone();
         let id = SharedString::from(format!("setting-{name}"));
         let now = value(setting, said);
+        // What is played gives it another value at each image.
+        let is_driven = self.played() == Some(name.as_str()) || self.moved_value(&name).is_some();
         let view = cx.weak_entity();
         let tell = move |to: Given, is_done: bool, cx: &mut App| {
             // The view may be closed.
@@ -555,6 +557,7 @@ impl ModelView {
         match control(setting) {
             Control::Slider(how) => slider(id, label, number(&now), how)
                 .mark(number(&setting.written))
+                .driven(is_driven)
                 .on_change(by_number)
                 .into_any_element(),
             Control::Field(how) => {
