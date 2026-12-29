@@ -619,7 +619,7 @@ fn pose(
         at,
         seconds,
     };
-    let _ = places;
+    opened.reading.model.put_places(places);
     Ok(moment)
 }
 

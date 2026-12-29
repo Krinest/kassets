@@ -204,7 +204,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         (None, _) => format!("{}: written\n", shown(&file)),
     };
     if !opened.clips && !opened.motions.is_empty() {
-        let _ = NO_CLIPS;
+        line.push_str(NO_CLIPS);
     }
     if !json {
         return Ok(output::print(&line, Code::Done));
@@ -234,7 +234,7 @@ fn clips_of(
     seen: &Seen,
     is_fbx: bool,
 ) -> Result<(Vec<Clip>, Vec<String>), Failure> {
-    let Some(run_with) = opened.run_with.as_ref().filter(|_| false) else {
+    let Some(run_with) = opened.run_with.as_ref().filter(|_| opened.clips) else {
         return Ok((Vec::new(), Vec::new()));
     };
     if is_fbx {

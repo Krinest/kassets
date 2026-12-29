@@ -782,3 +782,26 @@ fn a_moment_is_drawn_on_the_command_line() {
         assert!(!workshop.at("wrong.png").exists());
     }
 }
+
+#[test]
+fn an_assembly_leaves_out_the_movements_of_what_it_places() {
+    let yard = "\
+local door = require('./door')
+return ka.model({
+	version = 1,
+	make = function(s)
+		return ka.part('yard', {
+			door:make({ open = 10 }):named('one'),
+			door:make({ open = 20 }):named('two'):move(2, 0, 0),
+		})
+	end,
+})
+";
+    let workshop = Workshop::new(&[("door.luau", &door(true, true)), ("yard.luau", yard)]);
+    let (glb, output) = workshop.export("yard.luau", &[]);
+    assert!(glb.json.get("animations").is_none());
+    let said = text(&output.stderr);
+    let line =
+        "2 movements are left out, of door.luau: a model does not write those of what it places";
+    assert_eq!(said.matches(line).count(), 1, "{said}");
+}

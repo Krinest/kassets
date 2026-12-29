@@ -246,8 +246,7 @@ fn build(
             node.insert("children".into(), json!(children));
         }
     }
-    let (animations, mut not_moved): (Vec<Value>, Vec<String>) = (Vec::new(), Vec::new());
-    let _ = (clips, clips::animations);
+    let (animations, mut not_moved) = clips::animations(clips, model, &mut nodes, &mut buffer)?;
 
     let mut images = Vec::new();
     let mut beside: Vec<(String, Vec<u8>)> = Vec::new();

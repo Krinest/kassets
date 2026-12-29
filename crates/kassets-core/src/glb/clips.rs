@@ -13,6 +13,10 @@ use crate::report::quoted;
 /// What glTF calls the straight line between two keys, and a turn by the shortest way.
 const LINEAR: &str = "LINEAR";
 
+/// What a place made again from a matrix may differ by in its last bits, and is no change: the size
+/// of a part that only turns is 0.99999994 at a moment and 1 at another.
+const NOISE: f32 = 1e-6;
+
 /// The animations of the clips, in their order, and what is not written of them. The nodes that they
 /// move say their places as a move, a turn and a size, the same that their keys are made of: glTF
 /// moves no node that has a matrix.
@@ -59,19 +63,29 @@ pub(super) fn animations(
                     "translation",
                     translations.flatten().collect(),
                     "VEC3",
-                    track.translations.iter().all(|it| *it == rest.translation),
+                    track
+                        .translations
+                        .iter()
+                        .all(|it| it.abs_diff_eq(rest.translation, NOISE)),
                 ),
                 (
                     "rotation",
                     rotations.flatten().collect(),
                     "VEC4",
-                    track.rotations.iter().all(|it| *it == rest.rotation),
+                    track.rotations.iter().all(|it| {
+                        // Both are one turn.
+                        it.abs_diff_eq(rest.rotation, NOISE)
+                            || (-*it).abs_diff_eq(rest.rotation, NOISE)
+                    }),
                 ),
                 (
                     "scale",
                     scales.flatten().collect(),
                     "VEC3",
-                    track.scales.iter().all(|it| *it == rest.scale),
+                    track
+                        .scales
+                        .iter()
+                        .all(|it| it.abs_diff_eq(rest.scale, NOISE)),
                 ),
             ];
             let mut is_moved = false;
