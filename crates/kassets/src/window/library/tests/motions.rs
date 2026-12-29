@@ -173,19 +173,21 @@ impl Bench {
         })
     }
 
-    /// The row of the leaf among the parts.
-    fn leaf_row(&self) -> usize {
+    /// The part of the leaf in the model.
+    fn leaf(&self) -> usize {
         self.library.read_with(&self.cx, |library, cx| {
-            let tree = library.view.read(cx).parts.tree().clone();
-            let is_leaf = |row: &usize| tree.get(*row).is_some_and(|part| part.name == "leaf");
-            (0..64).find(is_leaf).expect("the row of the leaf")
+            let view = library.view.read(cx);
+            let shown = view.shown().expect("a model");
+            let parts = &shown.read.as_ref().expect("read").model.parts;
+            let object = parts.iter().position(|part| part.name == "leaf");
+            object.expect("the leaf")
         })
     }
 
-    fn rows_chosen(&self) -> Vec<usize> {
-        self.library.read_with(&self.cx, |library, cx| {
-            library.view.read(cx).parts.chosen().to_vec()
-        })
+    /// The parts of the pieces that are chosen.
+    fn parts_chosen(&self) -> Vec<usize> {
+        let pieces = self.chosen_pieces().into_iter();
+        pieces.map(|piece| piece.part).collect()
     }
 
     /// Where the camera sees a place of the model, in the window.
@@ -231,7 +233,7 @@ impl Bench {
     }
 
     /// The value that the slider of a setting writes.
-    fn written(&self, setting: &str) -> String {
+    fn written(&mut self, setting: &str) -> String {
         let id = SharedString::from(format!("setting-{setting}-track"));
         let value = |window: &mut Window| window.find(id).value().map(str::to_owned);
         self.cx
@@ -576,7 +578,7 @@ fn a_value_refused_at_the_release_shows_the_model_as_for_any_setting(cx: &mut Te
 #[gpui_kit::test]
 fn a_moved_part_is_chosen_and_framed_where_it_is_seen(cx: &mut TestAppContext) {
     let (mut bench, _) = door(cx);
-    let leaf = bench.leaf_row();
+    let leaf = bench.leaf();
     // The door closes from wide open, in two seconds.
     bench.presses("motion-close-play");
     bench.pass(16);
@@ -587,12 +589,12 @@ fn a_moved_part_is_chosen_and_framed_where_it_is_seen(cx: &mut TestAppContext) {
     bench.cx.simulate_click(at, Modifiers::none());
     for _ in 0..100 {
         bench.pass(16);
-        if bench.rows_chosen() == [leaf] {
+        if bench.parts_chosen() == [leaf] {
             break;
         }
         thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(bench.rows_chosen(), [leaf]);
+    assert_eq!(bench.parts_chosen(), [leaf]);
     // Alone, it is framed where it is now.
     let now = bench.leaf_middle();
     bench.press("o");
