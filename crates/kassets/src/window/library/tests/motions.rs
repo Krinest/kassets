@@ -363,16 +363,12 @@ fn a_play_waits_for_its_movement_to_be_noted(cx: &mut TestAppContext) {
     let (mut bench, _) = trusted(&[("door.luau", &text)], cx);
     bench.cx.simulate_resize(size(px(1500.0), px(1200.0)));
     bench.wait("the model", |bench| bench.draws() > 0);
-    for _ in 0..10 {
-        bench.pass(16);
-    }
-    bench.tap("p");
-    for _ in 0..20 {
-        bench.pass(16);
-    }
+    // Less than a second goes by.
+    bench.press("p");
     // In the list, nothing is noted before the model rests a second.
     assert_eq!(bench.noting("open"), Some(Noting::Waits));
-    assert!(bench.sees("motion-open-play"), "no button to play it");
+    let seen = ["parts-panel", "motion-open-line", "motion-open-play"].map(|id| bench.sees(id));
+    assert_eq!(seen, [true; 3], "the panel, the line, its button");
     bench.presses("motion-open-play");
     assert_eq!(bench.moved_by().as_deref(), Some("open"));
     bench.wait("the noting", |bench| {

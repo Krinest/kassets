@@ -274,6 +274,8 @@ impl ModelView {
         {
             self.marking.drawn = Drawn::default();
         }
+        // They are where the moment of this image puts the parts, not the one of the image before.
+        self.pose_card();
         let shown = self.marking.shown;
         let model = self.shown.as_ref().filter(|_| shown > 0.0)?;
         self.card.as_ref().filter(|card| card.has(model.id()))?;

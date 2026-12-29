@@ -1217,7 +1217,7 @@ impl ModelView {
         let part = self.guest_part(cut, seen.1);
         let growth = self.growth(self.now);
         let is_moved = self.is_setting_moved() || self.is_motion_played();
-        let moment = self.moment_now();
+        self.pose_card();
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;
         };
@@ -1226,10 +1226,6 @@ impl ModelView {
             return;
         }
         card.hold(id, is_moved);
-        let script = std::path::Path::new(&*model.file).file_name();
-        let script = script.map(|name| name.to_string_lossy().into_owned());
-        let moment = moment.as_ref().map(|(noted, seconds)| (noted, *seconds));
-        card.pose(id, moment, &script.unwrap_or_default());
         let looks = match self.comparing.is_on() {
             true => self.trials.as_opened(),
             false => self.choosing.looks().or_else(|| self.trials.looks()),

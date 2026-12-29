@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::mem;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -128,6 +129,23 @@ impl ModelView {
         let moment = (held.1.clone(), held.2);
         self.motions.by_hand = Some(held);
         Some(moment)
+    }
+
+    /// The scene on the card shows the moment of this image, before anything reads where its parts
+    /// are. Once per image changes nothing.
+    pub(super) fn pose_card(&mut self) {
+        let moment = self.moment_now();
+        let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
+            return;
+        };
+        let id = model.id();
+        if !card.has(id) {
+            return;
+        }
+        let script = Path::new(&*model.file).file_name();
+        let script = script.map(|name| name.to_string_lossy().into_owned());
+        let moment = moment.as_ref().map(|(noted, seconds)| (noted, *seconds));
+        card.pose(id, moment, &script.unwrap_or_default());
     }
 
     /// How far a movement played since then is, evenly, as in an export.
