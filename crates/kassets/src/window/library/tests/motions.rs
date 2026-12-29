@@ -3,6 +3,7 @@
 //! test.
 
 use gpui_kit::{Modifiers, MouseButton, px, size};
+use kassets_core::glam::Vec3;
 use kassets_render::Noting;
 
 use super::exports::width_of;
@@ -129,6 +130,19 @@ impl Bench {
         (self.cx).simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
         self.cx.run_until_parked();
         self.settle();
+    }
+
+    /// Where the handle is in the model, as the picture shows it.
+    fn handle(&self) -> Vec3 {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            let shown = view.shown().expect("a model");
+            let parts = &shown.read.as_ref().expect("read").model.parts;
+            let object = parts.iter().position(|part| part.name == "handle");
+            let object = object.expect("the handle");
+            let moved = view.card().and_then(|card| card.moved(shown.id(), object));
+            moved.unwrap_or(parts[object].world).w_axis.truncate()
+        })
     }
 
     fn marks_now(&self) -> Drawn {
@@ -361,10 +375,11 @@ fn a_play_waits_for_its_movement_to_be_noted(cx: &mut TestAppContext) {
         "make = function(s)\n        local sum = 0\n        for i = 1, 20000000 do sum += i end\n";
     let text = DOOR.replace("make = function(s)\n", work);
     let (mut bench, _) = trusted(&[("door.luau", &text)], cx);
-    bench.cx.simulate_resize(size(px(1500.0), px(1200.0)));
     bench.wait("the model", |bench| bench.draws() > 0);
-    // Less than a second goes by.
+    // Less than a second goes by: the panel is open, and has room for all of it.
     bench.press("p");
+    bench.cx.simulate_resize(size(px(1500.0), px(1200.0)));
+    bench.pass(16);
     // In the list, nothing is noted before the model rests a second.
     assert_eq!(bench.noting("open"), Some(Noting::Waits));
     let seen = ["parts-panel", "motion-open-line", "motion-open-play"].map(|id| bench.sees(id));
@@ -398,17 +413,21 @@ fn points_and_pivots_follow_what_moves(cx: &mut TestAppContext) {
     assert!(bench.moment().is_some());
     let posed = bench.point_named("handle").at;
     assert!(apart(posed, at_rest) > 10.0, "it did not move");
+    let (handle, looks) = (bench.handle(), bench.looks());
     let model = bench.reading();
     bench.lets_go("open", 0.5);
     bench.rests();
     assert_eq!(bench.moment(), None);
     assert_ne!(bench.reading(), model, "{:?}", bench.pictures());
+    // As near as the movement was noted.
     let made = bench.point_named("handle").at;
     assert!(
-        apart(posed, made) < 1.0,
-        "{} pixels away: {at_rest:?} {posed:?} {made:?}, {}",
+        handle.distance(bench.handle()) < 2e-3,
+        "{handle} {}, {} pixels away: {at_rest:?} {posed:?} {made:?}, {}, {looks:?} {:?}",
+        bench.handle(),
         apart(posed, made),
         bench.number("open"),
+        bench.looks(),
     );
     // Still on a moment of its movement, the pivot of the handle is with its point.
     bench.presses("motion-open-line");
