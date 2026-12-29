@@ -163,8 +163,8 @@ pub struct Solid {
 /// What is known of how a shape was made, that its triangles do not say.
 #[derive(Clone, Debug, Default)]
 struct Made {
-    /// It is a `turned`: its axis is its own Y.
-    is_turned: bool,
+    /// It is a `turned` of that many sides: its axis is its own Y.
+    turned: Option<usize>,
     /// A function moved its points: a sign would no longer lie on its picture as an image does.
     is_bent: bool,
     /// Where each of its signs lies on its picture, by their numbers.
@@ -359,7 +359,7 @@ impl Solid {
         // Its top goes along the axis of a turned shape, or towards +Y, or towards -Z on a face that
         // looks up or down: in the world, as the shape is now.
         let mut ups = Vec::with_capacity(3);
-        if self.made.is_turned {
+        if self.made.turned.is_some() {
             ups.push(DVec3::Y);
         }
         ups.extend([DVec3::Y, DVec3::NEG_Z].map(|way| place.direction_back(way)));
@@ -370,7 +370,7 @@ impl Solid {
             turn: place::sin_cos(turn),
             ups,
             mirrored: place.is_mirrored(),
-            turned: self.made.is_turned,
+            turned: self.made.turned,
             mark,
         };
         let (mesh, frame) = sign::lay(mesh, &asked, budget)?;
@@ -645,4 +645,44 @@ fn not_negative(what: fmt::Arguments<'_>, v: f64) -> Result<f64, Refusal> {
         return Err(Refusal::new(format!("{what} is {v}: it is never under 0")));
     }
     Ok(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::skin::FACES_MADE;
+    use super::*;
+
+    #[test]
+    fn the_budget_is_taken_before_the_faces_of_a_shape_are_made() {
+        let line = [
+            [0.0, 0.0, 0.0],
+            [0.2, 0.0, 0.0],
+            [0.2, 0.4, 0.0],
+            [0.0, 0.4, 0.0],
+        ];
+        let shape = turned(&line, None, Detail::Fine, &mut Budget::default()).unwrap();
+        let small = || Budget {
+            triangles: 10,
+            ..Budget::default()
+        };
+        let before = FACES_MADE.with(std::cell::Cell::get);
+
+        let asked = Sign {
+            point: [0.0, 0.2, 0.2],
+            way: [0.0, 0.0, 1.0],
+            size: [0.1, 0.1],
+            turn: 0.0,
+        };
+        let mut budget = small();
+        assert!(shape.sign(asked, &mut budget).unwrap_err().over_budget);
+        let mut budget = small();
+        assert!(shape.divided(0.5, &mut budget).unwrap_err().over_budget);
+        assert_eq!(budget, small(), "nothing is taken");
+        assert_eq!(FACES_MADE.with(std::cell::Cell::get), before);
+
+        // Laid, they are made.
+        let laid = shape.sign(asked, &mut Budget::default());
+        assert!(laid.is_ok());
+        assert!(FACES_MADE.with(std::cell::Cell::get) > before);
+    }
 }

@@ -34,6 +34,9 @@ const AT_CORNER: f64 = 2.0 * ON;
 const FLAT: f64 = 1e-9;
 /// Under this, twice the area of a triangle in square metres, it has none.
 const NO_AREA: f64 = 1e-12;
+/// Thinner than this, in metres, a piece of a face is flat once it is written in a file: a 32-bit
+/// number keeps a micrometre up to 8 m from the origin.
+const HOLD: f64 = 1e-6;
 /// The lines that each corner of the rectangle is on, from its upper right one the other way to a
 /// clock: 0 is its right, 1 its left, 2 its top and 3 its bottom.
 const CORNERS: [u8; 4] = [0b0101, 0b0110, 0b1010, 0b1001];
@@ -51,8 +54,8 @@ pub(super) struct Asked {
     pub ups: Vec<DVec3>,
     /// Whether the place of the shape is that of a mirror: its right is then the other way.
     pub mirrored: bool,
-    /// Whether the shape is a `turned`, round its own Y.
-    pub turned: bool,
+    /// Its number of sides, when the shape is a `turned`, round its own Y.
+    pub turned: Option<usize>,
     /// That of its faces.
     pub mark: u32,
 }
@@ -456,22 +459,9 @@ fn axes(
     asked: &Asked,
 ) -> Result<(DVec2, DVec2), Refusal> {
     let normal = face.area.normalize();
-    let up = asked
-        .ups
-        .iter()
-        .find(|way| normal.dot(way.normalize()).abs() <= ALONG)
-        .copied()
-        .unwrap_or(DVec3::Y);
-    let up = (up - normal * normal.dot(up)).normalize();
-    let mut right = up.cross(normal);
-    if asked.mirrored {
-        right = -right;
-    }
-    let (sin, cos) = asked.turn;
-    let (up, right) = (up * cos - right * sin, right * cos + up * sin);
-
     let [a, b, c] = face.points.map(|at| mesh.points[at as usize]);
-    let [p, q, r] = face.spots.map(|at| mesh.vertices[at as usize].uv);
+    let corners = face.spots.map(|at| mesh.vertices[at as usize]);
+    let [p, q, r] = corners.map(|vertex| vertex.uv);
     let (one, other) = (b - a, c - a);
     let (oo, ot, tt) = (one.dot(one), one.dot(other), other.dot(other));
     let det = oo * tt - ot * ot;
@@ -480,13 +470,50 @@ fn axes(
         let (k, l) = ((tt * x - ot * y) / det, (oo * y - ot * x) / det);
         (q - p) * k + (r - p) * l
     };
-    let round = if asked.turned {
-        ring_scale(mesh, face, shares)
-    } else {
-        1.0
+    let (sin, cos) = asked.turn;
+    let around: f64 = corners
+        .iter()
+        .zip(shares)
+        .map(|(vertex, share)| vertex.around * share)
+        .sum();
+    let (right, up) = match asked.turned {
+        Some(sides) if around > 0.0 => {
+            // Round a turned shape, the picture is laid by its rings: V along the axis, and U as long
+            // on each ring, from side to side. Its top is along V alone, and a metre across is what
+            // the picture has for the ring through the point: a triangle of a face would lean, its
+            // picture laid on one of its two rings.
+            let up = (DVec3::Y - normal * normal.y).normalize();
+            let mut right = up.cross(normal);
+            if asked.mirrored {
+                right = -right;
+            }
+            let at = a * shares[0] + b * shares[1] + c * shares[2];
+            let out = DVec2::new(normal.x, normal.z);
+            // From the axis to the plane of the face, at the height of the point.
+            let near = DVec2::new(at.x, at.z).dot(out).abs() / out.length();
+            let sides = sides as f64;
+            let ring = 2.0 * sides * near * (std::f64::consts::PI / sides).tan();
+            let across = around / ring;
+            let right = DVec2::new(across.copysign(on_picture(right).x), 0.0);
+            let up = DVec2::new(0.0, on_picture(up).y);
+            (right * cos + up * sin, up * cos - right * sin)
+        }
+        _ => {
+            let up = asked
+                .ups
+                .iter()
+                .find(|way| normal.dot(way.normalize()).abs() <= ALONG)
+                .copied()
+                .unwrap_or(DVec3::Y);
+            let up = (up - normal * normal.dot(up)).normalize();
+            let mut right = up.cross(normal);
+            if asked.mirrored {
+                right = -right;
+            }
+            let (up, right) = (up * cos - right * sin, right * cos + up * sin);
+            (on_picture(right), on_picture(up))
+        }
     };
-    let scaled = |way: DVec2| DVec2::new(way.x * round, way.y);
-    let (right, up) = (scaled(on_picture(right)), scaled(on_picture(up)));
     let whole = right.perp_dot(up).abs();
     // Not a number either, on a face of no area.
     if !whole.is_finite() || whole <= FLAT * right.length() * up.length() {
@@ -495,25 +522,20 @@ fn axes(
     Ok((right, up))
 }
 
-/// Round a turned shape, the picture is laid by the mean of its rings: U is as long on each of them,
-/// and is longer than the surface where it is narrower. A face has that of the ring of one of its
-/// sides: how much more there is at the point, by their distances to the axis.
-fn ring_scale(mesh: &Mesh, face: &Face, shares: [f64; 3]) -> f64 {
-    let out = |point: u32| {
-        let at = mesh.points[point as usize];
-        DVec2::new(at.x, at.z).length()
+/// Whether two vertices are one for the picture: the same place on it, what goes round there and the
+/// same normal, to the last bit. A point on the axis of a turned shape has one for each side.
+fn same(mesh: &Mesh, one: u32, other: u32) -> bool {
+    let bits = |at: u32| {
+        let vertex = &mesh.vertices[at as usize];
+        let uv = vertex.uv.to_array().map(f64::to_bits);
+        let normal = vertex.normal.to_array().map(f64::to_bits);
+        (uv, normal, vertex.around.to_bits())
     };
-    for side in 0..3 {
-        let (next, other) = ((side + 1) % 3, (side + 2) % 3);
-        let [a, b] = [side, next].map(|corner| mesh.vertices[face.spots[corner] as usize]);
-        if a.around > 0.0 && a.uv.y == b.uv.y && a.uv.x != b.uv.x {
-            let ring = out(face.points[side]);
-            let here =
-                (shares[side] + shares[next]) * ring + shares[other] * out(face.points[other]);
-            return if here > 0.0 { ring / here } else { 1.0 };
-        }
-    }
-    1.0
+    one == other || bits(one) == bits(other)
+}
+
+fn same_side(mesh: &Mesh, one: (u32, u32), other: (u32, u32)) -> bool {
+    same(mesh, one.0, other.0) && same(mesh, one.1, other.1)
 }
 
 /// The face and the side that each side of a face meets going the other way, by its two points.
@@ -539,10 +561,10 @@ fn across(
     let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
     let twin = *twins.get(&(q, p))?;
     let (other, at) = (&mesh.faces[twin / 3], twin % 3);
-    let same = other.spots[at] == face.spots[(side + 1) % 3]
-        && other.spots[(at + 1) % 3] == face.spots[side]
+    let is_same = same(mesh, other.spots[at], face.spots[(side + 1) % 3])
+        && same(mesh, other.spots[(at + 1) % 3], face.spots[side])
         && other.mark == face.mark;
-    same.then_some(twin / 3)
+    is_same.then_some(twin / 3)
 }
 
 /// The faces that the picture goes on to from the one a sign is laid on, without a seam.
@@ -599,8 +621,12 @@ impl Layer<'_> {
                     Entry::Vacant(new) => {
                         new.insert((spots, mets));
                     }
-                    // Both sides of a seam would be under the sign.
-                    Entry::Occupied(known) if known.get().0 != spots => return Err(doubt()),
+                    // Both sides of the seam are under the sign: it goes all round.
+                    Entry::Occupied(known) if !same_side(mesh, known.get().0, spots) => {
+                        return Err(Refusal::new(
+                            "it goes all round the shape and meets itself: make it a little narrower",
+                        ));
+                    }
                     Entry::Occupied(_) => {}
                 }
             }
@@ -756,7 +782,7 @@ impl Layer<'_> {
                 continue;
             };
             let mine = (face.spots[low], face.spots[high]);
-            let is_met = is_own && mine == spots;
+            let is_met = is_own && same_side(self.mesh, mine, spots);
             let start = ring.len();
             for met in mets {
                 let point = self.node_point(key, met);
@@ -767,7 +793,8 @@ impl Layer<'_> {
                     1.0 - met.share
                 };
                 let mut place = at[corner].lerp(at[next], share);
-                if is_met {
+                // A corner of the rectangle found on a side is on it, as its point is.
+                if is_met && matches!(met.at, Where::Line(_)) {
                     place = self.outline.onto(place, met.lines);
                 }
                 ring.push(Piece {
@@ -947,7 +974,8 @@ impl Layer<'_> {
         Ok(())
     }
 
-    /// Each side of what was made has the same side the other way, or is where the shape ends.
+    /// Each side of what was made has the same side the other way, or is where the shape ends, and
+    /// each piece is thick enough for a file.
     fn check(&self, made: &[Face], new: &[usize]) -> Result<(), Refusal> {
         let mut sides: HashMap<(u32, u32), u32> = HashMap::with_capacity(made.len() * 3);
         for face in made {
@@ -958,6 +986,12 @@ impl Layer<'_> {
         }
         for &index in new {
             let face = &made[index];
+            let corners = face.points.map(|point| self.points[point as usize]);
+            let [a, b, c] = corners;
+            let longest = a.distance(b).max(b.distance(c)).max(c.distance(a));
+            if (b - a).cross(c - a).length() < HOLD * longest {
+                return Err(too_thin(corners));
+            }
             for side in 0..3 {
                 let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
                 let is_met = sides.contains_key(&(q, p)) || self.rims.contains(&(p, q));
@@ -968,6 +1002,26 @@ impl Layer<'_> {
         }
         Ok(())
     }
+}
+
+/// Why a piece of a face that a file would hold flat is refused: how far from the point of its
+/// narrowest corner the outline has to pass to leave one thick enough, or it passes on it.
+fn too_thin(corners: [DVec3; 3]) -> Refusal {
+    let angle = |at: usize| {
+        let [here, one, other] = [0, 1, 2].map(|step| corners[(at + step) % 3]);
+        (one - here).angle_between(other - here)
+    };
+    let narrowest = angle(0).min(angle(1)).min(angle(2));
+    let far = HOLD / narrowest.sin();
+    if !far.is_finite() {
+        return doubt();
+    }
+    // To a tenth of a millimetre above.
+    let far = Said((far * 1e4).ceil() / 1e4);
+    Refusal::new(format!(
+        "it leaves a piece of a face too thin for a file near a point of the shape: its outline \
+         should pass {far} m or more from that point, or on it"
+    ))
 }
 
 /// A triangle of a piece of a face, turned as the face is. A side is round where it is on a side of

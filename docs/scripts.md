@@ -474,17 +474,23 @@ for `width`. Its middle is where the line from `point` along `way` meets the sha
   goes along the axis of a turned shape, else up, else away on a face that looks up or down; `turn`, in degrees, turns
   it the other way to a clock as it is seen.
 - **Its width and its height are those of the surface where it is laid.** Around a turned shape that gets wider or
-  narrower under it, a bottle or a pot, the sign gets wider or narrower there with it.
+  narrower under it, a bottle or a pot, the sign gets wider or narrower there with it, its top along the axis. There,
+  the picture of each face between two rings is laid as two triangles, each in the metres of one ring: the sign is
+  as wide as asked over the faces it covers whole, and over those it covers in part, wider or narrower by a quarter of
+  the difference between the widths of a face on these two rings at most. A 3 cm sign on a pot of six sides, of 12 cm
+  radius at its foot and 7 cm at its top, is 3.5 cm wide at its middle; more sides or more rings bring it nearer.
 - **Its material is that of the faces under it**, with the image for colour, on a second set of coordinates, and it
-  hides what is under them: it is opaque even on a glass or a cutout, and only its relief, roughness and metal are
-  those of the surface. Without `picture` in `ka.model`, its alpha is not looked at, and an export says so. A model
-  that asks for one picture with a sign is not laid yet, and it is said.
+  hides what is under them: it is opaque even on a glass or a cutout, gives off no light even on a `glow`, and only
+  its relief, roughness and metal are those of the surface. Without `picture` in `ka.model`, its alpha is not looked
+  at, and an export says so. A model that asks for one picture with a sign is not laid yet, and it is said.
 - **It may lie along an edge**, as high as a drum or as wide as a face, or beside another sign: the faces across take
   the same points there, and keep their material, their normals and their picture.
 - **It is refused with a sentence** where it would not be one piece: over an edge, over the seam where the picture of
   the shape starts, over another sign, out of the shape. A shape is signed before [`:warp`](#a-shape-divided), which
   bends the sign with the rest; a shape bent already is refused. An outline that passes nearer than a hundredth of a
-  millimetre to a point of the faces, without being on it, is refused too: a millimetre further, it is laid.
+  millimetre to a point of the faces is taken to pass on it. One that would leave a piece of a face thinner than a
+  micrometre, which a file would hold flat, is refused with how far from the point there it has to pass. A label all
+  round a shape that is not as high as it meets itself at the seam: it is refused, a little narrower it is laid.
 - A run lays 1,000 signs at most. A sign takes as many triangles of the budget as the shape has, before its faces are
   made, and 18 for each face its outline crosses or touches.
 
