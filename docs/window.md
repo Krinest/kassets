@@ -379,8 +379,9 @@ control that its limits allow. Nothing chosen is the whole model: they are in si
   noted, at each image. Of several movements along one setting, the first whose ends hold the value is taken. The
   same goes for the keys or the wheel held on its slider, and for the setting played over its range. Once the hand
   is off, the value is tried as above and the script runs once: its model takes the place of the moment, without
-  a jump, nor another place between, and the eyes stay. Past an end, or as long as the movement is not noted, the
-  script follows the hand as above, and one turns into the other in the middle of a drag.
+  a jump, nor another place between, and the eyes stay. A value that the script refuses then leaves the last good
+  model, at rest, as for any setting. Past an end, or as long as the movement is not noted, the script follows the
+  hand as above, and one turns into the other in the middle of a drag.
 - **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
   `Not kept`, one gesture is one step of the history, and only `Keep` writes it in a file, a variant. A variant
   is seen with its own settings, also when it is only pointed at, in the small pictures of the list, and in the
@@ -462,12 +463,15 @@ the button that plays it again and again. The section is there only for a script
 - **Gone along by hand, it stays on the moment where it is let go**: nothing moves then, and the light is the exact
   one of that moment.
 - **Nothing of it runs the script**: what is shown are the places that were noted. The points and the pivot over
-  the picture follow what moves, and so do the outline and the zones. The distances and the numbers of the panel
+  the picture follow what moves, and so do the outline and the zones. A click, a zone under the pointer, `Alone`,
+  `Centre` and the views find a part where the picture shows it. The distances and the numbers of the panel
   stay those of the model at rest.
 - **Stopped, the model is at rest again, as it is made**: by its button, Escape, another model, a change of any
   setting, or a script that is saved.
 - **It is looked at, and never kept**, as a setting that is played: no trial, no dot on the tab, no history, and
-  neither an export nor a picture that is saved has it. The slider of its setting shows the value it goes by.
+  neither an export nor a picture that is kept has it: the small ones of the list and of the variants, and those
+  of the question of a tab, are drawn from the model as it is made. The slider of its setting shows the value it
+  goes by, written to its step as a hand writes it; the model is not rounded.
 - **They are noted once the model rests**: at once in a tab, after a second for a model chosen in the list, never
   for one that is only gone through, nor for a model beside it. One that is asked to be played is noted at once;
   until then its button waits, with the sign of what is on its way, and it is played as soon as it is noted.
@@ -1113,6 +1117,8 @@ turns around.
   closer by hand, it stays where it is instead, and `Centre` puts it back in the middle. At eye level
   it always comes back, and its distance is never changed.
 - Another part that is chosen brings out a model that was moved under the list.
+- A shape that a hand gives to the model only moves it further out, never back: once the hand is off, the picture
+  does not slide under the eyes.
 - The second of two fast clicks is for what was under the first one, even when the model leaves.
 - What is kept until the next start is the camera without the slide.
 
