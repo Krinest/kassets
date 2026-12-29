@@ -8,7 +8,7 @@ use kassets_core::distances::Distances;
 use kassets_core::export::one::{self, Drawn, SETS};
 use kassets_core::export::painting::{self, Painted, Run};
 use kassets_core::glam::{Affine2, DVec2, Mat4, Vec2, Vec3};
-use kassets_core::layout::{Asked, Layout, Picture};
+use kassets_core::layout::{Asked, Layout, Picture, Signs};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
@@ -102,11 +102,12 @@ fn asked(density: u32) -> Asked {
 }
 
 fn paint(model: &Model, density: u32, numbers: &BTreeMap<String, f32>) -> (Picture, Painted) {
-    let picture = Picture::of(model, asked(density));
+    let picture = Picture::of(model, asked(density), &Signs::new());
     let runs = [Run {
         model,
         islands: 0..picture.islands.len(),
         numbers,
+        signs: &Signs::new(),
     }];
     let painted = painting::paint(&runs, &picture, &Limits::default(), &|| true);
     (picture, painted.unwrap_or_else(|why| panic!("{why}")))
@@ -151,7 +152,7 @@ fn the_sets_are_the_picture_the_distances_the_metres() {
     surface.uv_sets[0].extend([Vec2::new(0.0, 0.0), Vec2::new(0.0, side)]);
     surface.triangles.extend([[1, 4, 5], [1, 5, 2]]);
     let model = model(vec![surface], vec![plain("paint", Vec3::ONE)], Vec::new());
-    let picture = Picture::of(&model, asked(64));
+    let picture = Picture::of(&model, asked(64), &Signs::new());
     let laid = layout(&picture);
     let distances = Distances::of(&[&model], asked(64), &|| true).unwrap();
     let setting = &distances.settings[0];
@@ -531,7 +532,7 @@ fn a_picture_too_large_halves_its_density() {
     }
     let stripes = picture(4, 4, |x, _| [x as u8 * 60; 3]);
     let model = model(vec![board], vec![textured("oak", 0, 1.0)], vec![stripes]);
-    let picture = Picture::of(&model, asked(512));
+    let picture = Picture::of(&model, asked(512), &Signs::new());
     assert_eq!(picture.asked.density, 256);
     assert_eq!(picture.halved_from, Some(512));
     assert!(layout(&picture).width <= 8192);
@@ -539,7 +540,7 @@ fn a_picture_too_large_halves_its_density() {
         picture.halved("board").as_deref(),
         Some("board: painted at 256 texels by metre, not 512: 8192 is the most on a side")
     );
-    let fits = Picture::of(&model, asked(256));
+    let fits = Picture::of(&model, asked(256), &Signs::new());
     assert_eq!(fits.halved_from, None);
     assert_eq!(fits.halved("board"), None);
     assert_eq!(fits.layout, picture.layout);
@@ -551,12 +552,13 @@ fn paint_within(
     density: u32,
     limits: &Limits,
 ) -> (Picture, Result<Painted, String>) {
-    let picture = Picture::of(model, asked(density));
+    let picture = Picture::of(model, asked(density), &Signs::new());
     let numbers = BTreeMap::new();
     let runs = [Run {
         model,
         islands: 0..picture.islands.len(),
         numbers: &numbers,
+        signs: &Signs::new(),
     }];
     let painted = painting::paint(&runs, &picture, limits, &|| true);
     (picture, painted)

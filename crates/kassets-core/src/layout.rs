@@ -9,14 +9,16 @@
 //! machine.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt;
 use std::ops::Range;
+use std::path::PathBuf;
 
 use glam::{DVec2, Vec2};
+use sha2::{Digest, Sha256};
 
 use crate::checks::maps;
-use crate::model::{Material, Model};
+use crate::model::{Material, Model, Surface};
 use crate::solids::grouped;
 
 /// Around each island, in texels: what comes next on its surface.
@@ -72,11 +74,29 @@ pub struct Asked {
 /// How many texels a metre of an island has.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Texels {
-    /// So many: those of the model, or those of a sign.
+    /// So many: those of the model.
     ByMetre(f64),
     /// Its material has no picture: it is one colour, and its islands share one block.
     Plain,
+    /// It is a sign, laid in the pixels of its image: so many texels a pixel. 1, but in a picture whose
+    /// texels were halved.
+    ByPixel(f64),
 }
+
+/// The image that a material of a model lays with `:sign`, over the material it lies on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Signed {
+    pub image: PathBuf,
+    /// Its pixels, across and down.
+    pub pixels: [u32; 2],
+    /// The material it lies on, which shows where the image is seen through and around it: None for
+    /// the neutral one.
+    pub under: Option<usize>,
+}
+
+/// The materials of a model that lay an image, by their index. Their faces have the place on the image
+/// as their second set of coordinates.
+pub type Signs = BTreeMap<usize, Signed>;
 
 /// Triangles of one surface that share their corners: a piece of it, laid flat in metres by the
 /// script.
@@ -93,10 +113,26 @@ pub struct Island {
     /// first, and the rank of another as it comes. The same key painted the same way, at the same
     /// metres, is the same texels: see [`Contents`](crate::export::painting::Contents).
     pub painted: u32,
-    /// Its rectangle in metres, in the first set of coordinates.
+    /// Its rectangle in metres, in the first set of coordinates. That of a sign is in the pixels of its
+    /// image, the whole of it: from 0 to its pixels across and down.
     pub low: Vec2,
     pub high: Vec2,
     pub texels: Texels,
+    /// For a sign, a number of the places of its corners on the surface and on the image: two of one
+    /// number are painted the same, what shows under them too. 0 for another island.
+    pub same: u64,
+}
+
+impl Island {
+    /// Where a corner of its surface is in what it is laid by: its metres, or the pixels of the image of
+    /// a sign.
+    pub fn spot(&self, surface: &Surface, corner: u32) -> Vec2 {
+        let at = corner as usize;
+        match self.texels {
+            Texels::ByPixel(_) => surface.uv_sets[1][at] * self.high,
+            Texels::ByMetre(_) | Texels::Plain => surface.uv_sets[0][at],
+        }
+    }
 }
 
 /// Where an island lies: the texel of a place is its metres times `by_metre`, moved by `moved` whole
@@ -188,8 +224,9 @@ pub struct Rectangle<'a> {
 }
 
 impl Picture {
-    pub fn of(model: &Model, asked: Asked) -> Self {
-        Self::laid(asked, islands(model, asked))
+    /// Of a model whose materials `signs` lay an image.
+    pub fn of(model: &Model, asked: Asked, signs: &Signs) -> Self {
+        Self::laid(asked, islands(model, asked, signs))
     }
 
     /// Of the islands of one model, or of several runs of its script: all are shown. When they need
@@ -200,7 +237,7 @@ impl Picture {
         while matches!(layout, Err(NotLaid::TooLarge)) && asked.density > 1 {
             asked.density /= 2;
             for island in &mut islands {
-                if let Texels::ByMetre(by_metre) = &mut island.texels {
+                if let Texels::ByMetre(by_metre) | Texels::ByPixel(by_metre) = &mut island.texels {
                     *by_metre /= 2.0;
                 }
             }
@@ -215,13 +252,28 @@ impl Picture {
         }
     }
 
-    /// Says that the texels by metre were halved, of a model of this name.
+    /// Says that the texels by metre were halved, of a model of this name, and which signs are no more
+    /// pixel for pixel.
     pub fn halved(&self, name: &str) -> Option<String> {
         let wanted = self.halved_from?;
-        Some(format!(
+        let mut said = format!(
             "{name}: painted at {} texels by metre, not {wanted}: {LONGEST} is the most on a side",
             self.asked.density
-        ))
+        );
+        let mut signs = BTreeSet::new();
+        for island in &self.islands {
+            if let Texels::ByPixel(by_pixel) = island.texels {
+                let [across, down] = [island.high.x, island.high.y].map(|it| it as u32);
+                let texels = |pixels: u32| (f64::from(pixels) * by_pixel).ceil() as u32;
+                signs.insert((&island.material, across, down, texels(across), texels(down)));
+            }
+        }
+        for (material, across, down, wide, high) in signs {
+            said.push_str(&format!(
+                "; the sign {material} of {across} x {down} pixels has {wide} x {high} texels"
+            ));
+        }
+        Some(said)
     }
 
     /// A picture that is not laid, for this reason.
@@ -260,7 +312,8 @@ impl Picture {
         let islands = self.islands[self.shown.clone()].iter();
         let dense = islands.filter_map(|island| match island.texels {
             Texels::ByMetre(by_metre) => Some(((island.mesh, island.surface), by_metre)),
-            Texels::Plain => None,
+            // `density` does not judge a sign: it has the texels of its image.
+            Texels::Plain | Texels::ByPixel(_) => None,
         });
         dense.collect()
     }
@@ -277,8 +330,9 @@ impl Picture {
 
 /// The islands of the parts of a model that a script made, whose first set of coordinates is in
 /// metres. A mesh that no part shows has none, and one that several show has them once. They come in
-/// the order of the meshes, of their surfaces, and of their first triangles.
-pub fn islands(model: &Model, asked: Asked) -> Vec<Island> {
+/// the order of the meshes, of their surfaces, and of their first triangles. Those of `signs` are laid
+/// in the pixels of their images.
+pub fn islands(model: &Model, asked: Asked, signs: &Signs) -> Vec<Island> {
     let mut shown = vec![false; model.meshes.len()];
     for part in &model.parts {
         if let Some(mesh) = part.mesh
@@ -296,15 +350,22 @@ pub fn islands(model: &Model, asked: Asked) -> Vec<Island> {
             let Some(spots) = surface.uv_sets.first() else {
                 continue;
             };
+            let signed = surface.material.and_then(|at| signs.get(&at));
+            let signed = signed.filter(|_| surface.uv_sets.len() > 1);
             let material = surface.material.and_then(|at| model.materials.get(at));
             let texels = match material {
+                _ if signed.is_some() => Texels::ByPixel(1.0),
                 Some(material) if maps(material).next().is_some() => {
                     Texels::ByMetre(f64::from(asked.density))
                 }
                 _ => Texels::Plain,
             };
             let material = material.map_or_else(String::new, Material::key);
-            let count = spots.len().min(surface.positions.len());
+            let mut count = spots.len().min(surface.positions.len());
+            if signed.is_some() {
+                count = count.min(surface.uv_sets[1].len());
+            }
+            let first = found.len();
             let is_whole = |triangle: &[u32; 3]| triangle.iter().all(|&c| (c as usize) < count);
             let mut parent: Vec<u32> = (0..count as u32).collect();
             for triangle in surface.triangles.iter().filter(|it| is_whole(it)) {
@@ -329,6 +390,7 @@ pub fn islands(model: &Model, asked: Asked) -> Vec<Island> {
                         low: Vec2::INFINITY,
                         high: Vec2::NEG_INFINITY,
                         texels,
+                        same: 0,
                     });
                 }
                 let island = &mut found[of_root[top]];
@@ -345,9 +407,39 @@ pub fn islands(model: &Model, asked: Asked) -> Vec<Island> {
                     }
                 }
             }
+            if let Some(signed) = signed {
+                for island in &mut found[first..] {
+                    signed_island(island, surface, signed);
+                }
+            }
         }
     }
     found
+}
+
+/// A sign has the whole of its image, a pixel to a texel, wherever its corners are on it: a texel is
+/// never between two pixels. Its number is that of the places of its corners, on the surface and on the
+/// image, in the order of its triangles.
+fn signed_island(island: &mut Island, surface: &Surface, signed: &Signed) {
+    let [across, down] = signed.pixels.map(|it| it as f32);
+    let has_number = island.low.is_finite();
+    island.low = if has_number { Vec2::ZERO } else { Vec2::NAN };
+    island.high = Vec2::new(across, down);
+    let mut said = Sha256::new();
+    for &t in &island.triangles {
+        for corner in surface.triangles[t as usize] {
+            for set in &surface.uv_sets[..2] {
+                let spot = set[corner as usize];
+                said.update(spot.x.to_bits().to_le_bytes());
+                said.update(spot.y.to_bits().to_le_bytes());
+            }
+        }
+    }
+    let number = said.finalize();
+    let mut first = [0; 8];
+    first.copy_from_slice(&number[..8]);
+    // Never 0, which is no sign.
+    island.same = u64::from_le_bytes(first).max(1);
 }
 
 fn root(parent: &mut [u32], mut at: u32) -> u32 {
@@ -396,6 +488,8 @@ struct Own<'a> {
     start: [i64; 2],
     /// The bits of its texels by metre, which are above 0: their order is that of the numbers.
     by_metre: u64,
+    /// That of a sign: only the same sign lies in its texels.
+    same: u64,
 }
 
 /// Islands with texels of their own, by their material and what it paints, their texels by metre
@@ -420,7 +514,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
     let mut found = Vec::with_capacity(islands.len());
     for island in islands {
         let texelled = match island.texels {
-            Texels::ByMetre(by_metre) => {
+            Texels::ByMetre(by_metre) | Texels::ByPixel(by_metre) => {
                 if !(by_metre > 0.0 && by_metre.is_finite()) {
                     return Err(NotLaid::TooFar);
                 }
@@ -436,6 +530,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
                     is_plain: false,
                     start,
                     by_metre: by_metre.to_bits(),
+                    same: island.same,
                 };
                 Texelled {
                     by_metre,
@@ -463,6 +558,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
                     is_plain: true,
                     start: [0, 0],
                     by_metre: 0,
+                    same: 0,
                 };
                 Texelled {
                     by_metre,
@@ -496,6 +592,7 @@ pub fn lay(islands: &[Island]) -> Result<Layout, NotLaid> {
     for at in order {
         let it = &found[at];
         if !it.own.is_plain
+            && it.own.same == 0
             && let Some(holder) = holder(&cells, &found, it)
         {
             own.entry(found[holder].own).or_default().push(at);
@@ -640,9 +737,9 @@ fn count_on(model: &Model, islands: &[Island], places: &[Place], layout: &Layout
     let mut looks = 0_u64;
     for (island, place) in islands.iter().zip(places) {
         let surface = &model.meshes[island.mesh].surfaces[island.surface];
-        let spots = &surface.uv_sets[0];
         for &t in &island.triangles {
-            let [a, b, c] = surface.triangles[t as usize].map(|at| place.of(spots[at as usize]));
+            let [a, b, c] =
+                surface.triangles[t as usize].map(|at| place.of(island.spot(surface, at)));
             let twice = (b - a).perp_dot(c - a);
             if twice == 0.0 {
                 continue;

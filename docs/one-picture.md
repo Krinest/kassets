@@ -297,9 +297,31 @@ A sign is then no more pixel for pixel, and `sign_texels` says it.
   around a `ka.turned`, along its axis. `turn` turns it by so many degrees, the other way to a clock as it is seen.
 - **The limit is `sign_texels`**: the smaller side of each sign, in texels, at least.
 
-What is laid today is the image, cut in the faces and drawn on a second set of coordinates. Not yet: a material in place
-of the image, the limit `sign_texels`, and the image pixel for pixel in the picture of the model. A model with a sign
-asks for no one picture yet, and it is said.
+In one picture:
+
+- **Its island has the texels of its image, pixel for pixel**: an image of 24 x 12 pixels is 24 x 12 texels, however
+  wide the sign is, at its own number by metre. Its faces read it in the first set of coordinates, a texel to a pixel:
+  nothing is resampled, and the image reads the right way, turned, round a drum and on a mirrored part, as it does
+  without one picture.
+- **Its margin is the material it lies on**, 4 texels of it at its metres there, as the margin of any island.
+- **Where the image is seen through, what is under it shows**: the colour of the image is mixed with that of the
+  material under it by its alpha, in light. Relief, roughness, metal and the number for the engine are those of the
+  surface under it, all over the sign. The sign is opaque: it gives the colour no alpha. A pixel opaque is written as
+  the file has it, and one not there at all is the material under it.
+- **What is under it is read at the metres of the surface**, as they are on its largest triangle. That is exact on a
+  flat face and round a shape as wide everywhere; round one whose radius changes under the sign, a pot, it may be a
+  little off, which shows only where the image is seen through.
+- **The same sign is one island**: two signs whose corners are at the same places on the surface and on the image, in
+  a mesh that several parts show or in two settings that share the picture, are the same texels. Another sign has
+  texels of its own, of the same image too: what shows under it may not be the same. It is the simpler of the two:
+  an image that is opaque could be shared, but each of its pixels would have to be looked at.
+- **`density` does not judge it.** When the picture is halved to fit, signs are halved with the rest, and the
+  sentence says each: `chair: painted at 256 texels by metre, not 512: 8192 is the most on a side; the sign number of
+  24 x 12 pixels has 12 x 6 texels`.
+- Its image is read as the pictures of the materials are, in the memory of the export. One that is no more the size it
+  had when the script ran is not painted, and it is said.
+
+Not yet: a material in place of the image, and the limit `sign_texels`.
 
 ## What was measured
 

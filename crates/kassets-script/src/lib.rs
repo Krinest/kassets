@@ -23,7 +23,7 @@ mod words;
 mod writing;
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -186,8 +186,8 @@ pub struct Made {
     /// What its materials are for the shader of an engine, by their keys: see
     /// [`Material::key`](kassets_core::model::Material::key). Those that say nothing are not there.
     pub numbers: BTreeMap<String, f32>,
-    /// The images that it lays with `:sign`, each once.
-    pub signs: BTreeSet<PathBuf>,
+    /// The images that it lays with `:sign`, by the materials of their faces.
+    pub signs: layout::Signs,
     pub took: Took,
 }
 

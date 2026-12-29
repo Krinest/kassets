@@ -14,6 +14,7 @@ fn island(material: &str, low: [f32; 2], high: [f32; 2], texels: Texels) -> Isla
         low: Vec2::from(low),
         high: Vec2::from(high),
         texels,
+        same: 0,
     }
 }
 

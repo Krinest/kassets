@@ -133,8 +133,10 @@ impl DistancesFacts {
 #[derive(Serialize)]
 struct IslandFacts {
     material: String,
-    /// None for a plain material, each of whose islands has its own to fit in its block.
+    /// None for a plain material, each of whose islands has its own to fit in its block, and for a sign.
     texels_by_metre: Option<f64>,
+    /// For a sign, the texels of a pixel of its image: 1, or less in a picture that was halved.
+    texels_by_pixel: Option<f64>,
     /// Where it starts and its size, its margin included, in texels.
     at: [u32; 2],
     size: [u32; 2],
@@ -162,7 +164,11 @@ impl PictureFacts {
             material: rectangle.material.to_owned(),
             texels_by_metre: match rectangle.texels {
                 Texels::ByMetre(by_metre) => Some(by_metre),
-                Texels::Plain => None,
+                Texels::Plain | Texels::ByPixel(_) => None,
+            },
+            texels_by_pixel: match rectangle.texels {
+                Texels::ByPixel(by_pixel) => Some(by_pixel),
+                Texels::Plain | Texels::ByMetre(_) => None,
             },
             at: rectangle.at,
             size: rectangle.size,
@@ -295,7 +301,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
         // One picture takes only what a script made, and the model has a picture of its own too.
         let alone = match distances::placed_file(model, &opened.made_of) {
             Some(why) => Picture::unmade(wanted, why),
-            None => Picture::of(model, wanted),
+            None => Picture::of(model, wanted, &opened.signs),
         };
         PictureFacts::of((&*name, model), &[model], &alone, Some(own))
     });
@@ -535,9 +541,10 @@ fn islands_of(lines: &mut Vec<String>, picture: &PictureFacts) {
         return;
     }
     let rows = picture.islands.iter().map(|island| {
-        let texels = match island.texels_by_metre {
-            Some(by_metre) => format!("{by_metre} by metre"),
-            None => "plain".to_owned(),
+        let texels = match (island.texels_by_metre, island.texels_by_pixel) {
+            (Some(by_metre), _) => format!("{by_metre} by metre"),
+            (None, Some(by_pixel)) => format!("{by_pixel} by pixel"),
+            (None, None) => "plain".to_owned(),
         };
         let [x, y] = island.at;
         let [width, height] = island.size;

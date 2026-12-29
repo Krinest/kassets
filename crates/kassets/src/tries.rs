@@ -288,7 +288,7 @@ fn findings(
                     // One picture takes only what a script made, and this one is its own.
                     own = match distances::placed_file(model, &made.made_of) {
                         Some(why) => Picture::unmade(asked, why),
-                        None => Picture::of(model, asked),
+                        None => Picture::of(model, asked, &made.signs),
                     };
                     &own
                 }

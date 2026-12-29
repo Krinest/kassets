@@ -25,8 +25,8 @@ use super::one::{Drawn, Pictures};
 use super::pictures::{decoded, measured};
 use crate::distances::Distances;
 use crate::folder::read_at_most;
-use crate::layout::{Island, Picture};
-use crate::model::{Channel, Map, Material, Model, TextureSource, Wrap};
+use crate::layout::{Island, Layout, Picture, Place, Signed, Signs, Texels};
+use crate::model::{Channel, Map, Material, Model, Surface, TextureSource, Wrap};
 use crate::report::quoted;
 use crate::{Limits, has_extension};
 
@@ -46,13 +46,14 @@ const NOT_WANTED: &str = "it is not wanted any more";
 /// The normal that bends nothing.
 const FLAT: [f32; 3] = [0.5, 0.5, 1.0];
 
-/// A run of a script that shares the picture: its model, its islands among those of the picture, and
-/// the numbers that its materials give the engine, by their keys.
+/// A run of a script that shares the picture: its model, its islands among those of the picture, the
+/// numbers that its materials give the engine, by their keys, and the images that its signs lay.
 #[derive(Clone, Debug)]
 pub struct Run<'a> {
     pub model: &'a Model,
     pub islands: Range<usize>,
     pub numbers: &'a BTreeMap<String, f32>,
+    pub signs: &'a Signs,
 }
 
 /// The pictures of one material, row after row from the top.
@@ -84,15 +85,30 @@ pub struct Contents(BTreeMap<String, Vec<[u8; 32]>>);
 
 impl Contents {
     /// Tells the islands of one run, `islands`, which of the materials of their key they are painted
-    /// from. `numbers` are those that its materials give the engine, by their keys.
-    pub fn tell(&mut self, model: &Model, islands: &mut [Island], numbers: &BTreeMap<String, f32>) {
+    /// from. `numbers` are those that its materials give the engine, by their keys, and `signs` the
+    /// images they lay: a sign is painted from its image and from what it lies on.
+    pub fn tell(
+        &mut self,
+        model: &Model,
+        islands: &mut [Island],
+        numbers: &BTreeMap<String, f32>,
+        signs: &Signs,
+    ) {
         let mut known: HashMap<Option<usize>, u32> = HashMap::new();
         for island in islands {
             let surface = &model.meshes[island.mesh].surfaces[island.surface];
             let key = &island.material;
             let painted = *known.entry(surface.material).or_insert_with(|| {
                 let material = super::material_of(model, surface.material);
-                let content = content(model, material, numbers.get(key).copied());
+                let mut content = content(model, material, numbers.get(key).copied());
+                if let Some(signed) = surface.material.and_then(|at| signs.get(&at)) {
+                    let under = super::material_of(model, signed.under);
+                    let number = numbers.get(&under.key()).copied();
+                    let mut both = Sha256::new();
+                    both.update(content);
+                    both.update(self::content(model, under, number));
+                    content.copy_from_slice(&both.finalize());
+                }
                 let all = self.0.entry(key.clone()).or_default();
                 let rank = all.iter().position(|it| *it == content);
                 let rank = rank.unwrap_or_else(|| {
@@ -235,6 +251,26 @@ pub fn paint(
         let place = &layout.places[at];
         let run = &runs[rank];
         let material = island_material(run.model, island);
+        if let Texels::ByPixel(by_pixel) = island.texels {
+            let surface = &run.model.meshes[island.mesh].surfaces[island.surface];
+            let signed = surface.material.and_then(|at| run.signs.get(&at));
+            // Only the faces of a sign are laid in pixels.
+            let signed = signed.ok_or_else(|| "a sign is not known".to_owned())?;
+            let sign = Sign {
+                run,
+                island,
+                place,
+                signed,
+                by_pixel,
+            };
+            let has_number = sign.paint(&mut painted, &mut known, layout, &mut sources)?;
+            painted.has_numbers |= has_number;
+            // It hides what is under it.
+            if !painted.drawn.contains(&Drawn::Opaque) {
+                painted.drawn.push(Drawn::Opaque);
+            }
+            continue;
+        }
         let key = (
             island.material.clone(),
             island.painted,
@@ -371,6 +407,163 @@ fn png(width: u32, height: u32, bytes: Vec<u8>, channels: usize) -> Result<Vec<u
     Ok(written)
 }
 
+/// A sign to paint: its image, a texel to a pixel, over the material it lies on, which shows where the
+/// image is seen through and is its margin. What is under it is read at the metres of the surface
+/// there: its relief, roughness and metal are those of the surface.
+struct Sign<'a> {
+    run: &'a Run<'a>,
+    island: &'a Island,
+    place: &'a Place,
+    signed: &'a Signed,
+    by_pixel: f64,
+}
+
+impl Sign<'_> {
+    /// Whether what is under it has a number for the engine.
+    fn paint(
+        &self,
+        painted: &mut Painted,
+        known: &mut [bool],
+        layout: &Layout,
+        sources: &mut Sources,
+    ) -> Result<bool, String> {
+        let model = self.run.model;
+        let surface = &model.meshes[self.island.mesh].surfaces[self.island.surface];
+        let [across, down] = self.signed.pixels;
+        let pixels = DVec2::new(f64::from(across), f64::from(down));
+        let metres = Metres::of(self.island, surface);
+        // The texels by metre of the surface under it, for the level its pictures are read at.
+        let by_metre = match self.by_pixel / metres.per_pixel() {
+            by_metre if by_metre.is_finite() && by_metre > 0.0 => by_metre,
+            _ => self.by_pixel,
+        };
+        let under = super::material_of(model, self.signed.under);
+        let number = self.run.numbers.get(&under.key()).copied();
+        let painter = Painter::new(model, under, number, by_metre, sources)?;
+        let sign = island_material(model, self.island);
+        let image = match &sign.base_color_map {
+            Some(map) => sources.read(model, map, true, pixels.x * self.by_pixel)?,
+            None => None,
+        };
+        let image = image.filter(|read| {
+            let is_same = [read.decoded.width, read.decoded.height] == self.signed.pixels;
+            if !is_same {
+                let name = self.signed.image.display().to_string();
+                sources.say(&name, "it changed since the script laid it");
+            }
+            is_same
+        });
+        let moved = DVec2::new(self.place.moved[0] as f64, self.place.moved[1] as f64);
+        let (width, height) = (layout.width as usize, layout.height as usize);
+        let [x0, y0] = self.place.at.map(|it| it as usize);
+        let [wide, tall] = self.place.size.map(|it| it as usize);
+        for y in y0..(y0 + tall).min(height) {
+            if !(sources.still_wanted)() {
+                return Err(NOT_WANTED.to_owned());
+            }
+            for x in x0..(x0 + wide).min(width) {
+                let middle = DVec2::new(x as f64 + 0.5, y as f64 + 0.5);
+                // Its middle on the image, in pixels: out of it is the margin.
+                let pixel = (middle - moved) / self.by_pixel;
+                let (under, normal, orm) = painter.at(metres.at(pixel));
+                let is_on =
+                    pixel.x >= 0.0 && pixel.y >= 0.0 && pixel.x < pixels.x && pixel.y < pixels.y;
+                let colour = match &image {
+                    Some(read) if is_on => self.over(read, pixel, pixels, under),
+                    _ => [under[0], under[1], under[2], u8::MAX],
+                };
+                let at = y * width + x;
+                painted.colour[at] = colour;
+                painted.normals[at] = normal;
+                painted.orm[at] = orm;
+                known[at] = true;
+            }
+        }
+        Ok(painter.number.is_some())
+    }
+
+    /// The image over what is under it, at a place of the image in pixels. A pixel for a texel, it is
+    /// the pixel as the file has it where it is opaque, and what is under where it is not there at all.
+    fn over(&self, read: &Read, pixel: DVec2, pixels: DVec2, under: [u8; 4]) -> [u8; 4] {
+        let light = if self.by_pixel == 1.0 {
+            let [x, y] = [pixel.x, pixel.y].map(|it| libm::floor(it) as usize);
+            match read.raw(x, y) {
+                [red, green, blue, 255] => return [red, green, blue, 255],
+                [_, _, _, 0] => return [under[0], under[1], under[2], 255],
+                _ => read.decoded.pixel(x, y, true),
+            }
+        } else {
+            read.at((pixel / pixels).as_vec2())
+        };
+        let alpha = light[3].clamp(0.0, 1.0);
+        let mixed = |at: usize| {
+            let under = LIGHT[usize::from(under[at])];
+            srgb(light[at] * alpha + under * (1.0 - alpha))
+        };
+        [mixed(0), mixed(1), mixed(2), u8::MAX]
+    }
+}
+
+/// Where a place of the image of a sign is on the surface, in metres: as on its largest triangle, which
+/// holds for all on a flat face and round a shape that is as wide everywhere.
+struct Metres {
+    from: DVec2,
+    at: DVec2,
+    across: DVec2,
+    down: DVec2,
+}
+
+impl Metres {
+    fn of(island: &Island, surface: &Surface) -> Self {
+        let metres = &surface.uv_sets[0];
+        let mut best: Option<(f64, Self)> = None;
+        for &t in &island.triangles {
+            let corners = surface.triangles[t as usize];
+            let [a, b, c] = corners.map(|at| island.spot(surface, at).as_dvec2());
+            let [ma, mb, mc] = corners.map(|at| metres[at as usize].as_dvec2());
+            let (one, other) = (b - a, c - a);
+            let whole = one.perp_dot(other);
+            let largest = best.as_ref().map_or(0.0, |it| it.0);
+            if whole.is_nan() || whole.abs() <= largest {
+                continue;
+            }
+            // A pixel along the image, then down it, on the triangle.
+            let across = DVec2::new(other.y, -one.y) / whole;
+            let down = DVec2::new(-other.x, one.x) / whole;
+            let metres = Self {
+                from: a,
+                at: ma,
+                across: (mb - ma) * across.x + (mc - ma) * across.y,
+                down: (mb - ma) * down.x + (mc - ma) * down.y,
+            };
+            best = Some((whole.abs(), metres));
+        }
+        let first = island
+            .triangles
+            .first()
+            .map(|&t| surface.triangles[t as usize][0]);
+        best.map_or_else(
+            || Self {
+                from: DVec2::ZERO,
+                at: first.map_or(DVec2::ZERO, |at| metres[at as usize].as_dvec2()),
+                across: DVec2::ZERO,
+                down: DVec2::ZERO,
+            },
+            |(_, metres)| metres,
+        )
+    }
+
+    fn at(&self, pixel: DVec2) -> Vec2 {
+        let from = pixel - self.from;
+        (self.at + self.across * from.x + self.down * from.y).as_vec2()
+    }
+
+    /// The metres that a pixel is long, along the image.
+    fn per_pixel(&self) -> f64 {
+        self.across.length()
+    }
+}
+
 /// The material of the surface an island is on: the neutral one when it has none.
 fn island_material<'a>(model: &'a Model, island: &Island) -> &'a Material {
     let surface = &model.meshes[island.mesh].surfaces[island.surface];
@@ -435,6 +628,15 @@ impl Read {
                 bilinear(width, height, uv, self.wrap, pixel)
             }
         }
+    }
+
+    /// The bytes of a pixel of the first level, as the file has them.
+    fn raw(&self, x: usize, y: usize) -> [u8; 4] {
+        let decoded = &self.decoded;
+        let x = x.min(decoded.width as usize - 1);
+        let y = y.min(decoded.height as usize - 1);
+        let at = (y * decoded.width as usize + x) * 4;
+        [0, 1, 2, 3].map(|it| decoded.rgba[at + it])
     }
 
     /// The one channel it reads.

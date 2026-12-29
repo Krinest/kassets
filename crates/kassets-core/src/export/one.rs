@@ -38,14 +38,14 @@ pub fn in_picture(model: &Model, picture: &Picture, layout: &Layout, setting: &S
     let places = layout.places.get(shown.clone()).unwrap_or_default();
     for (island, place) in picture.islands[shown].iter().zip(places) {
         let surface = &model.meshes[island.mesh].surfaces[island.surface];
-        let Some(metres) = surface.uv_sets.first() else {
+        if surface.uv_sets.is_empty() {
             continue;
-        };
+        }
         let spots = &mut spots[island.mesh][island.surface];
         for &triangle in &island.triangles {
             for corner in surface.triangles[triangle as usize] {
-                let at = corner as usize;
-                spots[at] = Some((place.of(metres[at]) / size).as_vec2());
+                let spot = place.of(island.spot(surface, corner));
+                spots[corner as usize] = Some((spot / size).as_vec2());
             }
         }
     }
