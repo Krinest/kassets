@@ -543,7 +543,8 @@ impl ModelView {
         }
     }
 
-    /// Shows the page over the list of the parts. Something has to be chosen.
+    /// Shows the page over the list of the parts. There has to be something to paint: what is chosen,
+    /// or the whole model.
     pub(super) fn open_textures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.texturing.is_open || self.parts.looked().is_empty() {
             return;
