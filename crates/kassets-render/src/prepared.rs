@@ -424,7 +424,7 @@ impl Prepared {
         let mut shapes = Vec::with_capacity(keys.len());
         let mut shape_of = HashMap::new();
         let mut laid = Vec::new();
-        for (&(at, material), found) in surfaces.iter().zip(vec![None; keys.len()]) {
+        for (&(at, material), found) in surfaces.iter().zip(decoded.find_shapes(&keys)) {
             let shape = found.unwrap_or_else(|| {
                 laid.push(shapes.len());
                 let surface = &model.meshes[at.0].surfaces[at.1];

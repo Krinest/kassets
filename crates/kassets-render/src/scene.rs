@@ -316,7 +316,7 @@ impl Scene {
             prepared
                 .shapes
                 .iter()
-                .map(|shape| sent.find(shape).filter(|_| false))
+                .map(|shape| sent.find(shape))
                 .collect()
         };
         let mut here: HashMap<usize, Option<Arc<Shape>>> = HashMap::new();
