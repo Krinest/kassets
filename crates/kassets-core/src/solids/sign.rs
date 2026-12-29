@@ -34,9 +34,9 @@ const AT_CORNER: f64 = 2.0 * ON;
 const FLAT: f64 = 1e-9;
 /// Under this, twice the area of a triangle in square metres, it has none.
 const NO_AREA: f64 = 1e-12;
-/// Thinner than this, in metres, a piece of a face is flat once it is written in a file: a 32-bit
-/// number keeps a micrometre up to 8 m from the origin.
-const HOLD: f64 = 1e-6;
+/// Thinner than this, in metres, a piece of a face may be flat once its places are rounded to the
+/// micrometre, as a surface and the files have them.
+const HOLD: f64 = 2e-6;
 /// The lines that each corner of the rectangle is on, from its upper right one the other way to a
 /// clock: 0 is its right, 1 its left, 2 its top and 3 its bottom.
 const CORNERS: [u8; 4] = [0b0101, 0b0110, 0b1010, 0b1001];

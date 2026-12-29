@@ -488,9 +488,10 @@ for `width`. Its middle is where the line from `point` along `way` meets the sha
 - **It is refused with a sentence** where it would not be one piece: over an edge, over the seam where the picture of
   the shape starts, over another sign, out of the shape. A shape is signed before [`:warp`](#a-shape-divided), which
   bends the sign with the rest; a shape bent already is refused. An outline that passes nearer than a hundredth of a
-  millimetre to a point of the faces is taken to pass on it. One that would leave a piece of a face thinner than a
-  micrometre, which a file would hold flat, is refused with how far from the point there it has to pass. A label all
-  round a shape that is not as high as it meets itself at the seam: it is refused, a little narrower it is laid.
+  millimetre to a point of the faces is taken to pass on it. One that would leave a piece of a face thinner than two
+  micrometres, which places rounded to the micrometre would make flat, is refused with how far from the point there it
+  has to pass. A label all round a shape that is not as high as it meets itself at the seam: it is refused, a little
+  narrower it is laid.
 - A run lays 1,000 signs at most. A sign takes as many triangles of the budget as the shape has, before its faces are
   made, and 18 for each face its outline crosses or touches.
 
