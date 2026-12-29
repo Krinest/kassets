@@ -497,8 +497,8 @@ def given_dark(binary, folder, home, environment, mouse):
 @scene
 def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
     """Hides a part, then clicks to show it while the picture without it is still drawn."""
-    # On the line of the name.
-    eye = WIDTH - 24, 434
+    # On the line of the name, under the list, which gives way to the look of a part.
+    eye = WIDTH - 24, 399
     with Kassets(binary, folder, environment, models_with_parts(home)) as window:
 
         def is_hidden():
@@ -2322,11 +2322,21 @@ def zone(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.key("Return")
         window.shot(f"zone-taken{theme}")
-        # The square unfolds under the line, as for any part.
+        # The square unfolds under the line, as for any part, where the look has room for it: its right
+        # side is red at its top.
         tint = HEIGHT - BAR - FOOT - 27 - 34 * 2
         click(mouse, WIDTH - PANEL + 160, tint)
-        window.shot(f"zone-colour{theme}")
-        drawn_by("the tint", lambda: click(mouse, WIDTH - 60, tint + 10))
+        wide, pixels = window.shot(f"zone-colour{theme}")
+        right = WIDTH - 60
+
+        def is_red(y):
+            red, green, blue = pixels[3 * (y * wide + right) : 3 * (y * wide + right) + 3]
+            return red > 150 and green < 90 and blue < 90
+
+        square = next((y for y in range(HEIGHT) if is_red(y)), None)
+        if square is None:
+            fail("the square of the colour does not unfold")
+        drawn_by("the tint", lambda: click(mouse, right, square + 10))
         mouse.move(WIDTH // 2, 120)
         window.key("Escape")
         window.shot(f"zone-tint{theme}")
@@ -2567,8 +2577,8 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"settings-library{theme}")
         window.key("Return")
         short = window.shot(f"settings-many{theme}")
-        # Its list has only the whole model.
-        top = settings_top(HEIGHT, 1)
+        # Its list has the whole model and the surface that has no material.
+        top = settings_top(HEIGHT, 2)
         click(mouse, line + 60, top + 15)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot(f"settings-choice{theme}")
