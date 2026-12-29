@@ -563,6 +563,7 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
         },
         Kind::Things
         | Kind::Settings
+        | Kind::Motions
         | Kind::Words
         | Kind::Colours
         | Kind::Textures

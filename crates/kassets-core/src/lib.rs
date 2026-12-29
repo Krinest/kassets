@@ -27,6 +27,7 @@ pub mod made_of;
 pub mod masks;
 mod memory;
 pub mod model;
+pub mod motions;
 mod own_file;
 pub mod pictures;
 pub mod pieces;

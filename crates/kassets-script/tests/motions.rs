@@ -1,0 +1,419 @@
+//! The movements that a script declares, and the places that are noted along them: only places change,
+//! a wheel keeps its turns, and a moment between two that are noted is where the script puts it.
+
+mod common;
+
+use std::f32::consts::TAU;
+
+use kassets_core::Model;
+use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::motions::{Motion, Noted};
+use kassets_script::api::FUNCTIONS;
+use kassets_script::motions::{TOLERANCE, Unnoted, note};
+use kassets_script::{Asked, Given, Made, ScriptErrorKind, Stop};
+
+use common::Project;
+
+/// A leaf of a gate, which turns around its hinge.
+const LEAF: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+	make = function(s)
+		local board = ka.part('board', { ka.box(1.2, 1, 0.04):move(0.6, 0.5, 0) })
+		return ka.part('leaf', { board:turn('y', -s.open) })
+	end,
+})
+";
+
+/// Two leaves of one model: the left one opens in the first half of the movement, the right one, a
+/// mirror, in the second.
+const GATE: &str = "\
+local leaf = require('./leaf')
+return ka.model({
+	version = 1,
+	settings = { ka.number('open', 0, { min = 0, max = 1 }) },
+	motions = { ka.motion('open', 'open', 0, 1, { seconds = 2 }) },
+	make = function(s)
+		local first = math.min(s.open * 2, 1) * 90
+		local second = math.max(s.open * 2 - 1, 0) * 90
+		return ka.part('gate', {
+			ka.part('post', { ka.box(0.1, 1.2, 0.1) }),
+			leaf:make({ open = first }):named('left'):move(-1.2, 0, 0),
+			leaf:make({ open = second }):named('right'):mirror('x'):move(1.2, 0, 0),
+		})
+	end,
+})
+";
+
+/// A wheel on a cart: 0 and 360 degrees are one place for the script.
+const CART: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.number('turns', 0, { min = 0, max = 1000 }) },
+	motions = {
+		ka.motion('one', 'turns', 0, 1, { seconds = 1 }),
+		ka.motion('three', 'turns', 0, 3, { seconds = 3 }),
+		ka.motion('half', 'turns', 0, 0.5, { seconds = 1 }),
+		ka.motion('back', 'turns', 3, 0, { seconds = 2 }),
+		ka.motion('fast', 'turns', 0, 1000, { seconds = 2 }),
+	},
+	make = function(s)
+		local wheel = ka.part('wheel', { ka.box(0.05, 0.6, 0.6) }):turn('x', (s.turns % 1) * 360)
+		return ka.part('cart', { ka.part('body', { ka.box(1, 0.2, 0.5) }), wheel:move(0, 0.3, 0) })
+	end,
+})
+";
+
+/// A hinge, a slide, a crank that turns and slides at once, and a leaf at the end of a long arm that
+/// turns its own way.
+const MACHINE: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.angle('a', 0, { min = 0, max = 90 }) },
+	motions = { ka.motion('go', 'a', 0, 90, { seconds = 2 }) },
+	make = function(s)
+		local door = ka.part('door', { ka.box(0.8, 2, 0.04):move(0.4, 0, 0) }):turn('y', -s.a)
+		local drawer = ka.part('drawer', { ka.box(0.5, 0.2, 0.5) }):move(0, 0, s.a / 200)
+		local pin = ka.part('pin', { ka.box(0.05, 0.05, 0.2) }):move(0.3, 0, 0):turn('z', s.a * 4)
+		local leaf = ka.part('leaf', { ka.box(1, 0.02, 0.4):move(0.5, 0, 0) }):turn('y', s.a * 2):move(2, 0, 0)
+		local arm = ka.part('arm', { ka.box(2, 0.05, 0.05):move(1, 0, 0), leaf }):turn('z', s.a)
+		return ka.part('machine', { door, drawer, pin, arm:move(0, 1, 0) })
+	end,
+})
+";
+
+/// A frame whose `make` adds `lock` to its things, along a movement `open` from 0 to 90.
+fn frame(lock: &str) -> String {
+    format!(
+        "\
+return ka.model({{
+	version = 1,
+	settings = {{ ka.angle('open', 0, {{ min = 0, max = 90 }}) }},
+	motions = {{ ka.motion('open', 'open', 0, 90, {{ seconds = 1 }}) }},
+	make = function(s)
+		local things = {{ ka.part('post', {{ ka.box(0.1, 1, 0.1) }}) }}
+		{lock}
+		return ka.part('frame', things)
+	end,
+}})
+"
+    )
+}
+
+/// The model as written, and one of its movements noted.
+fn noted(project: &Project, name: &str, motion: &str) -> (Made, Motion, Result<Noted, Unnoted>) {
+    let rest = project
+        .model(name)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let found = rest.motions.iter().find(|it| it.name == motion);
+    let motion = found
+        .unwrap_or_else(|| panic!("no movement {motion}"))
+        .clone();
+    let run = |asked: &Asked| project.model_with(name, asked).0;
+    let noted = note(&motion, &rest, &Asked::default(), &Stop::default(), run);
+    (rest, motion, noted)
+}
+
+fn noted_well(project: &Project, name: &str, motion: &str) -> (Made, Motion, Noted) {
+    let (rest, motion, noted) = noted(project, name, motion);
+    let noted = noted.unwrap_or_else(|error| panic!("{}: {error}", motion.name));
+    (rest, motion, noted)
+}
+
+fn refused(project: &Project, name: &str, motion: &str) -> String {
+    match noted(project, name, motion).2 {
+        Err(Unnoted::Refused(what)) => what,
+        other => panic!("{motion} is not refused: {other:?}"),
+    }
+}
+
+/// From the space of each part to that of the model.
+fn worlds(model: &Model, locals: &[Mat4]) -> Vec<Mat4> {
+    let mut worlds: Vec<Mat4> = Vec::with_capacity(locals.len());
+    for (part, local) in model.parts.iter().zip(locals) {
+        let above = part.parent.map_or(Mat4::IDENTITY, |parent| worlds[parent]);
+        worlds.push(above * *local);
+    }
+    worlds
+}
+
+fn locals_of(model: &Model) -> Vec<Mat4> {
+    model.parts.iter().map(|part| part.local).collect()
+}
+
+/// At times that are not those of the moments, each corner of each part is within the tolerance of
+/// where the script puts it there.
+fn follows(project: &Project, name: &str, rest: &Made, motion: &Motion, noted: &Noted) {
+    let model = &rest.reading.model;
+    const STEPS: usize = 37;
+    for step in 0..=STEPS {
+        let share = step as f64 / STEPS as f64;
+        let seconds = (share * motion.seconds) as f32;
+        let asked = Asked {
+            settings: [(
+                motion.setting.clone(),
+                Given::Number(motion.value_at(share)),
+            )]
+            .into(),
+            ..Asked::default()
+        };
+        let made = project.model_with(name, &asked).0.unwrap();
+        let mut locals = locals_of(model);
+        for (part, local) in noted.at(seconds) {
+            locals[part] = local;
+        }
+        let shown = worlds(model, &locals);
+        let given = worlds(&made.reading.model, &locals_of(&made.reading.model));
+        for (part, it) in model.parts.iter().enumerate() {
+            let Some(bounds) = it.mesh.and_then(|mesh| model.meshes[mesh].bounds()) else {
+                continue;
+            };
+            for corner in 0..8 {
+                let pick = |bit: usize, axis: usize| match (corner >> bit) & 1 {
+                    0 => bounds.min[axis],
+                    _ => bounds.max[axis],
+                };
+                let corner = Vec3::new(pick(0, 0), pick(1, 1), pick(2, 2));
+                let far = shown[part]
+                    .transform_point3(corner)
+                    .distance(given[part].transform_point3(corner));
+                let path = model.part_path(part);
+                let what = format!("{} at {seconds} s: {path} is {far} m away", motion.name);
+                assert!(far <= TOLERANCE + 1e-5, "{what}");
+            }
+        }
+    }
+}
+
+/// The parts that move, by their paths.
+fn moving(rest: &Made, noted: &Noted) -> Vec<String> {
+    let model = &rest.reading.model;
+    let tracks = noted.tracks.iter();
+    tracks.map(|track| model.part_path(track.part)).collect()
+}
+
+#[test]
+fn a_movement_of_a_gate_moves_two_occurrences_at_two_times() {
+    let project = Project::new(&[("gate.luau", GATE), ("leaf.luau", LEAF)]);
+    let (rest, motion, noted) = noted_well(&project, "gate.luau", "open");
+    assert_eq!(
+        moving(&rest, &noted),
+        ["gate/left/board", "gate/right/board"]
+    );
+    assert_eq!(noted.times.first(), Some(&0.0));
+    assert_eq!(noted.times.last(), Some(&2.0));
+    assert_eq!(noted.values.first(), Some(&0.0));
+    assert_eq!(noted.values.last(), Some(&1.0));
+    follows(&project, "gate.luau", &rest, &motion, &noted);
+    // The left one is open at the half, the right one starts there: each its own way.
+    let model = &rest.reading.model;
+    let board = |side: &str, seconds: f32| {
+        let part = model.part_at(&format!("gate/{side}/board")).unwrap();
+        let (_, local) = noted.at(seconds).find(|(it, _)| *it == part).unwrap();
+        worlds(model, &locals_with(model, part, local))[part].transform_vector3(Vec3::X)
+    };
+    let still = |side: &str, seconds: f32| board(side, seconds).abs_diff_eq(board(side, 0.0), 1e-5);
+    assert!(still("right", 0.5) && still("right", 1.0) && !still("left", 0.5));
+    assert!(!still("right", 1.5) && board("left", 1.5).abs_diff_eq(board("left", 2.0), 1e-5));
+    // Open, each goes away from the post, towards the front.
+    assert!(board("left", 2.0).z > 0.99 && board("right", 2.0).z > 0.99);
+}
+
+fn locals_with(model: &Model, part: usize, local: Mat4) -> Vec<Mat4> {
+    let mut locals = locals_of(model);
+    locals[part] = local;
+    locals
+}
+
+#[test]
+fn a_movement_that_changes_a_shape_is_refused() {
+    for (lock, said) in [
+        (
+            "table.insert(things, ka.part('lock', { ka.box(0.1 + s.open / 1000, 0.1, 0.1) }))",
+            "the movement open changes the shape of frame/lock at open = 22.5",
+        ),
+        (
+            "table.insert(things, ka.part('lock', { ka.box(0.1, 0.1, 0.1):paint(ka.material('lamp', { tint = if s.open > 45 then '#ff0000' else '#000000' })) }))",
+            "the movement open changes the material of frame/lock at open = 67.5",
+        ),
+        (
+            "if s.open > 45 then table.insert(things, ka.point('bolt')) end",
+            "the movement open makes frame/bolt come at open = 67.5",
+        ),
+        (
+            "if s.open < 45 then table.insert(things, ka.point('bolt')) end",
+            "the movement open makes frame/bolt go at open = 45",
+        ),
+        (
+            "table.insert(things, ka.part(if s.open > 45 then 'lock_open' else 'lock', { ka.box(0.1, 0.1, 0.1) }))",
+            "the movement open renames frame/lock as lock_open at open = 67.5",
+        ),
+    ] {
+        let project = Project::new(&[("frame.luau", &frame(lock))]);
+        assert_eq!(refused(&project, "frame.luau", "open"), said);
+    }
+    // What only moves is noted.
+    let lock =
+        "table.insert(things, ka.part('lock', { ka.box(0.1, 0.1, 0.1) }):move(0, s.open / 900, 0))";
+    let project = Project::new(&[("frame.luau", &frame(lock))]);
+    let (rest, _, noted) = noted_well(&project, "frame.luau", "open");
+    assert_eq!(moving(&rest, &noted), ["frame/lock"]);
+}
+
+/// How many turns a part makes around X, read at many times between the moments.
+fn turns_of(rest: &Made, noted: &Noted, path: &str) -> f32 {
+    let part = rest.reading.model.part_at(path).unwrap();
+    let angle = |seconds: f32| {
+        let (_, local) = noted.at(seconds).find(|(it, _)| *it == part).unwrap();
+        let up = local.transform_vector3(Vec3::Y);
+        up.z.atan2(up.y)
+    };
+    const STEPS: usize = 2000;
+    let mut last = angle(0.0);
+    let mut total = 0.0;
+    for step in 1..=STEPS {
+        let now = angle(noted.seconds() * step as f32 / STEPS as f32);
+        let mut turned = now - last;
+        if turned > TAU / 2.0 {
+            turned -= TAU;
+        } else if turned < -TAU / 2.0 {
+            turned += TAU;
+        }
+        total += turned;
+        last = now;
+    }
+    total / TAU
+}
+
+#[test]
+fn a_wheel_keeps_its_turns() {
+    let project = Project::new(&[("cart.luau", CART)]);
+    for (motion, turns) in [("one", 1.0), ("three", 3.0), ("half", 0.5), ("back", -3.0)] {
+        let (rest, motion, noted) = noted_well(&project, "cart.luau", motion);
+        assert_eq!(moving(&rest, &noted), ["cart/wheel"], "{}", motion.name);
+        let made = turns_of(&rest, &noted, "cart/wheel");
+        assert!((made - turns).abs() < 0.01, "{}: {made} turns", motion.name);
+        // Two that follow are on the same side.
+        let rotations = &noted.tracks[0].rotations;
+        assert!(rotations.windows(2).all(|two| two[0].dot(two[1]) > 0.0));
+        follows(&project, "cart.luau", &rest, &motion, &noted);
+    }
+}
+
+#[test]
+fn a_wheel_too_fast_is_refused() {
+    let project = Project::new(&[("cart.luau", CART)]);
+    let said = refused(&project, "cart.luau", "fast");
+    let wanted = "the movement fast moves cart/wheel too fast to be noted: more than 1000 moments at turns = ";
+    assert!(said.starts_with(wanted), "{said}");
+}
+
+#[test]
+fn a_place_between_two_moments_is_where_the_script_puts_it() {
+    let project = Project::new(&[("machine.luau", MACHINE)]);
+    let (rest, motion, noted) = noted_well(&project, "machine.luau", "go");
+    let paths = [
+        "machine/door",
+        "machine/drawer",
+        "machine/pin",
+        "machine/arm",
+        "machine/arm/leaf",
+    ];
+    assert_eq!(moving(&rest, &noted), paths);
+    follows(&project, "machine.luau", &rest, &motion, &noted);
+    // A hinge and a slide need no moment between the first ones: the crank and the leaf do.
+    assert!(noted.times.len() > 5, "{:?}", noted.times);
+    assert!(noted.times.len() < 200, "{}", noted.times.len());
+}
+
+#[test]
+fn a_model_says_its_movements_and_an_assembly_none_of_those_it_places() {
+    let motion = FUNCTIONS.iter().find(|it| it.name == "motion").unwrap();
+    let placing = "\
+local cupboard = require('./cupboard')
+return ka.model({ version = 1, make = function()
+	return ka.part('room', { cupboard:make({ open = 30 }) })
+end })
+";
+    let project = Project::new(&[("cupboard.luau", motion.example), ("room.luau", placing)]);
+    let cupboard = project.model("cupboard.luau").unwrap();
+    let said = |name: &str, setting: &str, from: f64, to: f64, seconds: f64| Motion {
+        name: name.into(),
+        setting: setting.into(),
+        from,
+        to,
+        seconds,
+    };
+    let wanted = [
+        said("open", "open", 0.0, 110.0, 1.5),
+        said("close", "open", 110.0, 0.0, 1.0),
+    ];
+    assert_eq!(cupboard.motions, wanted);
+    assert!(project.model("room.luau").unwrap().motions.is_empty());
+    // At rest, as its settings say: the movements change nothing of it.
+    let example = motion.example;
+    let start = example.find("\tmotions = {").unwrap();
+    let end = start + example[start..].find("\t},\n").unwrap() + "\t},\n".len();
+    let without = format!("{}{}", &example[..start], &example[end..]);
+    let project = Project::new(&[("cupboard.luau", &without)]);
+    let alone = project.model("cupboard.luau");
+    let alone = alone.map(|made| format!("{:?}", made.reading.model));
+    assert_eq!(alone, Ok(format!("{:?}", cupboard.reading.model)));
+}
+
+#[test]
+fn a_list_of_movements_says_what_is_wrong_in_it() {
+    let model = |motions: &str| {
+        format!(
+            "return ka.model({{ version = 1, settings = {{ ka.angle('open', 0, {{ min = 0, max = 90 }}) }}, motions = {{ {motions} }}, make = function(s) return ka.point('a') end }})"
+        )
+    };
+    for (motions, said) in [
+        (
+            "ka.motion('open', 'open', 0, 90, { seconds = 1 }), ka.motion('open', 'open', 90, 0, { seconds = 1 })",
+            "two movements are called \"open\"",
+        ),
+        (
+            "2",
+            "thing 1 of \"motions\" of ka.model is a number: a movement is asked for, as ka.motion gives",
+        ),
+        (
+            "ka.motion('open', 'opne', 0, 90, { seconds = 1 })",
+            "the movement \"open\" goes along \"opne\", which is no setting of the model: \"open\"?",
+        ),
+        (
+            "ka.motion('open', 'open', -10, 90, { seconds = 1 })",
+            "the movement \"open\" reaches -10, and \"open\" goes from 0 to 90",
+        ),
+        (
+            "ka.motion('open', 'open', 0, 90)",
+            "ka.motion needs \"seconds\" between { }: a number",
+        ),
+    ] {
+        let error = common::error_of(&model(motions));
+        assert_eq!(error.kind, ScriptErrorKind::Failed, "{motions}");
+        assert_eq!(error.what, said, "{motions}");
+    }
+}
+
+#[test]
+fn noting_stops_when_it_is_asked_and_says_the_value_a_script_fails_at() {
+    let project = Project::new(&[("machine.luau", MACHINE)]);
+    let rest = project.model("machine.luau").unwrap();
+    let stop = Stop::default();
+    stop.stop();
+    let run = |asked: &Asked| project.model_with("machine.luau", asked).0;
+    let stopped = note(&rest.motions[0], &rest, &Asked::default(), &stop, run);
+    assert_eq!(stopped, Err(Unnoted::Stopped));
+
+    let lock = "if s.open > 45 then error('stuck') end";
+    let project = Project::new(&[("frame.luau", &frame(lock))]);
+    match noted(&project, "frame.luau", "open").2 {
+        Err(Unnoted::Run { with, error }) => {
+            assert_eq!(with, "open = 67.5");
+            assert!(error.what.contains("stuck"), "{error}");
+        }
+        other => panic!("{other:?}"),
+    }
+}

@@ -10,6 +10,7 @@ use kassets_core::changes::{Changes, Tint};
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
 use kassets_core::model::Volume;
+use kassets_core::motions::Motion;
 use kassets_core::solids::{Detail, Place, Solid};
 use kassets_core::{Model as FileShapes, Role};
 use mlua::{
@@ -222,6 +223,10 @@ pub struct Set(pub Rc<Setting>);
 #[derive(Clone)]
 pub struct Model(pub Rc<Making>);
 
+/// A movement, before the model it is given to checks it against its settings.
+#[derive(Clone)]
+pub struct Moving(pub Rc<Motion>);
+
 /// How a model is made.
 pub struct Making {
     pub settings: Rc<[Rc<Setting>]>,
@@ -234,6 +239,9 @@ pub struct Making {
     pub picture: Option<layout::Asked>,
     /// The settings that share that picture.
     pub sharing: Vec<BTreeMap<String, Given>>,
+    /// Its movements, in the order of the script. They are its own: one that places it has none of
+    /// them.
+    pub motions: Vec<Motion>,
 }
 
 /// What `make` reads.
@@ -304,6 +312,17 @@ impl UserData for Set {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         holds_nothing(methods, "a setting");
         never_written(methods, "a setting");
+    }
+}
+
+impl UserData for Moving {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_meta_field(MetaMethod::Type, "Motion");
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        holds_nothing(methods, "a movement");
+        never_written(methods, "a movement");
     }
 }
 

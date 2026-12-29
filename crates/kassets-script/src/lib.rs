@@ -11,6 +11,7 @@ mod given;
 mod library;
 mod lines;
 mod maths;
+pub mod motions;
 mod scripts;
 mod settings;
 mod shared;
@@ -35,6 +36,7 @@ use std::time::{Duration, Instant};
 use kassets_core::changes::Choices;
 use kassets_core::layout;
 use kassets_core::made_of::{MadeOf, ModelKind};
+use kassets_core::motions::Motion;
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::{Budget, Detail};
 use kassets_core::trust::Runnable;
@@ -186,6 +188,9 @@ pub struct Made {
     /// What its materials are for the shader of an engine, by their keys: see
     /// [`Material::key`](kassets_core::model::Material::key). Those that say nothing are not there.
     pub numbers: BTreeMap<String, f32>,
+    /// The movements it declares, in their order, checked against its settings: they are noted only
+    /// when it is asked, by [`motions::note`].
+    pub motions: Vec<Motion>,
     pub took: Took,
 }
 
@@ -531,6 +536,7 @@ impl Ran<'_> {
             picture: making.picture,
             sharing: making.sharing.clone(),
             numbers,
+            motions: making.motions.clone(),
             took,
         })
     }

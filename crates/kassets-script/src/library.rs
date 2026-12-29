@@ -13,6 +13,7 @@ use kassets_core::glam::Vec3;
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
 use kassets_core::model::Volume;
+use kassets_core::motions::Motion;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
 use kassets_core::{Folder, Role, is_texture, unsaved};
@@ -25,8 +26,8 @@ use crate::files::Used;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Carried, Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence,
-    Paint, Part, Placed, Set, Settings, Shape, Valued, held, no_setting,
+    Carried, Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Moving,
+    Occurrence, Paint, Part, Placed, Set, Settings, Shape, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -47,6 +48,7 @@ pub(crate) const DEEPEST: usize = 100;
 const DEEPEST_MODELS: usize = 50;
 const MOST_SETTINGS: usize = 1_000;
 const MOST_CHOICES: usize = 1_000;
+const MOST_MOTIONS: usize = 100;
 /// Luau keeps their functions in a place that is not large.
 const MOST_MODELS: usize = 1_000;
 
@@ -956,6 +958,25 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             Ok(())
         })?;
     }
+    let mut motions: Vec<Motion> = Vec::new();
+    if let Value::Table(list) = call.value("motions") {
+        let what = "\"motions\" of ka.model";
+        each_of(&list, what, MOST_MOTIONS, &desk.bench, |at, value| {
+            let Some(Moving(motion)) = held::<Moving>(&value) else {
+                let is = kind_of(&value);
+                return Err(Said::failed(format!(
+                    "thing {at} of {what} is {is}: a movement is asked for, as ka.motion gives"
+                )));
+            };
+            if motions.iter().any(|it| it.name == motion.name) {
+                let name = quoted(&motion.name);
+                return Err(Said::failed(format!("two movements are called {name}")));
+            }
+            along(&motion, &settings)?;
+            motions.push(Motion::clone(&motion));
+            Ok(())
+        })?;
+    }
     let Value::Function(make) = call.value("make") else {
         return Err(lost());
     };
@@ -980,8 +1001,65 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         home: Rc::new(home),
         picture,
         sharing,
+        motions,
     };
     give(lua, Model(Rc::new(making)))
+}
+
+/// A movement, whose ends were checked against each other only.
+pub fn motion(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let name = call.text("name").unwrap_or_default().to_owned();
+    let (from, to) = (call.number("from"), call.number("to"));
+    if from == to {
+        let (name, from, to) = (quoted(&name), plain(from), plain(to));
+        return Err(Said::failed(format!(
+            "the movement {name} goes from {from} to {to}: it goes from a value to another"
+        )));
+    }
+    desk.bench.keep(ONE)?;
+    let motion = Motion {
+        name,
+        setting: call.text("setting").unwrap_or_default().to_owned(),
+        from,
+        to,
+        seconds: call.number("seconds"),
+    };
+    give(lua, Moving(Rc::new(motion)))
+}
+
+/// A movement goes along a setting of its model that is a number, and stays within its limits.
+fn along(motion: &Motion, settings: &[Rc<Setting>]) -> std::result::Result<(), Said> {
+    let (name, setting) = (quoted(&motion.name), quoted(&motion.setting));
+    let Some(found) = settings.iter().find(|it| it.name == motion.setting) else {
+        let which = or_which(&motion.setting, settings.iter().map(|it| it.name.as_str()));
+        return Err(Said::failed(format!(
+            "the movement {name} goes along {setting}, which is no setting of the model{which}"
+        )));
+    };
+    let (min, max) = match &found.kind {
+        SettingKind::Length { min, max }
+        | SettingKind::Angle { min, max }
+        | SettingKind::Number { min, max } => (*min, *max),
+        other => {
+            let is = match other {
+                SettingKind::Whole { .. } => "a whole number",
+                SettingKind::Switch => "a switch",
+                _ => "a choice",
+            };
+            return Err(Said::failed(format!(
+                "the movement {name} goes along {setting}, {is}: a movement goes along a length, an angle or a number"
+            )));
+        }
+    };
+    for end in [motion.from, motion.to] {
+        if !(min..=max).contains(&end) {
+            let (end, min, max) = (plain(end), plain(min), plain(max));
+            return Err(Said::failed(format!(
+                "the movement {name} reaches {end}, and {setting} goes from {min} to {max}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// What a model asks of its one picture, whose kinds were checked: its texels by metre, and the
@@ -1065,6 +1143,7 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         home: Rc::new(home),
         picture: None,
         sharing: Vec::new(),
+        motions: Vec::new(),
     };
     give(lua, Model(Rc::new(making)))
 }

@@ -34,6 +34,7 @@ export type Values = {{ [string]: any }}
     for (name, on) in [
         ("Material", None),
         ("Setting", None),
+        ("Motion", None),
         ("Shape", Some(On::Shape)),
         ("Part", Some(On::Part)),
         ("Model", Some(On::Model)),
@@ -74,6 +75,7 @@ fn type_of(gives: Gives) -> &'static str {
     match gives {
         Gives::Model => "Model",
         Gives::Setting => "Setting",
+        Gives::Motion => "Motion",
         Gives::Part => "Part",
         Gives::Material => "Material",
         Gives::Shape => "Shape",
@@ -126,6 +128,7 @@ fn named(entry: &Entry) -> String {
         // to it. Nothing that says better is read by both.
         Kind::Things => "{ any }".to_owned(),
         Kind::Settings => "{ Setting }".to_owned(),
+        Kind::Motions => "{ Motion }".to_owned(),
         Kind::Words => "{ string }".to_owned(),
         Kind::Colours => "{ [string]: Colour }".to_owned(),
         Kind::Textures => {
