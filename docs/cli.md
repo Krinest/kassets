@@ -159,6 +159,9 @@ never a warning.
 memory     8.4 MB on the card: shapes 1.0 MB, textures 7.3 MB
 ```
 
+Of a script that asks for [one picture](one-picture.md#the-memory-it-takes), it is what its export takes, in
+the picture: `memory     134.2 MB on the card in one picture: shapes 0.0 MB, textures 134.2 MB`.
+
 When the project [corrects the size](kassets-toml.md#scale) of the model, the size is the corrected one,
 and the factor is said with the line of `kassets.toml` it comes from. The project is found from the opened
 folder up. So do `validate` and `render`.

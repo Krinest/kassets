@@ -42,7 +42,7 @@ use crate::packed::Packed;
 use crate::pixels::Pixels;
 use crate::script::{Given, How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
-use crate::{Prepared, Scripted, Scripts, Unread, With};
+use crate::{Prepared, Scripted, Scripts, Unread, With, with_signs_shown};
 
 /// How many models of one script are kept, each with its settings: what a hand just undid, and the
 /// variants that are looked at in turn, come back without a run.
@@ -520,6 +520,7 @@ fn read(
         script,
         made_of,
         signs,
+        picture,
         ..
     } = match read {
         Ok(given) => given,
@@ -548,7 +549,10 @@ fn read(
         ..Spent::default()
     };
     Some(facts.map_err(Unread::File).map(|facts| {
-        let (prepared, pictures) = Prepared::after(&textures, &reading.model, limits, decoded);
+        let shown = (picture, &signs);
+        let (prepared, pictures) = with_signs_shown(&mut reading.model, shown, limits, |model| {
+            Prepared::after(&textures, model, limits, decoded)
+        });
         spent.meshes = lap().saturating_sub(pictures);
         spent.pictures = pictures;
         let measures = Measures::of(&reading.model, &textures, prepared.on_card());

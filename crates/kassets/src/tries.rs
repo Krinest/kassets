@@ -10,7 +10,7 @@ use kassets_core::facts::{Facts, Memory};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
 use kassets_core::{Finding, FindingKind, Limits};
-use kassets_render::memory;
+use kassets_render::{memory, memory_in_picture};
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Shared,
     Sleeping,
@@ -84,12 +84,13 @@ pub fn check(
     let variants = of_folder.open(script.path());
     let made = script.run(&Asked::default());
     let (made, _) = made.map_err(|error| script.failure(error))?;
-    let on_card = on_card(script, &made);
     let mut shared = made.picture.map(|wanted| {
         let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
         Shared::of(wanted, &made.sharing, Asked::default().detail, run)
     });
-    let (found, facts) = findings(script, &made, allowed, shared.as_mut(), || on_card)?;
+    let picture = shared.as_mut().and_then(|it| it.picture_of(&made.settings));
+    let on_card = on_card(script, &made, picture);
+    let (found, facts) = findings(script, &made, allowed, shared.as_mut(), |_| on_card)?;
     let mut tries = Tries {
         script,
         allowed,
@@ -217,7 +218,7 @@ impl Tries<'_> {
             }
         };
         self.tried.count += 1;
-        let on_card = || on_card(self.script, &made);
+        let on_card = |picture: Option<&Picture>| on_card(self.script, &made, picture);
         let shared = self.shared.as_mut();
         let found = match findings(self.script, &made, self.allowed, shared, on_card) {
             Ok((found, _)) => found,
@@ -264,18 +265,24 @@ pub fn gone_in(variant: &str, gone: variants::Gone) -> Finding {
     finding
 }
 
-fn on_card(script: &Script, made: &Made) -> Memory {
-    memory(script.folder(), &made.reading.model, &Limits::default())
+/// What the model takes on a card: in its one picture when it is laid, as its export holds it.
+fn on_card(script: &Script, made: &Made, picture: Option<&Picture>) -> Memory {
+    let model = &made.reading.model;
+    match picture.and_then(|picture| picture.layout.as_ref().ok()) {
+        Some(laid) => memory_in_picture(model, (laid.width, laid.height)),
+        None => memory(script.folder(), model, &Limits::default()),
+    }
 }
 
-/// With the facts they are about. `on_card` is only asked when it is limited: it takes as long as
-/// preparing the shapes. A model whose settings do not share the picture has one of its own.
+/// With the facts they are about. `on_card` is only asked when it is limited, with the picture of
+/// the model when its script asks for one: it takes as long as preparing the shapes. A model whose
+/// settings do not share the picture has one of its own.
 fn findings(
     script: &Script,
     made: &Made,
     allowed: &ModelLimits,
     shared: Option<&mut Shared>,
-    on_card: impl Fn() -> Memory,
+    on_card: impl Fn(Option<&Picture>) -> Memory,
 ) -> Result<(Vec<Finding>, Facts), Failure> {
     let (file, folder, model) = (script.given(), script.folder(), &made.reading.model);
     let mut facts = script.facts(made)?;
@@ -293,9 +300,10 @@ fn findings(
                     &own
                 }
             };
+            let on_card = || on_card(Some(picture));
             allowed.judge_with_picture(file, &facts, model, folder, picture, on_card)
         }
-        None => allowed.judge(file, &facts, model, folder, &made.signs, on_card),
+        None => allowed.judge(file, &facts, model, folder, &made.signs, || on_card(None)),
     };
     let mut findings = mem::take(&mut facts.findings);
     findings.retain(|finding| !allowed.replaces(finding));

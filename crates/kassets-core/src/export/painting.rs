@@ -11,24 +11,27 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
-use std::io::Cursor;
+use std::fs::File;
+use std::io::{BufReader, Cursor};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::LazyLock;
+use std::time::UNIX_EPOCH;
 
 use glam::{Affine2, DVec2, Vec2, Vec3};
-use image::{ColorType, DynamicImage, ImageBuffer, ImageFormat};
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::{ColorType, DynamicImage, ExtendedColorType, ImageBuffer, ImageEncoder, ImageFormat};
 use sha2::{Digest, Sha256};
 
 use super::one::{Drawn, Pictures};
 use super::pictures::{decoded, measured};
 use crate::distances::Distances;
 use crate::folder::read_at_most;
-use crate::layout::{Island, Layout, Picture, Place, Signed, Signs, Texels};
+use crate::layout::{self, Island, Layout, Picture, Place, Signed, Signs, Texels};
 use crate::model::{Channel, Map, Material, Model, Surface, TextureSource, Wrap};
 use crate::report::quoted;
-use crate::{Limits, has_extension};
+use crate::{Limits, has_extension, pictures as headers};
 
 /// What a texel holds at the worst moment, in bytes. While it is painted: its colour and opacity, its
 /// normal, its occlusion, roughness, metal and number (11), whether it is painted (1), and the levels
@@ -466,7 +469,7 @@ impl Sign<'_> {
                 let pixel = (middle - moved) / self.by_pixel;
                 let (under, normal, orm) = painter.at(metres.at(pixel));
                 let colour = match &image {
-                    Some(read) => self.over(read, pixel, under),
+                    Some(read) => over(read, pixel, under, self.by_pixel),
                     None => [under[0], under[1], under[2], u8::MAX],
                 };
                 let at = y * width + x;
@@ -478,50 +481,222 @@ impl Sign<'_> {
         }
         Ok(painter.number.is_some())
     }
+}
 
-    /// The image over what is under it, at the middle of a texel on the image, in pixels. A pixel for a
-    /// texel, it is the pixel as the file has it where it is opaque, and what is under where it is not
-    /// there at all. A texel of a halved sign is the mean, in light, of the pixels it holds, each over
-    /// what is under it: a clear pixel gives nothing of the colour it hides. Out of the image, it is
-    /// what is under.
-    fn over(&self, read: &Read, middle: DVec2, under: [u8; 4]) -> [u8; 4] {
-        let none = [under[0], under[1], under[2], u8::MAX];
-        let decoded = &read.decoded;
-        let (wide, high) = (i64::from(decoded.width), i64::from(decoded.height));
-        // The pixels on a side of the texel: a power of two.
-        let side = libm::round(1.0 / self.by_pixel).max(1.0);
-        let first = (middle - DVec2::splat(side / 2.0)).floor();
-        let side = side as i64;
-        let [x0, y0] = [first.x as i64, first.y as i64];
-        if x0 >= wide || y0 >= high || x0 + side <= 0 || y0 + side <= 0 {
-            return none;
-        }
-        if side == 1 {
-            match read.raw(x0 as usize, y0 as usize) {
-                [red, green, blue, 255] => return [red, green, blue, 255],
-                [_, _, _, 0] => return none,
-                _ => {}
-            }
-        }
-        let below = [0, 1, 2].map(|at| LIGHT[usize::from(under[at])]);
-        let mut sum = [0.0_f32; 3];
-        for y in y0..y0 + side {
-            for x in x0..x0 + side {
-                let is_in = (0..wide).contains(&x) && (0..high).contains(&y);
-                let light = match is_in {
-                    true => decoded.pixel(x as usize, y as usize, true),
-                    false => [0.0; 4],
-                };
-                let alpha = light[3].clamp(0.0, 1.0);
-                for (sum, (light, below)) in sum.iter_mut().zip(light.into_iter().zip(below)) {
-                    *sum += light * alpha + below * (1.0 - alpha);
-                }
-            }
-        }
-        let count = (side * side) as f32;
-        let [red, green, blue] = sum.map(|sum| srgb(sum / count));
-        [red, green, blue, u8::MAX]
+/// The image over what is under it, at the middle of a texel on the image, in pixels. A pixel for a
+/// texel, it is the pixel as the file has it where it is opaque, and what is under where it is not
+/// there at all. A texel of a halved sign is the mean, in light, of the pixels it holds, each over
+/// what is under it: a clear pixel gives nothing of the colour it hides. Out of the image, it is
+/// what is under.
+fn over(read: &Read, middle: DVec2, under: [u8; 4], by_pixel: f64) -> [u8; 4] {
+    let none = [under[0], under[1], under[2], u8::MAX];
+    let decoded = &read.decoded;
+    let (wide, high) = (i64::from(decoded.width), i64::from(decoded.height));
+    // The pixels on a side of the texel: a power of two.
+    let side = libm::round(1.0 / by_pixel).max(1.0);
+    let first = (middle - DVec2::splat(side / 2.0)).floor();
+    let side = side as i64;
+    let [x0, y0] = [first.x as i64, first.y as i64];
+    if x0 >= wide || y0 >= high || x0 + side <= 0 || y0 + side <= 0 {
+        return none;
     }
+    if side == 1 {
+        match read.raw(x0 as usize, y0 as usize) {
+            [red, green, blue, 255] => return [red, green, blue, 255],
+            [_, _, _, 0] => return none,
+            _ => {}
+        }
+    }
+    let below = [0, 1, 2].map(|at| LIGHT[usize::from(under[at])]);
+    let mut sum = [0.0_f32; 3];
+    for y in y0..y0 + side {
+        for x in x0..x0 + side {
+            let is_in = (0..wide).contains(&x) && (0..high).contains(&y);
+            let light = match is_in {
+                true => decoded.pixel(x as usize, y as usize, true),
+                false => [0.0; 4],
+            };
+            let alpha = light[3].clamp(0.0, 1.0);
+            for (sum, (light, below)) in sum.iter_mut().zip(light.into_iter().zip(below)) {
+                *sum += light * alpha + below * (1.0 - alpha);
+            }
+        }
+    }
+    let count = (side * side) as f32;
+    let [red, green, blue] = sum.map(|sum| srgb(sum / count));
+    [red, green, blue, u8::MAX]
+}
+
+/// A sign of a model whose script asks for one picture, to be drawn over what is under it: see
+/// [`signs_to_draw`].
+#[derive(Clone, Debug)]
+pub struct ToDraw {
+    /// The material of the sign.
+    pub material: usize,
+    /// What it is painted from, as one number: its image and what is under it, their files as they
+    /// are now, and its place in metres when what is under it has a picture of its colour. Two of
+    /// one number are the same picture.
+    pub key: [u8; 32],
+    island: Island,
+}
+
+/// The signs of a model whose script asks for one picture, `asked`, that show what is under them:
+/// what is drawn of the script before it is exported. A material that several signs share is
+/// painted over what is under the first of them. One whose image has no alpha hides all that is
+/// under it, and is not there: only the beginning of its image is read.
+pub fn signs_to_draw(model: &Model, signs: &Signs, asked: layout::Asked) -> Vec<ToDraw> {
+    let mut tried = Vec::new();
+    let mut found = Vec::new();
+    for island in layout::islands(model, asked, signs) {
+        let surface = &model.meshes[island.mesh].surfaces[island.surface];
+        let Some(material) = surface.material else {
+            continue;
+        };
+        let Some(signed) = signs.get(&material) else {
+            continue;
+        };
+        if tried.contains(&material) || !matches!(island.texels, Texels::ByPixel(_)) {
+            continue;
+        }
+        tried.push(material);
+        let header = File::open(&signed.image).map_err(|error| error.to_string());
+        let header = header.and_then(|file| headers::header_in(BufReader::new(file), false));
+        if !header.is_ok_and(|header| header.alpha) {
+            continue;
+        }
+        let mut said = Sha256::new();
+        let under = super::material_of(model, signed.under);
+        for material in [island_material(model, &island), under] {
+            said.update(content(model, material, None));
+            stamps(model, material, &mut said);
+        }
+        // What is under a sign is the same wherever it lies, but for a picture of its colour.
+        if under.base_color_map.is_some() {
+            let metres = Metres::of(&island, surface);
+            for place in [metres.from, metres.at, metres.across, metres.down] {
+                said.update(place.x.to_bits().to_le_bytes());
+                said.update(place.y.to_bits().to_le_bytes());
+            }
+        }
+        said.update(signed.pixels[0].to_le_bytes());
+        said.update(signed.pixels[1].to_le_bytes());
+        let mut key = [0; 32];
+        key.copy_from_slice(&said.finalize());
+        found.push(ToDraw {
+            material,
+            key,
+            island,
+        });
+    }
+    found
+}
+
+/// The image of a sign over what is under it, a pixel each, as [`paint`] lays a sign that is not
+/// halved: a PNG of the size of its image, opaque, made to be read soon. None when its image or what
+/// is under it is not read: it is drawn as the script made it.
+pub fn sign_drawn(model: &Model, signs: &Signs, sign: &ToDraw, limits: &Limits) -> Option<Vec<u8>> {
+    let signed = signs.get(&sign.material)?;
+    let still_wanted = || true;
+    let mut sources = Sources {
+        limits,
+        left: limits.memory,
+        decoded: HashMap::new(),
+        pyramids: HashMap::new(),
+        lost: Vec::new(),
+        still_wanted: &still_wanted,
+    };
+    sign_over(model, &sign.island, signed, &mut sources).ok()?
+}
+
+/// The same for all of them, by their materials: see [`signs_to_draw`].
+pub fn signs_over(
+    model: &Model,
+    signs: &Signs,
+    asked: layout::Asked,
+    limits: &Limits,
+) -> Vec<(usize, Vec<u8>)> {
+    let to_draw = signs_to_draw(model, signs, asked);
+    let drawn = to_draw.iter().filter_map(|sign| {
+        let png = sign_drawn(model, signs, sign, limits)?;
+        Some((sign.material, png))
+    });
+    drawn.collect()
+}
+
+/// When the files of the pictures of a material were last written, and their sizes.
+fn stamps(model: &Model, material: &Material, said: &mut Sha256) {
+    let maps = [
+        &material.base_color_map,
+        &material.normal_map,
+        &material.roughness_map,
+        &material.metallic_map,
+        &material.occlusion_map,
+        &material.opacity_map,
+    ];
+    for map in maps.into_iter().flatten() {
+        let source = model.textures.get(map.texture).map(|it| &it.source);
+        let Some(TextureSource::File(path)) = source else {
+            continue;
+        };
+        let found = std::fs::metadata(path).ok();
+        let size = found.as_ref().map_or(0, std::fs::Metadata::len);
+        let written = found.and_then(|it| it.modified().ok());
+        let written = written.and_then(|it| it.duration_since(UNIX_EPOCH).ok());
+        said.update(size.to_le_bytes());
+        said.update(written.map_or(0, |it| it.as_nanos()).to_le_bytes());
+    }
+}
+
+/// The image of the sign of `island` over what is under it, as [`Sign::paint`] paints it a pixel for a
+/// texel. None when its image is not read.
+fn sign_over(
+    model: &Model,
+    island: &Island,
+    signed: &Signed,
+    sources: &mut Sources,
+) -> Result<Option<Vec<u8>>, String> {
+    let surface = &model.meshes[island.mesh].surfaces[island.surface];
+    let metres = Metres::of(island, surface);
+    let by_metre = match 1.0 / metres.per_pixel() {
+        by_metre if by_metre.is_finite() && by_metre > 0.0 => by_metre,
+        _ => 1.0,
+    };
+    // Its colour alone is drawn: the pictures of the rest are not read.
+    let under = Material {
+        normal_map: None,
+        roughness_map: None,
+        metallic_map: None,
+        occlusion_map: None,
+        ..super::material_of(model, signed.under).clone()
+    };
+    let painter = Painter::new(model, &under, None, by_metre, sources)?;
+    let Some(map) = &island_material(model, island).base_color_map else {
+        return Ok(None);
+    };
+    let Some(image) = sources.read(model, map, true, f64::INFINITY, Some(signed.pixels))? else {
+        return Ok(None);
+    };
+    let [width, height] = signed.pixels;
+    let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
+    for y in 0..height {
+        for x in 0..width {
+            let middle = DVec2::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
+            // What is under an opaque pixel is not looked at.
+            let under = match image.raw(x as usize, y as usize) {
+                [_, _, _, 255] => [0; 4],
+                _ => painter.at(metres.at(middle)).0,
+            };
+            let [red, green, blue, _] = over(&image, middle, under, 1.0);
+            rgb.extend([red, green, blue]);
+        }
+    }
+    // Read once, soon after: it is made fast rather than small.
+    let mut written = Vec::new();
+    let encoder =
+        PngEncoder::new_with_quality(&mut written, CompressionType::Fast, FilterType::NoFilter);
+    let made = encoder.write_image(&rgb, width, height, ExtendedColorType::Rgb8);
+    made.map_err(|_| "a picture could not be made".to_owned())?;
+    Ok(Some(written))
 }
 
 /// Where a place of the image of a sign is on the surface, in metres: as on its largest triangle, which
