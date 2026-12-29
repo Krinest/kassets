@@ -1996,9 +1996,8 @@ fn an_export_speaks_of_a_sign_only_when_one_is_laid() {
 	local plate = ka.box(0.4, 0.3, 0.02):sign('./glassy.png', { 0, 0, 0.01 }, { 0, 0, 1 }, 0.2)
 	return ka.part('plate', { plate })
 end })";
-    workshop.put("glassy.png", seen_through());
-    workshop.put("plate.luau", signed);
-    let output = workshop.run(&["export", "plate.luau", "--json"]);
+    workshop.put("furniture/plate.luau", signed);
+    let output = workshop.run(&["export", "furniture/plate.luau", "--json"]);
     ended(&output, 0);
     let lost = document(&output)["lost"].clone();
     let lost = lost.as_array().unwrap();

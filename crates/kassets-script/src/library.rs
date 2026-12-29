@@ -354,7 +354,11 @@ pub fn sign(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         return Err(call.failed(Said::failed(what)));
     }
     let written = call.text("image").unwrap_or_default();
-    let image = image(desk, written).map_err(|said| call.failed(said))?;
+    // A shape has the same functions for all the scripts: the path is from the folder of the one that
+    // calls, as the others are.
+    let script = place_in(lua).and_then(|(script, _)| desk.shelf.folder_of(script));
+    let from = script.unwrap_or_else(|| desk.from.to_path_buf());
+    let image = image(desk, &from, written).map_err(|said| call.failed(said))?;
     let [point, way] = ["point", "way"].map(|name| {
         let numbers = call.numbers(name);
         [numbers[0], numbers[1], numbers[2]]
@@ -389,7 +393,7 @@ pub fn sign(lua: &Lua, desk: &Desk, call: Call) -> Answer {
 }
 
 /// The image of a sign: a PNG or a JPEG of the project, as long on a side as one picture at most.
-fn image(desk: &Desk, written: &str) -> std::result::Result<Image, Said> {
+fn image(desk: &Desk, from: &Path, written: &str) -> std::result::Result<Image, Said> {
     let named = quoted(written);
     let kind = Path::new(written).extension().and_then(|it| it.to_str());
     let kind = kind.map(str::to_ascii_lowercase);
@@ -402,14 +406,8 @@ fn image(desk: &Desk, written: &str) -> std::result::Result<Image, Said> {
         kind: ScriptErrorKind::Unreadable,
         ..Said::failed(format!("the image {named}: {why}"))
     };
-    let file = desk.folder.find(&desk.from, written).map_err(|refused| {
-        unreadable(why_not(
-            &desk.folder,
-            &desk.used,
-            &desk.from,
-            written,
-            &refused,
-        ))
+    let file = desk.folder.find(from, written).map_err(|refused| {
+        unreadable(why_not(&desk.folder, &desk.used, from, written, &refused))
     })?;
     desk.used.texture(&file);
     let opened = File::open(&file).map_err(|error| unreadable(error.to_string()))?;

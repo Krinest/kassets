@@ -63,6 +63,29 @@ fn a_sign_is_a_material_over_that_of_the_shape() {
     assert_eq!(model.textures[map.texture].name, "number");
 }
 
+/// As any other path of a script. A sign laid by a helper has its image beside the helper.
+#[test]
+fn an_image_is_found_from_the_folder_of_the_script_that_lays_it() {
+    let door = "local marks = require('../marks/marks')
+return ka.model({ version = 1, make = function()
+	local door = ka.box(1, 2, 0.1)
+	door = door:sign('./handle.png', { 0, 0, 0.05 }, { 0, 0, 1 }, 0.2)
+	return ka.part('door', { marks.numbered(door) })
+end })";
+    let marks = "return { numbered = function(shape)
+	return shape:sign('./number.png', { 0, 0.5, 0.05 }, { 0, 0, 1 }, 0.2)
+end }";
+    let project = Project::new(&[("doors/door.luau", door), ("marks/marks.luau", marks)]);
+    project.write("doors/handle.png", &png(16, 16));
+    project.write("marks/number.png", &png(32, 16));
+    let made = project.model("doors/door.luau");
+    let made = made.unwrap_or_else(|error| panic!("{error}"));
+    let textures = made.reading.model.textures.iter();
+    let mut names: Vec<_> = textures.map(|it| it.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["handle", "number"]);
+}
+
 #[test]
 fn a_sign_is_refused_with_a_sentence() {
     let lay = |image: &str, width: &str| {
