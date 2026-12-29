@@ -3,6 +3,7 @@
 use gpui_kit::SharedString;
 use kassets_core::model::{Material, Mesh, Part};
 
+use super::changes::click_row;
 use super::parts::*;
 use super::textures::label;
 use super::*;
@@ -153,11 +154,10 @@ fn what_a_model_takes_in_memory_is_with_its_numbers(cx: &mut TestAppContext) {
     open_the_panel(&view, &mut cx);
     // The panel is of the whole model as it opens, and of a part without them.
     assert!(has("model-memory", &mut cx));
-    cx.update(|window, cx| window.click(("part", 1_usize), cx));
-    settle(&mut cx);
+    // The list of a part keeps a row in a window as low: a row out of it is clicked where it is whole.
+    click_row(1, &mut cx);
     assert!(!has("model-memory", &mut cx));
-    cx.update(|window, cx| window.click(("part", 0_usize), cx));
-    settle(&mut cx);
+    click_row(0, &mut cx);
     let said = label("model-memory", &mut cx);
     let memory = said.strip_prefix("Memory: ").unwrap();
     let inspected = inspect::said(&file);
