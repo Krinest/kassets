@@ -164,9 +164,11 @@ impl Camera {
         axes(self.yaw, self.pitch)
     }
 
-    /// How far the near plane can be from the camera without cutting what is in a ball.
+    /// How far the near plane can be from the camera without cutting what is in a ball. A plane cuts
+    /// by the depth along the view, which is less than the distance to a ball beside its middle.
     pub(crate) fn near(&self, center: Vec3, radius: f32) -> f32 {
-        ((self.eye() - center).length() - radius * 1.01).max(radius * 1e-3)
+        let depth = (self.eye() - center).length();
+        (depth - radius * 1.01).max(radius * 1e-3)
     }
 
     /// From the space of the model to the picture, for a depth that is 1 at the near plane and 0 at
@@ -233,6 +235,24 @@ mod tests {
                     widest = widest.max(at.x.abs()).max(at.y.abs());
                 }
                 assert!((0.6..1.0).contains(&widest), "{view:?} {size}: {widest}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_model_beside_the_middle_of_the_view_is_not_cut() {
+        let row = bounds(Vec3::new(10.0, 0.4, 8.0));
+        for view in View::ALL {
+            let camera = Camera::named(view, &row, 1.6);
+            for end in [row.min, row.max - Vec3::splat(0.4)] {
+                let left = Bounds {
+                    min: end,
+                    max: end + Vec3::splat(0.4),
+                };
+                for corner in [left.min, center(&left), left.max] {
+                    let at = seen(&camera, 1.6, &left, corner);
+                    assert!((0.0..=1.0).contains(&at.z), "{view:?} {end}: {at}");
+                }
             }
         }
     }
