@@ -25,6 +25,7 @@ mod references;
 mod running;
 mod scaling;
 mod script;
+mod sections;
 mod setting;
 mod sizing;
 mod stacking;
@@ -106,6 +107,7 @@ use script::Scripting;
 pub use script::{
     Answer, Base, Draft, Inscription, NeedsRoom, Save, WriteSettings, script_to_read,
 };
+use sections::Sections;
 use setting::Deciding;
 pub use sizing::Resize;
 use sizing::Sizing;
@@ -191,6 +193,8 @@ pub struct ModelView {
     /// What is tried on the models of the folder.
     pub trials: Trials,
     panel: Panel,
+    /// What is said of what is chosen, under the list.
+    sections: Sections,
     /// What the last occurrence that was chosen came from, still said while its lines go away.
     occurrence: Option<Occurrence>,
     /// What is chosen, seen alone.
@@ -317,6 +321,7 @@ impl ModelView {
             parts: Parts::default(),
             trials: Trials::default(),
             panel: Panel::new(window, cx),
+            sections: Sections::new(),
             occurrence: None,
             lonely: Lonely::default(),
             around: None,
@@ -789,6 +794,7 @@ impl ModelView {
                 self.shut_textures(cx);
                 self.stacking.leave();
                 self.deciding.let_go();
+                self.sections.let_go();
                 self.stop_playing(cx);
                 self.giving.leave();
                 self.keeping = Keeping::default();

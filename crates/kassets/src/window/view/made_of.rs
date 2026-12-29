@@ -18,12 +18,8 @@ use crate::window::parts::Source;
 
 /// The height of the line of a source, with its buttons.
 const LINE: f32 = 26.0;
-/// What the two lines of an occurrence take, with the room over them.
-pub const OCCURRENCE: f32 = 2.0 + LINE + 17.0;
 /// The height of the line of the occurrence that a part is in.
 const AROUND_LINE: f32 = 20.0;
-/// What that line takes, with the room over it.
-pub const AROUND: f32 = 2.0 + AROUND_LINE;
 /// How many sources are listed, at most: the others are counted.
 const LISTED: usize = 12;
 
@@ -187,17 +183,8 @@ impl ModelView {
         if sources.is_empty() {
             return None;
         }
+        // Its title is that of its section.
         let colors = palette(cx);
-        let title = div()
-            .id("made-of")
-            .role(Role::Label)
-            .aria_label("Made of")
-            .pb(px(2.0))
-            .text_size(px(12.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.text)
-            .child("Made of")
-            .test_support();
         let listed = sources.iter().take(LISTED).enumerate();
         let listed = listed.map(|(at, source)| line_of(at, source, cx));
         let more = sources.get(LISTED..).filter(|more| !more.is_empty());
@@ -221,7 +208,7 @@ impl ModelView {
             .flex_col()
             .px(px(14.0))
             .pb(px(10.0));
-        Some(block.ui_text().child(title).children(listed).children(more))
+        Some(block.ui_text().children(listed).children(more))
     }
 }
 
