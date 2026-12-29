@@ -43,6 +43,9 @@ const BYTES_BY_TEXEL: u64 = 16;
 /// Said when the export is stopped.
 const NOT_WANTED: &str = "it is not wanted any more";
 
+/// Why the image of a sign is not painted: it is not the size it had when the script ran.
+const CHANGED: &str = "it changed since the script laid it";
+
 /// The normal that bends nothing.
 const FLAT: [f32; 3] = [0.5, 0.5, 1.0];
 
@@ -429,8 +432,6 @@ impl Sign<'_> {
     ) -> Result<bool, String> {
         let model = self.run.model;
         let surface = &model.meshes[self.island.mesh].surfaces[self.island.surface];
-        let [across, down] = self.signed.pixels;
-        let pixels = DVec2::new(f64::from(across), f64::from(down));
         let metres = Metres::of(self.island, surface);
         // The texels by metre of the surface under it, for the level its pictures are read at.
         let by_metre = match self.by_pixel / metres.per_pixel() {
@@ -439,20 +440,18 @@ impl Sign<'_> {
         };
         let under = super::material_of(model, self.signed.under);
         let number = self.run.numbers.get(&under.key()).copied();
-        let painter = Painter::new(model, under, number, by_metre, sources)?;
+        let mut painter = Painter::new(model, under, number, by_metre, sources)?;
+        // Its texels are along the image, where those of the surface are along the metres.
+        painter.turn = metres.turn();
         let sign = island_material(model, self.island);
         let image = match &sign.base_color_map {
-            Some(map) => sources.read(model, map, true, pixels.x * self.by_pixel)?,
+            // Its first level alone: a texel of a halved sign is the mean of its pixels.
+            Some(map) => {
+                let pixels = Some(self.signed.pixels);
+                sources.read(model, map, true, f64::INFINITY, pixels)?
+            }
             None => None,
         };
-        let image = image.filter(|read| {
-            let is_same = [read.decoded.width, read.decoded.height] == self.signed.pixels;
-            if !is_same {
-                let name = self.signed.image.display().to_string();
-                sources.say(&name, "it changed since the script laid it");
-            }
-            is_same
-        });
         let moved = DVec2::new(self.place.moved[0] as f64, self.place.moved[1] as f64);
         let (width, height) = (layout.width as usize, layout.height as usize);
         let [x0, y0] = self.place.at.map(|it| it as usize);
@@ -466,11 +465,9 @@ impl Sign<'_> {
                 // Its middle on the image, in pixels: out of it is the margin.
                 let pixel = (middle - moved) / self.by_pixel;
                 let (under, normal, orm) = painter.at(metres.at(pixel));
-                let is_on =
-                    pixel.x >= 0.0 && pixel.y >= 0.0 && pixel.x < pixels.x && pixel.y < pixels.y;
                 let colour = match &image {
-                    Some(read) if is_on => self.over(read, pixel, pixels, under),
-                    _ => [under[0], under[1], under[2], u8::MAX],
+                    Some(read) => self.over(read, pixel, under),
+                    None => [under[0], under[1], under[2], u8::MAX],
                 };
                 let at = y * width + x;
                 painted.colour[at] = colour;
@@ -482,25 +479,48 @@ impl Sign<'_> {
         Ok(painter.number.is_some())
     }
 
-    /// The image over what is under it, at a place of the image in pixels. A pixel for a texel, it is
-    /// the pixel as the file has it where it is opaque, and what is under where it is not there at all.
-    fn over(&self, read: &Read, pixel: DVec2, pixels: DVec2, under: [u8; 4]) -> [u8; 4] {
-        let light = if self.by_pixel == 1.0 {
-            let [x, y] = [pixel.x, pixel.y].map(|it| libm::floor(it) as usize);
-            match read.raw(x, y) {
+    /// The image over what is under it, at the middle of a texel on the image, in pixels. A pixel for a
+    /// texel, it is the pixel as the file has it where it is opaque, and what is under where it is not
+    /// there at all. A texel of a halved sign is the mean, in light, of the pixels it holds, each over
+    /// what is under it: a clear pixel gives nothing of the colour it hides. Out of the image, it is
+    /// what is under.
+    fn over(&self, read: &Read, middle: DVec2, under: [u8; 4]) -> [u8; 4] {
+        let none = [under[0], under[1], under[2], u8::MAX];
+        let decoded = &read.decoded;
+        let (wide, high) = (i64::from(decoded.width), i64::from(decoded.height));
+        // The pixels on a side of the texel: a power of two.
+        let side = libm::round(1.0 / self.by_pixel).max(1.0);
+        let first = (middle - DVec2::splat(side / 2.0)).floor();
+        let side = side as i64;
+        let [x0, y0] = [first.x as i64, first.y as i64];
+        if x0 >= wide || y0 >= high || x0 + side <= 0 || y0 + side <= 0 {
+            return none;
+        }
+        if side == 1 {
+            match read.raw(x0 as usize, y0 as usize) {
                 [red, green, blue, 255] => return [red, green, blue, 255],
-                [_, _, _, 0] => return [under[0], under[1], under[2], 255],
-                _ => read.decoded.pixel(x, y, true),
+                [_, _, _, 0] => return none,
+                _ => {}
             }
-        } else {
-            read.at((pixel / pixels).as_vec2())
-        };
-        let alpha = light[3].clamp(0.0, 1.0);
-        let mixed = |at: usize| {
-            let under = LIGHT[usize::from(under[at])];
-            srgb(light[at] * alpha + under * (1.0 - alpha))
-        };
-        [mixed(0), mixed(1), mixed(2), u8::MAX]
+        }
+        let below = [0, 1, 2].map(|at| LIGHT[usize::from(under[at])]);
+        let mut sum = [0.0_f32; 3];
+        for y in y0..y0 + side {
+            for x in x0..x0 + side {
+                let is_in = (0..wide).contains(&x) && (0..high).contains(&y);
+                let light = match is_in {
+                    true => decoded.pixel(x as usize, y as usize, true),
+                    false => [0.0; 4],
+                };
+                let alpha = light[3].clamp(0.0, 1.0);
+                for (sum, (light, below)) in sum.iter_mut().zip(light.into_iter().zip(below)) {
+                    *sum += light * alpha + below * (1.0 - alpha);
+                }
+            }
+        }
+        let count = (side * side) as f32;
+        let [red, green, blue] = sum.map(|sum| srgb(sum / count));
+        [red, green, blue, u8::MAX]
     }
 }
 
@@ -562,6 +582,13 @@ impl Metres {
     fn per_pixel(&self) -> f64 {
         self.across.length()
     }
+
+    /// Which ways the image goes across and down, in metres, each of one length. None when one of them
+    /// has none.
+    fn turn(&self) -> Option<[Vec2; 2]> {
+        let [across, down] = [self.across, self.down].map(|it| it.normalize_or_zero().as_vec2());
+        (across != Vec2::ZERO && down != Vec2::ZERO).then_some([across, down])
+    }
 }
 
 /// The material of the surface an island is on: the neutral one when it has none.
@@ -586,6 +613,9 @@ struct Painter {
     roughness_map: Option<Read>,
     metallic_map: Option<Read>,
     occlusion_map: Option<Read>,
+    /// For a sign, which ways its image goes across and down in metres: its normals are turned from the
+    /// metres to the image. None for any other island, whose texels are along the metres.
+    turn: Option<[Vec2; 2]>,
 }
 
 /// A picture of a material, read at the level that has about one pixel for each texel: between the
@@ -660,7 +690,7 @@ impl Painter {
         sources: &mut Sources,
     ) -> Result<Self, String> {
         let mut read = |map: &Option<Map>, is_colour: bool| match map {
-            Some(map) => sources.read(model, map, is_colour, by_metre),
+            Some(map) => sources.read(model, map, is_colour, by_metre, None),
             None => Ok(None),
         };
         let is_opaque = Drawn::of(material) == Drawn::Opaque;
@@ -683,6 +713,7 @@ impl Painter {
             roughness_map: read(&material.roughness_map, false)?,
             metallic_map: read(&material.metallic_map, false)?,
             occlusion_map: read(&material.occlusion_map, false)?,
+            turn: None,
         })
     }
 
@@ -706,8 +737,14 @@ impl Painter {
             Some(read) => {
                 let [x, y, z, _] = read.at(metres);
                 // As the material bends them: the picture is copied, its strength is in it.
-                let bent = |value: f32| (value * 2.0 - 1.0) * self.normal_scale * 0.5 + 0.5;
-                [bent(x), bent(y), z]
+                let mut bent = [x, y].map(|value| (value * 2.0 - 1.0) * self.normal_scale);
+                if let Some([across, down]) = self.turn {
+                    // Along the metres, which go down the picture as the image does: green is up.
+                    let along = Vec2::new(bent[0], -bent[1]);
+                    bent = [along.dot(across), -along.dot(down)];
+                }
+                let [x, y] = bent.map(|value| value * 0.5 + 0.5);
+                [x, y, z]
             }
             None => FLAT,
         };
@@ -775,13 +812,15 @@ struct Sources<'a> {
 
 impl Sources<'_> {
     /// None for a picture that is missing or that cannot be read, which is said. An error refuses the
-    /// export: the picture does not fit in the memory, or it is not wanted any more.
+    /// export: the picture does not fit in the memory, or it is not wanted any more. The image of a sign
+    /// is not painted when it has not its `pixels` any more, which are looked at before it is decoded.
     fn read(
         &mut self,
         model: &Model,
         map: &Map,
         is_colour: bool,
         by_metre: f64,
+        pixels: Option<[u32; 2]>,
     ) -> Result<Option<Read>, String> {
         let Some(texture) = model.textures.get(map.texture) else {
             return Ok(None);
@@ -802,7 +841,7 @@ impl Sources<'_> {
             Some(Some(known)) => Rc::clone(known),
             Some(None) => return Ok(None),
             None => {
-                let read = match self.decode(&texture.source, &texture.name)? {
+                let read = match self.decode(&texture.source, &texture.name, pixels)? {
                     Ok(read) => Some(Rc::new(read)),
                     Err(why) => {
                         self.say(&texture.name, &why);
@@ -816,6 +855,11 @@ impl Sources<'_> {
                 read
             }
         };
+        // Decoded already for a material.
+        if pixels.is_some_and(|pixels| pixels != [decoded.width, decoded.height]) {
+            self.say(&texture.name, CHANGED);
+            return Ok(None);
+        }
         let (width, height) = (f64::from(decoded.width), f64::from(decoded.height));
         // The pixels of the picture along a metre, each way: the level that has one for each texel.
         let [across, down] = [
@@ -853,6 +897,7 @@ impl Sources<'_> {
         &mut self,
         source: &TextureSource,
         name: &str,
+        pixels: Option<[u32; 2]>,
     ) -> Result<Result<Decoded, String>, String> {
         let (bytes, is_tga) = match source {
             TextureSource::File(path) => match read_at_most(path, self.limits.file) {
@@ -869,6 +914,9 @@ impl Sources<'_> {
             Ok(measured) => measured,
             Err(why) => return Ok(Err(why)),
         };
+        if pixels.is_some_and(|pixels| pixels != [width, height]) {
+            return Ok(Err(CHANGED.to_owned()));
+        }
         let rgba = u64::from(width) * u64::from(height) * 4;
         // At the worst moment: the file read, what its decoder gives, and its pixels as they are kept.
         let file = match &bytes {
