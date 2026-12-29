@@ -122,6 +122,7 @@ impl From<&Function> for FunctionFacts {
             gives: match function.gives {
                 api::Gives::Model => "model",
                 api::Gives::Setting => "setting",
+                api::Gives::Motion => "motion",
                 api::Gives::Part => "part",
                 api::Gives::Material => "material",
                 api::Gives::Shape => "shape",
@@ -185,6 +186,7 @@ fn kind(kind: &Kind) -> &'static str {
         Kind::Rings => "rings",
         Kind::Things => "things",
         Kind::Settings => "settings",
+        Kind::Motions => "motions",
         Kind::Words => "words",
         Kind::Colours => "colours",
         Kind::Textures => "textures",

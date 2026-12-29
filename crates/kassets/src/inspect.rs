@@ -20,10 +20,11 @@ use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
 use kassets_core::{Finding, Folder, Limits, Model, Reading, read_model};
 use kassets_render::memory;
-use kassets_script::{Chosen, Shared, Sleeping};
+use kassets_script::motions::note;
+use kassets_script::{Chosen, Shared, Sleeping, Stop, plain};
 use serde::{Serialize, Serializer};
 
-use crate::asked::{Asked, Making};
+use crate::asked::{Asked, Making, Opened};
 use crate::export;
 use crate::named::Named;
 use crate::output::{self, Code, Failure, bytes, length, shown};
@@ -46,6 +47,10 @@ pub struct Options {
     /// With the changes tried in the window on the model, or on the variant
     #[arg(long)]
     trial: bool,
+    /// With the movements of a script noted: the parts that each one moves, and how many moments, or
+    /// why it is refused. The script is run again along each of them
+    #[arg(long)]
+    motions: bool,
 }
 
 #[derive(Serialize)]
@@ -63,6 +68,8 @@ struct Inspection {
     kind: Option<ModelKind>,
     /// The one picture its script asks for. None for a file, and for a script that asks none.
     picture: Option<PictureFacts>,
+    /// Those its script declares. None for a file.
+    motions: Option<Vec<MotionFacts>>,
     /// The one that was asked for.
     variant: Option<Named>,
     /// What is tried on it was asked for.
@@ -75,6 +82,27 @@ struct Inspection {
     /// By name.
     variants: Vec<Entry>,
     unread_variants: Vec<Unread>,
+}
+
+/// A movement that a script declares.
+#[derive(Serialize)]
+struct MotionFacts {
+    name: String,
+    setting: String,
+    from: f64,
+    to: f64,
+    seconds: f64,
+    /// What was noted along it. None when it was not asked for.
+    noted: Option<NotedFacts>,
+}
+
+#[derive(Serialize)]
+struct NotedFacts {
+    /// Those that move, by their paths.
+    parts: Vec<String>,
+    moments: usize,
+    /// Why it is refused. None when it is noted.
+    error: Option<String>,
 }
 
 /// The one picture of a script, as it is laid.
@@ -233,13 +261,14 @@ fn as_facts<S: Serializer>(all: &Option<Vec<Chosen>>, serializer: S) -> Result<S
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let model = &options.model;
-    let inspection = inspect(&Asked {
+    let asked = Asked {
         model,
         folder: options.folder.as_deref(),
         making: &options.making,
         variant: options.variant.as_deref(),
         trial: options.trial,
-    })?;
+    };
+    let inspection = inspect(&asked, options.motions)?;
     let findings = &inspection.facts.findings;
     let code = if findings.iter().any(|finding| finding.kind.is_error()) {
         Code::ModelErrors
@@ -261,13 +290,18 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     Ok(output::print_document(&inspection, code))
 }
 
-fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
+/// `noting` is `--motions`.
+fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
     let model = asked.model;
     let script = is_script(model).then(|| Script::named(model, asked.folder));
     let script = script.transpose()?;
     let opened = match &script {
         Some(script) => asked.open_script(script)?,
         None => asked.open(&Limits::default())?,
+    };
+    let motions = match &script {
+        Some(script) => Some(motions_of(script, &opened, noting)?),
+        None => None,
     };
     // Those of the model before its changes: what a variant hides is not gone.
     let places = Places::of(&opened.reading.model);
@@ -337,6 +371,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
         }),
         kind: opened.kind,
         picture,
+        motions,
         variant: opened.variant.map(Named::from),
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
@@ -368,7 +403,49 @@ pub(crate) fn said(model: &Path) -> String {
         variant: None,
         trial: false,
     };
-    text(&inspect(&asked).unwrap())
+    text(&inspect(&asked, false).unwrap())
+}
+
+/// The movements of a script, each noted along its way when `noting`, as the script was run.
+fn motions_of(script: &Script, opened: &Opened, noting: bool) -> Result<Vec<MotionFacts>, Failure> {
+    let rest = match (&opened.run_with, noting && !opened.motions.is_empty()) {
+        (Some(asked), true) => {
+            let made = script.run(asked).map_err(|error| script.failure(error))?;
+            Some((asked, made.0))
+        }
+        _ => None,
+    };
+    let facts = opened.motions.iter().map(|motion| {
+        let noted = rest.as_ref().map(|(asked, rest)| {
+            let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
+            let model = &rest.reading.model;
+            match note(motion, rest, asked, &Stop::default(), run) {
+                Ok(noted) => NotedFacts {
+                    parts: noted
+                        .tracks
+                        .iter()
+                        .map(|track| model.part_path(track.part))
+                        .collect(),
+                    moments: noted.times.len(),
+                    error: None,
+                },
+                Err(error) => NotedFacts {
+                    parts: Vec::new(),
+                    moments: 0,
+                    error: Some(error.to_string()),
+                },
+            }
+        });
+        MotionFacts {
+            name: motion.name.clone(),
+            setting: motion.setting.clone(),
+            from: motion.from,
+            to: motion.to,
+            seconds: motion.seconds,
+            noted,
+        }
+    });
+    Ok(facts.collect())
 }
 
 /// The folder to open for a model, and the real path of the model in it.
@@ -481,6 +558,10 @@ fn text(inspection: &Inspection) -> String {
     if let Some(settings) = &inspection.settings {
         settings_of(&mut lines, settings);
     }
+    motions_said(
+        &mut lines,
+        inspection.motions.as_deref().unwrap_or_default(),
+    );
     made_of(&mut lines, facts.sources.as_deref().unwrap_or_default());
     let rows = tree(&facts.parts, &inspection.same);
     section(&mut lines, "parts", facts.parts.len(), rows);
@@ -582,6 +663,42 @@ fn settings_of(lines: &mut Vec<String>, settings: &[Chosen]) {
         rows.push(row);
     }
     section(lines, "settings", count, rows);
+    lines.extend(more);
+}
+
+/// Each movement, with its way and how long it takes, then what was noted when it was asked for.
+/// Nothing for a model without any.
+fn motions_said(lines: &mut Vec<String>, motions: &[MotionFacts]) {
+    if motions.is_empty() {
+        return;
+    }
+    let rows = motions.iter().map(|motion| {
+        let way = format!(
+            "{} from {} to {}",
+            motion.setting,
+            plain(motion.from),
+            plain(motion.to)
+        );
+        let mut row = vec![
+            shown(&motion.name),
+            way,
+            format!("{} s", plain(motion.seconds)),
+        ];
+        row.extend(motion.noted.as_ref().map(|noted| match &noted.error {
+            Some(error) => format!("refused: {}", shown(error)),
+            None => {
+                let parts = match noted.parts.len() {
+                    1 => "1 part".to_owned(),
+                    count => format!("{count} parts"),
+                };
+                format!("{parts} in {} moments", noted.moments)
+            }
+        }));
+        row
+    });
+    let mut rows: Vec<_> = rows.collect();
+    let more = cut(&mut rows);
+    section(lines, "movements", motions.len(), table(rows));
     lines.extend(more);
 }
 

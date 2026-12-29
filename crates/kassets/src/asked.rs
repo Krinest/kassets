@@ -9,6 +9,7 @@ use kassets_core::changes::text::read_zone;
 use kassets_core::changes::{Changes, Choices, Given, Known, Places};
 use kassets_core::layout;
 use kassets_core::made_of::{MadeOf, ModelKind};
+use kassets_core::motions::Motion;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
@@ -212,6 +213,10 @@ pub struct Opened {
     pub sharing: Vec<BTreeMap<String, Given>>,
     /// What the materials of a script give the engine, by their keys.
     pub numbers: BTreeMap<String, f32>,
+    /// The movements that a script declares, in its order.
+    pub motions: Vec<Motion>,
+    /// What a script was run with. None for a file.
+    pub run_with: Option<kassets_script::Asked>,
 }
 
 impl Opened {
@@ -249,6 +254,8 @@ impl Asked<'_> {
             picture: None,
             sharing: Vec::new(),
             numbers: BTreeMap::new(),
+            motions: Vec::new(),
+            run_with: None,
         })
     }
 
@@ -266,6 +273,7 @@ impl Asked<'_> {
         };
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;
+        let run_with = Some(asked);
         for unmet in &made.unmet {
             self.warn(&unmet.to_string());
         }
@@ -288,6 +296,8 @@ impl Asked<'_> {
             picture: made.picture,
             sharing: made.sharing,
             numbers: made.numbers,
+            motions: made.motions,
+            run_with,
         })
     }
 

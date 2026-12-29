@@ -5,6 +5,8 @@
 mod find;
 mod types;
 
+use kassets_core::motions::LONGEST_SECONDS;
+
 use crate::library::{self, Does};
 use crate::words::plain;
 
@@ -76,6 +78,8 @@ impl Group {
 pub enum Gives {
     Model,
     Setting,
+    /// A movement, for `motions` of a model.
+    Motion,
     Part,
     Material,
     Shape,
@@ -93,6 +97,7 @@ impl Gives {
         match self {
             Self::Model => "a model",
             Self::Setting => "a setting",
+            Self::Motion => "a movement",
             Self::Part => "a part",
             Self::Material => "a material",
             Self::Shape => "a shape",
@@ -197,6 +202,8 @@ pub enum Kind {
     Things,
     /// A list of what `ka.length` and the others give.
     Settings,
+    /// A list of what `ka.motion` gives.
+    Motions,
     /// A list of words.
     Words,
     /// A colour for some words, by the word.
@@ -246,6 +253,7 @@ impl Kind {
             Self::Rings => "a list of rings",
             Self::Things => "a list of shapes and parts",
             Self::Settings => "a list of settings",
+            Self::Motions => "a list of movements",
             Self::Words => "a list of words",
             Self::Colours => "colours by word, as { oak = \"#b98f5d\" }",
             Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
@@ -396,6 +404,12 @@ const SHARE: Kind = Kind::Number {
     min: 0.0,
     max: 1.0,
 };
+/// How long a movement takes: a thousandth of a second is past what is seen.
+const SECONDS: Kind = Kind::Number {
+    unit: Unit::None,
+    min: 0.001,
+    max: LONGEST_SECONDS,
+};
 const SIDES: Kind = Kind::Whole {
     min: 3.0,
     max: 10_000.0,
@@ -482,6 +496,12 @@ pub const FUNCTIONS: &[Function] = &[
                 Without::Says("either, or both"),
                 "An asset draws and places no other model, an assembly places others and draws nothing: what it is not is an error",
             ),
+            or(
+                "motions",
+                Kind::Motions,
+                Without::Says("none"),
+                "Its movements, as ka.motion gives them, in their order. A model that places it has none of them",
+            ),
             may(
                 "picture",
                 Kind::Picture,
@@ -511,6 +531,60 @@ pub const FUNCTIONS: &[Function] = &[
         ],
         example: START,
         does: library::model,
+    },
+    Function {
+        name: "motion",
+        on: On::Ka,
+        group: Group::Model,
+        takes: &[
+            needed(
+                "name",
+                Kind::Key,
+                "What it is called, as a setting is: open",
+            ),
+            needed(
+                "setting",
+                Kind::Key,
+                "The setting that goes: a length, an angle or a number of the model",
+            ),
+            needed("from", NUMBER, "Its value at the start, within its limits"),
+            needed(
+                "to",
+                NUMBER,
+                "Its value at the end, within its limits: another one",
+            ),
+        ],
+        options: &[needed(
+            "seconds",
+            SECONDS,
+            "How long it takes: the setting goes evenly from one value to the other",
+        )],
+        gives: Gives::Motion,
+        says: "A movement of the model, for its \"motions\": one setting goes from a value to another, and only the places of the parts change. Kassets notes them when it is asked for, and plays what it noted.",
+        errors: &[
+            mistake(
+                "ka.motion(\"open\", \"open\", 0, 90, { seconds = 0 })",
+                "\"seconds\" of ka.motion is 0: from 0.001 to 3600",
+            ),
+            mistake(
+                "ka.motion(\"open\", \"open\", 90, 90, { seconds = 2 })",
+                "the movement \"open\" goes from 90 to 90: it goes from a value to another",
+            ),
+            mistake(
+                "ka.model({ version = 1, motions = { ka.motion(\"open\", \"open\", 0, 90, { seconds = 2 }) }, make = function(s) return ka.point(\"a\") end })",
+                "the movement \"open\" goes along \"open\", which is no setting of the model: there is none",
+            ),
+            mistake(
+                "ka.model({ version = 1, settings = { ka.switch(\"lit\", false) }, motions = { ka.motion(\"on\", \"lit\", 0, 1, { seconds = 2 }) }, make = function(s) return ka.point(\"a\") end })",
+                "the movement \"on\" goes along \"lit\", a switch: a movement goes along a length, an angle or a number",
+            ),
+            mistake(
+                "ka.model({ version = 1, settings = { ka.angle(\"open\", 0, { min = 0, max = 90 }) }, motions = { ka.motion(\"open\", \"open\", 0, 120, { seconds = 2 }) }, make = function(s) return ka.point(\"a\") end })",
+                "the movement \"open\" reaches 120, and \"open\" goes from 0 to 90",
+            ),
+        ],
+        example: include_str!("api/examples/motion.luau"),
+        does: library::motion,
     },
     Function {
         name: "make",

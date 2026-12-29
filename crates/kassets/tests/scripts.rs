@@ -2042,3 +2042,72 @@ fn an_export_is_the_same_whatever_the_kind() {
     assert_eq!(glb(" kind = 'assembly',"), said_nothing);
     assert_eq!(glb(" kind = 'asset',"), said_nothing);
 }
+
+/// A barrier whose arm a setting raises, with two movements along it.
+const BARRIER: &str = r#"return ka.model({
+	version = 1,
+	settings = { ka.angle("open", 0, { min = 0, max = 90 }) },
+	motions = {
+		ka.motion("raise", "open", 0, 90, { seconds = 2 }),
+		ka.motion("lower", "open", 90, 0, { seconds = 3 }),
+	},
+	make = function(s)
+		local arm = ka.part("arm", { ka.box(2, 0.05, 0.05):move(1, 0, 0) }):turn("z", s.open)
+		return ka.part("barrier", { ka.part("post", { ka.box(0.1, 1, 0.1) }), arm:move(0, 1, 0) })
+	end,
+})
+"#;
+
+#[test]
+fn inspect_lists_the_movements_and_notes_them_when_asked() {
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("barrier.luau"), BARRIER).unwrap();
+    let output = run(folder.path(), &["inspect", "barrier.luau"]);
+    ended(&output, 0);
+    let report = text(&output.stdout);
+    let said = report.split("\n\n").find(|it| it.starts_with("movements"));
+    let wanted = "movements (2)\n  raise  open from 0 to 90  2 s\n  lower  open from 90 to 0  3 s";
+    assert_eq!(said, Some(wanted), "{report}");
+
+    let output = run(folder.path(), &["inspect", "barrier.luau", "--json"]);
+    ended(&output, 0);
+    let motions = document(&output)["motions"].clone();
+    let raise = json!({ "name": "raise", "setting": "open", "from": 0.0, "to": 90.0, "seconds": 2.0, "noted": null });
+    assert_eq!(motions[0], raise);
+    assert_eq!(motions[1]["name"], "lower");
+
+    let output = run(
+        folder.path(),
+        &["inspect", "barrier.luau", "--motions", "--json"],
+    );
+    ended(&output, 0);
+    let noted = document(&output)["motions"][0]["noted"].clone();
+    assert_eq!(noted["parts"], json!(["barrier/arm"]));
+    assert_eq!(noted["error"], Value::Null);
+    assert!(noted["moments"].as_u64().unwrap() >= 5, "{noted}");
+    let report = text(&run(folder.path(), &["inspect", "barrier.luau", "--motions"]).stdout);
+    assert!(
+        report.contains("  raise  open from 0 to 90  2 s  1 part in "),
+        "{report}"
+    );
+    ended(&run(folder.path(), &["validate", "barrier.luau"]), 0);
+}
+
+#[test]
+fn validate_says_a_movement_that_changes_a_shape() {
+    let folder = TempDir::new().unwrap();
+    let post = "ka.box(0.1, 1, 0.1)";
+    let broken = BARRIER.replace(post, "ka.box(0.1, 1 + s.open / 100, 0.1)");
+    fs::write(folder.path().join("barrier.luau"), broken).unwrap();
+    let output = run(folder.path(), &["validate", "barrier.luau"]);
+    ended(&output, 1);
+    let said = text(&output.stdout) + &text(&output.stderr);
+    let wanted = "the movement raise changes the shape of barrier/post at open = 22.5";
+    assert!(said.contains(wanted), "{said}");
+    let output = run(
+        folder.path(),
+        &["inspect", "barrier.luau", "--motions", "--json"],
+    );
+    let noted = document(&output)["motions"][0]["noted"].clone();
+    assert_eq!(noted["error"], wanted);
+}

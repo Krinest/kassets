@@ -3,7 +3,7 @@
 pub use kassets_core::declared::{plain, quoted};
 use mlua::Value;
 
-use crate::things::{Model, Paint, Part, Settings, Shape};
+use crate::things::{Model, Moving, Paint, Part, Settings, Shape};
 
 /// Names longer than this are not compared.
 const LONGEST: usize = 64;
@@ -86,6 +86,7 @@ pub fn kind_of(value: &Value) -> &'static str {
         Value::UserData(it) if it.is::<Model>() => "a model",
         Value::UserData(it) if it.is::<Settings>() => "the settings of a model",
         Value::UserData(it) if it.is::<crate::things::Set>() => "a setting",
+        Value::UserData(it) if it.is::<Moving>() => "a movement",
         _ => "something else",
     }
 }

@@ -181,6 +181,9 @@ pub enum FindingKind {
     OverLimit,
     /// A script says that its model is an asset, or an assembly, and it is not.
     WrongKind,
+    /// A movement that a script declares cannot be noted: it changes more than places, goes too fast,
+    /// or the script gives no model on its way.
+    MotionRefused,
 }
 
 impl FindingKind {
@@ -213,7 +216,7 @@ impl FindingKind {
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing => false,
-            Self::OverLimit | Self::WrongKind => true,
+            Self::OverLimit | Self::WrongKind | Self::MotionRefused => true,
         }
     }
 
@@ -252,7 +255,8 @@ impl FindingKind {
             | Self::SideNotSure
             | Self::CutsNothing
             | Self::OverLimit
-            | Self::WrongKind => return None,
+            | Self::WrongKind
+            | Self::MotionRefused => return None,
         };
         Some(format!("{count} {what}"))
     }

@@ -68,6 +68,7 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ libr
 - [The models made by a script](docs/scripts.md)
 - [Assemblies: an object made of others](docs/assemblies.md)
 - [One picture: a model and its settings in one picture and one material](docs/one-picture.md)
+- [Movements: what a script declares moves, and the places noted along it](docs/movements.md)
 - [How textures are found](docs/textures.md)
 - [Zones: choosing a piece the file does not tell apart, and where it fails](docs/zones.md)
 - [Broken and hostile files: the limits, the fuzzing](docs/hostile-files.md)

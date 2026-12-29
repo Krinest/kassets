@@ -11,9 +11,10 @@ use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
 use kassets_core::{Finding, FindingKind, Limits};
 use kassets_render::memory;
+use kassets_script::motions::{Unnoted, note};
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Shared,
-    Sleeping,
+    Sleeping, Stop,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -167,6 +168,7 @@ pub fn check(
         }
     }
     let mut tried = tries.tried;
+    tried.findings.extend(refused(script, &made));
     if let Some(why) = tries.over.filter(|_| left > 0) {
         let what = match left {
             1 => "1 value of the settings was not tried".to_owned(),
@@ -178,6 +180,27 @@ pub fn check(
             .push(Finding::new(FindingKind::NotTried, "", what));
     }
     Ok(tried)
+}
+
+/// The movements of the script as it is written that cannot be noted: each is an error of the model,
+/// but for one that takes too long, which says as much of the machine.
+fn refused(script: &Script, made: &Made) -> Vec<Finding> {
+    let mut found = Vec::new();
+    for motion in &made.motions {
+        let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
+        let (kind, what) = match note(motion, made, &Asked::default(), &Stop::default(), run) {
+            Ok(_) | Err(Unnoted::Stopped) => continue,
+            Err(Unnoted::Refused(what)) => (FindingKind::MotionRefused, what),
+            Err(Unnoted::TooLong(what)) => (FindingKind::NotTried, what),
+            Err(Unnoted::Run { with, error }) => {
+                let name = &motion.name;
+                let what = format!("the movement {name} gives no model with {with}: {error}");
+                (FindingKind::MotionRefused, what)
+            }
+        };
+        found.push(Finding::new(kind, "", what));
+    }
+    found
 }
 
 impl Tries<'_> {

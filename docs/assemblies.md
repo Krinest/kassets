@@ -278,6 +278,9 @@ share nothing. The budget shows it.
 
 Left out: `require("./bench.glb")`, which the types of an editor could not tell from a script.
 
+**A movement stays that of its piece**: an assembly does not copy [the movements](movements.md) of what it places. Its
+own settings may move them, given to `:make`, and it declares its own.
+
 ## Repeating with a chance
 
 `math.random` stays as it is: a line of numbers, the same at each run, where one call more moves all those
