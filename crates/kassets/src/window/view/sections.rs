@@ -26,6 +26,8 @@ const NEAR_FOOT: f32 = 120.0;
 pub enum Section {
     /// Those of the script, for the whole model.
     Settings,
+    /// Those that the occurrences that are chosen were made with, read only.
+    Placed,
     /// The movements that the script declares.
     Animations,
     /// What paints it.
@@ -41,6 +43,7 @@ impl Section {
     pub fn key(self) -> &'static str {
         match self {
             Section::Settings => "settings",
+            Section::Placed => "placed",
             Section::Animations => "animations",
             Section::Look => "look",
             Section::Numbers => "numbers",
@@ -50,7 +53,7 @@ impl Section {
 
     fn title(self) -> &'static str {
         match self {
-            Section::Settings => "Settings",
+            Section::Settings | Section::Placed => "Settings",
             Section::Animations => "Animations",
             Section::Look => "Look",
             Section::Numbers => "Numbers",

@@ -1075,7 +1075,8 @@ impl ModelView {
             .child(self.sections(drawn, (is_whole, self.panel.is_held), window, cx))
     }
 
-    /// Those of the whole model, its settings first; the look alone for a part.
+    /// Those of the whole model, its settings first; for a part, the settings it was placed with, then
+    /// its look.
     fn drawn_sections(
         &mut self,
         is_whole: bool,
@@ -1086,6 +1087,8 @@ impl ModelView {
         if is_whole {
             drawn.extend(self.settings_section(window, cx));
             drawn.extend(self.motions_section(window, cx));
+        } else if let Some(placed) = self.panel.said.placed.clone() {
+            drawn.push(self.placed_section(&placed, cx));
         }
         drawn.push(self.look_section(is_whole, window, cx));
         if !is_whole {

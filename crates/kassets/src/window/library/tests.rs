@@ -36,6 +36,7 @@ mod motions;
 mod nothing_lost;
 mod panel;
 mod pixels;
+mod placed;
 mod playing;
 mod recent;
 mod references;

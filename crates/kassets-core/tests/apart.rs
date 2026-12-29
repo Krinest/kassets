@@ -9,6 +9,7 @@ use std::time::Instant;
 use kassets_core::changes::Given;
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::layout::Signs;
 use kassets_core::limits::{Kind, Measures, ModelLimits, has};
 use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::model::{Mesh, Model, Part, Surface};
@@ -105,7 +106,14 @@ fn judged_by(limits: &ModelLimits, folder: &Folder, model: Model) -> Vec<Finding
     };
     let file = Path::new("drawer.glb");
     let facts = Facts::of(file, &reading, folder).unwrap();
-    let over = limits.judge(file, &facts, &reading.model, folder, Memory::default);
+    let over = limits.judge(
+        file,
+        &facts,
+        &reading.model,
+        folder,
+        &Signs::new(),
+        Memory::default,
+    );
     // The window judges what was measured before, once its project asks for it.
     let mut measures = Measures::of(&reading.model, folder, Memory::default());
     measures.measure_apart(&reading.model, &facts);
@@ -385,7 +393,14 @@ fn judged_and_has(model: Model, made_of: &MadeOf) -> (Vec<Finding>, f64) {
     };
     let file = Path::new("room.luau");
     let facts = Facts::of_script(file, &reading, &folder, made_of).unwrap();
-    let over = limits.judge(file, &facts, &reading.model, &folder, Memory::default);
+    let over = limits.judge(
+        file,
+        &facts,
+        &reading.model,
+        &folder,
+        &Signs::new(),
+        Memory::default,
+    );
     let mut measures = Measures::of(&reading.model, &folder, Memory::default());
     measures.measure_apart(&reading.model, &facts);
     assert_eq!(limits.judge_measured(file, &facts, &measures), over);

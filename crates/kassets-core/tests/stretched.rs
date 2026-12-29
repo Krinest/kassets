@@ -10,6 +10,7 @@ use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::glam::{Affine2, Mat4, Vec2, Vec3};
+use kassets_core::layout::{Signed, Signs};
 use kassets_core::limits::{Allowed, Kind, Measures, ModelLimits, ProjectLimits, has};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Model, Part, Surface, Texture, TextureSource, Wrap,
@@ -328,7 +329,14 @@ fn judged_by(
         is_of_pictures && !limits.replaces(finding)
     };
     let warnings = facts.findings.iter().filter(is_left).cloned().collect();
-    let over = limits.judge(file, &facts, &reading.model, folder, Memory::default);
+    let over = limits.judge(
+        file,
+        &facts,
+        &reading.model,
+        folder,
+        &Signs::new(),
+        Memory::default,
+    );
     // The window judges what was measured before.
     let measures = Measures::of(&reading.model, folder, Memory::default());
     assert_eq!(limits.judge_measured(file, &facts, &measures), over);
@@ -386,7 +394,14 @@ fn the_density_is_judged_again_without_the_shape() {
         let allowed = Allowed::Between(target[0], target[1]);
         let changes = BTreeMap::from([(Kind::Density, Some(allowed))]);
         let limits = ProjectLimits::default().with(None, &changes).of(None);
-        let once = limits.judge(file, &facts, &reading.model, &folder, Memory::default);
+        let once = limits.judge(
+            file,
+            &facts,
+            &reading.model,
+            &folder,
+            &Signs::new(),
+            Memory::default,
+        );
         assert_eq!(limits.judge_measured(file, &facts, &measures), once);
         assert_eq!(
             once.is_empty(),
@@ -680,4 +695,100 @@ fn the_pictures_of_a_million_triangles_are_measured_in_one_pass() {
         start.elapsed()
     );
     assert!(start.elapsed().as_secs() < 20);
+}
+
+/// A sign of 32 x 16 pixels, `size` metres, on the stool over its wood: the material 1.
+fn with_sign(mut model: Model, size: Vec2) -> (Model, Signs) {
+    let mut surface = board(size, size);
+    surface.material = Some(1);
+    surface
+        .uv_sets
+        .push([Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y].to_vec());
+    model.meshes[0].surfaces.push(surface);
+    model.materials.push(Material {
+        name: "number".into(),
+        base_color_map: Some(Map {
+            texture: 1,
+            channel: Channel::Rgb,
+            uv_set: 1,
+            uv_transform: Affine2::IDENTITY,
+            wrap: [Wrap::Clamp; 2],
+        }),
+        ..Material::default()
+    });
+    model.textures.push(Texture {
+        name: "number".into(),
+        source: TextureSource::Embedded(png((32, 16))),
+        found: None,
+    });
+    let signed = Signed {
+        image: "number.png".into(),
+        pixels: [32, 16],
+        under: Some(0),
+    };
+    (model, Signs::from([(1, signed)]))
+}
+
+/// The window judges the signs of a model as `ka validate` does: `density` leaves them out, and
+/// `sign_texels` says what they have.
+#[test]
+fn the_window_judges_a_sign_as_validate_does() {
+    let project = project("");
+    let folder = Folder::open(project.path()).unwrap();
+    // 160 pixels by metre, where the wood has 64.
+    let (model, signs) = with_sign(stool(vec![narrow(1.0)], SQUARE), Vec2::new(0.2, 0.1));
+    let reading = reading(model);
+    let file = Path::new("stool.glb");
+    let facts = Facts::of(file, &reading, &folder).unwrap();
+    let measures = Measures::of(&reading.model, &folder, Memory::default());
+    let measures = measures.with_signs(&reading.model, &signs);
+    let changes = BTreeMap::from([
+        (Kind::Density, Some(Allowed::Between(50.0, 64.0))),
+        (Kind::SignTexels, Some(Allowed::Most(8.0))),
+    ]);
+    let limits = ProjectLimits::default().with(None, &changes).of(None);
+    let once = limits.judge(
+        file,
+        &facts,
+        &reading.model,
+        &folder,
+        &signs,
+        Memory::default,
+    );
+    assert_eq!(once, []);
+    assert_eq!(limits.judge_measured(file, &facts, &measures), once);
+    let has = has(&ModelLimits::default(), &facts, &measures);
+    assert_eq!(has[&Kind::SignTexels], 16);
+    let density = has[&Kind::Density].as_array().unwrap();
+    assert_eq!(density[0], density[1]);
+    assert!(
+        (density[0].as_f64().unwrap() - 64.0).abs() < 0.01,
+        "{density:?}"
+    );
+}
+
+/// A sign is left out of `density` alone: stretched, it is said as any picture.
+#[test]
+fn a_stretched_sign_is_said() {
+    let project = project("[limits]\nstretch = 1.5\n");
+    let folder = Folder::open(project.path()).unwrap();
+    let limits = project::limits(&folder).unwrap().of(None);
+    // 80 pixels by metre along it, 160 down it.
+    let (model, signs) = with_sign(stool(vec![narrow(1.0)], SQUARE), Vec2::new(0.4, 0.1));
+    let reading = reading(model);
+    let file = Path::new("stool.glb");
+    let facts = Facts::of(file, &reading, &folder).unwrap();
+    let over = limits.judge(
+        file,
+        &facts,
+        &reading.model,
+        &folder,
+        &signs,
+        Memory::default,
+    );
+    assert_eq!(over.len(), 1, "{over:#?}");
+    assert!(over[0].what.contains("\"number\""), "{}", over[0].what);
+    let measures = Measures::of(&reading.model, &folder, Memory::default());
+    let measures = measures.with_signs(&reading.model, &signs);
+    assert_eq!(limits.judge_measured(file, &facts, &measures), over);
 }

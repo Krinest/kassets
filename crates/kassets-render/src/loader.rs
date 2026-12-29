@@ -611,6 +611,7 @@ fn read(
         textures,
         script,
         made_of,
+        signs,
         ..
     } = match read {
         Ok(given) => given,
@@ -650,7 +651,8 @@ fn read(
         let places = Places::of(&reading.model);
         let mut model = reading.model;
         if !waits {
-            measures = Measures::of(&model, &textures, prepared.on_card());
+            measures =
+                Measures::of(&model, &textures, prepared.on_card()).with_signs(&model, &signs);
             spent.measures = lap();
             if apart {
                 measures.measure_apart(&model, &facts);
@@ -666,8 +668,8 @@ fn read(
             let judging = move |still_wanted: &dyn Fn() -> bool| {
                 let mut facts = Facts::clone(&counted);
                 facts.check(&model, findings.clone(), &folder);
-                let mut measures =
-                    still_wanted().then(|| Measures::of(&model, &textures, on_card))?;
+                let measures = still_wanted().then(|| Measures::of(&model, &textures, on_card))?;
+                let mut measures = measures.with_signs(&model, &signs);
                 if apart && still_wanted() {
                     measures.measure_apart(&model, &facts);
                 }

@@ -4,7 +4,7 @@
 use kassets_core::Model;
 use kassets_core::distances::{Distances, Setting};
 use kassets_core::glam::{DVec2, Mat4, Vec2, Vec3};
-use kassets_core::layout::{Asked, Picture};
+use kassets_core::layout::{Asked, Picture, Signs};
 use kassets_core::masks::reach_of;
 use kassets_core::model::{Mesh, Part, Surface};
 
@@ -220,7 +220,7 @@ fn meet(a: [DVec2; 2], b: [DVec2; 2]) -> bool {
 fn each_face_of_a_mesh_has_its_own_place_for_its_distances() {
     // Its six faces have the same metres, and the same distances.
     let model = model(vec![cube(0.4)], &[(0, Vec3::ZERO)]);
-    let picture = Picture::of(&model, asked(512));
+    let picture = Picture::of(&model, asked(512), &Signs::new());
     let laid = picture.layout.unwrap();
     assert_eq!(picture.islands.len(), 6);
     assert!(laid.places.iter().all(|it| it.at == laid.places[0].at));
