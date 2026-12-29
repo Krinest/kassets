@@ -31,6 +31,8 @@ type Failed = String;
 /// How far the camera turns between two pictures, and the light, in degrees.
 const TURN: f32 = 3.0;
 const LIGHT_TURN: f32 = 15.0;
+/// The images a light that moves may take to be exact again.
+const MOST_IMAGES: usize = 100;
 
 /// What is measured.
 pub struct Asked<'a> {
@@ -54,6 +56,8 @@ pub struct Measured {
     pub pieces: usize,
     /// Those a picture asks for while the camera moves.
     pub draws: usize,
+    /// Those a map of its light asks for.
+    pub map_draws: usize,
     /// Whether every picture was the exact one.
     pub exact: bool,
 }
@@ -287,16 +291,17 @@ impl Assembly<'_> {
         });
         let view = texture.create_view(&Default::default());
         let mut request = Request::new(self.camera, width, height);
-        let few = lighting::few(triangles, common.triangles_an_image);
+        let map_draws = scene.shadow_draws();
+        let few = lighting::few(triangles, map_draws, common.triangles_an_image);
 
         let first = picture(renderer, &scene, &request, &view)?;
         let mut exact = first.exact;
-        let maps = if few > 0 {
-            format!("its light from {few} directions while it moves")
-        } else {
-            format!("{} draws for its light", RAYS * count)
-        };
-        say(out, format!("  first picture, {maps}: {first}"));
+        // A model that has no light yet has all of it at once.
+        let maps = RAYS * map_draws;
+        say(
+            out,
+            format!("  first picture, {maps} draws for its light: {first}"),
+        );
 
         let mut moving = Vec::with_capacity(asked.pictures);
         for _ in 0..asked.pictures {
@@ -319,16 +324,22 @@ impl Assembly<'_> {
         }
 
         let mut lit = Vec::with_capacity(asked.lights);
+        let mut more = 0;
         for _ in 0..asked.lights {
             request.light.yaw += LIGHT_TURN;
-            let taken = picture(renderer, &scene, &request, &view)?;
-            exact &= taken.exact;
+            let mut taken = picture(renderer, &scene, &request, &view)?;
             lit.push(taken);
+            // Then the other directions, over the images that follow.
+            while !taken.exact && more < MOST_IMAGES {
+                taken = picture(renderer, &scene, &request, &view)?;
+                more += 1;
+            }
+            exact &= taken.exact;
         }
         let maps = if few > 0 {
-            format!("from {few} directions at first")
+            format!("from {few} directions at first, exact after {more} more images")
         } else {
-            format!("{} more draws for its light", MAIN * count)
+            format!("{} more draws for its light", MAIN * map_draws)
         };
         say(
             out,
@@ -366,6 +377,7 @@ impl Assembly<'_> {
             different,
             pieces: count,
             draws: calls.draws,
+            map_draws,
             exact,
         })
     }
