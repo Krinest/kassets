@@ -294,7 +294,11 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Drawn {
-        let body = self.look_body(is_whole, window, cx);
+        // Folded, nothing of it is counted: it would be at each image, and a model may have many pieces.
+        let is_open = self.sections.is_open(Section::Look, is_whole);
+        let there = fade("look-there", is_open, PANEL, window, cx);
+        let body = (is_open || there > 0.0).then(|| self.look_body(is_whole, window, cx));
+        let body = body.flatten();
         // Folded, the look of the whole model still says how much it holds.
         let materials = self.parts.tree().materials();
         let note =
