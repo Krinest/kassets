@@ -297,8 +297,8 @@ fn what_a_part_holds_moves_with_it() {
         .enumerate()
     {
         let path = shown.made.reading.model.part_path(piece.key.part);
-        let corners = piece.corners.iter().zip(&truth.corners);
-        assert!(corners.clone().all(|(a, b)| near(*a, *b)), "{path}");
+        let mut corners = piece.corners.iter().zip(&truth.corners);
+        assert!(corners.all(|(a, b)| near(*a, *b)), "{path}");
         assert!(near(piece.center, truth.center), "{path}");
         assert_eq!(piece.mirrored, truth.mirrored, "{path}");
         // What the leaf does not hold stays where it was.
