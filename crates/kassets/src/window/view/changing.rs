@@ -144,9 +144,12 @@ impl ModelView {
             let layer = values.and_then(|values| values.layer);
             self.changing.layer = layer.or(self.changing.layer);
             self.hold_texture();
-        } else if let Some((_, can_hide)) = &mut self.changing.held {
+        } else {
             // The values wait for the look, but the whole model is never hidden.
-            *can_hide = self.can_hide();
+            let can_hide = self.can_hide();
+            if let Some((_, held)) = &mut self.changing.held {
+                *held = can_hide;
+            }
         }
     }
 
