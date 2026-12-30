@@ -137,8 +137,8 @@ impl Place {
         for folder in [OUTPUTS, MODELS, PICTURES] {
             self.is_own(folder)?;
         }
-        let ignored = format!("{SIGN}\n# Git keeps nothing of it.\n*\n");
-        let is_said = self.holds(IGNORED, ignored.as_bytes())?;
+        // One that somebody wrote or changed is theirs. The index says then that the folder is a build.
+        let has_ignored = fs::symlink_metadata(self.whole.join(IGNORED)).is_ok();
         let mut changed: Vec<(&str, &[u8])> = Vec::new();
         for (name, bytes) in &build.files {
             if !self.holds(name, bytes)? {
@@ -158,7 +158,8 @@ impl Place {
             Ok(())
         };
         // Before the index goes away: one of the two says at any time that the folder is a build.
-        if !is_said {
+        if !has_ignored {
+            let ignored = format!("{SIGN}\n# Git keeps nothing of it.\n*\n");
             put(IGNORED, ignored.as_bytes())?;
         }
         if !is_same {
