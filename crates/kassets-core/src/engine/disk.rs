@@ -359,6 +359,26 @@ mod tests {
     }
 
     #[test]
+    fn a_first_build_that_was_killed_as_it_began_is_made_again() {
+        let (_home, place) = a_project();
+        fs::create_dir_all(&place.whole).unwrap();
+        // The file that is written beside, before it takes its place.
+        let path = place.whole.join(IGNORED);
+        let beside = project::write_beside(&path, b"half").unwrap();
+        let (_file, left) = beside.keep().unwrap();
+        assert!(left.exists() && !path.exists());
+        let done = place.write(&build(&[("a", "1")])).unwrap();
+        assert_eq!(done.written, [IGNORED, "outputs/a.json", INDEX]);
+
+        // Any other hidden file is of somebody.
+        let (_home, place) = a_project();
+        fs::create_dir_all(&place.whole).unwrap();
+        fs::write(place.whole.join(".mine"), "").unwrap();
+        let refused = place.write(&build(&[("a", "1")]));
+        assert!(matches!(refused, Err(EngineError::Foreign(_))));
+    }
+
+    #[test]
     fn a_gitignore_that_somebody_wrote_is_left() {
         let (_home, place) = a_project();
         let ignored = place.whole.join(IGNORED);
