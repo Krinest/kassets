@@ -1,5 +1,5 @@
-//! The movements of a script as the clips of its GLB, read again from the file, and a moment of one
-//! drawn on the command line: see `docs/movements.md`.
+//! The movements of a script as the clips of its GLB and of its FBX, read again from the file, and a
+//! moment of one drawn on the command line: see `docs/movements.md`.
 
 // The models written by hand are of no use here: a script makes them.
 #[allow(dead_code)]
@@ -12,7 +12,7 @@ use std::process::Output;
 
 use kassets_core::Folder;
 use kassets_core::changes::{Changes, Settings, Target};
-use kassets_core::glam::{Mat4, Quat, Vec3};
+use kassets_core::glam::{DMat4, DVec3, Mat4, Quat, Vec3};
 use kassets_core::glb;
 use kassets_core::motions::{Clip, Noted};
 use kassets_core::trust::Runnable;
@@ -462,13 +462,149 @@ fn a_movement_is_a_clip_of_the_glb_under_its_name() {
     again.export("door.luau", &[]);
     let file = |workshop: &Workshop| fs::read(workshop.at("door.glb")).unwrap();
     assert_eq!(file(&workshop), file(&again));
+}
 
-    // An FBX is written without them, and it is said.
+/// An FBX as ufbx reads it, without a change of unit or axes: in centimetres.
+struct Fbx {
+    scene: ufbx::SceneRoot,
+}
+
+impl Fbx {
+    #[track_caller]
+    fn read(path: &Path) -> Self {
+        let bytes = fs::read(path).unwrap();
+        let scene = ufbx::load_memory(&bytes, ufbx::LoadOpts::default());
+        let scene = scene.unwrap_or_else(|error| panic!("{}", error.description));
+        Self { scene }
+    }
+
+    fn stack_names(&self) -> Vec<String> {
+        let stacks = self.scene.anim_stacks.iter();
+        stacks.map(|stack| stack.element.name.to_string()).collect()
+    }
+
+    #[track_caller]
+    fn stack(&self, name: &str) -> &ufbx::AnimStack {
+        let mut stacks = self.scene.anim_stacks.iter();
+        let found = stacks.find(|stack| stack.element.name == name);
+        found.unwrap_or_else(|| panic!("no stack {name}"))
+    }
+
+    /// The names of the parts, the root of the file left out.
+    fn parts(&self) -> Vec<String> {
+        let nodes = self.scene.nodes.iter().filter(|node| !node.is_root);
+        nodes.map(|node| node.element.name.to_string()).collect()
+    }
+
+    #[track_caller]
+    fn node(&self, name: &str) -> &ufbx::Node {
+        let mut nodes = self.scene.nodes.iter();
+        let found = nodes.find(|node| node.element.name == name);
+        found.unwrap_or_else(|| panic!("no part {name}"))
+    }
+
+    /// What a stack moves of a part, by the names of the properties.
+    fn moved(&self, stack: &str, part: &str) -> Vec<String> {
+        let layer = &self.stack(stack).layers[0];
+        let props = ufbx::find_anim_props(layer, &self.node(part).element);
+        props.iter().map(|it| it.prop_name.to_string()).collect()
+    }
+
+    /// Where a part is in the model at a time of a stack, in metres.
+    fn world_at(&self, stack: &str, part: &str, seconds: f64) -> DMat4 {
+        let anim = &self.stack(stack).anim;
+        let options = ufbx::EvaluateOpts::default();
+        let posed = ufbx::evaluate_scene(&self.scene, anim, seconds, options).unwrap();
+        let mut nodes = posed.nodes.iter();
+        let node = nodes.find(|node| node.element.name == part).unwrap();
+        let m = &node.node_to_world;
+        let axes = [
+            [m.m00, m.m10, m.m20],
+            [m.m01, m.m11, m.m21],
+            [m.m02, m.m12, m.m22],
+        ];
+        let [x, y, z] = axes.map(DVec3::from_array);
+        let moved = DVec3::new(m.m03, m.m13, m.m23) / 100.0;
+        DMat4::from_cols(
+            x.extend(0.0),
+            y.extend(0.0),
+            z.extend(0.0),
+            moved.extend(1.0),
+        )
+    }
+}
+
+#[test]
+fn a_movement_is_a_stack_of_the_fbx_under_its_name() {
+    let workshop = Workshop::new(&[("door.luau", &door(true, true))]);
     let output = workshop.run(&["export", "door.luau", "--to", "door.fbx"]);
     ended(&output, 0);
-    let line = "the movements are not written in an FBX yet: a GLB holds them as clips";
-    let said = text(&output.stderr);
-    assert_eq!(said.matches(line).count(), 1, "{said}");
+    // Nothing is said of the movements: the file holds them.
+    assert_eq!(text(&output.stderr), "");
+    let fbx = Fbx::read(&workshop.at("door.fbx"));
+    assert_eq!(fbx.stack_names(), ["open", "close"]);
+    for (name, seconds) in [("open", 2.0), ("close", 1.0)] {
+        let stack = fbx.stack(name);
+        assert_eq!((stack.time_begin, stack.time_end), (0.0, seconds), "{name}");
+        assert_eq!(stack.layers.len(), 1);
+        // A hinge turns, and its pivot stays where it is.
+        assert_eq!(fbx.moved(name, "door"), ["Lcl Rotation"], "{name}");
+        assert!(fbx.moved(name, "frame").is_empty());
+        assert!(fbx.moved(name, "post").is_empty());
+    }
+    // Open, the door has turned by a quarter of a turn; closed, it is back.
+    let along = |stack: &str, seconds: f64| {
+        let world = fbx.world_at(stack, "door", seconds);
+        world.transform_vector3(DVec3::X)
+    };
+    assert!(along("open", 0.0).abs_diff_eq(DVec3::X, 1e-6));
+    assert!(along("open", 2.0).dot(DVec3::X).abs() < 1e-6);
+    assert!(along("close", 1.0).abs_diff_eq(DVec3::X, 1e-6));
+    // Half way, as `Noted::at` says it: a turn by an eighth.
+    let half = along("open", 1.0).dot(DVec3::X);
+    assert!(
+        (half - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-5,
+        "{half}"
+    );
+
+    // The same bytes from a run to the next, and when the project says FBX.
+    let again = Workshop::new(&[
+        ("kassets.toml", "[export]\nformat = \"fbx\"\n"),
+        ("door.luau", &door(true, true)),
+    ]);
+    let output = again.run(&["export", "door.luau"]);
+    ended(&output, 0);
+    assert_eq!(text(&output.stderr), "");
+    let file = |workshop: &Workshop| fs::read(workshop.at("door.fbx")).unwrap();
+    assert_eq!(file(&workshop), file(&again));
+}
+
+#[test]
+fn an_fbx_without_clips_is_the_same_file() {
+    // A movement that would be refused, were it noted.
+    let refused = GROWING.replace("\tclips = 'file',\n", "");
+    let workshop = Workshop::new(&[
+        ("kassets.toml", "[export]\nformat = \"fbx\"\n"),
+        ("door.luau", &door(true, false)),
+        ("still.luau", &door(false, false)),
+        ("frame.luau", &refused),
+    ]);
+    let said = workshop.run(&["export", "door.luau"]);
+    ended(&said, 0);
+    let line =
+        "its movements are not written: clips = \"file\" in ka.model writes them in the file\n";
+    assert!(text(&said.stdout).ends_with(line), "{}", text(&said.stdout));
+    assert_eq!(text(&said.stderr), "");
+    ended(&workshop.run(&["export", "still.luau"]), 0);
+    let file = |name: &str| fs::read(workshop.at(name)).unwrap();
+    assert_eq!(file("door.fbx"), file("still.fbx"));
+    assert!(Fbx::read(&workshop.at("door.fbx")).stack_names().is_empty());
+    ended(&workshop.run(&["export", "frame.luau"]), 0);
+    assert!(
+        Fbx::read(&workshop.at("frame.fbx"))
+            .stack_names()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -626,7 +762,8 @@ fn a_script_that_asks_for_no_clip_gives_the_same_bytes() {
     ]);
     let said = workshop.run(&["export", "door.luau"]);
     ended(&said, 0);
-    let line = "its movements are not written: clips = \"file\" in ka.model writes them in a GLB\n";
+    let line =
+        "its movements are not written: clips = \"file\" in ka.model writes them in the file\n";
     assert!(text(&said.stdout).ends_with(line), "{}", text(&said.stdout));
     assert_eq!(text(&said.stderr), "");
     let still = workshop.run(&["export", "still.luau"]);
@@ -831,22 +968,70 @@ return ka.model({
     assert!(record.contains("away.luau"), "{record}");
 }
 
-/// The project says the format of its exports: nobody types it.
+/// Typed, or said by the project.
 #[test]
-fn an_fbx_of_the_project_says_that_it_holds_no_clip() {
-    let workshop = Workshop::new(&[
-        ("kassets.toml", "[export]\nformat = \"fbx\"\n"),
-        ("door.luau", &door(true, true)),
-        ("growing.luau", GROWING),
-    ]);
-    let output = workshop.run(&["export", "door.luau"]);
-    ended(&output, 0);
-    assert!(workshop.at("door.fbx").exists());
-    let line = "the movements are not written in an FBX yet";
-    let said = text(&output.stderr);
-    assert_eq!(said.matches(line).count(), 1, "{said}");
-    // A movement that it would not hold does not refuse it.
-    ended(&workshop.run(&["export", "growing.luau"]), 0);
+fn a_movement_that_is_refused_writes_no_fbx() {
+    let workshop = Workshop::new(&[("frame.luau", GROWING)]);
+    let sentence = "the movement open changes the shape of frame/lock at open = 22.5";
+    let before = workshop.files();
+    let said = workshop.run(&["export", "frame.luau", "--to", "frame.fbx", "--json"]);
+    ended(&said, 1);
+    assert_eq!(document(&said)["error"]["kind"], "motion_refused");
+    let error = document(&said)["error"].to_string();
+    assert!(error.contains(sentence), "{error}");
+    assert_eq!(workshop.files(), before, "nothing is written");
+
+    workshop.put("kassets.toml", "[export]\nformat = \"fbx\"\n");
+    let before = workshop.files();
+    let said = workshop.run(&["export", "frame.luau"]);
+    ended(&said, 1);
+    assert!(
+        text(&said.stderr).contains(sentence),
+        "{}",
+        text(&said.stderr)
+    );
+    assert_eq!(workshop.files(), before, "nothing is written");
+    // A file of before stays whole.
+    workshop.put("frame.luau", GROWING.replace("s.open / 1000", "0"));
+    ended(&workshop.run(&["export", "frame.luau"]), 0);
+    workshop.put("frame.luau", GROWING);
+    let before = workshop.files();
+    ended(&workshop.run(&["export", "frame.luau"]), 1);
+    assert_eq!(workshop.files(), before, "nothing is written");
+}
+
+#[test]
+fn the_fbx_of_one_picture_moves_the_nodes_that_are_written() {
+    let painted = door(true, true).replace(
+        "\tclips = 'file',\n",
+        "\tclips = 'file',\n\tpicture = { density = 64 },\n",
+    );
+    let workshop = Workshop::new(&[("door.luau", &door(true, true)), ("painted.luau", &painted)]);
+    // The post comes before the door, and is not written.
+    let mut changes = Changes::default();
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    changes.put(Target::Object("frame/post".into()), hidden);
+    let folder = Folder::open(workshop.project.path()).unwrap();
+    let variants = Variants::of(&folder).unwrap();
+    for name in ["door.luau", "painted.luau"] {
+        variants
+            .keep(&folder.root().join(name), "No post", &changes)
+            .unwrap();
+    }
+    for name in ["door", "painted"] {
+        let (script, file) = (format!("{name}.luau"), format!("{name}.fbx"));
+        let args = ["export", &script, "--variant", "No post", "--to", &file];
+        ended(&workshop.run(&args), 0);
+        let fbx = Fbx::read(&workshop.at(&file));
+        assert_eq!(fbx.parts(), ["frame", "door"], "{name}");
+        assert_eq!(fbx.moved("open", "door"), ["Lcl Rotation"], "{name}");
+        let open = fbx.world_at("open", "door", 2.0);
+        let turned = open.transform_vector3(DVec3::X).dot(DVec3::X);
+        assert!(turned.abs() < 1e-5, "{name}: {turned}");
+    }
 }
 
 /// The model of another script is its own when it gives it back: its movements are written.

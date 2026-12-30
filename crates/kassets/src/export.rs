@@ -116,8 +116,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         trial: false,
     };
     let opened = asked.open_script(&script)?;
-    let to_fbx = options.to.as_deref().map_or(exports.is_fbx(), is_fbx);
-    let made = Made::of(&exports, &asked, (&script, &opened), to_fbx)?;
+    let made = Made::of(&exports, &asked, (&script, &opened))?;
     // With a table that is not understood, a model that has volumes is refused: as points, they would
     // be lost.
     let volumes = exports.volumes_of(&made.seen.model);
@@ -137,7 +136,14 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
     let mut parts_gone = Vec::new();
     let (file, record, is_unchanged) = if let (Some(None), Some(to)) = (&to, &options.to) {
         let written = if is_fbx(to) {
-            fbx::write_beside(&made.seen.model, to, false, volumes, &made.beside)
+            fbx::write_beside(
+                &made.seen.model,
+                to,
+                false,
+                volumes,
+                &made.beside,
+                &made.clips,
+            )
         } else {
             let options = glb::Options {
                 volumes,
@@ -234,7 +240,6 @@ struct Made {
     seen: Seen,
     /// What goes beside the file: the distances of one picture.
     beside: Beside,
-    /// None in an FBX, which does not hold them yet.
     clips: Vec<Clip>,
     findings: Vec<Finding>,
     lost: Vec<String>,
@@ -246,7 +251,6 @@ impl Made {
         exports: &Exports,
         asked: &Asked,
         (script, opened): (&Script, &Opened),
-        to_fbx: bool,
     ) -> Result<Self, Failure> {
         let settings = asked.making.given(&opened.settings);
         let detail = asked.making.detail();
@@ -269,9 +273,7 @@ impl Made {
         let origin = exports.origin(&inputs);
         let origin = origin.map_err(|error| refused(asked.model, &error))?;
         let clips = match &opened.run_with {
-            Some(run_with) if opened.clips && !to_fbx => {
-                clips_of(asked, script, (opened, run_with))?
-            }
+            Some(run_with) if opened.clips => clips_of(asked, script, (opened, run_with))?,
             _ => Clips::default(),
         };
         let origin = clips.origin(origin, exports, &inputs);
@@ -303,9 +305,6 @@ impl Made {
         };
         let mut lost = seen.lost.clone();
         lost.extend(clips::left_out(&opened.made_of, &opened.folder));
-        if opened.clips && to_fbx {
-            lost.push(clips::NOT_IN_FBX.to_owned());
-        }
         Ok(Self {
             origin,
             lost,
@@ -721,8 +720,7 @@ fn write_again(
         };
         let script = Script::of(script, &given);
         let opened = asked.open_script(&script)?;
-        let to_fbx = is_fbx(Path::new(&entry.file));
-        let made = Made::of(exports, &asked, (&script, &opened), to_fbx)?;
+        let made = Made::of(exports, &asked, (&script, &opened))?;
         let written =
             exports.write_moving(&made.origin, &entry.file, Some(export), made.to_write());
         let written = written.map_err(|error| refused(Path::new(&entry.file), &error))?;

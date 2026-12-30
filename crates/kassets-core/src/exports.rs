@@ -441,7 +441,6 @@ pub type ToWrite<'a> = (&'a Model, &'a [(String, Vec<u8>)], &'a [Clip]);
 
 impl Out {
     /// `pictures` is the folder of those of an FBX, beside it, where the files of `beside` go too.
-    /// `clips` are not written in an FBX.
     fn of_model(
         file: &Path,
         (model, more, clips): ToWrite<'_>,
@@ -455,7 +454,7 @@ impl Out {
             return Err(ExportError::Model(WriteError::Model(what)));
         }
         let made = if is_fbx(file) {
-            fbx::document(model, pictures, volumes)
+            fbx::document(model, pictures, volumes, clips)
         } else {
             glb::document(model, volumes, clips)
         };
@@ -904,11 +903,6 @@ impl Exports {
             sources,
             elsewhere,
         })
-    }
-
-    /// Whether a script is exported in an FBX when nothing else is said: the project says it.
-    pub fn is_fbx(&self) -> bool {
-        self.is_fbx
     }
 
     /// Where a script is exported when nothing else is said: beside it, `chair.glb`, or
