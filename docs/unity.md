@@ -127,7 +127,8 @@ stays, and the folder with it.
 | Another | **Does not touch it, names it, and stops there**: Git, or somebody, changed it since. A new folder that holds something else is the same |
 
 When it cannot put everything back, **no export starts**: the Console names the files, and without a window the code is
-1. Two ways out:
+1. **The copies in `Kassets/Recovery` are the only ones of what was not committed**: the Console says which one is of which
+file. Look at them before you take the folder away. Two ways out:
 
 - put the files back from Git, and take `Kassets/Recovery` away;
 - take `Kassets/Recovery` away, to keep what is there.
@@ -150,6 +151,9 @@ What it does not do:
   not take that mark away. With Perforce, check the files out first.
 - `Kassets` or `Kassets/Recovery` that is a link is refused, by the recovery and by the export.
 - What somebody writes in a file while the export is writing it is lost.
+- **To be tried on Windows**: a project kept in OneDrive, whose files may be taken for links, and an editor that is killed
+  while the recovery puts a file back, which may then have to be moved back by hand from its copy.
+- When the recovery is stopped by a file, URP may write a new material again meanwhile: the recovery may then ask for it.
 - When the power is cut, the file that was being written may not be whole, nor have its time: the recovery may then have
   to ask.
 

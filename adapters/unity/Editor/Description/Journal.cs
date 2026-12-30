@@ -216,8 +216,11 @@ namespace Kassets
                 }
                 if (why == null) continue;
                 var left = entries.Take(i).Where(e => IsLeft(root, e)).Select(e => e.Path).ToList();
+                // Git may not have them: the copies are the only ones of what was not committed.
+                var copies = entries.Take(i + 1).Where(e => IsLeft(root, e) && File.Exists(At(root, Copy(e.Rank)))).Select(e => Copy(e.Rank) + " is that of " + e.Path).ToList();
                 throw new Build.Error("an export was stopped, and the project cannot be put back as it was. " + entries[i].Path + " " + why + "; it is not touched"
-                    + (left.Count == 0 ? "" : ", and these are not put back yet: " + string.Join(", ", left)) + ". " + WaysOut);
+                    + (left.Count == 0 ? "" : ", and these are not put back yet: " + string.Join(", ", left)) + ". "
+                    + (copies.Count == 0 ? "" : "The copies from before the export, of what Git may not have: " + string.Join(", ", copies) + ". ") + WaysOut);
             }
             try
             {
@@ -256,7 +259,8 @@ namespace Kassets
                     ? "is not there any more, and " + Copy(entry.Rank) + " is its copy from before the export, to move back by hand" : changed;
             if (now == AFolder)
             {
-                if (entry.Before != Nothing || Directory.EnumerateFileSystemEntries(full).Any()) return "holds what the export did not put there";
+                var held = Directory.EnumerateFileSystemEntries(full).FirstOrDefault();
+                if (entry.Before != Nothing || held != null) return "holds what the export did not put there" + (held == null ? "" : ", " + Path.GetFileName(held));
                 Directory.Delete(full);
             }
             else if (entry.Before == Nothing) File.Delete(full);
