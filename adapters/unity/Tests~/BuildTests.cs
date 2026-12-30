@@ -117,5 +117,65 @@ namespace Kassets.Tests
             var message = Refused(Copy((name, text) => name == "outputs/gate.json" ? text.Replace("\"position\": [1, 0, 0], \"rotation\": [0, 0, 0, 1], \"scale\": [1, 1, 1]", "\"position\": [1, 0, 0], \"rotation\": [0, 0, 0, 1], \"scale\": [-1, 1, 1]") : text));
             Check.That(message.Contains("leaf_right") && message.Contains("below 0"), message);
         }
+
+        // A copy of the build where one text of one file is another.
+        static string With(string file, string from, string to) => Copy((name, text) =>
+        {
+            if (name != file) return text;
+            if (!text.Contains(from)) throw new Exception(file + " does not hold " + from);
+            return text.Replace(from, to);
+        });
+
+        public static void a_path_that_leaves_the_build_is_refused()
+        {
+            foreach (var path in new[] { "", "/stone.png", "../stone.png", "pictures/../../stone.png", "pictures/./stone.png", "pictures//stone.png", "C:/stone.png", "pictures\\\\stone.png", "pictures/\\u0001.png" })
+            {
+                var message = Refused(With("index.json", "\"pictures/stone.png\"", "\"" + path + "\""));
+                Check.That(message.Contains("the picture \"stone\"") && message.Contains("no path inside the build"), message);
+            }
+            var model = Refused(With("outputs/lamp.json", "\"models/lamp.fbx\"", "\"../lamp.fbx\""));
+            Check.That(model.Contains("outputs/lamp.json") && model.Contains("no path inside the build"), model);
+            var output = Refused(With("index.json", "\"outputs/gate.json\"", "\"../gate.json\""));
+            Check.That(output.Contains("the output \"gate\"") && output.Contains("no path inside the build"), output);
+        }
+
+        public static void a_kind_of_file_that_is_not_expected_is_refused()
+        {
+            // Unity would compile it.
+            var picture = Refused(With("index.json", "\"pictures/stone.png\"", "\"pictures/stone.cs\""));
+            Check.That(picture.Contains("pictures/stone.cs") && picture.Contains(".png, .jpg or .jpeg"), picture);
+            var model = Refused(With("outputs/lamp.json", "\"models/lamp.fbx\"", "\"models/lamp.dll\""));
+            Check.That(model.Contains("models/lamp.dll") && model.Contains(".fbx"), model);
+            var output = Refused(With("index.json", "\"outputs/gate.json\"", "\"outputs/gate.txt\""));
+            Check.That(output.Contains("outputs/gate.txt") && output.Contains(".json"), output);
+        }
+
+        public static void a_file_that_is_not_in_the_build_is_told()
+        {
+            foreach (var file in new[] { "pictures/stone.png", "models/gate.fbx", "outputs/gate.json" })
+            {
+                var folder = Copy();
+                File.Delete(Path.Combine(folder, file));
+                var message = Refused(folder);
+                Check.That(message.Contains(file) && message.Contains("is not there"), message);
+            }
+        }
+
+        public static void a_link_in_a_build_is_refused()
+        {
+            var folder = Copy();
+            var picture = Path.Combine(folder, "pictures", "stone.png");
+            File.Delete(picture);
+            File.CreateSymbolicLink(picture, Path.Combine(Data(), "pictures", "stone.png"));
+            var message = Refused(folder);
+            Check.That(message.Contains("pictures/stone.png") && message.Contains("link"), message);
+
+            folder = Copy();
+            var models = Path.Combine(folder, "models");
+            Directory.Delete(models, true);
+            Directory.CreateSymbolicLink(models, Path.Combine(Data(), "models"));
+            message = Refused(folder);
+            Check.That(message.Contains("models/lamp.fbx") && message.Contains("link"), message);
+        }
     }
 }
