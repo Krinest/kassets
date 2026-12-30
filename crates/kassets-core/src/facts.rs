@@ -368,6 +368,8 @@ impl Facts {
                 }),
             }
         });
+        // As those of the sources.
+        let root = project::root_of(folder);
         let size_m = model.bounds().map(|bounds| size(bounds.size()));
         let held = model.held_meshes().map(|mesh| mesh.triangle_count());
         let held: Vec<usize> = held.collect();
@@ -380,7 +382,7 @@ impl Facts {
             sources,
             materials: (0..model.materials.len())
                 .map(|index| MaterialFacts {
-                    id: of.material_identity(model, index),
+                    id: of.material_identity(model, index, root),
                     ..material(model, index)
                 })
                 .collect(),

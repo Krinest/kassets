@@ -540,9 +540,11 @@ impl Ran<'_> {
         });
         let ran = self.scripts.ran();
         let mut made_of = sources::made_of(&noted, &ran, self.bench)?;
-        for (id, at) in looks {
+        for look in looks {
+            let at = look.at;
             let at = at.and_then(|(script, line)| Some((ran.get(script)?.path.as_path(), line)));
-            made_of.materials.push(id);
+            made_of.materials.push(look.id);
+            made_of.material_files.push(look.of_file);
             made_of
                 .material_lines
                 .push(at.map(|(script, line)| (Arc::from(script), line)));

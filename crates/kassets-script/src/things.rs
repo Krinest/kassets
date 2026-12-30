@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -182,6 +182,8 @@ pub struct Grafted {
 /// What was read of a file that a script placed, in the size of the project.
 pub struct FileModel {
     pub model: FileShapes,
+    /// Its real path.
+    pub path: Arc<Path>,
     /// The name of the file without its extension, which its materials are named after.
     pub stem: String,
 }

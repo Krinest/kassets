@@ -71,7 +71,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
     assembly.model.dressed = dressed.rev().collect();
     let signs = assembly.laid;
     let mut looks = assembly.looks;
-    looks.resize(assembly.model.materials.len(), (None, None));
+    looks.resize(assembly.model.materials.len(), NotedLook::default());
     Ok((
         assembly.model,
         assembly.leads,
@@ -93,9 +93,16 @@ pub type Assembled = (
     Vec<NotedLook>,
 );
 
-/// The identity that the script wrote for a material, when it wrote one, and the script and the line
-/// that said it first.
-pub type NotedLook = (Option<Arc<str>>, Option<(usize, u32)>);
+/// What is said of a material, and that the model does not hold.
+#[derive(Clone, Default)]
+pub struct NotedLook {
+    /// The identity that the script wrote for it, when it wrote one.
+    pub id: Option<Arc<str>>,
+    /// The script and the line that said it first.
+    pub at: Option<(usize, u32)>,
+    /// The real path of the file that it is from, and the key that it has in that file.
+    pub of_file: Option<(Arc<Path>, String)>,
+}
 
 struct Assembly<'a> {
     bench: &'a Bench,
@@ -135,7 +142,7 @@ struct Assembly<'a> {
     outlined: usize,
     /// What its materials are for the engine, by their keys.
     engines: BTreeMap<String, f32>,
-    /// What is noted of each material that a script said, by its place: those after the last one are
+    /// What is noted of each material, by its place: those after the last one of which something is are
     /// not there.
     looks: Vec<NotedLook>,
 }
@@ -560,6 +567,11 @@ impl Assembly<'_> {
         }
         let index = self.model.materials.len();
         self.model.materials.push(material);
+        self.looks.resize(index, NotedLook::default());
+        self.looks.push(NotedLook {
+            of_file: Some((Arc::clone(&file.path), file.model.material_key(at))),
+            ..NotedLook::default()
+        });
         self.of_files.insert(key, index);
         index
     }
@@ -760,8 +772,12 @@ impl Assembly<'_> {
         self.model.materials.push(material);
         self.materials.insert(std::ptr::from_ref(look), index);
         let id = look.said.id.as_deref().map(Arc::from);
-        self.looks.resize(index, (None, None));
-        self.looks.push((id, look.at));
+        self.looks.resize(index, NotedLook::default());
+        self.looks.push(NotedLook {
+            id,
+            at: look.at,
+            of_file: None,
+        });
         index
     }
 

@@ -587,11 +587,13 @@ impl<'a> Building<'a> {
     /// and what is under it: its name is given to others too.
     fn material_id(&self, ran: &Ran, material: usize) -> String {
         let Some(signed) = ran.signs.get(&material) else {
-            return ran.made_of.material_identity(ran.model, material);
+            return ran
+                .made_of
+                .material_identity(ran.model, material, &self.root);
         };
         let under = signed
             .under
-            .map(|under| ran.made_of.material_identity(ran.model, under));
+            .map(|under| ran.made_of.material_identity(ran.model, under, &self.root));
         let image = encoded_path(&path_from(&self.root, &signed.image));
         format!("{}~{image}", under.unwrap_or_default())
     }
