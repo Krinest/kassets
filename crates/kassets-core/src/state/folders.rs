@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use toml_edit::{Array, ArrayOfTables, Item, Table, TableLike, Value, value};
 
-use crate::scripts::is_script;
+use crate::scripts::is_luau;
 use crate::{is_model, own_file, sizes};
 
 /// How many folders are kept, beside those that have favourites. The ones written the longest ago go
@@ -372,13 +372,15 @@ fn write_look(table: &mut dyn TableLike, look: &Look) {
     }
 }
 
-/// A path that stays in the folder it goes from, to a model or to a script.
+/// A path that stays in the folder it goes from, to a model or to a script. A `.luau` that was a model
+/// before 1.4 is understood too: the window opens no tab for it, and leaves it out when it writes its
+/// tabs again.
 fn model(path: &str) -> Option<PathBuf> {
     let path = Path::new(path);
     let is_below = path
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
-    (is_below && (is_model(path) || is_script(path))).then(|| path.to_owned())
+    (is_below && (is_model(path) || is_luau(path))).then(|| path.to_owned())
 }
 
 /// The table of that name, which takes the place of what is not one.

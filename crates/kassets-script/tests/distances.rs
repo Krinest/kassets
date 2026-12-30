@@ -60,9 +60,9 @@ fn the_distances_have_a_number_of_their_own() {
         )
     };
     let asked = |picture: &str| {
-        let project = common::Project::new(&[("main.luau", &script(picture))]);
+        let project = common::Project::new(&[("main.kasset", &script(picture))]);
         let made = project
-            .model("main.luau")
+            .model("main.kasset")
             .unwrap_or_else(|error| panic!("{error}"));
         (
             made.picture.expect("a picture is asked"),
@@ -267,15 +267,15 @@ fn points(models: &[&Model], distances: &Distances) -> [usize; 3] {
 
 #[test]
 fn no_two_faces_share_a_texel_of_the_distances() {
-    let project = common::Project::new(&[("shapes.luau", SHAPES)]);
+    let project = common::Project::new(&[("shapes.kasset", SHAPES)]);
     let shapes = project
-        .model("shapes.luau")
+        .model("shapes.kasset")
         .unwrap_or_else(|error| panic!("{error}"))
         .reading
         .model;
     let folded = folded();
-    let chair = demo("chair.luau", &[]);
-    let corner = demo("corner/corner.luau", &[]);
+    let chair = demo("chair.kasset", &[]);
+    let corner = demo("corner/corner.kasset", &[]);
     for (name, model) in [
         ("A folded strip", &folded),
         ("Shapes", &shapes),
@@ -301,10 +301,10 @@ fn no_two_faces_share_a_texel_of_the_distances() {
 #[test]
 fn what_the_distances_add_to_the_demo() {
     for (name, script, settings) in [
-        ("Demo chair", "chair.luau", vec![vec![]]),
+        ("Demo chair", "chair.kasset", vec![vec![]]),
         (
             "Demo corner",
-            "corner/corner.luau",
+            "corner/corner.kasset",
             vec![vec![], vec![("seed", "2")], vec![("lamp", "false")]],
         ),
     ] {

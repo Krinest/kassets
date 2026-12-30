@@ -129,7 +129,7 @@ movements (2)
 [`ka validate`](cli.md#validate) notes each one of the script as written. One that is refused is an error of the model,
 `motion_refused`.
 
-[`ka render`](cli.md#a-moment-of-a-movement) draws a moment: `ka render door.luau --motion open --at 0.7`, in seconds
+[`ka render`](cli.md#a-moment-of-a-movement) draws a moment: `ka render door.kasset --motion open --at 0.7`, in seconds
 from its start. The model is put at the places that are noted, by `Noted::at`, and drawn as one at rest is, with the
 same light: the picture is that of the script run at that value, within what the noting allows. A name that the script
 does not declare proposes the nearest, a time out of the movement says how long it is, and `--json` says the moment.
@@ -143,7 +143,7 @@ without the word, the file is the same, to the byte, as without movements, nothi
 is a mistake of the table of the functions, as any other.
 
 ```text
-$ ka export door.luau
+$ ka export door.kasset
 door.glb: written, kassets/exports/door-3f2a.toml says it
 its movements are not written: clips = "file" in ka.model writes them in the file
 ```

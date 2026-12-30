@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use crate::asked::{Asked, Making, Opened};
 use crate::categories::by_folder;
-use crate::inspect::{open, table};
+use crate::inspect::{not_misnamed, open, table};
 use crate::named::{ENDING, Named, is_file, matching, some_of, word};
 use crate::output::{self, Code, Failure, shown};
 use crate::render::{CameraValues, Look, bounds};
@@ -233,6 +233,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 
 /// The folder to open for a model, and its real path.
 fn of_the_model(model: &Path, folder: Option<&Path>) -> Result<(Folder, PathBuf), Failure> {
+    not_misnamed(model)?;
     if !is_model(model) && !is_script(model) {
         let what = "it is neither a model, FBX, GLB or glTF, nor a script";
         return Err(Failure::usage_of(model, what));

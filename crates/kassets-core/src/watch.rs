@@ -35,7 +35,7 @@ use crate::looks::LOOKS;
 use crate::project::{self, FILE};
 use crate::references::{self, REFERENCES};
 use crate::roles::PICTURES;
-use crate::scripts::is_script;
+use crate::scripts::is_luau;
 use crate::variants::{TEXTURES, VARIANTS};
 use crate::views::VIEWS;
 
@@ -918,7 +918,7 @@ fn is_told(path: &Path) -> bool {
         is(&"bin") || PICTURES.iter().any(is)
     };
     let is_used = path.extension().and_then(|e| e.to_str()).is_some_and(kind);
-    is_model(path) || is_script(path) || (is_used && !references::is_kept(path))
+    is_model(path) || is_luau(path) || (is_used && !references::is_kept(path))
 }
 
 /// Why a folder is not watched. None when the listing cannot read it either, or it is no longer

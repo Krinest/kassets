@@ -246,7 +246,7 @@ fn page() -> String {
     let mut say = |text: &str| lines.extend(text.lines().map(str::to_owned));
     say(&format!(
         "\
-A script is a .luau file, in the language Luau, that gives back one model. Version {VERSION} of its functions.
+A script is a .kasset file, in the language Luau, that gives back one model. Version {VERSION} of its functions.
 This one is whole:
 
 "
@@ -308,7 +308,8 @@ A name with ? may be left out. What is between { } is given by name: { round = 0
 What there is beside
   The language, with math, string, table, utf8, bit32, buffer, vector and coroutine. A repeat is a for,
   a thing that is there or not is an if.
-  require(\"./wheel\") gives what wheel.luau gives back. When it is a model: wheel:make({{ size = 0.05 }}).
+  require(\"./wheel.kasset\") gives the model of wheel.kasset: wheel:make({{ size = 0.05 }}). A .luau file is a
+  helper, which gives what scripts share and no model: require(\"./common\") gives what common.luau gives back.
 
 What a script cannot do
   Read or write a file, use the network, know the time, print. error(\"…\") shows a text, and stops.
@@ -317,14 +318,14 @@ What a script cannot do
   math.random gives the same numbers each time.
 
 Next
-  ka new stool.luau                         a script that runs, to start from
-  ka api <name>                             one function: what it takes, what goes wrong, a whole script
-  ka inspect stool.luau                     run it, and say its size, its settings and its parts
-  ka render stool.luau --output stool.png   see it. --set width=0.4 gives a setting
-  ka render stool.luau --set width=0.4 --beside stool.luau --output both.png
-                                            the same beside the stool as it is written
-  ka validate stool.luau                    try every setting at its limits
-  ka export stool.luau                      write stool.glb beside it
+  ka new stool.kasset                         a script that runs, to start from
+  ka api <name>                               one function: what it takes, what goes wrong, a whole script
+  ka inspect stool.kasset                     run it, and say its size, its settings and its parts
+  ka render stool.kasset --output stool.png   see it. --set width=0.4 gives a setting
+  ka render stool.kasset --set width=0.4 --beside stool.kasset --output both.png
+                                              the same beside the stool as it is written
+  ka validate stool.kasset                    try every setting at its limits
+  ka export stool.kasset                      write stool.glb beside it
 An error says the line, and what may be right."));
     lines.push(String::new());
     lines.join("\n")

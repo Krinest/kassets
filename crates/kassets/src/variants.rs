@@ -9,7 +9,11 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use kassets_core::changes::{Changes, Known, Lost, Places, Target, lost_but};
+use kassets_core::exports::Exports;
 use kassets_core::folder::FolderError;
+use kassets_core::project;
+use kassets_core::references::{REFERENCES, References};
+use kassets_core::scripts::{SCRIPT, is_helper, is_luau};
 use kassets_core::trials::{self, Trials};
 use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants};
 use kassets_core::zones::{self, Unfound};
@@ -264,14 +268,95 @@ pub fn called(summary: &Summary, variant: &Variant) -> String {
     name
 }
 
-/// A variant whose model is not there any more.
+/// What names a model that is not there any more: a variant, or a reference, the record of an export
+/// or a line of `[categories]` that names a script.
 #[derive(Clone, Serialize)]
 pub struct WithoutModel {
+    /// `variant`, `reference`, `export` or `category`.
+    pub of: &'static str,
+    /// Its name, or the name of the record, or the category.
     pub name: String,
-    /// The file of the variant, from the root of the project.
+    /// The file that names it, from the root of the project.
     pub file: String,
     /// Where its model was, from the opened folder.
     pub model: String,
+    /// The script of the same name that is there, from the opened folder: the model of a helper of
+    /// before, which became a `.kasset`.
+    pub beside: Option<String>,
+}
+
+impl WithoutModel {
+    fn of(of: &'static str, folder: &Folder, (name, file): (String, String), model: &Path) -> Self {
+        let script = model.with_extension(SCRIPT);
+        let is_beside = is_helper(model) && folder.locate(&script).is_ok();
+        Self {
+            of,
+            name,
+            file,
+            model: facts::relative(folder, model),
+            beside: is_beside.then(|| facts::relative(folder, &script)),
+        }
+    }
+
+    /// What is said of it, after its file.
+    pub fn what(&self) -> String {
+        let gone = format!(
+            "the {} `{}` names a model that is not there: {}",
+            self.of, self.name, self.model
+        );
+        match &self.beside {
+            Some(beside) => format!("{gone}, and {beside} is: a model is a .kasset file"),
+            None => gone,
+        }
+    }
+}
+
+/// Whether a model of the opened folder is not there.
+fn is_gone(folder: &Folder, model: &Path) -> bool {
+    model.starts_with(folder.root()) && matches!(folder.locate(model), Err(FolderError::NotFound))
+}
+
+/// The references, the records of exports and the lines of `[categories]` that name a script of the
+/// opened folder that is not there. Those of the variants are found as they are listed. What cannot be
+/// read is said elsewhere.
+pub fn others_without_model(folder: &Folder) -> Vec<WithoutModel> {
+    let mut gone = Vec::new();
+    let is_gone_script = |model: &Path| is_luau(model) && is_gone(folder, model);
+    let references = References::of(folder).and_then(|references| references.list());
+    for reference in references
+        .map(|listed| listed.references)
+        .unwrap_or_default()
+    {
+        if is_gone_script(&reference.model) {
+            let file = format!("{REFERENCES}/{}.toml", reference.file);
+            let said = (reference.name.clone(), file);
+            gone.push(WithoutModel::of(
+                "reference",
+                folder,
+                said,
+                &reference.model,
+            ));
+        }
+    }
+    if let Ok(exports) = Exports::of(folder)
+        && let Ok(listed) = exports.list()
+    {
+        for export in listed.exports {
+            let model = exports.root().join(&export.script);
+            if is_gone_script(&model) {
+                let said = (export.record.clone(), export.record_path());
+                gone.push(WithoutModel::of("export", folder, said, &model));
+            }
+        }
+    }
+    for (place, category) in project::read(folder).unwrap_or_default().iter() {
+        let model = folder.root().join(place);
+        if !place.ends_with('/') && is_gone_script(&model) {
+            let said = (category.to_owned(), project::FILE.to_owned());
+            gone.push(WithoutModel::of("category", folder, said, &model));
+        }
+    }
+    gone
 }
 
 /// The variants of the project of a folder, listed once for all the models that are checked.
@@ -320,11 +405,9 @@ impl OfFolder {
             let is_inside = summary.model.starts_with(folder.root());
             let found = folder.locate(&summary.model);
             if is_inside && matches!(found, Err(FolderError::NotFound)) {
-                of_folder.without_model.push(WithoutModel {
-                    file: file_of(&summary.file),
-                    model: facts::relative(folder, &summary.model),
-                    name: summary.name,
-                });
+                let said = (summary.name, file_of(&summary.file));
+                let gone = WithoutModel::of("variant", folder, said, &summary.model);
+                of_folder.without_model.push(gone);
             }
         }
         of_folder.variants = Some(variants);

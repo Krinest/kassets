@@ -33,7 +33,7 @@ use kassets_core::facts::Facts;
 use kassets_core::limits::{Kind, Measures};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::{self, LeftOut};
-use kassets_core::scripts::is_script;
+use kassets_core::scripts::{is_luau, is_script};
 use kassets_core::sizes::{Correction, SaidSize};
 use kassets_core::{Folder, Limits, Model, ReadError, ReadErrorKind, Sources, same_pictures};
 use kassets_script::Took;
@@ -1095,7 +1095,7 @@ impl Loaded {
     /// The scripts that the one of this model read while it ran, by their real paths, itself aside.
     pub fn scripts(&self) -> Vec<PathBuf> {
         let made_of = self.made_of();
-        let files = made_of.files.files().filter(|file| is_script(file));
+        let files = made_of.files.files().filter(|file| is_luau(file));
         let root = made_of.folder.root();
         files.map(|file| root.join(file)).collect()
     }
