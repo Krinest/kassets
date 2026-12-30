@@ -23,6 +23,10 @@ const KTIME: f64 = 46_186_158_000.0;
 /// [`Noted::at`]: crate::motions::Noted::at
 const TOLERANCE: f64 = 1e-4;
 
+/// What is let through beside, for each metre of a corner from the origin: the turns are noted in 32
+/// bits, and a kilometre away their last bits alone are a tenth of a millimetre. No key is nearer.
+const ROUNDING: f64 = 1e-6;
+
 /// The way between two keys is looked at in so many even steps.
 const STEPS: u32 = 8;
 
@@ -345,6 +349,10 @@ impl<'a> Looks<'a> {
         (to, other): (f64, &[DVec3]),
         written: &[Written],
     ) -> bool {
+        // Without a turn, the straight lines are what was noted.
+        if !written.iter().any(|it| it.turned) {
+            return true;
+        }
         let parts = &self.model.parts;
         for step in 1..STEPS {
             let share = f64::from(step) / f64::from(STEPS);
@@ -384,10 +392,9 @@ impl<'a> Looks<'a> {
                 };
                 let (truth, by_angles) = (above_noted * truth, above_keyed * by_angles);
                 let is_far = corners.iter().any(|corner| {
-                    let distance = truth
-                        .transform_point3(*corner)
-                        .distance(by_angles.transform_point3(*corner));
-                    distance > TOLERANCE
+                    let noted = truth.transform_point3(*corner);
+                    let distance = noted.distance(by_angles.transform_point3(*corner));
+                    distance > TOLERANCE + ROUNDING * noted.length()
                 });
                 if is_far {
                     return false;

@@ -161,7 +161,8 @@ its movements are not written: clips = "file" in ka.model writes them in the fil
   angles is not the shortest way of a turn. The keys are the noted moments, and more between two of them where a
   corner of the box of a part, or its pivot for one that shows nothing, would be more than **0.1 mm** away from where
   `Noted::at` puts it, in the space of the model, held parts too: a tenth of what the noting allows, looked at in eight
-  even steps between two keys. A part that turns around X, Y or Z alone, as most hinges and wheels do, needs no more
+  even steps between two keys. A millionth of the distance from the origin of the model is let through beside: the
+  turns are noted in 32 bits, whose last ones are a tenth of a millimetre at a kilometre. A part that turns around X, Y or Z alone, as most hinges and wheels do, needs no more
   than the moments; a turn on three axes some more. The angles of a key go on from those of the key before, by whole turns too: a wheel that turns three times goes to
   1080 degrees, and nothing flips by half a turn near a quarter turn around Y, where only the angle around Z is kept
   from the key before. More than 100,000 keys refuse the movement, with a sentence: it is never written with turns that
