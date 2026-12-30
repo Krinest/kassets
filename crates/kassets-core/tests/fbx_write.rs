@@ -1687,3 +1687,23 @@ fn a_very_long_part_that_turns_takes_no_more_keys() {
     let curve = turned.anim_value.curves[1].as_ref().unwrap();
     assert_eq!(curve.keyframes.len(), 5);
 }
+
+/// Unity finds no movement in a file whose empty layer is not written as a block, where other readers
+/// see nothing wrong: thirteen zeros end it.
+#[test]
+fn the_layer_of_an_fbx_clip_is_a_block() {
+    let (model, ways) = machine();
+    let clip = Clip {
+        name: "go".into(),
+        noted: noted(&ways, 3, 2.0),
+    };
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("machine.fbx");
+    fbx::write_beside(&model, &path, false, Volumes::Points, &[], &[clip]).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    // The name of the record, after its length: the one of the definitions is a text, after four bytes.
+    let name = b"\x0eAnimationLayer";
+    let found = bytes.windows(name.len()).position(|it| it == name).unwrap();
+    let end = u32::from_le_bytes(bytes[found - 12..found - 8].try_into().unwrap()) as usize;
+    assert_eq!(bytes[end - 13..end], [0; 13]);
+}
