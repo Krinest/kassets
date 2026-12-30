@@ -294,8 +294,8 @@ fn a_folder_that_is_corrected_leaves_its_scripts() {
     let folder = folder(&[("set/a.gltf", 0.01)]);
     let from = folder.path();
     fs::write(from.join("set/stool.kasset"), STOOL).unwrap();
-    // It only serves others: it is no model.
-    fs::write(from.join("set/foot.kasset"), "return 1").unwrap();
+    // A helper: it is no model.
+    fs::write(from.join("set/foot.luau"), "return 1").unwrap();
     let before = inspected(from, "set/stool.kasset");
 
     assert_eq!(

@@ -106,7 +106,7 @@ fn the_categories_count_the_scripts() {
 #[test]
 fn a_script_that_only_serves_others_is_no_model() {
     let folder = folder(&["seats/chair.glb"]);
-    fs::write(folder.path().join("seats/chair_sizes.kasset"), "return 2").unwrap();
+    fs::write(folder.path().join("seats/chair_sizes.luau"), "return 2").unwrap();
     // It puts no file apart either.
     let listed = document(&run(folder.path(), &["categories", "--json"]));
     let seats = json!([{"name": "Seats", "models": ["seats/chair.glb"]}]);

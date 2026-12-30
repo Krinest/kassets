@@ -114,8 +114,8 @@ fn a_search_finds_the_models_before_the_files() {
     let script = "local ka = require('@ka')\nreturn ka.model({})";
     fs::create_dir(folder.path().join("seats")).unwrap();
     fs::write(folder.path().join("seats/chair.kasset"), script).unwrap();
-    // One that gives no model is not found.
-    fs::write(folder.path().join("chair_sizes.kasset"), "return 2").unwrap();
+    // A helper is not found.
+    fs::write(folder.path().join("chair_sizes.luau"), "return 2").unwrap();
     let output = run(folder.path(), &["search", "chair"]);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
