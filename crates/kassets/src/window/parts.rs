@@ -793,7 +793,7 @@ pub struct Placed {
     pub settings: Arc<[Setting]>,
     /// Those of each setting, in the same order.
     pub values: Vec<PlacedValue>,
-    /// That of the first one, without its folders: `tray.luau`.
+    /// That of the first one, without its folders: `tray.kasset`.
     pub source: SharedString,
     /// The script whose line placed the first one, without its folders.
     pub by: SharedString,
@@ -823,7 +823,7 @@ pub struct PlacedValue {
 pub struct Around {
     /// Its label, else its key.
     pub name: SharedString,
-    /// The name of its source without its folders: `lamp.luau`, or `street.luau:5`.
+    /// The name of its source without its folders: `lamp.kasset`, or `street.kasset:5`.
     pub source: SharedString,
     /// The same with them.
     pub made_by: SharedString,

@@ -131,8 +131,8 @@ impl Row {
                 "FBX"
             } else if is("glb") {
                 "GLB"
-            } else if is("luau") {
-                "LUAU"
+            } else if is("kasset") {
+                "KASSET"
             } else {
                 "glTF"
             },

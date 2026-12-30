@@ -16,7 +16,7 @@ use kassets_core::layout::{Picture, Signs, Texels};
 use kassets_core::made_of::ModelKind;
 use kassets_core::project;
 use kassets_core::same::Same;
-use kassets_core::scripts::is_script;
+use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
 use kassets_core::{Finding, Folder, Limits, Model, Reading, read_model};
@@ -543,10 +543,27 @@ fn motions_of(script: &Script, opened: &Opened, noting: bool) -> Result<Vec<Moti
 }
 
 /// The folder to open for a model, and the real path of the model in it.
+/// Refuses a file that is meant to be a model and is not named so: nothing reads it as the model it was
+/// meant to be, and nothing renames it.
+pub(crate) fn not_misnamed(model: &Path) -> Result<(), Failure> {
+    let real = fs::canonicalize(model).ok();
+    let folder = real.as_deref().and_then(Path::parent);
+    let folder = folder.and_then(|folder| Folder::open(folder).ok());
+    let right =
+        (real.as_ref().zip(folder)).and_then(|(real, folder)| scripts::misnamed(&folder, real));
+    let Some(right) = right else {
+        return Ok(());
+    };
+    let name = right.file_name().unwrap_or_default().to_string_lossy();
+    let what = format!("a model is a .kasset file: rename it to {}", shown(&name));
+    Err(Failure::usage_of(model, what))
+}
+
 pub(crate) fn open(
     model: &Path,
     folder: Option<&Path>,
 ) -> Result<(Folder, std::path::PathBuf), Failure> {
+    not_misnamed(model)?;
     let unreadable = |file: &Path, error: FolderError| Failure::unreadable(file, error.to_string());
     let real = fs::canonicalize(model).map_err(|e| unreadable(model, e.into()))?;
     // The folder of a file always exists: only the root of the disk has none.

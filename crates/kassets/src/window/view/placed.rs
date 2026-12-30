@@ -327,8 +327,8 @@ mod tests {
         Placed {
             settings: Arc::from([length("width"), length("length")]),
             values,
-            source: "tray.luau".into(),
-            by: "room.luau".into(),
+            source: "tray.kasset".into(),
+            by: "room.kasset".into(),
             variant: Some("narrow".into()),
             count,
         }
@@ -344,10 +344,10 @@ mod tests {
             ],
             1,
         );
-        assert_eq!(note_of(&all), "1 given by room.luau, 1 from narrow.");
+        assert_eq!(note_of(&all), "1 given by room.kasset, 1 from narrow.");
         let written = Some(ValueFrom::Script);
         let all = placed(vec![value(0.4, 0.4, written), value(0.4, 0.4, written)], 1);
-        assert_eq!(note_of(&all), "All as tray.luau writes them.");
+        assert_eq!(note_of(&all), "All as tray.kasset writes them.");
         let all = placed(vec![value(1.2, 1.5, given), value(0.4, 0.4, written)], 2);
         assert_eq!(
             note_of(&all),
