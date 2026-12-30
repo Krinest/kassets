@@ -8,7 +8,7 @@ use std::rc::Rc;
 use kassets_core::Folder;
 use kassets_core::folder::FolderError;
 use kassets_core::report::Finding;
-use kassets_core::scripts::MOST_BYTES;
+use kassets_core::scripts::{MOST_BYTES, SCRIPT, is_script, with_ending};
 use kassets_core::typed::{Typed, shown};
 use kassets_core::unsaved::number_of;
 use mlua::{Lua, MultiValue, Result, Table, Value};
@@ -21,13 +21,10 @@ use crate::library::{self, Desk};
 use crate::lines::RanScript;
 use crate::shelf::Shelf;
 use crate::things::{Model, held};
-use crate::words::quoted;
+use crate::words::{self, quoted};
 
 /// How a script asks for another one, by its path from the folder it is in.
 const ASK: &str = "require";
-
-/// What is added to that path when it does not end so.
-const ENDING: &str = ".luau";
 
 /// Scripts read for the one that is run: a circle aside, each is read once.
 const MOST_SCRIPTS: usize = 100;
@@ -121,14 +118,24 @@ impl Scripts {
             let what = format!("{ASK} takes a text, the path of a script");
             return Err(Said::failed(what).into());
         };
-        let mut name = written.to_string_lossy();
-        if !name.ends_with(ENDING) {
-            name.push_str(ENDING);
-        }
+        let written = written.to_string_lossy();
+        let name = with_ending(&written);
         let folder = from.parent().unwrap_or(from);
         let path = self.folder.find(folder, &name);
         let path = path.map_err(|refused| {
-            let why = library::why_not(&self.folder, &self.used, folder, &name, &refused);
+            let mut why = library::why_not(&self.folder, &self.used, folder, &name, &refused);
+            // A script is asked for with its extension: the one beside is not taken for it.
+            let model = format!("{written}.{SCRIPT}");
+            if name != *written
+                && matches!(refused, FolderError::NotFound)
+                && self.folder.find(folder, &model).is_ok()
+            {
+                why = format!(
+                    "{}, and a model is asked for with its extension: require({})",
+                    refused,
+                    quoted(&model)
+                );
+            }
             Said {
                 kind: ScriptErrorKind::Unreadable,
                 ..Said::failed(format!("{}: {why}", quoted(&name)))
@@ -186,8 +193,11 @@ impl Scripts {
                 read.map_err(|error| unread(&error))?
             }
         };
+        // Its last line, where an error of what it gives back is said.
+        let mut last = 1;
         if let Ok(text) = str::from_utf8(&source) {
             self.ran.borrow_mut()[rank].number = number_of(&shown(text));
+            last = text.lines().count().max(1) as u32;
         }
         let own = given::globals_of_its_own(lua, &lua.named_registry_value(GIVEN)?)?;
         let (scripts, from) = (Rc::clone(self), path.to_owned());
@@ -206,6 +216,17 @@ impl Scripts {
             return Err(Said::failed(what).into());
         }
         let value = values.pop_front().unwrap_or(Value::Nil);
+        // A script gives a model, whoever runs it: what it gives in its place is its own error.
+        if is_script(path) && held::<Model>(&value).is_none() {
+            let is = words::kind_of(&value);
+            return Err(Said {
+                at: Some((rank, last)),
+                ..Said::failed(format!(
+                    "the script gives back {is}, and no model: it ends with return ka.model({{ … }})"
+                ))
+            }
+            .into());
+        }
         if let Some(Model(making)) = held::<Model>(&value) {
             // One that gives back the model of another script does not make it its own.
             let given_back = &making.home.given_back;

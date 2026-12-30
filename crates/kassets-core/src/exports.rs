@@ -1928,7 +1928,7 @@ mod tests {
     fn a_cut_between_the_two_files_is_mended_by_the_next_export() {
         let home = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(home.path()).unwrap();
-        let script = root.join("chair.luau");
+        let script = root.join("chair.kasset");
         fs::write(&script, "one").unwrap();
         let exports = Exports::of(&Folder::open(&root).unwrap()).unwrap();
         let origin = || {
@@ -1999,7 +1999,7 @@ mod tests {
     fn what_somebody_writes_meanwhile_is_theirs() {
         let home = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(home.path()).unwrap();
-        let script = root.join("chair.luau");
+        let script = root.join("chair.kasset");
         fs::write(&script, "one").unwrap();
         let exports = Exports::of(&Folder::open(&root).unwrap()).unwrap();
         let inputs = Inputs {
