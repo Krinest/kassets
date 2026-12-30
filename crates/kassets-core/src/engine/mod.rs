@@ -205,6 +205,8 @@ struct Cutting<'a> {
     identities: Vec<String>,
     /// None when no variant is placed.
     looks: Option<Looks>,
+    /// For each part, whether a variant that is placed may change it, or something in it.
+    is_dressed: Vec<bool>,
     /// The outputs of its occurrences, by their numbers: those that are the same are made once.
     known: HashMap<String, String>,
     /// Those that are being made, each in the one before, with where they are from.
@@ -258,6 +260,7 @@ impl<'a> Building<'a> {
             ran,
             identities,
             looks,
+            is_dressed: dressed(ran.model),
             known: HashMap::new(),
             around: Vec::new(),
         };
@@ -285,10 +288,7 @@ impl<'a> Building<'a> {
             let what = "a model that no script made is in no build";
             return Err(EngineError::Model(what.to_owned()));
         };
-        let number = cutting
-            .looks
-            .is_none()
-            .then(|| cut::number_of(model, made_of, at));
+        let number = (!cutting.is_dressed[at]).then(|| cut::number_of(model, made_of, at));
         if let Some(known) = number.as_ref().and_then(|it| cutting.known.get(it)) {
             return Ok(known.clone());
         }
@@ -933,6 +933,27 @@ fn output_file(id: &str) -> String {
 /// It has the name of its output: the file of one says where the other is.
 fn model_file(id: &str) -> String {
     format!("{}/{}.fbx", disk::MODELS, text::file_name(id))
+}
+
+/// For each part, whether a variant is on it, on what holds it or on something that it holds.
+fn dressed(model: &Model) -> Vec<bool> {
+    let mut is_under = vec![false; model.parts.len()];
+    for dressed in &model.dressed {
+        is_under[dressed.part] = true;
+    }
+    let mut holds = is_under.clone();
+    // A part comes after the one that holds it.
+    let parents = || model.parts.iter().map(|part| part.parent).enumerate();
+    for (at, parent) in parents() {
+        is_under[at] |= parent.is_some_and(|parent| is_under[parent]);
+    }
+    for (at, parent) in parents().rev() {
+        if let Some(parent) = parent {
+            holds[parent] |= holds[at];
+        }
+    }
+    let both = is_under.into_iter().zip(holds);
+    both.map(|(under, holds)| under || holds).collect()
 }
 
 /// Two models that an engine would hold one for the other.
