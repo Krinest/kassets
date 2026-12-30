@@ -878,3 +878,43 @@ end })
         assert!(lost.contains("root"), "{lost}");
     }
 }
+
+#[test]
+fn a_model_whose_own_root_is_in_a_mirror_has_its_key_and_its_movements() {
+    let leaf = "\
+return ka.model({
+	version = 1,
+	settings = { ka.angle('turn', 0, { min = 0, max = 45 }) },
+	motions = { ka.motion('open', 'turn', 0, 45, { seconds = 1 }) },
+	make = function(s)
+		local handle = ka.part('handle', { ka.box(0.2, 0.05, 0.05):move(0.1, 0, 0) })
+		return ka.part('leaf', {
+			ka.box(1, 2, 0.05):move(0.5, 1, 0),
+			handle:turn('z', s.turn):move(0.4, 1, 0),
+		}):mirror('x')
+	end,
+})
+";
+    let yard = "\
+local leaf = require('./leaf.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { leaf:make(), leaf:make():mirror('x'):named('other') })
+end })
+";
+    let workshop = Workshop::with(&[("leaf.kasset", leaf), ("yard.kasset", yard)]);
+    workshop.builds(&["leaf.kasset"]);
+    assert_eq!(each(&workshop.index()["outputs"], "id"), ["leaf"]);
+    workshop.builds(&["leaf.kasset", "yard.kasset"]);
+    let ids = ["leaf", "leaf~mirrored", "yard"];
+    assert_eq!(each(&workshop.index()["outputs"], "id"), ids);
+    // As its script gives it, then in one more mirror.
+    for (id, x) in [("leaf", -0.4), ("leaf~mirrored", 0.4)] {
+        let output = workshop.output(id);
+        assert_eq!(node(&output, "handle")["position"], json!([x, 1, 0]));
+        let open = json!([{ "name": "open", "seconds": 1, "clip": "open", "nodes": ["handle"] }]);
+        assert_eq!(output["movements"], open, "{id}");
+    }
+    let output = workshop.output("yard");
+    assert_eq!(node(&output, "leaf")["output"], "leaf");
+    assert_eq!(node(&output, "other")["output"], "leaf~mirrored");
+}
