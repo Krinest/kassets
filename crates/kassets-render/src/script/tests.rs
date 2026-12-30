@@ -1096,6 +1096,43 @@ fn another_setting_has_its_movements_noted_again() {
 }
 
 #[test]
+fn what_is_noted_is_shared_within_the_ends_of_its_movement() {
+    // The bolt goes out only past the end of the movement: noted at 110, it would be shown out at 45.
+    let door = "return ka.model({ version = 1,
+        settings = { ka.angle('open', 0, { min = 0, max = 120 }) },
+        motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
+        make = function(s)
+            local bolt = ka.part('bolt', { ka.box(0.1, 0.1, 0.1) })
+            return ka.part('door', {
+                ka.part('frame', { ka.box(0.1, 2.2, 0.1) }),
+                ka.part('leaf', { ka.box(0.9, 2, 0.04):move(0.45, 1, 0) }):turn('y', -s.open),
+                bolt:move(s.open > 100 and 0.2 or 0, 1, 0),
+            })
+        end })";
+    let bench = Bench::trusted(&[("door.luau", door)]);
+    let path = bench.path("door.luau");
+    let shut = bench
+        .ask("door.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    bench.loader.note(&shut);
+    let open = noted_well(&shut, "open");
+    bench.loader.follow(&bench.folder, &path, &opened(45.0));
+    let half = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(half.noting("open"), Some(Noting::Noted(open.clone())));
+    // Past its end, it is another model of the movement.
+    bench.loader.follow(&bench.folder, &path, &opened(110.0));
+    let past = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(past.noting("open"), Some(Noting::Waits));
+    bench.loader.note(&past);
+    let past_open = noted_well(&past, "open");
+    assert!(!Arc::ptr_eq(&past_open, &open));
+    // And what it noted there is not given back within the ends.
+    bench.loader.follow(&bench.folder, &path, &opened(60.0));
+    let within = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(within.noting("open"), Some(Noting::Noted(open)));
+}
+
+#[test]
 fn a_movement_that_is_refused_says_why() {
     let lid = "return ka.model({ version = 1,
         settings = { ka.angle('open', 0, { min = 0, max = 90 }) },

@@ -636,10 +636,34 @@ impl Prepared {
 
     /// The box around some pieces. None when the model has none of them.
     pub fn bounds_of(&self, pieces: &HashSet<PieceKey>) -> Option<Bounds> {
+        self.bounds_moved(pieces, |_| None)
+    }
+
+    /// The same, with each part where `moved` says a movement put it in the model, by its index.
+    /// None is where the model has it.
+    pub fn bounds_moved(
+        &self,
+        pieces: &HashSet<PieceKey>,
+        moved: impl Fn(usize) -> Option<Mat4>,
+    ) -> Option<Bounds> {
         let there = self.pieces.iter().filter(|it| pieces.contains(&it.key));
-        let corners = there.flat_map(|it| it.corners);
+        let corners = there.flat_map(|it| {
+            let part = it.key.part;
+            let by = moved(part).map(|world| world * self.world(part).inverse());
+            // A part that is flattened to nothing has no way back from its place.
+            let by = by.filter(Mat4::is_finite);
+            it.corners
+                .map(|at| by.map_or(at, |by| by.transform_point3(at)))
+        });
         let points = corners.map(|at| Bounds { min: at, max: at });
         points.reduce(Bounds::and)
+    }
+
+    /// Where a part is in the model.
+    fn world(&self, part: usize) -> Mat4 {
+        let place = &self.places[part];
+        let row = |row: usize| Vec4::from_slice(&place[row * 4..]);
+        Mat4::from_cols(row(0), row(1), row(2), Vec4::W).transpose()
     }
 
     /// Which parts are the same, by their indices. The first call may take seconds on a large model:

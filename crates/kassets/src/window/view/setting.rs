@@ -160,7 +160,7 @@ impl ModelView {
     pub fn with(&self) -> With {
         let kept = match self.comparing.is_on() {
             true => Choices::default(),
-            false => self.played_over(self.trials.choices()),
+            false => self.posed_over(self.played_over(self.trials.choices())),
         };
         With {
             kept,
@@ -172,6 +172,7 @@ impl ModelView {
     /// All of those of the script, in one step. What it does not have is not among them, and stays.
     fn all_as_written(&mut self, cx: &mut Context<Self>) {
         self.stop_playing(cx);
+        self.stop_motion(cx);
         if let Some(settings) = self.shown.as_ref().map(|shown| shown.settings.clone()) {
             self.trials.all_as_written(&settings.chosen);
         }
@@ -216,6 +217,7 @@ impl ModelView {
         };
         // A hand takes it where it is.
         self.stop_playing(cx);
+        self.stop_motion(cx);
         self.trials.choose(&settings.chosen, name, to, is_done);
         // The outline of a part would hide what it changes.
         self.changing.is_judged = true;
@@ -431,8 +433,9 @@ impl ModelView {
             false => format!("{words}, changes nothing for now").into(),
         };
         let tip = tip(setting, &words, is_read);
-        // What is played is seen on its control, and is no trial.
-        let seen = self.played_value(&name).or(said);
+        // What is played is seen on its control, and is no trial: a movement too.
+        let moved = self.moved_value(&name).map(|value| on_step(setting, value));
+        let seen = self.played_value(&name).or(moved.as_ref()).or(said);
         let control = self.setting_control(setting, (label, seen), menu, cx);
         let written = setting.written.clone();
         let by_key = name.clone();
@@ -529,6 +532,8 @@ impl ModelView {
         let name = setting.name.clone();
         let id = SharedString::from(format!("setting-{name}"));
         let now = value(setting, said);
+        // What is played gives it another value at each image.
+        let is_driven = self.played() == Some(name.as_str()) || self.moved_value(&name).is_some();
         let view = cx.weak_entity();
         let tell = move |to: Given, is_done: bool, cx: &mut App| {
             // The view may be closed.
@@ -552,6 +557,7 @@ impl ModelView {
         match control(setting) {
             Control::Slider(how) => slider(id, label, number(&now), how)
                 .mark(number(&setting.written))
+                .driven(is_driven)
                 .on_change(by_number)
                 .into_any_element(),
             Control::Field(how) => {
@@ -720,6 +726,20 @@ fn menu_width() -> Pixels {
     const EDGE: f32 = 1.0;
     let line = px(panel::WIDTH - EDGE - 2.0 * SIDE);
     line - px(LABEL) - look().sizes.icon_button - space::SM * 2.0
+}
+
+/// A value as a hand gives it on the slider of its setting: on one of its steps.
+fn on_step(setting: &Setting, value: Given) -> Given {
+    match (control(setting), value) {
+        (Control::Slider(how), Given::Number(number)) => {
+            let from = how.min.unwrap_or(0.0);
+            let stepped = from + ((number - from) / how.step).round() * how.step;
+            // Without what the sum leaves after the last digit of a step.
+            let stepped = format!("{stepped:.*}", how.decimals).parse();
+            Given::Number(stepped.unwrap_or(number))
+        }
+        (_, value) => value,
+    }
 }
 
 fn slider(id: SharedString, label: SharedString, value: f64, how: Number) -> Slider {

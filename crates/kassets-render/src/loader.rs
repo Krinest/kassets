@@ -28,7 +28,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, io, mem, thread};
 
-use kassets_core::changes::Places;
+use kassets_core::changes::{Given as Value, Places};
 use kassets_core::facts::Facts;
 use kassets_core::limits::{Kind, Measures};
 use kassets_core::motions::{Motion, Noted};
@@ -179,6 +179,8 @@ struct Notes {
     path: PathBuf,
     /// Each with what became of it, shared with the same model at other values of its setting.
     motions: Vec<(Motion, Arc<Mutex<Noting>>)>,
+    /// The value of the setting of each, in the same order, when it is a number.
+    values: Vec<Option<f64>>,
 }
 
 /// What a model was read from.
@@ -838,8 +840,17 @@ impl Shared {
         let motions = &ready.script.motions;
         let notes = (!motions.is_empty()).then(|| {
             let state = self.lock();
-            let motions = motions.iter().map(|motion| {
-                let known = state.noting_of(key, &made_of, motion);
+            let value_of = |motion: &Motion| {
+                let mut settings = ready.script.settings.iter();
+                let chosen = settings.find(|chosen| chosen.setting.name == motion.setting)?;
+                match chosen.value {
+                    Value::Number(value) => Some(value),
+                    _ => None,
+                }
+            };
+            let values: Vec<_> = motions.iter().map(value_of).collect();
+            let motions = motions.iter().zip(&values).map(|(motion, value)| {
+                let known = state.noting_of(key, &made_of, (motion, *value));
                 (
                     motion.clone(),
                     known.unwrap_or_else(|| Arc::new(Mutex::new(Noting::Waits))),
@@ -850,6 +861,7 @@ impl Shared {
                 folder: made_of.folder.clone(),
                 path: path.to_owned(),
                 motions: motions.collect(),
+                values,
             }
         });
         Loaded(Arc::new(Held {
@@ -903,6 +915,12 @@ impl Shared {
             }
         }
     }
+}
+
+/// Whether a value of the setting of a movement is between its ends.
+fn is_within(motion: &Motion, value: Option<f64>) -> bool {
+    let (low, high) = (motion.from.min(motion.to), motion.from.max(motion.to));
+    value.is_some_and(|value| low <= value && value <= high)
 }
 
 /// Nothing that can panic is done while one is held.
@@ -961,13 +979,17 @@ impl State {
     }
 
     /// What became of a movement of the same model that differs at most by the value of its setting,
-    /// read from the same files. None when there is none.
+    /// read from the same files, when both values are between the ends of the movement: a part that
+    /// moves only past an end is not where the other value has it. None when there is none.
     fn noting_of(
         &self,
         key: &Key,
         made_of: &MadeOf,
-        motion: &Motion,
+        (motion, value): (&Motion, Option<f64>),
     ) -> Option<Arc<Mutex<Noting>>> {
+        if !is_within(motion, value) {
+            return None;
+        }
         let given = self.given.as_ref().and_then(|(_, given)| given.upgrade());
         let seen = self.seen.iter().map(|(_, seen)| &seen.0);
         let mut known = seen.chain(given.as_ref());
@@ -976,8 +998,9 @@ impl State {
             let (_, other) = held.ready.as_ref()?;
             let is_same =
                 notes.key.is_same_but(key, &motion.setting) && other.files == made_of.files;
-            let mut motions = notes.motions.iter().filter(|_| is_same);
-            let (_, noting) = motions.find(|(it, _)| it == motion)?;
+            let mut motions = (notes.motions.iter().zip(&notes.values)).filter(|_| is_same);
+            let ((_, noting), _) =
+                motions.find(|((it, _), value)| it == motion && is_within(it, **value))?;
             Some(noting.clone())
         })
     }

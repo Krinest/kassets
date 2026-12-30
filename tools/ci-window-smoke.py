@@ -603,6 +603,17 @@ def play_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def movements_dark(binary, folder, home, environment, mouse):
+    movements(binary, folder, home, environment, mouse)
+
+
+@scene
+def movements_light(binary, folder, home, environment, mouse):
+    with light(home):
+        movements(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def shapes_dark(binary, folder, home, environment, mouse):
     shapes(binary, folder, home, environment, mouse)
 
@@ -2658,6 +2669,90 @@ def play(binary, folder, home, environment, mouse, theme=""):
         if (opened / "barrier.luau").read_bytes() != before:
             fail("what is played is written in the script")
     mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+# A gate of two leaves: one setting opens both, the second later, as its script says.
+GATE = """\
+return ka.model({ version = 1,
+    settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+    motions = { ka.motion('open', 'open', 0, 90, { seconds = 2 }) },
+    make = function(s)
+        local first = math.min(s.open * 2, 90)
+        local second = math.max(s.open * 2 - 90, 0)
+        return ka.part('gate', {
+            ka.part('posts', { ka.box(0.1, 1.4, 0.1):move(-0.05, 0.7, 0), ka.box(0.1, 1.4, 0.1):move(2.05, 0.7, 0) }),
+            ka.part('left', { ka.box(1, 1.2, 0.05):move(0.5, 0.6, 0) }):turn('y', -first),
+            ka.part('right', { ka.box(1, 1.2, 0.05):move(-0.5, 0.6, 0) }):turn('y', second):move(2, 0, 0),
+        })
+    end })
+"""
+
+
+def movements(binary, folder, home, environment, mouse, theme=""):
+    """Plays the movement of a gate of two leaves from `Animations`, sees it on its way and at its end,
+    stops it on a moment by the slider of its time, then gives it back to rest with Escape."""
+    opened = pathlib.Path(home, "movements")
+    opened.mkdir()
+    (opened / "gate.luau").write_text(GATE)
+    before = (opened / "gate.luau").read_bytes()
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    trials = pathlib.Path(home, "kassets/trials")
+    # Under a list of four rows, the line of its only setting, the title of `Animations` and the line of
+    # its movement, whose button is first; the slider of its time is under that line once it is played.
+    line = settings_top(HEIGHT, 4) + 31 + 36 + 4 + 15
+    play, slider = (WIDTH - PANEL + 14 + 14, line), (WIDTH - PANEL + 110, line + 31)
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        window.key("Down")
+        rest = window.model(f"movements-rest{theme}")
+        window.is_idle()
+
+        click(mouse, *play)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        drawn = len(window.drawn())
+        until("the gate on its way", 60, lambda: len(window.drawn()) > drawn + 2)
+        time.sleep(0.3)
+        on_its_way = window.now(f"movements-on-its-way{theme}")
+        changed = in_picture(rest, on_its_way)
+        print(f"a movement that is played: {changed:.1%} of the window changed")
+        if changed < 0.005:
+            fail("the gate does not move")
+        # It stays on its last moment, and nothing moves then.
+        time.sleep(3)
+        end = window.shot(f"movements-end{theme}")
+        window.is_idle()
+        if in_picture(on_its_way, end) < 0.005:
+            fail("the gate is not at the end of its movement")
+        if tab_row(rest) != tab_row(end):
+            fail("what is played is tried: the tab has its dot")
+        if any(path.read_text().count("open") for path in trials.glob("*.toml")):
+            fail("what is played is written as a trial")
+
+        # Stopped on a moment by the slider of its time.
+        click(mouse, *slider)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        moment = window.shot(f"movements-moment{theme}")
+        window.is_idle()
+        if in_picture(end, moment) < 0.005 or in_picture(rest, moment) < 0.005:
+            fail("the slider of its time does not stop the gate on a moment")
+
+        # Escape: the gate is at rest again, without its script.
+        window.key("Escape")
+        again = window.shot(f"movements-again{theme}")
+        changed = in_picture(rest, again)
+        print(f"once it is stopped: {changed:.2%} of the window is not as it was")
+        if changed > 0.01:
+            fail("the gate is not at rest once it is stopped")
+        if (opened / "gate.luau").read_bytes() != before:
+            fail("what is played is written in the script")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def in_picture(one, other):
+    """The share of the pixels of the picture, between the list and the panel, that are not the same."""
+    wide, pixels = one
+    _, others = other
+    places = [(y * wide + x) * 3 for y in range(TABS + LINE, HEIGHT - BAR, 5) for x in range(COLUMN + 1, WIDTH - PANEL, 5)]
+    return sum(abs(pixels[at] - others[at]) > 8 for at in places) / len(places)
 
 
 def settings_top(height, rows):
@@ -5554,6 +5649,7 @@ GROUPS = {
         exports_dark,
         settings_dark,
         play_dark,
+        movements_dark,
         shapes_dark,
         inscribed_dark,
         compared_dark,
@@ -5584,6 +5680,7 @@ GROUPS = {
         history_light,
         settings_light,
         play_light,
+        movements_light,
         shapes_light,
         inscribed_light,
         compared_light,

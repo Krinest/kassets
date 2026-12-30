@@ -67,7 +67,8 @@ gpui_kit::assets::icon_assets!(
         Lasso,
         Clipboard,
         Target,
-        Axis3d
+        Axis3d,
+        Repeat
     ]
 );
 

@@ -11,10 +11,12 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{AppContext, Bounds, Context, Pixels, Task, Window};
 use kassets_core::changes::Looks;
+use kassets_core::glam::Mat4;
+use kassets_core::motions::Noted;
 use kassets_core::{Folder, Limits};
 use kassets_render::{
-    Answer, Beside, Companion, Counted, Draft, Dressed, Error, Guest, Light, Outline, Prepared,
-    Question, Renderer, Request, Scene, Uploader, Wardrobe,
+    Answer, Beside, Companion, Counted, Draft, Dressed, Error, Guest, Light, Outline, Posing,
+    Prepared, Question, Renderer, Request, Scene, Uploader, Wardrobe,
 };
 
 use super::controls::Click;
@@ -59,9 +61,16 @@ pub struct Card {
     is_waiting: bool,
     /// What is under a click, on its way. One at a time.
     question: Option<(Question, Click)>,
+    /// The model that shows a moment of a movement, with the movement and the time.
+    posed: Option<(u64, Arc<Noted>, f32)>,
+    /// What writing the places of the last moment took, and of which script, for its line.
+    moment: Option<(String, Duration)>,
     /// The models that were sent, and the times changes were put on one.
     #[cfg(test)]
     pub counts: [usize; 2],
+    /// Each picture that was drawn: of which model, and of which time of a movement.
+    #[cfg(test)]
+    pub pictures: Vec<(u64, Option<f32>)>,
 }
 
 /// All that a picture depends on, but for what the models wear.
@@ -147,8 +156,12 @@ impl Card {
             worn: None,
             is_waiting: false,
             question: None,
+            posed: None,
+            moment: None,
             #[cfg(test)]
             counts: [0; 2],
+            #[cfg(test)]
+            pictures: Vec::new(),
         }
     }
 
@@ -420,6 +433,46 @@ impl Card {
         }
     }
 
+    /// Shows a moment of a movement on a model that is there, or the model as it is made. One that
+    /// showed a moment before is put back at rest. Nothing is sent but places.
+    pub fn pose(&mut self, id: u64, moment: Option<(&Arc<Noted>, f32)>, script: &str) {
+        let is_same = match (&self.posed, moment) {
+            (Some((on, was, at)), Some((noted, seconds))) => {
+                *on == id && Arc::ptr_eq(was, noted) && at.to_bits() == seconds.to_bits()
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        if is_same {
+            return;
+        }
+        self.drawn = None;
+        if let Some((on, ..)) = self.posed.take()
+            && (on != id || moment.is_none())
+            && let Some((_, scene)) = self.scenes.iter_mut().find(|(there, _)| *there == on)
+        {
+            scene.rest();
+        }
+        let Some((noted, seconds)) = moment else {
+            return;
+        };
+        let Some((_, scene)) = self.scenes.iter_mut().find(|(there, _)| *there == id) else {
+            return;
+        };
+        let start = Instant::now();
+        scene.pose(noted, seconds);
+        if is_measured() {
+            self.moment = Some((script.to_owned(), start.elapsed()));
+        }
+        self.posed = Some((id, noted.clone(), seconds));
+    }
+
+    /// Where a part of a model is at the moment it shows, when a movement moved it.
+    pub fn moved(&self, id: u64, part: usize) -> Option<Mat4> {
+        let (_, scene) = self.scenes.iter().find(|(there, _)| *there == id)?;
+        scene.moved(part)
+    }
+
     /// Whether a model has the exact light, and whether its masks were looked for.
     #[cfg(test)]
     pub fn rests(&self, id: u64) -> Option<[bool; 2]> {
@@ -576,6 +629,12 @@ impl Card {
         if !is_exact {
             self.drawn = None;
         }
+        #[cfg(test)]
+        {
+            let posed = self.posed.as_ref().filter(|(on, ..)| *on == id);
+            self.pictures
+                .push((id, posed.map(|(_, _, seconds)| *seconds)));
+        }
         if !is_measured() {
             return Ok(Duration::ZERO);
         }
@@ -588,6 +647,15 @@ impl Card {
             size.0, size.1
         );
         message_line("picture", None, None, &what);
+        if let Some((script, places)) = self.moment.take() {
+            let light = renderer.light_took();
+            let posing = Posing {
+                places,
+                light,
+                picture: start.elapsed().saturating_sub(light),
+            };
+            message_line("moment", None, None, &format!("{script}: {posing}"));
+        }
         Ok(given.elapsed())
     }
 
