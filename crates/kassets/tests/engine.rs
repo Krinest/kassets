@@ -814,3 +814,37 @@ fn the_material_of_a_placed_file_is_held_by_its_file() {
     assert_eq!(each(&found["materials"], "key"), keys);
     assert_eq!(each(&found["materials"], "id"), [ids[1], ids[0]]);
 }
+
+#[test]
+fn a_picture_that_few_engines_read_is_made_a_png() {
+    let mut webp = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(4, 4, image::Rgb([150, 100, 50]))
+        .write_to(&mut webp, image::ImageFormat::WebP)
+        .unwrap();
+    let webp = webp.into_inner();
+    // What it is counts, and not how it is called.
+    let look = "{ texture = { color = './wood.png' } }";
+    let file = bench(look, &[("wood.png", &webp)]);
+    let script = placing(&["bench.glb"]);
+    let script = script.replace("ka.part('yard', {", "ka.part('yard', { slab:paint(oak),");
+    let script = format!(
+        "local oak = ka.material('oak', {{ texture = {{ color = './oak.png' }} }})\n\
+         local slab = ka.box(1, 1, 1)\n{script}"
+    );
+    let workshop = Workshop::with(&[("yard.kasset", &script)]);
+    workshop.put("bench.glb", file);
+    workshop.put("oak.png", &webp);
+    workshop.builds(&["yard.kasset"]);
+    let index = workshop.index();
+    // The one of the project keeps the name of its file, and the one inside the other that of its
+    // material.
+    let ids = ["bench.glb~~wood~color", "oak.png"];
+    assert_eq!(each(&index["pictures"], "id"), ids);
+    let files = workshop.files();
+    for file in each(&index["pictures"], "file") {
+        assert!(file.ends_with(".png"), "{file}");
+        let made = image::load_from_memory_with_format(&files[file], image::ImageFormat::Png);
+        let made = made.unwrap().into_rgb8();
+        assert!(made.pixels().all(|it| it.0 == [150, 100, 50]), "{file}");
+    }
+}
