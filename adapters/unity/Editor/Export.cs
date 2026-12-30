@@ -10,7 +10,7 @@ namespace Kassets
 {
     // Reads a build of Kassets and makes native files of it: the models, the pictures, the materials,
     // and for each output a base, changed in place, and a variant, made once and never written again
-    // (docs/unity.md). A trial: the check before writing, the protection and the recovery come later.
+    // (docs/unity.md). A trial: the check before writing and the protection come later.
     public static class Export
     {
         public const string Trial = "Kassets (trial)";
@@ -30,7 +30,7 @@ namespace Kassets
             }
             catch (Build.Error e)
             {
-                Debug.LogError(Trial + ": nothing more was written. " + e.Message);
+                Debug.LogError(Trial + ": nothing was exported. " + e.Message);
             }
         }
 
@@ -45,7 +45,7 @@ namespace Kassets
             }
             catch (Build.Error e)
             {
-                Debug.LogError(Trial + ": nothing more was written. " + e.Message);
+                Debug.LogError(Trial + ": nothing was exported. " + e.Message);
                 code = 1;
             }
             catch (Exception e)
@@ -58,11 +58,21 @@ namespace Kassets
 
         public static Result Run(Folders folders)
         {
+            Recovery.PutBack();
             var build = Build.Read(Path.GetFullPath(folders.Build));
-            var disk = new Disk();
+            var journal = new Journal(Recovery.Root);
+            var disk = new Disk(journal);
             var export = new Exporter(build, folders, disk);
             export.Check();
-            export.Write();
+            try
+            {
+                journal.Run(export.Write);
+            }
+            catch
+            {
+                Recovery.ReadAgain(disk.Touched);
+                throw;
+            }
             var result = new Result { Written = disk.Written, Outputs = build.Outputs.Count };
             Debug.Log(Trial + ": " + result.Outputs + " outputs read in " + folders.Build + ". "
                 + (result.Written.Count == 0 ? "Nothing to write." : result.Written.Count + " files written:\n" + string.Join("\n", result.Written)));
@@ -180,11 +190,11 @@ namespace Kassets
             var type = picture.Holds == "normal" ? TextureImporterType.NormalMap : TextureImporterType.Default;
             var srgb = picture.Holds == "color";
             if (importer.textureType != type || importer.sRGBTexture != srgb)
-            {
-                importer.textureType = type;
-                importer.sRGBTexture = srgb;
-                disk.Importer(importer);
-            }
+                disk.Importer(importer, i =>
+                {
+                    i.textureType = type;
+                    i.sRGBTexture = srgb;
+                });
             pictures[picture.Id] = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
@@ -234,11 +244,8 @@ namespace Kassets
             disk.File(path, File.ReadAllBytes(Path.Combine(build.Folder, output.Model)), guid);
             var importer = (ModelImporter)AssetImporter.GetAtPath(path);
             if (made || importer.materialImportMode != ModelImporterMaterialImportMode.None)
-            {
                 // The materials are the package's, made from the description.
-                importer.materialImportMode = ModelImporterMaterialImportMode.None;
-                disk.Importer(importer);
-            }
+                disk.Importer(importer, i => i.materialImportMode = ModelImporterMaterialImportMode.None);
             return path;
         }
 
@@ -361,8 +368,7 @@ namespace Kassets
             var importer = AssetImporter.GetAtPath(path);
             var text = record.Write();
             if (importer.userData == text) return;
-            importer.userData = text;
-            disk.Importer(importer);
+            disk.Importer(importer, i => i.userData = text);
         }
 
         // The objects that this save made get the ids of their identities, before anything refers to
