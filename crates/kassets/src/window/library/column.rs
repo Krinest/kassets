@@ -818,15 +818,21 @@ impl Library {
             return div().h(px(GAP)).into_any_element();
         };
         let (id, glyph) = match entry {
-            Entry::Objects => ("column-objects".to_owned(), Some("package")),
-            Entry::All => ("column-all".to_owned(), Some("layout-grid")),
-            Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
-            Entry::Corrected => ("column-corrected".to_owned(), Some("scaling")),
-            Entry::Variants => ("column-variants".to_owned(), Some("bookmark")),
-            Entry::Checks => ("column-checks".to_owned(), Some("list-checks")),
+            Entry::Objects => ("column-objects".to_owned(), Some(Icon::Lucide("package"))),
+            Entry::All => ("column-all".to_owned(), Some(Icon::Lucide("layout-grid"))),
+            Entry::Favourites => ("column-favourites".to_owned(), Some(Icon::Lucide("star"))),
+            Entry::Corrected => ("column-corrected".to_owned(), Some(Icon::Lucide("scaling"))),
+            Entry::Variants => ("column-variants".to_owned(), Some(Icon::Lucide("bookmark"))),
+            Entry::Checks => (
+                "column-checks".to_owned(),
+                Some(Icon::Lucide("list-checks")),
+            ),
             Entry::Category(id) => (format!("column-{id}"), None),
-            Entry::Files => ("column-files".to_owned(), Some("box")),
-            Entry::Animations => ("column-animations".to_owned(), Some("clapperboard")),
+            Entry::Files => ("column-files".to_owned(), Some(Icon::Lucide("box"))),
+            Entry::Animations => (
+                "column-animations".to_owned(),
+                Some(Icon::Lucide("clapperboard")),
+            ),
         };
         let count = match entry {
             // Nothing is known before the first check.
@@ -839,7 +845,7 @@ impl Library {
             .trailing(div().opacity(counted).child(meta(count, cx)))
             .on_click(cx.listener(move |this, _, _, cx| this.look_in(entry, cx)));
         let row = match glyph {
-            Some(glyph) => row.leading(mark(Icon::Lucide(glyph), cx)),
+            Some(glyph) => row.leading(mark(glyph, cx)),
             None => row,
         };
         let kind = match entry {
