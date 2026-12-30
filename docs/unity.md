@@ -186,7 +186,8 @@ The FBX already holds the repeat of the pictures in its texture coordinates: the
 
 - The check before writing, the protection of the generated folder, and the fingerprint of each file (#582). An object
   that the build takes away is destroyed, with what the project had on it.
-- Movements, the role of a point, the collider of a volume (#584).
+- Movements, the role of a point, the collider of a volume (#584). A volume that has a shape, its `box` or its `mesh`,
+  is an empty object, as a point: each export says in the Console how many there are.
 - The `orm` map of a material; two sides in `Standard`, which draws one only.
 - An object that changes its output, or goes from a part to an occurrence, is made again: what refers to it is lost.
 

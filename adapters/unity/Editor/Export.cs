@@ -76,6 +76,9 @@ namespace Kassets
             var result = new Result { Written = disk.Written, Outputs = build.Outputs.Count };
             Debug.Log(Trial + ": " + result.Outputs + " outputs read in " + folders.Build + ". "
                 + (result.Written.Count == 0 ? "Nothing to write." : result.Written.Count + " files written:\n" + string.Join("\n", result.Written)));
+            var shaped = build.Outputs.Sum(o => o.Nodes.Count(n => n.Shaped));
+            if (shaped > 0)
+                Debug.LogWarning(Trial + ": " + (shaped == 1 ? "1 volume has a shape" : shaped + " volumes have a shape") + ", a box or a mesh, which the package does not make yet: each is an empty object");
             return result;
         }
     }

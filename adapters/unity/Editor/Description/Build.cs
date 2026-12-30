@@ -15,6 +15,8 @@ namespace Kassets
         // The path of its node in the FBX of the output, and its materials in the order of that file.
         public string MeshNode;
         public List<string> Materials;
+        // A volume that is a box or a mesh: its shape is not made yet (#584).
+        public bool Shaped;
     }
 
     public sealed class Output
@@ -191,7 +193,9 @@ namespace Kassets
                         node.Output = Text(e, "output", at);
                         break;
                     case "point":
+                        break;
                     case "volume":
+                        node.Shaped = e.TryGetValue("box", out var box) && box != null || e.TryGetValue("mesh", out var shape) && shape != null;
                         break;
                     default:
                         throw new Error(at + ": its kind \"" + node.Kind + "\" is none of part, point, volume and occurrence");

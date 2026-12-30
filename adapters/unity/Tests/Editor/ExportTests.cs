@@ -303,6 +303,24 @@ namespace Kassets.Tests
             Assert.That(Directory.Exists(Root), Is.False, "nothing is written");
         }
 
+        // The shapes of the volumes are #584: until then, each is an empty object, and that is said.
+        [Test]
+        public void a_volume_that_has_a_shape_is_told()
+        {
+            var lamp = Path.Combine(build, "outputs", "lamp.json");
+            string Volume(string id, string shape) =>
+                ",\n    { \"id\": \"" + id + "\", \"parent\": \"\", \"name\": \"" + id + "\", \"label\": null, \"kind\": \"volume\", \"role\": null,"
+                + " \"position\": [0, 1, 0], \"rotation\": [0, 0, 0, 1], \"scale\": [1, 1, 1], " + shape + " }";
+            File.WriteAllText(lamp, File.ReadAllText(lamp).Replace("\n  ],\n  \"movements\"",
+                Volume("reach", "\"box\": [1, 2, 1]") + Volume("hull", "\"mesh\": { \"node\": \"lamp/post\", \"materials\": [] }") + "\n  ],\n  \"movements\""));
+            LogAssert.Expect(LogType.Warning, new Regex("2 volumes have a shape"));
+
+            Export.Run(folders);
+
+            foreach (var name in new[] { "reach", "hull" })
+                Assert.That(Load(Base("lamp")).transform.Find(name).GetComponents<Component>().Length, Is.EqualTo(1), name + " is an empty object");
+        }
+
         [Test]
         public void a_guid_that_another_file_has_is_refused()
         {
