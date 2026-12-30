@@ -139,6 +139,14 @@ namespace Kassets
                                 Base = path, Path = piece.Path, Object = pair.Value, Goes = true, Only = drawing,
                                 Name = "the " + string.Join(" and ", drawing.Select(c => c.GetType().Name)) + " of " + piece.Path,
                             });
+                        // A volume that is no longer for collisions, or whose shape is of another kind, loses its collider.
+                        var colliders = node.Kind == "occurrence" ? new Collider[0] : pair.Value.GetComponents<Collider>().Where(c => !Collides(node, c)).ToArray();
+                        if (colliders.Length > 0)
+                            pieces.Add(new Piece
+                            {
+                                Base = path, Path = piece.Path, Object = pair.Value, Goes = true, Only = colliders,
+                                Name = "the " + string.Join(" and ", colliders.Select(c => c.GetType().Name)) + " of " + piece.Path,
+                            });
                     }
                 }
                 if (model != null) Colliders(found, path, objects, model);
@@ -200,14 +208,30 @@ namespace Kassets
         }
 
         // Unity derives the id of a mesh of a model from its name: a mesh that no node of the build reaches any
-        // more, renamed or gone, is lost to what refers to it. A mesh that keeps its name keeps its id.
+        // more, renamed or gone, is lost to what refers to it. A mesh that keeps its name keeps its id. So does a
+        // clip, whose movement the build may no longer have.
         void Meshes(List<Piece> pieces, Output output, string model)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(model);
             if (prefab == null) return;
-            var kept = new HashSet<Mesh>(output.Nodes.Where(n => n.MeshNode != null).Select(n => MeshAt(prefab, n.MeshNode)).Where(m => m != null));
+            // A volume is a mesh in the model, a box too.
+            var nodes = output.Nodes.Where(n => n.Kind != "occurrence").Select(n => n.MeshNode ?? n.ShapeNode ?? FbxPath(output, n));
+            var kept = new HashSet<Mesh>(nodes.Select(n => MeshAt(prefab, n)).Where(m => m != null));
             foreach (var mesh in AssetDatabase.LoadAllAssetsAtPath(model).OfType<Mesh>().Where(m => !kept.Contains(m)).OrderBy(m => m.name, StringComparer.Ordinal))
                 pieces.Add(new Piece { Base = model, Path = mesh.name, Name = "the mesh " + mesh.name, Only = new UnityEngine.Object[] { mesh }, Goes = true });
+            var clips = new HashSet<string>(output.Movements.Select(m => m.Clip));
+            // Unity makes a clip of each for its preview, which nothing refers to.
+            foreach (var clip in AssetDatabase.LoadAllAssetsAtPath(model).OfType<AnimationClip>().Where(c => !clips.Contains(c.name) && !c.name.StartsWith("__preview__", StringComparison.Ordinal)).OrderBy(c => c.name, StringComparer.Ordinal))
+                pieces.Add(new Piece { Base = model, Path = clip.name, Name = "the clip " + clip.name, Only = new UnityEngine.Object[] { clip }, Goes = true });
+        }
+
+        // The path of a node in the FBX: the names from its root.
+        static string FbxPath(Output output, Node node)
+        {
+            var byId = output.Nodes.ToDictionary(n => n.Id);
+            var steps = new List<string>();
+            for (var n = node; n != null; n = n.Parent == null ? null : byId[n.Parent]) steps.Insert(0, n.Name);
+            return string.Join("/", steps);
         }
 
         // A collider added on the variant keeps its size when the model changes. Only the variant is looked at.
@@ -277,6 +301,11 @@ namespace Kassets
                     {
                         kept.Add(Ids.FileId(owner, node.Id, typeof(GameObject).FullName));
                         kept.Add(Ids.FileId(owner, node.Id, typeof(Transform).FullName));
+                        if (node.Kind == "volume" && node.Role == Collision)
+                        {
+                            if (node.Box != null) kept.Add(Ids.FileId(owner, node.Id, typeof(BoxCollider).FullName));
+                            else if (node.ShapeNode != null) kept.Add(Ids.FileId(owner, node.Id, typeof(MeshCollider).FullName));
+                        }
                         if (node.MeshNode == null) continue;
                         kept.Add(Ids.FileId(owner, node.Id, typeof(MeshFilter).FullName));
                         kept.Add(Ids.FileId(owner, node.Id, typeof(MeshRenderer).FullName));

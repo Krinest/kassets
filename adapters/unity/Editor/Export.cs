@@ -218,9 +218,11 @@ namespace Kassets
             var result = new Result { Written = disk.Written, Outputs = build.Outputs.Count };
             Debug.Log(Trial + ": " + result.Outputs + " outputs read in " + folders.Build + ". "
                 + (result.Written.Count == 0 ? "Nothing to write." : result.Written.Count + " files written:\n" + string.Join("\n", result.Written)));
-            var shaped = build.Outputs.Sum(o => o.Nodes.Count(n => n.Shaped));
-            if (shaped > 0)
-                Debug.LogWarning(Trial + ": " + (shaped == 1 ? "1 volume has a shape" : shaped + " volumes have a shape") + ", a box or a mesh, which the package does not make yet: each is an empty object");
+            var unknown = build.Outputs.SelectMany(o => o.Nodes).Where(n => n.Role != null && n.Role != Exporter.Collision)
+                .GroupBy(n => n.Role).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
+            if (unknown.Count > 0)
+                Debug.LogWarning(Trial + ": a role that the package does not know does nothing, and its object is empty: "
+                    + string.Join(", ", unknown.Select(g => "\"" + g.Key + "\" on " + g.Count() + (g.Count() == 1 ? " point or volume" : " points or volumes"))));
             return result;
         }
     }
@@ -545,11 +547,36 @@ namespace Kassets
             var made = !File.Exists(path);
             disk.File(path, File.ReadAllBytes(Path.Combine(build.Folder, output.Model)), guid);
             var importer = (ModelImporter)AssetImporter.GetAtPath(path);
-            if (made || importer.materialImportMode != ModelImporterMaterialImportMode.None)
-                // The materials are the package's, made from the description.
-                disk.Importer(importer, i => i.materialImportMode = ModelImporterMaterialImportMode.None);
+            if (made || !Imported(importer))
+                disk.Importer(importer, i =>
+                {
+                    // The materials are the package's, made from the description.
+                    i.materialImportMode = ModelImporterMaterialImportMode.None;
+                    // A clip plays the keys of the file, straight lines between them, as Kassets chose them: no
+                    // key is taken away, none is made at 30 images a second, and a size that stays is played.
+                    i.animationType = ModelImporterAnimationType.Generic;
+                    i.importAnimation = true;
+                    i.resampleCurves = false;
+                    i.animationCompression = ModelImporterAnimationCompression.Off;
+                    i.removeConstantScaleCurves = false;
+                });
+            var clips = new HashSet<string>(AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Select(c => c.name));
+            foreach (var movement in output.Movements)
+                if (!clips.Contains(movement.Clip))
+                    throw new Build.Error(path + ": the movement \"" + movement.Name + "\" is played by the clip \"" + movement.Clip + "\", which is not in the model");
             return path;
         }
+
+        static bool Imported(ModelImporter i) =>
+            i.materialImportMode == ModelImporterMaterialImportMode.None && i.animationType == ModelImporterAnimationType.Generic && i.importAnimation
+            && !i.resampleCurves && i.animationCompression == ModelImporterAnimationCompression.Off && !i.removeConstantScaleCurves;
+
+        // The role of a volume that has a collider. Kassets reads no meaning in a role: this package reads this one.
+        internal const string Collision = "collision";
+
+        // Whether a collider is the one of the shape of a volume for collisions.
+        static bool Collides(Node node, Collider collider) =>
+            node.Kind == "volume" && node.Role == Collision && (collider is BoxCollider && node.Box != null || collider is MeshCollider && node.ShapeNode != null);
 
         // A first export of this output: its base, then its variant, empty. When the base alone was lost,
         // it is made again with the same ids, and the variant is left as it is.
@@ -841,7 +868,11 @@ namespace Kassets
                         if (go.name != node.Name) { go.name = node.Name; changed = true; }
                     }
                     Put(go.transform, node);
-                    if (node.Kind != "occurrence") Draw(go, node);
+                    if (node.Kind != "occurrence")
+                    {
+                        Draw(go, node);
+                        Collide(go, node);
+                    }
                 }
                 foreach (var gone in found.Where(p => !keep.Contains(p.Key)).ToList())
                 {
@@ -905,6 +936,28 @@ namespace Kassets
                 if (filter.sharedMesh != mesh) { filter.sharedMesh = mesh; changed = true; }
                 var wanted = node.Materials.Select(exporter.MaterialOf).ToArray();
                 if (!renderer.sharedMaterials.SequenceEqual(wanted)) { renderer.sharedMaterials = wanted; changed = true; }
+            }
+
+            // A volume for collisions has the collider of its shape, which follows it. The rest of the collider, as
+            // whether it is convex, is the project's to set on its variant.
+            void Collide(GameObject go, Node node)
+            {
+                foreach (var c in go.GetComponents<Collider>())
+                    if (!Collides(node, c)) { UnityEngine.Object.DestroyImmediate(c); changed = true; }
+                if (node.Kind != "volume" || node.Role != Collision) return;
+                if (node.Box != null)
+                {
+                    if (!go.TryGetComponent<BoxCollider>(out var box)) { box = go.AddComponent<BoxCollider>(); changed = true; }
+                    var size = new Vector3((float)node.Box[0], (float)node.Box[1], (float)node.Box[2]);
+                    if (!Same(box.size, size)) { box.size = size; changed = true; }
+                    if (!Same(box.center, Vector3.zero)) { box.center = Vector3.zero; changed = true; }
+                }
+                else if (node.ShapeNode != null)
+                {
+                    var mesh = MeshIn(model, node.ShapeNode);
+                    if (!go.TryGetComponent<MeshCollider>(out var collider)) { collider = go.AddComponent<MeshCollider>(); changed = true; }
+                    if (collider.sharedMesh != mesh) { collider.sharedMesh = mesh; changed = true; }
+                }
             }
 
             static Mesh MeshIn(string model, string node) =>

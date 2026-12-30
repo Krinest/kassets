@@ -307,22 +307,212 @@ namespace Kassets.Tests
             Assert.That(Directory.Exists(Root), Is.False, "nothing is written");
         }
 
-        // The shapes of the volumes are #584: until then, each is an empty object, and that is said.
-        [Test]
-        public void a_volume_that_has_a_shape_is_told()
+        // The renamed build: the left leaf of the gate is named leaf_west, in its description and in its model.
+        void Renamed() => Copy(Path.Combine(Data, "renamed"), build);
+
+        // A clip of a model, by its name.
+        AnimationClip Clip(string name) =>
+            AssetDatabase.LoadAllAssetsAtPath(Root + "/Kassets/Models/gate.fbx").OfType<AnimationClip>().SingleOrDefault(c => c.name == name);
+
+        // The angle between two turns, in degrees, to the precision of their numbers: Quaternion.Angle says 0 below
+        // a tenth of a degree.
+        static float Between(Quaternion a, Quaternion b)
         {
-            var lamp = Path.Combine(build, "outputs", "lamp.json");
-            string Volume(string id, string shape) =>
-                ",\n    { \"id\": \"" + id + "\", \"parent\": \"\", \"name\": \"" + id + "\", \"label\": null, \"kind\": \"volume\", \"role\": null,"
-                + " \"position\": [0, 1, 0], \"rotation\": [0, 0, 0, 1], \"scale\": [1, 1, 1], " + shape + " }";
-            File.WriteAllText(lamp, File.ReadAllText(lamp).Replace("\n  ],\n  \"movements\"",
-                Volume("reach", "\"box\": [1, 2, 1]") + Volume("hull", "\"mesh\": { \"node\": \"lamp/post\", \"materials\": [] }") + "\n  ],\n  \"movements\""));
-            LogAssert.Expect(LogType.Warning, new Regex("2 volumes have a shape"));
+            var d = Quaternion.Inverse(a) * b;
+            return 2 * Mathf.Rad2Deg * Mathf.Atan2(new Vector3(d.x, d.y, d.z).magnitude, Mathf.Abs(d.w));
+        }
+
+        // The gate of the variant, at a moment of a clip, as an animator of the project plays it on an instance.
+        void Played(AnimationClip clip, string left, params float[] moments)
+        {
+            var gate = (GameObject)PrefabUtility.InstantiatePrefab(Load(Variant("gate")));
+            try
+            {
+                foreach (var t in moments)
+                {
+                    clip.SampleAnimation(gate, t);
+                    // A quarter turn in a second, evenly: Unity plays the keys of the file, straight lines between them.
+                    Assert.That(Between(gate.transform.Find(left).localRotation, Quaternion.Euler(0, 90 * t, 0)), Is.LessThan(1e-3f), left + " at " + t);
+                    Assert.That(Between(gate.transform.Find("leaf_right").localRotation, Quaternion.Euler(0, -90 * t, 0)), Is.LessThan(1e-3f), "leaf_right at " + t);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(gate);
+            }
+        }
+
+        [Test]
+        public void a_clip_moves_the_objects_of_the_base()
+        {
+            Export.Run(folders);
+
+            var clip = Clip("open");
+            Assert.That(clip, Is.Not.Null, "the clip of the movement, under its name");
+            Assert.That(clip.length, Is.EqualTo(1).Within(1e-6f), "its seconds");
+            Played(clip, "leaf_left", 0, 0.125f, 0.25f, 0.6f, 1);
+            // No player, no controller: the project makes its own.
+            var gate = Load(Base("gate"));
+            Assert.That(gate.GetComponentsInChildren<Animator>(true), Is.Empty);
+            Assert.That(gate.GetComponentsInChildren<Animation>(true), Is.Empty);
+            Assert.That(AssetDatabase.FindAssets("t:AnimatorController t:AnimationClip", new[] { Root + "/Kassets/Bases", Root + "/Prefabs" }), Is.Empty);
+        }
+
+        [Test]
+        public void a_clip_still_moves_a_part_that_was_renamed()
+        {
+            Export.Run(folders);
+            // As an Animator Controller of the project refers to it.
+            var holder = Hold(Clip("open"));
+            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(Clip("open"), out string guid, out long id);
+            Renamed();
 
             Export.Run(folders);
 
-            foreach (var name in new[] { "reach", "hull" })
-                Assert.That(Load(Base("lamp")).transform.Find(name).GetComponents<Component>().Length, Is.EqualTo(1), name + " is an empty object");
+            var clip = Clip("open");
+            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(clip, out string guidAfter, out long idAfter);
+            Assert.That((guidAfter, idAfter), Is.EqualTo((guid, id)), "the same guid and fileID");
+            Resources.UnloadAsset(holder);
+            Assert.That(AssetDatabase.LoadAssetAtPath<Holder>(Root + "/holder.asset").target, Is.EqualTo(clip));
+            Assert.That(Load(Base("gate")).transform.Find("leaf_left"), Is.Null, "renamed");
+            Played(clip, "leaf_west", 0.25f, 1);
+        }
+
+        [Test]
+        public void a_volume_for_collisions_has_a_collider_that_follows_its_shape()
+        {
+            Export.Run(folders);
+
+            var gate = Load(Base("gate"));
+            var stop = gate.transform.Find("stop").GetComponent<BoxCollider>();
+            Assert.That(stop, Is.Not.Null, "a box");
+            Assert.That(stop.size, Is.EqualTo(new Vector3(0.2f, 0.2f, 0.2f)));
+            Assert.That(stop.center, Is.EqualTo(Vector3.zero), "around the place of the node");
+            Assert.That(Local(stop), Is.EqualTo(Ids.FileId("base\ngate", "stop", typeof(BoxCollider).FullName)), "a derived id");
+            var sweep = gate.transform.Find("sweep").GetComponent<MeshCollider>();
+            Assert.That(sweep, Is.Not.Null, "a mesh");
+            Assert.That(sweep.sharedMesh, Is.EqualTo(AssetDatabase.LoadAllAssetsAtPath(Root + "/Kassets/Models/gate.fbx").OfType<Mesh>().Single(m => m.name == "sweep")));
+            Assert.That(sweep.convex, Is.False, "the shape as it is");
+            foreach (var name in new[] { "stop", "sweep" })
+                Assert.That(gate.transform.Find(name).GetComponents<Component>().Length, Is.EqualTo(2), name + " is not drawn");
+
+            // What the project sets on it stays, and the shape follows the build.
+            OnVariant("gate", v => v.transform.Find("stop").GetComponent<BoxCollider>().isTrigger = true);
+            Edit("outputs/gate.json", t => t.Replace("\"box\": [0.2, 0.2, 0.2]", "\"box\": [0.4, 0.2, 0.3]"));
+            Export.Run(folders);
+
+            stop = Load(Base("gate")).transform.Find("stop").GetComponent<BoxCollider>();
+            Assert.That(stop.size, Is.EqualTo(new Vector3(0.4f, 0.2f, 0.3f)));
+            Assert.That(Local(stop), Is.EqualTo(Ids.FileId("base\ngate", "stop", typeof(BoxCollider).FullName)), "the same collider");
+            var placed = Load(Variant("gate")).transform.Find("stop").GetComponent<BoxCollider>();
+            Assert.That(placed.isTrigger, Is.True, "what the variant sets");
+            Assert.That(placed.size, Is.EqualTo(new Vector3(0.4f, 0.2f, 0.3f)));
+        }
+
+        [Test]
+        public void a_volume_without_a_role_has_none()
+        {
+            LogAssert.Expect(LogType.Warning, Said("does not know", "\"sound\"", "1 point or volume"));
+
+            Export.Run(folders);
+
+            var gate = Load(Base("gate"));
+            foreach (var name in new[] { "reach", "bell" })
+                Assert.That(gate.transform.Find(name).GetComponents<Component>().Length, Is.EqualTo(1), name + " is an empty object");
+        }
+
+        [Test]
+        public void a_collider_that_goes_stops_what_refers_to_it()
+        {
+            Export.Run(folders);
+            var holder = Hold(Load(Variant("gate")).transform.Find("stop").GetComponent<BoxCollider>());
+            Edit("outputs/gate.json", t => t.Replace("\"name\": \"stop\", \"label\": null, \"kind\": \"volume\", \"role\": \"collision\"",
+                "\"name\": \"stop\", \"label\": null, \"kind\": \"volume\", \"role\": \"step\""));
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(Said(Root + "/holder.asset", "BoxCollider", "stop").IsMatch(e.Message), e.Message);
+            NothingWritten(files);
+            holder.target = null;
+            EditorUtility.SetDirty(holder);
+            AssetDatabase.SaveAssetIfDirty(holder);
+            Export.Run(folders);
+            Assert.That(Load(Base("gate")).transform.Find("stop").GetComponents<Component>().Length, Is.EqualTo(1), "the collider went");
+        }
+
+        [Test]
+        public void a_clip_that_goes_stops_what_refers_to_it()
+        {
+            Export.Run(folders);
+            Hold(Clip("open"));
+            // A model without the clip, and a build without the movement.
+            Edit("outputs/gate.json", t => t.Replace("models/gate.fbx", "models/lamp.fbx").Substring(0, t.IndexOf("\"movements\"")) + "\"movements\": []\n}\n");
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(Said(Root + "/holder.asset", "the clip open", Root + "/Kassets/Models/gate.fbx").IsMatch(e.Message), e.Message);
+            NothingWritten(files);
+        }
+
+        // A player of a scene that holds the variants: no assembly, script, component nor word of the package.
+        [Test, Timeout(1200000)]
+        public void a_player_holds_nothing_of_kassets()
+        {
+            var target = EditorUserBuildSettings.activeBuildTarget;
+            Assume.That(target == BuildTarget.StandaloneLinux64 || target == BuildTarget.StandaloneWindows64 || target == BuildTarget.StandaloneOSX, "a player of the editor's own system");
+            Assume.That(BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, target), "its build support is installed");
+            Export.Run(folders);
+            // Its path is in the player: it is not the word that is looked for.
+            var scene = "Assets/PlayerOfTheTests.unity";
+            var player = Path.Combine(Path.GetTempPath(), "player-of-the-tests-" + System.Guid.NewGuid().ToString("N"));
+            var placed = new[] { "place", "gate" }.Select(n => (GameObject)PrefabUtility.InstantiatePrefab(Load(Variant(n)))).ToList();
+            try
+            {
+                Assert.That(EditorSceneManager.SaveScene(placed[0].scene, scene, true), "the scene");
+                placed.ForEach(Object.DestroyImmediate);
+                placed.Clear();
+
+                var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = new[] { scene },
+                    locationPathName = Path.Combine(player, target == BuildTarget.StandaloneWindows64 ? "game.exe" : target == BuildTarget.StandaloneOSX ? "game.app" : "game.x86_64"),
+                    target = target,
+                    options = BuildOptions.None,
+                });
+
+                Assert.That(report.summary.result, Is.EqualTo(UnityEditor.Build.Reporting.BuildResult.Succeeded), "the player is built");
+                var packed = report.packedAssets.SelectMany(p => p.contents).ToList();
+                Assert.That(packed.Select(c => c.sourceAssetPath), Has.Some.EqualTo(Root + "/Kassets/Models/gate.fbx"), "what the scene holds is in it");
+                // URP brings scripts of its own: those of the package are in its folder.
+                Assert.That(packed.Where(c => c.sourceAssetPath.StartsWith("Packages/com.kassets.unity")).Select(c => c.sourceAssetPath), Is.Empty, "nothing of the package, no script");
+                // What Unity keeps beside the player, and says not to ship, is passed over.
+                foreach (var file in Directory.GetFiles(player, "*", SearchOption.AllDirectories).Where(f => !f.Contains("_ButDontShipItWithYourGame")))
+                {
+                    Assert.That(Path.GetFileName(file), Does.Not.Contain("Kassets").IgnoreCase, "an assembly or a file of the package");
+                    var bytes = File.ReadAllBytes(file);
+                    Assert.That(Holds(bytes, "kassets"), Is.False, "the word, in " + file);
+                }
+            }
+            finally
+            {
+                placed.ForEach(Object.DestroyImmediate);
+                AssetDatabase.DeleteAsset(scene);
+                if (Directory.Exists(player)) Directory.Delete(player, true);
+            }
+        }
+
+        // The word in a file, whatever its case, in ASCII.
+        static bool Holds(byte[] bytes, string word)
+        {
+            for (var i = 0; i + word.Length <= bytes.Length; i++)
+            {
+                var j = 0;
+                while (j < word.Length && char.ToLowerInvariant((char)bytes[i + j]) == word[j]) j++;
+                if (j == word.Length) return true;
+            }
+            return false;
         }
 
         [Test]
