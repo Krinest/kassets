@@ -209,7 +209,10 @@ export left them: the package is not there before.
 
 **Before each file is touched**, `Kassets/Recovery`, at the root of the project of Unity, has a copy of it and a line in
 its journal: its path, the SHA-256 of its bytes or that it was not there, and the time. After, another line says what
-the export left. The last line says that the export went to its end: from there on, nothing is put back, even when
+the export left. The files are told by steps: the pictures, the models, each output, the fingerprints. Each file is
+told once in its step, the lines that are told at once go to the disk together, and the end of the step is said once
+every file of it is on the disk. A write that comes more than ten seconds after the last line of its step ends that
+step first, and begins another. The last line says that the export went to its end: from there on, nothing is put back, even when
 another program holds the journal, which the next export then takes away. The folder is beside `Assets` and not in `Library`, which may be taken away. It holds a `.gitignore`,
 so Git keeps nothing of it, and it is taken away when the export ends well. Only what the package made in it is ever
 taken away: `journal`, the copies, `1.before` and those that follow, and that `.gitignore`. What somebody put there
@@ -219,7 +222,7 @@ stays, and the folder with it.
 |---|---|
 | As it was before | Leaves it |
 | As the export left it | Puts it back, or takes it away when it was not there. **A file that Git put there since with the very bytes of the export is the same**: take `Kassets/Recovery` away before such a checkout |
-| Another, and the export was stopped in the middle of it | Puts it back **when it was written between its line of the journal and a minute after the last one**. At another time, somebody may have written it: as below. A new `.meta` goes with its new file, whatever its time: Unity makes it when it starts |
+| Another, and the export was stopped in the middle of its step | Puts it back **when it was written between its line of the journal and a minute after the last one**. At another time, somebody may have written it: as below. A new `.meta` goes with its new file, whatever its time: Unity makes it when it starts |
 | Another | **Does not touch it, names it, and stops there**: Git, or somebody, changed it since. A new folder that holds something else is the same |
 
 When it cannot put everything back, **no export starts**: the Console names the files, and without a window the code is
@@ -234,8 +237,15 @@ export, or as soon as Unity loads the scripts again, in the middle of the work t
 again in the same way. A journal that a later version wrote is left as it is, and named.
 
 **What it costs**: a copy of each file that is about to change with its `.meta`, once, never of the whole folder; each
-copy, each line and each file that is written is flushed to the disk, and each file that is written is read again. An
-export that changes nothing makes no journal.
+copy and each file that is written is flushed to the disk, once in each step, the lines of one call at once, and each
+file that is written is read again. An export that changes nothing makes no journal.
+
+The models and the pictures that are copied from the build are written together, then imported together, 100 or 64 MB at
+a time, so that none waits for a minute without a line in the journal: a new one
+first with the `.meta` that Unity makes, then once more with its `guid` and the settings of the package in it. The
+fingerprints are written in the `.meta` of every file, then imported together. The bases and the variants are saved
+one after the other: each save is read by the next, Unity's ids by the text that is rewritten, a base by its variant,
+a variant by what places it.
 
 What it does not do:
 
