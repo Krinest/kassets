@@ -30,20 +30,22 @@ namespace Kassets
         }
 
         // The files of a folder, listed once for an export, and those that it makes there after. Many disks
-        // hold only one of two files whose names differ by their case: a clone would lose the other, so a
-        // name is taken whatever its case, on every system.
+        // hold only one of two files whose names differ by their case, or by how an accent is written, with
+        // its letter or after it: a clone would lose the other, so such a name is taken, on every system.
         public sealed class Listed
         {
             readonly HashSet<string> files;
 
             public Listed(string folder)
             {
-                files = new HashSet<string>(Directory.GetFiles(folder).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
+                files = new HashSet<string>(Directory.GetFiles(folder).Select(f => Same(Path.GetFileName(f))), StringComparer.OrdinalIgnoreCase);
             }
 
-            public bool Has(string file) => files.Contains(file);
+            public bool Has(string file) => files.Contains(Same(file));
 
-            public void Add(string file) => files.Add(file);
+            public void Add(string file) => files.Add(Same(file));
+
+            static string Same(string file) => file.Normalize(NormalizationForm.FormC);
         }
 
         // A folder of the project, below Assets.

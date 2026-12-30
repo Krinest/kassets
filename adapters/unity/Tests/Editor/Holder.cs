@@ -7,5 +7,6 @@ namespace Kassets.Tests
     public sealed class Holder : ScriptableObject
     {
         public Object target;
+        public Object[] others;
     }
 }

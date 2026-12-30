@@ -74,7 +74,9 @@ namespace Kassets
         {
             public string Base, Path;
             public GameObject Object;
-            public bool Goes;
+            // Again when the build still has it, and makes it another: what the project says of it is lost then,
+            // that something of it was taken away too.
+            public bool Goes, Again;
         }
 
         // The pieces that the build takes away or makes again, and those that it moves.
@@ -90,7 +92,7 @@ namespace Kassets
                 var nodes = output.Nodes.ToDictionary(n => n.Id);
                 foreach (var pair in objects.Where(p => p.Key.Length > 0).OrderBy(p => p.Key, StringComparer.Ordinal))
                 {
-                    var piece = new Piece { Base = path, Path = NamePath(pair.Value.transform, asset.transform), Object = pair.Value, Goes = true };
+                    var piece = new Piece { Base = path, Path = NamePath(pair.Value.transform, asset.transform), Object = pair.Value, Goes = true, Again = nodes.ContainsKey(pair.Key) };
                     var placed = Outer(pair.Value, asset) == pair.Value ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(PrefabUtility.GetCorrespondingObjectFromSource(pair.Value))) : null;
                     if (!nodes.TryGetValue(pair.Key, out var node) || (node.Kind == "occurrence") != (placed != null)) pieces.Add(piece);
                     // A variant that cannot be read, since its base was lost, is read again once the base is made.
@@ -193,7 +195,11 @@ namespace Kassets
             public Piece Piece;
         }
 
-        static readonly Regex Reference = new Regex(@"(\w+): \{fileID: (-?\d+), guid: ([0-9a-f]{32})");
+        // One of a list has no key of its own. Unity cuts a long one over two lines, unless the project keeps
+        // them whole (Project Settings › Editor).
+        static readonly Regex Reference = new Regex(@"(?:(\w+):\s+)?\{fileID: (-?\d+),\s+guid: ([0-9a-f]{32}),\s+type: -?\d+\}(?:\s+propertyPath: ([^\r\n]+))?");
+        // What a variant takes away of its base.
+        static readonly Regex Taken = new Regex(@"^( *)m_Removed(?:Components|GameObjects):\r?\n(?:\1(?:- | ).*(?:\r?\n|\z))*", RegexOptions.Multiline);
 
         // Each file of the project that refers to an object of a piece, in its text: the base, and every
         // prefab that holds it, a variant, an assembly, their variants, as deep as they go. The files of the
@@ -248,26 +254,29 @@ namespace Kassets
             var hits = new List<Hit>();
             foreach (var file in ids.Keys.Select(k => k.Item1).Distinct().Where(index.ContainsKey).SelectMany(g => index[g]).Distinct().Where(f => !own.Contains(f)))
             {
-                var lines = File.ReadAllLines(file);
+                var text = File.ReadAllText(file);
+                var taken = Taken.Matches(text).Cast<Match>().ToList();
                 var best = new Dictionary<Piece, Hit>();
-                for (var i = 0; i < lines.Length; i++)
-                    foreach (Match m in Reference.Matches(lines[i]))
+                foreach (Match m in Reference.Matches(text))
+                {
+                    if (!long.TryParse(m.Groups[2].Value, out var id) || !ids.TryGetValue((m.Groups[3].Value, id), out var o)) continue;
+                    var isTaken = taken.Any(t => m.Index >= t.Index && m.Index < t.Index + t.Length);
+                    // It was taken away there, and the build takes it away too: nothing is lost.
+                    if (isTaken && !of[o].Again) continue;
+                    var key = m.Groups[1].Value;
+                    var property = key == "target" && m.Groups[4].Success ? m.Groups[4].Value.Trim() : null;
+                    var hit = new Hit
                     {
-                        if (!long.TryParse(m.Groups[2].Value, out var id) || !ids.TryGetValue((m.Groups[3].Value, id), out var o)) continue;
-                        var key = m.Groups[1].Value;
-                        var following = i + 1 < lines.Length ? lines[i + 1].Trim() : "";
-                        var property = key == "target" && following.StartsWith("propertyPath: ", StringComparison.Ordinal) ? following.Substring("propertyPath: ".Length) : null;
-                        var hit = new Hit
-                        {
-                            File = file,
-                            Piece = of[o],
-                            Property = property,
-                            What = key == "targetCorrespondingSourceObject" ? "something is added there on" : property != null ? "a value is changed there (" + property + ") on" : "it refers to",
-                        };
-                        // What is added says most, then a change. A place is said for each value.
-                        if (!hit.Piece.Goes) hits.Add(hit);
-                        else if (!best.TryGetValue(hit.Piece, out var known) || Rank(hit) > Rank(known)) best[hit.Piece] = hit;
-                    }
+                        File = file,
+                        Piece = of[o],
+                        Property = property,
+                        What = key == "targetCorrespondingSourceObject" ? "something is added there on" : property != null ? "a value is changed there (" + property + ") on"
+                            : isTaken ? "something is taken away there from" : "it refers to",
+                    };
+                    // What is added says most, then a change. A place is said for each value.
+                    if (!hit.Piece.Goes) hits.Add(hit);
+                    else if (!best.TryGetValue(hit.Piece, out var known) || Rank(hit) > Rank(known)) best[hit.Piece] = hit;
+                }
                 hits.AddRange(best.Values);
             }
             return hits;

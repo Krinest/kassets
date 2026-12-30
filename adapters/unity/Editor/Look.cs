@@ -29,6 +29,7 @@ namespace Kassets
             look.Float(urp ? "_Smoothness" : "_Glossiness", urp && metal != null ? 1 : 1 - (float)entry.Roughness);
             look.Float("_GlossMapScale", 1);
             look.Float("_SmoothnessTextureChannel", 0);
+            look.Keyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A", false);
             look.Texture("_MetallicGlossMap", metal);
             look.Keyword(urp ? "_METALLICSPECGLOSSMAP" : "_METALLICGLOSSMAP", metal != null);
             look.Texture("_OcclusionMap", metal);
