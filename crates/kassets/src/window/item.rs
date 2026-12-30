@@ -1,6 +1,7 @@
 //! One model in the list: a row, or a tile of the grid. It is told what to show and knows nothing of
 //! the others.
 
+use std::f32::consts::FRAC_PI_2;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,15 +10,15 @@ use gpui_design_system::color::mix;
 use gpui_design_system::motion::{ENTER, HOVER, Motion, PANEL};
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
-    CutText, Icon, ProgressRing, Type, changed, fade, icon, meta, palette, pressable, selectable,
-    tint, tipped, tipped_when_cut,
+    CutText, Icon, ProgressRing, Tie, TieAt, TreeTile, Type, changed, fade, icon, meta, palette,
+    pressable, selectable, tint, tipped, tipped_when_cut, tree_tie_at, turning,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, FontWeight, HighlightStyle, Hsla,
     InteractiveElement, IntoElement, ObjectFit, ParentElement, Pixels, Role, SharedString, Size,
-    StatefulInteractiveElement, Styled, StyledImage, StyledText, TestSupportExt, Window, div, img,
-    px, relative, size,
+    StatefulInteractiveElement, Styled, StyledImage, StyledText, TestSupportExt, Transformation,
+    Window, div, img, px, radians, relative, size,
 };
 use kassets_core::made_of::Placed;
 use kassets_core::search::Query;
@@ -30,6 +31,15 @@ use crate::output::shown;
 /// The height of a row, and the picture in it.
 pub const ROW: f32 = 46.0;
 const ROW_PICTURE: (f32, f32) = (48.0, 36.0);
+/// The same under an object.
+const PIECE_PICTURE: (f32, f32) = (40.0, 30.0);
+
+/// The place of a chevron, which every row of a tree keeps, and what is before it.
+const CHEVRON: f32 = 18.0;
+const BEFORE: f32 = 4.0;
+/// Where the line that goes down from an object is, under its chevron, and where it turns into a piece.
+const LINE: f32 = BEFORE + CHEVRON / 2.0;
+const TURN: f32 = 46.0;
 
 /// Between two tiles.
 pub const GAP: f32 = 2.0;
@@ -40,6 +50,9 @@ const STAR: f32 = 14.0;
 const PAD: f32 = 5.0;
 /// Of a tile under its picture: two lines of a name, or one and what tells it from the same name.
 const UNDER: f32 = 48.0;
+/// The least width of a tile in the band of an object, and what the band keeps on each side of them.
+const LEAST_PIECE: f32 = 112.0;
+const BAND: f32 = 8.0;
 
 /// How many of the models that a model places are named under it, before the count of the others.
 const NAMED: usize = 2;
@@ -61,7 +74,15 @@ pub struct Tiles {
 impl Tiles {
     /// Those of a grid as wide.
     pub fn of(width: f32) -> Self {
-        let least = (104.0 + 0.058 * width).clamp(130.0, 182.0);
+        Self::fit(width, (104.0 + 0.058 * width).clamp(130.0, 182.0))
+    }
+
+    /// Those of the pieces of an object, in the band under it.
+    pub fn of_pieces(width: f32) -> Self {
+        Self::fit(width - 2.0 * BAND, LEAST_PIECE)
+    }
+
+    fn fit(width: f32, least: f32) -> Self {
         let columns = ((width + GAP) / (least + GAP)).floor().max(1.0);
         let wide = (width - GAP * (columns - 1.0)) / columns - 2.0 * PAD;
         // By steps: the tiles do not move at each pixel when the grid is made wider.
@@ -82,8 +103,23 @@ pub fn picture_width(tiles: Option<Tiles>) -> f32 {
     tiles.map_or(ROW_PICTURE.0, |tiles| tiles.picture.0)
 }
 
+/// What a row is in a list whose rows hold others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Branch {
+    /// Of the first level: how many models it holds, and whether they are unfolded.
+    Object { pieces: usize, is_unfolded: bool },
+    /// Under an object, which places it so many times.
+    Piece { times: u32, is_last: bool },
+}
+
 pub struct Item<'a> {
+    /// What tells its element from the others: a model may have several rows.
+    pub id: String,
     pub row: &'a Row,
+    /// None in a flat list.
+    pub branch: Option<Branch>,
+    /// The other models it is a piece of, in the words of the row.
+    pub within: Option<SharedString>,
     /// Said when the list does not say it.
     pub category: Option<SharedString>,
     /// What is looked for: its letters stand out in the name.
@@ -102,10 +138,12 @@ pub struct Item<'a> {
     /// The field in place of its name, while that is typed.
     pub naming: Option<AnyElement>,
     /// A click on how many variants it has.
-    pub on_count: OnCount,
+    pub on_count: OnClick,
+    /// A click on what unfolds it.
+    pub on_fold: OnClick,
 }
 
-type OnCount = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// The words for a model that has no picture.
 fn words(reason: Reason) -> Option<&'static str> {
@@ -128,11 +166,16 @@ impl Item<'_> {
         cx: &mut App,
     ) -> AnyElement {
         let colors = palette(cx);
-        let id = self.row.id();
+        let id = std::mem::take(&mut self.id);
         let naming = self.naming.take();
         let on_count = std::mem::replace(&mut self.on_count, Box::new(|_, _, _| {}));
+        let on_fold = std::mem::replace(&mut self.on_fold, Box::new(|_, _, _| {}));
         let count = self.count(&id, on_count, window, cx);
-        let sign = self.sign(&id, window, cx);
+        // What unfolds an object says already that it places others.
+        let sign = match self.branch {
+            None => self.sign(&id, window, cx),
+            Some(_) => None,
+        };
         // The two pills stand together.
         let count = match (count, sign) {
             (None, None) => None,
@@ -142,8 +185,8 @@ impl Item<'_> {
             }
         };
         let inside = match tiles {
-            Some(tiles) => self.tile(&id, tiles, naming, count, window, cx),
-            None => self.line(&id, naming, count, window, cx),
+            Some(tiles) => self.tile(&id, tiles, naming, (count, on_fold), window, cx),
+            None => self.line(&id, naming, (count, on_fold), window, cx),
         };
         let is_tile = tiles.is_some();
         let current = SharedString::from(format!("{id}-current"));
@@ -163,6 +206,15 @@ impl Item<'_> {
                 false => ", not in the folder any more",
             });
         }
+        if let Some(Branch::Piece { times, .. }) = self.branch
+            && times > 1
+        {
+            said.push_str(&format!(", {times} times"));
+        }
+        if let Some(within) = &self.within {
+            said.push_str(", ");
+            said.push_str(within);
+        }
         if let Some(placed) = &self.placed {
             said.push_str(", places ");
             said.push_str(&times(placed));
@@ -173,14 +225,23 @@ impl Item<'_> {
         if self.is_tried {
             said.push_str(", changes not kept");
         }
+        let height = px(tiles.map_or(ROW, |tiles| tiles.height()));
+        let said = SharedString::from(said);
+        let in_tree = self.branch.map(|_| {
+            // It says what the element would: its level and whether it is unfolded too.
+            let around = SharedString::from(format!("tree-{id}"));
+            let around = TreeTile::new(around, said.clone()).selected(self.is_chosen);
+            around.w_full().h(height)
+        });
         let element = div()
             .id(SharedString::from(id))
-            .role(Role::ListItem)
-            .aria_label(said)
-            .aria_selected(self.is_chosen)
+            .when(in_tree.is_none(), |element| {
+                let element = element.role(Role::ListItem).aria_label(said);
+                element.aria_selected(self.is_chosen)
+            })
             .relative()
             .w_full()
-            .h(px(tiles.map_or(ROW, |tiles| tiles.height())))
+            .h(height)
             .rounded(radius::LIST_ROW)
             .cursor_pointer()
             .on_click(on_click)
@@ -189,7 +250,7 @@ impl Item<'_> {
             let frame = div().absolute().inset_0().rounded(radius::LIST_ROW);
             frame.border(px(width)).border_color(color)
         };
-        selectable(element, self.is_chosen, move |element, hover, chosen| {
+        let element = selectable(element, self.is_chosen, move |element, hover, chosen| {
             element
                 .bg(mix(colors.hover.opacity(hover), colors.sel, chosen))
                 .when(is_tile && chosen > 0.0, |element| {
@@ -198,8 +259,95 @@ impl Item<'_> {
                 .when(current > 0.0, |element| {
                     element.child(frame(2.0, colors.text.opacity(current)))
                 })
-        })
-        .into_any_element()
+        });
+        match in_tree {
+            Some(around) => around.child(element).into_any_element(),
+            None => element.into_any_element(),
+        }
+    }
+
+    /// The place of what unfolds a row, and the chevron there when it holds others.
+    fn chevron(&self, id: &str, on_fold: OnClick, window: &mut Window, cx: &mut App) -> AnyElement {
+        let slot = div().flex_none().w(px(CHEVRON)).h(px(24.0));
+        let Some(Branch::Object {
+            pieces: 1..,
+            is_unfolded,
+        }) = self.branch
+        else {
+            return slot.into_any_element();
+        };
+        let colors = palette(cx);
+        let turn = turn(id, is_unfolded, window, cx);
+        let button = div()
+            .id(SharedString::from(format!("{id}-fold")))
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(5.0))
+            .cursor_pointer()
+            .on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                on_fold(event, window, cx);
+            });
+        let button = pressable(button, move |button, hover, pressed| {
+            let shown = hover.max(pressed);
+            let chevron = icon(Icon::Chevron).size(px(12.0));
+            let chevron = chevron.text_color(mix(colors.faint, colors.text, shown));
+            button
+                .bg(colors.line2.opacity(shown))
+                .child(chevron.with_transformation(turn))
+        });
+        slot.child(button).into_any_element()
+    }
+
+    /// How many models an object holds, on its tile, which unfolds them.
+    fn fold(
+        &self,
+        id: &str,
+        on_fold: OnClick,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        let Some(Branch::Object {
+            pieces: pieces @ 1..,
+            is_unfolded,
+        }) = self.branch
+        else {
+            return None;
+        };
+        let colors = palette(cx);
+        let turn = turn(id, is_unfolded, window, cx);
+        let button = div()
+            .id(SharedString::from(format!("{id}-fold")))
+            .flex_none()
+            .h(px(20.0))
+            .px(px(6.0))
+            .flex()
+            .items_center()
+            .gap(px(3.0))
+            .rounded_full()
+            .cursor_pointer()
+            .on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                on_fold(event, window, cx);
+            });
+        let button = pressable(button, move |button, hover, pressed| {
+            let shown = hover.max(pressed);
+            let ink = mix(colors.mute, colors.text, shown);
+            let sign = icon(Icon::Lucide("component")).size(px(11.0));
+            let chevron = icon(Icon::Chevron).size(px(11.0)).text_color(ink);
+            button
+                .bg(mix(colors.card, colors.card2, shown))
+                .text_color(ink)
+                .child(sign.text_color(ink))
+                .child(div().mono(11.0).child(pieces.to_string()))
+                .child(chevron.with_transformation(turn))
+        });
+        let tip = self.placed.as_deref().map(times).unwrap_or_default();
+        let around = div().id(SharedString::from(format!("{id}-fold-around")));
+        let around = around.flex_none().child(button);
+        Some(tipped(around, tip, 20.0, window, cx).into_any_element())
     }
 
     fn is_variant(&self) -> bool {
@@ -210,7 +358,7 @@ impl Item<'_> {
     fn count(
         &self,
         id: &str,
-        on_count: OnCount,
+        on_count: OnClick,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<AnyElement> {
@@ -293,16 +441,16 @@ impl Item<'_> {
         Some(tipped(sign, tip, 20.0, window, cx).into_any_element())
     }
 
-    /// Whether the folder is said under the name: what a model places takes its place, unless another
-    /// model has the same name.
+    /// Whether the folder is said under the name: what a model places, or what it is a piece of, takes its
+    /// place, unless another model has the same name.
     fn says_folder(&self) -> bool {
-        self.placed.is_none() || self.row.apart.is_some()
+        self.placed.is_none() && self.within.is_none() || self.row.apart.is_some()
     }
 
     /// What a model places, under its name: the first ones, then how many others. The names are cut from
     /// their end, and the count stays.
     fn placed_line(&self, id: &str) -> Option<Div> {
-        let placed = self.placed.as_ref()?;
+        let placed = self.placed.as_ref().filter(|_| self.within.is_none())?;
         let names = placed.iter().take(NAMED).map(|one| shown(&one.name));
         let names: Vec<String> = names.collect();
         let names = SharedString::from(names.join(" · "));
@@ -357,18 +505,21 @@ impl Item<'_> {
         &self,
         id: &str,
         naming: Option<AnyElement>,
-        count: Option<AnyElement>,
+        (count, on_fold): (Option<AnyElement>, OnClick),
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
         let colors = palette(cx);
-        let size = size(px(ROW_PICTURE.0), px(ROW_PICTURE.1));
+        let is_piece = matches!(self.branch, Some(Branch::Piece { .. }));
+        let picture = if is_piece { PIECE_PICTURE } else { ROW_PICTURE };
+        let size = size(px(picture.0), px(picture.1));
         let why = match &self.picture {
             Some(Shown::Unshown(reason, _)) => words(*reason),
             _ => None,
         };
         let said = why.map(SharedString::from).into_iter();
-        let said: Vec<_> = said.chain(self.category.clone()).collect();
+        let place = self.within.clone().or_else(|| self.category.clone());
+        let said: Vec<_> = said.chain(place).collect();
         let under = self.under(id, said);
         let is_marked = self.picture.is_none()
             || self.mark != Some(Mark::Unreadable)
@@ -382,7 +533,37 @@ impl Item<'_> {
             mark.text_color(color)
         });
         let picture = self.place(id, size, px(5.0), false, window, cx);
-        let left = if picture.is_some() { 6.0 } else { 10.0 };
+        let left = match self.branch {
+            Some(Branch::Object { .. }) => BEFORE,
+            Some(Branch::Piece { .. }) => TURN + 10.0,
+            None if picture.is_some() => 6.0,
+            None => 10.0,
+        };
+        let before = match self.branch {
+            Some(Branch::Object { .. }) => Some(self.chevron(id, on_fold, window, cx)),
+            Some(Branch::Piece { is_last, .. }) => {
+                let tie = Tie {
+                    through: Vec::new(),
+                    last: is_last,
+                };
+                let at = TieAt {
+                    indent: TURN,
+                    line: LINE,
+                    into: 0.0,
+                    ink: Some(colors.line2),
+                    ..TieAt::default()
+                };
+                let id = SharedString::from(id.to_owned());
+                Some(tree_tie_at(id, &tie, ROW / 2.0, 1.0, &at, cx))
+            }
+            None => None,
+        };
+        let times = match self.branch {
+            Some(Branch::Piece { times, .. }) if times > 1 => {
+                Some(meta(format!("\u{d7}{times}"), cx).into_any_element())
+            }
+            _ => None,
+        };
         let dot = self.dot(id, window, cx);
         // The star takes the place of the format.
         let starred = self.starred(id, window, cx);
@@ -420,7 +601,7 @@ impl Item<'_> {
             Some(field) => field,
             None => {
                 let name = div()
-                    .text_size(px(13.0))
+                    .text_size(px(if is_piece { 12.5 } else { 13.0 }))
                     .line_height(px(18.0))
                     .child(self.name(id, false, window, cx));
                 let under = under.map(|under| {
@@ -439,6 +620,7 @@ impl Item<'_> {
             .gap(px(10.0))
             .pl(px(left))
             .pr(px(10.0))
+            .children(before)
             .children(picture)
             .child(div().flex_1().min_w_0().ui_text().child(words))
             .child(
@@ -447,6 +629,7 @@ impl Item<'_> {
                     .flex()
                     .items_center()
                     .gap(px(END))
+                    .children(times)
                     .children(count)
                     .children(mark)
                     .children(dot)
@@ -514,7 +697,7 @@ impl Item<'_> {
         id: &str,
         tiles: Tiles,
         naming: Option<AnyElement>,
-        count: Option<AnyElement>,
+        (count, on_fold): (Option<AnyElement>, OnClick),
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
@@ -524,8 +707,20 @@ impl Item<'_> {
         let model = self.row.folder.clone();
         let is_gone = self.is_variant() && self.row.is_lost;
         let model = model.filter(|_| self.is_variant() && self.query.is_some() || is_gone);
-        let apart = self.row.apart.clone().or(model);
-        let placed = self.placed_line(id).filter(|_| !self.is_variant());
+        let within = match self.branch {
+            // In its band, a piece says how many times it is placed, then where else it is.
+            Some(Branch::Piece { times, .. }) => {
+                let times = (times > 1).then(|| SharedString::from(format!("\u{d7}{times}")));
+                let place = self.within.clone().or_else(|| self.row.folder.clone());
+                let said: Vec<_> = times.into_iter().chain(place).collect();
+                (!said.is_empty()).then(|| SharedString::from(said.join(" · ")))
+            }
+            _ => self.within.clone(),
+        };
+        let apart = within.or_else(|| self.row.apart.clone()).or(model);
+        // What an object places is in its band.
+        let is_said = !self.is_variant() && self.branch.is_none();
+        let placed = self.placed_line(id).filter(|_| is_said);
         let has_apart = apart.is_some() || placed.is_some();
         let id_apart = SharedString::from(format!("{id}-apart"));
         let share = fade(id_apart.clone(), has_apart, HOVER, window, cx);
@@ -556,6 +751,15 @@ impl Item<'_> {
                 .child(self.name(id, !has_apart, window, cx))
                 .children(apart)
                 .into_any_element(),
+        };
+        let words = match self.fold(id, on_fold, window, cx) {
+            Some(fold) => {
+                let line = div().flex().items_start().gap(px(6.0));
+                line.child(div().flex_1().min_w_0().child(words))
+                    .child(fold)
+                    .into_any_element()
+            }
+            None => words,
         };
         // At the other end of the picture than what else is said of it.
         let count = count.map(|count| {
@@ -765,6 +969,12 @@ impl Item<'_> {
             None => place.into_any_element(),
         })
     }
+}
+
+/// How far the chevron of a row has turned: it points down when what the row holds is unfolded.
+fn turn(id: &str, is_unfolded: bool, window: &mut Window, cx: &mut App) -> Transformation {
+    let turned = turning(SharedString::from(id.to_owned()), is_unfolded, window, cx);
+    Transformation::rotate(radians(-FRAC_PI_2 * turned))
 }
 
 /// What a model places, with how many times each one is when it is more than once: `wheel ×4, handle`.

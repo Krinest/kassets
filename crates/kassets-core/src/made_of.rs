@@ -116,14 +116,6 @@ impl Placing {
             standalone: false,
         }
     }
-
-    /// Whether the list has it among the assemblies: as it says, or else when it places another model.
-    pub fn is_assembly(&self) -> bool {
-        match self.kind {
-            Some(kind) => kind == ModelKind::Assembly,
-            None => !self.placed.is_empty(),
-        }
-    }
 }
 
 /// What the script of a model says it is. One that says nothing may be either, or both.

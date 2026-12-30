@@ -212,9 +212,9 @@ intention, so it is checked: a wheel whose shape was copied into the trolley ins
   back as it is from another model places nothing.
 - An assembly that places nothing with some settings, or an asset that draws nothing, is right.
 - It is judged with each setting and variant that [`ka validate`](cli.md#validate) tries, which says it with them.
-- **What is said is what the window shows**: a script that says `"assembly"` is in `Assemblies`, whatever its
-  settings, and one that says `"asset"` is not. It is known [with the thumbnail](thumbnails.md#what-a-script-places),
-  as what it places is: nothing reads the word in the text.
+- **It changes nothing in the list of the window**, which folds the [pieces of an
+  object](window.md#the-objects-and-their-pieces) from what it places. The word is known [with the
+  thumbnail](thumbnails.md#what-a-script-places), as what it places is: nothing reads it in the text.
 - `ka inspect` gives it in `kind`, and [`ka search`](cli.md#search) in `kinds`. `ka api` has the two words, and
   [`ka new`](cli.md#new) writes `kind = "asset"`.
 - **It changes no export**: what is written follows the shapes and the occurrences alone. A wrong word never loses
@@ -556,9 +556,9 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 - **`Open as placed`** opens its script with these values, tried and not written, and the variant it was given.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
-- **The list of the library** says under a script what it places itself, `wheel · handle · +2`, and `Assemblies`
-  has those that place something, or [say that they are assemblies](#what-a-script-says-it-is); `Used by`, in the panel, the models that place the one shown. It is read with the
-  thumbnail: see [`window.md`](window.md#the-models-that-place-others).
+- **The list of the library** has the whole [objects](window.md#the-objects-and-their-pieces), each with what it places
+  folded under it, and says it under a script too, `wheel · handle · +2`; `Used by`, in the panel, the models that
+  place the one shown. It is read with the thumbnail: see [`window.md`](window.md#the-models-that-place-others).
 
 Later: another variant chosen there for an occurrence.
 
