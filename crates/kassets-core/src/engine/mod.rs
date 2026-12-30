@@ -11,6 +11,7 @@ mod same;
 mod text;
 mod worn;
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -638,22 +639,26 @@ impl<'a> Building<'a> {
                 }
             }
         }
-        match self.materials.get(&material.id) {
-            Some((known, other)) if !is_same || *known != material => {
-                let id = quoted(&material.id);
-                Err(EngineError::Model(format!(
-                    "two materials have the identity {id} and are not the same: {} at {other} and {} at {place}. One of them says another with id, or both say the same",
-                    quoted(&known.name),
-                    quoted(&material.name)
-                )))
+        let (known, other) = match self.materials.entry(material.id.clone()) {
+            Entry::Vacant(vacant) => {
+                vacant.insert((material, place));
+                return Ok(());
             }
-            Some(_) => Ok(()),
-            None => {
-                self.materials
-                    .insert(material.id.clone(), (material, place));
-                Ok(())
-            }
+            Entry::Occupied(occupied) => occupied.into_mut(),
+        };
+        if !is_same || !is_alike(known, &material) {
+            let id = quoted(&material.id);
+            return Err(EngineError::Model(format!(
+                "two materials have the identity {id} and are not the same: {} at {other} and {} at {place}. One of them says another with id, or both say the same",
+                quoted(&known.name),
+                quoted(&material.name)
+            )));
         }
+        // Its name is the first of them, whatever the order the models are given in.
+        if material.name < known.name {
+            known.name = material.name;
+        }
+        Ok(())
     }
 
     /// Whether nothing tells an output from its mirror: neither its shapes, nor the places in it.
@@ -986,6 +991,15 @@ fn shapes(model: &Model) -> impl Iterator<Item = &Mesh> {
         Some(Volume::Shape(shape)) => Some(&shape.mesh),
         _ => part.mesh.map(|mesh| &model.meshes[mesh]),
     })
+}
+
+/// Whether two materials of the project are one: a name identifies nothing.
+fn is_alike(one: &text::Material, other: &text::Material) -> bool {
+    let named = text::Material {
+        name: one.name.clone(),
+        ..other.clone()
+    };
+    *one == named
 }
 
 /// Whether a material is the one it was made from, with the same pictures, whatever it is called.

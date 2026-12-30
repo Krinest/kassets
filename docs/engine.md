@@ -151,7 +151,7 @@ It passes over a field that it does not know: one that is added does not make an
   that a file holds, goes by the material that wears it and what it is there: `oak~orm`. When two of these are the same,
   there is one, by the first `id`.
 - **Two materials of one identity that are not the same are refused, in the whole project**, with the two lines that say
-  them.
+  them. Their names do not count: the index has the first of them in the order of their letters.
 - All the pictures of a material lie in one way, on the only coordinates of the FBX. One that lies in another way is
   left out, and it is said.
 
