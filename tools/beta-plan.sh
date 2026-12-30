@@ -37,6 +37,8 @@ if [ -n "$previous" ]; then
       '') ;;
       crates/*/tests/*) ;;
       crates/*) product=true ;;
+      # The adapters are installed from the repository, never from the archive.
+      adapters/*) ;;
       docs/*|.github/*|.githooks/*|tools/*|*.md|.gitignore) ;;
       *) product=true ;;
     esac
