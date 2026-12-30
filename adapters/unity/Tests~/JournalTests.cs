@@ -37,6 +37,7 @@ namespace Kassets.Tests
             finally
             {
                 Journal.Hook = null;
+                Journal.Clock = () => DateTime.UtcNow;
                 if (Directory.Exists(root)) Directory.Delete(root, true);
             }
         }
@@ -262,6 +263,62 @@ namespace Kassets.Tests
 
                 Check.That(Refused(root).Contains(Model + " was changed"), "it is named");
                 Check.Equal("half of a model", File.ReadAllText(Path.Combine(root, Model)), "the file");
+            });
+        }
+
+        // Between the line of the file, less what a coarse disk rounds, and a minute after the last line.
+        public static void a_file_is_of_the_export_by_the_times_of_the_lines()
+        {
+            var start = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            foreach (var (seconds, back) in new[] { (-3, false), (-1, true), (0, true), (89, true), (149, true), (151, false) })
+                With(root =>
+                {
+                    var before = All(root);
+                    Journal.Clock = () => start;
+                    using (var journal = new Journal(root))
+                    {
+                        journal.Before(Model + ".meta", Model);
+                        Put(root, Model, "half of a model");
+                        // The import took long, and the export was stopped between its two last lines.
+                        Journal.Clock = () => start.AddSeconds(90);
+                        Journal.Hook = what =>
+                        {
+                            if (what == "line") throw new Stopped();
+                        };
+                        try
+                        {
+                            journal.After();
+                        }
+                        catch (Stopped) { }
+                        Journal.Hook = null;
+                    }
+                    File.SetLastWriteTimeUtc(Path.Combine(root, Model), start.AddSeconds(seconds));
+
+                    if (!back)
+                    {
+                        Check.That(Refused(root).Contains(Model + " was changed"), seconds + " seconds after its line: it is named");
+                        Check.Equal("half of a model", File.ReadAllText(Path.Combine(root, Model)), seconds + " seconds after its line: the file");
+                        return;
+                    }
+                    Journal.Recover(root);
+                    Check.Equal(before, All(root), seconds + " seconds after its line: the project");
+                });
+        }
+
+        // A copy that does not keep the times gives one time to the file and to the journal.
+        public static void a_file_of_somebody_in_a_copied_project_is_not_written_over()
+        {
+            With(root =>
+            {
+                Journal.Clock = () => DateTime.UtcNow.AddHours(-3);
+                using (var journal = new Journal(root)) journal.Before(Model);
+                File.WriteAllText(Path.Combine(root, Model), "somebody's");
+                var copied = DateTime.UtcNow;
+                File.SetLastWriteTimeUtc(Path.Combine(root, Model), copied);
+                File.SetLastWriteTimeUtc(JournalOf(root), copied);
+
+                Check.That(Refused(root).Contains(Model + " was changed"), "it is named");
+                Check.Equal("somebody's", File.ReadAllText(Path.Combine(root, Model)), "the file");
             });
         }
 
@@ -500,28 +557,46 @@ namespace Kassets.Tests
             });
         }
 
+        const string Time = ",\"at\":\"2026-01-02T03:04:05.0000000Z\"}\n";
+
+        static string Line(string path, string said) => "{\"path\":\"" + path + "\"," + said + Time;
+
         public static void a_journal_that_the_package_did_not_write_is_refused()
         {
-            var one = "{\"path\":\"" + Model + "\",\"before\":\"nothing\"}\n";
+            const string before = "\"before\":\"nothing\"", after = "\"after\":\"nothing\"";
             foreach (var lines in new[]
             {
                 "not json\n",
-                "{\"path\":\"" + Model + "\"}\n",
-                "{\"path\":\"" + Model + "\",\"before\":\"../../1\"}\n",
-                "{\"path\":\"" + Model + "\",\"after\":\"nothing\"}\n",
-                "{\"path\":\"" + Model + "\",\"again\":true}\n",
-                one + one,
+                "{\"path\":\"" + Model + "\"" + Time,
+                Line(Model, "\"before\":\"../../1\""),
+                Line(Model, after),
+                Line(Model, "\"again\":true"),
+                Line(Model, before) + Line(Model, before),
                 // A step begins when every file of the one before was written.
-                one + "{\"path\":\"" + Steel + "\",\"before\":\"nothing\"}\n{\"path\":\"" + Steel + "\",\"after\":\"nothing\"}\n{\"path\":\"" + Mine + "\",\"before\":\"nothing\"}\n",
+                Line(Model, before) + Line(Steel, before) + Line(Steel, after) + Line(Mine, before),
             })
-                With(root =>
-                {
-                    Write(root, "{\"kassets_recovery\":1}\n" + lines);
-                    var before = All(root);
-                    Check.That(Refused(root).Contains("line "), lines);
-                    Check.Equal(before, All(root), "nothing is changed: " + lines);
-                });
+                Malformed(lines);
         }
+
+        public static void a_line_without_a_valid_time_is_refused()
+        {
+            const string before = "\"before\":\"nothing\"", after = "\"after\":\"nothing\"";
+            foreach (var time in new[] { "}\n", ",\"at\":5}\n", ",\"at\":\"yesterday\"}\n", ",\"at\":\"2026-01-02T03:04:05.0000000\"}\n", ",\"at\":\"2026-01-02T03:04:05.0000000+01:00\"}\n" })
+            {
+                Malformed(Line(Model, before).Replace(Time, time));
+                Malformed(Line(Model, before) + Line(Model, after).Replace(Time, time));
+                Malformed(Line(Model, before) + Line(Model, after) + Line(Model, "\"again\":true").Replace(Time, time));
+            }
+        }
+
+        static void Malformed(string lines) =>
+            With(root =>
+            {
+                Write(root, "{\"kassets_recovery\":1}\n" + lines);
+                var before = All(root);
+                Check.That(Refused(root).Contains("line "), lines);
+                Check.Equal(before, All(root), "nothing is changed: " + lines);
+            });
 
         public static void a_path_that_leaves_the_project_is_refused()
         {
@@ -531,7 +606,7 @@ namespace Kassets.Tests
                     Directory.CreateDirectory(Path.Combine(root, "elsewhere"));
                     File.WriteAllText(Path.Combine(root, "elsewhere", "lamp"), "somebody's");
                     Directory.CreateSymbolicLink(Path.Combine(root, "Assets", "link"), Path.Combine(root, "elsewhere"));
-                    Write(root, "{\"kassets_recovery\":1}\n{\"path\":\"" + path + "\",\"before\":\"nothing\"}\n");
+                    Write(root, "{\"kassets_recovery\":1}\n" + Line(path, "\"before\":\"nothing\""));
 
                     Check.That(Refused(root).Contains("line 2"), "\"" + path + "\" in a journal");
                     Check.That(File.Exists(Path.Combine(root, "elsewhere", "lamp")), "what is elsewhere stays");
