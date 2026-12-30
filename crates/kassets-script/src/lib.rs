@@ -182,6 +182,8 @@ pub struct Made {
     pub made_of: MadeOf,
     /// What the script says the model is. None when it says nothing.
     pub kind: Option<ModelKind>,
+    /// Whether the script says that the model is of use alone, though others place it.
+    pub standalone: bool,
     /// What it asks of its one picture. None when it asks none.
     pub picture: Option<layout::Asked>,
     /// The settings that share that picture, as `picture.settings` writes them.
@@ -563,6 +565,7 @@ impl Ran<'_> {
             lines: Lines::new(ran, leads),
             made_of,
             kind: making.kind,
+            standalone: making.standalone,
             picture: making.picture,
             sharing: making.sharing.clone(),
             numbers,

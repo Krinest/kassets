@@ -103,6 +103,8 @@ pub struct Placed {
 pub struct Placing {
     pub placed: Arc<[Placed]>,
     pub kind: Option<ModelKind>,
+    /// Whether its script says that it is of use alone, though others place it.
+    pub standalone: bool,
 }
 
 impl Placing {
@@ -111,6 +113,7 @@ impl Placing {
         Self {
             placed: Arc::from([]),
             kind: None,
+            standalone: false,
         }
     }
 
