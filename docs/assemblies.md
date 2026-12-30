@@ -252,6 +252,8 @@ with what differs from its script**, and its key says it:
 
 Out of it: two that give the same shape by chance, which are two.
 
+[The build for an engine](engine.md) has one output for each, by its key.
+
 ### What is kept on an occurrence
 
 | What happens to it | What becomes of its changes |
@@ -435,6 +437,9 @@ repeat is a `for`.
     holds it. `ka inspect` says each one, with its size, that of the box around another shape, its triangles and its
     corners. The window [draws its outline](window.md#points-and-pivots) with the points.
   - It has no meaning: what it is for is a rule of the game or of the engine.
+- **A point and a volume may say what they are for**, in a word of the project:
+  `ka.point("light", { role = "socket" })`. Kassets reads no meaning in it. [The build for an engine](engine.md) and
+  `ka inspect --json` say it, and it changes no other file.
 
 ### The convex form
 

@@ -1,0 +1,199 @@
+# What an engine reads
+
+`ka export --engine` writes what an engine needs of a project, in a way that no engine is named in: **the build**. It
+holds the models, the pictures, and a description that says what they are. An adapter, a package of the engine, reads
+it and makes the files of that engine. It never runs a script nor starts Kassets.
+
+The contract is in [#394](https://github.com/Krinest/kassets/issues/394). A GLB or an FBX of one model, which
+[`ka export`](cli.md#export) writes, is another thing, and does not change.
+
+```text
+$ ka export yard.kasset --engine
+kassets/build: 2 outputs, 7 files written
+```
+
+- **Each script is taken as its file writes it**, with all that it places: `--engine` goes with none of `--to`, `--set`,
+  `--variant`, `--detail`, `--all` and `--check`.
+- **A build is whole**: it is what this command names, and nothing of the one of before. Two scripts are given together,
+  `ka export yard.kasset lamp.kasset --engine`. They are of one project.
+- The window has nothing of it yet. Which models a project gives its engine, and what is seen before anything is
+  written, there and in the command, is [#580](https://github.com/Krinest/kassets/issues/580).
+
+## Where
+
+In `kassets/build/`, from [the root of the project](variants.md#the-root-of-the-project), or in the folder that
+[`[engine]`](kassets-toml.md#engine) names.
+
+```text
+kassets/build/
+  .gitignore                 all of it: Git keeps nothing of a build
+  index.json                 what is there, written last
+  outputs/yard.json          what an output is made of
+  outputs/parts.lamp.json
+  models/yard.fbx            what it draws itself
+  models/parts.lamp.fbx
+  pictures/textures.oak.png
+```
+
+- **It can be lost**: it is made again from the project. Nothing is to be put in it, and it is no model of the project:
+  the lists, the searches and the checks of Kassets pass over it.
+- **Nothing of others is written over or taken away.** The folder is taken when it is not there, when it is empty, or when
+  it is a build: its `.gitignore` begins as that of a build, or its `index.json` is understood. Otherwise nothing is
+  written, and the command is wrong. No link is followed, neither to the folder nor in it.
+- **What the build of before had and this one has not is taken away**, when its `index.json` names it: a file directly in
+  `outputs/`, `models/` or `pictures/`, and nothing else, whatever the index says. A file that somebody put there stays.
+- **What is the same already is not written.** When all is, nothing is, and `index.json` keeps its date.
+- **When something is written, `index.json` goes away first and comes back last.** A build that was stopped has none: a
+  reader says so, and the next `ka export --engine` ends it. What the build before that one had, and that nothing names
+  any more, stays then in its folder: no reader looks at it, and it can be removed with the folder.
+- Each file is written beside, then put in its place. A build takes 2 GiB at most, and each description 64 MiB.
+
+## The outputs
+
+**Each [configuration](assemblies.md#the-configuration) is one output**, once for the project: those that are asked for,
+and those that they place, however deep. Its `id` is the key of the configuration.
+
+- **An assembly holds nothing of what it places.** It has a node there, of the kind `occurrence`, that names another
+  output. Neither the parts, the shapes nor the materials of that one are in it.
+- **An output is the same wherever it is placed.** Its root is at the origin: its place is for what places it to say.
+- **Two models of one key that are not the same are refused**, with where both are from: an engine would hold one for the
+  other. They are two that stay in one script and whose parts have one name, or one that something else than its
+  settings changes, as a value that a function around it holds. An `id` in one of them tells them apart. Two that are the
+  same are one: by all that the description says, and by the faces of their shapes.
+- **A variant is in what it was given to.** One that changes something inside of a model that is placed there is refused:
+  that model would be another one there only. Place it with a variant of its own.
+
+### In a mirror
+
+No size is below 0. Kassets puts a mirror in the shapes, always across X, and the rest of it is a turn, which is in the
+place of the occurrence.
+
+- **A model that is placed in a mirror is an output of its own**: that of its shapes in the mirror, whose `id` ends with
+  `~mirrored`. What it places is in a mirror too, or no more when it was already in one.
+- **When nothing tells the two apart, there is one**, without that end: each face is its own mirror, or that of another
+  one, each part in it is on the middle, and no picture is worn, as a picture has a left and a right. A model with
+  movements has always two.
+
+## The names of the files
+
+By the `id` alone, whatever else is in the build, so that they stay:
+
+- An `id` whose steps between `/` have only lowercase letters without accents, digits, `-` and `_`, of 80 letters at most,
+  with a point for each `/`: `parts/lamp` is `parts.lamp`. Not one whose first step is a name that Windows keeps, as `con`.
+- Any other has its letters and digits, 40 at most, and the first 10 digits of the SHA-256 of the `id`:
+  `parts/slab#long=6` is `parts-slab-long-6-` and those digits.
+- A picture has the extension of what it holds, once: `textures/oak.png` is `textures.oak.png`.
+
+Two files of one name are refused. An FBX has the name of its description.
+
+## The format, version 1
+
+Metres, Y up, right-handed, the front towards +Z. A turn is a quaternion, `[x, y, z, w]`. A size is above 0. The numbers
+are those of 32 bits, with the fewest digits that give them back. A colour is linear.
+
+A reader refuses a version that it does not know, and passes over a field that it does not know: one that is added
+does not make another version.
+
+### `index.json`
+
+```json
+{
+  "version": 1,
+  "made_by": "1.5.0",
+  "outputs": [
+    { "id": "parts/lamp", "file": "outputs/parts.lamp.json", "content": "…", "asked": "needed", "needed_by": ["yard"] },
+    { "id": "yard", "file": "outputs/yard.json", "content": "…", "asked": "always", "needed_by": [] }
+  ],
+  "materials": [
+    { "id": "oak", "name": "oak", "color": [1, 1, 1, 1], "metallic": 0, "roughness": 0.7, "emissive": [0, 0, 0],
+      "transparency": "opaque", "cutoff": null, "double_sided": false,
+      "maps": { "color": "textures/oak.png", "normal": null, "orm": null, "emissive": null } }
+  ],
+  "pictures": [
+    { "id": "textures/oak.png", "file": "pictures/textures.oak.png", "content": "…", "holds": "color" }
+  ]
+}
+```
+
+| Field | |
+|---|---|
+| `made_by` | The version of Kassets |
+| `outputs` | Each after those that it places |
+| `outputs[].file` | Its description, from the folder of the build |
+| `outputs[].content` | What tells it from what it was: the SHA-256 of the bytes of its description, followed by those of its FBX when it has one, in 64 lowercase hexadecimal digits. Nothing is put between the two. It says nothing of the pictures nor of the outputs that it places |
+| `outputs[].asked` | `always` for one that was asked for, `needed` for one that is there because another one places it |
+| `outputs[].needed_by` | Those that place it themselves, sorted |
+| `materials` | Those of the outputs, each once for the project, by `id` |
+| `materials[].id` | [Its identity](assemblies.md#the-identity). One that a variant changes has the name of that variant after it, `oak~worn`; when only some parts look so, that of the first of them too. That of [a sign](scripts.md#a-sign) is what is under it, and the path of its image. `~neutral` is that of what has no material, and `~coloured` that of what has only the colours of its corners |
+| `materials[].color` | Red, green, blue and opacity. Each value multiplies the picture of the same role |
+| `materials[].transparency` | `opaque`, `mask` (a point is there when its opacity is at least `cutoff`) or `blend` |
+| `materials[].maps` | The pictures, by `id`, or `null`. `color` has the opacity in its alpha. `orm` has the occlusion in red, the roughness in green and the metal in blue |
+| `pictures` | Each once for the project, by `id` |
+| `pictures[].content` | The SHA-256 of its bytes |
+| `pictures[].holds` | `color`, `normal` (towards +Y, as in glTF) or `data`: only a colour is read as one |
+
+- **A picture keeps its name when what it holds changes.** One that a script names, and that is used as it is, goes by its
+  path from the root of the project, with `~as_normal` or `~as_data` when it holds that. One that is made of others, or
+  that a file holds, goes by the material that wears it and what it is there: `oak~orm`. When two of these are the same,
+  there is one, by the first `id`.
+- **Two materials of one identity that are not the same are refused, in the whole project**, with the two lines that say
+  them.
+- All the pictures of a material lie in one way, on the only coordinates of the FBX. One that lies in another way is
+  left out, and it is said.
+
+### `outputs/<name>.json`
+
+```json
+{
+  "version": 1,
+  "id": "yard",
+  "name": "yard",
+  "source": { "script": "yard", "variant": null, "settings": { "long": 8 }, "detail": "fine" },
+  "model": "models/yard.fbx",
+  "nodes": [
+    { "id": "", "parent": null, "name": "yard", "label": null, "kind": "part",
+      "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+    { "id": "slab", "parent": "", "name": "slab", "label": null, "kind": "part",
+      "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+      "mesh": { "node": "yard/slab", "materials": ["oak"] } },
+    { "id": "lamp_left", "parent": "", "name": "lamp_west", "label": "By the door", "kind": "occurrence",
+      "output": "parts/lamp", "position": [-4, 0.2, 0], "rotation": [0, 1, 0, 0], "scale": [1, 1, 1] }
+  ],
+  "movements": []
+}
+```
+
+| Field | |
+|---|---|
+| `name` | To read, with units: it identifies nothing |
+| `source` | What it was made from, to read. `script` is its path without its extension, or `null` for a file that `ka.file` places: its path is then in `file`, which only such a one has. `settings` are those that its script read |
+| `model` | Its FBX, from the folder of the build. `null` when it draws nothing itself |
+| `nodes` | Its root first, whose `id` is the empty text, then each one after the one that holds it |
+| `nodes[].id`, `parent` | [Its identity](assemblies.md#the-identity) in this output, and that of the node that holds it |
+| `nodes[].name`, `label` | The name and [the text to read](assemblies.md#the-label) that the script gives, or `null` for the second |
+| `nodes[].kind` | `part`, `point`, `volume` or `occurrence`. The root is a `part` |
+| `nodes[].position`, `rotation`, `scale` | Its place in the node that holds it, the same as in the FBX |
+| `nodes[].mesh` | Of a part that draws, and of a volume that is not a box: `node`, the path of its node in the FBX, and `materials`, in the order of that file. A volume has none |
+| `nodes[].box` | Of a volume that is a box: its three sides, around the place of the node. It has no mesh in the FBX |
+| `nodes[].role` | Of a point and of a volume: the word that its script gives with `role`, or `null`. Kassets reads no meaning in it |
+| `nodes[].output` | Of an occurrence: the `id` of what is placed there |
+| `movements` | [Those](movements.md) that the model declares: `name`, `seconds`, `clip` (the name of its animation in the FBX) and `nodes` (the `id` of those that it moves) |
+
+- **The FBX has all the nodes of its output**, an occurrence being an empty one: [as any that Kassets
+  writes](scripts.md#what-an-fbx-asks), without a picture. Its materials are there by their names, for a tool that opens
+  it: what they are is in the index.
+- **The movements are always there**, whether or not the script says `clips = "file"`. To note them, the script of the
+  model is run alone, with its settings. What a movement does to the root is left out, as an engine places it, and so is
+  what it does to another model that is placed. So are the movements of a model that stays in the script of another one,
+  which cannot be run alone. Each is said.
+
+## The same everywhere
+
+The same project gives the same bytes, on another machine too, whatever the order of the command and whatever was built
+before. No file has a date, nor a path of the machine.
+
+## What is lost
+
+It is said, a sentence each: the [layers](changes.md), the light that goes through a material, a strength of bumps or of
+occlusion that is not whole, a picture that is not repeated past its edges, [the one picture](one-picture.md) of a
+script and its numbers for the engine.
