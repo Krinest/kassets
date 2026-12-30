@@ -824,6 +824,17 @@ fn a_model_that_exports_no_movement_still_plays_it() {
 }
 
 #[test]
+fn an_export_with_clips_is_right_for_a_check() {
+    let workshop = Workshop::new(&[("door.kasset", &door(true, true))]);
+    for file in ["door.glb", "door.fbx"] {
+        ended(&workshop.run(&["export", "door.kasset", "--to", file]), 0);
+        let output = workshop.run(&["inspect", file, "--json"]);
+        ended(&output, 0);
+        assert_eq!(document(&output)["findings"], json!([]), "{file}");
+    }
+}
+
+#[test]
 fn the_model_is_at_rest_in_the_file_of_its_clips() {
     let workshop = Workshop::new(&[
         ("door.kasset", &door(true, true)),
