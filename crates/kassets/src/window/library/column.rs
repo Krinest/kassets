@@ -244,6 +244,17 @@ impl Library {
         }
     }
 
+    /// What was looked at last among the files is the export of a script now, and that script is
+    /// chosen: the list is where it is, and not about the files that are left.
+    pub(super) fn leave_the_files(&mut self, cx: &mut Context<Self>) {
+        if self.column.chosen == Entry::Files {
+            self.look_in_as_left(Entry::All, cx);
+            self.column.coming = Some(Entry::Objects);
+        } else if self.column.coming == Some(Entry::Files) {
+            self.column.coming = Some(Entry::Objects);
+        }
+    }
+
     /// The list is about this, and still goes where it was when the folder was left.
     fn look_in_as_left(&mut self, entry: Entry, cx: &mut Context<Self>) {
         let (first, is_brought) = (self.back.first.take(), self.back.is_brought);

@@ -215,9 +215,9 @@ fn the_objects_are_first_and_folded_the_first_time(cx: &mut TestAppContext) {
     let said = format!("tree-{}", id_under(&folder, TROLLEY, HUB));
     assert_eq!(bench.label(&said), "hub, also in wheel");
 
-    // Every model is still there, flat.
+    // Every model is still there, flat, by category.
     bench.click("column-all");
-    assert_eq!(bench.rows_said(), ["hub", "pallet", "trolley", "wheel"]);
+    assert_eq!(bench.rows_said(), ["trolley", "pallet", "hub", "wheel"]);
 }
 
 #[gpui_kit::test]
@@ -391,7 +391,7 @@ fn without_an_assembly_there_is_no_objects(cx: &mut TestAppContext) {
     let (mut bench, folder) = opened(&files, None, cx);
     assert!(!bench.sees("column-objects"));
     assert_eq!(bench.entry(), Entry::All);
-    assert_eq!(bench.names(), ["hub", "pallet"]);
+    assert_eq!(bench.names(), ["pallet", "hub"]);
     // Nobody chose it: the objects are still for the first time there are some.
     assert_eq!(bench.read(Library::entry_word), None);
 

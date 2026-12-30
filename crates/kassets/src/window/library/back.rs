@@ -588,9 +588,14 @@ impl Library {
         }
         if let Some(chosen) = &self.back.chosen {
             // One that is an export since is under its script.
-            let chosen = self.rows.script_of(chosen).unwrap_or(chosen).to_owned();
+            let script = self.rows.script_of(chosen);
+            let was_a_file = script.is_some();
+            let chosen = script.unwrap_or(chosen).to_owned();
             if self.rows.choose_path(&chosen) {
                 self.back.chosen = None;
+                if was_a_file {
+                    self.leave_the_files(cx);
+                }
                 self.back.is_brought = true;
                 self.follow_files(cx);
                 if self.tabs.is_library() {
