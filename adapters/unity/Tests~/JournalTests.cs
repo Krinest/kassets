@@ -198,6 +198,39 @@ namespace Kassets.Tests
             });
         }
 
+        // Stopped in the middle of a file, whose end no line says: the recovery that is stopped in its turn
+        // still knows it.
+        public static void a_recovery_of_a_file_half_written_starts_again()
+        {
+            var stops = 0;
+            for (var ended = false; !ended; )
+                With(root =>
+                {
+                    var before = All(root);
+                    using (var journal = new Journal(root))
+                    {
+                        journal.Before(Model + ".meta", Model);
+                        File.WriteAllText(Path.Combine(root, Model), "half of");
+                    }
+                    Journal.Hook = StopAt(stops + 1);
+                    try
+                    {
+                        Journal.Recover(root);
+                        ended = true;
+                    }
+                    catch (Stopped)
+                    {
+                        stops++;
+                    }
+                    Journal.Hook = null;
+
+                    Journal.Recover(root);
+
+                    Check.Equal(before, All(root), "stop " + stops + ": the project");
+                });
+            Check.That(stops >= 3, "only " + stops + " writes");
+        }
+
         public static void a_file_that_git_changed_since_is_not_written_over()
         {
             With(root =>
@@ -445,6 +478,25 @@ namespace Kassets.Tests
                     }
                 });
             Check.That(full > 30, "only " + full + " writes");
+        }
+
+        // A disk that is full has no room for a second copy: each one goes back itself.
+        public static void a_recovery_takes_no_room_on_the_disk()
+        {
+            With(root =>
+            {
+                Leave(root);
+                int Copies() => Directory.GetFiles(Path.Combine(root, "Kassets", "Recovery"), "*.before").Length;
+                Check.Equal(3, Copies(), "every copied file was changed");
+                var left = -1;
+                // The first one comes before anything is cleared.
+                Journal.Hook = what =>
+                {
+                    if (what == "clear" && left < 0) left = Copies();
+                };
+                Journal.Recover(root);
+                Check.Equal(0, left, "the copies that are left once all is back");
+            });
         }
 
         public static void an_error_that_cannot_be_put_back_is_said_with_the_files()
