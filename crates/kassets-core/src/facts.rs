@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::changes::Given;
 use crate::folder::Folder;
-use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom};
+use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::{Reading, checks, faces};
@@ -380,9 +380,7 @@ impl Facts {
 
 /// A file of the opened folder, from that folder, with `/`. What is not UTF-8 is replaced.
 pub fn relative(folder: &Folder, file: &Path) -> String {
-    let inside = file.strip_prefix(folder.root()).unwrap_or(file);
-    let steps: Vec<_> = inside.iter().map(|step| step.to_string_lossy()).collect();
-    steps.join("/")
+    path_from(folder.root(), file)
 }
 
 /// The sides of a box, from its size along X, Y and Z.

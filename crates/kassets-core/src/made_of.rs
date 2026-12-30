@@ -370,6 +370,19 @@ impl MadeOf {
     }
 }
 
+/// What an engine holds a model by when its script says nothing else: the path of its file from the root
+/// of the project, without its extension.
+pub fn own_identity(root: &Path, file: &Path) -> String {
+    path_from(root, &file.with_extension(""))
+}
+
+/// The path of a file from a folder that it is in, with `/`. What is not UTF-8 is replaced.
+pub(crate) fn path_from(root: &Path, file: &Path) -> String {
+    let inside = file.strip_prefix(root).unwrap_or(file);
+    let steps: Vec<_> = inside.iter().map(|step| step.to_string_lossy()).collect();
+    steps.join("/")
+}
+
 /// The path of a source from the root, when it has one, and its name in the list of the window.
 fn named(source: &Source, root: &Path) -> (Option<PathBuf>, String) {
     let stem = |path: &Path| {
