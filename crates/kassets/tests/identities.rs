@@ -1,6 +1,7 @@
 //! What an engine holds on to: the identity of a part, of a material and of a model, which stays when
 //! the name changes, through the real binary.
 
+#[allow(dead_code)]
 mod common;
 
 use std::collections::BTreeMap;
