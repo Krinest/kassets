@@ -361,6 +361,24 @@ namespace Kassets.Tests
             });
         }
 
+        // Once the journal is taken away, nothing tells that a file is empty after the power was cut.
+        public static void what_the_export_left_is_on_the_disk_before_its_line()
+        {
+            With(root =>
+            {
+                using (var journal = new Journal(root))
+                {
+                    journal.Before(Moved + ".meta", Moved);
+                    Put(root, Moved, "a new material");
+                    var said = new List<string>();
+                    Journal.Hook = said.Add;
+                    journal.After();
+                    // The .meta was not made: there is nothing to flush.
+                    Check.Equal("line flush line", string.Join(" ", said), "what After does");
+                }
+            });
+        }
+
         // The disk is full at one write, and stays so: nothing more can be written, not even a copy.
         public static void a_full_disk_leaves_the_project_as_it_was()
         {
