@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "parts/crate~red",
+  "name": "crate, red",
+  "source": {"script":"parts/crate","variant":"red","settings":{},"detail":"fine"},
+  "model": "models/parts-crate-red-d42e34cf91.fbx",
+  "nodes": [
+    {"id":"","parent":null,"name":"crate","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"crate","materials":["oak~red"]}}
+  ],
+  "movements": []
+}

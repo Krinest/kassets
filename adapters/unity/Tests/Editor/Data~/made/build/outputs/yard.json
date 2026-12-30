@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "yard",
+  "name": "yard",
+  "source": {"script":"yard","variant":null,"settings":{},"detail":"fine"},
+  "model": "models/yard.fbx",
+  "nodes": [
+    {"id":"","parent":null,"name":"yard","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
+    {"id":"café floor","parent":"","name":"café floor","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"yard/café floor","materials":["stone"]}},
+    {"id":"lamp_left","parent":"","name":"lamp_west","label":"By the door","kind":"occurrence","output":"parts/lamp","position":[-3,0.2,1],"rotation":[0,0.7071068,0,0.7071068],"scale":[1,1,1]},
+    {"id":"lamp_east","parent":"","name":"lamp_east","label":null,"kind":"occurrence","output":"parts/lamp~mirrored","position":[3,0.2,1],"rotation":[0,0,0,1],"scale":[1,1,1]},
+    {"id":"gate","parent":"","name":"gate","label":null,"kind":"occurrence","output":"gate","position":[0,0.2,-1],"rotation":[0,0,0,1],"scale":[1,1,1]},
+    {"id":"crate_red","parent":"","name":"crate_red","label":null,"kind":"occurrence","output":"parts/crate~red","position":[2,0.2,0],"rotation":[0,0,0,1],"scale":[1,1,1]}
+  ],
+  "movements": []
+}
