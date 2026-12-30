@@ -30,6 +30,9 @@ const IGNORED: &str = ".gitignore";
 /// The first line of the `.gitignore` of a build, which says that the folder is one.
 const SIGN: &str = "# A build of Kassets: this folder is made again from the project.";
 
+/// The letters and digits that [`project::beside`] draws for a file.
+const DRAWN: usize = 6;
+
 /// The bytes of a `.gitignore` that may be that of a build.
 const MOST_SIGN: u64 = 4 << 10;
 
@@ -140,6 +143,7 @@ impl Place {
         for folder in [OUTPUTS, MODELS, PICTURES] {
             self.is_own(folder)?;
         }
+        self.sweep()?;
         // One that somebody wrote or changed is theirs. The index says then that the folder is a build.
         let has_ignored = fs::symlink_metadata(self.whole.join(IGNORED)).is_ok();
         let mut changed: Vec<(&str, &[u8])> = Vec::new();
@@ -202,6 +206,33 @@ impl Place {
             }
         }
         Ok(true)
+    }
+
+    /// Takes away what a write that was killed left beside a file of the build, and nothing else: see
+    /// [`is_left_beside`].
+    fn sweep(&self) -> Result<(), EngineError> {
+        for folder in ["", OUTPUTS, MODELS, PICTURES] {
+            let path = self.whole.join(folder);
+            let refused = |error| EngineError::Io(path.clone(), error);
+            let entries = match fs::read_dir(&path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                entries => entries.map_err(refused)?,
+            };
+            for entry in entries {
+                let entry = entry.map_err(refused)?;
+                let name = entry.file_name();
+                let is_left = name.to_str().is_some_and(|it| is_left_beside(folder, it));
+                if !is_left || !entry.file_type().is_ok_and(|it| it.is_file()) {
+                    continue;
+                }
+                if let Err(error) = fs::remove_file(entry.path())
+                    && error.kind() != io::ErrorKind::NotFound
+                {
+                    return Err(EngineError::Io(entry.path(), error));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Refuses a link in the place of what a build writes: it leads to what is not of the build.
@@ -322,6 +353,31 @@ fn own_name(written: &str) -> Option<String> {
         && !file.contains(['/', '\\'])
         && !is_hidden(file.as_ref());
     is_own.then_some(name)
+}
+
+/// Whether a name in a folder of the build, or in the build itself for `""`, is that of a file that
+/// [`project::beside`] wrote for one of the build: a point, its name, a point and the letters it drew.
+fn is_left_beside(folder: &str, name: &str) -> bool {
+    let Some((own, drawn)) = name.strip_prefix('.').and_then(|it| it.rsplit_once('.')) else {
+        return false;
+    };
+    let is_drawn = drawn.len() == DRAWN && drawn.bytes().all(|it| it.is_ascii_alphanumeric());
+    let extensions: &[&str] = match folder {
+        OUTPUTS => &["json"],
+        MODELS => &["fbx"],
+        PICTURES => &["png", "jpg"],
+        _ => return is_drawn && [INDEX, IGNORED].contains(&own),
+    };
+    // Those of the names of the build: see `text::file_name`.
+    let is_kept =
+        |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.');
+    let is_own = own.rsplit_once('.').is_some_and(|(base, extension)| {
+        extensions.contains(&extension)
+            && !base.is_empty()
+            && !base.starts_with('.')
+            && base.chars().all(is_kept)
+    });
+    is_drawn && is_own
 }
 
 fn is_no_link(folder: &Path) -> Result<(), EngineError> {

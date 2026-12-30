@@ -51,7 +51,8 @@ kassets/build/
   with `"unfinished": true`, and it names what this build writes too. Then come the files, and last the index of the
   build, without that field. A reader refuses an index that is unfinished, and the next `ka export --engine` ends it: it
   takes away what the builds before had, as that index names it all.
-- Each file is written beside, then put in its place. A build takes 2 GiB at most, and each description 64 MiB.
+- Each file is written beside, then put in its place: what a write that was killed left beside is taken away by the
+  next build. A build takes 2 GiB at most, and each description 64 MiB.
 
 ## The outputs
 
