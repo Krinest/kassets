@@ -83,6 +83,7 @@ namespace Kassets
                 var entry = Object(o, "index.json: an output");
                 var output = new Output { Id = Text(entry, "id", "index.json: an output"), File = Text(entry, "file", "index.json: an output") };
                 if (build.Outputs.Any(x => x.Id == output.Id)) throw new Error("index.json: the output \"" + output.Id + "\" is given twice");
+                CheckFile(folder, output.File, "index.json: the output \"" + output.Id + "\"", ".json");
                 build.Outputs.Add(output);
             }
             foreach (var m in List(root, "materials", "index.json"))
@@ -113,6 +114,7 @@ namespace Kassets
                 var picture = new Picture { Id = Text(e, "id", where), File = Text(e, "file", where), Holds = Text(e, "holds", where) };
                 if (picture.Holds != "color" && picture.Holds != "normal" && picture.Holds != "data")
                     throw new Error(where + ": it holds \"" + picture.Holds + "\", which is none of color, normal and data");
+                CheckFile(folder, picture.File, where, ".png", ".jpg", ".jpeg");
                 build.Pictures.Add(picture);
             }
             foreach (var m in build.Materials)
@@ -141,6 +143,7 @@ namespace Kassets
                 throw new Error(where + ": its id is \"" + Text(root, "id", where) + "\", index.json says \"" + output.Id + "\"");
             output.Name = Text(root, "name", where);
             output.Model = OptionalText(root, "model", where);
+            if (output.Model != null) CheckFile(build.Folder, output.Model, where + ": the model", ".fbx");
             var nodes = List(root, "nodes", where);
             if (nodes.Count > MaxNodes) throw new Error(where + ": more than " + MaxNodes + " nodes");
             foreach (var n in nodes)
@@ -197,6 +200,26 @@ namespace Kassets
             foreach (var node in output.Nodes.Where(x => x.Parent != null))
                 if (output.Nodes.Single(x => x.Id == node.Parent).Kind == "occurrence")
                     throw new Error(where + ": \"" + node.Id + "\" is under an occurrence, which holds nothing of this output");
+        }
+
+        // A file that the build names is copied in the project of Unity, which compiles a script it finds
+        // there: only the kinds that are expected are taken, and only from the folder of the build.
+        static void CheckFile(string folder, string file, string where, params string[] extensions)
+        {
+            var steps = file.Split('/');
+            if (steps.Any(s => s.Length == 0 || s == "." || s == "..") || file.Any(c => char.IsControl(c) || c == '\\' || c == ':'))
+                throw new Error(where + ": \"" + file + "\" is no path inside the build");
+            if (!extensions.Any(e => file.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
+                throw new Error(where + ": \"" + file + "\" is no " + string.Join(", ", extensions.Take(extensions.Length - 1)) + (extensions.Length > 1 ? " or " : "") + extensions.Last());
+            var path = folder;
+            foreach (var step in steps)
+            {
+                path = Path.Combine(path, step);
+                if (!System.IO.File.Exists(path) && !Directory.Exists(path)) throw new Error(where + ": \"" + file + "\" is not there");
+                if ((System.IO.File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new Error(where + ": \"" + file + "\" goes through a link, and Kassets writes none");
+            }
+            if (!System.IO.File.Exists(path)) throw new Error(where + ": \"" + file + "\" is not there");
         }
 
         static object Parse(string path)
