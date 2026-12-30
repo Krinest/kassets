@@ -1,0 +1,699 @@
+//! `ka export --engine` through the real binary: the build that an adapter reads, whatever the engine.
+//! Its format is in `docs/engine.md`.
+
+// The models written by hand are of no use here: a script makes them.
+#[allow(dead_code)]
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::Output;
+use std::time::{Duration, SystemTime};
+
+use kassets_core::glam::{Mat4, Quat, Vec3};
+use kassets_core::unsaved::number_of;
+use kassets_core::{Folder, Limits, Model, read_model};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use common::{command, document, text};
+
+/// A lamp whose arm goes to one side: its mirror is another one.
+const LAMP: &str = "\
+local steel = ka.material('steel', { tint = '#30383f', roughness = 0.5, metallic = 1 })
+local glass = ka.material('glass', { tint = '#f0e8c0', roughness = 0.1 })
+return ka.model({ version = 1, make = function()
+	return ka.part('lamp', {
+		ka.part('post', { ka.box(0.1, 3, 0.1):move(0, 1.5, 0):paint(steel) }),
+		ka.part('head', { ka.box(0.6, 0.2, 0.3):move(0.3, 0, 0):paint(glass) }):turn('z', 20):move(0, 3.1, 0),
+		ka.point('light', { role = 'socket' }):move(0.4, 3, 0),
+		ka.volume('around', 1, 3, 1):move(0, 1.5, 0),
+	})
+end })
+";
+
+/// A yard, which draws its slab and places three lamps, one of them as in a mirror.
+const YARD: &str = "\
+local lamp = require('./parts/lamp.kasset')
+local oak = ka.material('oak', { texture = { color = './textures/oak.png' }, pattern = 0.5 })
+return ka.model({ version = 1, make = function()
+	local one = lamp:make()
+	return ka.part('yard', {
+		ka.part('slab', { ka.box(8, 0.2, 4):move(0, 0.1, 0):paint(oak) }),
+		one:move(-3, 0.2, 1):named('lamp_west', { id = 'lamp_left', label = 'By the door' }),
+		one:turn('y', 180):move(3, 0.2, 1):named('lamp_east'),
+		ka.part('corner', {
+			one:mirror('z'):turn('y', 30):move(0, 0.2, -1):named('lamp_back'),
+		}):turn('y', 45),
+	})
+end })
+";
+
+/// Two yards, one of them as in a mirror, and a lamp of its own.
+const PLACE: &str = "\
+local lamp = require('./parts/lamp.kasset')
+local yard = require('./yard.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('place', {
+		yard:make():named('south'),
+		yard:make():mirror('x'):turn('y', 90):move(0, 0, 12):named('north'),
+		lamp:make():move(9, 0, 0):named('alone'),
+	})
+end })
+";
+
+const BUILD: &str = "kassets/build";
+
+struct Workshop {
+    project: TempDir,
+    home: TempDir,
+}
+
+impl Workshop {
+    fn with(files: &[(&str, &str)]) -> Self {
+        let workshop = Self {
+            project: TempDir::new().unwrap(),
+            home: TempDir::new().unwrap(),
+        };
+        workshop.put("kassets.toml", "");
+        workshop.put("textures/oak.png", picture([150, 100, 50]));
+        for (name, content) in files {
+            workshop.put(name, content);
+        }
+        workshop
+    }
+
+    fn new() -> Self {
+        Self::with(&[
+            ("parts/lamp.kasset", LAMP),
+            ("yard.kasset", YARD),
+            ("place.kasset", PLACE),
+        ])
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.project.path().join(name)
+    }
+
+    fn put(&self, name: &str, content: impl AsRef<[u8]>) {
+        let path = self.at(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let output = command(binary, self.project.path(), &self.home)
+            .args(args)
+            .output()
+            .unwrap();
+        println!("$ ka {}", args.join(" "));
+        println!("{}{}", text(&output.stdout), text(&output.stderr));
+        output
+    }
+
+    /// Builds these scripts, and gives what the command says of it.
+    #[track_caller]
+    fn builds(&self, scripts: &[&str]) -> Value {
+        let output = self.run(&[&["export", "--engine", "--json"], scripts].concat());
+        ended(&output, 0);
+        document(&output)
+    }
+
+    /// What the command says when it builds nothing.
+    #[track_caller]
+    fn refuses(&self, scripts: &[&str], code: i32) -> String {
+        let output = self.run(&[&["export", "--engine"], scripts].concat());
+        ended(&output, code);
+        text(&output.stderr)
+    }
+
+    fn json(&self, name: &str) -> Value {
+        let text = fs::read_to_string(self.at(BUILD).join(name)).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn index(&self) -> Value {
+        self.json("index.json")
+    }
+
+    /// The file of an output, by its identity.
+    #[track_caller]
+    fn output(&self, id: &str) -> Value {
+        let index = self.index();
+        let outputs = index["outputs"].as_array().unwrap();
+        let found = outputs.iter().find(|it| it["id"] == id);
+        let found = found.unwrap_or_else(|| panic!("no output {id}: {index:#}"));
+        self.json(found["file"].as_str().unwrap())
+    }
+
+    /// All the files of the build, by their paths, with what they hold.
+    fn files(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut found = BTreeMap::new();
+        let build = self.at(BUILD);
+        let mut next = vec![build.clone()];
+        while let Some(folder) = next.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    next.push(path);
+                } else {
+                    let name = path.strip_prefix(&build).unwrap().to_str().unwrap();
+                    found.insert(name.to_owned(), fs::read(&path).unwrap());
+                }
+            }
+        }
+        found
+    }
+
+    fn model(&self, path: &Path) -> Model {
+        let folder = Folder::open(self.project.path()).unwrap();
+        let read = read_model(&folder, path, &Limits::default());
+        read.unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+            .model
+    }
+
+    /// The triangles of an output with all it places, as its description says where they are.
+    fn put_together(&self, id: &str, at: Mat4, triangles: &mut Vec<[Vec3; 3]>) {
+        let output = self.output(id);
+        let model = output["model"].as_str();
+        let model = model.map(|name| self.model(&self.at(BUILD).join(name)));
+        let mut places: BTreeMap<&str, Mat4> = BTreeMap::new();
+        for node in output["nodes"].as_array().unwrap() {
+            let above = node["parent"].as_str().map_or(at, |parent| places[parent]);
+            let here = above * place(node);
+            places.insert(node["id"].as_str().unwrap(), here);
+            if let Some(other) = node["output"].as_str() {
+                self.put_together(other, here, triangles);
+            }
+            if node["kind"] == "part" && node["mesh"].is_object() {
+                let model = model.as_ref().expect("it has a model");
+                let path = node["mesh"]["node"].as_str().unwrap();
+                let part = model.part_at(path).unwrap_or_else(|| panic!("no {path}"));
+                let mesh = &model.meshes[model.parts[part].mesh.expect("it draws")];
+                let worn = node["mesh"]["materials"].as_array().unwrap();
+                assert_eq!(worn.len(), mesh.surfaces.len(), "{node:#}");
+                triangles.extend(of_mesh(mesh, here));
+            }
+        }
+    }
+}
+
+fn of_mesh(mesh: &kassets_core::model::Mesh, at: Mat4) -> Vec<[Vec3; 3]> {
+    let all = mesh.surfaces.iter().flat_map(|surface| {
+        let corner = move |index: u32| at.transform_point3(surface.positions[index as usize]);
+        let triangles = surface.triangles.iter();
+        triangles.map(move |triangle| triangle.map(corner))
+    });
+    all.collect()
+}
+
+fn numbers<const N: usize>(value: &Value) -> [f32; N] {
+    let list = value.as_array().unwrap();
+    assert_eq!(list.len(), N, "{value}");
+    std::array::from_fn(|at| list[at].as_f64().unwrap() as f32)
+}
+
+/// Where a node is, from the one that holds it.
+fn place(node: &Value) -> Mat4 {
+    let size = Vec3::from_array(numbers(&node["scale"]));
+    assert!(size.min_element() >= 0.0, "{node:#}");
+    let turn = Quat::from_array(numbers(&node["rotation"]));
+    let moved = Vec3::from_array(numbers(&node["position"]));
+    Mat4::from_scale_rotation_translation(size, turn, moved)
+}
+
+fn picture(colour: [u8; 3]) -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(4, 4, image::Rgb(colour))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    png.into_inner()
+}
+
+#[track_caller]
+fn ended(output: &Output, code: i32) {
+    let said = text(&output.stderr);
+    let found = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(code), "{said}\n{found}");
+}
+
+/// This text of each thing of a list.
+fn each<'a>(list: &'a Value, what: &str) -> Vec<&'a str> {
+    let list = list.as_array().unwrap().iter();
+    list.map(|it| it[what].as_str().unwrap()).collect()
+}
+
+fn node<'a>(output: &'a Value, id: &str) -> &'a Value {
+    let nodes = output["nodes"].as_array().unwrap();
+    let found = nodes.iter().find(|it| it["id"] == id);
+    found.unwrap_or_else(|| panic!("no node {id}: {output:#}"))
+}
+
+#[test]
+fn what_an_assembly_places_is_written_once_for_the_project() {
+    let workshop = Workshop::new();
+    workshop.builds(&["yard.kasset", "place.kasset"]);
+    let index = workshop.index();
+    assert_eq!(index["version"], 1);
+    let found: BTreeSet<&str> = each(&index["outputs"], "id").into_iter().collect();
+    let wanted = [
+        "parts/lamp",
+        "parts/lamp~mirrored",
+        "place",
+        "yard",
+        "yard~mirrored",
+    ];
+    assert_eq!(found, BTreeSet::from(wanted));
+    assert_eq!(index["outputs"].as_array().unwrap().len(), wanted.len());
+
+    // The yard refers to its lamps, and holds nothing of them: neither a node, nor a mesh, nor a material.
+    let yard = workshop.output("yard");
+    let expected = [
+        ("", "part"),
+        ("slab", "part"),
+        ("lamp_left", "occurrence"),
+        ("lamp_east", "occurrence"),
+        ("corner", "part"),
+        ("corner/lamp_back", "occurrence"),
+    ];
+    let nodes = yard["nodes"].as_array().unwrap().iter();
+    let nodes: Vec<_> = nodes
+        .map(|it| (it["id"].as_str().unwrap(), it["kind"].as_str().unwrap()))
+        .collect();
+    assert_eq!(nodes, expected);
+    let left = node(&yard, "lamp_left");
+    assert_eq!(left["output"], "parts/lamp");
+    assert_eq!(left["name"], "lamp_west");
+    assert_eq!(left["label"], "By the door");
+    assert_eq!(left["position"], json!([-3, 0.2, 1]));
+    assert_eq!(left["rotation"], json!([0, 0, 0, 1]));
+    assert_eq!(left["scale"], json!([1, 1, 1]));
+    let back = node(&yard, "corner/lamp_back");
+    assert_eq!(back["output"], "parts/lamp~mirrored");
+    let slab = json!({ "node": "yard/slab", "materials": ["oak"] });
+    assert_eq!(node(&yard, "slab")["mesh"], slab);
+    let model = workshop.model(&workshop.at(BUILD).join(yard["model"].as_str().unwrap()));
+    assert_eq!(model.held_meshes().count(), 1);
+    assert_eq!(model.materials.len(), 1);
+
+    // Each material and each picture is there once.
+    let materials = ["glass", "oak", "steel"];
+    assert_eq!(each(&index["materials"], "id"), materials);
+    assert_eq!(index["pictures"].as_array().unwrap().len(), 1);
+
+    let lamp = workshop.output("parts/lamp");
+    assert_eq!(lamp["name"], "lamp");
+    assert_eq!(node(&lamp, "")["name"], "lamp");
+    let light = node(&lamp, "light");
+    assert_eq!(
+        (&light["kind"], &light["role"]),
+        (&json!("point"), &json!("socket"))
+    );
+    let around = node(&lamp, "around");
+    assert_eq!(around["kind"], "volume");
+    assert_eq!(around["role"], Value::Null);
+    assert_eq!(around["box"], json!([1, 3, 1]));
+}
+
+#[test]
+fn an_output_comes_after_what_it_places() {
+    let workshop = Workshop::new();
+    workshop.builds(&["place.kasset", "yard.kasset"]);
+    let index = workshop.index();
+    let mut seen = BTreeSet::new();
+    for id in each(&index["outputs"], "id") {
+        for node in workshop.output(id)["nodes"].as_array().unwrap() {
+            if let Some(placed) = node["output"].as_str() {
+                assert!(seen.contains(placed), "{id} comes before {placed}");
+            }
+        }
+        seen.insert(id.to_owned());
+    }
+    let outputs = index["outputs"].as_array().unwrap();
+    let of = |id: &str| outputs.iter().find(|it| it["id"] == id).unwrap();
+    assert_eq!(of("yard")["asked"], "always");
+    assert_eq!(of("yard")["needed_by"], json!(["place"]));
+    assert_eq!(of("parts/lamp")["asked"], "needed");
+    assert_eq!(of("place")["needed_by"], json!([]));
+}
+
+#[test]
+fn the_outputs_put_together_are_the_model() {
+    let workshop = Workshop::new();
+    workshop.builds(&["place.kasset"]);
+    let mut built = Vec::new();
+    workshop.put_together("place", Mat4::IDENTITY, &mut built);
+
+    ended(
+        &workshop.run(&["export", "place.kasset", "--to", "place.glb"]),
+        0,
+    );
+    let whole = workshop.model(&workshop.at("place.glb"));
+    let shown = whole
+        .parts
+        .iter()
+        .filter_map(|part| Some((part.mesh?, part.world)));
+    let shown = shown.flat_map(|(mesh, world)| of_mesh(&whole.meshes[mesh], world));
+    let shown: Vec<[Vec3; 3]> = shown.collect();
+    assert_eq!(built.len(), shown.len());
+    // The same corners, which turn the same way: a mirror that was lost would turn them the other one.
+    for triangle in &shown {
+        let is_it = |[a, b, c]: &[Vec3; 3]| {
+            [[a, b, c], [b, c, a], [c, a, b]].iter().any(|turned| {
+                let mut both = turned.iter().zip(triangle);
+                both.all(|(one, other)| one.distance(*other) < 1e-3)
+            })
+        };
+        let at = built.iter().position(is_it);
+        built.swap_remove(at.unwrap_or_else(|| panic!("no {triangle:?}")));
+    }
+}
+
+#[test]
+fn an_assembly_inside_another_is_an_output() {
+    let workshop = Workshop::new();
+    workshop.builds(&["place.kasset"]);
+    let place = workshop.output("place");
+    // It draws nothing itself.
+    assert_eq!(place["model"], Value::Null);
+    let nodes = place["nodes"].as_array().unwrap().iter();
+    let nodes: Vec<_> = nodes
+        .map(|it| (it["id"].as_str().unwrap(), it["output"].as_str()))
+        .collect();
+    let expected = [
+        ("", None),
+        ("south", Some("yard")),
+        ("north", Some("yard~mirrored")),
+        ("alone", Some("parts/lamp")),
+    ];
+    assert_eq!(nodes, expected);
+    // What is placed as in a mirror in a yard is not one any more in the mirror of that yard.
+    let other = workshop.output("yard~mirrored");
+    assert_eq!(node(&other, "corner/lamp_back")["output"], "parts/lamp");
+    assert_eq!(node(&other, "lamp_left")["output"], "parts/lamp~mirrored");
+}
+
+#[test]
+fn a_picture_that_changes_keeps_its_name() {
+    let workshop = Workshop::new();
+    workshop.builds(&["yard.kasset"]);
+    let (before, files) = (workshop.index(), workshop.files());
+    workshop.put("textures/oak.png", picture([10, 200, 30]));
+    let said = workshop.builds(&["yard.kasset"]);
+    let after = workshop.index();
+
+    assert_eq!(before["materials"], after["materials"]);
+    let (one, other) = (&before["pictures"][0], &after["pictures"][0]);
+    assert_eq!((&one["id"], &one["file"]), (&other["id"], &other["file"]));
+    assert_ne!(one["content"], other["content"]);
+    assert_eq!(other["holds"], "color");
+    let file = other["file"].as_str().unwrap();
+    assert_eq!(file, "pictures/textures.oak.png");
+    assert_eq!(workshop.files()[file], picture([10, 200, 30]));
+    // No model says what is in its pictures.
+    assert_eq!(said["written"], json!([file, "index.json"]));
+    assert_eq!(workshop.files().len(), files.len());
+}
+
+#[test]
+fn two_materials_of_one_identity_are_refused_in_the_project() {
+    let of = |tint: &str| {
+        format!(
+            "local steel = ka.material('steel', {{ tint = '{tint}' }})\n\
+             return ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('box', {{ ka.box(1, 1, 1):paint(steel) }})\n\
+             end }})\n"
+        )
+    };
+    let (dark, light) = (of("#30383f"), of("#90989f"));
+    let workshop = Workshop::with(&[("a.kasset", &dark), ("b.kasset", &light)]);
+    let said = workshop.refuses(&["a.kasset", "b.kasset"], 1);
+    for wanted in ["\"steel\"", "a.kasset:1", "b.kasset:1"] {
+        assert!(said.contains(wanted), "{wanted}: {said}");
+    }
+    assert!(!workshop.at(BUILD).exists(), "nothing is written");
+    // The same one in two scripts is one.
+    workshop.put("b.kasset", &dark);
+    workshop.builds(&["a.kasset", "b.kasset"]);
+    assert_eq!(each(&workshop.index()["materials"], "id"), ["steel"]);
+}
+
+#[test]
+fn the_same_project_gives_the_same_bytes() {
+    let (one, other) = (Workshop::new(), Workshop::new());
+    one.builds(&["yard.kasset", "place.kasset"]);
+    // Neither the order of the command nor what was built before counts.
+    other.builds(&["parts/lamp.kasset"]);
+    other.builds(&["place.kasset", "yard.kasset"]);
+    let (one_files, other_files) = (one.files(), other.files());
+    let names = |files: &BTreeMap<String, Vec<u8>>| files.keys().cloned().collect::<Vec<_>>();
+    assert_eq!(names(&one_files), names(&other_files));
+    for (name, bytes) in &one_files {
+        assert!(*bytes == other_files[name], "{name}");
+        // Nothing of the machine.
+        let root = one.project.path().file_name().unwrap().to_str().unwrap();
+        let mut places = bytes.windows(root.len());
+        assert!(!places.any(|it| it == root.as_bytes()), "{name}");
+    }
+}
+
+#[test]
+fn what_did_not_change_is_not_written() {
+    let workshop = Workshop::new();
+    let first = workshop.builds(&["yard.kasset"]);
+    let written: BTreeSet<&str> = strings(&first["written"]).into_iter().collect();
+    let files = workshop.files();
+    assert_eq!(written, files.keys().map(String::as_str).collect());
+    // The date of before is still there after.
+    let long_ago = SystemTime::now() - Duration::from_secs(3_600);
+    let date = |name: &str| {
+        let about = fs::metadata(workshop.at(BUILD).join(name)).unwrap();
+        about.modified().unwrap()
+    };
+    let make_old = || {
+        for name in files.keys() {
+            let file = File::options()
+                .write(true)
+                .open(workshop.at(BUILD).join(name));
+            file.unwrap().set_modified(long_ago).unwrap();
+        }
+    };
+    make_old();
+    let old = date("index.json");
+    let second = workshop.builds(&["yard.kasset"]);
+    assert_eq!(second["written"], json!([]));
+    assert_eq!(second["removed"], json!([]));
+    assert!(files.keys().all(|name| date(name) == old));
+    assert_eq!(workshop.files(), files);
+
+    // Another slab: the lamps are not written again.
+    workshop.put("yard.kasset", YARD.replace("ka.box(8,", "ka.box(9,"));
+    let third = workshop.builds(&["yard.kasset"]);
+    assert_eq!(third["written"], json!(["models/yard.fbx", "index.json"]));
+    assert!(date("models/parts.lamp.fbx") == old);
+}
+
+fn strings(list: &Value) -> Vec<&str> {
+    let list = list.as_array().unwrap().iter();
+    list.map(|it| it.as_str().unwrap()).collect()
+}
+
+#[test]
+fn a_build_says_that_it_is_not_kept_and_what_its_files_hold() {
+    let workshop = Workshop::new();
+    workshop.builds(&["yard.kasset"]);
+    let ignored = text(&workshop.files()[".gitignore"]);
+    assert!(ignored.lines().any(|line| line == "*"), "{ignored}");
+    workshop.builds(&["place.kasset"]);
+    let index = workshop.index();
+    let files = workshop.files();
+    let place = index["outputs"].as_array().unwrap().last().unwrap();
+    // Without a model, its number is that of its description alone.
+    let described = text(&files[place["file"].as_str().unwrap()]);
+    assert_eq!(place["content"], number_of(&described));
+}
+
+#[test]
+fn a_mirror_that_changes_nothing_is_the_same_output() {
+    let script = "\
+local block = ka.model({ id = 'block', version = 1, make = function()
+	return ka.part('block', { ka.box(1, 1, 1), ka.point('top'):move(0, 1, 0) })
+end })
+return ka.model({ version = 1, make = function()
+	return ka.part('row', {
+		block:make():mirror('x'):move(2, 0, 0):named('one'),
+		block:make():named('two'),
+	})
+end })
+";
+    let workshop = Workshop::with(&[("row.kasset", script)]);
+    workshop.builds(&["row.kasset"]);
+    assert_eq!(each(&workshop.index()["outputs"], "id"), ["block", "row"]);
+}
+
+#[test]
+fn two_models_of_one_key_that_are_not_the_same_are_refused() {
+    let script = |high: &str| {
+        format!(
+            "local one = ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('bulb', {{ ka.box(1, 1, 1) }})\n\
+             end }})\n\
+             local other = ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('bulb', {{ ka.box(1, {high}, 1) }})\n\
+             end }})\n\
+             return ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('row', {{\n\
+             \t\tone:make():named('a'),\n\
+             \t\tother:make():named('b'),\n\
+             \t}})\n\
+             end }})\n"
+        )
+    };
+    let workshop = Workshop::with(&[("row.kasset", &script("2"))]);
+    let said = workshop.refuses(&["row.kasset"], 1);
+    for wanted in ["\"row:bulb\"", "row.kasset:1", "row.kasset:4"] {
+        assert!(said.contains(wanted), "{wanted}: {said}");
+    }
+    workshop.put("row.kasset", script("1"));
+    workshop.builds(&["row.kasset"]);
+    let index = workshop.index();
+    assert_eq!(each(&index["outputs"], "id"), ["row:bulb", "row"]);
+}
+
+#[test]
+fn the_movements_of_a_model_are_in_its_own_output() {
+    let gate = "\
+return ka.model({
+	version = 1,
+	settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+	motions = { ka.motion('open', 'open', 0, 90, { seconds = 2 }) },
+	make = function(s)
+		local leaf = ka.part('leaf', { ka.box(1, 2, 0.05):move(0.5, 1, 0) }, { id = 'wing' })
+		return ka.part('gate', { ka.part('post', { ka.box(0.1, 2, 0.1) }), leaf:turn('y', -s.open) })
+	end,
+})
+";
+    let yard = "\
+local gate = require('./gate.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { gate:make(), gate:make():mirror('x'):named('other') })
+end })
+";
+    let workshop = Workshop::with(&[("gate.kasset", gate), ("yard.kasset", yard)]);
+    workshop.builds(&["yard.kasset"]);
+    let open = json!([{ "name": "open", "seconds": 2, "clip": "open", "nodes": ["wing"] }]);
+    for id in ["gate", "gate~mirrored"] {
+        let output = workshop.output(id);
+        assert_eq!(output["movements"], open);
+        let model = workshop.at(BUILD).join(output["model"].as_str().unwrap());
+        let bytes = fs::read(model).unwrap();
+        let stack = b"open\0\x01AnimStack";
+        assert!(bytes.windows(stack.len()).any(|it| it == stack), "{id}");
+    }
+    assert_eq!(workshop.output("yard")["movements"], json!([]));
+}
+
+#[test]
+fn a_build_takes_no_folder_of_others() {
+    let workshop = Workshop::new();
+    workshop.put("kassets/build/mine.txt", "mine");
+    let said = workshop.refuses(&["yard.kasset"], 2);
+    assert!(said.contains(BUILD), "{said}");
+    assert_eq!(workshop.files().len(), 1);
+    fs::remove_file(workshop.at("kassets/build/mine.txt")).unwrap();
+
+    // Once it is one of a build, what is not of the build stays there.
+    workshop.builds(&["place.kasset"]);
+    workshop.put("kassets/build/outputs/mine.txt", "mine");
+    let said = workshop.builds(&["parts/lamp.kasset"]);
+    let gone = strings(&said["removed"]);
+    assert!(gone.contains(&"outputs/yard.json"), "{gone:?}");
+    assert!(gone.contains(&"models/yard.fbx"), "{gone:?}");
+    let left = workshop.files();
+    let left: Vec<&str> = left.keys().map(String::as_str).collect();
+    let expected = [
+        ".gitignore",
+        "index.json",
+        "models/parts.lamp.fbx",
+        "outputs/mine.txt",
+        "outputs/parts.lamp.json",
+    ];
+    assert_eq!(left, expected);
+}
+
+#[test]
+fn the_index_of_a_build_leads_nowhere_else() {
+    let workshop = Workshop::new();
+    workshop.builds(&["parts/lamp.kasset"]);
+    workshop.put("outputs/kept.json", "kept");
+    let files = [
+        "../../outputs/kept.json",
+        "/etc/hostname",
+        "outputs/../../../yard.kasset",
+    ];
+    let outputs = files.map(|file| json!({ "id": file, "file": file }));
+    let index = json!({ "version": 1, "outputs": outputs, "pictures": [] });
+    workshop.put("kassets/build/index.json", index.to_string());
+    let said = workshop.builds(&["parts/lamp.kasset"]);
+    assert_eq!(said["removed"], json!([]));
+    assert!(workshop.at("outputs/kept.json").exists());
+    assert!(workshop.at("yard.kasset").exists());
+}
+
+#[test]
+fn the_project_says_where_its_build_goes() {
+    let workshop = Workshop::new();
+    workshop.put("kassets.toml", "[engine]\nto = \"out/engine\"\n");
+    let said = workshop.builds(&["yard.kasset"]);
+    assert_eq!(said["folder"], "out/engine");
+    assert!(workshop.at("out/engine/index.json").exists());
+    assert!(!workshop.at(BUILD).exists());
+    for (to, why) in [
+        ("/out", "whole path"),
+        ("../out", "out of the project"),
+        (".", "holds it"),
+        (".git/out", "folder of Git"),
+        ("kassets/variants", "folder of Kassets"),
+    ] {
+        workshop.put("kassets.toml", format!("[engine]\nto = \"{to}\"\n"));
+        let said = workshop.refuses(&["yard.kasset"], 3);
+        assert!(said.contains(why), "{to}: {said}");
+    }
+    workshop.put("kassets.toml", "[engine]\nfolder = \"out\"\n");
+    let said = workshop.refuses(&["yard.kasset"], 3);
+    assert!(said.contains("line 2"), "{said}");
+}
+
+#[test]
+fn a_build_goes_with_no_option_of_an_export() {
+    let workshop = Workshop::new();
+    for option in [
+        &["--to", "yard.glb"][..],
+        &["--set", "wide=1"],
+        &["--variant", "red"],
+        &["--detail", "light"],
+        &["--all"],
+        &["--all", "--check"],
+    ] {
+        ended(
+            &workshop.run(&[&["export", "yard.kasset", "--engine"], option].concat()),
+            2,
+        );
+    }
+    // Two scripts are for a build only.
+    ended(&workshop.run(&["export", "yard.kasset", "place.kasset"]), 2);
+    assert!(!workshop.at(BUILD).exists());
+}
+
+#[test]
+fn a_build_is_no_model_of_the_project() {
+    let workshop = Workshop::new();
+    workshop.builds(&["yard.kasset"]);
+    let output = workshop.run(&["search", "yard", "--json"]);
+    ended(&output, 0);
+    let said = text(&output.stdout);
+    assert!(said.contains("yard.kasset"), "{said}");
+    assert!(!said.contains(".fbx"), "{said}");
+}
