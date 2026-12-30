@@ -4,8 +4,14 @@
 
 use glam::{Mat4, Quat, Vec3};
 
+use crate::Model;
+
 /// The longest a movement may take, in seconds.
 pub const LONGEST_SECONDS: f64 = 3600.0;
+
+/// What a place made again from a matrix may differ by in its last bits, and is no change: the size
+/// of a part that only turns is 0.99999994 at a moment and 1 at another.
+const NOISE: f32 = 1e-6;
 
 /// A movement, as a script declares it: one setting goes evenly from a value to another.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,6 +133,16 @@ impl Noted {
         tracks.map(move |track| (track.part, track.place(at, share).matrix()))
     }
 
+    /// Whether a clip of it has something to write: one of its parts is, at a moment, elsewhere than
+    /// where `model` has it at rest.
+    pub fn moves(&self, model: &Model) -> bool {
+        self.tracks.iter().any(|track| {
+            let part = model.parts.get(track.part);
+            let rest = part.and_then(|part| Place::of(&part.local));
+            rest.is_none_or(|rest| track.changes(&rest).contains(&true))
+        })
+    }
+
     /// How long it takes.
     pub fn seconds(&self) -> f32 {
         self.times.last().copied().unwrap_or_default()
@@ -170,6 +186,21 @@ impl Noted {
 }
 
 impl Track {
+    /// Whether its move, its turn and its size are anything other than those of `rest`, at any moment.
+    pub fn changes(&self, rest: &Place) -> [bool; 3] {
+        let is_moved = |it: &Vec3| !it.abs_diff_eq(rest.translation, NOISE);
+        // Both are one turn.
+        let is_turned = |it: &Quat| {
+            !it.abs_diff_eq(rest.rotation, NOISE) && !(-*it).abs_diff_eq(rest.rotation, NOISE)
+        };
+        let is_sized = |it: &Vec3| !it.abs_diff_eq(rest.scale, NOISE);
+        [
+            self.translations.iter().any(is_moved),
+            self.rotations.iter().any(is_turned),
+            self.scales.iter().any(is_sized),
+        ]
+    }
+
     /// At a share of the way from a moment to the next.
     pub fn place(&self, at: usize, share: f32) -> Place {
         let one = |at: usize| Place {

@@ -21,7 +21,7 @@ use kassets_core::variants::Variants;
 use kassets_render::{COLOR_FORMAT, Driver, Gpu, Prepared, Renderer};
 use kassets_script::motions::note;
 use kassets_script::{Asked, Files, Limits, Made, Stop, model};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use common::{command, document, text};
@@ -1188,4 +1188,139 @@ fn the_end_of_any_movement_is_drawn() {
         "software",
     ];
     ended(&workshop.run(&args), 0);
+}
+
+/// The findings of a model checked alone, which has no error.
+#[track_caller]
+fn warnings_of(workshop: &Workshop, script: &str) -> Vec<Value> {
+    let output = workshop.run(&["validate", script, "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    assert_eq!(found["models"][0]["error"], Value::Null);
+    found["models"][0]["findings"].as_array().unwrap().clone()
+}
+
+/// A crate whose movement goes along a setting that its script does not read.
+const STILL: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('lift', 0, { min = 0, max = 1 }) },
+	motions = { ka.motion('rise', 'lift', 0, 1, { seconds = 1 }) },
+	clips = 'file',
+	make = function(s)
+		return ka.part('crate', { ka.box(1, 1, 1) })
+	end,
+})
+";
+
+#[test]
+fn validate_warns_of_a_movement_that_moves_nothing() {
+    let workshop = Workshop::new(&[("crate.kasset", STILL), ("door.kasset", &door(true, true))]);
+    let warnings = warnings_of(&workshop, "crate.kasset");
+    let [warning] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    assert_eq!(warning["kind"], "moves_nothing");
+    let said =
+        "the movement rise moves nothing that is written: no part changes its place with lift";
+    assert_eq!(warning["message"], said);
+    let output = workshop.run(&["validate", "crate.kasset"]);
+    ended(&output, 0);
+    assert!(text(&output.stdout).contains(said));
+    // The words of the export.
+    let (_, output) = workshop.export("crate.kasset", &[]);
+    let lost = document(&output)["lost"].to_string();
+    assert!(lost.contains("moves nothing that is written"), "{lost}");
+    // One that moves a part says nothing.
+    assert_eq!(warnings_of(&workshop, "door.kasset"), [] as [Value; 0]);
+}
+
+/// A drum in a yard, whose shape is 3 m above its origin, and that `placed` turns around itself. It
+/// makes a turn, or a little of one.
+fn drum(placed: &str) -> String {
+    format!(
+        "\
+return ka.model({{
+	version = 1,
+	settings = {{ ka.angle('turn', 0, {{ min = 0, max = 360 }}) }},
+	motions = {{
+		ka.motion('spin', 'turn', 0, 360, {{ seconds = 4 }}),
+		ka.motion('nudge', 'turn', 0, 10, {{ seconds = 1 }}),
+	}},
+	make = function(s)
+		local drum = ka.part('drum', {{ ka.box(1, 0.6, 0.6):move(0, 3, 0) }})
+		return ka.part('yard', {{ ka.part('post', {{ ka.box(0.1, 2, 0.1) }}), {placed} }})
+	end,
+}})
+"
+    )
+}
+
+#[test]
+fn a_far_pivot_is_named_with_what_mends_it() {
+    let far = drum("drum:move(0, -3, 0):turn('x', s.turn):move(0, 3, 0)");
+    let mended = drum("ka.part('axle', { drum:move(0, -3, 0) }):turn('x', s.turn):move(0, 3, 0)");
+    let workshop = Workshop::new(&[("far.kasset", &far), ("mended.kasset", &mended)]);
+    let output = workshop.run(&["inspect", "far.kasset", "--motions", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    let moments = found["motions"][0]["noted"]["moments"].as_u64().unwrap();
+    assert!(moments >= 200, "{moments}");
+    // The one that turns a little says nothing.
+    let findings = found["findings"].as_array().unwrap();
+    let [warning] = &findings[..] else {
+        panic!("{findings:?}");
+    };
+    let said = format!(
+        "the movement spin takes {moments} moments: yard/drum turns around an axis 3 m away from \
+         its origin, which goes along a circle, and a clip only knows straight lines. What mends \
+         it is a part around it, whose origin is on the axis, that turns in its place"
+    );
+    assert_eq!(warning["kind"], "far_pivot");
+    assert_eq!(warning["object"], "yard/drum");
+    assert_eq!(warning["message"], said.as_str());
+    // The same of both commands, in the text too.
+    assert_eq!(&warnings_of(&workshop, "far.kasset"), findings);
+    for command in [
+        &["inspect", "far.kasset", "--motions"][..],
+        &["validate", "far.kasset"],
+    ] {
+        let output = workshop.run(command);
+        ended(&output, 0);
+        assert!(text(&output.stdout).contains(&said), "{command:?}");
+    }
+    // Without --motions nothing is noted, and nothing is known of it.
+    let output = workshop.run(&["inspect", "far.kasset", "--json"]);
+    assert_eq!(document(&output)["findings"], json!([]));
+
+    // What mends it does.
+    assert_eq!(warnings_of(&workshop, "mended.kasset"), [] as [Value; 0]);
+    let output = workshop.run(&["inspect", "mended.kasset", "--motions", "--json"]);
+    let noted = &document(&output)["motions"][0]["noted"];
+    assert_eq!(noted["parts"], json!(["yard/axle"]));
+    assert!(noted["moments"].as_u64().unwrap() < 20, "{noted}");
+}
+
+/// Many moments, for its turns alone: nothing is wrong with its pivot, wherever the wheel is.
+#[test]
+fn a_wheel_around_its_own_origin_says_nothing() {
+    let wheel = "\
+return ka.model({
+	version = 1,
+	settings = { ka.number('turns', 0, { min = 0, max = 60 }) },
+	motions = { ka.motion('roll', 'turns', 0, 60, { seconds = 60 }) },
+	make = function(s)
+		local wheel = ka.part('wheel', { ka.box(0.05, 0.6, 0.6) }):turn('x', (s.turns % 1) * 360)
+		return ka.part('cart', { ka.part('body', { ka.box(1, 0.2, 0.5) }), wheel:move(0, 3, 0) })
+	end,
+})
+";
+    let workshop = Workshop::new(&[("cart.kasset", wheel)]);
+    let output = workshop.run(&["inspect", "cart.kasset", "--motions", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    let moments = found["motions"][0]["noted"]["moments"].as_u64().unwrap();
+    assert!(moments >= 200, "{moments}");
+    assert_eq!(found["findings"], json!([]));
+    assert_eq!(warnings_of(&workshop, "cart.kasset"), [] as [Value; 0]);
 }
