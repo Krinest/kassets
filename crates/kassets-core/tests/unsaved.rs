@@ -66,10 +66,10 @@ fn a_text_comes_back_as_it_was_typed_and_is_for_the_user_alone() {
     let desk = Desk::new();
     assert_eq!(desk.list(), (Vec::new(), Vec::new()));
     let text = "\u{feff}-- \"é\" \\ '''\r\nlocal a = [[\u{7f}\u{1b}\t]]\n\n";
-    let chair = desk.text("chair.luau", text);
+    let chair = desk.text("chair.kasset", text);
     let caster = desk.text("caster.luau", "");
     desk.unsaved()
-        .keep(&desk.text("chair.luau", "older"))
+        .keep(&desk.text("chair.kasset", "older"))
         .unwrap();
     desk.unsaved().keep(&chair).unwrap();
     desk.unsaved().keep(&caster).unwrap();
