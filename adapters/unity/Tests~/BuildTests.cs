@@ -125,12 +125,12 @@ namespace Kassets.Tests
             }
         }
 
-        public static void a_build_that_was_stopped_is_told()
+        public static void a_build_that_was_never_made_says_the_command()
         {
             var folder = Copy();
             File.Delete(Path.Combine(folder, "index.json"));
             var message = Refused(folder);
-            Check.That(message.Contains("index.json") && message.Contains("stopped"), message);
+            Check.That(message.Contains("index.json") && message.Contains("ka export --all --engine") && !message.Contains("stopped"), message);
         }
 
         public static void an_output_after_one_that_places_it_is_refused()

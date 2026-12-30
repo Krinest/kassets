@@ -15,11 +15,11 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
 `https://github.com/Krinest/kassets.git?path=adapters/unity`. It is for the editor only, under
 [MIT](licence.md#the-adapters-for-engines), and never starts Kassets.
 
-1. A build is what [#579](https://github.com/Krinest/kassets/issues/579) describes, by default in `kassets/build` in
-   the project of Kassets. **`ka export` does not write it yet**: until it does, the only one is that of the tests.
+1. **`ka export --all --engine`**, in the project of Kassets, writes [the build](engine.md), by default in its
+   `kassets/build`. Git does not keep it: each clone makes its own.
 2. **Edit › Project Settings › Kassets** says where it is, from the root of the project of Unity (`kassets/build` by
-   default, when both projects are one folder), where the generated files go (`Assets/Kassets`) and where new variants
-   go (`Assets/Prefabs`). The settings are in `ProjectSettings/KassetsSettings.asset`, in Git with the project.
+   default, when [both projects are one folder](#the-two-projects)), where the generated files go (`Assets/Kassets`) and
+   where new variants go (`Assets/Prefabs`). The settings are in `ProjectSettings/KassetsSettings.asset`, in Git with the project.
 3. **Tools › Kassets › Export the build**. The Console says what was written, or why nothing was exported.
    **Tools › Kassets › Check the build** says what the export would find, and writes nothing.
 4. Without a window, the same code:
@@ -41,6 +41,13 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
 
    From a script of the editor: `Kassets.Export.Run(Kassets.Settings.instance.Folders)`, and
    `Kassets.Export.Check(…)`, whose `Stops`, `Said` and `Asked` are the lines.
+
+### The two projects
+
+**The project of Kassets is better in a folder of its own**, beside that of Unity or in it, outside `Assets`, with a
+[`kassets.toml`](kassets-toml.md), which makes it [a root](variants.md#the-root-of-the-project): `models/` in the project of
+Unity, and `models/kassets/build` in the settings. When both are one folder, Kassets lists the models that the package made
+in the generated folder as others of the project: each output is there twice, its script and its FBX.
 
 **One build for each project of Unity.** The ids say nothing of the project of Kassets they come from: two builds that
 both have a `lamp` or a `steel` would change each other's files, even with two generated folders.
@@ -71,7 +78,10 @@ its `.meta`.
   package is on any object.
 - **An assembly places variants.** The base of a yard holds an instance of the variant of the lamp for each lamp, at
   its place, in the order of the build; a place holds the variants of its yards, which hold their lamps. What the
-  project puts on the variant of the lamp is on every lamp, in every yard.
+  project puts on the variant of the lamp is on every lamp, in every yard, but [in a mirror](engine.md#in-a-mirror).
+- **A lamp that is placed in a mirror is another output**, `parts/lamp~mirrored`, unless nothing tells the two apart. So it
+  has a variant of its own: a light that the project puts on the variant of the lamp is not on it, and nothing says so.
+  Put what both need in a prefab of the project, and that prefab on each of the two variants.
 - **The variant is the project's.** Components, children, other values go there, or in a variant of it, or in a scene.
   It can be moved and renamed: it is found by its `guid`.
 - **A name taken by another output** gives the next one a suffix, `lamp 2`, which stays: every file is found again by
@@ -143,6 +153,8 @@ Unity first reads again what changed on the disk, by Git or by another program.
 | A mesh of a model that changes, that no node of the build reaches any more: renamed, or gone | **Stops** what refers to it, a `MeshCollider` too. Unity derives the id of a mesh from its name: one that keeps its name keeps its id, whatever its shape |
 | A clip of a model that changes, whose movement the build no longer has: renamed, or gone | **Stops** what refers to it, an Animator Controller too. Its id is derived from its name, as that of a mesh |
 | A collider of a volume that is no longer for collisions, or whose shape is now of the other kind | **Stops** what refers to it, or changes it on a variant, as for a piece that goes. So does a variant that took it away, when the shape is of the other kind: it would have one again. What refers to its object stays |
+| An output that draws nothing any more, and has no model | **Stops** what refers to a mesh or a clip of its old model, as for one that goes. That model is said to stay, until it is taken away by hand |
+| A material that a variant or a scene puts on a part, when the script changes what is at its rank in the list of the materials | Said: Unity keeps it by its rank, which may be another surface now, or none. One more at the end of the list moves nothing |
 | A volume for collisions whose box the script changes while a variant gives it a size or a centre of its own, or that gets its collider while the project had put one on it | Said, and the export goes on |
 | A base that is not there while its variant is | **Stops** what its variant, or any file, holds of an object that the build no longer has: the base is made again without it. Such an object is told by the `guid` of the base and a `fileID` that no identity of the build gives |
 | A file of the generated folder, or its `.meta`, that is [not as Kassets wrote it](#the-fingerprints) | **Stops** |
@@ -151,7 +163,8 @@ Unity first reads again what changed on the disk, by Git or by another program.
 | A scene or a prefab open in the editor, or an asset of `Assets/`, whose changes are not saved, when a piece goes | **Stops**: what is in memory is not on the disk, where the check looks. Save it, or let the changes go. A scene that has no file yet is not looked at |
 | A place that a variant or a scene changes, when the script moves that piece | Said: that move is not seen there |
 | A collider added on the variant, on a piece whose model changes | Said: it keeps its size. Only the variant is looked at. A `MeshCollider` of a mesh of the model follows it, and is not said |
-| A base whose output nobody asks for any more | Said. It stays, with its variant: take them away by hand once nothing needs them |
+| A base whose output is not in the build | Said. It stays, with its variant. The build may be of some scripts only: `ka export --all --engine` builds all |
+| A material or a picture of the package that is not in the build | Said. Its file stays, and what refers to it does not follow the script: put the new one there. A material whose script gives it [the `id` it had](assemblies.md#the-identity) keeps its file when it is renamed |
 | A piece that places another output now, because two configurations parted or became one | **Asked, once**: both variants are named, with what the project added on the one of before, which is not on the new one. **The variant of before stays**, and is not written |
 
 - **A piece is known by its identity**, which is the path of its identities in the build: two pieces of one name under
@@ -161,8 +174,8 @@ Unity first reads again what changed on the disk, by Git or by another program.
 - What is only known once a model is imported, a mesh that is not in it, is said during the export, which is
   [put back](#an-export-that-is-stopped).
 
-**What refers to a piece is looked for only when a piece goes or moves, or a base is not there**, in one reading of every
-file of `Assets/` that Unity keeps as text: the prefabs that hold the base, as deep as they go, then every scene, prefab
+**What refers to a piece is looked for only when a piece goes, moves or changes, or a base is not there**, in one
+reading of every file of `Assets/` that Unity keeps as text: the prefabs that hold the base, as deep as they go, then every scene, prefab
 and asset that names one of them. For a base that is not there, only the files that name it are read: what holds its
 variant is not seen. With a window, a bar says how far it is, and the search can be stopped: nothing is then written. It does
 not see:
@@ -266,8 +279,8 @@ What it does not do:
 
 The build of [#579](https://github.com/Krinest/kassets/issues/579), version 1: `index.json`, then a file for each
 output, in the order of `index.json`, each after what it places. A version that is not known is refused, a field that
-is not known is passed over, and a build without its `index.json`, or whose index says `"unfinished": true`, is
-said to have been stopped: export it again from Kassets.
+is not known is passed over. A build whose index says `"unfinished": true` was stopped: export it again from Kassets.
+Without an `index.json`, no build was made there, or not on this computer: run `ka export --all --engine`.
 
 What is wrong in it is told before anything is written, but for a mesh or a clip that is not in its model, or a mesh that
 has other parts: only the import tells that, and the export is then put back; and an `orm` picture that Unity cannot read, which stops the export, names the picture and its
@@ -410,7 +423,7 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
 - **In CI, without Unity**: `tools/adapters.sh` reads the builds, derives the ids, rewrites a prefab, and stops an
   export made for the tests after each write to put it back, with the dotnet of the runner (`adapters/unity/Tests~`).
 - **In Unity, by hand**: the EditMode tests of the package (`adapters/unity/Tests/Editor`), one for each scenario of
-  #581, #582 and #584, and those of #583 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
+  #581, #582 and #584, and those of #583 and #606 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
   a place and a gate that opens, with its volumes, then the same gate with a leaf renamed. Their models are made by
   `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and with URP 17.7; the player is built for the
   system of the editor, Linux with Mono there, and the test is passed over without its build support. The start of an editor that
