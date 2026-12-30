@@ -23,8 +23,8 @@ reach them because Kassets made, read or wrote them.
 Each is **MIT**, so that a studio may use it and change it in a project that is closed. The first is the one for
 Unity, a trial, in `adapters/unity` ([how to use it](unity.md#install-and-use)).
 
-- It is in a folder of its own, `adapters/<engine>`, with its `LICENSE`. Each of its files says
-  `SPDX-License-Identifier: MIT`, and what is outside of that folder is not concerned.
+- It is in a folder of its own, `adapters/<engine>`, with its `LICENSE`. Each of its files whose format has comments
+  says `SPDX-License-Identifier: MIT`; the `LICENSE` says it for the others. What is outside of that folder is not concerned.
 - It is code of its own, that reads the files Kassets exports. It holds no code copied from the crates, does not link
   to them, and does not start Kassets.
 

@@ -14,7 +14,8 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
 `https://github.com/Krinest/kassets.git?path=adapters/unity`. It is for the editor only, under
 [MIT](licence.md#the-adapters-for-engines), and never starts Kassets.
 
-1. `ka export` writes the build: by default `kassets/build` in the project of Kassets.
+1. A build is what [#579](https://github.com/Krinest/kassets/issues/579) describes, by default in `kassets/build` in
+   the project of Kassets. **`ka export` does not write it yet**: until it does, the only one is that of the tests.
 2. **Edit › Project Settings › Kassets** says where it is, from the root of the project of Unity (`kassets/build` by
    default, when both projects are one folder), where the generated files go (`Assets/Kassets`) and where new variants
    go (`Assets/Prefabs`). The settings are in `ProjectSettings/KassetsSettings.asset`, in Git with the project.
@@ -27,6 +28,9 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
 
    The code is 0 when all went well, 1 when the build or the project stops the export, 2 for anything else. From a
    script of the editor: `Kassets.Export.Run(Kassets.Settings.instance.Folders)`.
+
+**One build for each project of Unity.** The ids say nothing of the project of Kassets they come from: two builds that
+both have a `lamp` or a `steel` would change each other's files, even with two generated folders.
 
 The project keeps its assets as text (**Edit › Project Settings › Editor › Asset Serialization: Force Text**, the
 default): the package writes the ids of its objects in the text of its files, and stops otherwise.
@@ -52,7 +56,8 @@ For each output of the build, one model, one base and one variant:
 - **The variant is the project's.** Components, children, other values go there, or in a variant of it, or in a scene.
   It can be moved and renamed: it is found by its `guid`.
 - **A name taken by another output** gives the next one a suffix, `lamp 2`, which stays: every file is found again by
-  its `guid`, never by its name.
+  its `guid`, never by its name. A name is taken whatever its case, since many disks hold only one of `Steel` and
+  `steel`. One that a system refuses, or that Unity passes over, is changed: `CON`, `.lamp`, more than 200 bytes.
 
 ## What is kept, and how
 
@@ -62,11 +67,15 @@ file from the identity of its output, material or picture, the `fileID` of an ob
 - an object keeps its `fileID` when it is renamed, moved, or when another is put before it, since its identity stays;
 - two people who each export the same new model on their branch make the same files, to the byte, and Git merges
   nothing;
-- a generated file that was lost comes back with its links, the variants and the scenes find it again.
+- a generated file that was lost comes back with its links, the variants and the scenes find it again. **A base that was
+  lost is made again for the variant that is there**, which is not written; a second one is never made.
 
 The `.meta` of each base keeps, in its `userData`, the identity of its output, the `guid` of its variant, and the
 `fileID` of the object of each identity. That is what finds an object again; the derived ids are what makes two
-clones agree.
+clones agree, and what finds an object that the record misses after a merge.
+
+A base that has its derived `guid` and no record any more stops the export, which names it. Put its `.meta` back from
+Git, or take that base away with its `.meta`: it is made again with the same ids, and its variant is kept.
 
 **The same build again writes no file, not even a `.meta`.** Each file is compared before it is written, each value of
 a material and of an object before it is set. Every write goes through one class, `Disk`, which lists them.
@@ -74,9 +83,21 @@ a material and of an object before it is set. Every write goes through one class
 ### After a merge
 
 Two bases of one output can still meet: two branches each made it, under two names because one of the names was taken
-on one of them. Both have the same `guid`; Unity gives one of them another. The export then **stops, names both, and
-writes nothing**. Keep the base whose variant the project uses, take the other one and its variant away (with their
-`.meta`), and export again.
+on one of them. Both have the same `guid`, and so have their two variants; Unity gives another to one of the bases and
+to one of the variants, not always those of one pair. The export then **stops, names both, and writes nothing**:
+
+1. Close Unity.
+2. Keep one base, and the variant that has the work of the project. Take the other base and the other variant away, with
+   their `.meta`.
+3. Put the `.meta` of the two that are kept back from Git, as the branches had them. Everything refers to the `guid`
+   that is there, whichever files Unity gave another.
+4. Open Unity, and export again.
+
+**Two variants under one base are not seen**: one branch moved the variant that both have, and the merge keeps it at its
+two places. Unity gives one of them another `guid`, and it is then a prefab of the project like any other. After a
+merge, look for a variant that is there twice, and settle it in the same way.
+
+A `.meta` of a base in conflict has two records: keep one whole. What it misses is found by its derived id.
 
 A variant that was made and is not there any more stops the export too: it is never made a second time. Put it back
 from Git, or take its base away with it to start that output again.
@@ -87,12 +108,17 @@ The build of [#579](https://github.com/Krinest/kassets/issues/579), version 1: `
 output, in the order of `index.json`, each after what it places. A version that is not known is refused, a field that
 is not known is passed over, and a build without its `index.json` is said to have been stopped.
 
+What is wrong in it is told before anything is written, but for a mesh that is not in its model or that has other parts:
+only the import tells that. A file of the build is inside its folder, without a link on its way, and of the kind that is
+expected: `.json`, `.fbx`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP is refused, Unity does not import it. The
+`content` of a file is not compared with it.
+
 | In the build | In Unity |
 |---|---|
 | A place `[x, y, z]`, right-handed | `localPosition (-x, y, z)`: X is mirrored, as the importer does to the meshes |
 | A turn `[x, y, z, w]` | `localRotation (x, -y, -z, w)`. A half turn stays a turn, never a size below 0 |
 | A size | `localScale`, the same |
-| `mesh.node`, `lamp/post` | The mesh of that node in the model that Unity makes of the FBX, whose root is the file |
+| `mesh.node`, `lamp/post` | The mesh of that node in the model that Unity makes of the FBX, whose root is the file: `lamp` alone is that root |
 | `mesh.materials` | The materials of the object, in the order of the FBX, one for each part of the mesh |
 | A material | URP `Lit` when the project has URP, `Standard` otherwise: the colour as written, `metallic`, a smoothness of `1 - roughness`, the emission, the maps of colour, normal and emission, `mask` and `blend` |
 | A picture | Its `holds`: `color` in sRGB, `normal` as a normal map, `data` in linear |
@@ -144,6 +170,8 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   empty. The check of #582 is there for that.
 - URP writes a material again after it was made, on its own; a material whose emission is not a direct one loses
   `_EMISSION` there. The package gives it a direct emission.
+- URP also writes the blending of a transparent material again when it reads it, in another way when it preserves the
+  specular light: the package turns that off. **This was read in the sources of URP, not run.**
 - The importer of Unity leaves out the triangles that have no area.
 
 ## How it is tested
@@ -152,4 +180,6 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   dotnet of the runner (`adapters/unity/Tests~`).
 - **In Unity, by hand**: the EditMode tests of the package (`adapters/unity/Tests/Editor`), one for each scenario of
   #581, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard, a place and a gate. Their models are
-  made by `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and with URP 17.7.
+  made by `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and with URP 17.7. **Since then, tests
+  were added and the package was changed without Unity**: a base that is lost or moved, an object that the record misses, the
+  repair after a merge, a turn, a transparent material and a root that draws are still to be run.
