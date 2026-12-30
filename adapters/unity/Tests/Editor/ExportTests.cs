@@ -290,6 +290,7 @@ namespace Kassets.Tests
             Export.Run(folders);
             var files = Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(f => f, f => (Bytes(f), File.GetLastWriteTimeUtc(f)));
 
+            // The yard to the south is turned by 30 degrees: a turn that Unity may round when it is set.
             var written = Export.Run(folders).Written;
 
             Assert.That(written, Is.Empty);
@@ -314,6 +315,7 @@ namespace Kassets.Tests
                 Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(placed), Is.EqualTo(yard), name);
                 Assert.That(placed.transform.Find("lamp_west"), Is.Not.Null, name + " holds its lamps");
             }
+            Assert.That(Quaternion.Angle(place.transform.Find("yard_south").localRotation, Quaternion.Euler(0, -30, 0)), Is.LessThan(0.01f));
             Assert.That(place.transform.Find("yard_north").localPosition, Is.EqualTo(new Vector3(0, 0, 12)));
             Assert.That(Quaternion.Angle(place.transform.Find("yard_north").localRotation, Quaternion.Euler(0, -90, 0)), Is.LessThan(0.01f));
         }

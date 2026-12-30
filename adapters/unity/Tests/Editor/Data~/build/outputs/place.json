@@ -8,7 +8,7 @@
     { "id": "", "parent": null, "name": "place", "label": null, "kind": "part",
       "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
     { "id": "yard_south", "parent": "", "name": "yard_south", "label": null, "kind": "occurrence",
-      "output": "yard", "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+      "output": "yard", "position": [0, 0, 0], "rotation": [0, 0.25881904510252074, 0, 0.9659258262890683], "scale": [1, 1, 1] },
     { "id": "yard_north", "parent": "", "name": "yard_north", "label": null, "kind": "occurrence",
       "output": "yard", "position": [0, 0, 12], "rotation": [0, 0.7071068, 0, 0.7071068], "scale": [1, 1, 1] }
   ],

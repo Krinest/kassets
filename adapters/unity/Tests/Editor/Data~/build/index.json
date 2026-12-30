@@ -16,6 +16,12 @@
       "maps": { "color": null, "normal": null, "orm": null, "emissive": null } },
     { "id": "stone", "name": "stone", "color": [1, 1, 1, 1], "metallic": 0, "roughness": 0.9,
       "emissive": [0, 0, 0], "transparency": "opaque", "cutoff": null, "double_sided": false,
+      "maps": { "color": "stone", "normal": null, "orm": null, "emissive": null } },
+    { "id": "pane", "name": "pane", "color": [0.8, 0.9, 1, 0.3], "metallic": 0, "roughness": 0.2,
+      "emissive": [0, 0, 0], "transparency": "blend", "cutoff": null, "double_sided": true,
+      "maps": { "color": null, "normal": null, "orm": null, "emissive": null } },
+    { "id": "wire", "name": "wire", "color": [1, 1, 1, 1], "metallic": 1, "roughness": 0.4,
+      "emissive": [0, 0, 0], "transparency": "mask", "cutoff": 0.3, "double_sided": false,
       "maps": { "color": "stone", "normal": null, "orm": null, "emissive": null } }
   ],
   "pictures": [ { "id": "stone", "file": "pictures/stone.png", "content": "p1", "holds": "color" } ]
