@@ -22,8 +22,9 @@ namespace Kassets
 
         static Recovery()
         {
-            // Unity imports in other processes too, which run this in the middle of an export.
-            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            // Unity has other processes on the project, which run this in the middle of an export: those that
+            // import, and the secondary ones, as the Profiler in its own window.
+            if (AssetDatabase.IsAssetImportWorkerProcess() || UnityEditor.MPE.ProcessService.level == UnityEditor.MPE.ProcessLevel.Secondary) return;
             try
             {
                 unread = Journal.Recover(Root);
