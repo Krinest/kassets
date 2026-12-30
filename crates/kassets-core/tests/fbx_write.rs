@@ -11,12 +11,13 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use kassets_core::fbx;
-use kassets_core::glam::{Affine2, EulerRot, Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
+use kassets_core::glam::{Affine2, DMat4, EulerRot, Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
 use kassets_core::glb::{self, WriteError};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Model, Part, Ranks, Surface, Texture, TextureSource,
-    Transparency, Volume, Wrap,
+    Transparency, Volume, Volumes, Wrap,
 };
+use kassets_core::motions::{Clip, Noted, Place, Track};
 use kassets_core::solids::{Budget, Detail, cuboid};
 use kassets_core::{Folder, Limits, read_model};
 use tempfile::TempDir;
@@ -1439,4 +1440,220 @@ fn what_the_pictures_lose_in_an_fbx_is_said() {
     let refused = fbx::write(&model, &path, false);
     assert!(matches!(refused, Err(WriteError::Model(_))), "{refused:?}");
     assert_eq!(names(home.path()), ["model.fbx", "model_textures"]);
+}
+
+/// A box of these sides, nearer to one end than to the other, as a mesh of its own.
+fn boxed(name: &str, sides: [f64; 3]) -> Mesh {
+    let budget = &mut Budget::default();
+    let solid = cuboid(sides, 0.0, Detail::Fine, budget).unwrap();
+    let solid = solid.moved(sides.map(|side| side / 3.0)).unwrap();
+    Mesh {
+        name: name.into(),
+        surfaces: vec![solid.surface(None, budget).unwrap()],
+    }
+}
+
+/// A part of `machine`, at a share of its movement.
+type Way = fn(f32) -> Mat4;
+
+/// A base, and on it: a hinge, a slide, a turn on three axes, a wheel of three turns, a turn that
+/// goes through the pole of the angles, a mirrored part that turns and moves, and an arm that holds
+/// a leaf that turns its own way.
+fn machine() -> (Model, Vec<(usize, Way)>) {
+    use std::f32::consts::{FRAC_PI_2, PI, TAU};
+    let parts: [(&str, Option<usize>, [f64; 3], Way); 9] = [
+        ("base", None, [1.0, 0.1, 1.0], |_| Mat4::IDENTITY),
+        ("hinge", Some(0), [0.8, 2.0, 0.04], |t| {
+            Mat4::from_translation(Vec3::new(0.5, 0.0, 0.0)) * Mat4::from_rotation_y(-t * FRAC_PI_2)
+        }),
+        ("slide", Some(0), [0.5, 0.2, 0.5], |t| {
+            Mat4::from_translation(Vec3::new(0.0, 0.2, t * 0.5))
+        }),
+        ("spin", Some(0), [1.5, 0.3, 0.6], |t| {
+            let axis = Vec3::new(1.0, 2.0, 3.0).normalize();
+            let rest = Quat::from_rotation_x(0.4);
+            Mat4::from_rotation_translation(
+                Quat::from_axis_angle(axis, t * 5.0 * FRAC_PI_2) * rest,
+                Vec3::new(-1.0, 0.5, 0.0),
+            )
+        }),
+        ("wheel", Some(0), [0.05, 0.6, 0.6], |t| {
+            Mat4::from_translation(Vec3::new(0.0, 0.3, -1.0)) * Mat4::from_rotation_x(t * 3.0 * TAU)
+        }),
+        ("pole", Some(0), [1.2, 0.2, 0.4], |t| {
+            // Half a turn around this axis takes X to -Z: a quarter turn around Y.
+            let axis = Vec3::new(1.0, 0.0, -1.0).normalize();
+            Mat4::from_quat(Quat::from_axis_angle(axis, t * 1.5 * PI))
+        }),
+        ("mirror", Some(0), [0.6, 0.4, 0.2], |t| {
+            Mat4::from_translation(Vec3::new(1.0, t, 0.0))
+                * Mat4::from_rotation_z(t * 2.0)
+                * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0))
+        }),
+        ("arm", Some(0), [2.0, 0.05, 0.05], |t| {
+            Mat4::from_translation(Vec3::new(0.0, 1.0, 0.0)) * Mat4::from_rotation_z(t * FRAC_PI_2)
+        }),
+        ("leaf", Some(7), [1.0, 0.02, 0.4], |t| {
+            Mat4::from_translation(Vec3::new(2.0, 0.0, 0.0))
+                * Mat4::from_rotation_y(t * PI)
+                * Mat4::from_rotation_x(t * 0.7)
+        }),
+    ];
+    let mut model = Model::default();
+    let mut ways = Vec::new();
+    for (at, (name, parent, sides, way)) in parts.into_iter().enumerate() {
+        let local = way(0.0);
+        let world = parent.map_or(Mat4::IDENTITY, |it| model.parts[it].world) * local;
+        model.meshes.push(boxed(name, sides));
+        model.parts.push(Part {
+            name: name.into(),
+            rank: 1,
+            parent,
+            local,
+            world,
+            mesh: Some(at),
+            volume: None,
+        });
+        if at > 0 {
+            ways.push((at, way));
+        }
+    }
+    (model, ways)
+}
+
+/// The places of `ways` noted at `count` even moments of `seconds`, as the noting gives them: each
+/// turn on the side of the one before.
+fn noted(ways: &[(usize, Way)], count: usize, seconds: f32) -> Noted {
+    let shares: Vec<f32> = (0..count)
+        .map(|at| at as f32 / (count - 1) as f32)
+        .collect();
+    let tracks = ways.iter().map(|&(part, way)| {
+        let places: Vec<Place> = shares
+            .iter()
+            .map(|&t| Place::of(&way(t)).unwrap())
+            .collect();
+        let mut rotations: Vec<Quat> = Vec::with_capacity(count);
+        for place in &places {
+            let rotation = match rotations.last() {
+                Some(before) if before.dot(place.rotation) < 0.0 => -place.rotation,
+                _ => place.rotation,
+            };
+            rotations.push(rotation);
+        }
+        Track {
+            part,
+            translations: places.iter().map(|it| it.translation).collect(),
+            rotations,
+            scales: places.iter().map(|it| it.scale).collect(),
+        }
+    });
+    Noted {
+        times: shares.iter().map(|it| it * seconds).collect(),
+        values: shares.iter().map(|&it| f64::from(it)).collect(),
+        tracks: tracks.collect(),
+    }
+}
+
+fn dmat4(m: &ufbx::Matrix) -> DMat4 {
+    DMat4::from_cols_array(&[
+        m.m00, m.m10, m.m20, 0.0, //
+        m.m01, m.m11, m.m21, 0.0, //
+        m.m02, m.m12, m.m22, 0.0, //
+        m.m03, m.m13, m.m23, 1.0,
+    ])
+}
+
+/// The index of a node of that name.
+fn node(scene: &ufbx::Scene, name: &str) -> usize {
+    let found = scene.nodes.iter().position(|it| it.element.name == name);
+    found.unwrap_or_else(|| panic!("{name}"))
+}
+
+/// The scene of an FBX, as ufbx reads it, without a change of unit or axes.
+fn scene_of(path: &Path) -> ufbx::SceneRoot {
+    let bytes = fs::read(path).unwrap();
+    ufbx::load_memory(&bytes, ufbx::LoadOpts::default()).unwrap_or_else(|error| {
+        panic!("{}", error.description);
+    })
+}
+
+#[test]
+fn the_fbx_clip_read_again_is_what_is_noted() {
+    let (model, ways) = machine();
+    let noted = noted(&ways, 9, 2.0);
+    let clip = Clip {
+        name: "go".into(),
+        noted: noted.clone(),
+    };
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("machine.fbx");
+    let volumes = Volumes::Points;
+    fbx::write_beside(&model, &path, false, volumes, &[], &[clip]).unwrap();
+    let scene = scene_of(&path);
+    let stacks: Vec<String> = scene
+        .anim_stacks
+        .iter()
+        .map(|it| it.element.name.to_string())
+        .collect();
+    assert_eq!(stacks, ["go"]);
+    let stack = &scene.anim_stacks[0];
+    assert_eq!((stack.time_begin, stack.time_end), (0.0, 2.0));
+
+    // The wheel keeps its turns: its angle around X goes on, three whole turns.
+    let layer = &stack.layers[0];
+    let wheel = &scene.nodes[node(&scene, "wheel")];
+    let turned = ufbx::find_anim_prop(layer, &wheel.element, "Lcl Rotation").unwrap();
+    let curve = turned.anim_value.curves[0].as_ref().unwrap();
+    let keys = &curve.keyframes;
+    let (first, last) = (keys[0].value, keys[keys.len() - 1].value);
+    assert!(
+        ((last - first).abs() - 1080.0).abs() < 1e-3,
+        "{first} to {last}"
+    );
+    assert!(
+        keys.iter()
+            .all(|key| key.interpolation == ufbx::Interpolation::Linear)
+    );
+    assert_eq!(keys[keys.len() - 1].time, 2.0);
+    // The base does not move: nothing of it is written.
+    let base = &scene.nodes[node(&scene, "base")];
+    assert!(ufbx::find_anim_props(layer, &base.element).is_empty());
+
+    // In the space of the model: each corner of each box where the noting puts it, within what it
+    // allows, at the moments, between them, before and after.
+    let corners_of = |mesh: &Mesh| -> Vec<Vec3> {
+        let bounds = mesh.bounds().unwrap();
+        let (min, max) = (bounds.min, bounds.max);
+        let pick = |bit: usize, axis: usize| if bit == 0 { min[axis] } else { max[axis] };
+        (0..8)
+            .map(|at| Vec3::new(pick(at & 1, 0), pick((at >> 1) & 1, 1), pick(at >> 2, 2)))
+            .collect()
+    };
+    const STEPS: usize = 397;
+    let mut worst = 0.0_f64;
+    for step in 0..=STEPS {
+        let seconds = -0.1 + 2.2 * step as f32 / STEPS as f32;
+        let mut locals: Vec<Mat4> = model.parts.iter().map(|part| part.local).collect();
+        for (part, local) in noted.at(seconds) {
+            locals[part] = local;
+        }
+        let mut worlds: Vec<Mat4> = Vec::with_capacity(locals.len());
+        for (part, local) in model.parts.iter().zip(&locals) {
+            let above = part.parent.map_or(Mat4::IDENTITY, |it| worlds[it]);
+            worlds.push(above * *local);
+        }
+        let options = ufbx::EvaluateOpts::default();
+        let posed = ufbx::evaluate_scene(&scene, &stack.anim, f64::from(seconds), options).unwrap();
+        for (at, part) in model.parts.iter().enumerate() {
+            let read = dmat4(&posed.nodes[node(&posed, &part.name)].node_to_world);
+            for corner in corners_of(&model.meshes[part.mesh.unwrap()]) {
+                let wanted = worlds[at].transform_point3(corner).as_dvec3();
+                let found = read.transform_point3(corner.as_dvec3() * 100.0) / 100.0;
+                let far = wanted.distance(found);
+                worst = worst.max(far);
+                assert!(far <= 1e-3, "{} at {seconds} s: {far} m", part.name);
+            }
+        }
+    }
+    println!("at most {worst} m from what is noted");
 }

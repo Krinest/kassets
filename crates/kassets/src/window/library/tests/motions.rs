@@ -708,6 +708,31 @@ fn the_window_exports_the_clips_that_a_script_asks_for(cx: &mut TestAppContext) 
     assert_eq!((made.len(), &made[0].1.is_current), (1, &Ok(true)));
 }
 
+/// The animation stacks of an FBX, by their names.
+fn stacks_of(file: &Path) -> Vec<String> {
+    let bytes = fs::read(file).unwrap();
+    let scene = ufbx::load_memory(&bytes, ufbx::LoadOpts::default()).unwrap();
+    let stacks = scene.anim_stacks.iter();
+    stacks.map(|stack| stack.element.name.to_string()).collect()
+}
+
+#[gpui_kit::test]
+fn the_window_exports_the_clips_of_an_fbx(cx: &mut TestAppContext) {
+    let asking = DOOR.replace(
+        "    motions = {\n",
+        "    clips = 'file',\n    motions = {\n",
+    );
+    let (mut bench, folder) = opened("door.luau", &asking, cx);
+    bench.click("export-pill");
+    bench.click("export-file");
+    bench.press("ctrl-a");
+    bench.write("door.fbx");
+    bench.press("enter");
+    // Nothing is said of the movements: the file holds them.
+    assert_eq!(bench.toasts(), ["door.fbx exported | In opened"]);
+    assert_eq!(stacks_of(&folder.join("door.fbx")), ["open", "close"]);
+}
+
 #[gpui_kit::test]
 fn the_window_says_the_movements_that_a_file_does_not_hold(cx: &mut TestAppContext) {
     let (mut bench, folder) = opened("door.luau", DOOR, cx);

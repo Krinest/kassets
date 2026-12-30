@@ -12,7 +12,7 @@ use kassets_core::exports::{
 use kassets_core::project::root_of;
 use kassets_core::solids::Detail;
 use kassets_core::variants::{Variant, Variants};
-use kassets_core::{Folder, Limits, export, glb, is_fbx, zones};
+use kassets_core::{Folder, Limits, export, glb, zones};
 use kassets_render::{Scripts, Unread};
 use kassets_script::{Asked, Made, ScriptError, ScriptErrorKind, Shown};
 
@@ -318,17 +318,6 @@ pub enum Order {
 }
 
 impl Order {
-    /// Whether it goes in an FBX, as the name that was typed says, or else the project.
-    fn is_fbx(&self, exports: &Exports) -> bool {
-        match self {
-            Self::New(wanted) => match &wanted.name {
-                Some(name) => is_fbx(Path::new(name)),
-                None => exports.is_fbx(),
-            },
-            Self::Again { row, .. } => is_fbx(Path::new(&row.file)),
-        }
-    }
-
     /// The name of its record, when it has one.
     pub fn record(&self) -> Option<&str> {
         match self {
@@ -412,7 +401,7 @@ pub fn write(
         };
         // First: what changes while the pictures are read is then seen.
         let origin: Origin = exports.origin(&inputs).map_err(said)?;
-        let clips = if made.made.clips && !order.is_fbx(&exports) {
+        let clips = if made.made.clips {
             let not_run = |kind, what: String| ScriptError {
                 kind,
                 file: made.script.clone(),
@@ -490,7 +479,7 @@ pub fn write(
         let written = exports.write_moving(&origin, &file, before.as_ref(), model);
         let written = written.map_err(said)?;
         let mut lost = seen.lost;
-        lost.extend(not_moving(&made.made, &made.folder, order.is_fbx(&exports)));
+        lost.extend(not_moving(&made.made, &made.folder));
         lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
         lost.extend(written.lost);
         for name in &written.parts_gone {
@@ -520,11 +509,9 @@ pub fn write(
 }
 
 /// The movements that a file does not hold, in a sentence each.
-fn not_moving(made: &Made, folder: &Folder, is_fbx: bool) -> Vec<String> {
+fn not_moving(made: &Made, folder: &Folder) -> Vec<String> {
     let mut said = clips::left_out(&made.made_of, folder);
-    if made.clips && is_fbx {
-        said.push(clips::NOT_IN_FBX.to_owned());
-    } else if !made.clips && !made.motions.is_empty() {
+    if !made.clips && !made.motions.is_empty() {
         said.push(clips::NONE_ASKED.to_owned());
     }
     said.iter().map(|it| sentence(it)).collect()

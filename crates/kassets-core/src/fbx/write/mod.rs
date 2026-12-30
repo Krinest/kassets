@@ -4,6 +4,7 @@
 //! The pictures go in a folder beside, `<name>_textures`, as those of a GLB can. What the records are
 //! is in `records`.
 
+mod clips;
 mod geometry;
 mod materials;
 pub(crate) mod pictures;
@@ -27,6 +28,7 @@ use crate::glb::materials::in_range;
 use crate::glb::pictures::Images;
 use crate::glb::{VOLUME_NAMED, WriteError, Written};
 use crate::model::{DEEPEST, Material, Mesh, Part, Volume, VolumeShape, Volumes, too_deep};
+use crate::motions::Clip;
 
 /// In a metre. A unit of the file is one: it is what most tools take for granted.
 const CENTIMETRES: f64 = 100.0;
@@ -63,19 +65,21 @@ pub fn write_volumes(
     replace: bool,
     volumes: Volumes,
 ) -> Result<Written, WriteError> {
-    write_beside(model, path, replace, volumes, &[])
+    write_beside(model, path, replace, volumes, &[], &[])
 }
 
-/// The same, with these files among its pictures, by their names: the distances of one picture.
+/// The same, with these files among its pictures, by their names: the distances of one picture. And
+/// with these movements, each an animation stack under its name, of the parts of this model.
 pub fn write_beside(
     model: &Model,
     path: &Path,
     replace: bool,
     volumes: Volumes,
     beside: &[(String, Vec<u8>)],
+    clips: &[Clip],
 ) -> Result<Written, WriteError> {
     let make = |folder: &str| {
-        let mut made = document(model, folder, volumes)?;
+        let mut made = document(model, folder, volumes, clips)?;
         for (name, bytes) in beside {
             if made.beside.iter().all(|(known, _)| known != name) {
                 made.beside.push((name.clone(), bytes.clone()));
@@ -97,13 +101,16 @@ fn is_ours(path: &Path) -> bool {
     read.is_ok() && start.starts_with(BINARY) && start.windows(creator.len()).any(says)
 }
 
-/// The file and its pictures, which it looks for in `folder`, beside it.
+/// The file and its pictures, which it looks for in `folder`, beside it, with its movements.
 pub(crate) fn document(
     model: &Model,
     folder: &str,
     volumes: Volumes,
+    clips: &[Clip],
 ) -> Result<Document, WriteError> {
     let mut tree = Tree::of(model, folder, volumes)?;
+    // After all the others: they are numbered as without them.
+    let animations = clips::animations(&clips[..0], model, &tree.numbers, &mut tree.last)?;
     let beside = tree.beside();
     let mut lost = tree.images.lost;
     let mut surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
@@ -113,6 +120,7 @@ pub(crate) fn document(
     // Two materials of the same name say the same.
     let mut said = HashSet::new();
     lost.retain(|what| said.insert(what.clone()));
+    lost.extend(animations.lost);
     let kinds = [
         ("NodeAttribute", &tree.points),
         ("Geometry", &tree.shapes),
@@ -120,6 +128,10 @@ pub(crate) fn document(
         ("Material", &tree.materials),
         ("Texture", &tree.textures),
         ("Video", &tree.videos),
+        ("AnimationStack", &animations.stacks),
+        ("AnimationLayer", &animations.layers),
+        ("AnimationCurveNode", &animations.nodes),
+        ("AnimationCurve", &animations.curves),
     ];
     // A file that fits its 4 GiB has fewer objects than this number can say.
     let kinds = kinds.map(|(kind, objects)| (kind, objects.len() as i32));
@@ -138,8 +150,14 @@ pub(crate) fn document(
             .holds(tree.parts)
             .holds(tree.materials)
             .holds(tree.textures)
-            .holds(tree.videos),
-        record("Connections").holds(tree.links),
+            .holds(tree.videos)
+            .holds(animations.stacks)
+            .holds(animations.layers)
+            .holds(animations.nodes)
+            .holds(animations.curves),
+        record("Connections")
+            .holds(tree.links)
+            .holds(animations.links),
     ])?;
     Ok(Document {
         bytes,
@@ -163,6 +181,8 @@ struct Tree<'a> {
     shapes: Vec<Record>,
     /// In the order of the model: those that one part holds are read in the order of the file.
     parts: Vec<Record>,
+    /// The number of each of them.
+    numbers: Vec<i64>,
     /// Those of the model, in its order, then the one of the surfaces that have none.
     materials: Vec<Record>,
     /// What corners do to their coordinates, by set, for each material of the model.
@@ -189,6 +209,7 @@ impl<'a> Tree<'a> {
             points: Vec::new(),
             shapes: Vec::new(),
             parts: Vec::with_capacity(model.parts.len()),
+            numbers: Vec::with_capacity(model.parts.len()),
             materials: Vec::with_capacity(model.materials.len()),
             laid: Vec::with_capacity(model.materials.len()),
             textures: Vec::new(),
@@ -271,6 +292,7 @@ impl<'a> Tree<'a> {
             let object = tree.next();
             let is_volume = kind == "Mesh" && part.mesh.is_none();
             tree.parts.push(object_of(part, object, kind, is_volume)?);
+            tree.numbers.push(object);
             tree.links
                 .extend([link(object, parent), link(held, object)]);
             tree.links
@@ -457,12 +479,23 @@ fn definitions(kinds: &[(&'static str, i32)]) -> Record {
 
 /// An object of `Objects`: its name is followed by its kind.
 fn named(kind: &'static str, id: i64, name: &str, of: &str) -> Result<Record, WriteError> {
+    named_as(kind, kind, id, name, of)
+}
+
+/// The same, of a kind that its name says another way: an `AnimationStack` is an `AnimStack`.
+fn named_as(
+    kind: &'static str,
+    said: &str,
+    id: i64,
+    name: &str,
+    of: &str,
+) -> Result<Record, WriteError> {
     if name.contains('\0') {
         return Err(model(
             "a name of the model holds a zero, which ends it in an FBX",
         ));
     }
-    let name = format!("{name}\0\x01{kind}");
+    let name = format!("{name}\0\x01{said}");
     Ok(record(kind).value(id).value(name).value(of))
 }
 

@@ -13,11 +13,7 @@ use kassets_script::{Asked, Files, Made, ScriptError, Stop};
 
 /// Said of a script that declares movements and asks for no clip.
 pub const NONE_ASKED: &str =
-    "its movements are not written: clips = \"file\" in ka.model writes them in a GLB";
-
-/// Said of an FBX of a script that asks for clips.
-pub const NOT_IN_FBX: &str =
-    "the movements are not written in an FBX yet: a GLB holds them as clips";
+    "its movements are not written: clips = \"file\" in ka.model writes them in the file";
 
 /// The movements that an export writes, noted before anything else of it is made.
 #[derive(Default)]

@@ -13,10 +13,21 @@ use crate::report::quoted;
 const ACROSS: f64 = 1e-4;
 
 /// The three properties that say the place of a part.
+pub(super) fn place(part: &Part) -> Result<[Record; 3], WriteError> {
+    let [moved, turn, size] = values(part)?;
+    Ok([
+        property("Lcl Translation", moved),
+        property("Lcl Rotation", turn),
+        property("Lcl Scaling", size),
+    ])
+}
+
+/// What they say: the move in centimetres, the turn around X, then Y, then Z in degrees, and the
+/// size.
 ///
 /// One that is sheared is refused, as in a GLB: written on its points, the parts it holds and those
 /// that use the same mesh would have to change too.
-pub(super) fn place(part: &Part) -> Result<[Record; 3], WriteError> {
+pub(super) fn values(part: &Part) -> Result<[DVec3; 3], WriteError> {
     let wrong = |what: &str| {
         let name = quoted(&part.name);
         model(format!("the place of the part {name} {what}"))
@@ -59,11 +70,7 @@ pub(super) fn place(part: &Part) -> Result<[Record; 3], WriteError> {
         (angles(turned), size)
     };
     let moved = local.w_axis.truncate().as_dvec3() * CENTIMETRES;
-    Ok([
-        property("Lcl Translation", moved),
-        property("Lcl Rotation", turn),
-        property("Lcl Scaling", size),
-    ])
+    Ok([moved, turn, size])
 }
 
 /// Three axes that a turn gives, along those of a part, of length 1 or 0. Nothing says where one of
@@ -90,9 +97,14 @@ fn right_angled(x: DVec3, y: DVec3, z: DVec3) -> [DVec3; 3] {
 fn angles([u, v, w]: [DVec3; 3]) -> DVec3 {
     let z = libm::atan2(u.y, u.x);
     let y = libm::atan2(-u.z, (u.x * u.x + u.y * u.y).sqrt());
+    DVec3::new(around_x(z, [v, w]), y, z).map(f64::to_degrees)
+}
+
+/// The turn around X of axes turned around Z by `z`, in radians: what is left once the turns
+/// around Z and Y are undone.
+pub(super) fn around_x(z: f64, [v, w]: [DVec3; 2]) -> f64 {
     let (sin, cos) = libm::sincos(z);
-    let x = libm::atan2(sin * w.x - cos * w.y, cos * v.y - sin * v.x);
-    DVec3::new(x, y, z).map(f64::to_degrees)
+    libm::atan2(sin * w.x - cos * w.y, cos * v.y - sin * v.x)
 }
 
 /// One that an animation may move: tools look for that letter.
