@@ -108,7 +108,12 @@ namespace Kassets
 
             public void Float(string name, float value)
             {
-                if (!material.HasProperty(name) || material.GetFloat(name) == value) return;
+                if (!material.HasProperty(name)) return;
+                // A linear project takes such a number as sRGB: the metal of Standard, not that of Lit.
+                var flags = material.shader.GetPropertyFlags(material.shader.FindPropertyIndex(name));
+                if ((flags & ShaderPropertyFlags.Gamma) != 0 && QualitySettings.activeColorSpace == ColorSpace.Linear)
+                    value = Mathf.LinearToGammaSpace(value);
+                if (material.GetFloat(name) == value) return;
                 material.SetFloat(name, value);
             }
 

@@ -367,6 +367,23 @@ namespace Kassets.Tests
             Assert.That(glass.b, Is.EqualTo(asIs ? 0.6f : 0.7977f).Within(0.001f));
         }
 
+        // Standard takes its metal as sRGB in a linear project, Lit never: measured on what each draws.
+        [Test]
+        public void a_metal_of_the_build_is_drawn_as_it_is_there()
+        {
+            var index = Path.Combine(build, "index.json");
+            File.WriteAllText(index, File.ReadAllText(index).Replace("\"metallic\": 1, \"roughness\": 0.5", "\"metallic\": 0.6, \"roughness\": 0.5"));
+
+            Export.Run(folders);
+
+            var steel = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/steel.mat");
+            var urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+            var asIs = urp || QualitySettings.activeColorSpace != ColorSpace.Linear;
+            Assert.That(steel.GetFloat("_Metallic"), Is.EqualTo(asIs ? 0.6f : 0.7977f).Within(0.001f));
+            AssetDatabase.SaveAssets();
+            Assert.That(Export.Run(folders).Written, Is.Empty, "the same build again");
+        }
+
         // The picture that Standard and Lit read, made from the orm picture of the build: the metal in red,
         // the occlusion in green and the smoothness in alpha, each value of the material in it.
         string Metal(string material) => Root + "/Kassets/Pictures/" + material + " metal.png";

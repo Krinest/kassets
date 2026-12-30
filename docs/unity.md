@@ -179,7 +179,7 @@ expected: `.json`, `.fbx`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP i
 | A size | `localScale`, the same |
 | `mesh.node`, `lamp/post` | The mesh of that node in the model that Unity makes of the FBX, whose root is the file: `lamp` alone is that root |
 | `mesh.materials` | The materials of the object, in the order of the FBX, one for each part of the mesh |
-| A material | URP `Lit` when the project has URP, `Standard` otherwise: the colour, which is linear in the build and sRGB in Unity, `metallic`, a smoothness of `1 - roughness`, or the picture made of its `orm` one, the emission, the maps of colour, normal and emission, `mask` and `blend` |
+| A material | URP `Lit` when the project has URP, `Standard` otherwise: the colour, which is linear in the build and sRGB in Unity, `metallic`, which `Standard` takes as sRGB too in a linear project, a smoothness of `1 - roughness`, or the picture made of its `orm` one, the emission, the maps of colour, normal and emission, `mask` and `blend` |
 | A picture | Its `holds`: `color` in sRGB, `normal` as a normal map, `data` in linear |
 
 The FBX already holds the repeat of the pictures in its texture coordinates: the materials have none.
@@ -215,8 +215,6 @@ picture of the build is not compared with its `content`. Its `guid` is derived f
 - Movements, the role of a point, the collider of a volume (#584). A volume that has a shape, its `box` or its `mesh`,
   is an empty object, as a point: each export says in the Console how many there are.
 - Two sides in `Standard`, which draws one only.
-- In a linear project, `Standard` takes `_Metallic` as an sRGB value: the `metallic` of a material that has no `orm`
-  picture is drawn as its power 2.2, 0.6 as 0.33. URP draws it as it is, and so do both with the picture.
 - An object that changes its output, or goes from a part to an occurrence, is made again: what refers to it is lost.
 
 ## The measure: can the ids be derived?
