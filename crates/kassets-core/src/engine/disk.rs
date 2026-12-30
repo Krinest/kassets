@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use serde_json::{Map, Value};
 
 use super::{Build, EngineError, MOST_TEXT, text};
 use crate::folder::{Folder, is_hidden, read_at_most};
@@ -20,8 +21,10 @@ pub(super) const OUTPUTS: &str = "outputs";
 pub(super) const MODELS: &str = "models";
 pub(super) const PICTURES: &str = "pictures";
 
-/// What is read first, and written last.
+/// What is read first, and written first and last.
 const INDEX: &str = "index.json";
+/// What the index of a build that is being written has more: no reader takes it.
+const UNFINISHED: &str = "unfinished";
 const IGNORED: &str = ".gitignore";
 
 /// The first line of the `.gitignore` of a build, which says that the folder is one.
@@ -145,7 +148,7 @@ impl Place {
                 changed.push((name, bytes));
             }
         }
-        let removed = self.gone(before.as_ref(), build);
+        let removed = self.gone(before.as_ref().map(|(index, _)| index), build);
         let is_same =
             changed.is_empty() && removed.is_empty() && self.holds(INDEX, &build.index)?;
 
@@ -157,13 +160,16 @@ impl Place {
             written.push(name.to_owned());
             Ok(())
         };
-        // Before the index goes away: when the build is stopped, it still says what the folder is.
         if !has_ignored {
             let ignored = format!("{SIGN}\n# Git keeps nothing of it.\n*\n");
             put(IGNORED, ignored.as_bytes())?;
         }
         if !is_same {
-            self.remove(INDEX)?;
+            // When the build is stopped, the index still says that the folder is one, and names all that
+            // may be there: the next one takes it away.
+            let index = unfinished(before.map(|(_, said)| said), build);
+            self.put(INDEX, &index)
+                .map_err(|error| EngineError::Io(self.whole.join(INDEX), error))?;
             for (name, bytes) in changed {
                 put(name, bytes)?;
             }
@@ -175,11 +181,13 @@ impl Place {
         Ok(Written { written, removed })
     }
 
-    /// The index that is there. None when it is not one that is understood.
-    fn index(&self) -> Option<Index> {
+    /// The index that is there, with its text: that of a build that was stopped too. None when it is not
+    /// one that is understood.
+    fn index(&self) -> Option<(Index, Map<String, Value>)> {
         let bytes = own_bytes(&self.whole.join(INDEX), MOST_TEXT as u64)?;
         let index: Index = serde_json::from_slice(&bytes).ok()?;
-        (index.version == text::VERSION).then_some(index)
+        let said = serde_json::from_slice(&bytes).ok()?;
+        (index.version == text::VERSION).then_some((index, said))
     }
 
     /// Whether nothing is there, but for what a build that was killed left of its first file: see
@@ -260,6 +268,36 @@ impl Place {
         };
         gone.into_iter().filter(is_gone).collect()
     }
+}
+
+/// The index of a build while it is written: that of before, or an empty one, which says so, with the files
+/// of this one that it does not name.
+fn unfinished(before: Option<Map<String, Value>>, build: &Build) -> Vec<u8> {
+    let mut index = before.unwrap_or_default();
+    index.insert("version".to_owned(), text::VERSION.into());
+    index.insert(UNFINISHED.to_owned(), true.into());
+    for (list, folder) in [("outputs", OUTPUTS), ("pictures", PICTURES)] {
+        let named = index
+            .entry(list)
+            .or_insert_with(|| Value::Array(Vec::new()));
+        let Value::Array(named) = named else {
+            continue;
+        };
+        let known: BTreeSet<String> = (named.iter())
+            .filter_map(|it| it["file"].as_str())
+            .map(str::to_owned)
+            .collect();
+        let is_there = |name: &&String| {
+            let file = name
+                .strip_prefix(folder)
+                .and_then(|it| it.strip_prefix('/'));
+            file.is_some() && !known.contains(*name)
+        };
+        for name in build.files.keys().filter(is_there) {
+            named.push(serde_json::json!({ "file": name }));
+        }
+    }
+    Value::Object(index).to_string().into_bytes()
 }
 
 /// Whether a folder says that it is a build of Kassets: what is in it is no model of the project.

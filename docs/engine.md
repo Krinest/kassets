@@ -27,7 +27,7 @@ In `kassets/build/`, from [the root of the project](variants.md#the-root-of-the-
 ```text
 kassets/build/
   .gitignore                 all of it: Git keeps nothing of a build
-  index.json                 what is there, written last
+  index.json                 what is there, written first and last
   outputs/yard.json          what an output is made of
   outputs/parts.lamp.json
   models/yard.fbx            what it draws itself
@@ -42,14 +42,15 @@ kassets/build/
   written, and the command is wrong. No link is followed, neither to the folder nor in it.
 - **The `.gitignore` is written when there is none, and never over one**: change it to keep the build in Git. Its first
   line is to stay. Without it, the index alone says that the folder is a build: the lists, the searches and the checks
-  then show its models as others of the project, and the window sees them come. A build that is stopped has no index: such a
-  folder is then refused, until it is removed or emptied.
+  then show its models as others of the project, and the window sees them come. A build that is stopped keeps its index, which
+  says so: the folder is still one.
 - **What the build of before had and this one has not is taken away**, when its `index.json` names it: a file directly in
   `outputs/`, `models/` or `pictures/`, and nothing else, whatever the index says. A file that somebody put there stays.
 - **What is the same already is not written.** When all is, nothing is, and `index.json` keeps its date.
-- **When something is written, `index.json` goes away first and comes back last.** A build that was stopped has none: a
-  reader says so, and the next `ka export --engine` ends it. What the build before that one had, and that nothing names
-  any more, stays then in its folder: no reader looks at it, and it can be removed with the folder.
+- **When something is written, `index.json` is written first and last.** First it is the one of before, or an empty one,
+  with `"unfinished": true`, and it names what this build writes too. Then come the files, and last the index of the
+  build, without that field. A reader refuses an index that is unfinished, and the next `ka export --engine` ends it: it
+  takes away what the builds before had, as that index names it all.
 - Each file is written beside, then put in its place. A build takes 2 GiB at most, and each description 64 MiB.
 
 ## The outputs
@@ -102,8 +103,8 @@ Two files of one name are refused. An FBX has the name of its description.
 Metres, Y up, right-handed, the front towards +Z. A turn is a quaternion, `[x, y, z, w]`. A size is above 0. The numbers
 are those of 32 bits, with the fewest digits that give them back. A colour is linear.
 
-A reader refuses a version that it does not know, and passes over a field that it does not know: one that is added
-does not make another version.
+A reader refuses a version that it does not know, and an index that says `"unfinished": true`: its build was stopped.
+It passes over a field that it does not know: one that is added does not make another version.
 
 ### `index.json`
 
