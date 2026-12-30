@@ -173,7 +173,7 @@ impl Wearing<'_, '_> {
                 }
         });
         if let Some(base) = as_it_is {
-            return Ok(Some(self.copied(base.texture, Holds::Color, "color")));
+            return self.copied(base.texture, Holds::Color, "color");
         }
         let [r, g, b] = base.map_or([Source::Whole; 3], |it| {
             Source::colour(it.texture, it.channel)
@@ -185,7 +185,7 @@ impl Wearing<'_, '_> {
     /// A map of a colour or a direction.
     fn three(&mut self, map: &Map, holds: Holds, role: &str) -> Result<Option<String>, WriteError> {
         if map.channel == Channel::Rgb {
-            return Ok(Some(self.copied(map.texture, holds, role)));
+            return self.copied(map.texture, holds, role);
         }
         let [r, g, b] = Source::colour(map.texture, map.channel);
         self.composed([r, g, b, Source::Whole], holds, role)
@@ -206,7 +206,7 @@ impl Wearing<'_, '_> {
             let channels = [occlusion.channel, rough.channel, metal.channel];
             let is_one = occlusion.texture == rough.texture && rough.texture == metal.texture;
             if is_one && channels == [Channel::Red, Channel::Green, Channel::Blue] {
-                return Ok(Some(self.copied(rough.texture, Holds::Data, "orm")));
+                return self.copied(rough.texture, Holds::Data, "orm");
             }
         }
         if occlusion.is_none() && rough.is_none() && metal.is_none() {
@@ -219,9 +219,27 @@ impl Wearing<'_, '_> {
     }
 
     /// A picture as it is. That of a file of the project goes by its path, so that it keeps its name when
-    /// it is painted again, and is there once whatever wears it.
-    fn copied(&mut self, texture: usize, holds: Holds, role: &str) -> String {
-        let at = self.images.copy(texture);
+    /// it is painted again, and is there once whatever wears it. A WebP is made a PNG: few engines read
+    /// one. None when it cannot be decoded, which is said.
+    fn copied(
+        &mut self,
+        texture: usize,
+        holds: Holds,
+        role: &str,
+    ) -> Result<Option<String>, WriteError> {
+        let at = if self.images.is_webp(texture) {
+            let [r, g, b] = Source::colour(texture, Channel::Rgb);
+            let a = match self.images.kind(texture).alpha {
+                true => Source::one(texture, Channel::Alpha),
+                false => Source::Whole,
+            };
+            let Some(made) = self.images.compose([r, g, b, a])? else {
+                return Ok(None);
+            };
+            made
+        } else {
+            self.images.copy(texture)
+        };
         let of_file = match &self.model.textures[texture].source {
             TextureSource::File(file) if file.starts_with(self.root) => {
                 let path = encoded_path(&path_from(self.root, file));
@@ -233,7 +251,7 @@ impl Wearing<'_, '_> {
             }
             _ => None,
         };
-        self.put(at, holds, role, of_file)
+        Ok(Some(self.put(at, holds, role, of_file)))
     }
 
     /// One that is made of others, or that a file holds.
