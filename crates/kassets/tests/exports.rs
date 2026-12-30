@@ -501,7 +501,7 @@ fn an_export_of_a_script_is_refused() {
     workshop.put("furniture/room.kasset", room_of("stool.glb"));
     let output = workshop.run(&["inspect", "furniture/room.kasset"]);
     assert_ne!(output.status.code(), Some(0));
-    let what = "furniture/stool.glb is an export of furniture/stool.kasset: ask for it with require(\"./stool\")";
+    let what = "furniture/stool.glb is an export of furniture/stool.kasset: ask for it with require(\"./stool.kasset\")";
     assert!(
         text(&output.stderr).contains(what),
         "{}",
