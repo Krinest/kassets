@@ -114,7 +114,8 @@ export left them: the package is not there before.
 
 **Before each file is touched**, `Kassets/Recovery`, at the root of the project of Unity, has a copy of it and a line in
 its journal: its path, the SHA-256 of its bytes or that it was not there, and the time. After, another line says what
-the export left. The folder is beside `Assets` and not in `Library`, which may be taken away. It holds a `.gitignore`,
+the export left. The last line says that the export went to its end: from there on, nothing is put back, even when
+another program holds the journal, which the next export then takes away. The folder is beside `Assets` and not in `Library`, which may be taken away. It holds a `.gitignore`,
 so Git keeps nothing of it, and it is taken away when the export ends well. Only what the package made in it is ever
 taken away: `journal`, the copies, `1.before` and those that follow, and that `.gitignore`. What somebody put there
 stays, and the folder with it.

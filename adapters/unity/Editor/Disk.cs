@@ -132,7 +132,27 @@ namespace Kassets
             InternalEditorUtility.SaveToSerializedFileAndForget(new Object[] { material }, path, true);
             Wrote(path);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            HaveSharedIds(path, guid);
             journal.After();
+        }
+
+        // URP adds the version of its shaders to a material that it imports for the first time: an object with
+        // an id drawn by lot, that it saves later. It is saved now, with an id that two clones have.
+        static void HaveSharedIds(string path, string guid)
+        {
+            var added = AssetDatabase.LoadAllAssetsAtPath(path).Where(o => o != null && !(o is Material)).ToList();
+            if (added.Count == 0) return;
+            foreach (var o in added) AssetDatabase.SaveAssetIfDirty(o);
+            var text = System.IO.File.ReadAllText(path);
+            foreach (var o in added)
+                if (AssetDatabase.TryGetGUIDAndLocalFileIdentifier(o, out string _, out long id))
+                    text = text.Replace("&" + id + "\n", "&" + Ids.FileId(guid, "", o.GetType().Name) + "\n");
+            System.IO.File.WriteAllText(path, text);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            // Unity orders the objects of a file by their ids, when it saves them.
+            var made = AssetDatabase.LoadMainAssetAtPath(path);
+            EditorUtility.SetDirty(made);
+            AssetDatabase.SaveAssetIfDirty(made);
         }
 
         public void Asset(Object asset)
