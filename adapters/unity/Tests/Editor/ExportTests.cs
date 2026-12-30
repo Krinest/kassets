@@ -44,6 +44,17 @@ namespace Kassets.Tests
             }
         }
 
+        // What a merge leaves when it keeps the .meta of one branch: the record of a base without one of
+        // the objects of its file.
+        static void Forget(string path, string identity)
+        {
+            var importer = AssetImporter.GetAtPath(path);
+            var record = Record.Read(importer.userData);
+            Assert.That(record.Objects.Remove(identity), identity + " was in the record");
+            importer.userData = record.Write();
+            importer.SaveAndReimport();
+        }
+
         // The second build: the post of the lamp is named pole, and the yard has a lamp before the others.
         void Second() => Copy(Path.Combine(Data, "second"), build);
 
@@ -92,6 +103,9 @@ namespace Kassets.Tests
             Assert.That(AssetDatabase.AssetPathToGUID(Base("lamp")), Is.EqualTo(Ids.Guid("base", "parts/lamp")));
             Assert.That(AssetDatabase.AssetPathToGUID(Variant("lamp")), Is.EqualTo(Ids.Guid("variant", "parts/lamp")));
             Assert.That(Local(post.gameObject), Is.EqualTo(Ids.FileId("base\nparts/lamp", "post", typeof(GameObject).FullName)));
+            // Those of a nested prefab are mixed by Unity, as Ids.Stripped does.
+            var placed = Load(Base("yard")).transform.Find("lamp_west/post").gameObject;
+            Assert.That(Local(placed), Is.EqualTo(Ids.Stripped(Ids.FileId("base\nyard", "lamp_left", "PrefabInstance"), Local(variant.transform.Find("post").gameObject))));
         }
 
         [Test]
@@ -305,6 +319,29 @@ namespace Kassets.Tests
         }
 
         [Test]
+        public void an_object_that_the_record_misses_is_found()
+        {
+            Export.Run(folders);
+            Second();
+            Export.Run(folders);
+            var head = Local(Load(Base("lamp")).transform.Find("head").gameObject);
+            var first = Local(Load(Base("yard")).transform.Find("lamp_first").gameObject);
+            Forget(Base("lamp"), "head");
+            Forget(Base("yard"), "lamp_first");
+
+            Export.Run(folders);
+
+            var lamp = Load(Base("lamp"));
+            Assert.That(lamp.transform.Cast<Transform>().Select(t => t.name), Is.EqualTo(new[] { "pole", "head", "light" }), "no second head");
+            Assert.That(Local(lamp.transform.Find("head").gameObject), Is.EqualTo(head));
+            var yard = Load(Base("yard"));
+            Assert.That(yard.transform.Cast<Transform>().Select(t => t.name), Is.EqualTo(new[] { "lamp_first", "slab", "lamp_west", "lamp_east" }), "no second lamp");
+            Assert.That(Local(yard.transform.Find("lamp_first").gameObject), Is.EqualTo(first));
+            Assert.That(Record.Read(AssetImporter.GetAtPath(Base("lamp")).userData).Objects["head"], Is.EqualTo(head), "it is in the record again");
+            Assert.That(Record.Read(AssetImporter.GetAtPath(Base("yard")).userData).Objects["lamp_first"], Is.EqualTo(first), "it is in the record again");
+        }
+
+        [Test]
         public void two_bases_of_one_identity_are_named()
         {
             Export.Run(folders);
@@ -320,6 +357,34 @@ namespace Kassets.Tests
 
             Assert.That(e.Message, Does.Contain(Base("lamp")).And.Contain(other).And.Contain("parts/lamp"));
             foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), "nothing is written: " + pair.Key);
+        }
+
+        [Test]
+        public void two_bases_are_one_again_with_the_meta_files_of_git()
+        {
+            Export.Run(folders);
+            var baseMeta = File.ReadAllText(Base("lamp") + ".meta");
+            var variantMeta = File.ReadAllText(Variant("lamp") + ".meta");
+            // The other branch had the name taken. The pair that is kept is the one that Unity gave new guids.
+            File.Copy(Base("lamp"), Base("lamp 2"));
+            File.Copy(Variant("lamp"), Variant("lamp 2"));
+            File.WriteAllText(Base("lamp 2") + ".meta", baseMeta.Replace(Ids.Guid("base", "parts/lamp"), "0123456789abcdef0123456789abcdef"));
+            File.WriteAllText(Variant("lamp 2") + ".meta", variantMeta.Replace(Ids.Guid("variant", "parts/lamp"), "123456789abcdef0123456789abcdef0"));
+            AssetDatabase.Refresh();
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+            Assert.That(e.Message, Does.Contain(".meta").And.Contain("Git"));
+
+            // What the document says to do.
+            Assert.That(AssetDatabase.DeleteAsset(Base("lamp")) && AssetDatabase.DeleteAsset(Variant("lamp")), "the other pair is taken away");
+            File.WriteAllText(Base("lamp 2") + ".meta", baseMeta);
+            File.WriteAllText(Variant("lamp 2") + ".meta", variantMeta);
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            var written = Export.Run(folders).Written;
+
+            Assert.That(written.Where(p => p.StartsWith(Root + "/Prefabs")), Is.Empty);
+            Assert.That(File.Exists(Variant("lamp")), Is.False, "no second variant");
+            Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(Load(Variant("lamp 2"))), Is.EqualTo(Load(Base("lamp 2"))));
+            Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(Load(Base("yard")).transform.Find("lamp_west").gameObject), Is.EqualTo(Load(Variant("lamp 2"))));
         }
     }
 }
