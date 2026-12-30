@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -28,10 +29,22 @@ namespace Kassets
             return clean.Length == 0 ? "_" : clean;
         }
 
-        // Many disks hold only one of two files whose names differ by their case: a clone would lose
-        // the other, so a name is taken whatever its case, on every system.
-        public static bool Taken(string folder, string file) =>
-            Directory.GetFiles(folder).Any(p => string.Equals(Path.GetFileName(p), file, StringComparison.OrdinalIgnoreCase));
+        // The files of a folder, listed once for an export, and those that it makes there after. Many disks
+        // hold only one of two files whose names differ by their case: a clone would lose the other, so a
+        // name is taken whatever its case, on every system.
+        public sealed class Listed
+        {
+            readonly HashSet<string> files;
+
+            public Listed(string folder)
+            {
+                files = new HashSet<string>(Directory.GetFiles(folder).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
+            }
+
+            public bool Has(string file) => files.Contains(file);
+
+            public void Add(string file) => files.Add(file);
+        }
 
         // A folder of the project, below Assets.
         public static bool InAssets(string folder)

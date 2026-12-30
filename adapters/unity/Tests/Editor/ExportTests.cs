@@ -321,6 +321,22 @@ namespace Kassets.Tests
                 Assert.That(Load(Base("lamp")).transform.Find(name).GetComponents<Component>().Length, Is.EqualTo(1), name + " is an empty object");
         }
 
+        // A name is free or not after one listing of its folder, and what an export makes after it.
+        [Test]
+        public void a_folder_is_listed_once_for_an_export()
+        {
+            var folder = Path.Combine(build, "listed");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "Steel.mat"), "");
+            var listed = new Names.Listed(folder);
+            File.WriteAllText(Path.Combine(folder, "glass.mat"), "");
+
+            Assert.That(listed.Has("steel.mat"), "the same name in another case");
+            Assert.That(listed.Has("glass.mat"), Is.False, "listed once");
+            listed.Add("Stone.mat");
+            Assert.That(listed.Has("stone.mat"), "what the export makes");
+        }
+
         [Test]
         public void a_guid_that_another_file_has_is_refused()
         {

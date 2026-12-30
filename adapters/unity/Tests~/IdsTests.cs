@@ -74,8 +74,9 @@ namespace Kassets.Tests
             try
             {
                 File.WriteAllText(Path.Combine(folder, "Steel.mat"), "");
-                Check.That(Names.Taken(folder, "steel.mat"), "the same name in another case");
-                Check.That(!Names.Taken(folder, "steel 2.mat"), "another name");
+                var listed = new Names.Listed(folder);
+                Check.That(listed.Has("steel.mat"), "the same name in another case");
+                Check.That(!listed.Has("steel 2.mat"), "another name");
             }
             finally
             {

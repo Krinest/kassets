@@ -95,6 +95,7 @@ namespace Kassets
         readonly Dictionary<string, Record> records = new Dictionary<string, Record>();
         readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
         readonly Dictionary<string, Texture> pictures = new Dictionary<string, Texture>();
+        readonly Dictionary<string, Names.Listed> listed = new Dictionary<string, Names.Listed>();
 
         public Exporter(Build build, Folders folders, Disk disk)
         {
@@ -181,8 +182,30 @@ namespace Kassets
             return path.Length > 0 && File.Exists(path) ? path : null;
         }
 
-        string NewPath(string folder, string name, string extension) =>
-            folder + "/" + Names.Free(name, n => Names.Taken(folder, n + extension)) + extension;
+        Names.Listed Listed(string folder)
+        {
+            if (!listed.TryGetValue(folder, out var files)) listed[folder] = files = new Names.Listed(folder);
+            return files;
+        }
+
+        string NewPath(string folder, string name, string extension)
+        {
+            var files = Listed(folder);
+            var free = Names.Free(name, n => files.Has(n + extension));
+            files.Add(free + extension);
+            return folder + "/" + free + extension;
+        }
+
+        // The name of the base of a new output, and of its variant when it has none yet.
+        string NewName(string name, bool hasVariant)
+        {
+            var bases = Listed(Bases);
+            var variants = Listed(folders.Variants);
+            var free = Names.Free(name, n => bases.Has(n + ".base.prefab") || !hasVariant && variants.Has(n + ".prefab"));
+            bases.Add(free + ".base.prefab");
+            if (!hasVariant) variants.Add(free + ".prefab");
+            return free;
+        }
 
         void MakePicture(Picture picture)
         {
@@ -236,7 +259,7 @@ namespace Kassets
             bases.TryGetValue(output.Id, out var basePath);
             var hasVariant = variants.ContainsKey(output.Id);
             var name = basePath != null ? Path.GetFileName(basePath).Replace(".base.prefab", "")
-                : Names.Free(output.Name, n => Names.Taken(Bases, n + ".base.prefab") || !hasVariant && Names.Taken(folders.Variants, n + ".prefab"));
+                : NewName(output.Name, hasVariant);
             if (output.Model != null) model = MakeModel(output, name);
             if (basePath == null) New(output, name, model);
             else Change(output, basePath, model);
