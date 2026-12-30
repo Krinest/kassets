@@ -1,9 +1,9 @@
 # Unity
 
 **A trial.** The package for Unity reads a build of Kassets and makes native files of it. What makes it safe to use
-on a project is not there yet: the check before anything is written (#582), the protection of the generated folder,
-the recovery of an export that is stopped (#583). Until they are, export on a project that Git holds, and look at the
-diff.
+on a project is not there yet: the check before anything is written, and the protection of the generated folder
+(#582). Until they are, export on a project that Git holds, and look at the diff. An export that is stopped
+[is put back](#an-export-that-is-stopped), which was not run in Unity yet.
 
 It follows [the contract of #394](https://github.com/Krinest/kassets/issues/394): **Kassets computes the shapes and
 the places, the package makes the files of the engine, and what is built holds nothing of Kassets.**
@@ -19,14 +19,15 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
 2. **Edit › Project Settings › Kassets** says where it is, from the root of the project of Unity (`kassets/build` by
    default, when both projects are one folder), where the generated files go (`Assets/Kassets`) and where new variants
    go (`Assets/Prefabs`). The settings are in `ProjectSettings/KassetsSettings.asset`, in Git with the project.
-3. **Tools › Kassets › Export the build**. The Console says what was written, or why nothing more was.
+3. **Tools › Kassets › Export the build**. The Console says what was written, or why nothing was exported.
 4. Without a window, the same code:
 
    ```text
    Unity -batchmode -nographics -projectPath . -executeMethod Kassets.Export.FromCommandLine
    ```
 
-   The code is 0 when all went well, 1 when the build or the project stops the export, 2 for anything else. From a
+   The code is 0 when all went well, 1 when the build, the project or an earlier export that is not
+   put back stops it, 2 for anything else. From a
    script of the editor: `Kassets.Export.Run(Kassets.Settings.instance.Folders)`.
 
 **One build for each project of Unity.** The ids say nothing of the project of Kassets they come from: two builds that
@@ -104,6 +105,47 @@ nor a node of the build, it is taken for one that the project added. Look for it
 A variant that was made and is not there any more stops the export too: it is never made a second time. Put it back
 from Git, or take its base away with it to start that output again.
 
+## An export that is stopped
+
+An export that is stopped, by an error, by a disk that is full or with the editor, leaves the project as it was: at
+once after an error, which is then said, or when the editor starts again. Before anything else, it puts the files back,
+then Unity reads them again.
+
+**Before each file is touched**, `Kassets/Recovery`, at the root of the project of Unity, has a copy of it and a line in
+its journal: its path, and the SHA-256 of its bytes or that it was not there. After, another line says what the export
+left. The folder is beside `Assets` and not in `Library`, which may be taken away. It holds a `.gitignore`, so Git keeps
+nothing of it, and it is taken away when the export ends well.
+
+| The file is | The recovery |
+|---|---|
+| As it was before | Leaves it |
+| As the export left it | Puts it back, or takes it away when it was not there |
+| Another, and the export was stopped in the middle of it | Puts it back **when it was written less than a minute from the last line of the journal**. Later, somebody may have written it: as below. A new `.meta` goes with its new file, whatever its time: Unity makes it when it starts |
+| Another | **Does not touch it, names it, and stops there**: Git, or somebody, changed it since. A new folder that holds something else is the same |
+
+When it cannot put everything back, **no export starts**: the Console names the files, and without a window the code is
+1. Two ways out:
+
+- put the files back from Git, and take `Kassets/Recovery` away;
+- take `Kassets/Recovery` away, to keep what is there.
+
+A file that is put back by hand as it was before the export lets the recovery go on, at the next start or the next
+export. A recovery that is stopped starts again in the same way. A journal that a later version wrote is left as it is,
+and named.
+
+**What it costs**: a copy of each file that is about to change with its `.meta`, once, never of the whole folder; each
+copy and each line is flushed to the disk, and each file that is written is read again. An export that changes nothing
+makes no journal.
+
+What it does not do:
+
+- **What a script of the project writes during an import** (an `AssetPostprocessor`) is not in the journal. Neither is
+  the `.meta` that Unity gives to a file of somebody that had none.
+- Only what is under `Assets/` or `ProjectSettings/`, without a link on its way, is put back. The export stops before it
+  writes anywhere else: a generated folder that is a link is refused, and so is a base that was moved to `Packages/`.
+- What somebody writes in a file while the export is writing it is lost.
+- When the power is cut, what Unity wrote may not be whole on the disk: the recovery may then have to ask.
+
 ## What it reads
 
 The build of [#579](https://github.com/Krinest/kassets/issues/579), version 1: `index.json`, then a file for each
@@ -131,7 +173,6 @@ The FBX already holds the repeat of the pictures in its texture coordinates: the
 
 - The check before writing, the protection of the generated folder, and the fingerprint of each file (#582). An object
   that the build takes away is destroyed, with what the project had on it.
-- The recovery of an export that is stopped (#583).
 - Movements, the role of a point, the collider of a volume (#584).
 - The `orm` map of a material; two sides in `Standard`, which draws one only.
 - An object that changes its output, or goes from a part to an occurrence, is made again: what refers to it is lost.
@@ -178,11 +219,13 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
 
 ## How it is tested
 
-- **In CI, without Unity**: `tools/adapters.sh` reads the builds, derives the ids and rewrites a prefab, with the
-  dotnet of the runner (`adapters/unity/Tests~`).
+- **In CI, without Unity**: `tools/adapters.sh` reads the builds, derives the ids, rewrites a prefab, and stops an
+  export made for the tests after each write to put it back, with the dotnet of the runner (`adapters/unity/Tests~`).
 - **In Unity, by hand**: the EditMode tests of the package (`adapters/unity/Tests/Editor`), one for each scenario of
-  #581, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard, a place and a gate. Their models are
-  made by `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and with URP 17.7. **Since then, tests
-  were added and the package was changed without Unity**: a base that is lost or moved, an object that the record misses, the
-  repair after a merge, a turn and a transparent material are still to be run. No
-  test covers a root that draws, but for the choice of its path: the models of `Data~` have none yet.
+  #581, and those of #583 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
+  a place and a gate. Their models are made by `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and
+  with URP 17.7. **Since then, tests were added and the package was changed without Unity**: a base that is lost or
+  moved, an object that the record misses, the repair after a merge, a turn and a transparent material are still to be
+  run. **Nothing of the recovery was run in Unity**: neither its tests, nor the start of an editor that was killed
+  during an export, nor on Windows or macOS. No test covers a root that draws, but for the choice of its path: the
+  models of `Data~` have none yet.
