@@ -93,6 +93,7 @@ impl Library {
     /// The next image gives the keyboard to the field, which is in the tab of the library.
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(LIBRARY, window, cx);
+        self.leave_engine(cx);
         self.finding.is_asked = true;
         cx.notify();
     }
@@ -205,6 +206,13 @@ impl Library {
         if is_plain && pressed.key == "/" && !is_typed && !keys_held(cx) {
             cx.stop_propagation();
             return self.find(window, cx);
+        }
+        if self.is_for_engine() {
+            // The other keys are for the models and for the picture, which are not seen there.
+            if self.column_key(event, window, cx) {
+                cx.stop_propagation();
+            }
+            return;
         }
         let is_alone = is_plain && !held.shift && !is_typed && !keys_held(cx);
         if is_alone && pressed.key == "g" && self.turn(window, cx) {

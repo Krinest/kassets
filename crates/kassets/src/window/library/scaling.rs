@@ -428,6 +428,7 @@ impl Library {
         let Some(folder) = self.folder().cloned().filter(|_| is_whole) else {
             return;
         };
+        self.leave_engine(cx);
         let models = self.rows.shaped();
         let (numbers, is_category): (HashSet<usize>, bool) = match of {
             Of::Chosen => (self.changeable().into_iter().collect(), false),

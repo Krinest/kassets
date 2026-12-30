@@ -7,6 +7,7 @@ mod card;
 mod checks;
 mod choice;
 mod controls;
+mod engine;
 mod exporting;
 mod item;
 mod known;

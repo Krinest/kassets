@@ -324,7 +324,9 @@ fn categories_are_changed_by_the_keyboard(cx: &mut TestAppContext) {
     assert_eq!(bench.names(), ["b", "c"]);
     bench.press("home");
     assert_eq!((bench.chosen_category(), bench.names().len()), (None, 3));
+    // What is for the engine is the last one, under the categories.
     bench.press("end");
+    bench.press("up");
 
     // Letters are for the name while it is typed.
     bench.press("f2");

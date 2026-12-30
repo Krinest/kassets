@@ -67,7 +67,7 @@ They are a column at the left of the list, each with how many models it has. `Al
 the [favourites](#the-favourites) when there are some, and the lists of both are cut by category, then
 [`Corrected`](#those-that-are-corrected) when the project corrects a size. What
 is chosen in the column is what the list is about. [`Checks`](#checking-the-project) is just over them: its list
-is of what is wrong.
+is of what is wrong. [`For the engine`](#for-the-engine) is under them all: it is a page about the whole project.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -216,6 +216,55 @@ beside it.
 `Copy as JSON` gives the [document](cli.md#validate-1) of `ka validate --json`, with the paths from the opened folder.
 `complete` is `false` as long as the check is not over. It holds no path that says where the folder is: the `project`
 of the scripts that are not run is `.`, or the way up to it.
+
+## For the engine
+
+What the project gives an engine, and why: the plan of [`ka export --all`](engine.md), in the place of the list
+and of the picture. The window shows it and adds nothing to it.
+
+| | Mouse | Keys |
+|---|---|---|
+| Go to a line | Click on it | ↑ ↓, Page Up, Page Down, Home, End in the list |
+| Say `Always`, `On demand` or `Never` of it | The three words of the panel | Tab to them, then ← → |
+| Go to what places it, or to what it places | Click on its name in the panel | Tab to them, ↑ ↓, then Enter |
+| See those that are the same | `Show` | Tab to it, then Enter |
+| Write the build | `Export 3` | Tab to it, then Enter |
+
+- **Nothing is written by itself.** One of the three words writes its line, in `kassets.toml` for a model and in its
+  file for a variant. The build is written by the button alone.
+- **What is to write comes first**, the new ones then those that changed. Those that nobody asks for any more come next:
+  they leave the build, and their files in the engine stay. Those that are the same are only counted, unless there is
+  nothing else to see. What is not made is last, with its reason.
+- **Each line says why it is there**: `Always`, or what places it by its name to read. Its identity is under its name.
+- **The word is of a model, whatever its settings**, and the panel says so for one that is made with some. A variant
+  has its own.
+- **The number in the column is how many outputs wait to be written**, or `!` when something stops them. It is there
+  once the plan was made, and goes away when a file changes, until the page is seen again.
+- **A model that is never made and that something needs stops everything.** The message names both and has the two ways
+  out, and `Export` is off. Outputs that part, or that become one, are said the same way, with who goes where; they stop
+  nothing.
+- **The first time, nobody asks for a model**: the page offers those that place others and that nothing places, two at
+  most, once the small pictures have told what each one places. `Choose among all the models` lists them all. None is
+  chosen by itself.
+- **A word that cannot be said stays there, faded, and the line under it says why**: `Always` of a file, which an engine
+  gets with what places it, and any word of a model that stays in the script of another one.
+- What the build does not say as the models do is said over the lines, as the command says it. A material or a picture
+  that changed is in the first line of the page: the outputs that wear it may be the same, and there is something to
+  export.
+- With no model asked for, `Export` is off even when there was a build: it stays as it was.
+
+**Making the plan runs the scripts**, away from the window, and the page says that it goes on. It is made when the page
+is seen, and again when a file of the project changes while it is; otherwise it waits for the page. The one that is there
+stays meanwhile, and nothing is exported from it. One plan is made at a time: what changes while it is made is taken by
+the next one. Leaving the page, or going to another folder, waits for nothing; a build that is being written goes on to
+its end.
+
+A project whose scripts nobody allowed has no plan: `Run them` is the yes for the
+[whole project](scripts.md#when-it-runs), as anywhere else. When the plan cannot be made, the page says why, with the
+script and its line, and `Try again`.
+
+The keys of the models and of the picture do nothing there. Ctrl F, a new script, and what the menu of a category opens
+bring the models back.
 
 ## The list and the grid
 

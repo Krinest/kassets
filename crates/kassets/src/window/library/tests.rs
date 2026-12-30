@@ -10,6 +10,7 @@ mod both_sides;
 mod checks;
 mod closing;
 mod column;
+mod engine;
 mod exports;
 mod favourites;
 mod filed;

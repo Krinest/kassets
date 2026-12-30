@@ -8,6 +8,7 @@ mod behind;
 mod checking;
 mod closing;
 mod column;
+mod engine;
 mod exports;
 mod filing;
 mod finding;
@@ -73,7 +74,8 @@ use self::back::{Back, Keeper};
 use self::behind::Behind;
 use self::checking::Checks;
 use self::closing::Closing;
-use self::column::{Column, HEAD};
+use self::column::{Column, Entry, HEAD};
+use self::engine::ForEngine;
 use self::exports::Exporting;
 use self::filing::Filing;
 use self::finding::{Find, Finding};
@@ -188,6 +190,8 @@ pub struct Library {
     guests: Guests,
     /// The files made from the script that is looked at.
     exporting: Exporting,
+    /// What the project gives an engine.
+    engine: ForEngine,
     /// The script that is about to be started.
     starting: Starting,
     /// The texts whose script is gone.
@@ -403,12 +407,13 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
 impl Library {
     /// Takes a step of what was tried on the model, if that is what the keys are for.
     fn travel(&mut self, way: Way, cx: &mut Context<Self>) -> bool {
-        self.view.update(cx, |view, cx| view.travel(way, cx))
+        // The model is not seen there.
+        !self.is_for_engine() && self.view.update(cx, |view, cx| view.travel(way, cx))
     }
 
     fn ask_to_keep(&mut self, is_new: bool, window: &mut Window, cx: &mut Context<Self>) {
         // A name that is being typed is not for this.
-        if !keys_held(cx) {
+        if !keys_held(cx) && !self.is_for_engine() {
             self.view
                 .update(cx, |view, cx| view.ask_to_keep(is_new, window, cx));
         }
@@ -538,6 +543,7 @@ impl Library {
             scaling: Scaling::default(),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
+            engine: ForEngine::default(),
             starting: Starting::new(window, cx),
             waiting: Waiting::new(cx),
             placing: None,
@@ -702,6 +708,7 @@ impl Library {
         self.scaling.leave();
         self.guests.leave();
         self.exporting.leave();
+        self.engine.leave();
         self.starting.leave();
         self.leave_waiting(cx);
         self.column.leave();
@@ -1299,13 +1306,19 @@ impl Library {
         let whole = f32::from(window.viewport_size().width);
         let categories = widths::column(whole);
         let room = whole - categories;
-        let width = self.widths.in_window(room);
+        // Its page takes the place of the list and of the picture.
+        let is_engine = self.column_entry() == Entry::Engine;
+        let width = match is_engine {
+            true => 0.0,
+            false => self.widths.in_window(room),
+        };
         let left = if is_library { room - width } else { whole };
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
         self.offer_guests(cx);
         self.tell_adrift(cx);
-        let column = (is_library || share > 0.0).then(|| match self.is_checking() {
+        let is_there = is_library || share > 0.0;
+        let column = (is_there && !is_engine).then(|| match self.is_checking() {
             true => self.checks_pane(width, window, cx),
             false => self.models_pane(width, cx).into_any_element(),
         });
@@ -1315,9 +1328,7 @@ impl Library {
             pictures.in_sight(Vec::new());
             pictures.end(window);
         }
-        let beside = column
-            .is_some()
-            .then(|| self.categories(categories, window, cx));
+        let beside = is_there.then(|| self.categories(categories, window, cx));
         let around = div().size_full().flex().overflow_hidden().child(
             div()
                 .id("categories")
@@ -1331,6 +1342,10 @@ impl Library {
                     place.child(beside)
                 })),
         );
+        if is_engine && is_library {
+            let page = self.engine_page(room, window, cx);
+            return around.child(page).into_any_element();
+        }
         let rest = div()
             .size_full()
             .flex()

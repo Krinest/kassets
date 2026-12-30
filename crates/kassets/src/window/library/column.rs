@@ -1,6 +1,7 @@
 //! The column at the left of the list: every model, the favourites, the assemblies, those whose size is
 //! corrected, the variants, the checks, the categories with their counts, then the files that are no
-//! models and those that have no shape. One of them is chosen, and the list is about it. The categories are
+//! models and those that have no shape, and last what an engine gets. One of them is chosen, and the list is
+//! about it. The categories are
 //! changed here: they take the models that are dropped on them, go one into another, and are renamed in
 //! place. What they are is said by [`Shelf`](super::shelf::Shelf), and every change goes through `filing`.
 
@@ -45,6 +46,7 @@ const ANIMATIONS: &str = "Animations";
 const VARIANTS: &str = "Variants";
 const CHECKS: &str = "Checks";
 const CORRECTED: &str = "Corrected";
+const ENGINE: &str = "For the engine";
 
 /// What can be chosen in the column. Those that are no categories have their own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -66,6 +68,8 @@ pub enum Entry {
     Files,
     /// The files without a shape. The same.
     Animations,
+    /// What the project gives an engine: a page in the place of the list and of the picture.
+    Engine,
 }
 
 /// Models that are carried, by their numbers.
@@ -159,7 +163,8 @@ impl Library {
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
-            | Entry::Animations => self.column.awaited.as_deref(),
+            | Entry::Animations
+            | Entry::Engine => self.column.awaited.as_deref(),
         }
     }
 
@@ -184,6 +189,7 @@ impl Library {
             Entry::Checks => Some(CHECKS),
             Entry::Files => Some(FILES),
             Entry::Animations => Some(ANIMATIONS),
+            Entry::Engine => Some(ENGINE),
             _ => self.chosen_category(),
         }
     }
@@ -221,7 +227,7 @@ impl Library {
 
     fn part(&self) -> Part {
         match self.column.chosen {
-            Entry::All | Entry::Checks => Part::Models,
+            Entry::All | Entry::Checks | Entry::Engine => Part::Models,
             Entry::Favourites => Part::Favourites,
             Entry::Assemblies => Part::Assemblies,
             Entry::Corrected => Part::Corrected,
@@ -282,7 +288,8 @@ impl Library {
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
-            | Entry::Animations => false,
+            | Entry::Animations
+            | Entry::Engine => false,
         };
         if is_empty {
             let first = self.back.first.take();
@@ -508,7 +515,8 @@ impl Library {
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
-            | Entry::Animations => return,
+            | Entry::Animations
+            | Entry::Engine => return,
         };
         menu.update(cx, |menu, cx| menu.open_at(Some(at), window, cx));
         self.column.menu = Some(menu);
@@ -612,6 +620,8 @@ impl Library {
             let animations = line(Entry::Animations, ANIMATIONS, counts.shapeless);
             lines.push(("animations".to_owned(), animations));
         }
+        lines.push(gap("before-engine"));
+        lines.push(("engine".to_owned(), line(Entry::Engine, ENGINE, 0)));
         lines
     }
 
@@ -740,10 +750,13 @@ impl Library {
             Entry::Category(id) => (format!("column-{id}"), None),
             Entry::Files => ("column-files".to_owned(), Some("box")),
             Entry::Animations => ("column-animations".to_owned(), Some("clapperboard")),
+            Entry::Engine => ("column-engine".to_owned(), Some("package")),
         };
         let count = match entry {
             // Nothing is known before the first check.
             Entry::Checks if self.checks.count().is_none() => SharedString::default(),
+            // What waits, and not how many there are.
+            Entry::Engine => self.engine.count(),
             _ => line.count.to_string().into(),
         };
         let counted = changed(&ElementId::from(format!("{id}-count")), &count, window, cx);
@@ -769,7 +782,8 @@ impl Library {
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
-            | Entry::Animations => {
+            | Entry::Animations
+            | Entry::Engine => {
                 return row.into_any_element();
             }
             Entry::Favourites => {

@@ -412,6 +412,7 @@ impl Library {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.leave_engine(cx);
         let category = category.map(SharedString::from);
         self.view.update(cx, |view, cx| {
             view.open_limits(category, None, window, cx);

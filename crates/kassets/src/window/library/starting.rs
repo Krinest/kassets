@@ -276,6 +276,7 @@ impl Library {
             return;
         };
         self.go(LIBRARY, window, cx);
+        self.leave_engine(cx);
         let into = self.folder_of_category(&folder);
         self.starting.aim += 1;
         self.starting.judged = Judged::of(&folder, &into, "");
@@ -303,7 +304,8 @@ impl Library {
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
-            | Entry::Animations => None,
+            | Entry::Animations
+            | Entry::Engine => None,
         };
         let is_in = |number: &usize| {
             let its = shelf.of().get(*number).copied().flatten();
@@ -467,7 +469,8 @@ impl Library {
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
-            | Entry::Animations => true,
+            | Entry::Animations
+            | Entry::Engine => true,
         };
         if is_elsewhere {
             self.look_in(Entry::All, cx);
