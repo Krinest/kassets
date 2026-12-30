@@ -2,9 +2,11 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Kassets.Tests
 {
@@ -56,6 +58,13 @@ namespace Kassets.Tests
             Assert.That(record.Objects.Remove(identity), identity + " was in the record");
             importer.userData = record.Write();
             importer.SaveAndReimport();
+        }
+
+        // What Unity says of a prefab that asks for one that is not there, as it reads it.
+        static void ExpectMissing(params string[] readers)
+        {
+            foreach (var reader in readers)
+                LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(reader) + "(.|\n)*Missing Prefab with guid"));
         }
 
         // The second build: the post of the lamp is named pole, and the yard has a lamp before the others.
@@ -219,6 +228,7 @@ namespace Kassets.Tests
             PrefabUtility.UnloadPrefabContents(contents);
             var variant = Bytes(Variant("lamp"));
             var post = Local(Load(Base("lamp")).transform.Find("post").gameObject);
+            ExpectMissing(Variant("lamp"));
             Assert.That(AssetDatabase.DeleteAsset(Base("lamp")), "the base is taken away");
 
             var written = Export.Run(folders).Written;
@@ -289,6 +299,25 @@ namespace Kassets.Tests
 
             Assert.That(e.Message, Does.Contain(Variant("lamp")).And.Contain(Variant("lamp 2")));
             Assert.That(File.Exists(Variant("lamp 2") + ".meta"), Is.False);
+        }
+
+        // The numbers of a build are linear. Unity takes those of a colour as sRGB, but for a HDR one in a
+        // linear project: measured on what each of the two shaders draws, in both spaces.
+        [Test]
+        public void a_colour_of_the_build_is_drawn_as_it_is_there()
+        {
+            Export.Run(folders);
+            var materials = AssetDatabase.FindAssets("t:Material", new[] { Root })
+                .Select(guid => AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid))).ToList();
+            var urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+            var steel = materials.Single(material => material.name == "steel").GetColor(urp ? "_BaseColor" : "_Color");
+            Assert.That(steel.r, Is.EqualTo(0.4731f).Within(0.001f));
+            Assert.That(steel.b, Is.EqualTo(0.5371f).Within(0.001f));
+            var pane = materials.Single(material => material.name == "pane").GetColor(urp ? "_BaseColor" : "_Color");
+            Assert.That(pane.a, Is.EqualTo(0.3f).Within(0.001f), "an opacity is no colour");
+            var glass = materials.Single(material => material.name == "glass").GetColor("_EmissionColor");
+            var asIs = urp && QualitySettings.activeColorSpace == ColorSpace.Linear;
+            Assert.That(glass.b, Is.EqualTo(asIs ? 0.6f : 0.7977f).Within(0.001f));
         }
 
         [Test]
@@ -374,6 +403,7 @@ namespace Kassets.Tests
             Export.Run(folders);
             var meta = File.ReadAllText(Base("lamp") + ".meta");
             File.WriteAllText(Base("lamp") + ".meta", meta.Replace(Ids.Guid("base", "parts/lamp"), "0123456789abcdef0123456789abcdef"));
+            ExpectMissing(Variant("lamp"), Base("yard"));
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
             var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
@@ -397,7 +427,10 @@ namespace Kassets.Tests
             Assert.That(e.Message, Does.Contain(".meta").And.Contain("Git"));
 
             // What the document says to do.
+            // Unity says of each prefab in turn, some of them twice, that its base is not there.
+            LogAssert.ignoreFailingMessages = true;
             Assert.That(AssetDatabase.DeleteAsset(Base("lamp")) && AssetDatabase.DeleteAsset(Variant("lamp")), "the other pair is taken away");
+            LogAssert.ignoreFailingMessages = false;
             File.WriteAllText(Base("lamp 2") + ".meta", baseMeta);
             File.WriteAllText(Variant("lamp 2") + ".meta", variantMeta);
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
