@@ -592,3 +592,19 @@ return ka.model({ version = 1, make = function() return ka.part('lamp', { ka.box
     let labels = ["bulb", "exit", "new#1", "foot"];
     assert_eq!(of_sources(&found, "label"), labels);
 }
+
+#[test]
+fn a_key_is_the_same_from_a_folder_of_the_project() {
+    let yard = "\
+local lamp = require('../parts/lamp.kasset')
+return ka.model({ version = 1, make = function() return ka.part('yard', { lamp:make() }) end })
+";
+    let project = project(&[
+        ("yards/yard.kasset", yard),
+        ("parts/lamp.kasset", &lamp("3")),
+    ]);
+    let found = inspected_in(&project.path().join("yards"), "yard.kasset");
+    assert_eq!(found["id"], "yards/yard");
+    assert_eq!(found["sources"][0]["key"], "yards/yard");
+    assert_eq!(of_sources(&found, "key"), ["parts/lamp"]);
+}
