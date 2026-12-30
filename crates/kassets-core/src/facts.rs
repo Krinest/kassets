@@ -314,8 +314,10 @@ impl Facts {
         // A file says no identity: its parts are held by their names.
         let none = MadeOf::default();
         let of = made_of.unwrap_or(&none);
-        let ids = of.identities(model, &mut left);
-        let ids = ids.ok_or_else(|| too_large("the paths of its parts and their identities"))?;
+        // They are about as long as the paths: with a room of their own, no model that was read is
+        // refused for them.
+        let ids = of.identities(model, &mut { MOST_NAMES });
+        let ids = ids.ok_or_else(|| too_large("the identities of its parts"))?;
         for (at, (facts, id)) in parts.iter_mut().zip(ids).enumerate() {
             facts.id = id;
             facts.kind = of.kind_of(model, at);
