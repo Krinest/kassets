@@ -19,7 +19,7 @@ namespace Kassets
         // whose name begins with a point.
         public static string File(string name)
         {
-            var clean = new string(name.Select(c => c < 0x20 || "/\\:*?\"<>|".IndexOf(c) >= 0 ? '_' : c).ToArray()).Trim().TrimEnd('.');
+            var clean = new string(name.Select(c => char.IsControl(c) || "/\\:*?\"<>|".IndexOf(c) >= 0 ? '_' : c).ToArray()).Trim().TrimEnd('.');
             if (clean.StartsWith(".", StringComparison.Ordinal)) clean = "_" + clean.Substring(1);
             if (Devices.Contains(clean.Split('.')[0].Trim(), StringComparer.OrdinalIgnoreCase)) clean = "_" + clean;
             if (clean.Length > MaxBytes) clean = clean.Substring(0, MaxBytes);

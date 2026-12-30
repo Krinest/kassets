@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -32,6 +33,8 @@ namespace Kassets.Tests
         [TearDown]
         public void Clean()
         {
+            Journal.Hook = null;
+            if (Directory.Exists(Journal.Folder)) Directory.Delete(Journal.Folder, true);
             AssetDatabase.DeleteAsset(Root);
             if (Directory.Exists(build)) Directory.Delete(build, true);
         }
@@ -79,6 +82,10 @@ namespace Kassets.Tests
         }
 
         static byte[] Bytes(string path) => File.ReadAllBytes(path);
+
+        // Every file of the tests in the project, by its path as Unity writes it, with its bytes.
+        static Dictionary<string, byte[]> Files() =>
+            !Directory.Exists(Root) ? new Dictionary<string, byte[]>() : Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(f => f.Replace('\\', '/'), Bytes);
 
         [Test]
         public void a_first_export_makes_a_base_and_its_variant()
@@ -288,7 +295,7 @@ namespace Kassets.Tests
         {
             Export.Run(folders);
 
-            var e = Assert.Throws<Build.Error>(() => new Disk().Meta(Variant("lamp 2"), Ids.Guid("variant", "parts/lamp")));
+            var e = Assert.Throws<Build.Error>(() => new Disk(new Journal(Directory.GetCurrentDirectory())).Meta(Variant("lamp 2"), Ids.Guid("variant", "parts/lamp")));
 
             Assert.That(e.Message, Does.Contain(Variant("lamp")).And.Contain(Variant("lamp 2")));
             Assert.That(File.Exists(Variant("lamp 2") + ".meta"), Is.False);
@@ -449,6 +456,104 @@ namespace Kassets.Tests
             Assert.That(File.Exists(Variant("lamp")), Is.False, "no second variant");
             Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(Load(Variant("lamp 2"))), Is.EqualTo(Load(Base("lamp 2"))));
             Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(Load(Base("yard")).transform.Find("lamp_west").gameObject), Is.EqualTo(Load(Variant("lamp 2"))));
+        }
+
+        [Test]
+        public void what_the_editor_holds_in_memory_is_read_again()
+        {
+            Export.Run(folders);
+            var steel = Root + "/Kassets/Materials/steel.mat";
+            var color = AssetDatabase.LoadAssetAtPath<Material>(steel).color;
+            var files = Files();
+            Second();
+            var index = Path.Combine(build, "index.json");
+            File.WriteAllText(index, File.ReadAllText(index).Replace("[0.19, 0.22, 0.25, 1]", "[1, 0, 0, 1]"));
+
+            // Stopped when the material is changed in memory only, when it is written, when the base is.
+            foreach (var written in new[] { null, steel, Base("lamp") })
+            {
+                Journal.Hook = what =>
+                {
+                    if (what == "line" && (written == null || !Bytes(written).SequenceEqual(files[written]))) throw new IOException("the disk is full");
+                };
+                Assert.That(Assert.Throws<IOException>(() => Export.Run(folders)).Message, Is.EqualTo("the disk is full"));
+                Journal.Hook = null;
+
+                Assert.That(AssetDatabase.LoadAssetAtPath<Material>(steel).color, Is.EqualTo(color), "the material, stopped at " + written);
+                var lamp = Load(Base("lamp"));
+                Assert.That(lamp.transform.Cast<Transform>().Select(t => t.name), Is.EqualTo(new[] { "post", "head", "light" }), "the base, stopped at " + written);
+                Assert.That(lamp.transform.Find("post").GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo("post"), "the mesh, stopped at " + written);
+                // What was in memory only would be written now.
+                AssetDatabase.SaveAssets();
+                foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), pair.Key + ", stopped at " + written);
+            }
+
+            Export.Run(folders);
+            Assert.That(AssetDatabase.LoadAssetAtPath<Material>(steel).color, Is.EqualTo(Color.red));
+            Assert.That(Load(Base("lamp")).transform.Find("pole"), Is.Not.Null);
+        }
+
+        // The same as without Unity (Tests~), with what Unity writes: a first export, then a second one,
+        // stopped at some of their writes. All of them would take too long.
+        [Test]
+        public void an_export_of_the_editor_that_fails_is_put_back()
+        {
+            foreach (var second in new[] { false, true })
+            {
+                if (second) Second();
+                var files = Files();
+                var stops = 0;
+                // The second one writes less.
+                for (var at = 1; ; at += second ? 7 : 25)
+                {
+                    var lines = 0;
+                    Journal.Hook = what =>
+                    {
+                        if (what == "line" && ++lines == at) throw new IOException("the disk is full");
+                    };
+                    try
+                    {
+                        Export.Run(folders);
+                        break;
+                    }
+                    catch (IOException)
+                    {
+                        stops++;
+                    }
+                    Assert.That(Files().Keys, Is.EquivalentTo(files.Keys), "stopped at the line " + at);
+                    foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), pair.Key + ", stopped at the line " + at);
+                    Assert.That(Directory.Exists(Root), Is.EqualTo(second), "the folders");
+                    Assert.That(Directory.Exists(Journal.Folder), Is.False, "the journal");
+                }
+                Journal.Hook = null;
+                Assert.That(stops, Is.GreaterThan(1));
+            }
+            Assert.That(Load(Base("lamp")).transform.Find("pole"), Is.Not.Null);
+        }
+
+        [Test]
+        public void no_export_starts_until_the_last_one_is_put_back()
+        {
+            Export.Run(folders);
+            Second();
+            var lamp = Bytes(Base("lamp"));
+            using (var journal = new Journal(Directory.GetCurrentDirectory()))
+            {
+                journal.Before(Base("lamp"));
+                File.WriteAllText(Base("lamp"), "what the export left");
+                journal.After();
+            }
+            File.WriteAllText(Base("lamp"), "somebody's");
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(Base("lamp")).And.Contain("Git").And.Contain(Journal.Folder));
+            foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), "nothing is written: " + pair.Key);
+
+            File.WriteAllBytes(Base("lamp"), lamp);
+            Assert.That(Export.Run(folders).Written, Does.Contain(Base("lamp")));
+            Assert.That(Directory.Exists(Journal.Folder), Is.False);
         }
     }
 }

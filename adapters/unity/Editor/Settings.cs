@@ -41,7 +41,7 @@ namespace Kassets
                 settings.generated = EditorGUILayout.TextField(new GUIContent("Generated", "Where the models, pictures, materials and bases go."), settings.generated);
                 settings.variants = EditorGUILayout.TextField(new GUIContent("New variants", "Where a new variant is made."), settings.variants);
                 if (EditorGUI.EndChangeCheck()) settings.Keep();
-                EditorGUILayout.HelpBox("A trial: the check before writing, the protection of the generated folder and the recovery of an export that is stopped are not there yet.", MessageType.Info);
+                EditorGUILayout.HelpBox("A trial: the check before writing and the protection of the generated folder are not there yet.", MessageType.Info);
             },
             keywords = new HashSet<string>(new[] { "Kassets", "build", "prefab", "variant" }),
         };
