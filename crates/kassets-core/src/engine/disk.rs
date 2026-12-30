@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -76,7 +76,7 @@ impl Place {
         let written = written
             .map_err(|error| EngineError::Folder(format!("{}: {error}", project::FILE)))?
             // Written as it is by default, it is still in the folder of Kassets, where no other one goes.
-            .filter(|it| it != BUILD);
+            .filter(|it| !is_default(it));
         let (said, whole) = match written {
             None => (BUILD.to_owned(), root.join(BUILD)),
             Some(written) => exports::build_at(&root, &written).map_err(EngineError::Folder)?,
@@ -335,6 +335,13 @@ fn unfinished(before: Option<Map<String, Value>>, build: &Build) -> Vec<u8> {
 pub(crate) fn is_build(folder: &Path) -> bool {
     let text = own_bytes(&folder.join(IGNORED), MOST_SIGN);
     text.is_some_and(|text| text.starts_with(SIGN.as_bytes()))
+}
+
+/// Whether a folder that `to` writes is [`BUILD`], once what changes nothing in it is left out.
+fn is_default(written: &str) -> bool {
+    let steps = Path::new(written).components();
+    let steps = steps.filter(|it| *it != Component::CurDir);
+    steps.eq(Path::new(BUILD).components())
 }
 
 /// What a file holds, when it is one, is no link and is not larger than that.
