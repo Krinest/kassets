@@ -9,9 +9,10 @@ use kassets_core::distances;
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
-use kassets_core::{Finding, FindingKind, Limits};
+use kassets_core::motions::{Motion, Noted};
+use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
-use kassets_script::motions::{Unnoted, note};
+use kassets_script::motions::{self, Unnoted, note};
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Shared,
     Sleeping, Stop,
@@ -19,7 +20,7 @@ use kassets_script::{
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::output::{self, Failure, shown};
+use crate::output::{self, Failure, length, shown};
 use crate::render::part_gone;
 use crate::script::{Script, json, limits, typed};
 use crate::variants::{self, OfFolder};
@@ -169,7 +170,7 @@ pub fn check(
         }
     }
     let mut tried = tries.tried;
-    tried.findings.extend(refused(script, &made));
+    tried.findings.extend(of_motions(script, &made));
     if let Some(why) = tries.over.filter(|_| left > 0) {
         let what = match left {
             1 => "1 value of the settings was not tried".to_owned(),
@@ -183,14 +184,20 @@ pub fn check(
     Ok(tried)
 }
 
-/// The movements of the script as it is written that cannot be noted: each is an error of the model,
-/// but for one that takes too long, which says as much of the machine.
-fn refused(script: &Script, made: &Made) -> Vec<Finding> {
+/// What is wrong with the movements of the script as it is written. One that cannot be noted is an error
+/// of the model, but for one that takes too long, which says as much of the machine.
+fn of_motions(script: &Script, made: &Made) -> Vec<Finding> {
     let mut found = Vec::new();
     for motion in &made.motions {
         let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
         let (kind, what) = match note(motion, made, &Asked::default(), &Stop::default(), run) {
-            Ok(_) | Err(Unnoted::Stopped) => continue,
+            Ok(noted) => {
+                let model = &made.reading.model;
+                found.extend(moves_nothing(motion, model, &noted));
+                found.extend(far_pivot(motion, model, &noted));
+                continue;
+            }
+            Err(Unnoted::Stopped) => continue,
             Err(Unnoted::Refused(what)) => (FindingKind::MotionRefused, what),
             Err(Unnoted::TooLong(what)) => (FindingKind::NotTried, what),
             Err(Unnoted::Run { with, error }) => {
@@ -202,6 +209,27 @@ fn refused(script: &Script, made: &Made) -> Vec<Finding> {
         found.push(Finding::new(kind, "", what));
     }
     found
+}
+
+fn moves_nothing(motion: &Motion, model: &Model, noted: &Noted) -> Option<Finding> {
+    let (name, setting) = (&motion.name, &motion.setting);
+    let what = format!(
+        "the movement {name} moves nothing that is written: no part changes its place with {setting}"
+    );
+    (!noted.moves(model)).then(|| Finding::new(FindingKind::MovesNothing, "", what))
+}
+
+/// The part whose pivot makes a movement long, as `ka inspect --motions` says it too.
+pub fn far_pivot(motion: &Motion, model: &Model, noted: &Noted) -> Option<Finding> {
+    let pivot = motions::far_pivot(model, noted)?;
+    let path = model.part_path(pivot.part);
+    let (name, count, far) = (&motion.name, noted.times.len(), length(pivot.far));
+    let what = format!(
+        "the movement {name} takes {count} moments: {path} turns around an axis {far} away from its \
+         origin, which goes along a circle, and a clip only knows straight lines. What mends it is a \
+         part around it, whose origin is on the axis, that turns in its place"
+    );
+    Some(Finding::new(FindingKind::FarPivot, "", what).about(Some(path), None))
 }
 
 impl Tries<'_> {

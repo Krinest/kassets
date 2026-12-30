@@ -2,7 +2,7 @@
 //! setting, and what changes from one to the other may only be places. How, and why so, is in
 //! `docs/movements.md`.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::f64::consts::{E, FRAC_1_SQRT_2};
 use std::fmt;
 use std::time::Duration;
@@ -44,6 +44,17 @@ const CLOSEST: f64 = 1e-5;
 /// The cosine of a little less than a quarter turn, which is half of what a part may turn between two
 /// moments: less than half a turn, by two degrees.
 const LEAST_COSINE: f32 = 0.017_452_406;
+
+/// From how many moments a movement is long: a fifth of the most there may be. A crank of 30 cm takes
+/// half of it in a turn, and a part that turns two metres from its origin takes it all.
+const MANY_MOMENTS: usize = 200;
+
+/// How many times fewer moments there have to be without the circle of a pivot for it to be what makes
+/// a movement long. The way the moments are cut takes up to twice what is needed by itself.
+const TIMES_FEWER: usize = 4;
+
+/// The sine of half the least turn that tells its axis: a degree or so.
+const LEAST_SINE: f64 = 0.01;
 
 /// Why a movement is not noted.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,10 +98,6 @@ pub fn note(
     // What is typed comes over all the rest.
     asked.typed.remove(&motion.setting);
     let model = &rest.reading.model;
-    let corners = model.parts.iter().map(|part| match part.mesh {
-        Some(mesh) => corners_of(&model.meshes[mesh]),
-        None => vec![Vec3::ZERO],
-    });
     let mut noting = Noting {
         motion,
         rest,
@@ -98,7 +105,7 @@ pub fn note(
         stop,
         run,
         spent: Duration::ZERO,
-        corners: corners.collect(),
+        corners: corners(model),
         worst: None,
         kept: 0,
     };
@@ -110,6 +117,15 @@ pub fn note(
     noting.noted(&moments)
 }
 
+/// What shows where each part is, in its own space.
+fn corners(model: &Model) -> Vec<Vec<Vec3>> {
+    let corners = model.parts.iter().map(|part| match part.mesh {
+        Some(mesh) => corners_of(&model.meshes[mesh]),
+        None => vec![Vec3::ZERO],
+    });
+    corners.collect()
+}
+
 /// The corners of the box around a mesh, in its own space. Its pivot when it shows nothing.
 fn corners_of(mesh: &Mesh) -> Vec<Vec3> {
     let Some(bounds) = mesh.bounds() else {
@@ -119,6 +135,19 @@ fn corners_of(mesh: &Mesh) -> Vec<Vec3> {
     let pick = |bit: usize, axis: usize| if bit == 0 { min[axis] } else { max[axis] };
     let corner = |at: usize| Vec3::new(pick(at & 1, 0), pick((at >> 1) & 1, 1), pick(at >> 2, 2));
     (0..8).map(corner).collect()
+}
+
+/// A value of the setting on the way, to three decimals, or to a thousandth of a movement shorter than 1:
+/// nobody typed its digits. The ends are as they were typed.
+fn short(motion: &Motion, value: f64) -> String {
+    if value == motion.from || value == motion.to {
+        return plain(value);
+    }
+    let length = (motion.to - motion.from).abs();
+    let decimals = 3 + (-length.log10()).ceil().max(0.0) as usize;
+    let rounded = format!("{value:.decimals$}").parse().unwrap_or(value);
+    // No minus before a zero.
+    plain(rounded + 0.0)
 }
 
 struct Noting<'a, F> {
@@ -150,7 +179,7 @@ struct Moment {
 impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
     /// `open = 45`.
     fn with(&self, value: f64) -> String {
-        format!("{} = {}", self.motion.setting, plain(value))
+        format!("{} = {}", self.motion.setting, short(self.motion, value))
     }
 
     fn refused(&self, what: &str, value: f64) -> Unnoted {
@@ -226,7 +255,8 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
         let start = noted
             .last()
             .ok_or_else(|| Unnoted::Refused("no start".into()))?;
-        match self.fits(start, &next, &looks) {
+        let model = &self.rest.reading.model;
+        match fits(model, &self.corners, &BTreeMap::new(), start, &next, &looks) {
             None => noted.push(next),
             Some(worst) => {
                 self.worst = Some(worst);
@@ -236,66 +266,6 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             }
         }
         Ok(())
-    }
-
-    /// Where each part is relative to the part that holds it.
-    fn locals(&self, moment: &Moment) -> Vec<Mat4> {
-        let parts = &self.rest.reading.model.parts;
-        let mut locals: Vec<Mat4> = parts.iter().map(|part| part.local).collect();
-        for (part, local) in &moment.moved {
-            locals[*part] = *local;
-        }
-        locals
-    }
-
-    /// Whether the places between two moments are those that the script gives at the looks: the part
-    /// that is not, and the value where it is not, when one is not.
-    fn fits(&self, start: &Moment, end: &Moment, looks: &[Moment]) -> Option<(usize, f64)> {
-        let parts = &self.rest.reading.model.parts;
-        let (from, to) = (self.locals(start), self.locals(end));
-        let mut ways: Vec<Option<(Place, Place)>> = Vec::with_capacity(parts.len());
-        for (part, (one, other)) in from.iter().zip(&to).enumerate() {
-            if one == other {
-                ways.push(None);
-                continue;
-            }
-            let (Some(one), Some(other)) = (Place::of(one), Place::of(other)) else {
-                return Some((part, end.value));
-            };
-            // By the shortest way, it turns the other way past half a turn.
-            if one.rotation.dot(other.rotation).abs() < LEAST_COSINE {
-                return Some((part, end.value));
-            }
-            ways.push(Some((one, other)));
-        }
-        for look in looks {
-            let share = ((look.share - start.share) / (end.share - start.share)) as f32;
-            let truth = self.locals(look);
-            let mut seen: Vec<Mat4> = Vec::with_capacity(parts.len());
-            let mut given: Vec<Mat4> = Vec::with_capacity(parts.len());
-            for (part, it) in parts.iter().enumerate() {
-                let local = match &ways[part] {
-                    Some((one, other)) => one.towards(other, share).matrix(),
-                    None => from[part],
-                };
-                let (above_seen, above_given) = match it.parent {
-                    Some(parent) => (seen[parent], given[parent]),
-                    None => (Mat4::IDENTITY, Mat4::IDENTITY),
-                };
-                let (shown, made) = (above_seen * local, above_given * truth[part]);
-                seen.push(shown);
-                given.push(made);
-                let far = self.corners[part].iter().map(|corner| {
-                    shown
-                        .transform_point3(*corner)
-                        .distance(made.transform_point3(*corner))
-                });
-                if far.fold(0.0_f32, f32::max) > TOLERANCE {
-                    return Some((part, look.value));
-                }
-            }
-        }
-        None
     }
 
     /// The moments, and the places of the parts that move.
@@ -355,6 +325,178 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             tracks,
         })
     }
+}
+
+/// Where each part is relative to the part that holds it.
+fn locals(model: &Model, moment: &Moment) -> Vec<Mat4> {
+    let mut locals: Vec<Mat4> = model.parts.iter().map(|part| part.local).collect();
+    for (part, local) in &moment.moved {
+        locals[*part] = *local;
+    }
+    locals
+}
+
+/// Whether the places between two moments are those that the script gives at the looks: the part
+/// that is not, and the value where it is not, when one is not. `corners` are those of each part.
+/// `axes` has, for the parts that are taken as turned by a part around them, a place of the axis in
+/// their own space: it goes in a straight line, in place of their origin.
+fn fits(
+    model: &Model,
+    corners: &[Vec<Vec3>],
+    axes: &BTreeMap<usize, Vec3>,
+    start: &Moment,
+    end: &Moment,
+    looks: &[Moment],
+) -> Option<(usize, f64)> {
+    let parts = &model.parts;
+    let (from, to) = (locals(model, start), locals(model, end));
+    let mut ways: Vec<Option<(Place, Place)>> = Vec::with_capacity(parts.len());
+    for (part, (one, other)) in from.iter().zip(&to).enumerate() {
+        if one == other {
+            ways.push(None);
+            continue;
+        }
+        let (Some(mut first), Some(mut last)) = (Place::of(one), Place::of(other)) else {
+            return Some((part, end.value));
+        };
+        // By the shortest way, it turns the other way past half a turn.
+        if first.rotation.dot(last.rotation).abs() < LEAST_COSINE {
+            return Some((part, end.value));
+        }
+        if let Some(axis) = axes.get(&part) {
+            first.translation = one.transform_point3(*axis);
+            last.translation = other.transform_point3(*axis);
+        }
+        ways.push(Some((first, last)));
+    }
+    for look in looks {
+        let share = ((look.share - start.share) / (end.share - start.share)) as f32;
+        let truth = locals(model, look);
+        let mut seen: Vec<Mat4> = Vec::with_capacity(parts.len());
+        let mut given: Vec<Mat4> = Vec::with_capacity(parts.len());
+        for (part, it) in parts.iter().enumerate() {
+            let local = match (&ways[part], axes.get(&part)) {
+                (Some((one, other)), None) => one.towards(other, share).matrix(),
+                (Some((one, other)), Some(axis)) => {
+                    one.towards(other, share).matrix() * Mat4::from_translation(-*axis)
+                }
+                (None, _) => from[part],
+            };
+            let (above_seen, above_given) = match it.parent {
+                Some(parent) => (seen[parent], given[parent]),
+                None => (Mat4::IDENTITY, Mat4::IDENTITY),
+            };
+            let (shown, made) = (above_seen * local, above_given * truth[part]);
+            seen.push(shown);
+            given.push(made);
+            let far = corners[part].iter().map(|corner| {
+                shown
+                    .transform_point3(*corner)
+                    .distance(made.transform_point3(*corner))
+            });
+            if far.fold(0.0_f32, f32::max) > TOLERANCE {
+                return Some((part, look.value));
+            }
+        }
+    }
+    None
+}
+
+/// A part that turns around an axis away from its own origin, for which its movement takes most of its
+/// moments.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FarPivot {
+    /// Its index among the parts of the model.
+    pub part: usize,
+    /// How far its origin is from the axis, in metres.
+    pub far: f64,
+}
+
+/// The part that makes a movement of `model` long by the place of its pivot, when one does: its origin
+/// goes along a circle, that the straight lines of a clip follow with many moments, where a part around
+/// it, with its origin on the axis, would only turn. Several may do so: it is the one that costs the
+/// most. The script is not run: what was noted says it.
+pub fn far_pivot(model: &Model, noted: &Noted) -> Option<FarPivot> {
+    let count = noted.times.len();
+    if count < MANY_MOMENTS {
+        return None;
+    }
+    let mut axes = BTreeMap::new();
+    let mut worst: Option<(f64, FarPivot)> = None;
+    for track in &noted.tracks {
+        let Some((axis, far)) = axis_of(track) else {
+            continue;
+        };
+        axes.insert(track.part, axis);
+        // The moments that a circle asks for grow with its turns, and with the root of its radius.
+        let turned = track.rotations.windows(2);
+        let turned: f32 = turned.map(|two| two[0].angle_between(two[1])).sum();
+        let cost = f64::from(turned) * far.sqrt();
+        if worst.is_none_or(|(most, _)| cost > most) {
+            let part = track.part;
+            worst = Some((cost, FarPivot { part, far }));
+        }
+    }
+    let (_, worst) = worst?;
+    let moments = noted.values.iter().enumerate().map(|(at, value)| Moment {
+        // The setting goes evenly: its value says how far a moment is.
+        share: *value,
+        value: *value,
+        moved: (noted.tracks.iter())
+            .map(|track| (track.part, track.place(at, 0.0).matrix()))
+            .collect(),
+    });
+    let moments: Vec<Moment> = moments.collect();
+    let least = ways(model, &corners(model), &axes, &moments) + 1;
+    (least * TIMES_FEWER <= count).then_some(worst)
+}
+
+/// How many ways between two moments are enough among these, cut in two as long as one does not fit.
+fn ways(
+    model: &Model,
+    corners: &[Vec<Vec3>],
+    axes: &BTreeMap<usize, Vec3>,
+    moments: &[Moment],
+) -> usize {
+    let [start, looks @ .., end] = moments else {
+        return 0;
+    };
+    if looks.is_empty() || fits(model, corners, axes, start, end, looks).is_none() {
+        return 1;
+    }
+    let half = moments.len() / 2;
+    ways(model, corners, axes, &moments[..=half]) + ways(model, corners, axes, &moments[half..])
+}
+
+/// The place, in the space of a part, that stays where it is while the part turns, the nearest to its
+/// origin, and how far it is from it in metres. None when there is none, or when it is the origin.
+fn axis_of(track: &Track) -> Option<(Vec3, f64)> {
+    let start = track.place(0, 0.0);
+    // The moment where it is turned the most from the start tells the axis the best.
+    let apart = |at: &usize| track.rotations[*at].dot(start.rotation).abs();
+    let most = (0..track.rotations.len()).min_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+    let (one, other) = (start.rotation.as_dquat(), track.rotations[most].as_dquat());
+    let turn = (other * one.inverse()).normalize();
+    let sine = turn.xyz().length();
+    if sine < LEAST_SINE {
+        return None;
+    }
+    let axis = turn.xyz() / sine;
+    let from = start.translation.as_dvec3();
+    let shift = track.translations[most].as_dvec3() - turn * from;
+    let across = shift - axis * axis.dot(shift);
+    // What the turn and the shift leave in its place, then along the axis up to the origin of the part.
+    let still = (across + axis.cross(across) * (turn.w / sine)) / 2.0;
+    let still = still + axis * axis.dot(from - still);
+    let far = still.distance(from);
+    let within = f64::from(TOLERANCE);
+    let own = start.matrix().as_dmat4().inverse().transform_point3(still);
+    let is_still = |at: usize| {
+        let now = track.place(at, 0.0).matrix().as_dmat4();
+        now.transform_point3(own).distance(still) <= within
+    };
+    let is_axis = far > within && (0..track.rotations.len()).all(is_still);
+    is_axis.then(|| (own.as_vec3(), far))
 }
 
 /// What a run changes of the model at rest, other than places, in a few words. None when it changes

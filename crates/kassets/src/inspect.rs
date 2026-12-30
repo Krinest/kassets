@@ -30,6 +30,7 @@ use crate::export;
 use crate::named::Named;
 use crate::output::{self, Code, Failure, bytes, length, shown};
 use crate::script::{self, Row, Script, SettingFacts};
+use crate::tries;
 use crate::variants::{self, Entry, Unread};
 
 #[derive(Args)]
@@ -385,9 +386,12 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         Some(script) => asked.open_script(script)?,
         None => asked.open(&Limits::default())?,
     };
-    let motions = match &script {
-        Some(script) => Some(motions_of(script, &opened, noting)?),
-        None => None,
+    let (motions, long) = match &script {
+        Some(script) => {
+            let (motions, long) = motions_of(script, &opened, noting)?;
+            (Some(motions), long)
+        }
+        None => (None, Vec::new()),
     };
     // Those of the model before its changes: what a variant hides is not gone.
     let places = Places::of(&opened.reading.model);
@@ -444,7 +448,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         made_of = made_of.left(&seen.became);
         became = Some(seen.became);
     }
-    let facts = match &script {
+    let mut facts = match &script {
         Some(script) => {
             // Those of the model as the script gives it: a variant that hides a part moves the others.
             let lines = opened.lines.as_ref().filter(|_| !is_changed);
@@ -452,6 +456,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         }
         None => Facts::of(model, &reading, &opened.folder)?,
     };
+    facts.findings.extend(long);
     // What its export takes, in its one picture when it is laid.
     let laid = picture.as_ref().and_then(|it| it.width.zip(it.height));
     let memory_bytes = match laid {
@@ -511,8 +516,14 @@ pub(crate) fn said(model: &Path) -> String {
     text(&inspect(&asked, false).unwrap())
 }
 
-/// The movements of a script, each noted along its way when `noting`, as the script was run.
-fn motions_of(script: &Script, opened: &Opened, noting: bool) -> Result<Vec<MotionFacts>, Failure> {
+/// The movements of a script, each noted along its way when `noting`, as the script was run, and what
+/// makes one of them long.
+fn motions_of(
+    script: &Script,
+    opened: &Opened,
+    noting: bool,
+) -> Result<(Vec<MotionFacts>, Vec<Finding>), Failure> {
+    let mut long = Vec::new();
     let rest = match (&opened.run_with, noting && !opened.motions.is_empty()) {
         (Some(asked), true) => {
             let made = script.run(asked).map_err(|error| script.failure(error))?;
@@ -525,15 +536,18 @@ fn motions_of(script: &Script, opened: &Opened, noting: bool) -> Result<Vec<Moti
             let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
             let model = &rest.reading.model;
             match note(motion, rest, asked, &Stop::default(), run) {
-                Ok(noted) => NotedFacts {
-                    parts: noted
-                        .tracks
-                        .iter()
-                        .map(|track| model.part_path(track.part))
-                        .collect(),
-                    moments: noted.times.len(),
-                    error: None,
-                },
+                Ok(noted) => {
+                    long.extend(tries::far_pivot(motion, model, &noted));
+                    NotedFacts {
+                        parts: noted
+                            .tracks
+                            .iter()
+                            .map(|track| model.part_path(track.part))
+                            .collect(),
+                        moments: noted.times.len(),
+                        error: None,
+                    }
+                }
                 Err(error) => NotedFacts {
                     parts: Vec::new(),
                     moments: 0,
@@ -550,11 +564,12 @@ fn motions_of(script: &Script, opened: &Opened, noting: bool) -> Result<Vec<Moti
             noted,
         }
     });
-    Ok(facts.collect())
+    let facts = facts.collect();
+    Ok((facts, long))
 }
 
 /// Refuses a file that is meant to be a model and is not named so: nothing reads it as the model it was
-/// meant to be, and nothing renames it.
+/// meant to be, and nothing renames it. A helper is refused too, which gives no model.
 pub(crate) fn not_misnamed(model: &Path) -> Result<(), Failure> {
     let real = fs::canonicalize(model).ok();
     let folder = real.as_deref().and_then(Path::parent);
@@ -562,6 +577,11 @@ pub(crate) fn not_misnamed(model: &Path) -> Result<(), Failure> {
     let right =
         (real.as_ref().zip(folder)).and_then(|(real, folder)| scripts::misnamed(&folder, real));
     let Some(right) = right else {
+        // One that is not there is said by who opens it.
+        if real.is_some() && scripts::is_helper(model) {
+            let what = "a .luau file is a helper, which gives no model: a model is a .kasset file";
+            return Err(Failure::usage_of(model, what));
+        }
         return Ok(());
     };
     let name = right.file_name().unwrap_or_default().to_string_lossy();
