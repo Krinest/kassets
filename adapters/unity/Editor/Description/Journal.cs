@@ -124,6 +124,7 @@ namespace Kassets
                 }
                 open.Add(path);
             }
+            if (paths.Length > 0) Sync();
         }
 
         // The step is done: what it left. It is flushed first: the journal may be taken away before the
@@ -147,6 +148,7 @@ namespace Kassets
                 }
                 Append(path, "after", "\"" + State(full) + "\"");
             }
+            if (open.Count > 0) Sync();
             open.Clear();
         }
 
@@ -161,6 +163,7 @@ namespace Kassets
         {
             if (lines == null) return;
             Write(Done);
+            Sync();
             Hook?.Invoke("done");
         }
 
@@ -213,12 +216,15 @@ namespace Kassets
             Hook?.Invoke("line");
         }
 
+        // The lines of one call are put on the disk at once, before anything that they announce is touched: a
+        // flush is the slow part of a step.
         void Write(string line)
         {
             var bytes = Encoding.UTF8.GetBytes(line + "\n");
             lines.Write(bytes, 0, bytes.Length);
-            lines.Flush(true);
         }
+
+        void Sync() => lines.Flush(true);
 
         // Puts back what an export that was stopped left, then takes the journal away. The files that are as
         // before again are given one after the other, also when the recovery stops in the middle. A file that is neither as before nor as the export left it is somebody's: it is
