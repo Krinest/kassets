@@ -188,6 +188,89 @@ namespace Kassets.Tests
         }
 
         [Test]
+        public void a_base_that_was_lost_comes_back_to_its_variant()
+        {
+            Export.Run(folders);
+            // What the project puts on its variant.
+            var contents = PrefabUtility.LoadPrefabContents(Variant("lamp"));
+            contents.AddComponent<Light>();
+            PrefabUtility.SaveAsPrefabAsset(contents, Variant("lamp"));
+            PrefabUtility.UnloadPrefabContents(contents);
+            var variant = Bytes(Variant("lamp"));
+            var post = Local(Load(Base("lamp")).transform.Find("post").gameObject);
+            Assert.That(AssetDatabase.DeleteAsset(Base("lamp")), "the base is taken away");
+
+            var written = Export.Run(folders).Written;
+
+            Assert.That(written.Where(p => p.StartsWith(Root + "/Prefabs")), Is.Empty);
+            Assert.That(File.Exists(Variant("lamp 2")), Is.False, "no second variant");
+            Assert.That(Bytes(Variant("lamp")), Is.EqualTo(variant));
+            Assert.That(Local(Load(Base("lamp")).transform.Find("post").gameObject), Is.EqualTo(post), "the same ids");
+            Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(Load(Variant("lamp"))), Is.EqualTo(Load(Base("lamp"))));
+            foreach (var name in new[] { "lamp_west", "lamp_east" })
+            {
+                var placed = Load(Base("yard")).transform.Find(name).gameObject;
+                Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(placed), Is.EqualTo(Load(Variant("lamp"))), name);
+                Assert.That(placed.GetComponent<Light>() != null, name + " has what the project added");
+            }
+        }
+
+        [Test]
+        public void a_base_without_its_record_is_named()
+        {
+            Export.Run(folders);
+            var importer = AssetImporter.GetAtPath(Base("lamp"));
+            importer.userData = "";
+            importer.SaveAndReimport();
+            Second();
+            var files = Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(f => f, Bytes);
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(Base("lamp")).And.Contain("parts/lamp").And.Contain("Git"));
+            Assert.That(Directory.GetFiles(Root, "*", SearchOption.AllDirectories), Is.EquivalentTo(files.Keys));
+            foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), "nothing is written: " + pair.Key);
+        }
+
+        [Test]
+        public void a_base_that_was_moved_is_found()
+        {
+            Export.Run(folders);
+            Assert.That(AssetDatabase.MoveAsset(Base("lamp"), Root + "/Kassets/a.prefab"), Is.Empty);
+            Second();
+
+            var written = Export.Run(folders).Written;
+
+            Assert.That(written, Does.Contain(Root + "/Kassets/a.prefab"));
+            Assert.That(File.Exists(Base("lamp")), Is.False, "no second base");
+            Assert.That(written.Where(p => p.StartsWith(Root + "/Prefabs")), Is.Empty);
+            Assert.That(Load(Root + "/Kassets/a.prefab").transform.Find("pole"), Is.Not.Null);
+        }
+
+        [Test]
+        public void a_generated_folder_that_was_moved_makes_no_second_variant()
+        {
+            Export.Run(folders);
+            Assert.That(AssetDatabase.MoveAsset(Root + "/Kassets", Root + "/Moved"), Is.Empty);
+
+            var written = Export.Run(folders).Written;
+
+            Assert.That(written.Where(p => p.EndsWith(".prefab") || p.EndsWith(".prefab.meta")), Is.Empty);
+            Assert.That(AssetDatabase.AssetPathToGUID(Root + "/Moved"), Is.EqualTo(Ids.Guid("folder", Root + "/Kassets")), "the folder that was moved keeps its guid");
+        }
+
+        [Test]
+        public void a_guid_that_another_file_has_is_refused()
+        {
+            Export.Run(folders);
+
+            var e = Assert.Throws<Build.Error>(() => new Disk().Meta(Variant("lamp 2"), Ids.Guid("variant", "parts/lamp")));
+
+            Assert.That(e.Message, Does.Contain(Variant("lamp")).And.Contain(Variant("lamp 2")));
+            Assert.That(File.Exists(Variant("lamp 2") + ".meta"), Is.False);
+        }
+
+        [Test]
         public void the_same_build_writes_nothing()
         {
             Export.Run(folders);
