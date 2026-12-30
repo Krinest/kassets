@@ -488,6 +488,11 @@ impl<'a> Building<'a> {
         let seen = as_seen(&cut.model, looks, ran.folder, &Limits::default())?;
         let (mut model, mut lost) = (seen.model, seen.lost);
         let mut held: Vec<(String, String, String)> = Vec::with_capacity(model.materials.len());
+        // How many looks each material of the script has here.
+        let mut faces: HashMap<Option<usize>, usize> = HashMap::new();
+        for origin in &seen.origins {
+            *faces.entry(origin.of).or_default() += 1;
+        }
         for (index, origin) in seen.origins.iter().enumerate() {
             let whole = origin.of.map(|material| cut.materials[material]);
             let (mut id, mut name) = match whole {
@@ -508,7 +513,7 @@ impl<'a> Building<'a> {
                     id.push_str(&format!("~{}", encoded_path(variant)));
                     name.push_str(&format!(", {variant}"));
                 }
-                if !origin.is_usual && origin.part > 0 {
+                if faces[&origin.of] > 1 && !origin.is_usual && origin.part > 0 {
                     let part = &cutting.identities[cut.parts[origin.part]];
                     id.push_str(&format!("~{part}"));
                     name.push_str(&format!(", {part}"));
