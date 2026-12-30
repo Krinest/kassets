@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -14,11 +15,11 @@ namespace Kassets
     // What the files of the project were before an export touched them, so that one that is stopped is
     // put back (docs/unity.md). In Kassets/Recovery, beside Assets: a copy of each file that was there,
     // "<rank>.before", and the journal, one line of JSON for each thing said:
-    //   {"kassets_recovery":1}                 the first line
-    //   {"path":"Assets/a","before":STATE}     the file is about to change for the first time
-    //   {"path":"Assets/a","again":true}       it is about to change once more
-    //   {"path":"Assets/a","after":STATE}      it was written
-    // A STATE is "nothing", "folder", or the SHA-256 of the bytes. Each line is on the disk before what
+    //   {"kassets_recovery":1}                           the first line
+    //   {"path":"Assets/a","before":STATE,"at":TIME}     the file is about to change for the first time
+    //   {"path":"Assets/a","again":true,"at":TIME}       it is about to change once more
+    //   {"path":"Assets/a","after":STATE,"at":TIME}      it was written
+    // A STATE is "nothing", "folder", or the SHA-256 of the bytes. A TIME is in UTC, in ISO 8601. Each line is on the disk before what
     // it announces, so a line that is cut announces nothing that was done.
     public sealed class Journal : IDisposable
     {
@@ -31,17 +32,22 @@ namespace Kassets
         const string WaysOut = "No export starts until this is settled: put the files back from Git and take " + Folder
             + " away, or take " + Folder + " away to keep what is there";
         const string Linked = Folder + " goes through a link: what is elsewhere is neither read nor written. Put a folder in the place of the link, then export again";
-        // How far from the last line of the journal the time of a file still says that the export wrote it.
-        const double Seconds = 60;
+        // The time of a file says that the export wrote it from this long before the line of the file, since
+        // some disks round their times, to this long after the last line of the journal.
+        const double SecondsBefore = 2, SecondsAfter = 60;
 
         // Called after each write of the journal and of the recovery, with its kind: the tests stop there.
         internal static Action<string> Hook = null;
+        // The tests set it.
+        internal static Func<DateTime> Clock = () => DateTime.UtcNow;
 
         sealed class Entry
         {
             // Left is null until the file was written once.
             public string Path, Before, Left;
             public bool Open;
+            // When it was last said that it was about to change.
+            public DateTime At;
             // The name of its copy.
             public int Rank;
         }
@@ -153,7 +159,8 @@ namespace Kassets
         {
             var line = new StringBuilder("{\"path\":");
             Record.Quote(line, path);
-            Append(line.Append(",\"").Append(what).Append("\":").Append(value).Append('}').ToString());
+            Append(line.Append(",\"").Append(what).Append("\":").Append(value)
+                .Append(",\"at\":\"").Append(Clock().ToString("o", CultureInfo.InvariantCulture)).Append("\"}").ToString());
         }
 
         void Append(string line)
@@ -172,9 +179,10 @@ namespace Kassets
             if (!Directory.Exists(At(root, Folder))) return new List<string>();
             if (ThroughLink(root, Folder)) throw new Build.Error(Linked);
             List<Entry> entries;
+            DateTime last;
             try
             {
-                entries = Read(root);
+                entries = Read(root, out last);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
@@ -185,7 +193,7 @@ namespace Kassets
                 string why;
                 try
                 {
-                    why = PutBack(root, entries, entries[i]);
+                    why = PutBack(root, entries, entries[i], last);
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
@@ -208,13 +216,13 @@ namespace Kassets
         }
 
         // Null when the file is as it was before the export, or why it is not.
-        static string PutBack(string root, List<Entry> entries, Entry entry)
+        static string PutBack(string root, List<Entry> entries, Entry entry, DateTime last)
         {
             const string changed = "was changed by something else since";
             var full = At(root, entry.Path);
             var now = State(full);
             if (now == entry.Before) return null;
-            if (now != entry.Left && !(entry.Open && InTheMiddle(root, entries, entry, now))) return changed;
+            if (now != entry.Left && !(entry.Open && InTheMiddle(root, entries, entry, last, now))) return changed;
             if (now == AFolder)
             {
                 if (entry.Before != Nothing || Directory.EnumerateFileSystemEntries(full).Any()) return "holds what the export did not put there";
@@ -236,9 +244,10 @@ namespace Kassets
         }
 
         // The export was stopped before it said what it left of this file: is what is there of its hand?
-        // Only the time tells. It wrote the file right after the last line of the journal; at any other
-        // time, somebody may have, and is asked.
-        static bool InTheMiddle(string root, List<Entry> entries, Entry entry, string now)
+        // Only the time tells. It wrote the file between the line that announced it and a moment after the
+        // last one; at any other time, somebody may have, and is asked. The times are those of the lines:
+        // the one of the file of the journal is lost when the project is copied.
+        static bool InTheMiddle(string root, List<Entry> entries, Entry entry, DateTime last, string now)
         {
             var full = At(root, entry.Path);
             if (now == AFolder) return true;
@@ -246,7 +255,8 @@ namespace Kassets
             if (now == Nothing) return Directory.Exists(Path.GetDirectoryName(full));
             // Unity makes the .meta that a new file misses, at its start too: it goes with that file.
             if (entry.Before == Nothing && entries.Any(e => e.Before == Nothing && e.Path + ".meta" == entry.Path)) return true;
-            return Math.Abs((File.GetLastWriteTimeUtc(full) - File.GetLastWriteTimeUtc(At(root, Lines))).TotalSeconds) <= Seconds;
+            var written = File.GetLastWriteTimeUtc(full);
+            return (entry.At - written).TotalSeconds <= SecondsBefore && (written - last).TotalSeconds <= SecondsAfter;
         }
 
         // The journal goes first: without it, nothing is to be put back. Then only what the package made:
@@ -279,8 +289,10 @@ namespace Kassets
         }
 
         // The journal is read as a file from elsewhere: it says what is written over and taken away.
-        static List<Entry> Read(string root)
+        // Last is the time of its last line.
+        static List<Entry> Read(string root, out DateTime last)
         {
+            last = default;
             var entries = new List<Entry>();
             if (!File.Exists(At(root, Lines))) return entries;
             var bytes = File.ReadAllBytes(At(root, Lines));
@@ -305,12 +317,16 @@ namespace Kassets
                 if (i == 0)
                 {
                     if (!(line.TryGetValue("kassets_recovery", out var v) && v is double version)) throw Bad("this is not what the package writes");
-                    if (version != Version) throw Bad("version " + version.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", this package reads version " + Version + ". Update the package to put back the export that was stopped");
+                    if (version != Version) throw Bad("version " + version.ToString(CultureInfo.InvariantCulture) + ", this package reads version " + Version + ". Update the package to put back the export that was stopped");
                     continue;
                 }
                 if (!(line.TryGetValue("path", out var p) && p is string path)) throw Bad("this is not what the package writes");
                 var wrong = Wrong(root, path);
                 if (wrong != null) throw Bad("\"" + path + "\" " + wrong);
+                if (!(line.TryGetValue("at", out var a) && a is string text
+                    && DateTime.TryParseExact(text, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) && at.Kind == DateTimeKind.Utc))
+                    throw Bad("its time is not one that the package writes");
+                last = at;
                 byPath.TryGetValue(path, out var entry);
                 if (line.TryGetValue("after", out var after))
                 {
@@ -333,6 +349,7 @@ namespace Kassets
                 }
                 else if (entry == null || entry.Open || !line.ContainsKey("again")) throw Bad("this is not what the package writes");
                 entry.Open = true;
+                entry.At = at;
                 opened++;
             }
             return entries;
