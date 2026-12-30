@@ -369,7 +369,15 @@ fn place(part: &Part) -> Result<Object<String, Value>, WriteError> {
         if moved != Vec3::ZERO {
             node.insert("translation".into(), json!(moved.to_array()));
         }
-        let size = Vec3::new(x.x, y.y, z.z);
+        let mut size = Vec3::new(x.x, y.y, z.z);
+        // Two sizes below 0 are half a turn around the third axis. An engine would keep them as they are
+        // written, and give a mirror to a collider that is put under the part.
+        let below = size.cmplt(Vec3::ZERO);
+        if below.bitmask().count_ones() == 2 {
+            let around = Vec3::select(below, Vec3::ZERO, Vec3::ONE);
+            node.insert("rotation".into(), json!(around.extend(0.0).to_array()));
+            size = size.abs();
+        }
         if size != Vec3::ONE {
             node.insert("scale".into(), json!(size.to_array()));
         }
