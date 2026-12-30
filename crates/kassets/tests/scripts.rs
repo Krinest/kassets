@@ -395,6 +395,7 @@ fn a_luau_that_makes_a_model_says_to_rename_it() {
 
     for command in [
         &["inspect", "chair.luau"][..],
+        &["inspect", "chair.luau", "--set", "width=1"],
         &["render", "chair.luau", "--output", "chair.png"],
         &["validate", "chair.luau"],
         &["export", "chair.luau"],
