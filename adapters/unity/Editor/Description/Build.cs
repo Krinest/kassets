@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: MIT
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+namespace Kassets
+{
+    // A node of an output, in the space of Kassets: metres, right-handed, Y up, the front towards +Z.
+    public sealed class Node
+    {
+        public string Id, Parent, Name, Kind, Output, Role;
+        public double[] Position, Rotation, Scale;
+        // The path of its node in the FBX of the output, and its materials in the order of that file.
+        public string MeshNode;
+        public List<string> Materials;
+    }
+
+    public sealed class Output
+    {
+        public string Id, Name, File, Model;
+        public List<Node> Nodes = new List<Node>();
+
+        // The nodes, each after its parent, the children in the order of the description.
+        public IEnumerable<Node> Ordered()
+        {
+            var children = Nodes.Where(n => n.Parent != null).ToLookup(n => n.Parent);
+            var stack = new Stack<Node>(new[] { Nodes.Single(n => n.Parent == null) });
+            while (stack.Count > 0)
+            {
+                var node = stack.Pop();
+                yield return node;
+                foreach (var child in children[node.Id].Reverse()) stack.Push(child);
+            }
+        }
+    }
+
+    public sealed class MaterialEntry
+    {
+        public string Id, Name, Transparency;
+        public double[] Color, Emissive;
+        public double Metallic, Roughness;
+        public double? Cutoff;
+        public bool DoubleSided;
+        public string ColorMap, NormalMap, EmissiveMap;
+    }
+
+    public sealed class Picture
+    {
+        public string Id, File, Holds;
+    }
+
+    // The neutral description of a build, as `ka export` writes it: index.json, then a file for each
+    // output. It is a file from elsewhere: whatever is wrong in it is said in one sentence, and nothing
+    // of it is used. A field that is not known is passed over.
+    public sealed class Build
+    {
+        public const int Version = 1;
+        public const long MaxBytes = 64L << 20;
+        public const int MaxNodes = 200000;
+
+        public string Folder;
+        public List<Output> Outputs = new List<Output>();
+        public List<MaterialEntry> Materials = new List<MaterialEntry>();
+        public List<Picture> Pictures = new List<Picture>();
+
+        public sealed class Error : Exception
+        {
+            public Error(string message) : base(message) { }
+        }
+
+        public static Build Read(string folder)
+        {
+            var index = Path.Combine(folder, "index.json");
+            if (!System.IO.File.Exists(index))
+                throw new Error(index + " is not there: no build was made there, or the last one was stopped before its end. Run ka export again");
+            var build = new Build { Folder = folder };
+            var root = Object(Parse(index), "index.json");
+            CheckVersion(root, "index.json");
+            var outputs = new HashSet<string>();
+            var materials = new HashSet<string>();
+            var pictures = new HashSet<string>();
+            foreach (var o in List(root, "outputs", "index.json"))
+            {
+                var entry = Object(o, "index.json: an output");
+                var output = new Output { Id = Text(entry, "id", "index.json: an output"), File = Text(entry, "file", "index.json: an output") };
+                if (!outputs.Add(output.Id)) throw new Error("index.json: the output \"" + output.Id + "\" is given twice");
+                CheckFile(folder, output.File, "index.json: the output \"" + output.Id + "\"", ".json");
+                build.Outputs.Add(output);
+            }
+            foreach (var m in List(root, "materials", "index.json"))
+            {
+                var e = Object(m, "index.json: a material");
+                var where = "index.json: the material \"" + Text(e, "id", "index.json: a material") + "\"";
+                if (!materials.Add(Text(e, "id", where))) throw new Error(where + " is given twice");
+                var maps = e.TryGetValue("maps", out var mapsValue) && mapsValue != null ? Object(mapsValue, where + ", its maps") : new Dictionary<string, object>();
+                build.Materials.Add(new MaterialEntry
+                {
+                    Id = Text(e, "id", where),
+                    Name = Text(e, "name", where),
+                    Color = Numbers(e, "color", 4, where),
+                    Metallic = Number(e, "metallic", where),
+                    Roughness = Number(e, "roughness", where),
+                    Emissive = Numbers(e, "emissive", 3, where),
+                    Transparency = Text(e, "transparency", where),
+                    Cutoff = e.TryGetValue("cutoff", out var cutoff) && cutoff != null ? Number(e, "cutoff", where) : (double?)null,
+                    DoubleSided = e.TryGetValue("double_sided", out var sided) && sided is bool b && b,
+                    ColorMap = OptionalText(maps, "color", where),
+                    NormalMap = OptionalText(maps, "normal", where),
+                    EmissiveMap = OptionalText(maps, "emissive", where),
+                });
+            }
+            foreach (var p in List(root, "pictures", "index.json"))
+            {
+                var e = Object(p, "index.json: a picture");
+                var where = "index.json: the picture \"" + Text(e, "id", "index.json: a picture") + "\"";
+                var picture = new Picture { Id = Text(e, "id", where), File = Text(e, "file", where), Holds = Text(e, "holds", where) };
+                if (picture.Holds != "color" && picture.Holds != "normal" && picture.Holds != "data")
+                    throw new Error(where + ": it holds \"" + picture.Holds + "\", which is none of color, normal and data");
+                if (!pictures.Add(picture.Id)) throw new Error(where + " is given twice");
+                CheckFile(folder, picture.File, where, ".png", ".jpg", ".jpeg");
+                build.Pictures.Add(picture);
+            }
+            foreach (var m in build.Materials)
+                foreach (var map in new[] { m.ColorMap, m.NormalMap, m.EmissiveMap })
+                    if (map != null && !pictures.Contains(map))
+                        throw new Error("index.json: the material \"" + m.Id + "\" uses the picture \"" + map + "\", which is not in the build");
+            var seen = new HashSet<string>();
+            foreach (var output in build.Outputs)
+            {
+                ReadOutput(build, output, materials);
+                foreach (var node in output.Nodes.Where(n => n.Output != null))
+                    if (!seen.Contains(node.Output))
+                        throw new Error(output.File + ": \"" + node.Id + "\" places \"" + node.Output + "\", which "
+                            + (node.Output == output.Id ? "is its own output"
+                                : outputs.Contains(node.Output) ? "comes after it in index.json" : "is not in the build"));
+                seen.Add(output.Id);
+            }
+            return build;
+        }
+
+        static void ReadOutput(Build build, Output output, HashSet<string> materials)
+        {
+            var where = output.File;
+            var root = Object(Parse(Path.Combine(build.Folder, output.File)), where);
+            CheckVersion(root, where);
+            if (Text(root, "id", where) != output.Id)
+                throw new Error(where + ": its id is \"" + Text(root, "id", where) + "\", index.json says \"" + output.Id + "\"");
+            output.Name = Text(root, "name", where);
+            output.Model = OptionalText(root, "model", where);
+            if (output.Model != null) CheckFile(build.Folder, output.Model, where + ": the model", ".fbx");
+            var nodes = List(root, "nodes", where);
+            if (nodes.Count > MaxNodes) throw new Error(where + ": more than " + MaxNodes + " nodes");
+            var byId = new Dictionary<string, Node>();
+            foreach (var n in nodes)
+            {
+                var e = Object(n, where + ": a node");
+                var id = Text(e, "id", where + ": a node");
+                var at = where + ": the node \"" + id + "\"";
+                var node = new Node
+                {
+                    Id = id,
+                    Parent = OptionalText(e, "parent", at),
+                    Name = Text(e, "name", at),
+                    Kind = Text(e, "kind", at),
+                    Role = OptionalText(e, "role", at),
+                    Position = Numbers(e, "position", 3, at),
+                    Rotation = Numbers(e, "rotation", 4, at),
+                    Scale = Numbers(e, "scale", 3, at),
+                };
+                if (node.Scale.Any(s => s < 0)) throw new Error(at + ": a size below 0");
+                if (Math.Abs(Math.Sqrt(node.Rotation.Sum(r => r * r)) - 1) > 0.01) throw new Error(at + ": its rotation is no turn, its length is not 1");
+                switch (node.Kind)
+                {
+                    case "part":
+                        if (e.TryGetValue("mesh", out var mesh) && mesh != null)
+                        {
+                            var m = Object(mesh, at + ", its mesh");
+                            node.MeshNode = Text(m, "node", at + ", its mesh");
+                            node.Materials = List(m, "materials", at + ", its mesh").Select(x => x as string ?? throw new Error(at + ": a material of its mesh is not a text")).ToList();
+                            foreach (var material in node.Materials)
+                                if (!materials.Contains(material))
+                                    throw new Error(at + ": the material \"" + material + "\" is not in index.json");
+                            if (output.Model == null) throw new Error(at + ": it has a mesh, and the output has no model");
+                        }
+                        break;
+                    case "occurrence":
+                        node.Output = Text(e, "output", at);
+                        break;
+                    case "point":
+                    case "volume":
+                        break;
+                    default:
+                        throw new Error(at + ": its kind \"" + node.Kind + "\" is none of part, point, volume and occurrence");
+                }
+                if (byId.ContainsKey(node.Id)) throw new Error(at + ": the id is given twice");
+                byId[node.Id] = node;
+                output.Nodes.Add(node);
+            }
+            var roots = output.Nodes.Where(x => x.Parent == null).ToList();
+            if (roots.Count != 1) throw new Error(where + ": " + roots.Count + " nodes have no parent, one is needed");
+            if (roots[0].Kind != "part") throw new Error(where + ": the root is a " + roots[0].Kind + ", not a part");
+            if (roots[0].Id != "") throw new Error(where + ": the id of the root is \"" + roots[0].Id + "\", it is always empty");
+            foreach (var node in output.Nodes.Where(x => x.Parent != null))
+                if (!byId.ContainsKey(node.Parent))
+                    throw new Error(where + ": the parent \"" + node.Parent + "\" of \"" + node.Id + "\" is not there");
+            if (output.Ordered().Count() != output.Nodes.Count)
+                throw new Error(where + ": some nodes are not under the root");
+            foreach (var node in output.Nodes.Where(x => x.Parent != null))
+                if (byId[node.Parent].Kind == "occurrence")
+                    throw new Error(where + ": \"" + node.Id + "\" is under an occurrence, which holds nothing of this output");
+        }
+
+        // A file that the build names is copied in the project of Unity, which compiles a script it finds
+        // there: only the kinds that are expected are taken, and only from the folder of the build.
+        static void CheckFile(string folder, string file, string where, params string[] extensions)
+        {
+            var steps = file.Split('/');
+            if (steps.Any(s => s.Length == 0 || s == "." || s == "..") || file.Any(c => char.IsControl(c) || c == '\\' || c == ':'))
+                throw new Error(where + ": \"" + file + "\" is no path inside the build");
+            if (!extensions.Any(e => file.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
+                throw new Error(where + ": \"" + file + "\" is no " + string.Join(", ", extensions.Take(extensions.Length - 1)) + (extensions.Length > 1 ? " or " : "") + extensions.Last());
+            var path = folder;
+            foreach (var step in steps)
+            {
+                path = Path.Combine(path, step);
+                if (!System.IO.File.Exists(path) && !Directory.Exists(path)) throw new Error(where + ": \"" + file + "\" is not there");
+                if ((System.IO.File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new Error(where + ": \"" + file + "\" goes through a link, and Kassets writes none");
+            }
+            if (!System.IO.File.Exists(path)) throw new Error(where + ": \"" + file + "\" is not there");
+        }
+
+        static object Parse(string path)
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) throw new Error(path + " is not there");
+            if (info.Length > MaxBytes) throw new Error(path + " is larger than " + (MaxBytes >> 20) + " MB: it is no description");
+            try
+            {
+                return Json.Parse(System.IO.File.ReadAllText(path));
+            }
+            catch (Json.Error e)
+            {
+                throw new Error(path + ", " + e.Message);
+            }
+        }
+
+        static void CheckVersion(Dictionary<string, object> root, string where)
+        {
+            var version = Number(root, "version", where);
+            if (version != Version)
+                throw new Error(where + ": version " + version.ToString(CultureInfo.InvariantCulture) + ", this package reads version " + Version + ". Update the package, or Kassets");
+        }
+
+        static Dictionary<string, object> Object(object value, string where) =>
+            value as Dictionary<string, object> ?? throw new Error(where + " is not an object");
+
+        static List<object> List(Dictionary<string, object> e, string name, string where) =>
+            e.TryGetValue(name, out var v) && v is List<object> l ? l : throw new Error(where + ": \"" + name + "\" is not a list");
+
+        static string Text(Dictionary<string, object> e, string name, string where) =>
+            e.TryGetValue(name, out var v) && v is string s ? s : throw new Error(where + ": \"" + name + "\" is not a text");
+
+        static string OptionalText(Dictionary<string, object> e, string name, string where)
+        {
+            if (!e.TryGetValue(name, out var v) || v == null) return null;
+            return v as string ?? throw new Error(where + ": \"" + name + "\" is not a text");
+        }
+
+        static double Number(Dictionary<string, object> e, string name, string where) =>
+            e.TryGetValue(name, out var v) && v is double d ? Single(d, name, where) : throw new Error(where + ": \"" + name + "\" is not a number");
+
+        // Unity keeps its numbers in single precision, where this one would be infinite.
+        static double Single(double value, string name, string where) =>
+            float.IsInfinity((float)value) ? throw new Error(where + ": \"" + name + "\" is too large") : value;
+
+        static double[] Numbers(Dictionary<string, object> e, string name, int count, string where)
+        {
+            if (!e.TryGetValue(name, out var v) || !(v is List<object> l) || l.Count != count || !l.All(x => x is double))
+                throw new Error(where + ": \"" + name + "\" is not " + count + " numbers");
+            return l.Cast<double>().Select(x => Single(x, name, where)).ToArray();
+        }
+    }
+}

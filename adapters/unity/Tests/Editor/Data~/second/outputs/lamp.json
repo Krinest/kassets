@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "parts/lamp",
+  "name": "lamp",
+  "source": { "script": "lamp", "variant": null, "settings": {}, "detail": "fine" },
+  "model": "models/lamp.fbx",
+  "nodes": [
+    { "id": "", "parent": null, "name": "lamp", "label": null, "kind": "part",
+      "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
+    { "id": "post", "parent": "", "name": "pole", "label": null, "kind": "part",
+      "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+      "mesh": { "node": "lamp/pole", "materials": ["steel"] } },
+    { "id": "head", "parent": "", "name": "head", "label": null, "kind": "part",
+      "position": [0, 3.1, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+      "mesh": { "node": "lamp/head", "materials": ["glass"] } },
+    { "id": "light", "parent": "", "name": "light", "label": null, "kind": "point", "role": null,
+      "position": [0, 3, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] }
+  ],
+  "movements": []
+}
