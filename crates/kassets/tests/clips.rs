@@ -807,3 +807,26 @@ return ka.model({
         "2 movements are left out, of door.luau: a model does not write those of what it places";
     assert_eq!(said.matches(line).count(), 1, "{said}");
 }
+
+/// What the script reads at a moment of a movement alone is in the record: the export is out of date
+/// when it changes.
+#[test]
+fn what_a_moment_reads_is_in_the_record() {
+    let script = "\
+return ka.model({
+	version = 1,
+	settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+	motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
+	clips = 'file',
+	make = function(s)
+		local away = if s.open > 0 then require('./away') else 0
+		return ka.part('frame', { ka.part('lid', { ka.box(1, 0.1, 1) }):move(0, away * s.open, 0) })
+	end,
+})
+";
+    let workshop = Workshop::new(&[("lid.luau", script), ("away.luau", "return 0.01\n")]);
+    let (_, output) = workshop.export("lid.luau", &[]);
+    let record = document(&output)["record"].as_str().unwrap().to_owned();
+    let record = fs::read_to_string(workshop.at(&record)).unwrap();
+    assert!(record.contains("away.luau"), "{record}");
+}

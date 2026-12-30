@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::against::{Against, Way};
 use crate::asked::{Asked, Making, Opened};
+use crate::clips;
 use crate::export;
 use crate::inspect::counted;
 use crate::named::Named;
@@ -612,7 +613,9 @@ fn pose(
     let (rest, _) = script
         .run(run_with)
         .map_err(|error| script.failure(error))?;
-    let noted = export::noted(asked, script, (&rest, run_with), motion)?;
+    let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
+    let noted = clips::noted_of(motion, &rest, run_with, run);
+    let noted = noted.map_err(|why| export::not_noted(asked, &why))?;
     let places: Vec<_> = noted.at(at).collect();
     let moment = Moment {
         name: motion.name.clone(),

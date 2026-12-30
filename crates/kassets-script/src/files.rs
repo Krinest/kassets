@@ -36,6 +36,14 @@ impl Files {
         scripts.chain(others).chain(&self.models)
     }
 
+    /// What was read and what was not found, after `before`, each once.
+    pub fn after(&self, mut before: Vec<PathBuf>) -> Vec<PathBuf> {
+        for file in self.read().chain(&self.missing) {
+            add(&mut before, file);
+        }
+        before
+    }
+
     /// With those of another run of the same script.
     pub fn also(&mut self, other: &Self) {
         for file in &other.scripts {

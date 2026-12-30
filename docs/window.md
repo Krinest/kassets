@@ -619,7 +619,8 @@ closes.
   `chair.glb is Light today` says that the file it replaces is of the other.
 - **What the file will not hold** of what is seen is said beside the button, before, and in the message, after. So are [the
   labels](assemblies.md#the-label), in the sentence of `ka export`, when a part that is written has one. What several files
-  lose alike is said once.
+  lose alike is said once. The [movements](movements.md#the-clips-of-an-export) that a file does not hold are said in the
+  message: a script that asks for clips has them in its GLB, as with `ka export`.
 
 The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
 when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is

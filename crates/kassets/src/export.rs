@@ -6,19 +6,20 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use kassets_core::export::{self, Seen};
 use kassets_core::exports::{
-    self, Checked, Export, ExportError, Exports, Inputs, KeptError, Listed, Origin, Place, Written,
+    self, Checked, Export, ExportError, Exports, Inputs, KeptError, Listed, Origin, Place, ToWrite,
+    Written,
 };
 use kassets_core::facts::{self, Facts};
 use kassets_core::glb::{self, WriteError};
-use kassets_core::motions::{Clip, Motion, Noted};
+use kassets_core::motions::Clip;
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
 use kassets_core::{Finding, Folder, Limits, changes::Places, fbx, is_fbx, is_model, zones};
-use kassets_script::motions::{Unnoted, note};
-use kassets_script::{Shown, Stop};
+use kassets_script::Shown;
 use serde::Serialize;
 
 use crate::asked::{Asked, Making, Opened};
+use crate::clips::{self, Clips, Unwritten};
 use crate::inspect::counted;
 use crate::named::{ENDING, Named};
 use crate::output::{self, Code, Failure, shown};
@@ -115,7 +116,8 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         trial: false,
     };
     let opened = asked.open_script(&script)?;
-    let made = Made::of(&exports, &asked, (&script, &opened))?;
+    let to_fbx = options.to.as_deref().is_some_and(is_fbx);
+    let made = Made::of(&exports, &asked, (&script, &opened), to_fbx)?;
     // With a table that is not understood, a model that has volumes is refused: as points, they would
     // be lost.
     let volumes = exports.volumes_of(&made.seen.model);
@@ -134,8 +136,6 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
     let mut lost = made.lost.clone();
     let mut parts_gone = Vec::new();
     let (file, record, is_unchanged) = if let (Some(None), Some(to)) = (&to, &options.to) {
-        let (clips, not_clips) = clips_of(&asked, (&script, &opened), &made.seen, is_fbx(to))?;
-        lost.extend(not_clips);
         let written = if is_fbx(to) {
             fbx::write_beside(&made.seen.model, to, false, volumes, &made.beside)
         } else {
@@ -143,7 +143,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
                 volumes,
                 ..glb::Options::default()
             };
-            glb::write_beside(&made.seen.model, to, &options, &made.beside, &clips)
+            glb::write_beside(&made.seen.model, to, &options, &made.beside, &made.clips)
         };
         let written = written.map_err(|error| refused(to, &ExportError::Model(error)))?;
         lost.extend(written.lost);
@@ -161,11 +161,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         };
         let target = exports.target(&made.origin, &file, is_named);
         let (at, before) = target.map_err(|error| refused(Path::new(&file), &error))?;
-        let is_fbx = is_fbx(Path::new(&at));
-        let (clips, not_clips) = clips_of(&asked, (&script, &opened), &made.seen, is_fbx)?;
-        lost.extend(not_clips);
-        let model = (&made.seen.model, &made.beside[..], &clips[..]);
-        let written = exports.write_moving(&made.origin, &at, before.as_ref(), model);
+        let written = exports.write_moving(&made.origin, &at, before.as_ref(), made.to_write());
         let written = written.map_err(|error| refused(Path::new(&file), &error))?;
         let Written {
             export,
@@ -204,7 +200,8 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         (None, _) => format!("{}: written\n", shown(&file)),
     };
     if !opened.clips && !opened.motions.is_empty() {
-        line.push_str(NO_CLIPS);
+        line.push_str(clips::NONE_ASKED);
+        line.push('\n');
     }
     if !json {
         return Ok(output::print(&line, Code::Done));
@@ -222,91 +219,6 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
     Ok(output::print_document(&report, Code::Done))
 }
 
-/// Said of a script that declares movements and asks for no clip.
-const NO_CLIPS: &str = "its movements are not written: clips = \"file\" in ka.model writes them\n";
-
-/// The movements of a script that asks for its clips, each noted from the model as it was asked, of
-/// the parts that it became in its file, and what is said of them. An FBX holds none yet, and it is
-/// said. One that is refused refuses the export.
-fn clips_of(
-    asked: &Asked,
-    (script, opened): (&Script, &Opened),
-    seen: &Seen,
-    is_fbx: bool,
-) -> Result<(Vec<Clip>, Vec<String>), Failure> {
-    let Some(run_with) = opened.run_with.as_ref().filter(|_| opened.clips) else {
-        return Ok((Vec::new(), Vec::new()));
-    };
-    if is_fbx {
-        let what = "the movements are not written in an FBX yet: a GLB holds them as clips";
-        return Ok((Vec::new(), vec![what.to_owned()]));
-    }
-    let (rest, _) = script
-        .run(run_with)
-        .map_err(|error| script.failure(error))?;
-    let mut clips = Vec::with_capacity(opened.motions.len());
-    for motion in &opened.motions {
-        let noted = noted(asked, script, (&rest, run_with), motion)?;
-        clips.push(Clip {
-            name: motion.name.clone(),
-            noted: noted.of_parts(&seen.became),
-        });
-    }
-    Ok((clips, Vec::new()))
-}
-
-/// A movement of a script, noted from `rest`, the model that it made with `run_with`. One that is
-/// refused is an error of the model, with its sentence.
-pub(crate) fn noted(
-    asked: &Asked,
-    script: &Script,
-    (rest, run_with): (&kassets_script::Made, &kassets_script::Asked),
-    motion: &Motion,
-) -> Result<Noted, Failure> {
-    let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
-    let noted = note(motion, rest, run_with, &Stop::default(), run);
-    noted.map_err(|error| {
-        let what = match error {
-            Unnoted::Run { with, error } => {
-                let name = &motion.name;
-                format!("the movement {name} gives no model with {with}: {error}")
-            }
-            other => other.to_string(),
-        };
-        Failure::of_kind(Code::ModelErrors, "motion_refused", Some(asked.model), what)
-    })
-}
-
-/// The movements of the models that a script places, which its file does not hold: how many, once
-/// for each model.
-fn left_out(opened: &Opened) -> Vec<String> {
-    let mut counted: Vec<(&Path, Option<u32>, usize)> = Vec::new();
-    for source in &opened.made_of.sources {
-        let (script, line) = (&*source.script, source.line);
-        let is_own = line.is_none() && script == opened.real.as_path();
-        let is_said = counted.iter().any(|it| (it.0, it.1) == (script, line));
-        if source.motions > 0 && !is_own && !is_said {
-            counted.push((script, line, source.motions));
-        }
-    }
-    let lines = counted.into_iter().map(|(script, line, count)| {
-        let script = facts::relative(&opened.folder, script);
-        let model = match line {
-            Some(line) => format!("{script}:{line}"),
-            None => script,
-        };
-        let are = if count == 1 {
-            "movement is"
-        } else {
-            "movements are"
-        };
-        format!(
-            "{count} {are} left out, of {model}: a model does not write those of what it places"
-        )
-    });
-    lines.collect()
-}
-
 /// The script and the line that made a part of the model, before its changes, when they are known.
 fn line_of(opened: &Opened, part: usize) -> Option<(PathBuf, u32)> {
     let lines = opened.lines.as_ref()?;
@@ -322,6 +234,8 @@ struct Made {
     seen: Seen,
     /// What goes beside the file: the distances of one picture.
     beside: Beside,
+    /// None in an FBX, which does not hold them yet.
+    clips: Vec<Clip>,
     findings: Vec<Finding>,
     lost: Vec<String>,
 }
@@ -332,6 +246,7 @@ impl Made {
         exports: &Exports,
         asked: &Asked,
         (script, opened): (&Script, &Opened),
+        to_fbx: bool,
     ) -> Result<Self, Failure> {
         let settings = asked.making.given(&opened.settings);
         let detail = asked.making.detail();
@@ -340,9 +255,15 @@ impl Made {
         let runs = Runs::of((opened.picture, &opened.sharing), detail, run);
         let files: Vec<PathBuf> = opened.used.iter().chain(&opened.missing).cloned().collect();
         let files = match &runs {
-            Some(runs) => runs.files_after(&files),
+            Some(runs) => runs.files.after(files),
             None => files,
         };
+        // So are the movements that it writes.
+        let clips = match &opened.run_with {
+            Some(run_with) if opened.clips && !to_fbx => clips_of(asked, script, run_with)?,
+            _ => Clips::default(),
+        };
+        let files = clips.files.after(files);
         let inputs = Inputs {
             script: &opened.real,
             variant: opened.variant.as_ref(),
@@ -379,15 +300,48 @@ impl Made {
             }
         };
         let mut lost = seen.lost.clone();
-        lost.extend(left_out(opened));
+        lost.extend(clips::left_out(
+            &opened.made_of,
+            &opened.real,
+            &opened.folder,
+        ));
+        if opened.clips && to_fbx {
+            lost.push(clips::NOT_IN_FBX.to_owned());
+        }
         Ok(Self {
             origin,
             lost,
+            clips: clips.in_file(&seen.became),
             seen,
             beside,
             findings,
         })
     }
+
+    fn to_write(&self) -> ToWrite<'_> {
+        (&self.seen.model, &self.beside, &self.clips)
+    }
+}
+
+/// The movements of a script, noted from its model as it was asked. One that is refused refuses the
+/// export.
+fn clips_of(
+    asked: &Asked,
+    script: &Script,
+    run_with: &kassets_script::Asked,
+) -> Result<Clips, Failure> {
+    let run = |asked: &kassets_script::Asked| script.run(asked);
+    let (rest, _) = run(run_with).map_err(|error| script.failure(error))?;
+    Clips::of(&rest, run_with, run).map_err(|why| not_noted(asked, &why))
+}
+
+/// A movement that is refused is an error of the model, with its sentence.
+pub(crate) fn not_noted(asked: &Asked, why: &Unwritten) -> Failure {
+    let what = match why {
+        Unwritten::Refused(what) => what,
+        Unwritten::Stopped => "it was stopped",
+    };
+    Failure::of_kind(Code::ModelErrors, "motion_refused", Some(asked.model), what)
 }
 
 /// The model with its changes in its one picture, as a file holds it, and what goes beside it. The
@@ -756,14 +710,12 @@ fn write_again(
         };
         let script = Script::of(script, &given);
         let opened = asked.open_script(&script)?;
-        let made = Made::of(exports, &asked, (&script, &opened))?;
-        let is_fbx = is_fbx(Path::new(&entry.file));
-        let (clips, not_clips) = clips_of(&asked, (&script, &opened), &made.seen, is_fbx)?;
-        let model = (&made.seen.model, &made.beside[..], &clips[..]);
-        let written = exports.write_moving(&made.origin, &entry.file, Some(export), model);
+        let to_fbx = is_fbx(Path::new(&entry.file));
+        let made = Made::of(exports, &asked, (&script, &opened), to_fbx)?;
+        let written =
+            exports.write_moving(&made.origin, &entry.file, Some(export), made.to_write());
         let written = written.map_err(|error| refused(Path::new(&entry.file), &error))?;
         let mut lost = made.lost;
-        lost.extend(not_clips);
         lost.extend(written.lost);
         say(&given, &made.findings, &lost);
         say_gone(&entry.file, &written.parts_gone);
