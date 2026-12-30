@@ -155,10 +155,13 @@ namespace Kassets
             AssetDatabase.SaveAssetIfDirty(made);
         }
 
-        public void Asset(Object asset)
+        // An asset that becomes as another object, which is in memory only. Nothing is written when it is so.
+        public void Asset(Object asset, Object wanted)
         {
+            if (EditorJsonUtility.ToJson(asset) == EditorJsonUtility.ToJson(wanted)) return;
             var path = AssetDatabase.GetAssetPath(asset);
             Before(path);
+            EditorUtility.CopySerialized(wanted, asset);
             EditorUtility.SetDirty(asset);
             AssetDatabase.SaveAssetIfDirty(asset);
             Wrote(path);

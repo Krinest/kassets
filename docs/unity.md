@@ -225,6 +225,11 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   empty. The check of #582 is there for that.
 - URP writes a material again after it was made, on its own; a material whose emission is not a direct one loses
   `_EMISSION` there. The package gives it a direct emission.
+- URP also adds the version of its shaders to a new material, an object whose id is drawn by lot, and changes some
+  values when it reads the material again. The package does both before it writes: the id is derived as the others.
+- A colour is taken as sRGB by both shaders, but `_EmissionColor` of URP in a linear project, which is as it is
+  written: measured on what they draw, in both colour spaces.
+- An import, even a forced one, leaves what was changed in memory only when the bytes did not change.
 - URP also writes the blending of a transparent material again when it reads it, in another way when it preserves the
   specular light: the package turns that off. **This was read in the sources of URP, not run.**
 - The importer of Unity leaves out the triangles that have no area.
@@ -236,8 +241,6 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
 - **In Unity, by hand**: the EditMode tests of the package (`adapters/unity/Tests/Editor`), one for each scenario of
   #581, and those of #583 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
   a place and a gate. Their models are made by `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and
-  with URP 17.7. **Since then, tests were added and the package was changed without Unity**: a base that is lost or
-  moved, an object that the record misses, the repair after a merge, a turn and a transparent material are still to be
-  run. **Nothing of the recovery was run in Unity**: neither its tests, nor the start of an editor that was killed
-  during an export, nor on Windows or macOS. No test covers a root that draws, but for the choice of its path: the
+  with URP 17.7. The start of an editor that
+  was killed during an export was not run, nor anything on Windows or macOS. No test covers a root that draws, but for the choice of its path: the
   models of `Data~` have none yet.

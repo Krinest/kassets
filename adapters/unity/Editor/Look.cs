@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT
 using System.Collections.Generic;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace Kassets
 {
     // A material of the description given to a URP Lit or a built-in Standard: only what changed is
-    // set, so that the same build writes nothing. The texture coordinates of the FBX already hold the repeat
+    // set, and nothing is written when that is nothing. The texture coordinates of the FBX already hold the repeat
     // of the pictures.
     static class Look
     {
-        // True when something changed.
-        public static bool Apply(Material material, MaterialEntry entry, Dictionary<string, Texture> pictures, bool urp)
+        public static void Apply(Material material, MaterialEntry entry, Dictionary<string, Texture> pictures, bool urp)
         {
             var look = new Setter(material);
             look.Shader(urp ? "Universal Render Pipeline/Lit" : "Standard");
@@ -31,7 +31,7 @@ namespace Kassets
             look.Keyword("_EMISSION", lit);
             // URP keeps _EMISSION only with a direct emission (BaseShaderGUI.SetMaterialKeywords).
             var flags = lit ? MaterialGlobalIlluminationFlags.RealtimeDirectEmission : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-            if (material.globalIlluminationFlags != flags) { material.globalIlluminationFlags = flags; look.Changed = true; }
+            if (material.globalIlluminationFlags != flags) { material.globalIlluminationFlags = flags; }
 
             var mask = entry.Transparency == "mask";
             var blend = entry.Transparency == "blend";
@@ -65,14 +65,16 @@ namespace Kassets
             }
             look.Tag("RenderType", blend ? "Transparent" : mask ? "TransparentCutout" : "Opaque");
             var queue = blend ? (int)RenderQueue.Transparent : mask ? (int)RenderQueue.AlphaTest : -1;
-            if (material.renderQueue != (queue < 0 ? material.shader.renderQueue : queue)) { material.renderQueue = queue; look.Changed = true; }
-            return look.Changed;
+            if (material.renderQueue != (queue < 0 ? material.shader.renderQueue : queue)) { material.renderQueue = queue; }
+            // What the shader makes of these values, as URP does by itself each time it reads the material again.
+            var editor = (MaterialEditor)Editor.CreateEditor(material);
+            editor.customShaderGUI?.ValidateMaterial(material);
+            Object.DestroyImmediate(editor);
         }
 
         sealed class Setter
         {
             readonly Material material;
-            public bool Changed;
 
             public Setter(Material material) { this.material = material; }
 
@@ -80,7 +82,6 @@ namespace Kassets
             {
                 if (material.shader != null && material.shader.name == name) return;
                 material.shader = UnityEngine.Shader.Find(name);
-                Changed = true;
             }
 
             public void Color(string name, Color value)
@@ -93,21 +94,18 @@ namespace Kassets
                 if (!isLeft) value = value.gamma;
                 if (material.GetColor(name) == value) return;
                 material.SetColor(name, value);
-                Changed = true;
             }
 
             public void Float(string name, float value)
             {
                 if (!material.HasProperty(name) || material.GetFloat(name) == value) return;
                 material.SetFloat(name, value);
-                Changed = true;
             }
 
             public void Texture(string name, Texture value)
             {
                 if (!material.HasProperty(name) || material.GetTexture(name) == value) return;
                 material.SetTexture(name, value);
-                Changed = true;
             }
 
             public void Keyword(string name, bool on)
@@ -115,14 +113,12 @@ namespace Kassets
                 if (material.IsKeywordEnabled(name) == on) return;
                 if (on) material.EnableKeyword(name);
                 else material.DisableKeyword(name);
-                Changed = true;
             }
 
             public void Tag(string name, string value)
             {
                 if (material.GetTag(name, false, "") == value) return;
                 material.SetOverrideTag(name, value);
-                Changed = true;
             }
         }
     }

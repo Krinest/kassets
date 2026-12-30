@@ -212,15 +212,18 @@ namespace Kassets
         {
             var guid = Ids.Guid("material", entry.Id);
             var path = Existing(guid);
-            var material = path == null ? new Material(Shader()) { name = Names.File(entry.Name) } : AssetDatabase.LoadAssetAtPath<Material>(path);
-            var changed = Look.Apply(material, entry, pictures, Urp);
+            var material = path == null ? null : AssetDatabase.LoadAssetAtPath<Material>(path);
+            // On a copy: nothing changes in memory before the journal knows it.
+            var wanted = material == null ? new Material(Shader()) { name = Names.File(entry.Name) } : new Material(material);
+            Look.Apply(wanted, entry, pictures, Urp);
             if (path == null)
             {
                 path = NewPath(folders.Generated + "/Materials", entry.Name, ".mat");
-                disk.NewMaterial(material, path, guid);
+                disk.NewMaterial(wanted, path, guid);
                 material = AssetDatabase.LoadAssetAtPath<Material>(path);
             }
-            else if (changed) disk.Asset(material);
+            else disk.Asset(material, wanted);
+            UnityEngine.Object.DestroyImmediate(wanted);
             materials[entry.Id] = material;
         }
 
