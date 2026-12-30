@@ -467,6 +467,12 @@ const ID: Entry = or(
     Without::Says("its name"),
     "The name it had, once it is renamed: what an engine holds it by, which stays",
 );
+/// What a point or a volume is for. Kassets reads no meaning in it.
+const ROLE: Entry = may(
+    "role",
+    Kind::Name,
+    "What it is for, in a word of yours, as \"socket\": the description for an engine says it, and no other file",
+);
 const ROUND: Entry = or(
     "round",
     RADIUS,
@@ -842,7 +848,7 @@ pub const FUNCTIONS: &[Function] = &[
         on: On::Ka,
         group: Group::Parts,
         takes: &[needed("name", Kind::Name, "Its name")],
-        options: &[ID],
+        options: &[ID, ROLE],
         gives: Gives::Part,
         says: "A part that holds nothing: a place to attach something to. It faces +Z, as the front of a model does.",
         errors: &[],
@@ -884,6 +890,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "true carries the smallest convex form around the shape, of 255 corners at most, as an engine asks for",
             ),
             ID,
+            ROLE,
         ],
         gives: Gives::Part,
         says: "A point that carries a shape, or a box around it when it is given three lengths, which is not drawn.",

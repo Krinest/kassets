@@ -74,6 +74,9 @@ pub struct PartFacts {
     /// What an engine holds it by: see [`MadeOf::identities`].
     pub id: String,
     pub kind: PartKind,
+    /// What its script says that a point or a volume is for: a word of the project, that means nothing
+    /// here.
+    pub role: Option<String>,
     pub name: String,
     /// What a script wrote beside the name, for whoever reads. It identifies nothing.
     pub label: Option<String>,
@@ -327,6 +330,7 @@ impl Facts {
         for (at, (facts, id)) in parts.iter_mut().zip(ids).enumerate() {
             facts.id = id;
             facts.kind = of.kind_of(model, at);
+            facts.role = of.roles.get(at).cloned().flatten().map(|it| it.to_string());
         }
         let sources = match made_of {
             Some(made_of) => {
@@ -454,6 +458,7 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             // Said after, of what the model is made of.
             id: String::new(),
             kind: PartKind::Part,
+            role: None,
             name: part.name.clone(),
             label: None,
             parent,

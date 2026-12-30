@@ -610,6 +610,7 @@ fn file_part(
         rank,
         volume,
         is_point: false,
+        role: None,
     };
     Part {
         name,

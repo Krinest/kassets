@@ -75,6 +75,8 @@ pub struct Noted {
     pub id: Option<Arc<str>>,
     /// `ka.point` made it.
     pub is_point: bool,
+    /// What its script says that a point or a volume is for.
+    pub role: Option<Arc<str>>,
     pub apart: Option<f64>,
     pub given_by: GivenBy,
     /// Its shapes are those of a mirror.
@@ -151,6 +153,9 @@ pub struct Content {
     pub volume: Option<Carried>,
     /// `ka.point` made it: a part that holds nothing is not always one.
     pub is_point: bool,
+    /// What its script says that a point or a volume is for. It stays when the part is named again: it
+    /// is not said of its name.
+    pub role: Option<Arc<str>>,
 }
 
 /// What a point carries.

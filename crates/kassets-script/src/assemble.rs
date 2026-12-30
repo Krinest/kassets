@@ -190,6 +190,7 @@ impl Assembly<'_> {
             label: part.label.clone(),
             id: part.id.clone(),
             is_point: part.content.is_point,
+            role: part.content.role.clone(),
             apart: part.apart,
             given_by: part.given_by.clone(),
             mirrored,

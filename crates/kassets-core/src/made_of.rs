@@ -215,6 +215,8 @@ pub struct MadeOf {
     pub ids: Vec<Option<Arc<str>>>,
     /// For each part of the model, whether `ka.point` made it: an empty group is no point.
     pub points: Vec<bool>,
+    /// For each part of the model, the word that its script says a point or a volume is for.
+    pub roles: Vec<Option<Arc<str>>>,
     /// For each material of the model, the identity that its script wrote with `id`, when it wrote one.
     /// Without one, it is its key.
     pub materials: Vec<Option<Arc<str>>>,
@@ -425,6 +427,7 @@ impl MadeOf {
             apart: left_of(self.apart, became),
             ids: left_of(self.ids, became),
             points: left_of(self.points, became),
+            roles: left_of(self.roles, became),
             materials: self.materials,
         }
     }
