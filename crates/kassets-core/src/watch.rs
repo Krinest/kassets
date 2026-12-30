@@ -27,6 +27,7 @@ use std::time::{Duration, Instant, SystemTime};
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 
+use crate::engine;
 use crate::exports::EXPORTS;
 use crate::folder::{Folder, is_hidden, listing_of};
 use crate::is_model;
@@ -456,7 +457,9 @@ impl Tree {
             if left {
                 self.forget(&path);
             }
-            if came && depth < self.folder.search_limits().1 {
+            // Those of a build come after what says that it is one: none of its models is told.
+            let is_of_build = || path.parent().is_some_and(engine::is_build);
+            if came && depth < self.folder.search_limits().1 && !is_of_build() {
                 // What it already holds was made before it was watched.
                 self.scan(path, depth + 1, true, closed);
             }

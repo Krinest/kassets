@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use percent_encoding::percent_decode_str;
 
 use crate::textures::Index;
-use crate::{is_model, is_texture, references, scripts, variants};
+use crate::{engine, is_model, is_texture, references, scripts, variants};
 
 /// How many files are looked at before those that are wanted are given: each may be a question to a
 /// network disk.
@@ -500,7 +500,8 @@ pub(crate) fn is_hidden(name: &OsStr) -> bool {
     name.as_encoded_bytes().starts_with(b".")
 }
 
-/// A folder that cannot be read holds nothing.
+/// A folder that cannot be read holds nothing. Nor does the build of a project for an engine: its models
+/// are those of the scripts, and are made again.
 pub(crate) fn listing_of(folder: &Path, most: usize) -> Listing {
     let mut listing = Listing::default();
     let Ok(entries) = fs::read_dir(folder) else {
@@ -524,6 +525,10 @@ pub(crate) fn listing_of(folder: &Path, most: usize) -> Listing {
         } else if !is_hidden(&entry.file_name()) {
             listing.folders.push(entry.path());
         }
+    }
+    let has_ignored = |file: &PathBuf| file.ends_with(".gitignore");
+    if listing.files.iter().any(has_ignored) && engine::is_build(folder) {
+        return Listing::default();
     }
     listing.files.sort();
     listing.folders.sort();
