@@ -8,7 +8,7 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Child, Output, Stdio};
 use std::time::{Duration, SystemTime};
 
 use kassets_core::glam::{Mat4, Quat, Vec3};
@@ -440,23 +440,70 @@ fn two_materials_of_one_identity_are_refused_in_the_project() {
     assert_eq!(each(&workshop.index()["materials"], "id"), ["steel"]);
 }
 
+/// A block that is its own mirror, and a row that places it in one.
+const BLOCK: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('block', { ka.box(1, 1, 1), ka.point('top'):move(0, 1, 0) })
+end })
+";
+const ROW: &str = "\
+local block = require('./block.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('row', { block:make():mirror('x'):move(2, 0, 0):named('one') })
+end })
+";
+
 #[test]
 fn the_same_project_gives_the_same_bytes() {
-    let (one, other) = (Workshop::new(), Workshop::new());
-    one.builds(&["yard.kasset", "place.kasset"]);
+    let files = [
+        ("parts/lamp.kasset", LAMP),
+        ("yard.kasset", YARD),
+        ("place.kasset", PLACE),
+        ("block.kasset", BLOCK),
+        ("row.kasset", ROW),
+    ];
+    let (one, other) = (Workshop::with(&files), Workshop::with(&files));
+    // The block of the row, made from its mirror, comes before the one that is asked for.
+    one.builds(&["yard.kasset", "place.kasset", "row.kasset", "block.kasset"]);
     // Neither the order of the command nor what was built before counts.
     other.builds(&["parts/lamp.kasset"]);
-    other.builds(&["place.kasset", "yard.kasset"]);
+    other.builds(&["block.kasset", "place.kasset", "row.kasset", "yard.kasset"]);
     let (one_files, other_files) = (one.files(), other.files());
     let names = |files: &BTreeMap<String, Vec<u8>>| files.keys().cloned().collect::<Vec<_>>();
     assert_eq!(names(&one_files), names(&other_files));
+    assert!(one_files.contains_key("outputs/block.json"));
+    // Nothing of the machine: neither the whole temporary paths, nor their last steps.
+    let mut machine: Vec<String> = Vec::new();
+    for folder in [one.project.path(), one.home.path()] {
+        machine.push(folder.to_str().unwrap().to_owned());
+        machine.push(folder.file_name().unwrap().to_str().unwrap().to_owned());
+    }
     for (name, bytes) in &one_files {
         assert!(*bytes == other_files[name], "{name}");
-        // Nothing of the machine.
-        let root = one.project.path().file_name().unwrap().to_str().unwrap();
-        let mut places = bytes.windows(root.len());
-        assert!(!places.any(|it| it == root.as_bytes()), "{name}");
+        for found in &machine {
+            let mut places = bytes.windows(found.len());
+            assert!(!places.any(|it| it == found.as_bytes()), "{name}: {found}");
+        }
     }
+}
+
+#[test]
+fn two_builds_at_once_are_the_build_of_one() {
+    let (both, alone) = (Workshop::new(), Workshop::new());
+    alone.builds(&["place.kasset"]);
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let started: Vec<Child> = (0..2)
+        .map(|_| {
+            let mut export = command(binary, both.project.path(), &both.home);
+            export.args(["export", "--engine", "place.kasset"]);
+            export.stdout(Stdio::piped()).stderr(Stdio::piped());
+            export.spawn().unwrap()
+        })
+        .collect();
+    for child in started {
+        ended(&child.wait_with_output().unwrap(), 0);
+    }
+    assert_eq!(both.files(), alone.files());
 }
 
 #[test]
