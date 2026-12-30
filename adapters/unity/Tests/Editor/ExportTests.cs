@@ -1744,5 +1744,202 @@ namespace Kassets.Tests
 
             Assert.That(Load(Base("lamp")).transform.Find("light"), Is.Null);
         }
+
+        // What an editor that is killed leaves on the disk: the files of the tests and the journal, with their
+        // times, which the recovery reads.
+        sealed class Left
+        {
+            readonly List<string> folders = new List<string>();
+            readonly Dictionary<string, (byte[] bytes, System.DateTime time)> files = new Dictionary<string, (byte[], System.DateTime)>();
+
+            public Left()
+            {
+                foreach (var top in new[] { Root, Journal.Folder }.Where(Directory.Exists))
+                {
+                    folders.Add(top);
+                    folders.AddRange(Directory.GetDirectories(top, "*", SearchOption.AllDirectories));
+                    foreach (var file in Directory.GetFiles(top, "*", SearchOption.AllDirectories))
+                        files[file] = (File.ReadAllBytes(file), File.GetLastWriteTimeUtc(file));
+                }
+            }
+
+            public void Back()
+            {
+                foreach (var top in new[] { Root, Journal.Folder }.Where(Directory.Exists)) Directory.Delete(top, true);
+                foreach (var folder in folders) Directory.CreateDirectory(folder);
+                foreach (var pair in files)
+                {
+                    File.WriteAllBytes(pair.Key, pair.Value.bytes);
+                    File.SetLastWriteTimeUtc(pair.Key, pair.Value.time);
+                }
+            }
+        }
+
+        // The files of a step are written, then imported, together, and their end is said once: the editor
+        // that is killed in the middle of one has its export put back as it starts again.
+        [Test]
+        public void an_editor_killed_in_the_middle_of_a_step_is_put_back()
+        {
+            foreach (var second in new[] { false, true })
+            {
+                if (second) Second();
+                var files = Files();
+                var kills = 0;
+                for (var at = 1; ; at += second ? 5 : 17)
+                {
+                    var said = 0;
+                    Left left = null;
+                    Journal.Hook = what =>
+                    {
+                        if ((what == "line" || what == "flush") && ++said == at)
+                        {
+                            left = new Left();
+                            throw new IOException("killed");
+                        }
+                    };
+                    try
+                    {
+                        Export.Run(folders);
+                        break;
+                    }
+                    catch (IOException)
+                    {
+                        kills++;
+                    }
+                    finally
+                    {
+                        Journal.Hook = null;
+                    }
+                    left.Back();
+
+                    // As the editor does when it starts.
+                    Journal.Recover(Directory.GetCurrentDirectory());
+                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+                    Assert.That(Files().Keys, Is.EquivalentTo(files.Keys), "killed at " + at);
+                    foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), pair.Key + ", killed at " + at);
+                    Assert.That(Directory.Exists(Journal.Folder), Is.False, "killed at " + at + ": the journal");
+                }
+                Assert.That(kills, Is.GreaterThan(3));
+            }
+            Assert.That(Load(Base("lamp")).transform.Find("pole"), Is.Not.Null);
+        }
+
+        // A script of the project changes a setting of the gate as it imports it, after the package wrote its own:
+        // the other models are as the package wants them, the gate is said, and its fingerprints hold.
+        [Test]
+        public void a_model_that_the_project_imports_otherwise_is_said()
+        {
+            var gate = Root + "/Kassets/Models/gate.fbx";
+            var said = new Regex(Regex.Escape(gate) + ": something of the project changes how this model is imported");
+            Resampling.On = true;
+            try
+            {
+                LogAssert.Expect(LogType.Warning, said);
+                Export.Run(folders);
+
+                Assert.That(((ModelImporter)AssetImporter.GetAtPath(gate)).resampleCurves, Is.True, "as the project imports it");
+                var lamp = (ModelImporter)AssetImporter.GetAtPath(Root + "/Kassets/Models/lamp.fbx");
+                Assert.That(lamp.resampleCurves || lamp.materialImportMode != ModelImporterMaterialImportMode.None || lamp.animationCompression != ModelImporterAnimationCompression.Off, Is.False, "as the package wants it");
+                Assert.That(Export.Check(folders).Stops, Is.Empty, "the fingerprints hold");
+
+                LogAssert.Expect(LogType.Warning, said);
+                var written = Export.Run(folders).Written;
+
+                Assert.That(written.Where(p => !p.StartsWith(gate, System.StringComparison.Ordinal)), Is.Empty, "only the gate is written again");
+                Assert.That(Export.Check(folders).Stops, Is.Empty, "the fingerprints hold again");
+            }
+            finally
+            {
+                Resampling.On = false;
+            }
+        }
+
+        // The models are imported together: one that cannot be imported puts the others back too, the one before
+        // it in the build as well.
+        [Test]
+        public void a_build_whose_second_model_cannot_be_imported_writes_nothing()
+        {
+            var yard = Path.Combine(build, "models", "yard.fbx");
+            foreach (var second in new[] { false, true })
+            {
+                if (second) Second();
+                var files = Files();
+                var good = Bytes(yard);
+                File.WriteAllText(yard, "this is no model");
+
+                LogAssert.ignoreFailingMessages = true;
+                var error = Assert.Throws<Build.Error>(() => Export.Run(folders));
+                LogAssert.ignoreFailingMessages = false;
+
+                Assert.That(error.Message, Does.Contain("yard.fbx"));
+                Assert.That(Files().Keys, Is.EquivalentTo(files.Keys), second ? "the second export" : "the first export");
+                foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), pair.Key);
+                Assert.That(Directory.Exists(Journal.Folder), Is.False, "the journal");
+                File.WriteAllBytes(yard, good);
+                if (!second) Export.Run(folders);
+            }
+            Export.Run(folders);
+            Assert.That(Load(Base("lamp")).transform.Find("pole"), Is.Not.Null);
+        }
+
+        // The names are given before the models are imported, and a script of the project runs meanwhile.
+        [Test]
+        public void a_file_that_comes_during_the_export_is_not_written_over()
+        {
+            Directory.CreateDirectory(Root + "/Prefabs");
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            var files = Files();
+            const string theirs = "the work of somebody";
+            Journal.Hook = what =>
+            {
+                if (File.Exists(Root + "/Kassets/Models/gate.fbx") && !File.Exists(Variant("gate"))) File.WriteAllText(Variant("gate"), theirs);
+            };
+
+            // Unity says that it is no prefab.
+            LogAssert.ignoreFailingMessages = true;
+            var error = Assert.Throws<Build.Error>(() => Export.Run(folders));
+            LogAssert.ignoreFailingMessages = false;
+            Journal.Hook = null;
+
+            Assert.That(error.Message, Does.Contain(Variant("gate") + " was made by something else"));
+            Assert.That(File.ReadAllText(Variant("gate")), Is.EqualTo(theirs));
+            // Unity gives it a .meta, as to any file.
+            Assert.That(Files().Keys, Is.EquivalentTo(files.Keys.Append(Variant("gate")).Append(Variant("gate") + ".meta")), "all the rest is as before");
+            Assert.That(Directory.Exists(Journal.Folder), Is.False, "the journal");
+        }
+
+        // The end of a grouped import: Unity wrote a .meta that is there already once more, and the export stops
+        // before its next line.
+        [Test]
+        public void a_meta_that_a_grouped_import_writes_again_is_put_back()
+        {
+            Resampling.On = true;
+            LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                foreach (var second in new[] { false, true })
+                {
+                    var files = Files();
+                    var index = Path.Combine(build, "outputs", "gate.json");
+                    var good = File.ReadAllText(index);
+                    Assert.That(good, Does.Contain("\"clip\": \""));
+                    File.WriteAllText(index, good.Replace("\"clip\": \"", "\"clip\": \"no "));
+
+                    var error = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+                    Assert.That(error.Message, Does.Contain("which is not in the model").And.Not.Contain("could not be put back"));
+                    Assert.That(Files().Keys, Is.EquivalentTo(files.Keys));
+                    foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), pair.Key);
+                    File.WriteAllText(index, good);
+                    if (!second) Export.Run(folders);
+                }
+            }
+            finally
+            {
+                LogAssert.ignoreFailingMessages = false;
+                Resampling.On = false;
+            }
+        }
     }
 }

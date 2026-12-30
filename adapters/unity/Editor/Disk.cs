@@ -17,21 +17,82 @@ namespace Kassets
         // The files that Unity may hold in memory otherwise than on the disk, when the export is stopped.
         public readonly List<string> Touched = new List<string>();
         readonly Journal journal;
+        // The files of the step that is not ended, which the journal was told of, and when it last was.
+        readonly HashSet<string> open = new HashSet<string>();
+        bool grouped;
+        System.DateTime told;
+        // The files whose .meta was written and not imported yet: Stamps imports them.
+        readonly HashSet<string> later = new HashSet<string>();
+        // A file that a step wrote is known as its own by its time, until a minute after the last line of the
+        // journal (docs/unity.md): a step is ended well before.
+        const double StepSeconds = 10;
+        // How many files are imported together, and how large they are in all.
+        const int Most = 100;
+        const long MostBytes = 64L << 20;
 
         public Disk(Journal journal) { this.journal = journal; }
+
+        // The writes of the work are one step of the journal: each file is told once, and its end is said
+        // once. A step that grows old is ended, and the next write begins another.
+        public void Step(System.Action work)
+        {
+            if (grouped)
+            {
+                work();
+                return;
+            }
+            grouped = true;
+            try
+            {
+                work();
+            }
+            finally
+            {
+                grouped = false;
+            }
+            End();
+        }
 
         // Unity writes the .meta of a file that it imports when it has none or completes it: both are
         // about to change. Nothing else is written by an import, but for what a script of the project does.
         void Before(string path)
         {
             Touched.Add(path);
-            journal.Before(path + ".meta", path);
+            Tell(path + ".meta", path);
         }
 
         void BeforeMeta(string path)
         {
             Touched.Add(path);
-            journal.Before(path + ".meta");
+            Tell(path + ".meta");
+        }
+
+        void Tell(params string[] paths)
+        {
+            if (grouped && open.Count > 0 && (System.DateTime.UtcNow - told).TotalSeconds > StepSeconds) End();
+            var fresh = paths.Where(open.Add).ToArray();
+            if (fresh.Length == 0) return;
+            journal.Before(fresh);
+            told = System.DateTime.UtcNow;
+        }
+
+        // Files that the step is about to make, told at once: a flush of the journal for each would cost more.
+        public void Will(params string[] paths)
+        {
+            Touched.AddRange(paths);
+            Tell(paths.SelectMany(path => new[] { path + ".meta", path }).ToArray());
+        }
+
+        void After()
+        {
+            if (!grouped) End();
+        }
+
+        void End()
+        {
+            if (open.Count == 0) return;
+            journal.After();
+            open.Clear();
         }
 
         void Wrote(string path)
@@ -53,7 +114,7 @@ namespace Kassets
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
             if (exists)
             {
-                journal.After();
+                After();
                 return true;
             }
             var meta = System.IO.File.ReadAllText(path + ".meta");
@@ -65,8 +126,111 @@ namespace Kassets
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
                 if (AssetDatabase.AssetPathToGUID(path) != guid) throw new Build.Error(path + ": Unity did not take the guid " + guid);
             }
-            journal.After();
+            After();
             return true;
+        }
+
+        // A file of the project that is copied from the build, and what its importer is to be.
+        public sealed class Copied
+        {
+            public string Path, Guid;
+            // The file of the build. It is read when it is its turn: all of them may not fit in the memory.
+            public string From;
+            // Whether the importer is not as wanted, and what makes it so.
+            public System.Func<AssetImporter, bool> Wrong;
+            public System.Action<AssetImporter> Set;
+        }
+
+        // Files of the project, as File does, many at once: an import of each, one at a time, costs more than
+        // the import itself. Those whose bytes change are written, then imported together. Then each new one
+        // gets the guid of its identity, and each importer what it is to be, in its .meta, and they are
+        // imported together once more: a model is never imported a third time for its settings.
+        public void Files(IReadOnlyList<Copied> files)
+        {
+            foreach (var some in Several(files, f => new System.IO.FileInfo(f.From).Length)) Copy(some);
+        }
+
+        void Copy(List<Copied> files)
+        {
+            var written = files.Where(f => !Same(f)).ToList();
+            var made = new HashSet<string>(written.Where(f => !System.IO.File.Exists(f.Path)).Select(f => f.Path));
+            foreach (var f in written.Where(f => made.Contains(f.Path))) CheckGuid(f.Path, f.Guid);
+            Touched.AddRange(written.Select(f => f.Path));
+            Tell(written.SelectMany(f => new[] { f.Path + ".meta", f.Path }).ToArray());
+            foreach (var f in written)
+            {
+                System.IO.File.WriteAllBytes(f.Path, System.IO.File.ReadAllBytes(f.From));
+                Wrote(f.Path);
+            }
+            Import(written.Select(f => f.Path));
+            End();
+
+            var again = new List<(Copied file, AssetImporter importer, string guid, bool wrong)>();
+            foreach (var f in files)
+            {
+                var importer = AssetImporter.GetAtPath(f.Path);
+                var guid = made.Contains(f.Path) ? AssetDatabase.AssetPathToGUID(f.Path) : f.Guid;
+                var wrong = f.Wrong(importer);
+                if (guid != f.Guid || wrong) again.Add((f, importer, guid, wrong));
+            }
+            // All are told before the first is written: the import that follows may write each of them once more.
+            Touched.AddRange(again.Select(a => a.file.Path));
+            Tell(again.Select(a => a.file.Path + ".meta").ToArray());
+            foreach (var (f, importer, guid, wrong) in again)
+            {
+                if (wrong)
+                {
+                    f.Set(importer);
+                    AssetDatabase.WriteImportSettingsIfDirty(f.Path);
+                }
+                if (guid != f.Guid) System.IO.File.WriteAllText(f.Path + ".meta", System.IO.File.ReadAllText(f.Path + ".meta").Replace("guid: " + guid, "guid: " + f.Guid));
+                Wrote(f.Path + ".meta");
+            }
+            Import(again.Select(a => a.file.Path));
+            foreach (var f in files.Where(f => made.Contains(f.Path)))
+                if (AssetDatabase.AssetPathToGUID(f.Path) != f.Guid) throw new Build.Error(f.Path + ": Unity did not take the guid " + f.Guid);
+            End();
+        }
+
+        static bool Same(Copied f) =>
+            System.IO.File.Exists(f.Path) && new System.IO.FileInfo(f.Path).Length == new System.IO.FileInfo(f.From).Length
+            && System.IO.File.ReadAllBytes(f.Path).SequenceEqual(System.IO.File.ReadAllBytes(f.From));
+
+        // Together, but never so many that their import takes a minute: the recovery would not know what Unity
+        // writes at its end as the export's.
+        static IEnumerable<List<T>> Several<T>(IEnumerable<T> all, System.Func<T, long> size)
+        {
+            var some = new List<T>();
+            long bytes = 0;
+            foreach (var one in all)
+            {
+                var more = size(one);
+                if (some.Count > 0 && (some.Count == Most || bytes + more > MostBytes))
+                {
+                    yield return some;
+                    some = new List<T>();
+                    bytes = 0;
+                }
+                some.Add(one);
+                bytes += more;
+            }
+            if (some.Count > 0) yield return some;
+        }
+
+        // Unity imports them once the last one is asked for.
+        static void Import(IEnumerable<string> paths)
+        {
+            var list = paths.ToList();
+            if (list.Count == 0) return;
+            AssetDatabase.StartAssetEditing();
+            try
+            {
+                foreach (var path in list) AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            }
+            finally
+            {
+                AssetDatabase.StopAssetEditing();
+            }
         }
 
         // Unity gives another guid to one of two files that have the same, and what refers to that one is
@@ -85,7 +249,7 @@ namespace Kassets
             BeforeMeta(path);
             System.IO.File.WriteAllText(path + ".meta", "fileFormatVersion: 2\nguid: " + guid + "\n");
             Wrote(path + ".meta");
-            journal.After();
+            After();
         }
 
         public void Folder(string path, string guid)
@@ -100,7 +264,7 @@ namespace Kassets
                 System.IO.File.WriteAllText(path + ".meta", "fileFormatVersion: 2\nguid: " + guid + "\nfolderAsset: yes\nDefaultImporter:\n  externalObjects: {}\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n");
             Wrote(path + ".meta");
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
-            journal.After();
+            After();
         }
 
         // The settings of an import, in the .meta. They are changed after the journal: an importer that
@@ -111,7 +275,49 @@ namespace Kassets
             change(importer);
             Wrote(importer.assetPath + ".meta");
             importer.SaveAndReimport();
-            journal.After();
+            After();
+        }
+
+        // The settings of an import, written in the .meta and imported with the fingerprints, by Stamps.
+        public void ImporterLater<T>(T importer, System.Action<T> change) where T : AssetImporter
+        {
+            BeforeMeta(importer.assetPath);
+            change(importer);
+            AssetDatabase.WriteImportSettingsIfDirty(importer.assetPath);
+            Wrote(importer.assetPath + ".meta");
+            later.Add(importer.assetPath);
+            After();
+        }
+
+        // The fingerprints of these files, written in their .meta, then imported together. Each is then read
+        // again, as Stamp does, for what Unity wrote as it imported it.
+        public void Stamps(IEnumerable<string> paths)
+        {
+            foreach (var some in Several(paths.ToList(), path => System.IO.File.Exists(path) ? new System.IO.FileInfo(path).Length : 0)) StampSome(some);
+        }
+
+        void StampSome(List<string> paths)
+        {
+            var marks = new List<(AssetImporter importer, string text)>();
+            foreach (var path in paths)
+            {
+                var importer = AssetImporter.GetAtPath(path);
+                if (importer == null) continue;
+                var text = Fingerprint.Mark(importer.userData, System.IO.File.ReadAllBytes(path), System.IO.File.ReadAllText(path + ".meta"));
+                if (importer.userData != text) marks.Add((importer, text));
+            }
+            var imported = marks.Select(m => m.importer.assetPath).Union(paths.Where(later.Remove)).ToList();
+            Touched.AddRange(imported);
+            Tell(imported.Select(path => path + ".meta").ToArray());
+            foreach (var (importer, text) in marks)
+            {
+                importer.userData = text;
+                AssetDatabase.WriteImportSettingsIfDirty(importer.assetPath);
+                Wrote(importer.assetPath + ".meta");
+            }
+            Import(imported);
+            foreach (var path in paths) Stamp(path);
+            End();
         }
 
         // The fingerprints of a file and of its .meta, in its userData. Unity may complete the .meta as it
@@ -136,7 +342,7 @@ namespace Kassets
             PrefabUtility.SaveAsPrefabAsset(root, path, out var saved);
             if (!saved) throw new Build.Error(path + " could not be saved");
             Wrote(path);
-            journal.After();
+            After();
         }
 
         // A new material, its text written whole: AssetDatabase.CreateAsset would give it a guid of its own.
@@ -148,7 +354,7 @@ namespace Kassets
             Wrote(path);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
             HaveSharedIds(path, guid);
-            journal.After();
+            After();
         }
 
         // URP adds the version of its shaders to a material that it imports for the first time: an object with
@@ -180,7 +386,7 @@ namespace Kassets
             EditorUtility.SetDirty(asset);
             AssetDatabase.SaveAssetIfDirty(asset);
             Wrote(path);
-            journal.After();
+            After();
         }
     }
 }

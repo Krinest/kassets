@@ -82,7 +82,7 @@ namespace Kassets
         public void Stamp()
         {
             var written = new HashSet<string>(disk.Written.Select(p => p.EndsWith(".meta", StringComparison.Ordinal) ? p.Substring(0, p.Length - 5) : p));
-            foreach (var path in Own().Where(written.Contains)) disk.Stamp(path);
+            disk.Step(() => disk.Stamps(Own().Where(written.Contains)));
         }
 
         // A piece of a base, by its object in the asset.
