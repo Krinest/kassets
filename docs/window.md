@@ -1092,14 +1092,16 @@ A file, and a script that is made of itself alone, have nothing of what follows.
   occurrence, which then has `Open` and `All 10 of them`. The nearest one around is said; the one around that one is said
   once it is chosen. Several parts, or a material, say one only when all of them are in it. A part that the script itself
   makes says none.
-- **`All 10 of them` are those of one line of `Made of`**: the same source, given the same variant and the same settings. The same
-  script with others is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
-  done to each, in one step. There is no button when there is only one.
+- **`All 10 of them` are those of one line of `Made of`**: the same source, in one
+  [configuration](assemblies.md#the-configuration). One that was given what its script says is with those that were given
+  nothing; the same script with other values is another one. They are chosen as if each was by hand: nothing is changed by
+  it, and what is done then is done to each, in one step. There is no button when there is only one.
 
-**`Made of`** has a line for each source with its settings, in the order of the parts, the script itself first: how many times
-it is there, the triangles of one and those of all. **A triangle is counted once, for the nearest source around it**: a shelf
-is without its books, which have their own line, and what is in all of each line makes the triangles that are drawn. No line
-says what is unique: parts of one source may share a mesh, and so may two sources.
+**`Made of`** has a line for each source, in the order of the parts, the script itself first: how many times
+it is there, the triangles of one and those of all, then its variant and its settings that are not as its script says.
+However it was asked for, one [configuration](assemblies.md#the-configuration) is one line.
+**A triangle is counted once, for the nearest source around it**: a shelf is without its books, which have their own line,
+and what is in all of each line makes the triangles that are drawn. No line says what is unique: parts of one source may share a mesh, and so may two sources.
 The triangles of one are those of the first: where a script draws by chance, the others may have more or less. One whose part
 another model gave back as it is has no occurrence of its own, and says which one. A part that is hidden is counted, as in the
 numbers over it. After twelve lines, the others are counted together with their triangles; `ka inspect --json` has them all.

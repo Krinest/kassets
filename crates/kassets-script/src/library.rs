@@ -1165,7 +1165,7 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         _ => (None, Vec::new()),
     };
     let making = Making {
-        id: id.map(str::to_owned),
+        id: id.map(Arc::from),
         settings: settings.into(),
         kind,
         make: Some(make),
@@ -1424,7 +1424,9 @@ pub fn part_of_model(
             .map(|(at, value)| (Rc::clone(&making.settings[at]), value))
             .collect(),
         detail: given_detail,
+        made_at: detail,
         variant,
+        id: making.id.clone(),
         name: Rc::clone(&part.name),
         declared: Rc::clone(&making.settings),
         values: Rc::clone(&values),

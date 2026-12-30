@@ -1,5 +1,5 @@
-//! What a model is made of, as the window says it: each source once, with how often it is there and what
-//! its occurrences show.
+//! What a model is made of, as the window says it: each source once, however it was asked for, with how
+//! often it is there and what its occurrences show.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -12,13 +12,13 @@ use kassets_core::made_of::MadeWith;
 use crate::output::shown;
 use crate::script;
 
-/// A model of a script with the settings that it was given.
+/// A model of a script with the settings that make it another one than its script says.
 pub struct Source {
     /// `seats/chair.kasset`, or `street.kasset:5` for a model that stays in its script.
     pub name: SharedString,
     /// The same without its folders.
     pub short: SharedString,
-    /// Those that it was given, as the command line writes them. None when it was given none.
+    /// Those that differ, with its variant and its detail. None when it is as its script says.
     pub settings: Option<SharedString>,
     /// From the opened folder. That of a file is the file.
     pub script: PathBuf,
@@ -28,8 +28,6 @@ pub struct Source {
     pub is_file: bool,
     /// The variant it was given, by the name of its file.
     pub variant: Option<SharedString>,
-    /// Every setting of its script, with the value it was made with. Shared by its occurrences.
-    pub made_with: Arc<MadeWith>,
     /// What gave it back as it is, when it has no occurrence of its own.
     pub given_by: Option<SharedString>,
     /// How many occurrences it has. The whole model is that of the script itself.
@@ -42,10 +40,18 @@ pub struct Source {
     pub rows: Vec<usize>,
 }
 
+/// A way that a source was asked for: another one may give a setting that this one leaves to the script.
+pub struct Asked {
+    /// The place of the source.
+    pub source: usize,
+    /// Every setting of its script, with the value it was made with. Shared by its occurrences.
+    pub made_with: Arc<MadeWith>,
+}
+
 impl Source {
     fn new(facts: &SourceFacts, all: &[SourceFacts]) -> Self {
         let name = shown(&facts.name());
-        let settings = shown(&script::given(facts));
+        let settings = shown(&script::differing(facts));
         let by = facts.by.filter(|_| facts.occurrences == 0);
         Self {
             short: name.rsplit('/').next().unwrap_or(&name).to_owned().into(),
@@ -56,7 +62,6 @@ impl Source {
             line: facts.line.filter(|_| facts.file.is_none()),
             is_file: facts.file.is_some(),
             variant: facts.variant.as_ref().map(|it| it.clone().into()),
-            made_with: facts.made_with.clone(),
             given_by: by.map(|by| shown(&all[by].name()).into()),
             times: 0,
             once: 0,
@@ -66,12 +71,13 @@ impl Source {
     }
 }
 
-/// The sources of a model, but for the rows of their occurrences. None of them for a file, or for a script
-/// that is made of itself alone. `places` has the place of each part, by its path.
-pub fn of(facts: &Facts, places: &HashMap<&str, usize>) -> Vec<Source> {
+/// The sources of a model, but for the rows of their occurrences, and each way that they were asked for, in
+/// the order of the facts. None of them for a file, or for a script that is made of itself alone. `places`
+/// has the place of each part, by its path.
+pub fn of(facts: &Facts, places: &HashMap<&str, usize>) -> (Vec<Source>, Vec<Asked>) {
     let sources = facts.sources.as_deref().unwrap_or_default();
     if sources.len() < 2 {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     // The nearest occurrence around what each part shows, and what each of them shows.
     let mut around: Vec<Option<usize>> = Vec::with_capacity(facts.parts.len());
@@ -88,11 +94,28 @@ pub fn of(facts: &Facts, places: &HashMap<&str, usize>) -> Vec<Source> {
         }
         around.push(nearest);
     }
-    let all = sources.iter().map(|source| Source::new(source, sources));
-    let mut all: Vec<Source> = all.collect();
+    let mut all: Vec<Source> = Vec::new();
+    let mut asked: Vec<Asked> = Vec::with_capacity(sources.len());
+    // Those of one model and one key are one.
+    let mut known: HashMap<_, usize> = HashMap::new();
+    for one in sources {
+        let next = all.len();
+        let source = *known
+            .entry((&one.script, one.line, &one.file, &one.key))
+            .or_insert(next);
+        if source == next {
+            all.push(Source::new(one, sources));
+        } else if one.occurrences > 0 {
+            all[source].given_by = None;
+        }
+        asked.push(Asked {
+            source,
+            made_with: one.made_with.clone(),
+        });
+    }
     for (part, own) in facts.parts.iter().zip(own) {
-        if let Some(source) = part.source {
-            let source = &mut all[source];
+        if let Some(at) = part.source {
+            let source = &mut all[asked[at].source];
             if source.times == 0 {
                 source.once = own;
             }
@@ -100,5 +123,5 @@ pub fn of(facts: &Facts, places: &HashMap<&str, usize>) -> Vec<Source> {
             source.in_all += own;
         }
     }
-    all
+    (all, asked)
 }

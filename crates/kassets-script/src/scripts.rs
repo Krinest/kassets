@@ -167,6 +167,7 @@ impl Scripts {
         self.ran.borrow_mut().push(RanScript {
             path: path.clone(),
             number: String::new(),
+            id: None,
         });
         self.used.script(&path);
         self.known.borrow_mut().insert(path.clone(), None);
@@ -230,7 +231,10 @@ impl Scripts {
         if let Some(Model(making)) = held::<Model>(&value) {
             // One that gives back the model of another script does not make it its own.
             let given_back = &making.home.given_back;
-            given_back.set(given_back.get().or(Some(rank)));
+            if given_back.get().is_none() {
+                given_back.set(Some(rank));
+                self.ran.borrow_mut()[rank].id = making.id.clone();
+            }
         }
         let given_back: Table = lua.named_registry_value(GIVEN_BACK)?;
         given_back.raw_set(rank + 1, &value)?;

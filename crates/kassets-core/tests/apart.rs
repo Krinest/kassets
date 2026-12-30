@@ -14,6 +14,7 @@ use kassets_core::limits::{Kind, Measures, ModelLimits, has};
 use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::model::{Mesh, Model, Part, Surface};
 use kassets_core::project;
+use kassets_core::solids::Detail;
 use kassets_core::{Finding, FindingKind, Folder, Reading};
 use tempfile::TempDir;
 
@@ -367,6 +368,9 @@ fn room(parts: Vec<Placed>) -> (Model, MadeOf) {
         settings,
         variant: None,
         file: None,
+        id: None,
+        part: None,
+        detail: Detail::Fine,
         motions: 0,
         made_with: Arc::default(),
     };

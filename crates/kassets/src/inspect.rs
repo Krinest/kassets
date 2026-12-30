@@ -13,7 +13,7 @@ use kassets_core::facts::{
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
-use kassets_core::made_of::ModelKind;
+use kassets_core::made_of::{ModelKind, own_identity};
 use kassets_core::project;
 use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
@@ -479,16 +479,9 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
     })
 }
 
-/// What an engine holds a model by: the path that its script says, or else its own from the root of the
-/// project, without its extension.
+/// What an engine holds a model by: the path that its script says, or else its own.
 fn model_id(folder: &Folder, real: &Path, said: Option<String>) -> String {
-    if let Some(said) = said {
-        return said;
-    }
-    let path = real.with_extension("");
-    let inside = path.strip_prefix(project::root_of(folder)).unwrap_or(&path);
-    let steps: Vec<_> = inside.iter().map(|step| step.to_string_lossy()).collect();
-    steps.join("/")
+    said.unwrap_or_else(|| own_identity(project::root_of(folder), real))
 }
 
 /// Reads one model in the size the project says, and what corrected it. `real` is its real path.
