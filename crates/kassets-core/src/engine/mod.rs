@@ -195,6 +195,8 @@ pub struct Building<'a> {
     moves: HashMap<String, Option<Rc<Moves>>>,
     asked: BTreeSet<String>,
     lost: Vec<String>,
+    /// The same, to find one: there may be one for each output.
+    said_lost: BTreeSet<String>,
     /// The bytes that its files may still take.
     left: u64,
 }
@@ -241,6 +243,7 @@ impl<'a> Building<'a> {
             moves: HashMap::new(),
             asked: BTreeSet::new(),
             lost: Vec::new(),
+            said_lost: BTreeSet::new(),
             left: Limits::default().memory,
         }
     }
@@ -267,12 +270,9 @@ impl<'a> Building<'a> {
         let id = self.output(&mut cutting, 0)?;
         let place = ran.model.parts[0].local;
         if !place.abs_diff_eq(Mat4::IDENTITY, ROUNDING) {
-            let what = format!(
+            self.lose(format!(
                 "{id}: its script moves or turns its root, and the root of an output is at the origin. That is left out: hold what is moved in a part"
-            );
-            if !self.lost.contains(&what) {
-                self.lost.push(what);
-            }
+            ));
         }
         self.asked.insert(id);
         Ok(())
@@ -386,14 +386,13 @@ impl<'a> Building<'a> {
         };
         self.take(text.len() + fbx.as_ref().map_or(0, Vec::len))?;
         for what in shown.lost {
-            let what = format!("{id}: {what}");
-            if !self.lost.contains(&what) {
-                self.lost.push(what);
-            }
+            self.lose(format!("{id}: {what}"));
         }
+        // An assembly may place thousands of them.
         let mut places: Vec<String> = Vec::new();
+        let mut seen: BTreeSet<String> = BTreeSet::new();
         for one in placed.into_iter().flatten() {
-            if !places.contains(&one) {
+            if seen.insert(one.clone()) {
                 places.push(one);
             }
         }
@@ -412,6 +411,13 @@ impl<'a> Building<'a> {
             cutting.known.insert(number, id.clone());
         }
         Ok(id)
+    }
+
+    /// Says what is lost, once.
+    fn lose(&mut self, what: String) {
+        if self.said_lost.insert(what.clone()) {
+            self.lost.push(what);
+        }
     }
 
     /// Where a model is from, and where it is placed, for an error.
