@@ -13,7 +13,7 @@ use kassets_core::Model;
 use kassets_core::changes::{Given, Target};
 use kassets_core::declared::Setting;
 use kassets_core::facts::Facts;
-use kassets_core::made_of::ValueFrom;
+use kassets_core::made_of::{MadeWith, ValueFrom};
 use kassets_core::same::Same;
 use kassets_core::search::{Index, Query};
 use kassets_render::PieceKey;
@@ -22,6 +22,7 @@ use kassets_script::{Calls, Line, Lines};
 use super::choice::How;
 use super::settings::title;
 use crate::output::shown;
+use made_of::Asked;
 pub use made_of::Source;
 
 /// With more pieces than this, a model comes with its objects folded and has a search.
@@ -52,6 +53,8 @@ pub struct Tree {
     root: Option<String>,
     /// What it is made of, the script itself first. Empty for one that is made of itself alone.
     sources: Vec<Source>,
+    /// Each way that they were asked for.
+    asked: Vec<Asked>,
     has_labels: bool,
     /// The rows of the objects that show nothing and hold nothing.
     points: Vec<usize>,
@@ -125,7 +128,7 @@ pub struct Part {
     /// Its place among the parts of the model, when it is an object and not only a material of it. That
     /// of the single root for the whole model.
     object: Option<usize>,
-    /// The place of its source among those of the tree, when it is an occurrence.
+    /// The place of the way it was asked for among those of the tree, when it is an occurrence.
     source: Option<usize>,
 }
 
@@ -213,7 +216,7 @@ impl Tree {
         let materials = facts.materials.iter().map(|it| said(&it.name, &it.key));
         let materials: Vec<SharedString> = materials.collect();
 
-        let mut sources = made_of::of(facts, &places);
+        let (mut sources, asked) = made_of::of(facts, &places);
         let is_assembly = !sources.is_empty();
 
         let mut held = vec![Vec::new(); objects.len()];
@@ -263,7 +266,7 @@ impl Tree {
             let of_object = if is_root { 0 } else { parts.len() };
             let source = object.source.filter(|_| is_assembly && !is_root);
             if let Some(source) = source {
-                sources[source].rows.push(parts.len());
+                sources[asked[source].source].rows.push(parts.len());
             }
             if worn.is_empty() && held[at].is_empty() && !is_root {
                 points.push(parts.len());
@@ -346,6 +349,7 @@ impl Tree {
             keys: facts.materials.iter().map(|it| it.key.clone()).collect(),
             root,
             sources,
+            asked,
             has_labels: objects.iter().any(|object| object.label.is_some()),
             points,
             objects: objects.len(),
@@ -379,7 +383,14 @@ impl Tree {
 
     /// Where an occurrence came from. None for any other row, that of the whole model too.
     pub fn source_of(&self, row: usize) -> Option<&Source> {
-        self.sources.get(self.parts.get(row)?.source?)
+        let asked = self.asked.get(self.parts.get(row)?.source?)?;
+        self.sources.get(asked.source)
+    }
+
+    /// What an occurrence was made with. None for any other row.
+    fn made_with(&self, row: usize) -> Option<&MadeWith> {
+        let asked = self.asked.get(self.parts.get(row)?.source?)?;
+        Some(&asked.made_with)
     }
 
     /// The nearest occurrence that a row is in, without itself. None for one that only the script
@@ -793,7 +804,7 @@ pub struct Placed {
     pub settings: Arc<[Setting]>,
     /// Those of each setting, in the same order.
     pub values: Vec<PlacedValue>,
-    /// That of the first one, without its folders: `tray.luau`.
+    /// That of the first one, without its folders: `tray.kasset`.
     pub source: SharedString,
     /// The script whose line placed the first one, without its folders.
     pub by: SharedString,
@@ -823,7 +834,7 @@ pub struct PlacedValue {
 pub struct Around {
     /// Its label, else its key.
     pub name: SharedString,
-    /// The name of its source without its folders: `lamp.luau`, or `street.luau:5`.
+    /// The name of its source without its folders: `lamp.kasset`, or `street.kasset:5`.
     pub source: SharedString,
     /// The same with them.
     pub made_by: SharedString,
@@ -1216,6 +1227,14 @@ impl Parts {
         }
     }
 
+    /// What the row that is chosen was made with, when it is an occurrence.
+    pub fn made_with(&self) -> Option<&MadeWith> {
+        match self.chosen[..] {
+            [one] if self.material.is_none() => self.tree.made_with(one),
+            _ => None,
+        }
+    }
+
     /// The nearest occurrence that all that is chosen is in.
     fn around(&self) -> Option<usize> {
         let mut each = self.chosen.iter().map(|row| self.tree.around(*row));
@@ -1241,7 +1260,7 @@ impl Parts {
     }
 
     /// What the occurrences that are chosen were made with. None unless each row is one, all of the
-    /// same script, which has settings. Their sources are read once each: occurrences of one source were
+    /// same script, which has settings. Each way they were asked for is read once: its occurrences were
     /// made with the same values.
     fn placed(&self) -> Option<Arc<Placed>> {
         if self.material.is_some() {
@@ -1254,23 +1273,25 @@ impl Parts {
                 ranks.push(rank);
             }
         }
-        let sources = ranks.iter().map(|rank| self.tree.sources.get(*rank));
-        let sources: Vec<&Source> = sources.collect::<Option<_>>()?;
-        let first = sources.first()?;
-        let settings = &first.made_with.settings;
-        let is_one_script = |source: &&Source| {
-            let with = &source.made_with;
+        let made = ranks.iter().map(|rank| {
+            let asked = self.tree.asked.get(*rank)?;
+            Some((self.tree.sources.get(asked.source)?, &*asked.made_with))
+        });
+        let made: Vec<(&Source, &MadeWith)> = made.collect::<Option<_>>()?;
+        let &(first, first_with) = made.first()?;
+        let settings = &first_with.settings;
+        let is_one_script = |(source, with): &(&Source, &MadeWith)| {
             !source.is_file
                 && source.script == first.script
                 && source.line == first.line
                 && (Arc::ptr_eq(&with.settings, settings) || with.settings == *settings)
                 && with.values.len() == settings.len()
         };
-        if first.is_file || settings.is_empty() || !sources.iter().all(is_one_script) {
+        if first.is_file || settings.is_empty() || !made.iter().all(is_one_script) {
             return None;
         }
         let values = (0..settings.len()).map(|at| {
-            let mut each = sources.iter().map(|source| &source.made_with.values[at]);
+            let mut each = made.iter().map(|(_, with)| &with.values[at]);
             let one = each.next()?;
             let mut value = PlacedValue {
                 low: one.value.clone(),
@@ -1602,6 +1623,7 @@ impl Parts {
             0 => Some(WHOLE.into()),
             up => self.tree.get(up).map(Part::read_shortly),
         });
+        let has_settings = self.made_with().is_some_and(|it| !it.settings.is_empty());
         let (name, of) = match on {
             0 => (WHOLE.into(), Some(part.name.clone())),
             _ => (part.label.as_ref().unwrap_or(&part.name).clone(), None),
@@ -1621,7 +1643,7 @@ impl Parts {
                 is_line: source.line.is_some(),
                 can_be_placed: source.line.is_none()
                     && !source.is_file
-                    && (!source.made_with.settings.is_empty() || source.variant.is_some()),
+                    && (has_settings || source.variant.is_some()),
             }),
             around: self.said_around(),
             placed: self.placed(),

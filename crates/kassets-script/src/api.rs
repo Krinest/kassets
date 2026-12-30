@@ -26,7 +26,7 @@ const MOST_WHOLE: f64 = 1e9;
 const MOST_SEED: f64 = 9_007_199_254_740_991.0;
 
 /// A small script that is right, for whoever starts from nothing.
-pub const START: &str = include_str!("api/examples/start.luau");
+pub const START: &str = include_str!("api/examples/start.kasset");
 
 /// One function.
 #[derive(Debug)]
@@ -460,6 +460,13 @@ const fn mistake(writes: &'static str, says: &'static str) -> Mistake {
 const KEY: Entry = needed("name", Kind::Key, "How the script reads it: s.name");
 const GROUP: Entry = may("group", Kind::Text, "The title it is shown under");
 const NOTE: Entry = may("note", Kind::Text, "One line, shown when it is pointed at");
+/// What an engine holds a part or a material by.
+const ID: Entry = or(
+    "id",
+    Kind::Name,
+    Without::Says("its name"),
+    "The name it had, once it is renamed: what an engine holds it by, which stays",
+);
 const ROUND: Entry = or(
     "round",
     RADIUS,
@@ -467,10 +474,10 @@ const ROUND: Entry = or(
     "The radius of its edges",
 );
 
-const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.luau");
-const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.luau");
-const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.luau");
-const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.luau");
+const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.kasset");
+const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.kasset");
+const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.kasset");
+const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.kasset");
 
 pub const FUNCTIONS: &[Function] = &[
     Function {
@@ -483,6 +490,14 @@ pub const FUNCTIONS: &[Function] = &[
                 "version",
                 WHOLE,
                 "The version of these functions the script is written for: 1",
+            ),
+            or(
+                "id",
+                Kind::Text,
+                Without::Says(
+                    "the path of its script from the root of the project, without its extension",
+                ),
+                "The path its script had, as \"parts/lamp\", once it is moved or renamed: what an engine holds it by, which stays",
             ),
             or(
                 "settings",
@@ -537,6 +552,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.model({ version = 1, make = function(s) return ka.box(1, 1, 1) end }):make()",
                 "\"make\" gives back a shape: one part is asked for, as ka.part(\"chair\", { … })",
+            ),
+            mistake(
+                "ka.model({ id = \"parts/lamp.kasset\", version = 1, make = function(s) return ka.point(\"a\") end })",
+                "\"id\" of ka.model is \"parts/lamp.kasset\": the path of a script from the root of the project, without its extension, as \"parts/lamp\"",
             ),
         ],
         example: START,
@@ -593,7 +612,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "the movement \"open\" reaches 120, and \"open\" goes from 0 to 90",
             ),
         ],
-        example: include_str!("api/examples/motion.luau"),
+        example: include_str!("api/examples/motion.kasset"),
         does: library::motion,
     },
     Function {
@@ -623,7 +642,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "this model has no variant: only the one that a script gives back has some",
             ),
         ],
-        example: include_str!("api/examples/make.luau"),
+        example: include_str!("api/examples/make.kasset"),
         does: library::make,
     },
     Function {
@@ -639,10 +658,10 @@ pub const FUNCTIONS: &[Function] = &[
         gives: Gives::Model,
         says: "A model of no settings that is a file: its part, as many times as wanted, has the size that the project corrected, and its materials are named after the file.",
         errors: &[mistake(
-            "ka.file(\"./bench.luau\")",
+            "ka.file(\"./bench.kasset\")",
             "ka.file reads a .glb, .gltf or .fbx file: a script is asked for with require",
         )],
-        example: include_str!("api/examples/file.luau"),
+        example: include_str!("api/examples/file.kasset"),
         does: library::file,
     },
     Function {
@@ -786,12 +805,15 @@ pub const FUNCTIONS: &[Function] = &[
             needed("name", Kind::Name, "What it is found by, once exported too"),
             needed("things", Kind::Things, "The shapes and the parts it holds"),
         ],
-        options: &[or(
-            "apart",
-            SIZE,
-            Without::Says("the limit apart of the project"),
-            "How far, in metres, a piece of it, or of what it holds, may be from the nearest one: the limit apart is this length there",
-        )],
+        options: &[
+            or(
+                "apart",
+                SIZE,
+                Without::Says("the limit apart of the project"),
+                "How far, in metres, a piece of it, or of what it holds, may be from the nearest one: the limit apart is this length there",
+            ),
+            ID,
+        ],
         gives: Gives::Part,
         says: "A piece of the model that has a name.",
         errors: &[
@@ -807,6 +829,10 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.part(\"wheel\", {}, { apart = 0 })",
                 "\"apart\" of ka.part is 0: from 0.00001 to 1000000 metres",
             ),
+            mistake(
+                "ka.part(\"gate\", { ka.point(\"hook\"), ka.point(\"ring\", { id = \"hook\" }) })",
+                "in the part \"gate\", two parts have the identity \"hook\", given at main.luau:1 and at main.luau:1: each says its own with id",
+            ),
         ],
         example: PARTS_EXAMPLE,
         does: library::part,
@@ -816,7 +842,7 @@ pub const FUNCTIONS: &[Function] = &[
         on: On::Ka,
         group: Group::Parts,
         takes: &[needed("name", Kind::Name, "Its name")],
-        options: &[],
+        options: &[ID],
         gives: Gives::Part,
         says: "A part that holds nothing: a place to attach something to. It faces +Z, as the front of a model does.",
         errors: &[],
@@ -850,12 +876,15 @@ pub const FUNCTIONS: &[Function] = &[
                 "Of a box, along Z",
             ),
         ],
-        options: &[or(
-            "convex",
-            Kind::Switch,
-            Without::Says("the shape as it is"),
-            "true carries the smallest convex form around the shape, of 255 corners at most, as an engine asks for",
-        )],
+        options: &[
+            or(
+                "convex",
+                Kind::Switch,
+                Without::Says("the shape as it is"),
+                "true carries the smallest convex form around the shape, of 255 corners at most, as an engine asks for",
+            ),
+            ID,
+        ],
         gives: Gives::Part,
         says: "A point that carries a shape, or a box around it when it is given three lengths, which is not drawn.",
         errors: &[
@@ -885,6 +914,7 @@ pub const FUNCTIONS: &[Function] = &[
             "Two materials of one name are one, and say the same",
         )],
         options: &[
+            ID,
             may(
                 "texture",
                 Kind::Textures,
@@ -963,6 +993,10 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.material(\"oak\", { texture = { colour = \"./oak.png\" } })",
                 "\"texture\" of ka.material has no \"colour\": \"color\"?",
             ),
+            mistake(
+                "{ ka.material(\"oak\"), ka.material(\"oak_dark\", { id = \"oak\" }) }",
+                "the material \"oak_dark\" has the identity \"oak\", as the material \"oak\" at main.luau:1 has: one of them says another with id",
+            ),
         ],
         example: MATERIAL_EXAMPLE,
         does: library::material,
@@ -989,7 +1023,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.box has no option \"rond\": \"round\"?",
             ),
         ],
-        example: include_str!("api/examples/box.luau"),
+        example: include_str!("api/examples/box.kasset"),
         does: library::cuboid,
     },
     Function {
@@ -1017,7 +1051,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.turned({ { 0.1, 0 }, { 0.1, 0.2, 0.3 }, { 0, 0.2 } })",
             "ka.turned: the radius of point 2 is 0.3, and there is room for 0.2",
         )],
-        example: include_str!("api/examples/turned.luau"),
+        example: include_str!("api/examples/turned.kasset"),
         does: library::turned,
     },
     Function {
@@ -1051,7 +1085,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.swept({ { 0, 0, 0 }, { 0, 1, 0 } }, { side = { 0, 1, 0 }, width = 0.1, height = 0.1 })",
             "ka.swept: the line goes the way of its side: the side is the way the width goes, across the line",
         )],
-        example: include_str!("api/examples/swept.luau"),
+        example: include_str!("api/examples/swept.kasset"),
         does: library::swept,
     },
     Function {
@@ -1087,7 +1121,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.extruded: hole 1 crosses the outline",
             ),
         ],
-        example: include_str!("api/examples/extruded.luau"),
+        example: include_str!("api/examples/extruded.kasset"),
         does: library::extruded,
     },
     Function {
@@ -1208,7 +1242,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.random goes from 5 to 2: \"min\" is the smallest",
             ),
         ],
-        example: include_str!("api/examples/random.luau"),
+        example: include_str!("api/examples/random.kasset"),
         does: library::random,
     },
     Function {
@@ -1227,7 +1261,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1).move(0, 1, 0)",
             "move is called on a shape or a part, with \":\", as thing:move(…)",
         )],
-        example: include_str!("api/examples/box.luau"),
+        example: include_str!("api/examples/box.kasset"),
         does: library::moved,
     },
     Function {
@@ -1245,7 +1279,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):turn(\"up\", 90)",
             "the axis of :turn is \"up\": there are \"x\", \"y\", \"z\"",
         )],
-        example: include_str!("api/examples/turn.luau"),
+        example: include_str!("api/examples/turn.kasset"),
         does: library::turn,
     },
     Function {
@@ -1295,7 +1329,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):warp(function(x, y, z) return x, y end)",
             ":warp: the function gives back a number, a number, nothing: three numbers are asked for, x, y and z",
         )],
-        example: include_str!("api/examples/warp.luau"),
+        example: include_str!("api/examples/warp.kasset"),
         does: library::warp,
     },
     Function {
@@ -1321,7 +1355,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):cut({ 0, 0, 0 }, { 0, 0, 0 })",
             ":cut: the way goes nowhere: its three numbers are 0",
         )],
-        example: include_str!("api/examples/cut.luau"),
+        example: include_str!("api/examples/cut.kasset"),
         does: library::cut,
     },
     Function {
@@ -1354,7 +1388,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):sign(\"./door.gif\", { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
             ":sign: the image \"./door.gif\" is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for",
         )],
-        example: include_str!("api/examples/sign.luau"),
+        example: include_str!("api/examples/sign.kasset"),
         does: library::sign,
     },
     Function {
@@ -1373,7 +1407,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):divided(0)",
             "the length of :divided is 0: from 0.00001 to 1000000 metres",
         )],
-        example: include_str!("api/examples/divided.luau"),
+        example: include_str!("api/examples/divided.kasset"),
         does: library::divided,
     },
     Function {
@@ -1381,11 +1415,14 @@ pub const FUNCTIONS: &[Function] = &[
         on: On::Part,
         group: Group::Things,
         takes: &[needed("name", Kind::Name, "The new one")],
-        options: &[may(
-            "label",
-            Kind::Text,
-            "What is read beside the name, 300 letters at most. No change holds on to it",
-        )],
+        options: &[
+            may(
+                "label",
+                Kind::Text,
+                "What is read beside the name, 300 letters at most. No change holds on to it",
+            ),
+            ID,
+        ],
         gives: Gives::Part,
         says: "The same part under another name, for a copy.",
         errors: &[

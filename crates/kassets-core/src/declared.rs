@@ -180,6 +180,33 @@ impl SettingKind {
             _ => "",
         }
     }
+
+    /// The value on the grid of the settings of this kind, as a [key](crate::made_of::Source::key)
+    /// writes it, without the digits that nobody wrote. Two that are on one step are one there: the
+    /// shape is still made with the exact one.
+    pub fn on_grid(&self, value: &Given) -> String {
+        // A hundredth of a millimetre, a thousandth of a degree, a millionth, a whole number.
+        let decimals = match self {
+            Self::Length { .. } => 5,
+            Self::Angle { .. } => 3,
+            Self::Number { .. } => 6,
+            Self::Whole { .. } | Self::Switch | Self::Choice(_) => 0,
+        };
+        match value {
+            Given::Number(number) => {
+                let text = format!("{number:.decimals$}");
+                let short = match text.contains('.') {
+                    true => text.trim_end_matches('0').trim_end_matches('.'),
+                    false => text.as_str(),
+                };
+                // One zero, not two.
+                let short = if short == "-0" { "0" } else { short };
+                short.to_owned()
+            }
+            Given::Switch(value) => value.to_string(),
+            Given::Word(word) => word.clone(),
+        }
+    }
 }
 
 /// A value in a sentence.
@@ -216,6 +243,33 @@ pub fn plain(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_is_written_on_the_grid_of_its_kind() {
+        let (min, max) = (-1e300, 1e300);
+        let length = SettingKind::Length { min, max };
+        let angle = SettingKind::Angle { min, max };
+        let number = SettingKind::Number { min, max };
+        let whole = SettingKind::Whole {
+            min: None,
+            max: None,
+        };
+        for (kind, value, written) in [
+            (&length, 40.0, "40"),
+            (&length, 2.000_004, "2"),
+            (&length, 2.000_01, "2.00001"),
+            (&length, 0.1 + 0.2, "0.3"),
+            (&length, -0.000_001, "0"),
+            (&angle, 45.000_4, "45"),
+            (&angle, -0.5, "-0.5"),
+            (&number, 0.000_001, "0.000001"),
+            (&number, 100.0, "100"),
+            (&whole, 100.0, "100"),
+            (&whole, -0.0, "0"),
+        ] {
+            assert_eq!(kind.on_grid(&Given::Number(value)), written, "{value}");
+        }
+    }
 
     #[test]
     fn what_is_typed_is_read_by_the_kind_of_the_setting() {

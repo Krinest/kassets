@@ -59,7 +59,7 @@ fn root() -> PathBuf {
 #[test]
 fn what_the_models_of_seventeen_runs_hold() {
     let folder = Folder::open(&root().join("assets/demo")).unwrap();
-    let runnable = Runnable::named(&folder, &folder.root().join("chair.luau")).unwrap();
+    let runnable = Runnable::named(&folder, &folder.root().join("chair.kasset")).unwrap();
     let limits = Limits {
         time: Duration::from_secs(60),
         ..Limits::default()

@@ -17,7 +17,7 @@ use kassets_core::variants::Variant;
 use kassets_core::{Folder, Limits, Reading};
 use kassets_script::{Chosen, Lines, Sleeping};
 
-use crate::inspect::{open, read};
+use crate::inspect::{not_misnamed, open, read};
 use crate::output::{self, Failure};
 use crate::script::Script;
 use crate::variants;
@@ -207,6 +207,9 @@ pub struct Opened {
     pub made_of: MadeOf,
     /// What the script says its model is. None for a file, and for a script that says nothing.
     pub kind: Option<ModelKind>,
+    /// The path that the script says its model is held by. None for a file, and for a script that says
+    /// none.
+    pub id: Option<String>,
     /// What the script asks of its one picture. None for a file, and for a script that asks none.
     pub picture: Option<layout::Asked>,
     /// The settings that share that picture.
@@ -233,6 +236,10 @@ impl Opened {
 impl Asked<'_> {
     /// What is not right in the changes is said on the error output, and is no failure.
     pub fn open(&self, limits: &Limits) -> Result<Opened, Failure> {
+        // Before what is asked: of a helper, it would be said as of a file.
+        if !is_script(self.model) {
+            not_misnamed(self.model)?;
+        }
         self.making.check(self.model)?;
         if is_script(self.model) {
             return self.open_script(&Script::named(self.model, self.folder)?);
@@ -255,6 +262,7 @@ impl Asked<'_> {
             lines: None,
             made_of: MadeOf::default(),
             kind: None,
+            id: None,
             picture: None,
             sharing: Vec::new(),
             numbers: BTreeMap::new(),
@@ -299,6 +307,7 @@ impl Asked<'_> {
             lines: Some(made.lines),
             made_of: made.made_of,
             kind: made.kind,
+            id: made.id,
             picture: made.picture,
             sharing: made.sharing,
             numbers: made.numbers,

@@ -490,7 +490,7 @@ end })
 fn a_part_turned_inside_out_is_said() {
     let folder = TempDir::new().unwrap();
     let at = |name: &str| folder.path().join(name);
-    fs::write(at("cup.luau"), CUP).unwrap();
+    fs::write(at("cup.kasset"), CUP).unwrap();
     for (name, is_wrong) in [("wrong", true), ("right", false)] {
         let model = a_box(is_wrong);
         let options = glb::Options::default();
@@ -500,7 +500,7 @@ fn a_part_turned_inside_out_is_said() {
     let whole = "the part \"crate\" is inside out";
     let wall = " triangles of the part \"cup\" are inside out";
     for (file, part, expected) in [
-        ("cup.luau", "cup", wall),
+        ("cup.kasset", "cup", wall),
         ("wrong.glb", "crate", whole),
         ("wrong.fbx", "crate", whole),
     ] {
@@ -808,9 +808,9 @@ return ka.model({
 fn folder_with_a_board() -> TempDir {
     let folder = TempDir::new().unwrap();
     let at = |name: &str| folder.path().join(name);
-    fs::write(at("board.luau"), BOARD).unwrap();
+    fs::write(at("board.kasset"), BOARD).unwrap();
     let without = BOARD.replace("\tpicture = { density = 100 },\n", "");
-    fs::write(at("plain.luau"), without).unwrap();
+    fs::write(at("plain.kasset"), without).unwrap();
     let texture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets/demo/textures/fabric_basecolor.png");
     fs::copy(texture, at("oak.png")).unwrap();
@@ -820,7 +820,7 @@ fn folder_with_a_board() -> TempDir {
 #[test]
 fn inspect_says_the_size_of_the_picture() {
     let folder = folder_with_a_board();
-    let output = run(folder.path(), &["inspect", "board.luau", "--json"]);
+    let output = run(folder.path(), &["inspect", "board.kasset", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let picture = document(&output)["picture"].clone();
     println!("{picture:#}");
@@ -859,7 +859,7 @@ fn inspect_says_the_size_of_the_picture() {
     assert_eq!(materials.iter().filter(|it| *it == "rubber").count(), 1);
     assert!(materials.contains(&"oak".to_owned()));
 
-    let output = run(folder.path(), &["inspect", "board.luau"]);
+    let output = run(folder.path(), &["inspect", "board.kasset"]);
     let said = text(&output.stdout);
     let line = format!("picture    {width} × {height} texels at 100 by metre, {on}% on a triangle");
     assert!(said.contains(&line), "{said}");
@@ -869,9 +869,9 @@ fn inspect_says_the_size_of_the_picture() {
     );
 
     // A script that asks for none has none.
-    let output = run(folder.path(), &["inspect", "plain.luau", "--json"]);
+    let output = run(folder.path(), &["inspect", "plain.kasset", "--json"]);
     assert_eq!(document(&output)["picture"], Value::Null);
-    let output = run(folder.path(), &["inspect", "plain.luau"]);
+    let output = run(folder.path(), &["inspect", "plain.kasset"]);
     assert!(!text(&output.stdout).contains("picture "));
 }
 
@@ -893,7 +893,7 @@ fn validate_judges_the_picture_in_place_of_those_of_its_materials() {
         messages.collect::<Vec<_>>()
     };
     let has = |messages: &[String], what: &str| messages.iter().any(|it| it.contains(what));
-    let with = messages("board.luau");
+    let with = messages("board.kasset");
     println!("{with:#?}");
     assert!(has(&with, "the picture is "), "{with:?}");
     assert!(!has(&with, "the texture "), "{with:?}");
@@ -903,7 +903,7 @@ fn validate_judges_the_picture_in_place_of_those_of_its_materials() {
     );
     assert!(!has(&with, "\"rubber\""), "{with:?}");
     // Without it, the pictures of its materials are judged.
-    let without = messages("plain.luau");
+    let without = messages("plain.kasset");
     assert!(has(&without, "the texture "), "{without:?}");
     assert!(!has(&without, "the picture is "), "{without:?}");
 }
@@ -911,7 +911,7 @@ fn validate_judges_the_picture_in_place_of_those_of_its_materials() {
 #[test]
 fn the_settings_have_one_reach_and_inspect_says_it() {
     let folder = folder_with_a_board();
-    let output = run(folder.path(), &["inspect", "board.luau", "--json"]);
+    let output = run(folder.path(), &["inspect", "board.kasset", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let distances = document(&output)["picture"]["distances"].clone();
     println!("{distances:#}");
@@ -926,7 +926,7 @@ fn the_settings_have_one_reach_and_inspect_says_it() {
     let reach = distances["reach"].as_f64().unwrap();
     assert!((reach - 0.03 * diagonal).abs() < 1e-5, "{reach}");
 
-    let output = run(folder.path(), &["inspect", "board.luau"]);
+    let output = run(folder.path(), &["inspect", "board.kasset"]);
     let said = text(&output.stdout);
     let line = format!("distances  {width} × {height} texels at 25 by metre, a reach of 3.4 cm");
     assert!(said.contains(&line), "{said}");
@@ -942,18 +942,18 @@ fn a_file_placed_by_a_script_has_no_picture() {
                 return ka.model({ version = 1, picture = { density = 100 }, make = function()\n\
                 \treturn ka.part('room', { chair:make(), ka.box(1, 0.1, 1) })\n\
                 end })\n";
-    fs::write(at("room.luau"), room).unwrap();
+    fs::write(at("room.kasset"), room).unwrap();
     let why = "the script as written: chair.glb is placed with ka.file: \
                one picture takes only what a script made, in metres";
 
-    let output = run(folder.path(), &["inspect", "room.luau", "--json"]);
+    let output = run(folder.path(), &["inspect", "room.kasset", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let picture = document(&output)["picture"].clone();
     assert_eq!(picture["not_laid"], why, "{picture:#}");
     assert_eq!(picture["distances"], Value::Null);
     assert_eq!(picture["width"], Value::Null);
 
-    let output = run(folder.path(), &["validate", "room.luau", "--json"]);
+    let output = run(folder.path(), &["validate", "room.kasset", "--json"]);
     let findings = document(&output)["models"][0]["findings"].clone();
     let said = format!("the picture is not laid: {why}");
     let findings = findings.as_array().unwrap();
@@ -986,9 +986,9 @@ return ka.model({
 #[test]
 fn a_setting_out_of_the_list_has_a_picture_of_its_own() {
     let folder = folder_with_a_board();
-    fs::write(folder.path().join("crate.luau"), CRATE).unwrap();
+    fs::write(folder.path().join("crate.kasset"), CRATE).unwrap();
     let inspect = |set: &[&str], json: bool| {
-        let mut args = vec!["inspect", "crate.luau"];
+        let mut args = vec!["inspect", "crate.kasset"];
         args.extend(set.iter().flat_map(|it| ["--set", *it]));
         if json {
             args.push("--json");
@@ -1036,9 +1036,9 @@ return ka.model({
 #[test]
 fn inspect_gives_the_reach_of_the_largest_setting_of_the_list() {
     let folder = folder_with_a_board();
-    fs::write(folder.path().join("cube.luau"), CUBE).unwrap();
+    fs::write(folder.path().join("cube.kasset"), CUBE).unwrap();
     let picture = |set: &[&str]| {
-        let mut args = vec!["inspect", "cube.luau", "--json"];
+        let mut args = vec!["inspect", "cube.kasset", "--json"];
         args.extend(set.iter().flat_map(|it| ["--set", *it]));
         let output = run(folder.path(), &args);
         assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
@@ -1077,13 +1077,13 @@ fn a_file_placed_in_one_of_the_settings_refuses_the_picture() {
                 \tif s.chair then things[2] = chair:make() end\n\
                 \treturn ka.part('room', things)\n\
                 end })\n";
-    fs::write(at("room.luau"), room).unwrap();
+    fs::write(at("room.kasset"), room).unwrap();
     let why = "picture.settings (chair=true): chair.glb is placed with ka.file: \
                one picture takes only what a script made, in metres";
 
     // The whole picture is refused, whichever of the settings is shown.
     for set in [&[][..], &["--set", "chair=true"]] {
-        let mut args = vec!["inspect", "room.luau", "--json"];
+        let mut args = vec!["inspect", "room.kasset", "--json"];
         args.extend(set);
         let output = run(folder.path(), &args);
         assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
@@ -1094,7 +1094,7 @@ fn a_file_placed_in_one_of_the_settings_refuses_the_picture() {
     }
 
     // `ka validate` says it once, though it tries the switch both ways.
-    let output = run(folder.path(), &["validate", "room.luau", "--json"]);
+    let output = run(folder.path(), &["validate", "room.kasset", "--json"]);
     let findings = document(&output)["models"][0]["findings"].clone();
     let said = format!("the picture is not laid: {why}");
     let found = findings.as_array().unwrap().iter();

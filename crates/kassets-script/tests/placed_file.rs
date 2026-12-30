@@ -25,14 +25,14 @@ return ka.model({{ version = 1, make = function()
 	return ka.part('room', {{ {things} }})
 end }})"
     );
-    let project = Project::new(&[("room.luau", &room)]);
+    let project = Project::new(&[("room.kasset", &room)]);
     project.write("stool.glb", STOOL);
     project
 }
 
 #[track_caller]
 fn made(project: &Project) -> Made {
-    let made = project.model("room.luau");
+    let made = project.model("room.kasset");
     made.unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -42,7 +42,7 @@ fn a_file_is_an_occurrence() {
         "stool:make():named('stool_door'),
 		stool:make():move(1, 0, 0):named('stool_window')",
     );
-    let (made, files) = project.model_with("room.luau", &Asked::default());
+    let (made, files) = project.model_with("room.kasset", &Asked::default());
     let made = made.unwrap_or_else(|error| panic!("{error}"));
     let model = &made.reading.model;
     // Its parts keep their paths, under the name that it is given.
@@ -73,7 +73,7 @@ fn a_file_is_an_occurrence() {
     assert_eq!(sources[0].file, None);
     assert_eq!(sources[1].file.as_deref(), Some(&*root.join("stool.glb")));
     // The model that ka.file gives stays in its script.
-    assert_eq!(&*sources[1].script, root.join("room.luau"));
+    assert_eq!(&*sources[1].script, root.join("room.kasset"));
     assert_eq!(sources[1].line, Some(1));
     let occurrences = made.made_of.parts.iter().flatten();
     let occurrences = occurrences.filter(|it| it.first() == Some(&1));
@@ -104,7 +104,7 @@ fn a_file_keeps_its_corrected_size() {
 fn a_file_has_no_settings() {
     for given in ["{ width = 1 }", "{ detail = 'light' }"] {
         let project = room(&format!("stool:make({given})"));
-        let error = project.model("room.luau").unwrap_err();
+        let error = project.model("room.kasset").unwrap_err();
         let what = "stool.glb is a file: it has no settings";
         assert_error(&error, ScriptErrorKind::Failed, Some(3), what);
     }
@@ -140,7 +140,7 @@ fn a_file_wears_its_variant() {
 #[test]
 fn an_unknown_file_names_the_near_one() {
     let project = room("ka.file('./stol.glb'):make()");
-    let error = project.model("room.luau").unwrap_err();
+    let error = project.model("room.kasset").unwrap_err();
     assert_error(
         &error,
         ScriptErrorKind::Unreadable,
@@ -153,13 +153,13 @@ fn an_unknown_file_names_the_near_one() {
 fn a_file_out_of_the_project_or_of_another_kind_is_not_read() {
     let project = room("ka.file('../stool.glb'):make()");
     project.write("../stool.glb", STOOL);
-    let error = project.model("room.luau").unwrap_err();
+    let error = project.model("room.kasset").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::Unreadable, "{error:?}");
     let root = project.around.path().to_string_lossy().into_owned();
     assert!(!error.what.contains(&root), "{error:?}");
 
-    let project = room("ka.file('./room.luau'):make()");
-    let error = project.model("room.luau").unwrap_err();
+    let project = room("ka.file('./room.kasset'):make()");
+    let error = project.model("room.kasset").unwrap_err();
     let what = "ka.file reads a .glb, .gltf or .fbx file: a script is asked for with require";
     assert_error(&error, ScriptErrorKind::Failed, Some(3), what);
 }
@@ -168,7 +168,7 @@ fn a_file_out_of_the_project_or_of_another_kind_is_not_read() {
 fn a_file_counts_in_the_triangles_of_the_run() {
     let mut project = room("stool:make(), stool:make():named('again')");
     project.limits.shapes.triangles = 10;
-    let error = project.model("room.luau").unwrap_err();
+    let error = project.model("room.kasset").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error:?}");
     assert!(error.what.contains("triangles"), "{error:?}");
 }
@@ -181,12 +181,12 @@ fn a_run_places_a_hundred_files_at_most() {
     for it in 0..101 {
         project.write(&format!("stool_{it}.glb"), STOOL);
     }
-    let error = project.model("room.luau").unwrap_err();
+    let error = project.model("room.kasset").unwrap_err();
     assert!(
         error.what.contains("more than 100 files are placed"),
         "{error:?}"
     );
-    assert!(Path::new(&error.file).ends_with("room.luau"), "{error:?}");
+    assert!(Path::new(&error.file).ends_with("room.kasset"), "{error:?}");
 }
 
 /// What placing a file of 1 MB costs in a run: no reading is kept from a run to the next, so the window pays it
@@ -252,7 +252,7 @@ return ka.model({{ version = 1, make = function()
 \treturn ka.part('room', {{ bench:make({make}) }})
 end }})"
     );
-    let project = Project::new(&[("room.luau", &room)]);
+    let project = Project::new(&[("room.kasset", &room)]);
     project.write("bench.gltf", bench.as_bytes());
     project
 }
@@ -279,10 +279,10 @@ return ka.model({ version = 1, make = function()
 \tend
 \treturn ka.part('room', all)
 end })";
-    let mut project = Project::new(&[("room.luau", room)]);
+    let mut project = Project::new(&[("room.kasset", room)]);
     project.write("bench.gltf", bench.as_bytes());
     project.limits.shapes.bytes = 64 << 20;
-    let error = project.model("room.luau").unwrap_err();
+    let error = project.model("room.kasset").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error:?}");
 }
 
@@ -406,7 +406,7 @@ fn what_a_placed_file_is_made_of_is_followed() {
     let project = room_of_gltf(&bench, "");
     let root = project.folder().root().to_owned();
     // Its geometry is not there yet.
-    let (made, files) = project.model_with("room.luau", &Asked::default());
+    let (made, files) = project.model_with("room.kasset", &Asked::default());
     assert!(made.is_err());
     assert!(files.missing.contains(&root.join("bench.bin")), "{files:?}");
 
@@ -419,7 +419,7 @@ fn what_a_placed_file_is_made_of_is_followed() {
         .chain(1.0_f32.to_le_bytes())
         .chain([0; 4]);
     project.write("bench.bin", &triangle.collect::<Vec<u8>>());
-    let (made, files) = project.model_with("room.luau", &Asked::default());
+    let (made, files) = project.model_with("room.kasset", &Asked::default());
     made.unwrap_or_else(|error| panic!("{error}"));
     assert!(
         files.read().any(|it| *it == root.join("bench.bin")),
@@ -437,11 +437,11 @@ fn a_refusal_of_an_export_follows_its_record() {
     let project = room("stool:make()");
     let number = "0".repeat(64);
     let record = format!(
-        "version = 1\nfile = \"stool.glb\"\nscript = \"room.luau\"\ndetail = \"fine\"\n\
-         made = \"{number}\"\ncontent = \"{number}\"\nsources = [\"room.luau\"]\n"
+        "version = 1\nfile = \"stool.glb\"\nscript = \"room.kasset\"\ndetail = \"fine\"\n\
+         made = \"{number}\"\ncontent = \"{number}\"\nsources = [\"room.kasset\"]\n"
     );
     project.write("kassets/exports/stool.toml", record.as_bytes());
-    let (made, files) = project.model_with("room.luau", &Asked::default());
+    let (made, files) = project.model_with("room.kasset", &Asked::default());
     let error = made.unwrap_err();
     assert!(error.what.contains("is an export of"), "{error:?}");
     let root = project.folder().root().to_owned();

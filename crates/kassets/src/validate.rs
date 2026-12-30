@@ -1,5 +1,6 @@
 //! `ka validate`: whether a model, or every model of a folder, can be used.
 
+use std::collections::HashSet;
 use std::fs;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -47,12 +48,25 @@ pub struct Validation<M> {
     pub not_left_out: Option<String>,
     /// The files of variants that are not understood.
     pub unread_variants: Vec<Unread>,
-    pub variants_without_model: Vec<WithoutModel>,
+    /// The variants, and the other files, that name a model that is not there any more.
+    pub without_model: Vec<WithoutModel>,
     /// None when every script could run, or when there is none.
     pub scripts_not_run: Option<NotRun>,
-    /// The scripts of the folder that are not checked: their text gives no model. From the opened
-    /// folder, by path.
+    /// The helpers of the folder, which are not checked: a helper gives no model. From the opened
+    /// folder, by path, without those of `misnamed`.
     pub helpers: Vec<String>,
+    /// The files that are named as no model, and are meant to be one.
+    pub misnamed: Vec<Misnamed>,
+}
+
+/// A file that is meant to be a model, and is not named as one: a helper that ends with
+/// `return ka.model(…)`, or a file in `.kassets`. Nothing renames it.
+#[derive(Clone, Serialize)]
+pub struct Misnamed {
+    /// From the opened folder.
+    pub file: String,
+    /// The name it is to have, in the same folder.
+    pub name: String,
 }
 
 /// The scripts of a project that is not trusted.
@@ -245,8 +259,9 @@ struct Rest {
     without_model: Vec<WithoutModel>,
     /// The scripts that were not run.
     not_run: Option<(Vec<String>, NotTrusted)>,
-    /// Those that give no model.
+    /// The helpers.
     helpers: Vec<String>,
+    misnamed: Vec<Misnamed>,
     /// Those of a model that is checked alone, in words: in a folder, only JSON says them.
     triangles: Option<String>,
 }
@@ -287,12 +302,16 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<(Report, Rest), Fail
         report.add(name, &given, checked);
     }
     let not_run = trusted.and_then(Result::err).map(|why| (not_run, why));
+    let mut without_model = mem::take(&mut of_folder.without_model);
+    without_model.extend(variants::others_without_model(&folder));
+    let misnamed = misnamed(&folder);
     let rest = Rest {
         unseen: unseen(&folder, &found),
         unread: of_folder.unread(),
-        without_model: of_folder.without_model,
+        without_model,
         not_run,
-        helpers: helpers(&folder, &found),
+        helpers: helpers(&folder, &misnamed),
+        misnamed,
         triangles: None,
     };
     Ok((report, rest))
@@ -336,11 +355,23 @@ pub fn unseen(folder: &Folder, found: &Models) -> Vec<String> {
     unseen
 }
 
-/// The scripts of a folder that are not checked: their text gives no model.
-pub fn helpers(folder: &Folder, found: &Models) -> Vec<String> {
-    let helpers = folder.helpers(found);
+/// The helpers of a folder, which are not checked, but those that are meant to be models.
+pub fn helpers(folder: &Folder, misnamed: &[Misnamed]) -> Vec<String> {
+    let misnamed = HashSet::<&str>::from_iter(misnamed.iter().map(|it| &*it.file));
+    let helpers = folder.helpers();
     let helpers = helpers.iter().map(|file| facts::relative(folder, file));
+    let helpers = helpers.filter(|file| !misnamed.contains(&**file));
     helpers.collect()
+}
+
+/// The files of a folder that are meant to be models, and are not named so. Each helper is read.
+pub fn misnamed(folder: &Folder) -> Vec<Misnamed> {
+    let misnamed = folder.misnamed().into_iter();
+    let misnamed = misnamed.map(|(file, right)| Misnamed {
+        file: facts::relative(folder, &file),
+        name: facts::relative(folder, &right),
+    });
+    misnamed.collect()
 }
 
 /// The findings of a model, with the parts its variants say and that it does not have. `sources` is
@@ -568,13 +599,14 @@ impl Report {
             not_judged: self.not_judged,
             not_left_out: self.not_left_out,
             unread_variants: rest.unread,
-            variants_without_model: rest.without_model,
+            without_model: rest.without_model,
             scripts_not_run: rest.not_run.map(|(scripts, not_trusted)| NotRun {
                 scripts,
                 project: not_trusted.root.display().to_string(),
                 why: not_trusted.why,
             }),
             helpers: rest.helpers,
+            misnamed: rest.misnamed,
         }
     }
 
@@ -585,6 +617,7 @@ impl Report {
             without_model,
             not_run,
             helpers,
+            misnamed,
             triangles,
         } = &rest;
         let code = if self.counts.errors > 0 {
@@ -599,13 +632,7 @@ impl Report {
         let unread_lines = unread
             .iter()
             .map(|it| (it.file.clone(), it.message.clone()));
-        let gone_lines = without_model.iter().map(|it| {
-            let what = format!(
-                "the model of the variant `{}` is not there: {}",
-                it.name, it.model
-            );
-            (it.file.clone(), what)
-        });
+        let gone_lines = without_model.iter().map(|it| (it.file.clone(), it.what()));
         let mut of_variants: Vec<_> = unread_lines.chain(gone_lines).collect();
         let left = of_variants.len().saturating_sub(MOST_LINES);
         of_variants.truncate(MOST_LINES);
@@ -654,11 +681,13 @@ impl Report {
         if let Some(words) = &not_run_words {
             end.push_str(&format!("not run: {}\n", shown(words)));
         }
+        end.extend(line_of_misnamed(misnamed));
         end.extend(line_of_helpers(helpers));
         let is_all = unseen.is_empty()
             && of_variants.is_empty()
             && not_run_words.is_none()
-            && helpers.is_empty();
+            && helpers.is_empty()
+            && misnamed.is_empty();
         if errors + warnings > 0 || !is_all {
             end.push('\n');
         }
@@ -680,25 +709,49 @@ impl Report {
     }
 }
 
-/// The scripts that were not checked, on one line. None without any.
-fn line_of_helpers(helpers: &[String]) -> Option<String> {
-    let (scripts, their) = match helpers.len() {
-        0 => return None,
-        1 => ("1 script is".to_owned(), "its"),
-        count => (format!("{count} scripts are"), "their"),
+/// The files that are meant to be models, on one line. None without any.
+fn line_of_misnamed(misnamed: &[Misnamed]) -> Option<String> {
+    (!misnamed.is_empty()).then(|| format!("warning: {}\n", said_of_misnamed(misnamed)))
+}
+
+/// What is said of the files that are meant to be models: the first three, and how many more.
+pub fn said_of_misnamed(misnamed: &[Misnamed]) -> String {
+    const MOST_MISNAMED: usize = 3;
+    let [one] = misnamed else {
+        let names = Vec::from_iter(misnamed.iter().map(|it| it.file.clone()));
+        return format!(
+            "{} files make a model, and a model is a .kasset file: rename them to .kasset: {}",
+            misnamed.len(),
+            some_names(&names, MOST_MISNAMED, "")
+        );
     };
-    let named: Vec<String> = helpers
-        .iter()
-        .take(MOST_NAMES)
-        .map(|it| shown(it))
-        .collect();
-    let more = match helpers.len().saturating_sub(MOST_NAMES) {
+    format!(
+        "{} makes a model, and a model is a .kasset file: rename it to {}",
+        shown(&one.file),
+        shown(&one.name)
+    )
+}
+
+/// The first of many names, and how many more. `after` follows that number.
+fn some_names(names: &[String], most: usize, after: &str) -> String {
+    let named: Vec<String> = names.iter().take(most).map(|it| shown(it)).collect();
+    let more = match names.len().saturating_sub(most) {
         0 => String::new(),
-        more => format!(" and {more} more, all listed with --json"),
+        more => format!(" and {more} more{after}"),
+    };
+    format!("{}{more}", named.join(", "))
+}
+
+/// The helpers, which were not checked, on one line. None without any.
+fn line_of_helpers(helpers: &[String]) -> Option<String> {
+    let are = match helpers.len() {
+        0 => return None,
+        1 => "1 is".to_owned(),
+        count => format!("{count} are"),
     };
     Some(format!(
-        "helpers: {scripts} not checked, as {their} text gives no model: {}{more}\n",
-        named.join(", ")
+        "helpers: {are} not checked, as a helper gives no model: {}\n",
+        some_names(helpers, MOST_NAMES, ", all listed with --json")
     ))
 }
 

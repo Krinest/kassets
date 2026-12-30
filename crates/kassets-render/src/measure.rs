@@ -219,7 +219,7 @@ fn made(
     different: bool,
     (width, height): (u32, u32),
 ) -> Result<(Prepared, Camera), Failed> {
-    let path = folder.join(format!("assembly-{count}-{different}.luau"));
+    let path = folder.join(format!("assembly-{count}-{different}.kasset"));
     fs::write(&path, script(count, different)).map_err(|error| error.to_string())?;
     let folder = Folder::open(folder).map_err(|error| error.to_string())?;
     let runnable = Runnable::named(&folder, &path).map_err(|error| error.to_string())?;

@@ -4,7 +4,7 @@
 
 ```lua
 --!strict
--- bench.luau: a garden bench. Metres, Y up, the front towards +Z.
+-- bench.kasset: a garden bench. Metres, Y up, the front towards +Z.
 
 local wood = ka.material("wood", { tint = "#a47c50", roughness = 0.6 })
 local iron = ka.material("iron", { tint = "#3a3d40", roughness = 0.5, metallic = 1 })
@@ -101,8 +101,8 @@ person will want to change later.
 
 1. Write it in a group that says so, `group = "To settle"`. When several scripts share the answer, write it in the
    module they share, and say which scripts those are.
-2. The person tries them in the window. Read what they chose: `ka inspect bench.luau --trial --json` has the values, and
-   `ka render bench.luau --trial --output /tmp/bench-trial.png --force` the picture.
+2. The person tries them in the window. Read what they chose: `ka inspect bench.kasset --trial --json` has the values, and
+   `ka render bench.kasset --trial --output /tmp/bench-trial.png --force` the picture.
 3. Ask which one it is: what is being tried may not be an answer yet.
 4. Write the answer in the script or the module, and take the setting away with what the others needed. `ka validate`
    each script that uses it. Draw one again.
@@ -111,13 +111,13 @@ person will want to change later.
 
 ## What costs
 
-`ka inspect bench.luau` says the triangles of each part.
+`ka inspect bench.kasset` says the triangles of each part.
 
 - What is round costs most: a long tube with a small radius, a skin with many rings. `s.detail` is `"light"` when few
   triangles are wanted: leave out then what is only seen from close. `--detail light` shows it:
 
 ```sh
-ka render bench.luau --detail light --output /tmp/bench-light.png --force
+ka render bench.kasset --detail light --output /tmp/bench-light.png --force
 ```
 
 - **What is there ten times is a part that is made once**, kept in a name, then copied with `:move` and `:named`: the file

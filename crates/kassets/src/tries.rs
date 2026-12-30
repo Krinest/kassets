@@ -364,7 +364,7 @@ mod tests {
     /// A script of two settings, whose lowest width breaks it.
     fn script() -> (tempfile::TempDir, Script) {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("thing.luau");
+        let path = folder.path().join("thing.kasset");
         let text = "return ka.model({ version = 1, settings = {
             ka.length('width', 1, { min = 0.5, max = 2 }),
             ka.whole('feet', 4, { min = 3, max = 4 }),
@@ -413,7 +413,7 @@ mod tests {
             "[limits]\napart = 0.002\n",
         )
         .unwrap();
-        let path = folder.path().join("lamp.luau");
+        let path = folder.path().join("lamp.kasset");
         let text = "return ka.model({ version = 1, settings = {
             ka.length('lift', 0, { min = 0, max = 0.1 }),
             ka.switch('high', false),

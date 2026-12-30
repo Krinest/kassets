@@ -421,11 +421,15 @@ fn a_model_that_moved_is_found_by_its_content() {
 fn a_script_that_moved_is_found_and_not_read_twice() {
     let home = Home::new();
     let script = "return ka.model({ version = 1 })";
-    home.place("project/seats/bench.luau", script);
-    home.keep("project/seats/bench.luau", "Blue", &on(&["bench/top"], 0.1));
+    home.place("project/seats/bench.kasset", script);
+    home.keep(
+        "project/seats/bench.kasset",
+        "Blue",
+        &on(&["bench/top"], 0.1),
+    );
     let (from, to) = (
-        home.path("project/seats/bench.luau"),
-        home.path("project/bench.luau"),
+        home.path("project/seats/bench.kasset"),
+        home.path("project/bench.kasset"),
     );
     fs::rename(&from, &to).unwrap();
     let variants = home.variants();

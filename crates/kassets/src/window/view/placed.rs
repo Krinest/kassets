@@ -212,13 +212,14 @@ impl ModelView {
 
     /// Opens the script of the occurrence that is chosen, and tries on it the values it was placed with.
     pub(super) fn open_placed(&mut self, cx: &mut Context<Self>) {
-        let (Some(source), Some(folder)) = (self.parts.source(), &self.folder) else {
+        let (parts, folder) = (&self.parts, &self.folder);
+        let (Some(source), Some(with), Some(folder)) = (parts.source(), parts.made_with(), folder)
+        else {
             return;
         };
         if source.line.is_some() || source.is_file {
             return;
         }
-        let with = &source.made_with;
         let has_variant = source.variant.is_some();
         let values = with.settings.iter().zip(&with.values);
         let values = values.map(|(setting, made)| {
@@ -327,8 +328,8 @@ mod tests {
         Placed {
             settings: Arc::from([length("width"), length("length")]),
             values,
-            source: "tray.luau".into(),
-            by: "room.luau".into(),
+            source: "tray.kasset".into(),
+            by: "room.kasset".into(),
             variant: Some("narrow".into()),
             count,
         }
@@ -344,10 +345,10 @@ mod tests {
             ],
             1,
         );
-        assert_eq!(note_of(&all), "1 given by room.luau, 1 from narrow.");
+        assert_eq!(note_of(&all), "1 given by room.kasset, 1 from narrow.");
         let written = Some(ValueFrom::Script);
         let all = placed(vec![value(0.4, 0.4, written), value(0.4, 0.4, written)], 1);
-        assert_eq!(note_of(&all), "All as tray.luau writes them.");
+        assert_eq!(note_of(&all), "All as tray.kasset writes them.");
         let all = placed(vec![value(1.2, 1.5, given), value(0.4, 0.4, written)], 2);
         assert_eq!(
             note_of(&all),

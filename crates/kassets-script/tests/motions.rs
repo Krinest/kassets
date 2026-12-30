@@ -29,7 +29,7 @@ return ka.model({
 /// Two leaves of one model: the left one opens in the first half of the movement, the right one, a
 /// mirror, in the second.
 const GATE: &str = "\
-local leaf = require('./leaf')
+local leaf = require('./leaf.kasset')
 return ka.model({
 	version = 1,
 	settings = { ka.number('open', 0, { min = 0, max = 1 }) },
@@ -195,8 +195,8 @@ fn moving(rest: &Made, noted: &Noted) -> Vec<String> {
 
 #[test]
 fn a_movement_of_a_gate_moves_two_occurrences_at_two_times() {
-    let project = Project::new(&[("gate.luau", GATE), ("leaf.luau", LEAF)]);
-    let (rest, motion, noted) = noted_well(&project, "gate.luau", "open");
+    let project = Project::new(&[("gate.kasset", GATE), ("leaf.kasset", LEAF)]);
+    let (rest, motion, noted) = noted_well(&project, "gate.kasset", "open");
     assert_eq!(
         moving(&rest, &noted),
         ["gate/left/board", "gate/right/board"]
@@ -205,7 +205,7 @@ fn a_movement_of_a_gate_moves_two_occurrences_at_two_times() {
     assert_eq!(noted.times.last(), Some(&2.0));
     assert_eq!(noted.values.first(), Some(&0.0));
     assert_eq!(noted.values.last(), Some(&1.0));
-    follows(&project, "gate.luau", &rest, &motion, &noted);
+    follows(&project, "gate.kasset", &rest, &motion, &noted);
     // The left one is open at the half, the right one starts there: each its own way.
     let model = &rest.reading.model;
     let board = |side: &str, seconds: f32| {
@@ -253,14 +253,14 @@ fn a_movement_that_changes_a_shape_is_refused() {
             "the movement open renames frame/lock as lock_open at open = 67.5",
         ),
     ] {
-        let project = Project::new(&[("frame.luau", &frame(lock))]);
-        assert_eq!(refused(&project, "frame.luau", "open"), said);
+        let project = Project::new(&[("frame.kasset", &frame(lock))]);
+        assert_eq!(refused(&project, "frame.kasset", "open"), said);
     }
     // What only moves is noted.
     let lock =
         "table.insert(things, ka.part('lock', { ka.box(0.1, 0.1, 0.1) }):move(0, s.open / 900, 0))";
-    let project = Project::new(&[("frame.luau", &frame(lock))]);
-    let (rest, _, noted) = noted_well(&project, "frame.luau", "open");
+    let project = Project::new(&[("frame.kasset", &frame(lock))]);
+    let (rest, _, noted) = noted_well(&project, "frame.kasset", "open");
     assert_eq!(moving(&rest, &noted), ["frame/lock"]);
 }
 
@@ -291,31 +291,31 @@ fn turns_of(rest: &Made, noted: &Noted, path: &str) -> f32 {
 
 #[test]
 fn a_wheel_keeps_its_turns() {
-    let project = Project::new(&[("cart.luau", CART)]);
+    let project = Project::new(&[("cart.kasset", CART)]);
     for (motion, turns) in [("one", 1.0), ("three", 3.0), ("half", 0.5), ("back", -3.0)] {
-        let (rest, motion, noted) = noted_well(&project, "cart.luau", motion);
+        let (rest, motion, noted) = noted_well(&project, "cart.kasset", motion);
         assert_eq!(moving(&rest, &noted), ["cart/wheel"], "{}", motion.name);
         let made = turns_of(&rest, &noted, "cart/wheel");
         assert!((made - turns).abs() < 0.01, "{}: {made} turns", motion.name);
         // Two that follow are on the same side.
         let rotations = &noted.tracks[0].rotations;
         assert!(rotations.windows(2).all(|two| two[0].dot(two[1]) > 0.0));
-        follows(&project, "cart.luau", &rest, &motion, &noted);
+        follows(&project, "cart.kasset", &rest, &motion, &noted);
     }
 }
 
 #[test]
 fn a_wheel_too_fast_is_refused() {
-    let project = Project::new(&[("cart.luau", CART)]);
-    let said = refused(&project, "cart.luau", "fast");
+    let project = Project::new(&[("cart.kasset", CART)]);
+    let said = refused(&project, "cart.kasset", "fast");
     let wanted = "the movement fast moves cart/wheel too fast to be noted: more than 1000 moments at turns = ";
     assert!(said.starts_with(wanted), "{said}");
 }
 
 #[test]
 fn a_place_between_two_moments_is_where_the_script_puts_it() {
-    let project = Project::new(&[("machine.luau", MACHINE)]);
-    let (rest, motion, noted) = noted_well(&project, "machine.luau", "go");
+    let project = Project::new(&[("machine.kasset", MACHINE)]);
+    let (rest, motion, noted) = noted_well(&project, "machine.kasset", "go");
     let paths = [
         "machine/door",
         "machine/drawer",
@@ -324,7 +324,7 @@ fn a_place_between_two_moments_is_where_the_script_puts_it() {
         "machine/arm/leaf",
     ];
     assert_eq!(moving(&rest, &noted), paths);
-    follows(&project, "machine.luau", &rest, &motion, &noted);
+    follows(&project, "machine.kasset", &rest, &motion, &noted);
     // A hinge and a slide need no moment between the first ones: the crank and the leaf do.
     assert!(noted.times.len() > 5, "{:?}", noted.times);
     assert!(noted.times.len() < 200, "{}", noted.times.len());
@@ -334,13 +334,16 @@ fn a_place_between_two_moments_is_where_the_script_puts_it() {
 fn a_model_says_its_movements_and_an_assembly_none_of_those_it_places() {
     let motion = FUNCTIONS.iter().find(|it| it.name == "motion").unwrap();
     let placing = "\
-local cupboard = require('./cupboard')
+local cupboard = require('./cupboard.kasset')
 return ka.model({ version = 1, make = function()
 	return ka.part('room', { cupboard:make({ open = 30 }) })
 end })
 ";
-    let project = Project::new(&[("cupboard.luau", motion.example), ("room.luau", placing)]);
-    let cupboard = project.model("cupboard.luau").unwrap();
+    let project = Project::new(&[
+        ("cupboard.kasset", motion.example),
+        ("room.kasset", placing),
+    ]);
+    let cupboard = project.model("cupboard.kasset").unwrap();
     let said = |name: &str, setting: &str, from: f64, to: f64, seconds: f64| Motion {
         name: name.into(),
         setting: setting.into(),
@@ -353,14 +356,14 @@ end })
         said("close", "open", 110.0, 0.0, 1.0),
     ];
     assert_eq!(cupboard.motions, wanted);
-    assert!(project.model("room.luau").unwrap().motions.is_empty());
+    assert!(project.model("room.kasset").unwrap().motions.is_empty());
     // At rest, as its settings say: the movements change nothing of it.
     let example = motion.example;
     let start = example.find("\tmotions = {").unwrap();
     let end = start + example[start..].find("\t},\n").unwrap() + "\t},\n".len();
     let without = format!("{}{}", &example[..start], &example[end..]);
-    let project = Project::new(&[("cupboard.luau", &without)]);
-    let alone = project.model("cupboard.luau");
+    let project = Project::new(&[("cupboard.kasset", &without)]);
+    let alone = project.model("cupboard.kasset");
     let alone = alone.map(|made| format!("{:?}", made.reading.model));
     assert_eq!(alone, Ok(format!("{:?}", cupboard.reading.model)));
 }
@@ -402,17 +405,17 @@ fn a_list_of_movements_says_what_is_wrong_in_it() {
 
 #[test]
 fn noting_stops_when_it_is_asked_and_says_the_value_a_script_fails_at() {
-    let project = Project::new(&[("machine.luau", MACHINE)]);
-    let rest = project.model("machine.luau").unwrap();
+    let project = Project::new(&[("machine.kasset", MACHINE)]);
+    let rest = project.model("machine.kasset").unwrap();
     let stop = Stop::default();
     stop.stop();
-    let run = |asked: &Asked| project.model_with("machine.luau", asked).0;
+    let run = |asked: &Asked| project.model_with("machine.kasset", asked).0;
     let stopped = note(&rest.motions[0], &rest, &Asked::default(), &stop, run);
     assert_eq!(stopped, Err(Unnoted::Stopped));
 
     let lock = "if s.open > 45 then error('stuck') end";
-    let project = Project::new(&[("frame.luau", &frame(lock))]);
-    match noted(&project, "frame.luau", "open").2 {
+    let project = Project::new(&[("frame.kasset", &frame(lock))]);
+    match noted(&project, "frame.kasset", "open").2 {
         Err(Unnoted::Run { with, error }) => {
             assert_eq!(with, "open = 67.5");
             assert!(error.what.contains("stuck"), "{error}");
