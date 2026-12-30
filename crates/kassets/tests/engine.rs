@@ -150,21 +150,7 @@ impl Workshop {
 
     /// All the files of the build, by their paths, with what they hold.
     fn files(&self) -> BTreeMap<String, Vec<u8>> {
-        let mut found = BTreeMap::new();
-        let build = self.at(BUILD);
-        let mut next = vec![build.clone()];
-        while let Some(folder) = next.pop() {
-            for entry in fs::read_dir(folder).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    next.push(path);
-                } else {
-                    let name = path.strip_prefix(&build).unwrap().to_str().unwrap();
-                    found.insert(name.to_owned(), fs::read(&path).unwrap());
-                }
-            }
-        }
-        found
+        files_of(&self.at(BUILD))
     }
 
     fn model(&self, path: &Path) -> Model {
@@ -198,6 +184,24 @@ impl Workshop {
             }
         }
     }
+}
+
+/// All the files of a folder, by their paths from it, with what they hold.
+fn files_of(whole: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut next = vec![whole.to_owned()];
+    while let Some(folder) = next.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                next.push(path);
+            } else {
+                let name = path.strip_prefix(whole).unwrap().to_str().unwrap();
+                found.insert(name.to_owned(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
 }
 
 fn of_mesh(mesh: &kassets_core::model::Mesh, at: Mat4) -> Vec<[Vec3; 3]> {
@@ -640,6 +644,75 @@ end })
         assert!(bytes.windows(stack.len()).any(|it| it == stack), "{id}");
     }
     assert_eq!(workshop.output("yard")["movements"], json!([]));
+}
+
+#[test]
+fn the_second_of_two_parts_of_one_name_says_its_name_in_the_fbx() {
+    let gate = "\
+return ka.model({
+	version = 1,
+	settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+	motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
+	make = function(s)
+		local leaf = ka.part('leaf', { ka.box(1, 2, 0.05):move(0.5, 1, 0) })
+		return ka.part('gate', { leaf, leaf:turn('y', s.open):move(2, 0, 0) })
+	end,
+})
+";
+    let workshop = Workshop::with(&[("gate.kasset", gate)]);
+    workshop.builds(&["gate.kasset"]);
+    let output = workshop.output("gate");
+    let (first, second) = (node(&output, "leaf"), node(&output, "leaf#2"));
+    assert_eq!(
+        (&first["name"], &second["name"]),
+        (&json!("leaf"), &json!("leaf"))
+    );
+    assert!(first.get("fbx_name").is_none(), "{first:#}");
+    assert_eq!(second["fbx_name"], "leaf#2");
+    assert_eq!(second["mesh"]["node"], "gate/leaf#2");
+    assert_eq!(output["movements"][0]["nodes"], json!(["leaf#2"]));
+    let model = workshop.at(BUILD).join(output["model"].as_str().unwrap());
+    let bytes = fs::read(model).unwrap();
+    let named = b"leaf#2\0\x01Model";
+    assert!(bytes.windows(named.len()).any(|it| it == named));
+}
+
+/// The build that the tests of the package for Unity read is one that Kassets makes: a field that has
+/// another name on one side alone is seen here, or there.
+#[test]
+fn the_build_of_the_tests_is_the_one_that_kassets_makes() {
+    let made =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters/unity/Tests/Editor/Data~/made");
+    let workshop = Workshop {
+        project: TempDir::new().unwrap(),
+        home: TempDir::new().unwrap(),
+    };
+    for (name, content) in files_of(&made.join("project")) {
+        workshop.put(&name, content);
+    }
+    let output = workshop.run(&["export", "--all", "--engine", "--trust"]);
+    ended(&output, 0);
+
+    let mut now = workshop.files();
+    // It would keep the build out of Git.
+    now.remove(".gitignore");
+    let mut kept = files_of(&made.join("build"));
+    for files in [&mut now, &mut kept] {
+        if let Some(index) = files.get_mut("index.json") {
+            // The next version makes the same build.
+            let lines = text(index);
+            let lines = lines.lines().filter(|it| !it.contains("\"made_by\":"));
+            *index = lines.collect::<Vec<_>>().join("\n").into_bytes();
+        }
+    }
+    let names: BTreeSet<&String> = now.keys().chain(kept.keys()).collect();
+    let differing = names.into_iter().filter(|&it| now.get(it) != kept.get(it));
+    let differing: Vec<&String> = differing.collect();
+    assert!(
+        differing.is_empty(),
+        "the build that the package for Unity is tested on is not the one that Kassets makes: {differing:?}. \
+         Write it again, and look at what changed: KA=<kassets> 'adapters/unity/Tests/Editor/Data~/make.sh' made"
+    );
 }
 
 #[test]

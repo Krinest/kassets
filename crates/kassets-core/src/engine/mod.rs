@@ -1189,6 +1189,7 @@ fn nodes(
             id: id(at),
             parent: part.parent.map(id),
             name,
+            fbx_name: (step != name).then_some(step.as_str()),
             label: label.as_deref(),
             kind,
             role: has_role.then_some(role.as_deref()),

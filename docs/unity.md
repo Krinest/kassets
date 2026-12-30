@@ -355,7 +355,6 @@ over.
 
 ## Not there yet
 
-- Two objects of one name under one holder: a clip moves the first that Unity finds, by its name. Not measured.
 - Two sides in `Standard`, which draws one only.
 - A material that has no `orm` picture any more leaves the one that was made for it in the generated folder.
 - An object that goes from a part to an occurrence is made again: the check stops when something refers to it.

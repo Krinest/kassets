@@ -251,6 +251,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `nodes` | Its root first, whose `id` is the empty text, then each one after the one that holds it |
 | `nodes[].id`, `parent` | [Its identity](assemblies.md#the-identity) in this output, and that of the node that holds it |
 | `nodes[].name`, `label` | The name and [the text to read](assemblies.md#the-label) that the script gives, or `null` for the second |
+| `nodes[].fbx_name` | The name of its node in the FBX, only there when it is not `name`: `leaf#2` for the second of two parts `leaf` under one holder. A clip moves the nodes of the FBX, so an object that it moves is to have this name |
 | `nodes[].kind` | `part`, `point`, `volume` or `occurrence`. The root is a `part` |
 | `nodes[].position`, `rotation`, `scale` | Its place in the node that holds it, the same as in the FBX |
 | `nodes[].mesh` | Of a part that draws, and of a volume that is not a box: `node`, the path of its node in the FBX, and `materials`, in the order of that file. A volume has none |

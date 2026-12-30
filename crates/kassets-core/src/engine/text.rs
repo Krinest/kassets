@@ -110,6 +110,9 @@ pub(super) struct Node<'a> {
     pub id: &'a str,
     pub parent: Option<&'a str>,
     pub name: &'a str,
+    /// Only there when its node in the FBX has another name: a clip moves that one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fbx_name: Option<&'a str>,
     pub label: Option<&'a str>,
     pub kind: crate::made_of::PartKind,
     /// Only there for a point and for a volume, which may say none.

@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: MIT
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
 namespace Kassets.Tests
 {
-    // The reading of a build, on the one the tests in the editor read (Tests/Editor/Data~/build).
+    // The reading of a build, on those the tests in the editor read (Tests/Editor/Data~): build, written by
+    // hand, and made/build, that Kassets made.
     public static class BuildTests
     {
-        static string Data()
+        static string Data(string build = "build")
         {
             for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
             {
-                var data = Path.Combine(dir.FullName, "adapters", "unity", "Tests", "Editor", "Data~", "build");
+                var data = Path.Combine(dir.FullName, "adapters", "unity", "Tests", "Editor", "Data~", build);
                 if (Directory.Exists(data)) return data;
             }
             throw new Exception("the build of the tests is not found above " + AppContext.BaseDirectory);
@@ -72,6 +75,73 @@ namespace Kassets.Tests
             Check.Equal("gate/sweep", gate.Nodes.Single(n => n.Id == "sweep").ShapeNode, "the mesh of a volume");
             Check.Equal("collision", gate.Nodes.Single(n => n.Id == "sweep").Role, "its role");
             Check.Equal("open", gate.Movements.Single().Clip, "the clip of a movement");
+        }
+
+        // To the thousandth, and 0 for -0.
+        static string Numbers(params double[] all) =>
+            all == null ? "-" : string.Join(" ", all.Select(n => (Math.Round(n, 3) + 0.0).ToString(CultureInfo.InvariantCulture)));
+
+        // All that is read of a node, of a material and of a picture, each on a line.
+        static string Line(Node n) => string.Join(" | ", n.Id, n.Parent ?? "-", n.Name, n.Kind, n.Role ?? "-", n.Output ?? "-",
+            Numbers(n.Position), Numbers(n.Rotation), Numbers(n.Scale),
+            n.MeshNode ?? "-", n.Materials == null ? "-" : string.Join(",", n.Materials), Numbers(n.Box), n.ShapeNode ?? "-");
+
+        static string Line(MaterialEntry m) => string.Join(" | ", m.Id, m.Name, m.Transparency, Numbers(m.Color), Numbers(m.Emissive),
+            Numbers(m.Metallic), Numbers(m.Roughness), m.Cutoff == null ? "-" : Numbers(m.Cutoff.Value), m.DoubleSided ? "two sides" : "one side",
+            m.ColorMap ?? "-", m.NormalMap ?? "-", m.OrmMap ?? "-", m.EmissiveMap ?? "-");
+
+        static string Line(Picture p) => string.Join(" | ", p.Id, p.File, p.Holds);
+
+        static void Lines(string what, IEnumerable<string> got, params string[] expected) =>
+            Check.Equal("\n" + string.Join("\n", expected) + "\n", "\n" + string.Join("\n", got) + "\n", what);
+
+        // What is expected is what the scripts of made/project say.
+        public static void a_build_that_kassets_made_is_read()
+        {
+            var build = Build.Read(Data(Path.Combine("made", "build")));
+            Lines("the outputs", build.Outputs.Select(o => string.Join(" | ", o.Id, o.Name, o.File, o.Model ?? "-")),
+                "parts/lamp | lamp | outputs/parts.lamp.json | models/parts.lamp.fbx",
+                "parts/lamp~mirrored | lamp, mirrored | outputs/parts-lamp-mirrored-184910b1b7.json | models/parts-lamp-mirrored-184910b1b7.fbx",
+                "gate | gate | outputs/gate.json | models/gate.fbx",
+                "parts/crate~red | crate, red | outputs/parts-crate-red-d42e34cf91.json | models/parts-crate-red-d42e34cf91.fbx",
+                "yard | yard | outputs/yard.json | models/yard.fbx");
+            const string still = "0 0 0 1 | 1 1 1";
+            Lines("the lamp", build.Outputs[0].Nodes.Select(it => Line(it)),
+                " | - | lamp | part | - | - | 0 0 0 | " + still + " | - | - | - | -",
+                "post |  | post | part | - | - | 0 0 0 | " + still + " | lamp/post | brass | - | -",
+                "head |  | head | part | - | - | 0.3 3.1 0 | " + still + " | lamp/head | glass | - | -",
+                "light |  | light | point | socket | - | 0.3 3 0 | " + still + " | - | - | - | -");
+            Lines("the lamp in a mirror", build.Outputs[1].Nodes.Select(it => Line(it)),
+                " | - | lamp | part | - | - | 0 0 0 | " + still + " | - | - | - | -",
+                "post |  | post | part | - | - | 0 0 0 | " + still + " | lamp/post | brass | - | -",
+                "head |  | head | part | - | - | -0.3 3.1 0 | " + still + " | lamp/head | glass | - | -",
+                "light |  | light | point | socket | - | -0.3 3 0 | " + still + " | - | - | - | -");
+            // The second leaf has the name that it has in the FBX, where a clip finds it.
+            Lines("the gate", build.Outputs[2].Nodes.Select(it => Line(it)),
+                " | - | gate | part | - | - | 0 0 0 | " + still + " | - | - | - | -",
+                "leaf |  | leaf | part | - | - | -1 0 0 | " + still + " | gate/leaf | wire | - | -",
+                "leaf#2 |  | leaf#2 | part | - | - | 1 0 0 | " + still + " | gate/leaf#2 | wire | - | -",
+                "stop |  | stop | volume | collision | - | 0 0.2 0 | " + still + " | - | - | 0.2 0.4 0.6 | -",
+                "sweep |  | sweep | volume | collision | - | 0 0 0 | " + still + " | - | - | - | gate/sweep");
+            Lines("the crate", build.Outputs[3].Nodes.Select(it => Line(it)),
+                " | - | crate | part | - | - | 0 0 0 | " + still + " | crate | oak~red | - | -");
+            Lines("the yard", build.Outputs[4].Nodes.Select(it => Line(it)),
+                " | - | yard | part | - | - | 0 0 0 | " + still + " | - | - | - | -",
+                "café floor |  | café floor | part | - | - | 0 0 0 | " + still + " | yard/café floor | stone | - | -",
+                "lamp_left |  | lamp_west | occurrence | - | parts/lamp | -3 0.2 1 | 0 0.707 0 0.707 | 1 1 1 | - | - | - | -",
+                "lamp_east |  | lamp_east | occurrence | - | parts/lamp~mirrored | 3 0.2 1 | " + still + " | - | - | - | -",
+                "gate |  | gate | occurrence | - | gate | 0 0.2 -1 | " + still + " | - | - | - | -",
+                "crate_red |  | crate_red | occurrence | - | parts/crate~red | 2 0.2 0 | " + still + " | - | - | - | -");
+            Lines("the movements", build.Outputs.SelectMany(o => o.Movements.Select(m => o.Id + " | " + m.Name + " | " + m.Clip)), "gate | open | open");
+            Lines("the materials", build.Materials.Select(it => Line(it)),
+                "brass | brass | opaque | 1 0.216 0 1 | 0 0 0 | 1 | 1 | - | one side | - | - | textures/brass_orm.png~as_data | -",
+                "glass | glass | blend | 1 1 1 0.5 | 2 2 2 | 0 | 0.1 | - | one side | - | - | - | -",
+                "oak~red | oak, red | opaque | 1 0 0 1 | 0 0 0 | 0 | 0.8 | - | one side | - | - | - | -",
+                "stone | stone | opaque | 1 1 1 1 | 0 0 0 | 0 | 0.9 | - | one side | textures/stone_color.png | - | - | -",
+                "wire | wire | mask | 1 1 1 1 | 0 0 0 | 1 | 0.4 | 0.5 | one side | textures/stone_color.png | - | - | -");
+            Lines("the pictures", build.Pictures.Select(it => Line(it)),
+                "textures/brass_orm.png~as_data | pictures/textures-brass-orm-png-as-data-a912ea4de6.png | data",
+                "textures/stone_color.png | pictures/textures.stone_color.png | color");
         }
 
         // Kassets writes the index first with that mark, and again without it at the end.

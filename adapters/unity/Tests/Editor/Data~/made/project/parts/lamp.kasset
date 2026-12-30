@@ -1,0 +1,18 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- lamp.kasset: a post whose head goes to one side, so that its mirror is another lamp.
+local brass = ka.material("brass", {
+	texture = { occlusion_roughness_metallic = "../textures/brass_orm.png" },
+	tint = "#ff8000",
+})
+local glass = ka.material("glass", { tint = "#ffffff", opacity = 0.5, roughness = 0.1, glow = "#ffffff", strength = 2 })
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("lamp", {
+			ka.part("post", { ka.box(0.1, 3, 0.1):move(0, 1.5, 0):paint(brass) }),
+			ka.part("head", { ka.box(0.6, 0.2, 0.3):paint(glass) }):move(0.3, 3.1, 0),
+			ka.point("light", { role = "socket" }):move(0.3, 3, 0),
+		})
+	end,
+})

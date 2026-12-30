@@ -1,0 +1,10 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- crate.kasset: a model of one part, whose root draws.
+local oak = ka.material("oak", { tint = "#8a5a3c", roughness = 0.8 })
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("crate", { ka.box(0.6, 0.6, 0.6):move(0, 0.3, 0):paint(oak) })
+	end,
+})
