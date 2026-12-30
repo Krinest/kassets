@@ -68,6 +68,10 @@ namespace Kassets.Tests
             Check.Equal("color", build.Pictures.Single(p => p.Id == "stone").Holds, "what a picture holds");
             Check.Equal("brass~orm", build.Materials.Single(m => m.Id == "brass").OrmMap, "the orm picture of a material");
             Check.Equal(null, build.Outputs[2].Model, "an output that draws nothing has no model");
+            var gate = build.Outputs[3];
+            Check.Equal("gate/sweep", gate.Nodes.Single(n => n.Id == "sweep").ShapeNode, "the mesh of a volume");
+            Check.Equal("collision", gate.Nodes.Single(n => n.Id == "sweep").Role, "its role");
+            Check.Equal("open", gate.Movements.Single().Clip, "the clip of a movement");
         }
 
         // Kassets writes the index first with that mark, and again without it at the end.
@@ -93,7 +97,8 @@ namespace Kassets.Tests
             try
             {
                 var lamp = Build.Read(folder).Outputs[0];
-                Check.Equal("reach", string.Join(",", lamp.Nodes.Where(n => n.Shaped).Select(n => n.Id)), "the volumes that have a shape");
+                Check.Equal("reach", string.Join(",", lamp.Nodes.Where(n => n.Box != null).Select(n => n.Id)), "the volumes that are a box");
+                Check.Equal(2.0, lamp.Nodes.Single(n => n.Id == "reach").Box[1], "its height");
             }
             finally
             {

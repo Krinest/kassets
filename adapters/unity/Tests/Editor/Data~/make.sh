@@ -23,12 +23,14 @@ PY
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/user" "$tmp/project/out"
 cp -r "$here/source/." "$tmp/project/"
-touch "$tmp/project/kassets.toml"
+# The volumes are meshes in the model, as in a build.
+printf '[export]\nvolumes = "meshes"\n' > "$tmp/project/kassets.toml"
 export HOME=$tmp/user XDG_CONFIG_HOME=$tmp/user/config XDG_DATA_HOME=$tmp/user/data \
   XDG_CACHE_HOME=$tmp/user/cache XDG_STATE_HOME=$tmp/user/state
-for model in lamp lamp_second yard gate; do
+for model in lamp lamp_second yard gate gate_renamed; do
   (cd "$tmp/project" && "$ka" export "$model.luau" --to "out/$model.fbx")
 done
 cp "$tmp/project/out/lamp.fbx" "$tmp/project/out/yard.fbx" "$tmp/project/out/gate.fbx" "$here/build/models/"
 cp "$tmp/project/out/lamp_second.fbx" "$here/second/models/lamp.fbx"
+cp "$tmp/project/out/gate_renamed.fbx" "$here/renamed/models/gate.fbx"
 cp "$here/source/textures/stone_color.png" "$here/build/pictures/stone.png"
