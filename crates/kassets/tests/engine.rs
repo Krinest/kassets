@@ -755,3 +755,62 @@ return ka.model({
     };
     assert_eq!(place("door.glb"), 1.000_000_4);
 }
+
+/// The file of a box whose material `wood` is of this colour, or wears this picture.
+fn bench(look: &str, pictures: &[(&str, &[u8])]) -> Vec<u8> {
+    let script = format!(
+        "local wood = ka.material('wood', {look})\n\
+         return ka.model({{ version = 1, make = function()\n\
+         \treturn ka.part('bench', {{ ka.box(1, 0.5, 0.4):paint(wood) }})\n\
+         end }})\n"
+    );
+    let workshop = Workshop::with(&[("bench.kasset", &script)]);
+    for (name, bytes) in pictures {
+        workshop.put(name, bytes);
+    }
+    let output = workshop.run(&["export", "bench.kasset", "--to", "bench.glb"]);
+    ended(&output, 0);
+    fs::read(workshop.at("bench.glb")).unwrap()
+}
+
+/// A script that places each of these files.
+fn placing(files: &[&str]) -> String {
+    let places = files.iter().enumerate().map(|(at, file)| {
+        format!("\t\tka.file('./{file}'):make():move({at}, 0, 0):named('bench_{at}'),\n")
+    });
+    let places: String = places.collect();
+    format!(
+        "return ka.model({{ version = 1, make = function()\n\
+         \treturn ka.part('yard', {{\n{places}\t}})\n\
+         end }})\n"
+    )
+}
+
+#[test]
+fn the_material_of_a_placed_file_is_held_by_its_file() {
+    let both = placing(&["a/bench.glb", "b/bench.glb"]);
+    let one = placing(&["b/bench.glb"]);
+    let workshop = Workshop::with(&[("both.kasset", &both), ("one.kasset", &one)]);
+    workshop.put("a/bench.glb", bench("{ tint = '#30383f' }", &[]));
+    workshop.put("b/bench.glb", bench("{ tint = '#90989f' }", &[]));
+    workshop.builds(&["both.kasset", "one.kasset"]);
+    let index = workshop.index();
+    let ids = ["a/bench.glb~~wood", "b/bench.glb~~wood"];
+    assert_eq!(each(&index["materials"], "id"), ids);
+    let names = ["a/bench.glb", "b/bench.glb", "both", "one"];
+    assert_eq!(each(&index["outputs"], "id"), names);
+
+    // The order they are placed in tells nothing of them.
+    let other = placing(&["b/bench.glb", "a/bench.glb"]);
+    workshop.put("both.kasset", other);
+    workshop.builds(&["both.kasset", "one.kasset"]);
+    assert_eq!(workshop.index()["materials"], index["materials"]);
+
+    // Its key, which the changes go by, is as before: only what an engine holds it by says the file.
+    let output = workshop.run(&["inspect", "both.kasset", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    let keys = ["wood (bench)", "wood (bench)#2"];
+    assert_eq!(each(&found["materials"], "key"), keys);
+    assert_eq!(each(&found["materials"], "id"), [ids[1], ids[0]]);
+}
