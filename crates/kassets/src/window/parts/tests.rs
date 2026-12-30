@@ -1,5 +1,6 @@
 use kassets_core::changes::Given;
 use kassets_core::facts::{MaterialFacts, PartFacts, Roles, SourceFacts};
+use kassets_core::made_of::PartKind;
 
 use super::*;
 
@@ -13,6 +14,8 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
         };
         PartFacts {
             path: (*path).to_owned(),
+            id: (*path).to_owned(),
+            kind: PartKind::Part,
             name: name_in(step),
             label: None,
             parent,
@@ -54,6 +57,7 @@ fn name_in(key: &str) -> String {
 fn material(key: &str) -> MaterialFacts {
     MaterialFacts {
         key: key.to_owned(),
+        id: key.to_owned(),
         name: name_in(key),
         base_color: [1.0; 3],
         metallic: 0.0,

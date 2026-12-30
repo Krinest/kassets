@@ -1154,7 +1154,7 @@ fn the_names_of_the_parts_are_left_out_of_a_record_they_would_make_too_large() {
     // Nothing is said of them.
     assert!(written.parts_gone.is_empty());
     let record = project.record_of(&written);
-    assert!(!record.contains("parts"), "{} bytes", record.len());
+    assert!(!record.contains("part_paths"), "{} bytes", record.len());
     assert_eq!(project.one(), CURRENT);
 }
 
@@ -1170,17 +1170,17 @@ fn a_model_without_named_parts_leaves_an_empty_list() {
     let written = project.export_model(&unnamed(2.0));
     assert_eq!(written.parts_gone, ["chair"]);
     let record = project.record_of(&written);
-    assert!(record.contains("\nparts = []\n"), "{record}");
+    assert!(record.contains("\npart_paths = []\n"), "{record}");
     // It is said once.
     let written = project.export_model(&unnamed(3.0));
     assert!(written.parts_gone.is_empty());
-    assert!(project.record_of(&written).contains("\nparts = []\n"));
+    assert!(project.record_of(&written).contains("\npart_paths = []\n"));
 
     // Without names before and now, there is no list.
     let project = Project::new();
     project.export_model(&unnamed(1.0));
     let written = project.export_model(&unnamed(2.0));
-    assert!(!project.record_of(&written).contains("parts"));
+    assert!(!project.record_of(&written).contains("part_paths"));
 }
 
 /// A rack whose parts are these, by their names and the place of their holders.

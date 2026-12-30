@@ -1624,14 +1624,14 @@ fn a_part_that_goes_is_said() {
     workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
     let file = "../Assets/Models/parts/Tyre/Tyre.glb";
     let (record, written) = workshop.record_in_kit(file);
-    assert!(written.contains("\n  \"tread\",\n"), "{written}");
+    assert!(written.contains("\n  \"tyre/tread\",\n"), "{written}");
 
     let tread = "\t\tka.part('tread', { ka.box(0.6, 0.6, 0.2):paint(rubber) }),\n";
     assert!(TYRE.contains(tread));
     workshop.put("kit/parts/tyre/Tyre.kasset", TYRE.replace(tread, ""));
     let output = workshop.run_from("kit", &["export", "parts/tyre/Tyre.kasset", "--json"]);
     ended(&output, 0);
-    assert_eq!(document(&output)["parts_gone"], json!(["tread"]));
+    assert_eq!(document(&output)["parts_gone"], json!(["tyre/tread"]));
     let said = text(&output.stderr);
     assert!(
         said.contains("tread") && said.contains("no longer"),
@@ -1653,7 +1653,7 @@ fn a_part_that_goes_is_said() {
     workshop.put("kit/parts/tyre/Tyre.kasset", TYRE);
     workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
     let written = fs::read_to_string(&record).unwrap();
-    let start = written.find("parts = [").unwrap();
+    let start = written.find("part_paths = [").unwrap();
     let end = start + written[start..].find("]\n").unwrap() + 2;
     fs::write(&record, format!("{}{}", &written[..start], &written[end..])).unwrap();
     workshop.put("kit/parts/tyre/Tyre.kasset", TYRE.replace(tread, ""));

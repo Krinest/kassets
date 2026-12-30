@@ -609,6 +609,7 @@ fn file_part(
         deep,
         rank,
         volume,
+        is_point: false,
     };
     Part {
         name,
@@ -616,6 +617,7 @@ fn file_part(
         content: Rc::new(content),
         named: None,
         label: None,
+        id: None,
         apart: None,
         given_by: None,
     }

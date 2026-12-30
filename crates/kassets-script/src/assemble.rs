@@ -61,6 +61,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
         volumes: HashMap::new(),
         outlined: 0,
         engines: BTreeMap::new(),
+        material_ids: Vec::new(),
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
@@ -69,18 +70,28 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
     let signs = assembly.laid;
+    let mut material_ids = assembly.material_ids;
+    material_ids.resize(assembly.model.materials.len(), None);
     Ok((
         assembly.model,
         assembly.leads,
         assembly.noted,
         assembly.engines,
         signs,
+        material_ids,
     ))
 }
 
-/// A model, what led to each part, what is noted of each, the numbers for the engine, and the images
-/// laid with `:sign`, by their materials.
-pub type Assembled = (Model, Vec<Lead>, Vec<Noted>, BTreeMap<String, f32>, Signs);
+/// A model, what led to each part, what is noted of each, the numbers for the engine, the images laid
+/// with `:sign`, by their materials, and the identity that the script wrote for each material.
+pub type Assembled = (
+    Model,
+    Vec<Lead>,
+    Vec<Noted>,
+    BTreeMap<String, f32>,
+    Signs,
+    Vec<Option<Arc<str>>>,
+);
 
 struct Assembly<'a> {
     bench: &'a Bench,
@@ -120,6 +131,9 @@ struct Assembly<'a> {
     outlined: usize,
     /// What its materials are for the engine, by their keys.
     engines: BTreeMap<String, f32>,
+    /// The identity that the script wrote for each material, by its place: those after the last one
+    /// that has one are not there.
+    material_ids: Vec<Option<Arc<str>>>,
 }
 
 impl Assembly<'_> {
@@ -174,6 +188,8 @@ impl Assembly<'_> {
         self.leads.push(lead);
         self.noted.push(Noted {
             label: part.label.clone(),
+            id: part.id.clone(),
+            is_point: part.content.is_point,
             apart: part.apart,
             given_by: part.given_by.clone(),
             mirrored,
@@ -738,6 +754,10 @@ impl Assembly<'_> {
         let index = self.model.materials.len();
         self.model.materials.push(material);
         self.materials.insert(std::ptr::from_ref(look), index);
+        if let Some(id) = &look.said.id {
+            self.material_ids.resize(index, None);
+            self.material_ids.push(Some(Arc::from(id.as_str())));
+        }
         index
     }
 

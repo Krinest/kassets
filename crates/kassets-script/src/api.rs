@@ -460,6 +460,13 @@ const fn mistake(writes: &'static str, says: &'static str) -> Mistake {
 const KEY: Entry = needed("name", Kind::Key, "How the script reads it: s.name");
 const GROUP: Entry = may("group", Kind::Text, "The title it is shown under");
 const NOTE: Entry = may("note", Kind::Text, "One line, shown when it is pointed at");
+/// What an engine holds a part or a material by.
+const ID: Entry = or(
+    "id",
+    Kind::Name,
+    Without::Says("its name"),
+    "The name it had, once it is renamed: what an engine holds it by, which stays",
+);
 const ROUND: Entry = or(
     "round",
     RADIUS,
@@ -483,6 +490,14 @@ pub const FUNCTIONS: &[Function] = &[
                 "version",
                 WHOLE,
                 "The version of these functions the script is written for: 1",
+            ),
+            or(
+                "id",
+                Kind::Text,
+                Without::Says(
+                    "the path of its script from the root of the project, without its extension",
+                ),
+                "The path its script had, as \"parts/lamp\", once it is moved or renamed: what an engine holds it by, which stays",
             ),
             or(
                 "settings",
@@ -537,6 +552,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.model({ version = 1, make = function(s) return ka.box(1, 1, 1) end }):make()",
                 "\"make\" gives back a shape: one part is asked for, as ka.part(\"chair\", { … })",
+            ),
+            mistake(
+                "ka.model({ id = \"parts/lamp.kasset\", version = 1, make = function(s) return ka.point(\"a\") end })",
+                "\"id\" of ka.model is \"parts/lamp.kasset\": the path of a script from the root of the project, without its extension, as \"parts/lamp\"",
             ),
         ],
         example: START,
@@ -786,12 +805,15 @@ pub const FUNCTIONS: &[Function] = &[
             needed("name", Kind::Name, "What it is found by, once exported too"),
             needed("things", Kind::Things, "The shapes and the parts it holds"),
         ],
-        options: &[or(
-            "apart",
-            SIZE,
-            Without::Says("the limit apart of the project"),
-            "How far, in metres, a piece of it, or of what it holds, may be from the nearest one: the limit apart is this length there",
-        )],
+        options: &[
+            or(
+                "apart",
+                SIZE,
+                Without::Says("the limit apart of the project"),
+                "How far, in metres, a piece of it, or of what it holds, may be from the nearest one: the limit apart is this length there",
+            ),
+            ID,
+        ],
         gives: Gives::Part,
         says: "A piece of the model that has a name.",
         errors: &[
@@ -807,6 +829,10 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.part(\"wheel\", {}, { apart = 0 })",
                 "\"apart\" of ka.part is 0: from 0.00001 to 1000000 metres",
             ),
+            mistake(
+                "ka.part(\"gate\", { ka.point(\"hook\"), ka.point(\"ring\", { id = \"hook\" }) })",
+                "in the part \"gate\", two parts have the identity \"hook\", given at main.luau:1 and at main.luau:1: each says its own with id",
+            ),
         ],
         example: PARTS_EXAMPLE,
         does: library::part,
@@ -816,7 +842,7 @@ pub const FUNCTIONS: &[Function] = &[
         on: On::Ka,
         group: Group::Parts,
         takes: &[needed("name", Kind::Name, "Its name")],
-        options: &[],
+        options: &[ID],
         gives: Gives::Part,
         says: "A part that holds nothing: a place to attach something to. It faces +Z, as the front of a model does.",
         errors: &[],
@@ -850,12 +876,15 @@ pub const FUNCTIONS: &[Function] = &[
                 "Of a box, along Z",
             ),
         ],
-        options: &[or(
-            "convex",
-            Kind::Switch,
-            Without::Says("the shape as it is"),
-            "true carries the smallest convex form around the shape, of 255 corners at most, as an engine asks for",
-        )],
+        options: &[
+            or(
+                "convex",
+                Kind::Switch,
+                Without::Says("the shape as it is"),
+                "true carries the smallest convex form around the shape, of 255 corners at most, as an engine asks for",
+            ),
+            ID,
+        ],
         gives: Gives::Part,
         says: "A point that carries a shape, or a box around it when it is given three lengths, which is not drawn.",
         errors: &[
@@ -885,6 +914,7 @@ pub const FUNCTIONS: &[Function] = &[
             "Two materials of one name are one, and say the same",
         )],
         options: &[
+            ID,
             may(
                 "texture",
                 Kind::Textures,
@@ -962,6 +992,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.material(\"oak\", { texture = { colour = \"./oak.png\" } })",
                 "\"texture\" of ka.material has no \"colour\": \"color\"?",
+            ),
+            mistake(
+                "{ ka.material(\"oak\"), ka.material(\"oak_dark\", { id = \"oak\" }) }",
+                "the material \"oak_dark\" has the identity \"oak\", as the material \"oak\" at main.luau:1 has: one of them says another with id",
             ),
         ],
         example: MATERIAL_EXAMPLE,
@@ -1381,11 +1415,14 @@ pub const FUNCTIONS: &[Function] = &[
         on: On::Part,
         group: Group::Things,
         takes: &[needed("name", Kind::Name, "The new one")],
-        options: &[may(
-            "label",
-            Kind::Text,
-            "What is read beside the name, 300 letters at most. No change holds on to it",
-        )],
+        options: &[
+            may(
+                "label",
+                Kind::Text,
+                "What is read beside the name, 300 letters at most. No change holds on to it",
+            ),
+            ID,
+        ],
         gives: Gives::Part,
         says: "The same part under another name, for a copy.",
         errors: &[

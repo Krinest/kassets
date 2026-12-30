@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::Model;
 use crate::changes::Given;
 use crate::declared::Setting;
+use crate::model::key;
 
 /// A model of a script, with the settings that it was given.
 #[derive(Clone, Debug)]
@@ -82,6 +83,27 @@ pub struct MadeOf {
     /// For each part of the model, how far a piece that it draws, or that what it holds draws, may be
     /// from the nearest one, in metres, when its script says so. The model of a file has none.
     pub apart: Vec<Option<f64>>,
+    /// For each part of the model, the identity that its script wrote with `id`, when it wrote one: see
+    /// [`MadeOf::identities`].
+    pub ids: Vec<Option<Arc<str>>>,
+    /// For each part of the model, whether `ka.point` made it: an empty group is no point.
+    pub points: Vec<bool>,
+    /// For each material of the model, the identity that its script wrote with `id`, when it wrote one.
+    /// Without one, it is its key.
+    pub materials: Vec<Option<Arc<str>>>,
+}
+
+/// What a part is, for an engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PartKind {
+    Part,
+    /// A place to attach something to, which holds nothing.
+    Point,
+    /// It carries a shape that is not drawn.
+    Volume,
+    /// `:make` gave it: what it holds is of the model that it places.
+    Occurrence,
 }
 
 /// A model that another one places itself, as the list of the window says it.
@@ -274,6 +296,76 @@ impl MadeOf {
             labels: left_of(self.labels, became),
             mirrored: left_of(self.mirrored, became),
             apart: left_of(self.apart, became),
+            ids: left_of(self.ids, became),
+            points: left_of(self.points, became),
+            materials: self.materials,
+        }
+    }
+
+    /// What a part is. One that `:make` gave is an occurrence where it is placed, and not in the
+    /// model that it is the root of.
+    pub fn kind_of(&self, model: &Model, part: usize) -> PartKind {
+        let Some(of_model) = model.parts.get(part) else {
+            return PartKind::Part;
+        };
+        let is_given = self.parts.get(part).is_some_and(Option::is_some);
+        if is_given && of_model.parent.is_some() {
+            PartKind::Occurrence
+        } else if of_model.volume.is_some() {
+            PartKind::Volume
+        } else if self.points.get(part) == Some(&true) {
+            PartKind::Point
+        } else {
+            PartKind::Part
+        }
+    }
+
+    /// What an engine holds each part by, in the order of the parts, with `/` between them: the
+    /// identities from the root of the model, which is the empty text. That of a part is the one its
+    /// script wrote, or else its name, with the rank that its path gives it among those that wrote
+    /// none. What an occurrence holds is of the model that it places: the identities start again from
+    /// it. None when they take more than `left` bytes, of which they take theirs.
+    pub fn identities(&self, model: &Model, left: &mut usize) -> Option<Vec<String>> {
+        let roots = model.parts.iter().filter(|it| it.parent.is_none()).count();
+        // Under each holder, those of a name that wrote another identity: they leave their rank.
+        let mut renamed: HashMap<(Option<usize>, &str), usize> = HashMap::new();
+        let mut identities: Vec<String> = Vec::with_capacity(model.parts.len());
+        for (at, part) in model.parts.iter().enumerate() {
+            let named = (part.parent, part.name.as_str());
+            let step = match self.ids.get(at).and_then(Option::as_deref) {
+                Some(written) => {
+                    *renamed.entry(named).or_default() += 1;
+                    written.to_owned()
+                }
+                None => {
+                    let before = renamed.get(&named).copied().unwrap_or(0);
+                    key(&part.name, part.rank.saturating_sub(before).max(1))
+                }
+            };
+            let identity = match part.parent {
+                None if roots == 1 => String::new(),
+                None => step,
+                Some(parent) => {
+                    let starts = self.parts.get(parent).is_some_and(Option::is_some);
+                    let above = identities.get(parent).map_or("", String::as_str);
+                    if starts || above.is_empty() {
+                        step
+                    } else {
+                        format!("{above}/{step}")
+                    }
+                }
+            };
+            *left = left.checked_sub(identity.len())?;
+            identities.push(identity);
+        }
+        Some(identities)
+    }
+
+    /// The identity of a material of the model: the one its script wrote, or else its key.
+    pub fn material_identity(&self, model: &Model, material: usize) -> String {
+        match self.materials.get(material).and_then(Option::as_deref) {
+            Some(written) => written.to_owned(),
+            None => model.material_key(material),
         }
     }
 }

@@ -65,6 +65,8 @@ struct Inspection {
     settings: Option<Vec<Chosen>>,
     /// `fine` or `light`. None for a file.
     detail: Option<&'static str>,
+    /// What an engine holds it by: see [`model_id`].
+    id: String,
     /// What the script says the model is. None for a file, and for a script that says nothing.
     kind: Option<ModelKind>,
     /// The one picture its script asks for. None for a file, and for a script that asks none.
@@ -462,6 +464,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
             Detail::Fine => "fine",
             Detail::Light => "light",
         }),
+        id: model_id(&opened.folder, &opened.real, opened.id),
         kind: opened.kind,
         picture,
         motions,
@@ -474,6 +477,18 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         variants: of_model.variants,
         unread_variants: of_model.unread,
     })
+}
+
+/// What an engine holds a model by: the path that its script says, or else its own from the root of the
+/// project, without its extension.
+fn model_id(folder: &Folder, real: &Path, said: Option<String>) -> String {
+    if let Some(said) = said {
+        return said;
+    }
+    let path = real.with_extension("");
+    let inside = path.strip_prefix(project::root_of(folder)).unwrap_or(&path);
+    let steps: Vec<_> = inside.iter().map(|step| step.to_string_lossy()).collect();
+    steps.join("/")
 }
 
 /// Reads one model in the size the project says, and what corrected it. `real` is its real path.
@@ -1221,6 +1236,8 @@ mod tests {
     fn what_was_not_compared_is_said() {
         let part = PartFacts {
             path: "stool".into(),
+            id: String::new(),
+            kind: kassets_core::made_of::PartKind::Part,
             name: "stool".into(),
             label: None,
             parent: None,
