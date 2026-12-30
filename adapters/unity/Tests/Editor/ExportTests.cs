@@ -441,6 +441,81 @@ namespace Kassets.Tests
             Assert.That(Load(Base("gate")).transform.Find("stop").GetComponents<Component>().Length, Is.EqualTo(1), "the collider went");
         }
 
+        // The box of the gate is the mesh of its sweep now.
+        void MeshForStop() => Edit("outputs/gate.json", t => t.Replace("\"box\": [0.2, 0.2, 0.2]", "\"mesh\": { \"node\": \"gate/sweep\", \"materials\": [] }"));
+
+        void NoColliderOnTheVariant() => OnVariant("gate", v => Object.DestroyImmediate(v.transform.Find("stop").GetComponent<BoxCollider>()));
+
+        [Test]
+        public void a_collider_taken_away_does_not_come_back_with_another_shape()
+        {
+            Export.Run(folders);
+            NoColliderOnTheVariant();
+            MeshForStop();
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(Said(Variant("gate"), "taken away there", "BoxCollider", "stop").IsMatch(e.Message), e.Message);
+            NothingWritten(files);
+        }
+
+        [Test]
+        public void a_collider_taken_away_does_not_come_back_with_a_lost_base()
+        {
+            Export.Run(folders);
+            NoColliderOnTheVariant();
+            LogAssert.ignoreFailingMessages = true;
+            Assert.That(AssetDatabase.DeleteAsset(Base("gate")), "the base is taken away");
+            LogAssert.ignoreFailingMessages = false;
+            MeshForStop();
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(Variant("gate")).And.Contain(Ids.FileId("base\ngate", "stop", typeof(BoxCollider).FullName).ToString()));
+            NothingWritten(files);
+        }
+
+        [Test]
+        public void a_size_that_hides_the_one_of_the_script_is_said()
+        {
+            Export.Run(folders);
+            OnVariant("gate", v => v.transform.Find("stop").GetComponent<BoxCollider>().size = new Vector3(1, 0.2f, 0.2f));
+            Assert.That(Export.Check(folders).Said, Is.Empty, "the script changed nothing");
+            Edit("outputs/gate.json", t => t.Replace("\"box\": [0.2, 0.2, 0.2]", "\"box\": [0.4, 0.2, 0.3]"));
+
+            var found = Export.Check(folders);
+
+            Assert.That(found.Stops, Is.Empty);
+            Assert.That(found.Said.Count(s => Said(Variant("gate"), "BoxCollider", "stop", "m_Size.x").IsMatch(s)), Is.EqualTo(1), string.Join("\n", found.Said));
+        }
+
+        [Test]
+        public void a_volume_that_gets_a_second_collider_is_said()
+        {
+            Edit("outputs/gate.json", t => t.Replace("\"kind\": \"volume\", \"role\": \"collision\"", "\"kind\": \"volume\", \"role\": null"));
+            Export.Run(folders);
+            OnVariant("gate", v => v.transform.Find("stop").gameObject.AddComponent<SphereCollider>());
+            Edit("outputs/gate.json", t => t.Replace("\"kind\": \"volume\", \"role\": null", "\"kind\": \"volume\", \"role\": \"collision\""));
+
+            var found = Export.Check(folders);
+
+            Assert.That(found.Stops, Is.Empty);
+            Assert.That(found.Said.Count(s => Said(Variant("gate"), "stop", "SphereCollider", "BoxCollider").IsMatch(s)), Is.EqualTo(1), string.Join("\n", found.Said));
+        }
+
+        [Test]
+        public void a_point_for_collisions_is_said()
+        {
+            Edit("outputs/gate.json", t => t.Replace("\"role\": \"sound\"", "\"role\": \"collision\""));
+            LogAssert.Expect(LogType.Warning, Said("not for a point", "\"collision\"", "1 point or volume"));
+
+            Export.Run(folders);
+
+            Assert.That(Load(Base("gate")).transform.Find("bell").GetComponents<Component>().Length, Is.EqualTo(1), "an empty object");
+        }
+
         [Test]
         public void a_clip_that_goes_stops_what_refers_to_it()
         {
@@ -1396,6 +1471,45 @@ namespace Kassets.Tests
             AssetDatabase.SaveAssetIfDirty(holder);
             Export.Run(folders);
             Assert.That(Load(Base("lamp")).transform.Find("head").GetComponent<MeshRenderer>(), Is.Null);
+        }
+
+        // The part keeps its name, and the model of before has a mesh of that name.
+        [Test]
+        public void a_mesh_that_goes_with_its_part_stops_what_refers_to_it()
+        {
+            Export.Run(folders);
+            Hold(Load(Base("lamp")).transform.Find("head").GetComponent<MeshFilter>().sharedMesh);
+            Second();
+            Edit("outputs/lamp.json", t => Regex.Replace(t, ",\\s*\"mesh\": \\{ \"node\": \"lamp/head\"[^{}]*\\}", ""));
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(Said(Root + "/holder.asset", "the mesh head", Root + "/Kassets/Models/lamp.fbx").IsMatch(e.Message), e.Message);
+            NothingWritten(files);
+        }
+
+        [Test]
+        public void a_root_that_loses_its_mesh_stops_what_refers_to_its_renderer()
+        {
+            // The mesh of the head is the one of the root.
+            const string Mesh = ",\n      \"mesh\": { \"node\": \"lamp/head\", \"materials\": [\"glass\"] }";
+            string plain = null;
+            Edit("outputs/lamp.json", t =>
+            {
+                plain = t;
+                var end = t.IndexOf("}", t.IndexOf("\"id\": \"\", \"parent\": null"));
+                return t.Substring(0, end).TrimEnd() + Mesh + " " + t.Substring(end);
+            });
+            Export.Run(folders);
+            Hold(Load(Variant("lamp")).GetComponent<MeshRenderer>());
+            Edit("outputs/lamp.json", t => plain);
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(Said(Root + "/holder.asset", "MeshRenderer", "lamp").IsMatch(e.Message), e.Message);
+            NothingWritten(files);
         }
 
         [Test]

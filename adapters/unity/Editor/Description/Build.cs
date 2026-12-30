@@ -215,6 +215,7 @@ namespace Kassets
                             node.ShapeNode = Text(Object(shape, at + ", its mesh"), "node", at + ", its mesh");
                             if (output.Model == null) throw new Error(at + ": it has a mesh, and the output has no model");
                         }
+                        else throw new Error(at + ": it is a volume, and has neither a box nor a mesh");
                         break;
                     default:
                         throw new Error(at + ": its kind \"" + node.Kind + "\" is none of part, point, volume and occurrence");

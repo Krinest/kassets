@@ -90,8 +90,8 @@ namespace Kassets
         {
             public string Base, Path;
             public GameObject Object;
-            // What goes of it, when it is not the object with all it holds: the components that draw a part, or
-            // a mesh of a model, which has no object. Named so.
+            // What goes of it, or changes, when it is not the object with all it holds: the components that draw a
+            // part, a collider, or a mesh of a model, which has no object. Named so.
             public UnityEngine.Object[] Only;
             public string Name;
             public string Told => Name ?? Path;
@@ -113,16 +113,17 @@ namespace Kassets
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 var objects = Objects(output, path, asset);
                 var nodes = output.Nodes.ToDictionary(n => n.Id);
-                foreach (var pair in objects.Where(p => p.Key.Length > 0).OrderBy(p => p.Key, StringComparer.Ordinal))
+                foreach (var pair in objects.OrderBy(p => p.Key, StringComparer.Ordinal))
                 {
                     nodes.TryGetValue(pair.Key, out var node);
                     // What an output that stops the export places cannot be read: the other pieces are looked at.
                     if (node?.Output != null && broken.Contains(node.Output)) continue;
-                    var piece = new Piece { Base = path, Path = NamePath(pair.Value.transform, asset.transform), Object = pair.Value, Goes = true, Again = node != null };
+                    var isRoot = pair.Key.Length == 0;
+                    var piece = new Piece { Base = path, Path = isRoot ? asset.name : NamePath(pair.Value.transform, asset.transform), Object = pair.Value, Goes = true, Again = node != null };
                     var placed = Outer(pair.Value, asset) == pair.Value ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(PrefabUtility.GetCorrespondingObjectFromSource(pair.Value))) : null;
-                    if (node == null || (node.Kind == "occurrence") != (placed != null)) pieces.Add(piece);
+                    if (!isRoot && (node == null || (node.Kind == "occurrence") != (placed != null))) pieces.Add(piece);
                     // A variant that cannot be read, since its base was lost, is read again once the base is made.
-                    else if (node.Kind == "occurrence" && placed.Length > 0 && placed != VariantGuid(node.Output))
+                    else if (!isRoot && node.Kind == "occurrence" && placed.Length > 0 && placed != VariantGuid(node.Output))
                     {
                         // Made again with another variant: what is on the one of before does not follow.
                         pieces.Add(piece);
@@ -130,7 +131,7 @@ namespace Kassets
                     }
                     else
                     {
-                        if (Moves(pair.Value.transform, node)) pieces.Add(new Piece { Base = path, Path = piece.Path, Object = pair.Value });
+                        if (!isRoot && Moves(pair.Value.transform, node)) pieces.Add(new Piece { Base = path, Path = piece.Path, Object = pair.Value });
                         // A part that has no mesh any more loses the components that drew it, and only those.
                         var drawing = new Component[] { pair.Value.GetComponent<MeshFilter>(), pair.Value.GetComponent<MeshRenderer>() }.Where(c => c != null).ToArray();
                         if (node.Kind != "occurrence" && node.MeshNode == null && drawing.Length > 0)
@@ -145,8 +146,14 @@ namespace Kassets
                             pieces.Add(new Piece
                             {
                                 Base = path, Path = piece.Path, Object = pair.Value, Goes = true, Only = colliders,
+                                // Of another kind, it has a collider again, which nobody took away.
+                                Again = Shaped(node),
                                 Name = "the " + string.Join(" and ", colliders.Select(c => c.GetType().Name)) + " of " + piece.Path,
                             });
+                        // The size that a variant gives to a box hides the one of the script.
+                        if (Shaped(node) && node.Box != null && pair.Value.TryGetComponent<BoxCollider>(out var box) && (box.size - SizeOf(node)).sqrMagnitude > 1e-10f)
+                            pieces.Add(new Piece { Base = path, Path = piece.Path, Object = pair.Value, Only = new UnityEngine.Object[] { box }, Name = "the BoxCollider of " + piece.Path });
+                        if (Shaped(node) && !pair.Value.GetComponents<Collider>().Any(c => Collides(node, c))) Doubled(found, path, pair.Value, node);
                     }
                 }
                 if (model != null) Colliders(found, path, objects, model);
@@ -162,6 +169,11 @@ namespace Kassets
             foreach (var group in places.GroupBy(h => (h.File, h.Piece)))
                 found.Said.Add(group.Key.File + ": " + group.Key.Piece.Path + " has a place of its own there (" + string.Join(", ", group.Select(h => h.Property).Distinct())
                     + "), and the script moves it in " + group.Key.Piece.Base + ": that move is not seen there. Look at it");
+            var sizes = hits.Where(h => !h.Piece.Goes && h.Piece.Only != null && h.Property != null
+                && (h.Property.StartsWith("m_Size", StringComparison.Ordinal) || h.Property.StartsWith("m_Center", StringComparison.Ordinal)));
+            foreach (var group in sizes.GroupBy(h => (h.File, h.Piece)))
+                found.Said.Add(group.Key.File + ": " + group.Key.Piece.Told + " has a shape of its own there (" + string.Join(", ", group.Select(h => h.Property).Distinct())
+                    + "), and the script changes it in " + group.Key.Piece.Base + ": that change is not seen there. Look at it");
         }
 
         // The variant that an occurrence of this output places once the export is done.
@@ -214,8 +226,7 @@ namespace Kassets
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(model);
             if (prefab == null) return;
-            // A volume is a mesh in the model, a box too.
-            var nodes = output.Nodes.Where(n => n.Kind != "occurrence").Select(n => n.MeshNode ?? n.ShapeNode ?? FbxPath(output, n));
+            var nodes = output.Nodes.Select(n => n.MeshNode ?? n.ShapeNode).Where(n => n != null);
             var kept = new HashSet<Mesh>(nodes.Select(n => MeshAt(prefab, n)).Where(m => m != null));
             foreach (var mesh in AssetDatabase.LoadAllAssetsAtPath(model).OfType<Mesh>().Where(m => !kept.Contains(m)).OrderBy(m => m.name, StringComparer.Ordinal))
                 pieces.Add(new Piece { Base = model, Path = mesh.name, Name = "the mesh " + mesh.name, Only = new UnityEngine.Object[] { mesh }, Goes = true });
@@ -225,13 +236,16 @@ namespace Kassets
                 pieces.Add(new Piece { Base = model, Path = clip.name, Name = "the clip " + clip.name, Only = new UnityEngine.Object[] { clip }, Goes = true });
         }
 
-        // The path of a node in the FBX: the names from its root.
-        static string FbxPath(Output output, Node node)
+        // A volume that this export gives a collider, while the project had put one of its own on it.
+        void Doubled(Export.Findings found, string path, GameObject volume, Node node)
         {
-            var byId = output.Nodes.ToDictionary(n => n.Id);
-            var steps = new List<string>();
-            for (var n = node; n != null; n = n.Parent == null ? null : byId[n.Parent]) steps.Insert(0, n.Name);
-            return string.Join("/", steps);
+            var variantPath = AssetDatabase.GUIDToAssetPath(records[path].Variant);
+            var variant = AssetDatabase.LoadAssetAtPath<GameObject>(variantPath);
+            if (variant == null) return;
+            foreach (var collider in variant.GetComponentsInChildren<Collider>(true).Where(PrefabUtility.IsAddedComponentOverride))
+                if (PrefabUtility.GetCorrespondingObjectFromSource(collider.gameObject) == volume)
+                    found.Said.Add(variantPath + ": " + NamePath(collider.transform, variant.transform) + " has a " + collider.GetType().Name + " added by hand, and the export gives it a "
+                        + (node.Box != null ? nameof(BoxCollider) : nameof(MeshCollider)) + " of its shape: it has both. Take away the one that is too much");
         }
 
         // A collider added on the variant keeps its size when the model changes. Only the variant is looked at.
@@ -295,16 +309,19 @@ namespace Kassets
                 var owner = "base\n" + output.Id;
                 // 100100000 is the prefab itself, which a variant names as its source.
                 var kept = new HashSet<long> { 100100000 };
+                // The collider that a volume had when its shape was of the other kind. It has one again, which what
+                // the project took away there would not take away.
+                var others = new HashSet<long>();
                 foreach (var node in output.Nodes)
                 {
                     if (node.Kind != "occurrence")
                     {
                         kept.Add(Ids.FileId(owner, node.Id, typeof(GameObject).FullName));
                         kept.Add(Ids.FileId(owner, node.Id, typeof(Transform).FullName));
-                        if (node.Kind == "volume" && node.Role == Collision)
+                        if (Shaped(node))
                         {
-                            if (node.Box != null) kept.Add(Ids.FileId(owner, node.Id, typeof(BoxCollider).FullName));
-                            else if (node.ShapeNode != null) kept.Add(Ids.FileId(owner, node.Id, typeof(MeshCollider).FullName));
+                            kept.Add(Ids.FileId(owner, node.Id, (node.Box != null ? typeof(BoxCollider) : typeof(MeshCollider)).FullName));
+                            others.Add(Ids.FileId(owner, node.Id, (node.Box != null ? typeof(MeshCollider) : typeof(BoxCollider)).FullName));
                         }
                         if (node.MeshNode == null) continue;
                         kept.Add(Ids.FileId(owner, node.Id, typeof(MeshFilter).FullName));
@@ -325,7 +342,7 @@ namespace Kassets
                     var lost = Reference.Matches(text).Cast<Match>()
                         .Where(m => m.Groups[3].Value == guid && long.TryParse(m.Groups[2].Value, out var id) && !kept.Contains(id))
                         // What the project took away there is not lost.
-                        .Where(m => !taken.Any(t => m.Index >= t.Index && m.Index < t.Index + t.Length))
+                        .Where(m => others.Contains(long.Parse(m.Groups[2].Value)) || !taken.Any(t => m.Index >= t.Index && m.Index < t.Index + t.Length))
                         .Select(m => m.Groups[2].Value).Distinct().ToList();
                     if (lost.Count > 0)
                         found.Stops.Add(file + ": it holds objects of the base of \"" + output.Id + "\" that the build no longer has (fileID " + string.Join(", ", lost)
@@ -369,7 +386,7 @@ namespace Kassets
                 }
             foreach (var piece in pieces.Where(p => p.Only != null))
                 foreach (var o in piece.Only) of[o] = piece;
-            foreach (var piece in pieces.Where(p => !p.Goes))
+            foreach (var piece in pieces.Where(p => !p.Goes && p.Only == null))
                 if (!of.ContainsKey(piece.Object.transform)) of[piece.Object.transform] = piece;
 
             var ids = new Dictionary<(string, long), UnityEngine.Object>();

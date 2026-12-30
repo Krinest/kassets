@@ -218,10 +218,10 @@ namespace Kassets
             var result = new Result { Written = disk.Written, Outputs = build.Outputs.Count };
             Debug.Log(Trial + ": " + result.Outputs + " outputs read in " + folders.Build + ". "
                 + (result.Written.Count == 0 ? "Nothing to write." : result.Written.Count + " files written:\n" + string.Join("\n", result.Written)));
-            var unknown = build.Outputs.SelectMany(o => o.Nodes).Where(n => n.Role != null && n.Role != Exporter.Collision)
+            var unknown = build.Outputs.SelectMany(o => o.Nodes).Where(n => n.Role != null && !Exporter.Shaped(n))
                 .GroupBy(n => n.Role).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
             if (unknown.Count > 0)
-                Debug.LogWarning(Trial + ": a role that the package does not know does nothing, and its object is empty: "
+                Debug.LogWarning(Trial + ": a role that the package does not know, or that is not for a point, does nothing, and its object is empty: "
                     + string.Join(", ", unknown.Select(g => "\"" + g.Key + "\" on " + g.Count() + (g.Count() == 1 ? " point or volume" : " points or volumes"))));
             return result;
         }
@@ -560,6 +560,9 @@ namespace Kassets
                     i.animationCompression = ModelImporterAnimationCompression.Off;
                     i.removeConstantScaleCurves = false;
                 });
+            if (!Imported((ModelImporter)AssetImporter.GetAtPath(path)))
+                Debug.LogWarning(Export.Trial + ": " + path + ": something of the project changes how this model is imported, as an OnPreprocessModel does. Its clips may not be played as they are written, "
+                    + "and each export writes its .meta again. Leave the generated folder out of it");
             var clips = new HashSet<string>(AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Select(c => c.name));
             foreach (var movement in output.Movements)
                 if (!clips.Contains(movement.Clip))
@@ -574,9 +577,14 @@ namespace Kassets
         // The role of a volume that has a collider. Kassets reads no meaning in a role: this package reads this one.
         internal const string Collision = "collision";
 
+        // Whether a node has a collider: a volume for collisions, whose shape is a box or a mesh.
+        internal static bool Shaped(Node node) => node.Kind == "volume" && node.Role == Collision;
+
         // Whether a collider is the one of the shape of a volume for collisions.
         static bool Collides(Node node, Collider collider) =>
-            node.Kind == "volume" && node.Role == Collision && (collider is BoxCollider && node.Box != null || collider is MeshCollider && node.ShapeNode != null);
+            Shaped(node) && (collider is BoxCollider && node.Box != null || collider is MeshCollider && node.ShapeNode != null);
+
+        static Vector3 SizeOf(Node node) => new Vector3((float)node.Box[0], (float)node.Box[1], (float)node.Box[2]);
 
         // A first export of this output: its base, then its variant, empty. When the base alone was lost,
         // it is made again with the same ids, and the variant is left as it is.
@@ -944,11 +952,11 @@ namespace Kassets
             {
                 foreach (var c in go.GetComponents<Collider>())
                     if (!Collides(node, c)) { UnityEngine.Object.DestroyImmediate(c); changed = true; }
-                if (node.Kind != "volume" || node.Role != Collision) return;
+                if (!Shaped(node)) return;
                 if (node.Box != null)
                 {
                     if (!go.TryGetComponent<BoxCollider>(out var box)) { box = go.AddComponent<BoxCollider>(); changed = true; }
-                    var size = new Vector3((float)node.Box[0], (float)node.Box[1], (float)node.Box[2]);
+                    var size = SizeOf(node);
                     if (!Same(box.size, size)) { box.size = size; changed = true; }
                     if (!Same(box.center, Vector3.zero)) { box.center = Vector3.zero; changed = true; }
                 }

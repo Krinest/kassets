@@ -142,7 +142,8 @@ Unity first reads again what changed on the disk, by Git or by another program.
 | A part that has no mesh any more | **Stops** what refers to its `MeshFilter` or its `MeshRenderer`, which go, as for a piece that goes. What refers to its object stays |
 | A mesh of a model that changes, that no node of the build reaches any more: renamed, or gone | **Stops** what refers to it, a `MeshCollider` too. Unity derives the id of a mesh from its name: one that keeps its name keeps its id, whatever its shape |
 | A clip of a model that changes, whose movement the build no longer has: renamed, or gone | **Stops** what refers to it, an Animator Controller too. Its id is derived from its name, as that of a mesh |
-| A collider of a volume that is no longer for collisions, or whose shape is now of the other kind | **Stops** what refers to it, or changes it on a variant, as for a piece that goes. What refers to its object stays |
+| A collider of a volume that is no longer for collisions, or whose shape is now of the other kind | **Stops** what refers to it, or changes it on a variant, as for a piece that goes. So does a variant that took it away, when the shape is of the other kind: it would have one again. What refers to its object stays |
+| A volume for collisions whose box the script changes while a variant gives it a size or a centre of its own, or that gets its collider while the project had put one on it | Said, and the export goes on |
 | A base that is not there while its variant is | **Stops** what its variant, or any file, holds of an object that the build no longer has: the base is made again without it. Such an object is told by the `guid` of the base and a `fileID` that no identity of the build gives |
 | A file of the generated folder, or its `.meta`, that is [not as Kassets wrote it](#the-fingerprints) | **Stops** |
 | A file of the generated folder that Kassets did not make | **Stops**: move it out of the folder, with its `.meta`. Accept leaves it as it is |
@@ -259,8 +260,8 @@ output, in the order of `index.json`, each after what it places. A version that 
 is not known is passed over, and a build without its `index.json`, or whose index says `"unfinished": true`, is
 said to have been stopped: export it again from Kassets.
 
-What is wrong in it is told before anything is written, but for a mesh that is not in its model or that has other parts:
-only the import tells that, and an `orm` picture that Unity cannot read, which stops the export, names the picture and its
+What is wrong in it is told before anything is written, but for a mesh or a clip that is not in its model, or a mesh that
+has other parts: only the import tells that, and the export is then put back; and an `orm` picture that Unity cannot read, which stops the export, names the picture and its
 material, and is put back. A file of the build is inside its folder, without a link on its way, and of the kind that is
 expected: `.json`, `.fbx`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP is refused, Unity does not import it. The
 `content` of a file is not compared with it.
@@ -335,8 +336,8 @@ the names from the root, which the model and the base share, the root being the 
 - **It follows the shape at each export**, and keeps its `fileID`, derived from its identity. What the variant sets on
   it, as **Is Trigger** or a material, stays.
 - A volume whose role is `collision` no more loses its collider, and the check looks first at what refers to it.
-- **A role that the package does not know**, and a volume without a role, do nothing: the object is empty. Each export
-  says in the Console which roles it did not know, and on how many points and volumes.
+- **A role that the package does not know**, `collision` on a point, and a volume without a role do nothing: the object is
+  empty. Each export says in the Console which roles did nothing, and on how many points and volumes.
 
 **Nothing of Kassets is in what is built**: the package is for the editor only, and puts no component on any object.
 A player of a scene that holds the variants is built by the tests: none of its files holds the word `kassets`, nor any
