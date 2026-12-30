@@ -1,6 +1,6 @@
 --!strict
 -- A cart on two sizes of wheels. The wheel is a model of its own, made four times.
--- In a file of its own, wheel.luau, it would be asked for by: local wheel = require("./wheel")
+-- In a file of its own, wheel.kasset, it would be asked for by: local wheel = require("./wheel.kasset")
 
 local steel = ka.material("steel", { tint = "#8d9196", roughness = 0.4, metallic = 1 })
 local red = ka.material("red", { tint = "#a8322a" })

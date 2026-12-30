@@ -43,7 +43,7 @@ const AROUND: f32 = 10.0;
 const PAGE: f32 = 420.0;
 
 /// The ending of a script.
-const ENDING: &str = "luau";
+const ENDING: &str = "kasset";
 
 pub struct Starting {
     popover: Entity<Popover>,

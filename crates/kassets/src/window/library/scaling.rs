@@ -709,7 +709,7 @@ mod tests {
             ("kit/box.glb", Some(0.8), Some(("./", 2.0))),
             ("kit/chair.glb", Some(0.9), Some(("kit/chair.glb", 1.1))),
             ("kit/beds/bed.glb", Some(2.0), Some(("kit/beds/", 3.0))),
-            ("kit/made.luau", Some(1.0), None),
+            ("kit/made.kasset", Some(1.0), None),
             ("kit/stool.glb", None, None),
         ]);
         let all: Vec<&Member> = all.iter().collect();

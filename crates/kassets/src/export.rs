@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use crate::asked::{Asked, Making, Opened};
 use crate::clips::{self, Clips, Unwritten};
-use crate::inspect::counted;
+use crate::inspect::{counted, not_misnamed};
 use crate::named::{ENDING, Named};
 use crate::output::{self, Code, Failure, shown};
 use crate::picture::{self, Beside, Runs};
@@ -90,6 +90,7 @@ struct Report {
 
 fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
     // All that is wrong in the command is said before the script is run.
+    not_misnamed(model)?;
     if !is_script(model) {
         let what = "only the model of a script is exported: this file is one already";
         return Err(Failure::usage_of(model, what));

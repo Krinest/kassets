@@ -154,10 +154,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let at = |name: &str| root.path().canonicalize().unwrap().join(name);
         fs::write(at("kassets.toml"), "").unwrap();
-        fs::write(at("door.luau"), "one").unwrap();
+        fs::write(at("door.kasset"), "one").unwrap();
         fs::write(at("away.luau"), "one").unwrap();
         let exports = Exports::of(&Folder::open(root.path()).unwrap()).unwrap();
-        let script = at("door.luau");
+        let script = at("door.kasset");
         let files = [script.clone()];
         let inputs = Inputs {
             script: &script,

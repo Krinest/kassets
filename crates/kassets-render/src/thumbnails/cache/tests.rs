@@ -174,7 +174,7 @@ fn a_size_that_makes_no_sense_is_none() {
 
 fn wheel() -> Placed {
     Placed {
-        path: Some("parts/wheel.luau".into()),
+        path: Some("parts/wheel.kasset".into()),
         name: "wheel".to_owned(),
         times: 4,
     }
@@ -184,7 +184,7 @@ fn wheel() -> Placed {
 fn what_a_model_places_is_kept_with_its_picture() {
     let bench = Bench::new();
     let folder = bench.folder();
-    let path = bench.write("trolley.luau", b"return ka.model({})");
+    let path = bench.write("trolley.kasset", b"return ka.model({})");
     let handle = Placed {
         path: None,
         name: "trolley:3".to_owned(),
@@ -238,7 +238,7 @@ fn what_a_model_places_is_kept_with_its_picture() {
     assert!(keep(&with(Some(placed.clone()))));
 
     // A model that changed is not known any more.
-    bench.write("trolley.luau", b"return ka.model({ version = 1 })");
+    bench.write("trolley.kasset", b"return ka.model({ version = 1 })");
     assert_eq!(cache.placed(&bench.folder(), &path), None);
 }
 
@@ -246,7 +246,7 @@ fn what_a_model_places_is_kept_with_its_picture() {
 fn what_a_script_says_it_is_is_kept_with_its_picture() {
     let bench = Bench::new();
     let folder = bench.folder();
-    let path = bench.write("trolley.luau", b"return ka.model({})");
+    let path = bench.write("trolley.kasset", b"return ka.model({})");
     let cache = &bench.cache;
     for kind in [None, Some(ModelKind::Asset), Some(ModelKind::Assembly)] {
         let version = Version {
@@ -288,8 +288,8 @@ fn what_a_script_says_it_is_is_kept_with_its_picture() {
 fn a_placed_model_outside_the_folder_is_refused() {
     let bench = Bench::new();
     let folder = bench.folder();
-    let path = bench.write("trolley.luau", b"return ka.model({})");
-    for outside in ["../models/table.luau", "/dev/null"] {
+    let path = bench.write("trolley.kasset", b"return ka.model({})");
+    for outside in ["../models/table.kasset", "/dev/null"] {
         let placed = Placed {
             path: Some(outside.into()),
             ..wheel()

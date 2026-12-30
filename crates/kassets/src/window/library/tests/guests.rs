@@ -114,7 +114,7 @@ impl Bench {
 /// Three scripts, of three widths. The first one is in the picture.
 fn three(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let texts = ["1", "2", "3"].map(a_box);
-    let names = ["a.luau", "b.luau", "c.luau"];
+    let names = ["a.kasset", "b.kasset", "c.kasset"];
     let files: Vec<_> = names
         .into_iter()
         .zip(texts.iter().map(String::as_str))
@@ -129,11 +129,11 @@ fn three(cx: &mut TestAppContext) -> (Bench, PathBuf) {
 #[gpui_kit::test]
 fn the_guest_stays_while_the_list_is_walked(cx: &mut TestAppContext) {
     let (mut bench, folder) = three(cx);
-    bench.compares("b.luau", "");
+    bench.compares("b.kasset", "");
     bench.wait_for_guest(2.0);
     assert_eq!(bench.width(), 1.0);
     assert_eq!(bench.label("guest-pill"), "Compared with b");
-    for (file, width) in [("c.luau", 3.0), ("b.luau", 2.0), ("a.luau", 1.0)] {
+    for (file, width) in [("c.kasset", 3.0), ("b.kasset", 2.0), ("a.kasset", 1.0)] {
         bench.click_with(&folder.join(file), Modifiers::none());
         bench.wait_for_width(width);
         assert_eq!(bench.guest_width(), Some(2.0), "beside {file}");
@@ -141,7 +141,7 @@ fn the_guest_stays_while_the_list_is_walked(cx: &mut TestAppContext) {
     }
     // Another guest takes its place, which is never empty meanwhile.
     bench.click("guest-pill");
-    bench.click("guest-list-c.luau##");
+    bench.click("guest-list-c.kasset##");
     bench.wait("the other guest", |bench| {
         let guest = bench.guest_width();
         assert!(guest.is_some());
@@ -157,27 +157,27 @@ fn the_guest_stays_while_the_list_is_walked(cx: &mut TestAppContext) {
 fn a_guest_that_is_awaited_is_said(cx: &mut TestAppContext) {
     let texts = ["1", "2"].map(a_box);
     let files = [
-        ("a.luau", &*texts[0]),
-        ("b.luau", &*texts[1]),
-        ("c.luau", ENDLESS),
+        ("a.kasset", &*texts[0]),
+        ("b.kasset", &*texts[1]),
+        ("c.kasset", ENDLESS),
     ];
     let (mut bench, folder) = trusted(&files, cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
-    bench.compares("b.luau", "");
+    bench.compares("b.kasset", "");
     assert!(bench.sees("guest-ring"));
     bench.wait_for_guest(2.0);
     assert!(!bench.sees("guest-ring"));
 
     // Saved again, it is read again in silence.
-    bench.save(&folder.join("b.luau"), &a_box("3"));
+    bench.save(&folder.join("b.kasset"), &a_box("3"));
     bench.settle();
     assert!(!bench.sees("guest-ring"));
     bench.wait_for_guest(3.0);
 
     // One that gives nothing: why is said, and nothing is on its way any more.
     bench.click("guest-pill");
-    bench.click("guest-list-c.luau##");
+    bench.click("guest-list-c.kasset##");
     assert!(bench.sees("guest-ring"));
     bench.wait("the end", |bench| !bench.toasts().is_empty());
     bench.settle();
@@ -226,7 +226,7 @@ fn the_guest_is_never_changed(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn two_variants_of_two_shapes_are_compared(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     bench.drags("width", &[0.4]);
     let wide = bench.width();
     bench.keeps("part-keep", "Wide");
@@ -241,7 +241,7 @@ fn two_variants_of_two_shapes_are_compared(cx: &mut TestAppContext) {
     bench.pass(5_000);
     bench.settle();
     // Each one is made with its own settings.
-    bench.compares("a.luau", &of_wide.file);
+    bench.compares("a.kasset", &of_wide.file);
     bench.wait_for_guest(wide);
     assert_eq!(bench.width(), widest);
     assert_eq!(bench.label("guest-pill"), "Compared with Wide");
@@ -252,7 +252,7 @@ fn two_variants_of_two_shapes_are_compared(cx: &mut TestAppContext) {
 
     // A variant and its model.
     bench.click("guest-pill");
-    bench.click("guest-list-a.luau##");
+    bench.click("guest-list-a.kasset##");
     bench.wait_for_guest(1.0);
     assert_eq!(bench.label("guest-pill"), "Compared with As written");
 }
@@ -260,8 +260,8 @@ fn two_variants_of_two_shapes_are_compared(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn two_models_that_are_chosen_are_compared_by_the_key(cx: &mut TestAppContext) {
     let (mut bench, folder) = three(cx);
-    bench.click_with(&folder.join("c.luau"), Modifiers::none());
-    bench.click_with(&folder.join("b.luau"), Modifiers::control());
+    bench.click_with(&folder.join("c.kasset"), Modifiers::none());
+    bench.click_with(&folder.join("b.kasset"), Modifiers::control());
     bench.press("x");
     // As they are in the list, whichever was chosen first.
     bench.wait_for_guest(3.0);
@@ -299,7 +299,7 @@ fn the_comparison_ends_by_the_keys_and_by_the_cross(cx: &mut TestAppContext) {
     let (mut bench, _) = three(cx);
     let alone = bench.looks();
     for end in ["x", "escape", "compare-end", "compare"] {
-        bench.compares("c.luau", "");
+        bench.compares("c.kasset", "");
         bench.wait_for_guest(3.0);
         assert!(bench.sees("compare-way"));
         assert_ne!(bench.looks(), alone);
@@ -317,7 +317,7 @@ fn the_comparison_ends_by_the_keys_and_by_the_cross(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_curtain_is_dragged_and_moved_by_the_keys(cx: &mut TestAppContext) {
     let (mut bench, _) = three(cx);
-    bench.compares("b.luau", "");
+    bench.compares("b.kasset", "");
     bench.wait_for_guest(2.0);
     assert!(!bench.sees("curtain-handle"));
     bench.click("compare-way-curtain");
@@ -350,8 +350,8 @@ fn the_curtain_is_dragged_and_moved_by_the_keys(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_guest_that_is_saved_again_is_seen_again(cx: &mut TestAppContext) {
     let (mut bench, folder) = three(cx);
-    let file = folder.join("b.luau");
-    bench.compares("b.luau", "");
+    let file = folder.join("b.kasset");
+    bench.compares("b.kasset", "");
     bench.wait_for_guest(2.0);
     bench.save(&file, &a_box("2.5"));
     bench.wait_for_guest(2.5);
@@ -383,7 +383,7 @@ fn a_model_is_compared_with_what_it_was(cx: &mut TestAppContext) {
         offers.first().map(|offer| offer.name.to_string())
     });
     assert_eq!(first.as_deref(), Some("As it is now"));
-    bench.click("compare-with-a.luau##now");
+    bench.click("compare-with-a.kasset##now");
     bench.wait_for_guest(wide);
     assert_eq!(
         bench.label("guest-pill"),
@@ -401,10 +401,10 @@ fn a_model_is_compared_with_what_it_was(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn what_is_frozen_does_not_follow_its_script(cx: &mut TestAppContext) {
     let (mut bench, folder) = three(cx);
-    bench.freezes("a.luau");
+    bench.freezes("a.kasset");
     bench.wait_for_guest(1.0);
     let frozen = bench.guest_reading();
-    bench.save(&folder.join("a.luau"), &a_box("2"));
+    bench.save(&folder.join("a.kasset"), &a_box("2"));
     bench.wait_for_width(2.0);
     bench.pass(1_000);
     bench.settle();
@@ -444,13 +444,13 @@ fn the_camera_and_the_trial_stay(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
     bench.drags("width", &[0.4]);
     let (wide, tried) = (bench.width(), bench.tried());
-    bench.freezes("a.luau");
+    bench.freezes("a.kasset");
     bench.wait_for_guest(wide);
     let (looks, reading) = (bench.looks(), bench.reading());
 
     // Written again by another tool, the model follows it with its camera and what is tried on it.
     let other = STOOL.replace("ka.box(0.1, s.foot_height", "ka.box(0.2, s.foot_height");
-    bench.save(&folder.join("a.luau"), &other);
+    bench.save(&folder.join("a.kasset"), &other);
     bench.wait_for_another(reading);
     assert_eq!(bench.looks(), looks);
     assert_eq!((bench.width(), bench.tried()), (wide, tried.clone()));

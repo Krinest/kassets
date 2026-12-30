@@ -847,21 +847,21 @@ fn a_variant_that_a_script_places_is_drawn() {
         fs::write(path, text).unwrap();
     };
     write(
-        "box.luau",
+        "box.kasset",
         "return ka.model({ version = 1, make = function() return ka.part('box', { ka.box(1, 1, 1) }) end })",
     );
     write(
-        "shelf.luau",
-        "local box = require('./box')
+        "shelf.kasset",
+        "local box = require('./box.kasset')
         return ka.model({ version = 1, make = function()
             return ka.part('shelf', { box:make({}, { variant = 'blue' }) })
         end })",
     );
     write(
         "kassets/variants/blue.toml",
-        "version = 1\nname = \"Blue\"\nmodel = \"box.luau\"\n\n[[change]]\non = \"model\"\ntint = \"#0000dc\"\n",
+        "version = 1\nname = \"Blue\"\nmodel = \"box.kasset\"\n\n[[change]]\non = \"model\"\ntint = \"#0000dc\"\n",
     );
-    let args = ["render", "shelf.luau", "--driver", "software", "--size"];
+    let args = ["render", "shelf.kasset", "--driver", "software", "--size"];
     let args = [&args[..], &["128x128", "--output", "a.png"]].concat();
     done(&run(folder.path(), &args));
     assert_eq!(faces(&picture(&folder.path().join("a.png"))), ["blue"]);
@@ -1018,8 +1018,8 @@ fn a_point_is_in_no_picture_that_is_written() {
 return ka.part('block', {{ ka.box(1, 1, 1){point} }})
 end }})"
         );
-        fs::write(folder.path().join("block.luau"), script).unwrap();
-        let mut args = vec!["render", "block.luau", "--driver", "software"];
+        fs::write(folder.path().join("block.kasset"), script).unwrap();
+        let mut args = vec!["render", "block.kasset", "--driver", "software"];
         args.extend(["--size", "128x128", "--output", name]);
         done(&run(folder.path(), &args));
         picture(&folder.path().join(name))
@@ -1043,8 +1043,8 @@ local block = ka.box(1, 1, 1):paint(white){signs}
 return ka.part('block', {{ block }})
 end }})"
         );
-        fs::write(folder.path().join("block.luau"), script).unwrap();
-        let mut args = vec!["render", "block.luau", "--driver", "software"];
+        fs::write(folder.path().join("block.kasset"), script).unwrap();
+        let mut args = vec!["render", "block.kasset", "--driver", "software"];
         args.extend(["--size", "128x128", "--output", name]);
         done(&run(folder.path(), &args));
         picture(&folder.path().join(name))
@@ -1073,11 +1073,11 @@ end }})"
 #[test]
 fn a_script_is_drawn_beside_what_it_was_with_other_settings() {
     let folder = TempDir::new().unwrap();
-    fs::write(folder.path().join("stool.luau"), STOOL).unwrap();
+    fs::write(folder.path().join("stool.kasset"), STOOL).unwrap();
     let drawn = |more: &[&str]| {
-        let mut args = vec!["render", "stool.luau", "--driver", "software", "--json"];
+        let mut args = vec!["render", "stool.kasset", "--driver", "software", "--json"];
         args.extend(["--view", "front", "--size", "256x128", "--force"]);
-        args.extend(["--set", "width=0.8", "--beside", "stool.luau"]);
+        args.extend(["--set", "width=0.8", "--beside", "stool.kasset"]);
         args.extend(more);
         let output = run(folder.path(), &args);
         done(&output);
@@ -1099,7 +1099,7 @@ fn a_script_is_drawn_beside_what_it_was_with_other_settings() {
 
         let other = &said["other"];
         for (model, value) in [(&said, 0.8), (other, width)] {
-            assert_eq!(model["model"], "stool.luau");
+            assert_eq!(model["model"], "stool.kasset");
             assert_eq!(model["variant"], Value::Null);
             assert_eq!(model["settings"][0]["name"], "width");
             assert_eq!(model["settings"][0]["value"], value);
@@ -1229,7 +1229,7 @@ end })";
 #[test]
 fn the_inside_of_a_room_can_be_read() {
     let folder = TempDir::new().unwrap();
-    fs::write(folder.path().join("room.luau"), ROOM).unwrap();
+    fs::write(folder.path().join("room.kasset"), ROOM).unwrap();
     // Someone who stands in it, with the table before them.
     let eye = [0.0, 1.2, 1.5];
     let camera = r#"{"target":[0,1.2,0],"yaw":0,"pitch":0,"distance":1.5,"field_of_view":90}"#;
@@ -1243,7 +1243,7 @@ fn the_inside_of_a_room_can_be_read() {
         [0.0, 2.5, -1.0],
     ];
     let seen = |name: &str, more: &[&str]| {
-        let mut args = vec!["render", "room.luau", "--driver", "software"];
+        let mut args = vec!["render", "room.kasset", "--driver", "software"];
         args.extend(["--camera", camera, "--size", "256x256", "--output", name]);
         args.extend(more);
         done(&run(folder.path(), &args));
@@ -1345,10 +1345,10 @@ local block = ka.box(1, 1, 1):paint(green){signs}
 return ka.part('block', {{ block }})
 end }})"
     );
-    fs::write(folder.path().join("block.luau"), script).unwrap();
+    fs::write(folder.path().join("block.kasset"), script).unwrap();
     done(&run(
         folder.path(),
-        &["export", "block.luau", "--to", "block.glb"],
+        &["export", "block.kasset", "--to", "block.glb"],
     ));
     let drawn = |model: &str, name: &str| {
         let mut args = vec!["render", model, "--driver", "software"];
@@ -1356,7 +1356,7 @@ end }})"
         done(&run(folder.path(), &args));
         picture(&folder.path().join(name))
     };
-    let script = drawn("block.luau", "script.png");
+    let script = drawn("block.kasset", "script.png");
     let exported = drawn("block.glb", "exported.png");
     let pixels = |picture: &Picture| picture.rgba.as_chunks::<4>().0.to_vec();
     let both = pixels(&script).into_iter().zip(pixels(&exported));
@@ -1397,8 +1397,8 @@ fn unsigned() -> Picture {
 return ka.model({ version = 1, make = function()
 return ka.part('block', { ka.box(1, 1, 1):paint(green) })
 end })";
-    fs::write(folder.path().join("block.luau"), script).unwrap();
-    let mut args = vec!["render", "block.luau", "--driver", "software"];
+    fs::write(folder.path().join("block.kasset"), script).unwrap();
+    let mut args = vec!["render", "block.kasset", "--driver", "software"];
     args.extend(["--size", "128x128", "--output", "plain.png"]);
     done(&run(folder.path(), &args));
     picture(&folder.path().join("plain.png"))

@@ -22,8 +22,8 @@ fn findings(make: &str) -> Vec<Value> {
          return ka.model({{\nversion = 1,\nmake = function()\n{make}\nend }})\n"
     );
     let folder = TempDir::new().unwrap();
-    fs::write(folder.path().join("thing.luau"), script).unwrap();
-    let output = run(folder.path(), &["validate", "thing.luau", "--json"]);
+    fs::write(folder.path().join("thing.kasset"), script).unwrap();
+    let output = run(folder.path(), &["validate", "thing.kasset", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let found = document(&output);
     println!("{found:#}");
@@ -71,8 +71,8 @@ fn two_shapes_whose_faces_share_a_plane_are_a_warning() {
     assert!((at[0].abs() - 0.188).abs() < 1e-3, "{at:?}");
     assert!(at[1].abs() < 1.563 && at[2].abs() < 0.1875, "{at:?}");
     let lines = json!([
-        [{"file": "thing.luau", "line": 6}],
-        [{"file": "thing.luau", "line": 7}],
+        [{"file": "thing.kasset", "line": 6}],
+        [{"file": "thing.kasset", "line": 7}],
     ]);
     assert_eq!(conflict["lines"], lines);
     let message = finding["message"].as_str().unwrap();
@@ -139,7 +139,7 @@ fn two_parts_of_one_mesh_each_say_their_own_lines() {
         let own = own.unwrap_or_else(|| panic!("nothing is said of {path}"));
         assert_eq!(sides(own), [path, "red", path, "blue"]);
         is_near(&own["conflict"]["area_m2"], 6.0);
-        let lines = json!([{"file": "thing.luau", "line": line}]);
+        let lines = json!([{"file": "thing.kasset", "line": line}]);
         assert_eq!(own["conflict"]["lines"], json!([lines, lines]));
     }
 }

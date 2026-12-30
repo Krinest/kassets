@@ -27,7 +27,7 @@ const FIRST_LEG: usize = 2;
 
 /// In its tab, where there is room for its panel.
 fn stool(cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let (mut bench, folder) = trusted(&[("a.luau", STOOL)], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", STOOL)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     bench.press("enter");
@@ -78,14 +78,14 @@ fn a_finding_leaves_once_it_is_put_right(cx: &mut TestAppContext) {
     bench.click("findings");
     let before = bench.reading();
     // It is still wrong, and what is said of it stays until the next model is there.
-    bench.save(&folder.join("a.luau"), &STOOL.replace("0.85", "0.9"));
+    bench.save(&folder.join("a.kasset"), &STOOL.replace("0.85", "0.9"));
     assert!(bench.reading() == before && bench.sees(SAME_NAME));
     bench.wait_for_another(before);
     assert!(bench.sees(SAME_NAME));
 
     let before = bench.reading();
     let right = STOOL.replace("leg(0.4) }", "leg(0.4):named('other') }");
-    bench.save(&folder.join("a.luau"), &right);
+    bench.save(&folder.join("a.kasset"), &right);
     bench.wait_for_another(before);
     assert!(bench.sees("parts-panel"));
     assert!(!bench.sees("findings") && !bench.sees(SAME_NAME));
