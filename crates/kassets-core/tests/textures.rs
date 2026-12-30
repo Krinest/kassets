@@ -475,7 +475,7 @@ fn a_picture_beside_another_model_is_not_taken() {
         for (holder, text) in [
             ("other/lamp.glb", "a model"),
             ("other/LAMP.FBX", "a model"),
-            ("other/lamp.luau", "return ka.model({})"),
+            ("other/lamp.kasset", "return ka.model({})"),
         ] {
             let bench = Bench::with(&["other/Material_basecolor.png", "other/Material_gloss.png"]);
             bench.write(holder, text.as_bytes());

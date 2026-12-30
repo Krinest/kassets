@@ -18,10 +18,10 @@ const LAMP: &str = "return ka.model({ version = 1,\n\
     return ka.part('lamp', { ka.part('bar', { ka.box(2, 0.3, 0.3) }), arm:turn('z', s.raise) })\n\
     end })";
 
-/// The arm of `a.luau` is down, the one of `b.luau` is up.
+/// The arm of `a.kasset` is down, the one of `b.kasset` is up.
 fn lamps(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let up = LAMP.replace("'raise', 0,", "'raise', 80,");
-    let (mut bench, folder) = trusted(&[("a.luau", LAMP), ("b.luau", up.as_str())], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", LAMP), ("b.kasset", up.as_str())], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     bench.press("p");
@@ -78,7 +78,7 @@ fn the_ground_stays_while_a_part_goes_up(cx: &mut TestAppContext) {
 fn the_ground_goes_down_once_for_a_lower_pose(cx: &mut TestAppContext) {
     let (mut bench, folder) = lamps(cx);
     // Opened up: the arm does not go through the ground.
-    bench.goes_to(&folder, "b.luau");
+    bench.goes_to(&folder, "b.kasset");
     let (ground, high) = bench.grounds();
     assert_eq!(ground, high);
     bench.drags("raise", &[0.5, 0.02]);
@@ -118,7 +118,7 @@ fn a_played_setting_moves_the_model_and_not_its_ground(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn another_model_has_a_ground_of_its_own(cx: &mut TestAppContext) {
     let (mut bench, folder) = lamps(cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     let (down, _) = bench.grounds();
     bench.drags("raise", &[0.5, 0.98]);
     let (held, up) = bench.grounds();
@@ -153,7 +153,7 @@ fn another_model_has_a_ground_of_its_own(cx: &mut TestAppContext) {
     bench.wears(None);
     bench.rests();
     assert_eq!(bench.grounds(), (down, down));
-    bench.goes_to(&folder, "b.luau");
+    bench.goes_to(&folder, "b.kasset");
     let (ground, lowest) = bench.grounds();
     assert!(lowest > down + 0.5, "{lowest}");
     assert_eq!(ground, lowest);

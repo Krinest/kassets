@@ -28,7 +28,7 @@ const PLUG_AT: Vec3 = Vec3::new(0.5, 0.0, 0.0);
 
 /// The model of a script in its tab, where all of its list is in sight.
 fn marked(text: &str, cx: &mut TestAppContext) -> Bench {
-    let (mut bench, _) = trusted(&[("a.luau", text)], cx);
+    let (mut bench, _) = trusted(&[("a.kasset", text)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1500.0, 1200.0);
     bench.press("enter");

@@ -57,7 +57,7 @@ impl Error {
         }
     }
 
-    /// `chair.luau:78`, as editors take it.
+    /// `chair.kasset:78`, as editors take it.
     fn file_and_line(&self) -> Option<String> {
         let file = self.file.as_ref()?;
         Some(match self.line {

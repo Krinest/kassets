@@ -14,7 +14,7 @@ use gpui_kit::{
     App, AppContext, Context, ElementId, Entity, FocusHandle, IntoElement, ParentElement,
     ScrollHandle, SharedString, Styled, Window, div, px,
 };
-use kassets_core::scripts::gives_model;
+use kassets_core::scripts::is_script;
 use kassets_core::typed::is_gone;
 use kassets_core::{Folder, project};
 
@@ -222,7 +222,7 @@ impl Library {
                 let written = write_again(&folder, &script, draft);
                 // What is in the list from now on, or what was there again by itself.
                 let is_model = match &written {
-                    Ok(_) => gives_model(&folder, &script),
+                    Ok(_) => is_script(&script),
                     Err(_) => is_back(&folder, &script, &model),
                 };
                 let row = is_model.then(|| match &written {

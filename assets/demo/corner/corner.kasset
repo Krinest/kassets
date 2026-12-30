@@ -2,11 +2,11 @@
 -- A corner to read in: an object made of others, each of which is a model by itself.
 -- Metres, Y up, the front towards +Z. The chair is the one of the folder above.
 
-local chair = require("../chair")
-local bookcase = require("./bookcase")
-local book = require("./book")
-local lamp = require("./lamp")
-local side_table = require("./side_table")
+local chair = require("../chair.kasset")
+local bookcase = require("./bookcase.kasset")
+local book = require("./book.kasset")
+local lamp = require("./lamp.kasset")
+local side_table = require("./side_table.kasset")
 
 local wool = ka.material("wool", {
 	texture = { normal = "../textures/fabric_normal.png", roughness = "../textures/fabric_roughness.png" },

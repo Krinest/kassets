@@ -67,19 +67,19 @@ fn at_work(files: &[&str], cx: &mut TestAppContext) -> (Bench, PathBuf) {
 
 #[gpui_kit::test]
 fn a_new_script_is_started_from_the_window(cx: &mut TestAppContext) {
-    let (mut bench, folder) = at_work(&["stool.luau"], cx);
+    let (mut bench, folder) = at_work(&["stool.kasset"], cx);
     let before = content(&folder);
     bench.names_it("");
     assert_eq!(bench.hint(), "In opened");
     bench.write("chair");
-    assert_eq!((bench.hint(), bench.why()), ("chair.luau".into(), None));
+    assert_eq!((bench.hint(), bench.why()), ("chair.kasset".into(), None));
     // Nothing is written before it is asked for.
     assert_eq!(content(&folder), before);
 
     bench.press("enter");
-    let file = folder.join("chair.luau");
+    let file = folder.join("chair.kasset");
     assert_eq!(fs::read_to_string(&file).unwrap(), START);
-    assert_eq!(bench.toasts(), ["chair.luau written"]);
+    assert_eq!(bench.toasts(), ["chair.kasset written"]);
     assert!(!bench.sees("new-script-text"));
     bench.waits_for("chair");
     assert_eq!(bench.names(), ["chair", "stool"]);
@@ -95,7 +95,7 @@ fn a_new_script_is_started_from_the_window(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_name_that_is_taken_is_said_and_writes_nothing(cx: &mut TestAppContext) {
-    let (mut bench, folder) = at_work(&["stool.luau", "seats/bench.luau"], cx);
+    let (mut bench, folder) = at_work(&["stool.kasset", "seats/bench.kasset"], cx);
     let before = content(&folder);
     bench.names_it("stool");
     assert_eq!(bench.why().as_deref(), Some(TAKEN));
@@ -107,11 +107,11 @@ fn a_name_that_is_taken_is_said_and_writes_nothing(cx: &mut TestAppContext) {
     bench.click("new-script-text");
     bench.press("end");
     bench.write("s");
-    assert_eq!((bench.hint(), bench.why()), ("stools.luau".into(), None));
+    assert_eq!((bench.hint(), bench.why()), ("stools.kasset".into(), None));
     bench.empties(6);
     let refused = [
-        ("seats/bench.luau", "It is there already"),
-        ("chair.glb", "A script ends in .luau: write chair.luau."),
+        ("seats/bench.kasset", "It is there already"),
+        ("chair.glb", "A script ends in .kasset: write chair.kasset."),
         (".chair", "hidden"),
         ("gone/chair", "There is no folder \"gone\": make it first."),
         ("../chair", "out of the opened folder"),
@@ -126,10 +126,10 @@ fn a_name_that_is_taken_is_said_and_writes_nothing(cx: &mut TestAppContext) {
     }
 
     // An ending that is on its way is no fault, until it is asked for.
-    bench.write("chair.lu");
+    bench.write("chair.kas");
     assert_eq!(bench.why(), None);
     bench.press("enter");
-    assert!(bench.why().unwrap_or_default().contains("ends in .luau"));
+    assert!(bench.why().unwrap_or_default().contains("ends in .kasset"));
     bench.press("escape");
     assert!(!bench.sees("new-script-text"));
     assert_eq!(content(&folder), before);
@@ -145,14 +145,14 @@ fn an_empty_folder_offers_a_first_script(cx: &mut TestAppContext) {
     assert!(!bench.sees("no-model"));
     assert_eq!(bench.names(), ["chair"]);
     assert_eq!(
-        fs::read_to_string(folder.join("chair.luau")).unwrap(),
+        fs::read_to_string(folder.join("chair.kasset")).unwrap(),
         START
     );
 
     // The project is not trusted: its text is there to be read, and nothing runs before a yes.
     bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
-    assert!(bench.told().unwrap().starts_with("Run chair.luau?\n"));
+    assert!(bench.told().unwrap().starts_with("Run chair.kasset?\n"));
     assert_eq!(bench.wait_for_the_text(), START);
     assert_eq!(bench.shown(), None);
     bench.click("run-scripts");
@@ -174,7 +174,7 @@ fn the_button_of_a_new_script_has_its_glyph() {
 
 #[gpui_kit::test]
 fn a_new_script_goes_where_its_category_is(cx: &mut TestAppContext) {
-    let files = ["lamp.luau", "seats/bench.luau", "seats/stool.luau"];
+    let files = ["lamp.kasset", "seats/bench.kasset", "seats/stool.kasset"];
     let (mut bench, folder) = at_work(&files, cx);
     fs::create_dir(folder.join("tables")).unwrap();
     let seats = bench.row("seats");
@@ -183,10 +183,10 @@ fn a_new_script_goes_where_its_category_is(cx: &mut TestAppContext) {
     bench.press("ctrl-n");
     assert_eq!(bench.hint(), "In seats");
     bench.write("chair");
-    assert_eq!(bench.hint(), "seats/chair.luau");
+    assert_eq!(bench.hint(), "seats/chair.kasset");
     bench.press("enter");
-    assert!(folder.join("seats/chair.luau").is_file());
-    let said = "chair.luau written | seats/chair.luau";
+    assert!(folder.join("seats/chair.kasset").is_file());
+    let said = "chair.kasset written | seats/chair.kasset";
     assert_eq!(bench.toasts(), [said]);
     bench.wait_for_the_text();
     assert_eq!(bench.names(), ["bench", "chair", "stool"]);
@@ -196,17 +196,17 @@ fn a_new_script_goes_where_its_category_is(cx: &mut TestAppContext) {
     bench.click_tab("tabs-library");
     bench.press("ctrl-n");
     bench.write("tables/desk");
-    assert_eq!(bench.hint(), "tables/desk.luau");
+    assert_eq!(bench.hint(), "tables/desk.kasset");
     bench.press("enter");
     bench.wait_for_the_text();
     assert_eq!(bench.chosen_category(), None);
     assert!(bench.names().contains(&"desk".to_owned()));
-    assert_eq!(bench.chosen(), Some(folder.join("tables/desk.luau")));
+    assert_eq!(bench.chosen(), Some(folder.join("tables/desk.kasset")));
 }
 
 #[gpui_kit::test]
 fn a_new_script_is_taken_away_as_it_was_written(cx: &mut TestAppContext) {
-    let (mut bench, folder) = at_work(&["stool.luau"], cx);
+    let (mut bench, folder) = at_work(&["stool.kasset"], cx);
     let before = content(&folder).into_keys().collect::<Vec<_>>();
     bench.names_it("chair");
     bench.press("enter");
@@ -215,7 +215,7 @@ fn a_new_script_is_taken_away_as_it_was_written(cx: &mut TestAppContext) {
     bench.click("toast-1-action");
     let after = content(&folder).into_keys().collect::<Vec<_>>();
     assert_eq!(after, before);
-    assert_eq!(bench.toasts(), ["chair.luau is taken away"]);
+    assert_eq!(bench.toasts(), ["chair.kasset is taken away"]);
     // What was looked at before is there again.
     bench.waits_for("stool");
     assert_eq!(bench.names(), ["stool"]);
@@ -224,8 +224,8 @@ fn a_new_script_is_taken_away_as_it_was_written(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_new_script_that_was_changed_is_not_taken_away(cx: &mut TestAppContext) {
-    let (mut bench, folder) = at_work(&["stool.luau"], cx);
-    let file = folder.join("chair.luau");
+    let (mut bench, folder) = at_work(&["stool.kasset"], cx);
+    let file = folder.join("chair.kasset");
     bench.names_it("chair");
     bench.press("enter");
     bench.waits_for("chair");
@@ -242,8 +242,8 @@ fn a_new_script_that_was_changed_is_not_taken_away(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_new_script_that_another_tool_wrote_stays(cx: &mut TestAppContext) {
-    let (mut bench, folder) = at_work(&["stool.luau"], cx);
-    let file = folder.join("chair.luau");
+    let (mut bench, folder) = at_work(&["stool.kasset"], cx);
+    let file = folder.join("chair.kasset");
     bench.names_it("chair");
     bench.press("enter");
     bench.waits_for("chair");
@@ -251,7 +251,7 @@ fn a_new_script_that_another_tool_wrote_stays(cx: &mut TestAppContext) {
     fs::write(&file, &theirs).unwrap();
     bench.click("toast-1-action");
     assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
-    let said = "chair.luau is left as it is | It was changed since it was written.";
+    let said = "chair.kasset is left as it is | It was changed since it was written.";
     assert_eq!(bench.toasts(), [said]);
     assert_eq!(bench.names(), ["chair", "stool"]);
 }

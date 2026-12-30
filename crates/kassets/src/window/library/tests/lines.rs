@@ -42,7 +42,7 @@ fn line(at: usize) -> usize {
 
 fn stool(cx: &mut TestAppContext) -> Bench {
     let text = format!("{}{STOOL}", "-- A line.\n".repeat(OVER));
-    let (mut bench, _) = trusted(&[("a.luau", &text), ("leg.luau", LEG)], cx);
+    let (mut bench, _) = trusted(&[("a.kasset", &text), ("leg.luau", LEG)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     // In its tab, where there is room for its text.

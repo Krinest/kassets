@@ -8,7 +8,7 @@ use super::*;
 /// A row of two lamps, which are made in this script, three stools of another one, and a shelf. The last
 /// stool has the height that its script says.
 const ROOM: &str = "\
-local stool = require('./stool')
+local stool = require('./stool.kasset')
 local lamp = ka.model({ version = 1, make = function()
 return ka.part('lamp', {
 ka.part('foot', { ka.box(0.1, 1, 0.1) }),
@@ -54,7 +54,7 @@ fn room(cx: &mut TestAppContext) -> (Bench, PathBuf) {
 }
 
 fn room_of(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let (mut bench, folder) = trusted(&[("room.luau", text), ("stool.luau", STOOL)], cx);
+    let (mut bench, folder) = trusted(&[("room.kasset", text), ("stool.kasset", STOOL)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1500.0, 1200.0);
     bench.press("enter");
@@ -118,10 +118,10 @@ fn made_of_lists_each_source(cx: &mut TestAppContext) {
         .collect();
     // What is in all of each makes the triangles that the whole model draws.
     let expected = [
-        "room.luau, once, 24 triangles",
-        "room.luau:2, 2 times, 24 triangles, 48 in all",
-        "stool.luau, 2 times, 24 triangles, 48 in all, height = 0.4",
-        "stool.luau, once, 24 triangles",
+        "room.kasset, once, 24 triangles",
+        "room.kasset:2, 2 times, 24 triangles, 48 in all",
+        "stool.kasset, 2 times, 24 triangles, 48 in all, height = 0.4",
+        "stool.kasset, once, 24 triangles",
     ];
     assert_eq!(said, expected);
     assert!(!bench.sees("made-of-4") && !bench.sees("made-of-more"));
@@ -129,6 +129,33 @@ fn made_of_lists_each_source(cx: &mut TestAppContext) {
     // They are of the whole model.
     bench.click_row(SHELF);
     assert!(!bench.sees("made-of"));
+}
+
+/// One stool is as its script writes it, and another asks for the height that this script says.
+#[gpui_kit::test]
+fn two_ways_to_ask_for_one_model_are_one_source(cx: &mut TestAppContext) {
+    let more = "stool:make({ height = 0.5 }):move(3, 0, 1):named('stool_4'),\nka.part('shelf', {";
+    let (mut bench, _) = room_of(&ROOM.replace("ka.part('shelf', {", more), cx);
+    bench.click_row(0);
+    let said = bench.label("made-of-3");
+    assert_eq!(said, "stool.kasset, 2 times, 24 triangles, 48 in all");
+    assert!(!bench.sees("made-of-4"));
+
+    let [_, _, plain] = STOOLS;
+    let asking = SHELF;
+    bench.click_row(plain);
+    assert!(
+        bench.sees("part-source-all"),
+        "nothing chooses the occurrences of one source"
+    );
+    bench.click("part-source-all");
+    assert_eq!(bench.chosen_rows(), [asking, plain]);
+    // Each still says where its values come from.
+    bench.click_row(plain);
+    assert_eq!(bench.label("placed-height"), "Height, 0.50 m, as written");
+    bench.click_row(asking);
+    let given = "Height, 0.50 m, given by room.kasset";
+    assert_eq!(bench.label("placed-height"), given);
 }
 
 /// Each of its twenty boxes has a width of its own.
@@ -149,7 +176,7 @@ end })
 
 #[gpui_kit::test]
 fn many_sources_are_counted_past_the_first(cx: &mut TestAppContext) {
-    let (mut bench, _) = trusted(&[("boxes.luau", BOXES)], cx);
+    let (mut bench, _) = trusted(&[("boxes.kasset", BOXES)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1500.0, 1200.0);
     bench.press("enter");
@@ -236,7 +263,7 @@ fn an_occurrence_opens_its_source(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_source_that_is_gone_is_only_said(cx: &mut TestAppContext) {
     let (mut bench, folder) = room(cx);
-    let stool = folder.join("stool.luau");
+    let stool = folder.join("stool.kasset");
     fs::remove_file(&stool).unwrap();
     bench.changed(&left(&stool));
     bench.wait("the room is wrong", |bench| bench.wrong().is_some());
@@ -249,7 +276,7 @@ fn a_source_that_is_gone_is_only_said(cx: &mut TestAppContext) {
     );
     bench.click("part-source-open");
     let said = bench.toasts().pop().unwrap_or_default();
-    assert!(said.starts_with("stool.luau is not opened | "), "{said}");
+    assert!(said.starts_with("stool.kasset is not opened | "), "{said}");
     assert_eq!(bench.tabs(), (vec!["room".to_owned()], 1));
     assert_eq!(bench.chosen_rows(), [STOOLS[0]]);
 }
@@ -269,7 +296,7 @@ fn an_assembly_comes_with_its_occurrences_folded(cx: &mut TestAppContext) {
 /// It holds already: nothing new comes for these.
 #[gpui_kit::test]
 fn a_script_alone_says_nothing_of_sources(cx: &mut TestAppContext) {
-    let (mut bench, _) = trusted(&[("a.luau", &a_box("1"))], cx);
+    let (mut bench, _) = trusted(&[("a.kasset", &a_box("1"))], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1500.0, 1200.0);
     bench.press("enter");
@@ -299,7 +326,7 @@ fn a_part_is_read_by_its_label(cx: &mut TestAppContext) {
     let long = "a".repeat(300);
     for label in ["Lamp of the hall", long.as_str()] {
         let before = bench.reading();
-        bench.save(&folder.join("room.luau"), &labelled(label));
+        bench.save(&folder.join("room.kasset"), &labelled(label));
         bench.wait_for_another(before);
         assert_eq!(bench.row_says(LAMPS[0]), format!("{label} · lamp_1"));
         let said = [bench.label("part-name"), bench.label("part-place")];
@@ -324,7 +351,7 @@ fn another_label_keeps_what_was_done(cx: &mut TestAppContext) {
     assert!(listed.contains(&(LAMPS[1] + 1)) && !listed.contains(&(LAMPS[0] + 1)));
 
     let before = bench.reading();
-    bench.save(&folder.join("room.luau"), &labelled("Lamp of the hall"));
+    bench.save(&folder.join("room.kasset"), &labelled("Lamp of the hall"));
     bench.wait_for_another(before);
     assert_eq!(bench.chosen_rows(), [LAMPS[0]]);
     assert_eq!(bench.rows_with("part"), listed);
@@ -351,7 +378,7 @@ end })
 
 #[gpui_kit::test]
 fn the_search_finds_a_label(cx: &mut TestAppContext) {
-    let (mut bench, _) = trusted(&[("lamps.luau", LAMPS_IN_A_ROW)], cx);
+    let (mut bench, _) = trusted(&[("lamps.kasset", LAMPS_IN_A_ROW)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1500.0, 1200.0);
     bench.press("enter");
@@ -373,7 +400,7 @@ fn the_window_says_that_the_labels_are_lost(cx: &mut TestAppContext) {
     const NO_LABEL: &str = "the labels are not written: the parts go by their names";
     const SAID: &str = "The labels are not written: the parts go by their names.";
     let text = labelled("Lamp by the door");
-    let (mut bench, folder) = trusted(&[("room.luau", &text), ("stool.luau", STOOL)], cx);
+    let (mut bench, folder) = trusted(&[("room.kasset", &text), ("stool.kasset", STOOL)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1500.0, 1200.0);
     bench.settle();
@@ -392,7 +419,7 @@ fn the_window_says_that_the_labels_are_lost(cx: &mut TestAppContext) {
     assert_eq!(bench.label("export-lost"), NO_LABEL);
     bench.click("export-do");
     let before = bench.reading();
-    let room = folder.join("room.luau");
+    let room = folder.join("room.kasset");
     bench.save(&room, &labelled("Lamp of the hall"));
     bench.wait_for_another(before);
     bench.click("export-pill");
@@ -420,7 +447,7 @@ fn an_assembly_is_new_when_a_variant_is_written(cx: &mut TestAppContext) {
 /// It places none.
 #[gpui_kit::test]
 fn a_script_alone_is_the_same_when_a_variant_is_written(cx: &mut TestAppContext) {
-    let (mut bench, _) = trusted(&[("stool.luau", STOOL)], cx);
+    let (mut bench, _) = trusted(&[("stool.kasset", STOOL)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     let before = bench.read(|library| library.making.texts());
     bench.variants_changed();

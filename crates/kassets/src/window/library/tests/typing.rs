@@ -17,11 +17,11 @@ pub(super) fn wide(width: &str) -> String {
 
 /// The script of one box, shown with its text, where the keyboard is.
 pub(super) fn typing(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let (mut bench, folder) = trusted(&[("a.luau", text)], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", text)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     bench.press("ctrl-e");
-    (bench, folder.join("a.luau"))
+    (bench, folder.join("a.kasset"))
 }
 
 /// What is written of the texts in the state folder.
@@ -184,7 +184,7 @@ fn what_is_typed_in_a_used_script_changes_the_model(cx: &mut TestAppContext) {
     });
     bench.settle();
     bench.press("ctrl-e");
-    bench.click("script-tabs-caster.luau");
+    bench.click("script-tabs-caster.kasset");
     let (width, folder) = (bench.width(), bench.home.path().join("opened"));
     let before = content(&folder);
     // A bar as long as two metres in the caster: all five of them have it.
@@ -207,8 +207,8 @@ fn what_is_typed_in_a_used_script_changes_the_model(cx: &mut TestAppContext) {
         let model = fs::canonicalize(folder.join(name)).unwrap();
         library.kept.unkept(&model).is_some()
     };
-    assert!(bench.read(|library| is_beside(library, "chair.luau")));
-    assert!(!bench.read(|library| is_beside(library, "caster.luau")));
+    assert!(bench.read(|library| is_beside(library, "chair.kasset")));
+    assert!(!bench.read(|library| is_beside(library, "caster.kasset")));
     assert_eq!(content(&folder), before);
 }
 
@@ -240,7 +240,7 @@ fn save_writes_the_text_and_nothing_else(cx: &mut TestAppContext) {
     let rights = fs::metadata(&file).unwrap().permissions();
     assert_eq!(rights.mode() & 0o777, 0o640);
 
-    assert_eq!(bench.toasts(), ["a.luau saved"]);
+    assert_eq!(bench.toasts(), ["a.kasset saved"]);
     assert!(!bench.is_unsaved(&file));
     assert!(kept_texts(&state_in(&bench.home)).is_empty());
     // The watch tells of it, and it is no news.
@@ -291,7 +291,7 @@ fn save_is_undone(cx: &mut TestAppContext) {
     bench.click("toast-2-action");
     bench.is_done();
     assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
-    let said = "a.luau is left as it is | It was changed elsewhere since it was saved.";
+    let said = "a.kasset is left as it is | It was changed elsewhere since it was saved.";
     assert_eq!(bench.toasts(), [said]);
 }
 
@@ -404,7 +404,7 @@ fn an_unsaved_text_comes_back_after_a_crash(cx: &mut TestAppContext) {
     later.is_done();
     assert_eq!(
         later.label("script-over-line"),
-        "a.luau changed on the disk"
+        "a.kasset changed on the disk"
     );
     later.press("ctrl-s");
     assert_eq!(fs::read_to_string(&file).unwrap(), wide("5"));
@@ -454,7 +454,7 @@ fn a_file_that_changes_under_a_text_asks(cx: &mut TestAppContext) {
     bench.elsewhere(&file, &wide("5"));
     assert_eq!(
         bench.label("script-over-line"),
-        "a.luau changed on the disk"
+        "a.kasset changed on the disk"
     );
     assert!(bench.text().starts_with("local wide = 3\n"));
     // It is asked: `Save` does not choose.
@@ -490,7 +490,7 @@ fn a_read_only_file_is_said(cx: &mut TestAppContext) {
     let [said] = &said[..] else {
         panic!("{said:?}");
     };
-    assert!(said.starts_with("a.luau is not saved | "), "{said}");
+    assert!(said.starts_with("a.kasset is not saved | "), "{said}");
     assert!(
         said.contains("read-only") && said.ends_with("still here."),
         "{said}"
@@ -508,7 +508,7 @@ fn a_read_only_file_is_said(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_script_that_may_not_run_is_only_read(cx: &mut TestAppContext) {
     let text = wide("1");
-    let (mut bench, folder) = scripts(&[("a.luau", &text)], cx);
+    let (mut bench, folder) = scripts(&[("a.kasset", &text)], cx);
     bench.open(&folder);
     bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
@@ -561,11 +561,14 @@ fn a_text_is_saved_to_be_exported(cx: &mut TestAppContext) {
     bench.types("3");
     bench.click("export-pill");
     assert_eq!(bench.label("export-do"), "Save and export");
-    assert_eq!(bench.label("export-first"), "First saves a.luau");
+    assert_eq!(bench.label("export-first"), "First saves a.kasset");
     assert_eq!(fs::read_to_string(&file).unwrap(), wide("1"));
     bench.click("export-do");
     assert_eq!(fs::read_to_string(&file).unwrap(), wide("3"));
-    assert_eq!(bench.toasts(), ["a.glb exported | a.luau saved. In opened"]);
+    assert_eq!(
+        bench.toasts(),
+        ["a.glb exported | a.kasset saved. In opened"]
+    );
     assert!((width_of(&made) - 3.0).abs() < 1e-4);
     bench.is_done();
     assert!(!bench.is_unsaved(&file));
@@ -582,7 +585,7 @@ fn a_text_is_saved_to_be_exported(cx: &mut TestAppContext) {
     bench.tries("stool/foot", 0.5);
     bench.click("export-pill");
     assert_eq!(bench.label("export-do"), "Save and export");
-    let said = "First saves a.luau, and keeps what is tried";
+    let said = "First saves a.kasset, and keeps what is tried";
     assert_eq!(bench.label("export-first"), said);
     bench.click("export-do");
     assert!(bench.sees("part-name-field"), "no name is asked");
@@ -605,7 +608,7 @@ fn a_text_is_saved_to_be_exported(cx: &mut TestAppContext) {
     assert_eq!(fs::read_to_string(&file).unwrap(), wide("6"));
     assert_eq!(fs::read(folder.join("a-metal.glb")).unwrap(), before);
     let said = bench.toasts();
-    let is_said = |said: &String| said.starts_with("a.luau is not saved | ");
+    let is_said = |said: &String| said.starts_with("a.kasset is not saved | ");
     assert!(said.iter().any(is_said), "{said:?}");
 }
 

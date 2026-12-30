@@ -44,12 +44,12 @@ return ka.model({ version = 1, make = function()
 	return ka.part('wheel', { ka.box(0.1, 0.4, 0.4) }, { apart = 0.03 })
 end })";
     let car = "\
-local wheel = require('./wheel')
+local wheel = require('./wheel.kasset')
 return ka.model({ version = 1, make = function()
 	return ka.part('car', { ka.part('body', { ka.box(1, 0.3, 1) }), wheel:make({}):move(0.6, 0, 0) })
 end })";
-    let project = Project::new(&[("car.luau", car), ("wheel.luau", wheel)]);
-    let made = project.model("car.luau").unwrap();
+    let project = Project::new(&[("car.kasset", car), ("wheel.kasset", wheel)]);
+    let made = project.model("car.kasset").unwrap();
     assert_eq!(made.made_of.apart, [None, None, Some(0.03)]);
 }
 

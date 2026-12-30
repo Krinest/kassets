@@ -18,7 +18,7 @@ use serde::Serialize;
 
 use crate::apart::{Apart, Exported, Kind};
 use crate::output::{self, Code, Failure, shown};
-use crate::validate::{listable, unseen};
+use crate::validate::{self, listable, unseen};
 
 #[derive(Serialize)]
 struct Search {
@@ -95,6 +95,11 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
     let unseen = unseen(&folder, &listed);
     for what in &unseen {
         output::message_line("warning", None, None, what);
+    }
+    let misnamed = validate::misnamed(&folder);
+    if !misnamed.is_empty() {
+        let what = validate::said_of_misnamed(&misnamed);
+        output::message_line("warning", None, None, &what);
     }
 
     if json {

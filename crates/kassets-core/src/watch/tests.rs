@@ -160,11 +160,11 @@ fn a_file_replaced_by_a_rename_is_a_change() {
 
 #[test]
 fn a_script_is_told_as_a_model_is() {
-    let mut it = watching(&["chair.luau"]);
-    write(&it.path(".chair.luau.swp"), "second");
-    fs::rename(it.path(".chair.luau.swp"), it.path("chair.luau")).unwrap();
+    let mut it = watching(&["chair.kasset"]);
+    write(&it.path(".chair.kasset.swp"), "second");
+    fs::rename(it.path(".chair.kasset.swp"), it.path("chair.kasset")).unwrap();
     write(&it.path("caster.luau"), "first");
-    let [added, changed] = ["caster.luau", "chair.luau"].map(|name| vec![name.to_owned()]);
+    let [added, changed] = ["caster.luau", "chair.kasset"].map(|name| vec![name.to_owned()]);
     assert_eq!(it.told(), [added, changed, vec![]]);
 }
 
@@ -470,14 +470,14 @@ fn a_record_of_an_export_is_told() {
         ..Changes::default()
     };
     let record = "kassets/exports/chair-9d1c.toml";
-    let mut it = watching(&[record, "chair.luau"]);
+    let mut it = watching(&[record, "chair.kasset"]);
     save(&it.path(record), "second");
     assert_eq!(it.settle(), exports());
     fs::remove_file(it.path(record)).unwrap();
     assert_eq!(it.settle(), exports());
 
     // From a folder of the project too, where the folder of the records may come later.
-    let (mut it, root) = below(&["kassets.toml", "seats/chair.luau"], "seats");
+    let (mut it, root) = below(&["kassets.toml", "seats/chair.kasset"], "seats");
     write(&root.join(record), "first");
     let told = it.settle();
     assert!(told.exports && !told.variants, "{told:?}");

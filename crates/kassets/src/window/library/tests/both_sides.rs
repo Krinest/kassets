@@ -372,7 +372,7 @@ fn a_branch_that_changes_them_all_is_one_look(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_settings_of_a_script_are_asked_as_the_rest(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     bench.drags("width", &[0.4]);
     bench.keeps("part-keep", "Blue");
     let blue = the_only(&file);

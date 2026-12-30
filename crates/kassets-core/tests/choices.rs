@@ -292,7 +292,7 @@ impl Home {
     }
 
     fn model(&self) -> PathBuf {
-        self.path("project/shelf.luau")
+        self.path("project/shelf.kasset")
     }
 
     fn folder(&self) -> Folder {

@@ -185,11 +185,11 @@ fn a_window_that_was_updated_says_it(cx: &mut TestAppContext) {
 fn the_error_of_a_script_says_that_the_window_is_behind(cx: &mut TestAppContext) {
     let model = a_box("1");
     let wrong = "local high = = 2\nreturn ka.model({})";
-    let (mut bench, folder) = trusted(&[("a.luau", &model), ("b.luau", wrong)], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", &model), ("b.kasset", wrong)], cx);
     let program = bench.follows();
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     bench.save(&file, wrong);
     bench.wait("the error", |bench| bench.wrong().is_some());
     bench.settle();

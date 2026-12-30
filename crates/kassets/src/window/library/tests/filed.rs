@@ -80,9 +80,12 @@ impl Bench {
 fn an_export_is_not_a_second_model(cx: &mut TestAppContext) {
     let (mut bench, folder, file) = exported(cx);
     // Not even for an image.
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET"]);
     bench.settle();
-    assert_eq!((bench.formats(), bench.count()), (vec!["LUAU"], "1".into()));
+    assert_eq!(
+        (bench.formats(), bench.count()),
+        (vec!["KASSET"], "1".into())
+    );
     assert_eq!(bench.categories(), [("Opened".to_owned(), 1)]);
     // Nothing tells the script from a file that is not in the list.
     let apart = bench.read(|library| library.rows.get(0).unwrap().apart.clone());
@@ -91,7 +94,7 @@ fn an_export_is_not_a_second_model(cx: &mut TestAppContext) {
     // Nor in the search, by its name or by its format.
     bench.press("ctrl-f");
     bench.write("stool");
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET"]);
     bench.write(" glb");
     assert!(bench.formats().is_empty());
     let alone = bench.read(|library| library.rows.alone().to_vec());
@@ -112,12 +115,12 @@ fn an_export_is_not_a_second_model(cx: &mut TestAppContext) {
     fs::rename(&file, &moved).unwrap();
     bench.changed(&told(&[&file, &moved]));
     bench.settle();
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET"]);
     assert_eq!(bench.categories(), [("Opened".to_owned(), 1)]);
 
     // At the next start too.
     let mut bench = bench.starts_again(&folder, cx);
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET"]);
     assert_eq!(bench.categories(), [("Opened".to_owned(), 1)]);
 }
 
@@ -131,7 +134,7 @@ fn an_export_without_its_record_is_a_file(cx: &mut TestAppContext) {
     bench.records_change();
     assert_eq!(
         (bench.formats(), bench.files()),
-        (vec!["LUAU"], vec!["GLB"])
+        (vec!["KASSET"], vec!["GLB"])
     );
     assert_eq!(bench.categories(), [("Opened".to_owned(), 1)]);
     bench.press("ctrl-f");
@@ -145,7 +148,7 @@ fn an_export_without_its_record_is_a_file(cx: &mut TestAppContext) {
     // And the other way round.
     fs::write(&record, &text).unwrap();
     bench.records_change();
-    assert_eq!((bench.formats(), bench.files()), (vec!["LUAU"], vec![]));
+    assert_eq!((bench.formats(), bench.files()), (vec!["KASSET"], vec![]));
 
     // Two records say it is theirs: nobody knows whose it is.
     let other = record.with_file_name("from-a-branch.toml");
@@ -153,11 +156,11 @@ fn an_export_without_its_record_is_a_file(cx: &mut TestAppContext) {
     bench.records_change();
     assert_eq!(
         (bench.formats(), bench.files()),
-        (vec!["LUAU"], vec!["GLB"])
+        (vec!["KASSET"], vec!["GLB"])
     );
     fs::remove_file(&other).unwrap();
     bench.records_change();
-    assert_eq!((bench.formats(), bench.files()), (vec!["LUAU"], vec![]));
+    assert_eq!((bench.formats(), bench.files()), (vec!["KASSET"], vec![]));
 }
 
 #[gpui_kit::test]
@@ -172,22 +175,22 @@ fn an_export_that_was_changed_by_hand_is_a_file(cx: &mut TestAppContext) {
         fs::write(&file, bytes).unwrap();
         bench.changed(&super::again::saved(&file));
         bench.settle();
-        assert_eq!((bench.formats(), bench.files()), (vec!["LUAU"], files));
+        assert_eq!((bench.formats(), bench.files()), (vec!["KASSET"], files));
     }
 }
 
 #[gpui_kit::test]
 fn an_export_whose_script_is_not_there_is_a_file(cx: &mut TestAppContext) {
     let (stool, zinc) = (a_box("1"), a_box("2"));
-    let (mut bench, folder) = trusted(&[("stool.luau", &stool), ("zinc.luau", &zinc)], cx);
+    let (mut bench, folder) = trusted(&[("stool.kasset", &stool), ("zinc.kasset", &zinc)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     bench.exports();
-    let (script, file) = (folder.join("stool.luau"), folder.join("stool.glb"));
+    let (script, file) = (folder.join("stool.kasset"), folder.join("stool.glb"));
     bench.changed(&told(&[&file]));
     bench.settle();
     assert_eq!(bench.names(), ["stool", "zinc"]);
-    bench.click(&model(&folder.join("zinc.luau")));
+    bench.click(&model(&folder.join("zinc.kasset")));
     bench.wait_for_width(2.0);
 
     fs::remove_file(&script).unwrap();
@@ -195,13 +198,13 @@ fn an_export_whose_script_is_not_there_is_a_file(cx: &mut TestAppContext) {
     bench.wait_for_the_absent();
     assert_eq!(
         (bench.formats(), bench.files()),
-        (vec!["LUAU"], vec!["GLB"])
+        (vec!["KASSET"], vec!["GLB"])
     );
     assert_eq!(bench.names(), ["zinc"]);
     fs::write(&script, a_box("1")).unwrap();
     bench.changed(&super::again::came(&script));
     bench.settle();
-    assert_eq!(bench.formats(), ["LUAU", "LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET", "KASSET"]);
     assert!(bench.files().is_empty());
 }
 
@@ -215,9 +218,9 @@ fn exports_are_files_as_long_as_no_script_runs(cx: &mut TestAppContext) {
     let mut bench = bench.starts_again(&folder, cx);
     assert_eq!(
         (bench.formats(), bench.files()),
-        (vec!["LUAU"], vec!["GLB"])
+        (vec!["KASSET"], vec!["GLB"])
     );
-    bench.click(&model(&folder.join("stool.luau")));
+    bench.click(&model(&folder.join("stool.kasset")));
     bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
     bench.click("run-scripts");
@@ -225,7 +228,7 @@ fn exports_are_files_as_long_as_no_script_runs(cx: &mut TestAppContext) {
         bench.told().is_none() && bench.shown().is_some()
     });
     bench.settle();
-    assert_eq!((bench.formats(), bench.files()), (vec!["LUAU"], vec![]));
+    assert_eq!((bench.formats(), bench.files()), (vec!["KASSET"], vec![]));
 }
 
 #[gpui_kit::test]
@@ -255,11 +258,11 @@ fn what_is_done_with_a_file_stays_when_it_is_an_export(cx: &mut TestAppContext) 
     assert!(!bench.sees("line-lost") && !bench.sees("category") && !bench.sees("favourite"));
     // The files have nothing any more: the list is about the models again.
     bench.press("ctrl-tab");
-    assert_eq!((bench.formats(), bench.files()), (vec!["LUAU"], vec![]));
+    assert_eq!((bench.formats(), bench.files()), (vec!["KASSET"], vec![]));
 
     // It was chosen: the picture stays until something else is.
     assert_eq!(bench.chosen(), Some(file.clone()));
-    let script = folder.join("stool.luau");
+    let script = folder.join("stool.kasset");
     bench.click(&model(&script));
     assert_eq!(bench.chosen(), Some(script.clone()));
 
@@ -271,7 +274,7 @@ fn what_is_done_with_a_file_stays_when_it_is_an_export(cx: &mut TestAppContext) 
     bench.settle();
     assert_eq!(
         (bench.formats(), bench.files()),
-        (vec!["LUAU"], vec!["GLB", "GLB"])
+        (vec!["KASSET"], vec!["GLB", "GLB"])
     );
     assert!(has_star(&bench, &file));
     bench.click("column-files");
@@ -291,7 +294,7 @@ fn what_is_done_with_a_file_stays_when_it_is_an_export(cx: &mut TestAppContext) 
     fs::write(&record, &text).unwrap();
     let bench = bench.starts_again(&folder, cx);
     assert_eq!(bench.chosen(), Some(script));
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET"]);
 }
 
 #[gpui_kit::test]
@@ -302,7 +305,7 @@ fn an_export_that_is_taken_back_never_comes_in_the_list(cx: &mut TestAppContext)
     assert!(!file.exists());
     bench.changed(&told(&[&file]));
     for _ in 0..20 {
-        assert_eq!(bench.formats(), ["LUAU"]);
+        assert_eq!(bench.formats(), ["KASSET"]);
         bench.pass(400);
     }
     // The first one of a list is the script, not its export.
