@@ -110,8 +110,8 @@ fn a_file_that_was_looked_at_last_is_shown_again(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_folder_without_a_script_lists_its_files(cx: &mut TestAppContext) {
-    // One that gives no model counts for nothing.
-    let (mut bench, folder) = scripts(&[("sizes.kasset", "return 2")], cx);
+    // A helper counts for nothing.
+    let (mut bench, folder) = scripts(&[("sizes.luau", "return 2")], cx);
     furnish(&folder);
     bench.open(&folder);
     assert_eq!(bench.names(), ["brass", "chair", "bench"]);
