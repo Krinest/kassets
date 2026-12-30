@@ -9,14 +9,15 @@ use super::scripts::{a_box, trusted};
 use super::typing::{kept_texts, typing, wide};
 use super::*;
 
-const ONE: &str = "chair.luau is not there any more | What was typed in it and not saved is kept.";
+const ONE: &str =
+    "chair.kasset is not there any more | What was typed in it and not saved is kept.";
 const TWO: &str =
     "2 scripts are not there any more | What was typed in them and not saved is kept.";
 
 /// A window on a folder with a stool, after one that left texts that are not saved: each with its
 /// script, the model it was typed beside and how wide its box is.
 fn after(texts: &[(&str, &str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let (mut bench, folder) = trusted(&[("stool.luau", &a_box("1"))], cx);
+    let (mut bench, folder) = trusted(&[("stool.kasset", &a_box("1"))], cx);
     bench.wait("the model", |bench| bench.shown().is_some());
     let home = bench.close();
     let unsaved = Unsaved::beside(&state_in(&home));
@@ -59,23 +60,23 @@ impl Bench {
 
 #[gpui_kit::test]
 fn a_text_without_its_script_is_said_and_shown(cx: &mut TestAppContext) {
-    let chair = ("seats/chair.luau", "seats/chair.luau", "3");
-    let arm = ("arm.luau", "arm.luau", "2");
+    let chair = ("seats/chair.kasset", "seats/chair.kasset", "3");
+    let arm = ("arm.kasset", "arm.kasset", "2");
     // The script of this one is there: its model has its dot, and nothing more is said.
-    let stool = ("stool.luau", "stool.luau", "4");
+    let stool = ("stool.kasset", "stool.kasset", "4");
     let (mut bench, folder) = after(&[chair, arm, stool], cx);
     let before = content(&folder);
     // One message for all of them.
     assert_eq!(bench.toasts(), [TWO]);
-    assert!(!bench.sees("waiting") && bench.says_unsaved(&folder.join("stool.luau")));
+    assert!(!bench.sees("waiting") && bench.says_unsaved(&folder.join("stool.kasset")));
 
     bench.click("toast-1-action");
     assert!(bench.sees("waiting") && bench.toasts().is_empty());
-    assert_eq!(bench.label("waiting-place"), "arm.luau");
+    assert_eq!(bench.label("waiting-place"), "arm.kasset");
     assert_eq!(bench.waiting_text(), Some(wide("2")));
-    let row = bench.waiting_row(&folder, "seats/chair.luau");
+    let row = bench.waiting_row(&folder, "seats/chair.kasset");
     bench.click(&row);
-    assert_eq!(bench.label("waiting-place"), "seats/chair.luau");
+    assert_eq!(bench.label("waiting-place"), "seats/chair.kasset");
     assert_eq!(bench.waiting_text(), Some(wide("3")));
     // The keys go through the list too.
     bench.press("up");
@@ -98,19 +99,19 @@ fn a_text_without_its_script_is_said_and_shown(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn save_makes_the_script_again(cx: &mut TestAppContext) {
-    let chair = ("seats/chair.luau", "seats/chair.luau", "3");
+    let chair = ("seats/chair.kasset", "seats/chair.kasset", "3");
     let (mut bench, folder) = after(&[chair], cx);
-    let file = folder.join("seats/chair.luau");
+    let file = folder.join("seats/chair.kasset");
     assert_eq!(bench.toasts(), [ONE]);
     bench.click("toast-1-action");
     // The only one needs no list.
-    let row = bench.waiting_row(&folder, "seats/chair.luau");
+    let row = bench.waiting_row(&folder, "seats/chair.kasset");
     assert!(!bench.sees(&row));
     assert!(!folder.join("seats").exists());
 
     bench.click("waiting-save");
     assert_eq!(fs::read_to_string(&file).unwrap(), wide("3"));
-    assert_eq!(bench.toasts(), ["chair.luau saved | seats/chair.luau"]);
+    assert_eq!(bench.toasts(), ["chair.kasset saved | seats/chair.kasset"]);
     assert!(!bench.sees("waiting"));
     // The folder that is opened comes before those it holds.
     assert_eq!(bench.names(), ["stool", "chair"]);
@@ -126,18 +127,18 @@ fn save_makes_the_script_again(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_text_that_is_given_up_can_be_brought_back(cx: &mut TestAppContext) {
-    let chair = ("seats/chair.luau", "seats/chair.luau", "3");
-    let arm = ("arm.luau", "arm.luau", "2");
+    let chair = ("seats/chair.kasset", "seats/chair.kasset", "3");
+    let arm = ("arm.kasset", "arm.kasset", "2");
     let (mut bench, folder) = after(&[chair, arm], cx);
     let before = content(&folder);
     bench.click("toast-1-action");
     bench.click("waiting-give-up");
     // The next one is there.
-    assert_eq!(bench.toasts(), ["The text of arm.luau is given up"]);
+    assert_eq!(bench.toasts(), ["The text of arm.kasset is given up"]);
     assert_eq!(bench.waiting_text(), Some(wide("3")));
     assert_eq!(bench.texts_kept(), 1);
     bench.click("toast-2-action");
-    let row = bench.waiting_row(&folder, "arm.luau");
+    let row = bench.waiting_row(&folder, "arm.kasset");
     assert!(bench.sees(&row) && bench.texts_kept() == 2);
 
     // After the last one the window is there again, and what comes back is said again.
@@ -155,9 +156,9 @@ fn a_text_that_is_given_up_can_be_brought_back(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_script_that_came_back_is_not_written_over(cx: &mut TestAppContext) {
-    let chair = ("chair.luau", "chair.luau", "3");
+    let chair = ("chair.kasset", "chair.kasset", "3");
     let (mut bench, folder) = after(&[chair], cx);
-    let file = folder.join("chair.luau");
+    let file = folder.join("chair.kasset");
     bench.click("toast-1-action");
     fs::write(&file, wide("5")).unwrap();
     bench.click("waiting-save");
@@ -165,7 +166,7 @@ fn a_script_that_came_back_is_not_written_over(cx: &mut TestAppContext) {
     assert!(!bench.sees("waiting"));
     let said = bench.toasts();
     assert!(
-        said[0].starts_with("chair.luau is there again | "),
+        said[0].starts_with("chair.kasset is there again | "),
         "{said:?}"
     );
 
@@ -178,20 +179,20 @@ fn a_script_that_came_back_is_not_written_over(cx: &mut TestAppContext) {
     bench.is_done();
     assert_eq!(
         bench.label("script-over-line"),
-        "chair.luau changed on the disk"
+        "chair.kasset changed on the disk"
     );
     assert_eq!(bench.text(), wide("3"));
 }
 
 #[gpui_kit::test]
 fn a_script_is_not_made_again_through_a_link(cx: &mut TestAppContext) {
-    let chair = ("seats/chair.luau", "seats/chair.luau", "3");
+    let chair = ("seats/chair.kasset", "seats/chair.kasset", "3");
     let (mut bench, folder) = after(&[chair], cx);
     let elsewhere = bench.folder("elsewhere", &[]);
     symlink(&elsewhere, folder.join("seats")).unwrap();
     bench.click("toast-1-action");
     bench.click("waiting-save");
-    let said = "chair.luau is not saved | Something is at its place: it is left as it is. \
+    let said = "chair.kasset is not saved | Something is at its place: it is left as it is. \
                 What is typed is still here.";
     assert_eq!(bench.toasts(), [said]);
     assert_eq!(bench.waiting_text(), Some(wide("3")));
@@ -199,7 +200,7 @@ fn a_script_is_not_made_again_through_a_link(cx: &mut TestAppContext) {
     // Once it is not there any more, nothing stops it.
     fs::remove_file(folder.join("seats")).unwrap();
     bench.click("waiting-save");
-    let file = folder.join("seats/chair.luau");
+    let file = folder.join("seats/chair.kasset");
     assert_eq!(fs::read_to_string(file).unwrap(), wide("3"));
 }
 
@@ -212,16 +213,16 @@ fn a_script_that_goes_away_is_saved_from_its_tab(cx: &mut TestAppContext) {
     bench.press("ctrl-s");
     bench.is_done();
     assert_eq!(fs::read_to_string(&file).unwrap(), wide("3"));
-    assert_eq!(bench.toasts(), ["a.luau saved"]);
+    assert_eq!(bench.toasts(), ["a.kasset saved"]);
     assert_eq!(bench.texts_kept(), 0);
 }
 
 #[gpui_kit::test]
 fn a_folder_that_lost_its_only_script_says_it_too(cx: &mut TestAppContext) {
-    let chair = ("chair.luau", "chair.luau", "3");
+    let chair = ("chair.kasset", "chair.kasset", "3");
     let (bench, folder) = after(&[chair], cx);
     let home = bench.close();
-    fs::remove_file(folder.join("stool.luau")).unwrap();
+    fs::remove_file(folder.join("stool.kasset")).unwrap();
     let mut bench = Bench::starts_scripts(home, &folder, cx);
     assert!(bench.sees("no-model"));
     assert_eq!(bench.toasts(), [ONE]);

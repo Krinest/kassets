@@ -52,8 +52,9 @@ The card is shared with the window, which waits behind whatever is asked of it. 
 `kassets-render` sends a model from another thread, 8 MB at a time, waits for the card between two
 steps without holding what the window needs, and gives up there once the model is no longer wanted.
 The light of a model is found there too, a few directions at a time: its first picture costs no more
-than the next ones. While the light of a very large model moves, an image asks the card for 8
-million triangles at most to light it: the main light then has 8 to 16 directions instead of 64, and
+than the next ones. Each direction draws the pieces of one mesh together, in one draw. While the
+light of a very large model moves, an image asks the card for 8 million triangles and 8,000 draws at
+most to light it: the main light then has 8 to 16 directions instead of 64, and
 the exact ones are drawn over the images that follow the end of the move. Only the window does so.
 A model whose settings are under a hand is lit from one direction of four, the exact ones among them,
 until the hand rests. Its textures are those of the model before, on the card too, when their files
@@ -81,6 +82,12 @@ is not looked for again. What is hidden is not drawn, by the light either, which
 again: at once for a model of a usual size; over the next images for a very large one, its main shadow
 first. Neither the camera nor the ground moves for it.
 
+A moment of a movement that was noted is played the same way, without its script: the places of the pieces
+that move, and of what they hold, are written over those of the model, 96 bytes each, and the light is drawn
+again, coarsely while it moves. The ball and the ground of the model are those of the whole movement, so they do
+not move with each image. The loader notes the movements of the model that is shown, on a thread of its own,
+and leaves as soon as something else is asked: see [`movements.md`](movements.md#a-moment-without-the-script).
+
 The textures of the changes are files, so a `Wardrobe` of `kassets-render` reads them, with two threads of its
 own that decode them and send them as a model is sent. A part is drawn as it was until its texture is
 there. Only what was asked for last is read: a pointer that goes over twenty textures reads the last one,
@@ -104,7 +111,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 |---|---|
 | Model | What a script makes. Without a script in the folder, a file that holds geometry |
 | File | An FBX, a GLB or a glTF. Beside scripts it is no model of the project: it is an export of one, or something that [lies there](window.md#the-files) |
-| Script | A `.luau` file that [makes a model](scripts.md) |
+| Script | A `.kasset` file, which [makes a model](scripts.md). A `.luau` file is a helper of scripts |
 | Setting | What a script lets one choose: a width, with or without armrests |
 | Export | A GLB or an FBX written from a script |
 | Part | A piece of the model that can be chosen: an object, a material, or a zone drawn by the user |

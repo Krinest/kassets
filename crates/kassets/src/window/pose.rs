@@ -270,8 +270,14 @@ impl Pose {
     /// until [`Self::step_back`].
     pub fn hold(&mut self, bounds: Bounds) {
         self.was_whole.get_or_insert(self.is_whole());
+        self.aside.keep();
         self.bounds = bounds;
         self.ground = self.ground.min(bounds.min.y);
+    }
+
+    /// Whether a hand gives the model other shapes: nothing moves meanwhile.
+    fn is_held(&self) -> bool {
+        self.was_whole.is_some()
     }
 
     /// The same model has another shape, for its script is typed: nothing moves.

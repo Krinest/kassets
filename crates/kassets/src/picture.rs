@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::File;
 use std::io::BufReader;
-use std::path::PathBuf;
 
 use kassets_core::changes::{Changes, Piece, Places};
 use kassets_core::export::{self, Seen, one};
@@ -60,17 +59,6 @@ impl Runs {
             Ok(made)
         });
         Some(Self { shared, files })
-    }
-
-    /// What they read and did not find, after `before`, each once.
-    pub fn files_after(&self, before: &[PathBuf]) -> Vec<PathBuf> {
-        let mut all = before.to_vec();
-        for file in self.files.read().chain(&self.files.missing) {
-            if !all.contains(file) {
-                all.push(file.clone());
-            }
-        }
-        all
     }
 
     /// The model `shown` as a file holds it: in the picture, with its changes, in one material named

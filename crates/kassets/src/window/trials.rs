@@ -804,6 +804,11 @@ impl Trials {
         self.choosing.is_some()
     }
 
+    /// The setting that a hand is changing, by its name.
+    pub fn chosen_setting(&self) -> Option<&str> {
+        self.choosing.as_deref()
+    }
+
     pub fn has_changed(&self) -> bool {
         !self.changed.is_empty()
     }

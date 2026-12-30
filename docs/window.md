@@ -206,8 +206,12 @@ beside it.
   looked at. All is kept in memory, as long as the folder is open.
 - **The scripts of a project that nobody allowed are not run**: one line says how many, and `Run them` is the yes
   for the [whole project](scripts.md#when-it-runs), after which they are checked.
-- A file that only holds an animation is not listed. It is in `Animations`. Neither is a script whose text gives no
-  model: only the copy has it.
+- A file that only holds an animation is not listed. It is in `Animations`. Neither is a helper, a `.luau` file: only
+  the copy has it.
+- **Over the list, the notes of the project** say once what is not a model: the `.luau` files that end with
+  `return ka.model(…)`, by their names, three of them and how many more, with `rename them to .kasset`, and what
+  names a model that is not there, a variant, a reference, the record of an export or a line of `[categories]`,
+  with the `.kasset` of the same name when there is one.
 
 `Copy as JSON` gives the [document](cli.md#validate-1) of `ka validate --json`, with the paths from the opened folder.
 `complete` is `false` as long as the check is not over. It holds no path that says where the folder is: the `project`
@@ -313,10 +317,9 @@ model.
 
 ## A model made by a script
 
-A `.luau` file that [gives a model](scripts.md#the-files) is a model as any other: in the list, in its tab, with its
-parts, its variants and the eye level. One that gives none is what another script uses, and is not listed. That is
-known from its text, and from those of the scripts it asks for: nothing is run for it. When one of them is saved,
-comes or goes away, the list follows.
+A `.kasset` file, [a model](scripts.md#the-files), is a model as any other: in the list, in its tab, with its
+parts, its variants and the eye level. A `.luau` file is a helper, which another script uses, and is not listed.
+The extension alone says it: nothing is read or run for it. When a `.kasset` comes or goes away, the list follows.
 
 **No script runs before one says so.** The first that is chosen asks it in the place of its picture, for the
 whole project: see [when it runs](scripts.md#when-it-runs). Until then a sign holds the place of the small
@@ -329,13 +332,12 @@ pictures.
   chosen part, what is compared and what is tried stay.
 - **An error takes nothing away.** The last model it gave stays, under the line of the script that is wrong and
   why. With none to show, they are in the place of the picture. These words can be selected and copied, and a
-  click on the place, `chair.luau:12`, opens the script there. With the text beside, the picture only says
+  click on the place, `chair.kasset:12`, opens the script there. With the text beside, the picture only says
   `This is the last model it gave`: [the rest is under the text](#where-it-is-wrong).
 - An error of a script is said at once, without the five seconds a file is given.
 - When Kassets was [updated under the window](#updated-under-the-window), the error says it under its
   sentence: what the script asks may be newer than the window.
-- A script that gives no model any more leaves the list. One that is looked at stays, until another model is looked
-  at and a script is saved again, or the folder opened again.
+- A `.kasset` that gives no model is an error, on the line where it ends: it stays in the list.
 
 ### Starting a script
 
@@ -345,7 +347,7 @@ window.
 
 - **What is under the name is where the file goes.** A name goes in the folder of the category that is looked at,
   when all its models are in the same one, else at the root of the opened folder. A path, `furniture/chair`, is from
-  that root: its folder has to be there. `.luau` is added.
+  that root: its folder has to be there. `.kasset` is added.
 - What cannot be is said as it is typed: a file that is there already, a name that is hidden, a folder that is not
   there. Nothing is ever written over, and a link leads nowhere out of the opened folder.
 - `Create`, or Enter, writes it. The script is chosen in the list, and its text is beside it with the keyboard. The
@@ -369,9 +371,19 @@ control that its limits allow. Nothing chosen is the whole model: they are in si
 - **The model follows the hand.** The script runs away from the window, once at a time: while a slider moves,
   each model that is finished is shown, then the one of the last value. The eyes stay where they are as long as
   the hand is on the control. They step back at the end, only if the model left the picture. The exact light and
-  the layers on the edges and in the hollows come once the hand rests; nothing else moves then. So does how far
-  each piece is from the others, when [the project asks it](kassets-toml.md#pieces-that-touch-nothing): until
-  then, what there is to know and the limits say what they said of the model before.
+  the layers on the edges and in the hollows come once the hand rests; nothing else moves then. So does what is
+  checked and measured of the model, and how far each piece is from the others, when [the project asks
+  it](kassets-toml.md#pieces-that-touch-nothing): until then, the line of what there is to know stays in its place
+  and says `Things to know once the hand rests`, the limits say `once the hand rests`, and no number nor part is
+  marked by what was judged of the model before. Its size, its parts and its numbers are counted at once.
+- **A hand on the setting of a [movement](#the-movements) runs no script** while its value is between the two ends
+  of that movement and the movement is noted: the model takes the moment of that value, from the places that were
+  noted, at each image. Of several movements along one setting, the first whose ends hold the value is taken. The
+  same goes for the keys or the wheel held on its slider, and for the setting played over its range. Once the hand
+  is off, the value is tried as above and the script runs once: its model takes the place of the moment, without
+  a jump, nor another place between, and the eyes stay. A value that the script refuses then leaves the last good
+  model, at rest, as for any setting. Past an end, or as long as the movement is not noted, the script follows the
+  hand as above, and one turns into the other in the middle of a drag.
 - **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
   `Not kept`, one gesture is one step of the history, and only `Keep` writes it in a file, a variant. A variant
   is seen with its own settings, also when it is only pointed at, in the small pictures of the list, and in the
@@ -433,6 +445,40 @@ for any number that has both limits, whatever it is for.
 - A setting without both limits has no such menu, and Space does nothing on its line.
 - Where the desktop asks for less movement, it plays all the same: somebody asked for it.
 - [`ka render`](cli.md#render) makes a picture at a value with `--set`: the command line has nothing more.
+
+### The movements
+
+**The [movements](movements.md) that a script declares are under `Animations`**, in the panel of the whole model,
+after its settings: a line for each, with the button that plays it or stops it, its name, and how long it lasts.
+The one that was played last, or whose line was chosen, has the slider of its time under its line, and beside it
+the button that plays it again and again. The section is there only for a script that declares some.
+
+| | Mouse | Keys |
+|---|---|---|
+| Play one, or stop it | Its button | Space, on its line |
+| Play it again and again, or stop it | The button beside the slider of its time | |
+| Stop it | | Escape |
+| Go along it | The slider of its time | ← →, by a small step, with the keyboard in the slider |
+
+- **Played, it goes from its start to its end in the time it says, evenly**, as it will be in an export, and stays
+  on its last moment. Again and again, it starts from its start after each end.
+- **Gone along by hand, it stays on the moment where it is let go**: nothing moves then, and the light is the exact
+  one of that moment.
+- **Nothing of it runs the script**: what is shown are the places that were noted. The points and the pivot over
+  the picture follow what moves, and so do the outline and the zones. A click, a zone under the pointer, `Alone`,
+  `Centre` and the views find a part where the picture shows it. The distances and the numbers of the panel
+  stay those of the model at rest.
+- **Stopped, the model is at rest again, as it is made**: by its button, Escape, another model, a change of any
+  setting, or a script that is saved.
+- **It is looked at, and never kept**, as a setting that is played: no trial, no dot on the tab, no history, and
+  neither an export nor a picture that is kept has it: the small ones of the list and of the variants, and those
+  of the question of a tab, are drawn from the model as it is made. The slider of its setting shows the value it
+  goes by, written to its step as a hand writes it; the model is not rounded.
+- **They are noted once the model rests**: at once in a tab, after a second for a model chosen in the list, never
+  for one that is only gone through, nor for a model beside it. One that is asked to be played is noted at once;
+  until then its button waits, with the sign of what is on its way, and it is played as soon as it is noted.
+- **One that is refused says why**: its line is in the colour of what is wrong, with the whole sentence under it,
+  and it has no button.
 
 ### The script beside its model
 
@@ -506,7 +552,7 @@ the lines that were not touched stay, and so do its rights. It is written whole 
 message, puts back the bytes of before, with the text still there to be saved. It does nothing when something else
 wrote the file since. A file that cannot be written is said, and the text stays.
 
-**When another tool wrote the file meanwhile**, nothing is chosen for you: `chair.luau changed on the disk`, with
+**When another tool wrote the file meanwhile**, nothing is chosen for you: `chair.kasset changed on the disk`, with
 `Take it`, which one undo of the text takes back, and `Keep mine`, which is then still to be saved. The file is
 read again just before each save, so this is asked too when nobody told the window.
 
@@ -575,7 +621,8 @@ closes.
   `chair.glb is Light today` says that the file it replaces is of the other.
 - **What the file will not hold** of what is seen is said beside the button, before, and in the message, after. So are [the
   labels](assemblies.md#the-label), in the sentence of `ka export`, when a part that is written has one. What several files
-  lose alike is said once.
+  lose alike is said once. The [movements](movements.md#the-clips-of-an-export) that a file does not hold are said in the
+  message: a script that asks for clips has them in its GLB or its FBX, as with `ka export`.
 
 The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
 when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is
@@ -831,9 +878,10 @@ model that is shown, from a file or from a script, in the library and in a tab.
   picture. Without a model behind, it leaves the script.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
-- **What is chosen is in sections, one under the other**: for the whole model `Settings`, `Look`, `Numbers` and
-  `Made of`, the look folded at first; for a part, its `Look`, after the [`Settings`](#the-occurrences-of-an-assembly)
-  it was made with when it is an occurrence. They scroll together under the name of what is
+- **What is chosen is in sections, one under the other**: for the whole model `Settings`,
+  [`Animations`](#the-movements) when its script declares movements, `Look`, `Numbers` and `Made of`, the look
+  folded at first; for a part, its `Look`, after the [`Settings`](#the-occurrences-of-an-assembly) it was made with
+  when it is an occurrence. They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
@@ -1004,7 +1052,7 @@ unfolds.
 ### The occurrences of an assembly
 
 A script that makes its model of [others](assemblies.md) has their occurrences in the list: a sign, the key of each,
-and the name of its source in grey, `chair.luau`, or `street.luau:5` for a model that stays in its script. One that has [a
+and the name of its source in grey, `chair.kasset`, or `street.kasset:5` for a model that stays in its script. One that has [a
 label](#the-label-of-a-part) leaves that name out. Pointing at the sign reads the source with its folder.
 A file, and a script that is made of itself alone, have nothing of what follows.
 
@@ -1026,7 +1074,7 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 - **Where a value comes from is said when it is known**: `assembly` for one it was given, which goes to the line as
   [`<>`](#from-a-part-to-its-lines-and-back) does; the name of the [variant](assemblies.md#with-settings-a-variant-or-a-file)
   it was given; nothing for one as the script writes it, which is fainter. That a value is computed from a setting of the
-  assembly is not known: its line says it. A line over them sums it up: `1 given by room.luau, 1 from narrow, the others
+  assembly is not known: its line says it. A line over them sums it up: `1 given by room.kasset, 1 from narrow, the others
   as written.`
 - **Several occurrences of one script** have the section too: a number that is not alike has both its ends, `1.20–1.50 m`,
   a word `Mixed`, and what does not come from the same place says `not all alike`. Of several scripts, there is none.
@@ -1040,7 +1088,7 @@ A file, and a script that is made of itself alone, have nothing of what follows.
   occurrence was given, as the list does. What was tried in its tab is not lost: one step back gives it again, and so
   does `Undo` in the message that says it. A source that stays in a script, and a file, have only `Open`.
 - **A part inside an occurrence says it**, on a line under its name, as the row of that occurrence does: the sign, its
-  label or its key, and its source, `lamp_2 · lamp.luau`. The source is the last thing that is cut. That line chooses the
+  label or its key, and its source, `lamp_2 · lamp.kasset`. The source is the last thing that is cut. That line chooses the
   occurrence, which then has `Open` and `All 10 of them`. The nearest one around is said; the one around that one is said
   once it is chosen. Several parts, or a material, say one only when all of them are in it. A part that the script itself
   makes says none.
@@ -1068,6 +1116,8 @@ turns around.
 - A model that the picture cuts already is looked at from close, and stays. So does any model when
   nearly nothing is left of the picture.
 - `Centre` and the views put it in the middle of what is left, as in a picture of that size.
+- A setting that makes it narrower, as a door that is open, leaves it where it is: nothing jumps when the hand lets
+  go. One that makes it wider moves it further only if the list would cut it.
 - When the list goes away, the model comes back to where it was. Once it is turned, moved or brought
   closer by hand, it stays where it is instead, and `Centre` puts it back in the middle. At eye level
   it always comes back, and its distance is never changed.
@@ -1079,7 +1129,7 @@ turns around.
 
 `Alone`, or O, shows what is chosen with all it holds, and nothing else of the model: an occurrence as the assembly
 made it, with the settings it was given there, which [`Open`](#the-occurrences-of-an-assembly) does not. `lamp_2` placed
-with `height = 0.6` is seen with it, and the tab of `lamp.luau` with the 0.4 of its script. An occurrence has the button
+with `height = 0.6` is seen with it, and the tab of `lamp.kasset` with the 0.4 of its script. An occurrence has the button
 beside `Open`; any other part an eye in a frame beside its name, and several that are chosen are all shown.
 
 | | Mouse | Keys |
@@ -1792,11 +1842,18 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.
-- `pose: door.luau: script 1.9, shapes 0.6, meshes 0.8, pictures 0.0, facts 0.3, measures 0.1, gaps 0.4,
+- `pose: door.kasset: script 1.9, shapes 0.6, meshes 0.8, pictures 0.0, facts 0.3, measures 0.1, gaps 0.4,
   sent 1.2, in all 14.0 ms`: each model of a setting that is shown, by a hand or played, from the value to its
   first picture, and where that time went: the script and its shapes, what is prepared for the card, what is
   judged of the model, and the sending. One that was made before says 0 for what it did not make again. Only
-  the name of the script is said, never its folder: the line can be sent as it is with an issue.
+  the name of the script is said, never its folder: the line can be sent as it is with an issue. What is
+  checked of a model, its measures and its gaps are not on the way to its picture and wait for the hand to
+  rest: they are not in the line. `facts` is only what is counted of it for the panel, and `measures` and
+  `gaps` say 0.
+- `moment: door.kasset: places 0.01, light 1.20, picture 0.40, in all 1.61 ms`: each image of a
+  [movement](movements.md#a-moment-without-the-script) that is played without its script, on the processor: the
+  places of what moves written for the card, its light, and the rest of the picture: one for each image of a
+  movement that is played or gone along, and of a hand on its setting.
 
 ### Large models
 
@@ -1826,6 +1883,21 @@ gh workflow run try --ref <branch> -f action=build -f package=kassets
 tools/measure.sh ./kassets ./large-models
 ```
 
+**An assembly while the camera turns around it**: a few pieces placed ten, a hundred, a thousand and ten
+thousand times, then as many that are all different, made by a script. For each, the time of its first
+picture, then of those while the camera moves and while the light moves: on the processor step by step,
+until the card is done, and of its commands on the card by its own clock; what a picture asks of the card;
+and a click; then two of its pieces that turn along a movement, held as the window plays it, without the script,
+with the same line as `moment` above. No time makes the test fail. CI times up to a thousand pieces with its software driver
+(`the_pictures_of_a_large_assembly_are_timed`), and ten thousand when
+`the_pictures_of_the_largest_assembly_are_timed` is asked for by its name. A card is timed by
+the third program of the same archive, without a window. The light of ten thousand pieces is drawn again
+several times: it lasts some seconds on a card, minutes without one.
+
+```
+./camera-times
+```
+
 ## The memory
 
 What the window holds in the memory of the machine, beside what is on the card:
@@ -1836,6 +1908,11 @@ What the window holds in the memory of the machine, beside what is on the card:
 | The files of its textures as they were read, and its shapes: once to be drawn, once to be given [zones](#choosing-a-zone) | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
 | The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
 | The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
+
+**Two poses of a script share what did not change.** A shape whose mesh is the same to the last bit, as
+its number says (a SHA-256 of all of it), is neither laid out nor sent again: the poses that have it hold
+one copy of it, in memory and on the card, which the bounds above count once. It leaves with the last pose
+that has it.
 
 **A model is sent again** to a new device when the one before is lost, and when it had left the card for
 others. Its textures are then decoded again, eight at once at most, from what is held of their files and

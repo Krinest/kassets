@@ -349,7 +349,7 @@ fn a_tab_follows_a_correction(cx: &mut TestAppContext) {
 fn a_script_says_its_own_size(cx: &mut TestAppContext) {
     let text = "return ka.model({ version = 1, make = function()\n\
                 return ka.part('stool', { ka.box(0.45, 0.87, 0.4) })\nend })\n";
-    let (mut bench, folder) = super::scripts::trusted(&[("stool.luau", text)], cx);
+    let (mut bench, folder) = super::scripts::trusted(&[("stool.kasset", text)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.press("s");
     bench.click("size-height");

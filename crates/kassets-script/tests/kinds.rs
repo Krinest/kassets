@@ -1,4 +1,4 @@
-//! What a script says its model is, and what is said when it is not.
+//! What a script says its model is, what is said when it is not, and whether it is of use alone.
 
 mod common;
 
@@ -8,7 +8,7 @@ use kassets_core::report::Finding;
 use kassets_script::api::{FUNCTIONS, Kind};
 use kassets_script::{Made, ScriptErrorKind};
 
-use common::Project;
+use common::{Project, assert_error};
 
 /// A wheel, which draws.
 const WHEEL: &str = "\
@@ -29,7 +29,7 @@ end
 fn trolley(kind: &str, things: &str) -> Made {
     let trolley = format!(
         "\
-local wheel = require('./wheel')
+local wheel = require('./wheel.kasset')
 local leg = require('./legs')
 local handle = ka.model({{ version = 1, make = function()
 	return ka.part('handle', {{ ka.box(0.5, 0.05, 0.05) }}) end }})
@@ -44,12 +44,12 @@ return ka.model({{
 "
     );
     let project = Project::new(&[
-        ("trolley.luau", &trolley),
-        ("wheel.luau", WHEEL),
+        ("trolley.kasset", &trolley),
+        ("wheel.kasset", WHEEL),
         ("legs.luau", LEGS),
     ]);
     project
-        .model("trolley.luau")
+        .model("trolley.kasset")
         .unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -62,7 +62,7 @@ fn wrong(made: &Made) -> &Finding {
     assert_eq!(finding.kind, FindingKind::WrongKind);
     assert!(finding.kind.is_error());
     // On the line of ka.model.
-    assert_eq!(finding.place, "trolley.luau:5");
+    assert_eq!(finding.place, "trolley.kasset:5");
     finding
 }
 
@@ -125,7 +125,7 @@ fn an_asset_that_places_another_is_an_error() {
         "ka.part('deck', { ka.box(1, 0.05, 0.6) }), leg()",
     );
     assert_eq!(made.reading.findings, []);
-    let wheel = Project::new(&[("wheel.luau", WHEEL)]).model("wheel.luau");
+    let wheel = Project::new(&[("wheel.kasset", WHEEL)]).model("wheel.kasset");
     assert_eq!(wheel.unwrap().reading.findings, []);
 }
 
@@ -155,11 +155,11 @@ fn points_and_volumes_are_not_drawn() {
 #[test]
 fn another_word_is_refused_with_the_two_that_are_right() {
     let project = Project::new(&[(
-        "crate.luau",
+        "crate.kasset",
         "return ka.model({ version = 1, kind = 'prop', make = function()\n\
          return ka.part('crate', { ka.box(1, 1, 1) }) end })\n",
     )]);
-    let error = project.model("crate.luau").unwrap_err();
+    let error = project.model("crate.kasset").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::Failed);
     let said = "\"kind\" of ka.model is \"prop\": there are \"asset\", \"assembly\"";
     assert!(error.what.contains(said), "{error:?}");
@@ -170,4 +170,44 @@ fn another_word_is_refused_with_the_two_that_are_right() {
     let all = ModelKind::ALL.map(ModelKind::word);
     assert_eq!(words, Some(&all[..]));
     assert!(matches!(kind.map(|it| &it.kind), Some(Kind::Word(_))));
+}
+
+/// A chair whose `ka.model` is on its second line and says `more`.
+fn chair(more: &str) -> Project {
+    let chair = format!(
+        "-- A chair.\nreturn ka.model({{ version = 1, {more} make = function() return ka.point('chair') end }})\n"
+    );
+    Project::new(&[("chair.kasset", &chair)])
+}
+
+#[test]
+fn a_script_says_that_its_model_is_of_use_alone() {
+    for (more, standalone) in [
+        ("standalone = true,", true),
+        ("standalone = false,", false),
+        ("", false),
+    ] {
+        let made = chair(more).model("chair.kasset");
+        let made = made.unwrap_or_else(|error| panic!("{more}: {error}"));
+        assert_eq!(made.standalone, standalone, "{more}");
+        assert_eq!(made.reading.findings, [], "{more}");
+    }
+
+    // It is of the model that says it, not of the one that places it.
+    let project = chair("standalone = true,");
+    let room = "local chair = require('./chair.kasset')\n\
+                return ka.model({ version = 1, make = function()\n\
+                return ka.part('room', { chair:make() }) end })\n";
+    project.write("room.kasset", room.as_bytes());
+    assert!(!project.model("room.kasset").unwrap().standalone);
+}
+
+#[test]
+fn standalone_that_is_neither_true_nor_false_is_refused_with_its_line() {
+    for (value, is) in [("1", "a number"), ("'true'", "a text"), ("{}", "a list")] {
+        let project = chair(&format!("standalone = {value},"));
+        let error = project.model("chair.kasset").unwrap_err();
+        let said = format!("\"standalone\" of ka.model is {is}: true or false is asked for");
+        assert_error(&error, ScriptErrorKind::Failed, Some(2), &said);
+    }
 }

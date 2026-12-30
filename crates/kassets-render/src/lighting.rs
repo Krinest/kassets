@@ -15,9 +15,9 @@ use crate::Light;
 use crate::camera::axes;
 use crate::offscreen::extent;
 use crate::pipelines::{GROUND_FORMAT, LIGHT_FORMAT, MAP_FORMAT};
-use crate::prepared::LookKind;
-use crate::renderer::{Common, FrameValues, depth, one, put_some, whole_pass};
-use crate::scene::{Scene, bind};
+use crate::prepared::{LookKind, Prepared};
+use crate::renderer::{Common, FrameValues, depth, one, whole_pass};
+use crate::scene::{Piece, Scene, bind};
 use crate::studio::{self, AROUND, MAIN, RAYS, Ray};
 
 /// The pixels along a side of a depth map.
@@ -35,6 +35,9 @@ const TRIANGLES_AT_ONCE: usize = 4_000_000;
 /// The triangles an image asks for, at most, while the light of a large model moves: seven
 /// milliseconds of a desktop card, by proportion of what a first picture takes there.
 pub(crate) const TRIANGLES_AN_IMAGE: usize = 8_000_000;
+/// The same for the draws, which are the processor's: about as long on that of a desktop, for a model
+/// of many meshes. Those of one mesh are one draw.
+pub(crate) const DRAWS_AN_IMAGE: usize = 8_000;
 /// The maps of the main light. The ones after them are for a light that moves.
 const EXACT: Range<usize> = AROUND..RAYS;
 /// The directions of a main light that moves, when all of them are too many for an image: fewer
@@ -51,14 +54,35 @@ const STEPS: f32 = 0.09;
 /// Where each ray starts in the buffer of the depth maps: what every device takes.
 const RAY_STRIDE: usize = 256;
 
-/// How many directions the main light of a model of so many triangles has while it moves, when an
-/// image may ask for `most`. None when it can have them all.
-pub(crate) fn few(triangles: usize, most: usize) -> usize {
-    if triangles.saturating_mul(MAIN) <= most {
+/// How many directions the main light of a model of so many triangles, and of so many draws a map,
+/// has while it moves, when an image may ask for `most` triangles and [`DRAWS_AN_IMAGE`]. None when
+/// it can have them all.
+pub(crate) fn few(triangles: usize, draws: usize, most: usize) -> usize {
+    if triangles.saturating_mul(MAIN) <= most && draws.saturating_mul(MAIN) <= DRAWS_AN_IMAGE {
         0
     } else {
-        (most / triangles).clamp(FEWEST, FEW)
+        let by_triangles = most / triangles.max(1);
+        let by_draws = DRAWS_AN_IMAGE / draws.max(1);
+        by_triangles.min(by_draws).clamp(FEWEST, FEW)
     }
+}
+
+/// The pieces whose shadows are drawn, in the order of their maps: by mesh, then by material for
+/// those the light goes through, then as in the model. What a zone is over hides the light already.
+/// What the pieces are made of decides it, never where they are: what moves keeps it. Then the draws
+/// of a map when none is hidden.
+pub(crate) fn casters(prepared: &Prepared) -> (Vec<u32>, usize) {
+    let key = |index: &u32| {
+        let piece = &prepared.pieces[*index as usize];
+        let is_solid = prepared.materials[piece.material].kind == LookKind::Opaque;
+        (piece.shape, (!is_solid).then_some(piece.material))
+    };
+    let pieces = (0..).zip(&prepared.pieces);
+    let pieces = pieces.filter(|(_, piece)| piece.over.is_none());
+    let mut casters: Vec<u32> = pieces.map(|(index, _)| index).collect();
+    casters.sort_by_key(key);
+    let draws = casters.chunk_by(|one, next| key(one) == key(next)).count();
+    (casters, draws)
 }
 
 /// The bytes it takes on the card with maps of this side, of 16 bits a pixel, then the ground, of 64
@@ -89,6 +113,12 @@ pub(crate) struct Lighting {
     /// The triangles that were asked for its maps.
     #[cfg(test)]
     asked: std::cell::Cell<usize>,
+    /// The draws that were asked for them.
+    #[cfg(test)]
+    drawn: std::cell::Cell<usize>,
+    /// Whether each piece is drawn alone, as it was before they were drawn together.
+    #[cfg(test)]
+    alone: std::cell::Cell<bool>,
 }
 
 /// The main light at a place, and the maps of its directions.
@@ -121,7 +151,8 @@ struct Making {
     maps: Vec<usize>,
     /// The place of the one that is being drawn among them.
     map: usize,
-    piece: usize,
+    /// The place of the piece among the casters of the scene.
+    caster: usize,
     triangle: usize,
 }
 
@@ -167,12 +198,12 @@ impl RayValues {
 
 impl Lighting {
     /// `changes` are those of the pieces, and `colours` those of their corners: they are read with the
-    /// light.
+    /// light. Its maps read `places`, where the pieces are.
     pub fn new(
         common: &Common,
         side: u32,
         few: usize,
-        changes: &wgpu::Buffer,
+        [changes, places]: [&wgpu::Buffer; 2],
         colours: &wgpu::TextureView,
     ) -> Self {
         let layers = (RAYS + 2 * few) as u32;
@@ -219,7 +250,7 @@ impl Lighting {
         };
         let one_ray = wgpu::BindingResource::Buffer(one_ray);
         let colours = wgpu::BindingResource::TextureView(colours);
-        let resources = vec![one_ray, colours.clone()];
+        let resources = vec![one_ray, colours.clone(), places.as_entire_binding()];
         let rays_group = bind(device, "ray", &layouts.toward, resources);
         let lights = buffer("lights", size_of::<LightsValues>());
         let all_maps = maps.create_view(&wgpu::TextureViewDescriptor {
@@ -255,6 +286,10 @@ impl Lighting {
             state: RefCell::default(),
             #[cfg(test)]
             asked: Default::default(),
+            #[cfg(test)]
+            drawn: Default::default(),
+            #[cfg(test)]
+            alone: Default::default(),
         }
     }
 
@@ -288,6 +323,15 @@ impl Lighting {
         state.has_around = false;
         state.is_old = true;
         state.making = None;
+    }
+
+    /// Pieces moved along a movement: the same, but a light of a few directions that is half way is
+    /// finished first, as under a hand.
+    pub fn was_posed(&mut self) {
+        let state = self.state.get_mut();
+        state.has_around = false;
+        state.is_old = true;
+        state.making.take_if(|making| making.main.maps == EXACT);
     }
 
     /// Starts to draw the maps of a light, or goes on when it was started already.
@@ -340,7 +384,7 @@ impl Lighting {
                 maps: maps.collect(),
                 main,
                 map: 0,
-                piece: 0,
+                caster: 0,
                 triangle: 0,
             });
         }
@@ -448,7 +492,7 @@ impl Scene {
         }
         let making = self.lighting.make(common, self.half_map(), state, main);
         while !making.is_drawn() {
-            let (step, _) = self.draw_maps(common, making, TRIANGLES_AT_ONCE);
+            let (step, _) = self.draw_maps(common, making, [TRIANGLES_AT_ONCE, usize::MAX]);
             if !go_on(step) {
                 return false;
             }
@@ -482,7 +526,8 @@ impl Scene {
         let is_begun = is_there && shown.as_ref().is_some_and(|shown| shown.step > 1);
         let is_late = |shown: &Main| is_begun || few > 0 && (is_old || *shown != exact);
         let Some(shown) = shown.filter(is_late) else {
-            let is_coarse = self.is_held && around > 1;
+            // A scene that moves along a movement under a hand came with its exact light.
+            let is_coarse = self.is_held && (around > 1 || self.is_posed());
             let main = if is_coarse {
                 Main::coarse(light)
             } else {
@@ -510,10 +555,12 @@ impl Scene {
             }
         };
         let making = self.lighting.make(common, self.half_map(), state, next);
-        let mut left = common.triangles_an_image;
-        while left > 0 && !making.is_drawn() {
-            let (_, drawn) = self.draw_maps(common, making, left.min(TRIANGLES_AT_ONCE));
+        let [mut left, mut draws] = [common.triangles_an_image, DRAWS_AN_IMAGE];
+        while left > 0 && draws > 0 && !making.is_drawn() {
+            let most = [left.min(TRIANGLES_AT_ONCE), draws];
+            let (_, [drawn, drawn_draws]) = self.draw_maps(common, making, most);
             left -= drawn;
+            draws -= drawn_draws;
             if is_begun {
                 // A hand was just let go: the window does not stop for it.
                 break;
@@ -589,23 +636,61 @@ impl Scene {
         self.lighting.draw_ground(common);
     }
 
-    /// Draws the next maps, up to so many triangles: a map of a huge model takes several goes. Gives
-    /// how many there were.
+    /// The draws a map of its light asks for.
+    pub(crate) fn shadow_draws(&self) -> usize {
+        self.runs().len()
+    }
+
+    /// The pieces whose shadows are drawn together, as places among the casters: shown, of one mesh,
+    /// and of one material unless it is solid, whose maps read none.
+    fn runs(&self) -> Vec<Range<usize>> {
+        let is_solid = |piece: &Piece| self.materials[piece.material].kind == LookKind::Opaque;
+        let is_together = |one: &Piece, next: &Piece| {
+            one.shape == next.shape
+                && match (is_solid(one), is_solid(next)) {
+                    (true, true) => true,
+                    (false, false) => std::ptr::eq(self.values(one), self.values(next)),
+                    _ => false,
+                }
+        };
+        let mut runs: Vec<Range<usize>> = Vec::new();
+        let mut last: Option<&Piece> = None;
+        for (at, index) in self.casters.iter().enumerate() {
+            let piece = &self.pieces[*index as usize];
+            if piece.is_hidden || self.triangles(piece) == 0 {
+                last = None;
+                continue;
+            }
+            let is_with = last.is_some_and(|last| is_together(last, piece));
+            #[cfg(test)]
+            let is_with = is_with && !self.lighting.alone.get();
+            match runs.last_mut() {
+                Some(run) if is_with => run.end = at + 1,
+                _ => runs.push(at..at + 1),
+            }
+            last = Some(piece);
+        }
+        runs
+    }
+
+    /// Draws the next maps, up to so many triangles and so many draws: a map of a huge model takes
+    /// several goes. Gives how many there were of each.
     fn draw_maps(
         &self,
         common: &Common,
         making: &mut Making,
-        most: usize,
-    ) -> (Option<wgpu::SubmissionIndex>, usize) {
+        most: [usize; 2],
+    ) -> (Option<wgpu::SubmissionIndex>, [usize; 2]) {
         let lighting = &self.lighting;
-        let mut left = most;
+        let runs = self.runs();
+        let [mut left, mut draws] = most;
         let mut encoder = common.device.create_command_encoder(&Default::default());
         for _ in 0..MAPS_AT_ONCE {
-            if left == 0 || making.is_drawn() {
+            if left == 0 || draws == 0 || making.is_drawn() {
                 break;
             }
             let map = making.maps[making.map];
-            let is_new = (making.piece, making.triangle) == (0, 0);
+            let is_new = (making.caster, making.triangle) == (0, 0);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("depth map"),
                 depth_stencil_attachment: Some(depth(
@@ -621,40 +706,72 @@ impl Scene {
             });
             let place = (map * RAY_STRIDE) as u32;
             pass.set_bind_group(0, &lighting.rays_group, &[place]);
-            while let Some(piece) = self.pieces.get(making.piece).filter(|_| left > 0) {
+            pass.set_vertex_buffer(1, self.casters_buffer.slice(..));
+            let mut run = runs.partition_point(|run| run.end <= making.caster);
+            while let Some(own) = runs.get(run).filter(|_| left > 0 && draws > 0) {
+                let first = own.start.max(making.caster);
+                let piece = &self.pieces[self.casters[first] as usize];
+                let count = self.triangles(piece);
+                let (casters, triangles) = if making.triangle > 0 || left < count {
+                    // A piece alone, or some of its triangles.
+                    let end = count.min(making.triangle + left);
+                    (first..first + 1, making.triangle..end)
+                } else {
+                    (first..own.end.min(first + left / count), 0..count)
+                };
                 let solid = self.materials[piece.material].kind == LookKind::Opaque;
                 pass.set_pipeline(if solid {
                     &common.pipelines.map
                 } else {
                     &common.pipelines.map_with_holes
                 });
-                let first = making.triangle;
-                // What a zone is over hides the light already.
-                let count = if piece.is_hidden || piece.over.is_some() {
-                    0
-                } else {
-                    self.triangles(piece)
-                };
-                let end = count.min(first + left);
-                put_some(&mut pass, self, piece, first..end);
-                left -= end - first;
-                making.triangle = end;
-                if end == count {
-                    making.piece += 1;
+                put_casters(&mut pass, self, piece, triangles.clone(), casters.clone());
+                left -= triangles.len() * casters.len();
+                draws -= 1;
+                if triangles.end == count {
+                    making.caster = casters.end;
                     making.triangle = 0;
+                } else {
+                    making.caster = first;
+                    making.triangle = triangles.end;
+                }
+                if making.caster == own.end {
+                    run += 1;
                 }
             }
             drop(pass);
-            if making.piece == self.pieces.len() {
+            if run == runs.len() {
                 making.map += 1;
-                making.piece = 0;
+                making.caster = 0;
             }
         }
-        let drawn = most - left;
+        let drawn = [most[0] - left, most[1] - draws];
         #[cfg(test)]
-        lighting.asked.set(lighting.asked.get() + drawn);
+        {
+            lighting.asked.set(lighting.asked.get() + drawn[0]);
+            lighting.drawn.set(lighting.drawn.get() + drawn[1]);
+        }
         (common.queue.submit([encoder.finish()]), drawn)
     }
+}
+
+/// Draws some triangles of the mesh of a piece, for these places among the casters of the scene, with
+/// the pipeline that is set: those of one mesh are drawn together.
+fn put_casters(
+    pass: &mut wgpu::RenderPass,
+    scene: &Scene,
+    piece: &Piece,
+    triangles: Range<usize>,
+    casters: Range<usize>,
+) {
+    let Some(shape) = &scene.shapes[piece.shape] else {
+        return;
+    };
+    pass.set_bind_group(1, scene.values(piece), &[]);
+    pass.set_vertex_buffer(0, shape.vertices.slice(..));
+    pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
+    let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
+    pass.draw_indexed(corners, 0, casters.start as u32..casters.end as u32);
 }
 
 #[cfg(test)]

@@ -359,12 +359,17 @@ impl Wardrobe {
             return vec![Edges::Waiting; scene.pieces.len()];
         }
         let is_there = |slot: &&Arc<Slot>| !slot.is_given_up();
-        let slot = match scene.near.as_ref().filter(is_there).cloned() {
+        // Those of another moment of a movement wait for the hand to rest too.
+        let is_now = scene.masks_at == scene.moment();
+        let there = scene.near.as_ref().filter(is_there).filter(|_| is_now);
+        let slot = match there.cloned() {
             Some(slot) => slot,
             None if scene.is_held => return vec![Edges::Held; scene.pieces.len()],
             None => {
+                scene.forget_masks();
                 let slot = Arc::new(Slot::default());
                 scene.near = Some(slot.clone());
+                scene.masks_at = scene.moment();
                 self.look_for_edges(scene, slot.clone());
                 slot
             }
@@ -385,7 +390,7 @@ impl Wardrobe {
         let most = limits.max_storage_buffer_binding_size;
         let is_large = |shape: &Shape| shape.vertices.size().max(shape.triangles.size()) > most;
         let of_piece = |piece: &Piece| {
-            let shape = scene.shapes[piece.shape].as_ref();
+            let shape = scene.shapes[piece.shape].as_deref();
             if all == Edges::There && shape.is_some_and(is_large) {
                 let what = "a part is too large for this graphics card to have layers on its edges \
                             and in its hollows";
@@ -398,7 +403,7 @@ impl Wardrobe {
 
     fn look_for_edges(&self, scene: &Scene, slot: Arc<Slot>) {
         let shared = self.shared.clone();
-        let Some(geometry) = scene.geometry.get() else {
+        let Some(geometry) = scene.geometry() else {
             return slot.fail("the model it was made from is not there any more".to_owned());
         };
         let pieces = near::places(&scene.pieces);
@@ -522,7 +527,8 @@ impl Wardrobe {
                     }
                 };
                 let by_faces = layers.iter().any(|(layer, _)| is_near(layer));
-                let of = near.zip(scene.shapes[shape].as_ref()).filter(|_| by_faces);
+                let own = scene.shapes[shape].as_deref();
+                let of = near.zip(own).filter(|_| by_faces);
                 let of = of.map(|(near, own)| (shape, own, near));
                 let key = (Arc::as_ptr(&stack), of.map(|_| shape));
                 if let Some(layered) = groups.get(&key) {

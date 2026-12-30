@@ -94,12 +94,11 @@ fn weight(facts: &Facts) -> usize {
 }
 
 impl Limiting {
-    /// What was measured of a model since it was kept, known by its facts.
-    fn judged(&mut self, (facts, measures): (Arc<Facts>, Arc<Measures>)) {
+    /// What was measured of a model since it was kept, known by its facts. False when it was not kept.
+    fn judged(&mut self, (facts, measures): (Arc<Facts>, Arc<Measures>)) -> bool {
         let known = self.models.iter_mut();
-        if let Some(known) = known.rev().find(|it| Arc::ptr_eq(&it.facts, &facts)) {
-            known.measures = measures;
-        }
+        let known = known.rev().find(|it| Arc::ptr_eq(&it.facts, &facts));
+        known.map(|known| known.measures = measures).is_some()
     }
 
     fn keep(&mut self, known: Known) {
@@ -308,6 +307,10 @@ impl Library {
     /// A model was read.
     pub(super) fn knows_model(&mut self, path: &Path, name: SharedString, loaded: &Loaded) {
         self.scaling.knows(path, loaded);
+        // What a hand moved is kept once it is judged.
+        if loaded.judging.is_some() {
+            return;
+        }
         self.limiting.keep(Known {
             path: path.to_owned(),
             name,
@@ -331,13 +334,28 @@ impl Library {
         }
     }
 
-    /// What is known of the model that is shown is what was measured of it once nothing moved.
+    /// What is known of the model that is shown is what was judged of it once nothing moved.
     fn judged(&mut self, cx: &mut Context<Self>) {
-        let shown = self.view.read(cx).shown();
-        let Some(shown) = shown.map(|shown| (shown.facts.clone(), shown.measures.clone())) else {
+        let view = self.view.read(cx);
+        let (Some(shown), is_played) = (view.shown(), view.played().is_some()) else {
             return;
         };
-        self.limiting.judged(shown);
+        let judged = (shown.facts.clone(), shown.measures.clone());
+        let (name, file) = (shown.name.clone(), shown.file.clone());
+        if !self.limiting.judged(judged.clone()) && !is_played {
+            let path = self.wanted().map(|row| row.place.path.clone());
+            // The one that is shown is still the one of the model that is chosen.
+            if let Some(path) = path.filter(|path| self.file_of(path) == Some(file)) {
+                let (facts, measures) = judged;
+                self.limiting.keep(Known {
+                    path,
+                    name,
+                    weight: weight(&facts),
+                    facts,
+                    measures,
+                });
+            }
+        }
         self.count_over(cx);
     }
 

@@ -40,6 +40,8 @@ pub(super) enum Value {
     Text(String),
     Raw(Vec<u8>),
     Ints(Vec<i32>),
+    Longs(Vec<i64>),
+    Floats(Vec<f32>),
     Doubles(Vec<f64>),
 }
 
@@ -53,7 +55,8 @@ macro_rules! value {
     )*};
 }
 value!(bool => Flag, i32 => Int, i64 => Long, f64 => Double, &str => Text, String => Text,
-    [u8; 16] => Raw, Vec<i32> => Ints, Vec<f64> => Doubles);
+    [u8; 16] => Raw, Vec<i32> => Ints, Vec<i64> => Longs, Vec<f32> => Floats,
+    Vec<f64> => Doubles);
 
 impl Value {
     fn size(&self) -> u64 {
@@ -65,6 +68,8 @@ impl Value {
             Self::Text(text) => 4 + text.len() as u64,
             Self::Raw(bytes) => 4 + bytes.len() as u64,
             Self::Ints(list) => 12 + 4 * list.len() as u64,
+            Self::Longs(list) => 12 + 8 * list.len() as u64,
+            Self::Floats(list) => 12 + 4 * list.len() as u64,
             Self::Doubles(list) => 12 + 8 * list.len() as u64,
         }
     }
@@ -72,6 +77,7 @@ impl Value {
     fn is_finite(&self) -> bool {
         match self {
             Self::Double(value) => value.is_finite(),
+            Self::Floats(list) => list.iter().all(|value| value.is_finite()),
             Self::Doubles(list) => list.iter().all(|value| value.is_finite()),
             _ => true,
         }
@@ -96,6 +102,14 @@ impl Value {
             Self::Raw(bytes) => sized(out, b'R', bytes),
             Self::Ints(list) => {
                 list_head(out, b'i', list.len(), 4);
+                out.extend(list.iter().flat_map(|value| value.to_le_bytes()));
+            }
+            Self::Longs(list) => {
+                list_head(out, b'l', list.len(), 8);
+                out.extend(list.iter().flat_map(|value| value.to_le_bytes()));
+            }
+            Self::Floats(list) => {
+                list_head(out, b'f', list.len(), 4);
                 out.extend(list.iter().flat_map(|value| value.to_le_bytes()));
             }
             Self::Doubles(list) => {
@@ -124,6 +138,7 @@ pub(super) struct Record {
     name: &'static str,
     values: Vec<Value>,
     records: Vec<Record>,
+    is_block: bool,
 }
 
 /// A record of that name, still empty.
@@ -132,6 +147,7 @@ pub(super) fn record(name: &'static str) -> Record {
         name,
         values: Vec::new(),
         records: Vec::new(),
+        is_block: false,
     }
 }
 
@@ -146,9 +162,15 @@ impl Record {
         self
     }
 
+    /// A block with nothing in it: some readers want the end of the block still.
+    pub fn block(mut self) -> Self {
+        self.is_block = true;
+        self
+    }
+
     /// One without a value is a block, even when nothing is in it.
     fn is_block(&self) -> bool {
-        !self.records.is_empty() || self.values.is_empty()
+        self.is_block || !self.records.is_empty() || self.values.is_empty()
     }
 
     /// How long it is in the file. An error when a number of it is none.

@@ -5,6 +5,8 @@
 mod find;
 mod types;
 
+use kassets_core::motions::LONGEST_SECONDS;
+
 use crate::library::{self, Does};
 use crate::words::plain;
 
@@ -24,7 +26,7 @@ const MOST_WHOLE: f64 = 1e9;
 const MOST_SEED: f64 = 9_007_199_254_740_991.0;
 
 /// A small script that is right, for whoever starts from nothing.
-pub const START: &str = include_str!("api/examples/start.luau");
+pub const START: &str = include_str!("api/examples/start.kasset");
 
 /// One function.
 #[derive(Debug)]
@@ -76,6 +78,8 @@ impl Group {
 pub enum Gives {
     Model,
     Setting,
+    /// A movement, for `motions` of a model.
+    Motion,
     Part,
     Material,
     Shape,
@@ -93,6 +97,7 @@ impl Gives {
         match self {
             Self::Model => "a model",
             Self::Setting => "a setting",
+            Self::Motion => "a movement",
             Self::Part => "a part",
             Self::Material => "a material",
             Self::Shape => "a shape",
@@ -197,6 +202,8 @@ pub enum Kind {
     Things,
     /// A list of what `ka.length` and the others give.
     Settings,
+    /// A list of what `ka.motion` gives.
+    Motions,
     /// A list of words.
     Words,
     /// A colour for some words, by the word.
@@ -246,6 +253,7 @@ impl Kind {
             Self::Rings => "a list of rings",
             Self::Things => "a list of shapes and parts",
             Self::Settings => "a list of settings",
+            Self::Motions => "a list of movements",
             Self::Words => "a list of words",
             Self::Colours => "colours by word, as { oak = \"#b98f5d\" }",
             Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
@@ -396,6 +404,12 @@ const SHARE: Kind = Kind::Number {
     min: 0.0,
     max: 1.0,
 };
+/// How long a movement takes: a thousandth of a second is past what is seen.
+const SECONDS: Kind = Kind::Number {
+    unit: Unit::None,
+    min: 0.001,
+    max: LONGEST_SECONDS,
+};
 const SIDES: Kind = Kind::Whole {
     min: 3.0,
     max: 10_000.0,
@@ -453,10 +467,10 @@ const ROUND: Entry = or(
     "The radius of its edges",
 );
 
-const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.luau");
-const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.luau");
-const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.luau");
-const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.luau");
+const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.kasset");
+const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.kasset");
+const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.kasset");
+const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.kasset");
 
 pub const FUNCTIONS: &[Function] = &[
     Function {
@@ -482,6 +496,24 @@ pub const FUNCTIONS: &[Function] = &[
                 Without::Says("either, or both"),
                 "An asset draws and places no other model, an assembly places others and draws nothing: what it is not is an error",
             ),
+            or(
+                "standalone",
+                Kind::Switch,
+                Without::Says("false"),
+                "true says that the model is of use alone though others place it, as a chair that is also in a room: nothing that is made changes",
+            ),
+            or(
+                "motions",
+                Kind::Motions,
+                Without::Says("none"),
+                "Its movements, as ka.motion gives them, in their order. A model that places it has none of them",
+            ),
+            or(
+                "clips",
+                Kind::Word(&["file"]),
+                Without::Says("none"),
+                "Where an export writes its movements as clips: \"file\", in the GLB of the model, each under its name. Without it, the file is the same as without movements",
+            ),
             may(
                 "picture",
                 Kind::Picture,
@@ -505,12 +537,70 @@ pub const FUNCTIONS: &[Function] = &[
                 "\"density\" of \"picture\" of ka.model is 8: from 16 to 4096",
             ),
             mistake(
+                "ka.model({ version = 1, clips = \"file\", make = function(s) return ka.point(\"a\") end })",
+                "\"clips\" of ka.model writes its movements, and \"motions\" names none",
+            ),
+            mistake(
                 "ka.model({ version = 1, make = function(s) return ka.box(1, 1, 1) end }):make()",
                 "\"make\" gives back a shape: one part is asked for, as ka.part(\"chair\", { … })",
             ),
         ],
         example: START,
         does: library::model,
+    },
+    Function {
+        name: "motion",
+        on: On::Ka,
+        group: Group::Model,
+        takes: &[
+            needed(
+                "name",
+                Kind::Key,
+                "What it is called, as a setting is: open",
+            ),
+            needed(
+                "setting",
+                Kind::Key,
+                "The setting that goes: a length, an angle or a number of the model",
+            ),
+            needed("from", NUMBER, "Its value at the start, within its limits"),
+            needed(
+                "to",
+                NUMBER,
+                "Its value at the end, within its limits: another one",
+            ),
+        ],
+        options: &[needed(
+            "seconds",
+            SECONDS,
+            "How long it takes: the setting goes evenly from one value to the other",
+        )],
+        gives: Gives::Motion,
+        says: "A movement of the model, for its \"motions\": one setting goes from a value to another, and only the places of the parts change. Kassets notes them when it is asked for, and plays what it noted.",
+        errors: &[
+            mistake(
+                "ka.motion(\"open\", \"open\", 0, 90, { seconds = 0 })",
+                "\"seconds\" of ka.motion is 0: from 0.001 to 3600",
+            ),
+            mistake(
+                "ka.motion(\"open\", \"open\", 90, 90, { seconds = 2 })",
+                "the movement \"open\" goes from 90 to 90: it goes from a value to another",
+            ),
+            mistake(
+                "ka.model({ version = 1, motions = { ka.motion(\"open\", \"open\", 0, 90, { seconds = 2 }) }, make = function(s) return ka.point(\"a\") end })",
+                "the movement \"open\" goes along \"open\", which is no setting of the model: there is none",
+            ),
+            mistake(
+                "ka.model({ version = 1, settings = { ka.switch(\"lit\", false) }, motions = { ka.motion(\"on\", \"lit\", 0, 1, { seconds = 2 }) }, make = function(s) return ka.point(\"a\") end })",
+                "the movement \"on\" goes along \"lit\", a switch: a movement goes along a length, an angle or a number",
+            ),
+            mistake(
+                "ka.model({ version = 1, settings = { ka.angle(\"open\", 0, { min = 0, max = 90 }) }, motions = { ka.motion(\"open\", \"open\", 0, 120, { seconds = 2 }) }, make = function(s) return ka.point(\"a\") end })",
+                "the movement \"open\" reaches 120, and \"open\" goes from 0 to 90",
+            ),
+        ],
+        example: include_str!("api/examples/motion.kasset"),
+        does: library::motion,
     },
     Function {
         name: "make",
@@ -539,7 +629,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "this model has no variant: only the one that a script gives back has some",
             ),
         ],
-        example: include_str!("api/examples/make.luau"),
+        example: include_str!("api/examples/make.kasset"),
         does: library::make,
     },
     Function {
@@ -555,10 +645,10 @@ pub const FUNCTIONS: &[Function] = &[
         gives: Gives::Model,
         says: "A model of no settings that is a file: its part, as many times as wanted, has the size that the project corrected, and its materials are named after the file.",
         errors: &[mistake(
-            "ka.file(\"./bench.luau\")",
+            "ka.file(\"./bench.kasset\")",
             "ka.file reads a .glb, .gltf or .fbx file: a script is asked for with require",
         )],
-        example: include_str!("api/examples/file.luau"),
+        example: include_str!("api/examples/file.kasset"),
         does: library::file,
     },
     Function {
@@ -905,7 +995,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.box has no option \"rond\": \"round\"?",
             ),
         ],
-        example: include_str!("api/examples/box.luau"),
+        example: include_str!("api/examples/box.kasset"),
         does: library::cuboid,
     },
     Function {
@@ -933,7 +1023,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.turned({ { 0.1, 0 }, { 0.1, 0.2, 0.3 }, { 0, 0.2 } })",
             "ka.turned: the radius of point 2 is 0.3, and there is room for 0.2",
         )],
-        example: include_str!("api/examples/turned.luau"),
+        example: include_str!("api/examples/turned.kasset"),
         does: library::turned,
     },
     Function {
@@ -967,7 +1057,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.swept({ { 0, 0, 0 }, { 0, 1, 0 } }, { side = { 0, 1, 0 }, width = 0.1, height = 0.1 })",
             "ka.swept: the line goes the way of its side: the side is the way the width goes, across the line",
         )],
-        example: include_str!("api/examples/swept.luau"),
+        example: include_str!("api/examples/swept.kasset"),
         does: library::swept,
     },
     Function {
@@ -1003,7 +1093,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.extruded: hole 1 crosses the outline",
             ),
         ],
-        example: include_str!("api/examples/extruded.luau"),
+        example: include_str!("api/examples/extruded.kasset"),
         does: library::extruded,
     },
     Function {
@@ -1124,7 +1214,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.random goes from 5 to 2: \"min\" is the smallest",
             ),
         ],
-        example: include_str!("api/examples/random.luau"),
+        example: include_str!("api/examples/random.kasset"),
         does: library::random,
     },
     Function {
@@ -1143,7 +1233,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1).move(0, 1, 0)",
             "move is called on a shape or a part, with \":\", as thing:move(…)",
         )],
-        example: include_str!("api/examples/box.luau"),
+        example: include_str!("api/examples/box.kasset"),
         does: library::moved,
     },
     Function {
@@ -1161,7 +1251,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):turn(\"up\", 90)",
             "the axis of :turn is \"up\": there are \"x\", \"y\", \"z\"",
         )],
-        example: include_str!("api/examples/turn.luau"),
+        example: include_str!("api/examples/turn.kasset"),
         does: library::turn,
     },
     Function {
@@ -1211,7 +1301,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):warp(function(x, y, z) return x, y end)",
             ":warp: the function gives back a number, a number, nothing: three numbers are asked for, x, y and z",
         )],
-        example: include_str!("api/examples/warp.luau"),
+        example: include_str!("api/examples/warp.kasset"),
         does: library::warp,
     },
     Function {
@@ -1237,7 +1327,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):cut({ 0, 0, 0 }, { 0, 0, 0 })",
             ":cut: the way goes nowhere: its three numbers are 0",
         )],
-        example: include_str!("api/examples/cut.luau"),
+        example: include_str!("api/examples/cut.kasset"),
         does: library::cut,
     },
     Function {
@@ -1270,7 +1360,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):sign(\"./door.gif\", { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
             ":sign: the image \"./door.gif\" is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for",
         )],
-        example: include_str!("api/examples/sign.luau"),
+        example: include_str!("api/examples/sign.kasset"),
         does: library::sign,
     },
     Function {
@@ -1289,7 +1379,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):divided(0)",
             "the length of :divided is 0: from 0.00001 to 1000000 metres",
         )],
-        example: include_str!("api/examples/divided.luau"),
+        example: include_str!("api/examples/divided.kasset"),
         does: library::divided,
     },
     Function {

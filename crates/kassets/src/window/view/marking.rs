@@ -274,6 +274,8 @@ impl ModelView {
         {
             self.marking.drawn = Drawn::default();
         }
+        // They are where the moment of this image puts the parts, not the one of the image before.
+        self.pose_card();
         let shown = self.marking.shown;
         let model = self.shown.as_ref().filter(|_| shown > 0.0)?;
         self.card.as_ref().filter(|card| card.has(model.id()))?;
@@ -295,9 +297,15 @@ impl ModelView {
         };
         let growth = self.growth(self.now);
         let grown = |place: Vec3| growth.to + (place - growth.from) * growth.by;
+        // A part that a movement moved is where the picture shows it.
+        let (card, id) = (self.card.as_ref(), model.id());
+        let world_of = |object: usize, part: &Part| {
+            let moved = card.and_then(|card| card.moved(id, object));
+            moved.unwrap_or(part.world)
+        };
         let mark = |object: usize| {
             let part = read.parts.get(object)?;
-            let world = part.world;
+            let world = world_of(object, part);
             let place = grown(world.w_axis.truncate());
             let at = seen.at(place)?;
             let is_in = at.cmpge(Vec2::ZERO).all() && at.x <= last && at.y <= height;
@@ -314,7 +322,8 @@ impl ModelView {
                 face: None,
             })
         };
-        let outline = |part: &Part, left: &mut usize| {
+        let outline = |object: usize, part: &Part, left: &mut usize| {
+            let world = world_of(object, part);
             let mut edges = Vec::new();
             if let Some(volume) = &part.volume {
                 // Those of a shape are found once, when it is made: their number is bounded, and so is
@@ -327,7 +336,7 @@ impl ModelView {
                     }
                     None => volume.box_outline(),
                 };
-                let at = |end: Vec3| grown(part.world.transform_point3(end));
+                let at = |end: Vec3| grown(world.transform_point3(end));
                 for [from, to] in own.iter() {
                     edges.extend(seen.line(at(*from), at(*to)));
                 }
@@ -359,7 +368,7 @@ impl ModelView {
             }
             // Its edges are drawn on their own: a large volume may cross the picture far from its
             // point. They count in no limit of the names, and take no click.
-            let edges = outline(part, &mut left);
+            let edges = outline(object, part, &mut left);
             #[cfg(test)]
             {
                 let drawn: Vec<_> = edges.iter().map(|edge| edge.map(in_window)).collect();
@@ -373,8 +382,9 @@ impl ModelView {
             };
             // A volume is a place and a size: no way is its own.
             if part.volume.is_none() {
-                let place = grown(part.world.w_axis.truncate());
-                mark.face = facing(&seen, place, part.world.z_axis.truncate());
+                let world = world_of(object, part);
+                let place = grown(world.w_axis.truncate());
+                mark.face = facing(&seen, place, world.z_axis.truncate());
             }
             let of = |is_it: bool, shown: f32| if is_it { shown } else { 0.0 };
             let named = match is_few {

@@ -10,6 +10,7 @@ use kassets_core::changes::{Changes, Tint};
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
 use kassets_core::model::Volume;
+use kassets_core::motions::Motion;
 use kassets_core::solids::{Detail, Place, Solid};
 use kassets_core::{Model as FileShapes, Role};
 use mlua::{
@@ -92,6 +93,8 @@ pub struct Occurrence {
     pub declared: Rc<[Rc<Setting>]>,
     /// The value of each of them, read or not once the run is over.
     pub values: Rc<Vec<Valued>>,
+    /// How many movements its model declares.
+    pub motions: usize,
 }
 
 /// A variant that a call was given.
@@ -232,11 +235,17 @@ pub struct Set(pub Rc<Setting>);
 #[derive(Clone)]
 pub struct Model(pub Rc<Making>);
 
+/// A movement, before the model it is given to checks it against its settings.
+#[derive(Clone)]
+pub struct Moving(pub Rc<Motion>);
+
 /// How a model is made.
 pub struct Making {
     pub settings: Rc<[Rc<Setting>]>,
     /// What its script says it is. None for a file, and for a script that says nothing.
     pub kind: Option<ModelKind>,
+    /// Whether its script says that it is of use alone, though others place it.
+    pub standalone: bool,
     /// None for a file, whose part Kassets makes.
     pub make: Option<Function>,
     pub home: Rc<Home>,
@@ -244,6 +253,11 @@ pub struct Making {
     pub picture: Option<layout::Asked>,
     /// The settings that share that picture.
     pub sharing: Vec<BTreeMap<String, Given>>,
+    /// Its movements, in the order of the script. They are its own: one that places it has none of
+    /// them.
+    pub motions: Vec<Motion>,
+    /// Whether an export writes them as clips in the file of the model.
+    pub clips: bool,
 }
 
 /// What `make` reads.
@@ -314,6 +328,17 @@ impl UserData for Set {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         holds_nothing(methods, "a setting");
         never_written(methods, "a setting");
+    }
+}
+
+impl UserData for Moving {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_meta_field(MetaMethod::Type, "Motion");
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        holds_nothing(methods, "a movement");
+        never_written(methods, "a movement");
     }
 }
 

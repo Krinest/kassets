@@ -4,9 +4,9 @@ A script asks for another one with `require`, makes its part, gives it a name an
 
 ```lua
 --!strict
--- meeting_place.luau: benches around a tree tub. bench.luau is beside it.
+-- meeting_place.kasset: benches around a tree tub. bench.kasset is beside it.
 
-local bench = require("./bench")
+local bench = require("./bench.kasset")
 
 local clay = ka.material("clay", { tint = "#a5644a", roughness = 0.8 })
 
@@ -47,7 +47,7 @@ return ka.model({
   `chair:make({ width = 0.62 }, { variant = "meeting-room-4k2p" })`. The settings given come over its own.
 - **A model file of the project can be placed**: `ka.file("./bench.glb"):make():named("bench_door")`. It has no
   settings, keeps the paths of its parts and the size that the project corrected, and its materials are named after it:
-  `wood (bench)`. An export of a script is refused: ask for the script with `require`.
+  `wood (bench)`. An export of a script is refused: ask for the script with `require`, with its extension.
 - **Chance belongs to a name**: `ka.random(seed, name, min, max)` always gives the same number for the same words. One
   thing less moves no other. `math.random` moves all those that follow.
 - **To make each one different inside**, give it a seed of its own: the model has a `seed` among its settings, and is
@@ -59,6 +59,6 @@ return ka.model({
 - **A script does not read where another one put its things.** It gives the settings, so it knows: a table made 0.50 m
   high has its top at 0.50. Points, as `tree` above, are for the game that will load the file.
 
-`ka inspect meeting_place.luau` says what it is made of, how many times each is there, and two numbers of triangles:
+`ka inspect meeting_place.kasset` says what it is made of, how many times each is there, and two numbers of triangles:
 those that are drawn, and those that the file holds.
 In the window, `Alone` (O) shows one occurrence by itself, with the settings the assembly gave it.

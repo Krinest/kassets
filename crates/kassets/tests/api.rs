@@ -45,8 +45,8 @@ fn api_says_every_function_that_exists() {
         for name in pairs(ka) do table.insert(things, ka.point(name)) end
         return ka.part('ka', things)
     end })";
-    fs::write(home.path().join("all.luau"), script).unwrap();
-    let output = run(home.path(), &["inspect", "all.luau", "--json"]);
+    fs::write(home.path().join("all.kasset"), script).unwrap();
+    let output = run(home.path(), &["inspect", "all.kasset", "--json"]);
     let parts = document(&output)["parts"].as_array().unwrap().clone();
     let found = parts.iter().filter(|it| !it["parent"].is_null());
     let found: BTreeSet<_> = found
@@ -63,8 +63,8 @@ fn api_says_every_function_that_exists() {
         ),
     ] {
         let script = format!("local _ = {thing}.what_is_there\nreturn ka.model({{}})");
-        fs::write(home.path().join("wrong.luau"), script).unwrap();
-        let error = text(&run(home.path(), &["inspect", "wrong.luau"]).stderr);
+        fs::write(home.path().join("wrong.kasset"), script).unwrap();
+        let error = text(&run(home.path(), &["inspect", "wrong.kasset"]).stderr);
         let names = error.split("there are ").nth(1);
         let names = names
             .unwrap_or_else(|| panic!("{error}"))
@@ -104,7 +104,7 @@ fn api_gives_one_function_with_an_example_that_runs() {
         assert!(example.contains(&format!("{called}(")), "{example}");
         assert_eq!(function["example"], example, "{called}");
         let home = TempDir::new().unwrap();
-        fs::write(home.path().join("example.luau"), example).unwrap();
+        fs::write(home.path().join("example.kasset"), example).unwrap();
         // The file that the example of ka.file places.
         fs::copy(
             demo().join("chair_simple.glb"),
@@ -114,7 +114,7 @@ fn api_gives_one_function_with_an_example_that_runs() {
         // The image that the example of :sign lays, made here.
         let number = image::RgbImage::from_pixel(32, 16, image::Rgb([200, 40, 40]));
         number.save(home.path().join("number.png")).unwrap();
-        let output = run(home.path(), &["validate", "example.luau", "--json"]);
+        let output = run(home.path(), &["validate", "example.kasset", "--json"]);
         let model = &document(&output)["models"][0];
         assert_eq!(output.status.code(), Some(0), "{called}: {model:#}");
         assert_eq!(model["findings"].as_array().unwrap().len(), 0, "{model:#}");

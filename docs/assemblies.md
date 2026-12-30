@@ -4,7 +4,7 @@ An assembly is an object made of other objects: a shelf with its books, a table 
 lamps. This page says how it is made, [what works today](#what-works-today), and what [does not exist
 yet](#in-which-order).
 
-**One to open**: [`corner.luau`](../assets/demo/corner/corner.luau), a corner to read in, made of the demo chair, a
+**One to open**: [`corner.kasset`](../assets/demo/corner/corner.kasset), a corner to read in, made of the demo chair, a
 bookcase that is made of books, a table and a lamp. `ka assets/demo` shows it with its parts, which are models too.
 
 **What is decided, in short**
@@ -29,8 +29,8 @@ Luau is made once**, and its copies share their meshes, in the window and in bot
 
 ```lua
 --!strict
--- A table with four chairs. It runs today, beside docs/scripts/chair.luau.
-local chair = require("./chair")
+-- A table with four chairs. It runs today, beside docs/scripts/chair.kasset.
+local chair = require("./chair.kasset")
 local oak = ka.material("oak", { tint = "#a9855a", roughness = 0.55 })
 
 return ka.model({
@@ -102,7 +102,7 @@ writes nothing for it, and existing scripts have occurrences at once.
 
 ```lua
 --!strict
--- street.luau: two rows of lamps, face to face. It runs today.
+-- street.kasset: two rows of lamps, face to face. It runs today.
 local iron = ka.material("iron", { tint = "#3a3d40", roughness = 0.5, metallic = 1 })
 
 local lamp = ka.model({
@@ -146,7 +146,7 @@ return ka.model({
   others. A number in a key is right as long as it is that of a place, not a count of what is left.
 - **Two of one key in one holder** stay what they are for any part: `chair` and `chair#2`, told by their order
   alone, with the warning `same_name`. For occurrences it says what to do:
-  `2 occurrences of chair.luau have this name here: give each its own with :named`, whatever their settings. Of
+  `2 occurrences of chair.kasset have this name here: give each its own with :named`, whatever their settings. Of
   several models, it names none. When one of them is no occurrence, it says what it does for any part. An error
   would stop scripts that run today.
 - **The same key under two holders is right**, and nothing is said. What a key may be does not change.
@@ -220,6 +220,19 @@ intention, so it is checked: a wheel whose shape was copied into the trolley ins
 - **It changes no export**: what is written follows the shapes and the occurrences alone. A wrong word never loses
   anything.
 
+**`standalone = true` says that a model is of use alone, though others place it**: a chair that is also in a room.
+
+```lua
+return ka.model({ version = 1, standalone = true, make = make })
+```
+
+- It is `true` or `false`, and `false` when nothing is said. Another value is an error, on the line of the `ka.model`.
+- It goes with either kind, or with none, and is not checked: only the author knows it. It is of the model that says
+  it, not of those that place it, and a variant says what its model says.
+- It changes nothing of what is made: not a byte of a file, not a picture.
+- It is known [with the thumbnail](thumbnails.md#what-a-script-places) too. `ka inspect` and
+  [`ka search`](cli.md#search) say it, in the text and in `standalone`, and `ka api` has it.
+
 Left out: a list of kinds for an engine, or that a project defines; a kind for a file that is no script; a limit by
 kind.
 
@@ -236,7 +249,7 @@ share nothing. The budget shows it.
 - Its changes are the occurrence *as it is opened*. What is changed on the assembly goes over them all, and
   `"as opened"` there gives the look of the variant.
 - Only a variant of that script is taken. The errors:
-  `chair.luau has no variant "meeting": "meeting-room-4k2p"?`, and
+  `chair.kasset has no variant "meeting": "meeting-room-4k2p"?`, and
   `this model has no variant: only the one that a script gives back has some`.
 - What the script does not take of it is a finding, as [in any variant](scripts.md#the-settings-in-a-file). A change
   whose part is not there with these settings is silent: it sleeps.
@@ -266,7 +279,7 @@ share nothing. The budget shows it.
   `wood (bench)` and `wood (bench)#2`. Two files of one name in two folders are ranked in the order they are
   placed.
 - **An export of a script is refused**, when its [record](scripts.md#an-export-and-what-it-was-made-from) says
-  so: `chair.glb is an export of chair.luau: ask for it with require("./chair")`. It could be late, or hide a
+  so: `chair.glb is an export of chair.kasset: ask for it with require("./chair.kasset")`. It could be late, or hide a
   circle.
 - Its path is written as one of `require`, with its extension: `.glb`, `.gltf` or `.fbx`. It stays in the project,
   and one that is not there says the near one: `"./bnch.glb": the file is not found: "bench.glb"?`.
@@ -278,6 +291,9 @@ share nothing. The budget shows it.
 
 Left out: `require("./bench.glb")`, which the types of an editor could not tell from a script.
 
+**A movement stays that of its piece**: an assembly does not copy [the movements](movements.md) of what it places. Its
+own settings may move them, given to `:make`, and it declares its own.
+
 ## Repeating with a chance
 
 `math.random` stays as it is: a line of numbers, the same at each run, where one call more moves all those
@@ -287,8 +303,8 @@ machine, however many others are asked for.
 
 ```lua
 --!strict
--- library.luau: a shelf with books. It runs today, beside docs/scripts/shelf.luau.
-local shelf = require("./shelf")
+-- library.kasset: a shelf with books. It runs today, beside docs/scripts/shelf.kasset.
+local shelf = require("./shelf.kasset")
 
 local red = ka.material("cover_red", { tint = "#8c2f2b" })
 local book = ka.model({
@@ -450,7 +466,7 @@ number says both: `triangles  2,140, in 20 meshes`.
 the street and the row:
 
 ```json
-{ "script": "street.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10, "other_settings": [] }
+{ "script": "street.kasset", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10, "other_settings": [] }
 ```
 
 - **One entry for each source with its settings**, in the order of the parts. The first is the script itself, with
@@ -485,7 +501,7 @@ export, but the window and the thumbnails make the model again. The files that h
 looked for and did not find: a `.bin`, or a picture where the file says it is. A picture that the reader would find
 elsewhere by its name is not followed. When a record refused it as an export, that record is followed. The whole assembly is made again: no part of it is kept from a run to the next, until figures ask for it, as [the speed of a script](scripts.md#speed) says.
 
-**A circle** is an error already: `street.luau asks for itself, in a circle`. A model that makes itself stops
+**A circle** is an error already: `street.kasset asks for itself, in a circle`. A model that makes itself stops
 at 50.
 
 **Against a script made to do harm**:

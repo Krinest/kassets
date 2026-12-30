@@ -74,7 +74,7 @@ impl Prepared {
     pub fn on_card(&self) -> Memory {
         let pictures = self.pictures.iter().skip(USUAL);
         Memory {
-            shapes: self.shapes.iter().map(Shape::bytes).sum(),
+            shapes: self.shapes.iter().map(|shape| shape.bytes()).sum(),
             textures: pictures.map(|picture| picture.on_card).sum(),
         }
     }

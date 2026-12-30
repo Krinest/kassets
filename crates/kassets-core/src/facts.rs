@@ -131,7 +131,7 @@ pub struct SourceFacts {
 }
 
 impl SourceFacts {
-    /// `chair.luau`, or `street.luau:5` for a model that stays in its script, or `bench.glb` for a file.
+    /// `chair.kasset`, or `street.kasset:5` for a model that stays in its script, or `bench.glb` for a file.
     pub fn name(&self) -> String {
         if let Some(file) = &self.file {
             return file.clone();
@@ -251,13 +251,52 @@ impl Facts {
         Self::with(file, reading, folder, Some(made_of))
     }
 
+    /// What is counted of the model of a script, without what is [checked](Self::check): no finding, and
+    /// no part says how many of its triangles have the same corners. It is what a model that follows a
+    /// hand needs at once; the rest waits for it to rest.
+    pub fn counted_of_script(
+        file: &Path,
+        model: &Model,
+        folder: &Folder,
+        made_of: &MadeOf,
+    ) -> Result<Self, ReadError> {
+        Self::counted(file, model, folder, Some(made_of))
+    }
+
+    /// Adds to what was [counted](Self::counted_of_script) of `model` what is checked of it: `findings` are
+    /// those of its reading. They are then the facts of [`Facts::of_script`], to the last digit.
+    pub fn check(&mut self, model: &Model, findings: Vec<Finding>, folder: &Folder) {
+        let same_corners: Vec<Option<usize>> =
+            model.meshes.iter().map(faces::same_corners).collect();
+        for (facts, part) in self.parts.iter_mut().zip(&model.parts) {
+            facts.same_corners = part.mesh.map_or(Some(0), |mesh| same_corners[mesh]);
+        }
+        self.findings = findings;
+        let checked = checks::of(model, self.size_m, &self.parts, folder);
+        self.findings.extend(checked);
+        if let Some(sources) = &self.sources {
+            self.findings
+                .extend(checks::same_names(&self.parts, sources));
+        }
+    }
+
     fn with(
         file: &Path,
         reading: &Reading,
         folder: &Folder,
         made_of: Option<&MadeOf>,
     ) -> Result<Self, ReadError> {
-        let model = &reading.model;
+        let mut facts = Self::counted(file, &reading.model, folder, made_of)?;
+        facts.check(&reading.model, reading.findings.clone(), folder);
+        Ok(facts)
+    }
+
+    fn counted(
+        file: &Path,
+        model: &Model,
+        folder: &Folder,
+        made_of: Option<&MadeOf>,
+    ) -> Result<Self, ReadError> {
         let too_large = |what: &str| ReadError {
             file: file.to_owned(),
             kind: ReadErrorKind::TooLarge,
@@ -304,11 +343,6 @@ impl Facts {
             }
         });
         let size_m = model.bounds().map(|bounds| size(bounds.size()));
-        let mut findings = reading.findings.clone();
-        findings.extend(checks::of(model, size_m, &parts, folder));
-        if let Some(sources) = &sources {
-            findings.extend(checks::same_names(&parts, sources));
-        }
         let held = model.held_meshes().map(|mesh| mesh.triangle_count());
         let held: Vec<usize> = held.collect();
         Ok(Self {
@@ -322,7 +356,7 @@ impl Facts {
                 .map(|index| material(model, index))
                 .collect(),
             textures: textures.collect(),
-            findings,
+            findings: Vec::new(),
         })
     }
 }
@@ -370,7 +404,6 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
         })
     });
     let boxes: Vec<Option<OwnBox>> = boxes.collect();
-    let same_corners: Vec<Option<usize>> = model.meshes.iter().map(faces::same_corners).collect();
 
     let mut parts: Vec<PartFacts> = Vec::with_capacity(model.parts.len());
     for part in &model.parts {
@@ -401,7 +434,8 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             triangles: part
                 .mesh
                 .map_or(0, |mesh| model.meshes[mesh].triangle_count()),
-            same_corners: part.mesh.map_or(Some(0), |mesh| same_corners[mesh]),
+            // Checked after.
+            same_corners: None,
             materials,
             source: None,
             own_box: part.mesh.and_then(|mesh| boxes[mesh]),
@@ -453,6 +487,7 @@ fn sources(
                         settings,
                         variant,
                         file,
+                        motions: _,
                         made_with,
                     } = &made_of.sources[source];
                     let script = relative(folder, script);

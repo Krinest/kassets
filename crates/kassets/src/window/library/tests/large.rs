@@ -64,6 +64,7 @@ fn a_folder_of_five_thousand_models_builds_what_is_in_sight(cx: &mut TestAppCont
                 model: Arc::new(reading.model),
                 spent: Default::default(),
                 gaps_wait: false,
+                judging: None,
             }))
         };
     let loader = Loader::with_reader(1 << 30, || {}, reader).unwrap();
@@ -140,7 +141,7 @@ fn a_large_model_never_stops_the_window(cx: &mut TestAppContext) {
             models::TEN_THOUSAND_PARTS,
             12 * models::TEN_THOUSAND_PARTS,
         ),
-        ("stack.luau", models::STACK_PARTS, models::STACK_TRIANGLES),
+        ("stack.kasset", models::STACK_PARTS, models::STACK_TRIANGLES),
     ] {
         let folder = bench.folder(&name.replace('.', " "), &[]);
         // As the list gives its paths.
@@ -148,8 +149,8 @@ fn a_large_model_never_stops_the_window(cx: &mut TestAppContext) {
         let path = folder.join(name);
         // A small one goes before it, for a picture to be there.
         match name {
-            "stack.luau" => {
-                fs::write(folder.join("a.luau"), a_script("1")).unwrap();
+            "stack.kasset" => {
+                fs::write(folder.join("a.kasset"), a_script("1")).unwrap();
                 fs::write(&path, models::STACK).unwrap();
             }
             _ => {
@@ -162,7 +163,7 @@ fn a_large_model_never_stops_the_window(cx: &mut TestAppContext) {
             }
         }
         bench.open(&folder);
-        if name == "stack.luau" {
+        if name == "stack.kasset" {
             bench.wait("the question", Bench::is_asked_to_run);
             bench.settle();
             bench.click("run-scripts");

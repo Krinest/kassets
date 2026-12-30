@@ -28,6 +28,8 @@ pub enum Section {
     Settings,
     /// Those that the occurrences that are chosen were made with, read only.
     Placed,
+    /// The movements that the script declares.
+    Animations,
     /// What paints it.
     Look,
     /// Those of `ka inspect`, for the whole model.
@@ -42,6 +44,7 @@ impl Section {
         match self {
             Section::Settings => "settings",
             Section::Placed => "placed",
+            Section::Animations => "animations",
             Section::Look => "look",
             Section::Numbers => "numbers",
             Section::MadeOf => "made-of",
@@ -51,6 +54,7 @@ impl Section {
     fn title(self) -> &'static str {
         match self {
             Section::Settings | Section::Placed => "Settings",
+            Section::Animations => "Animations",
             Section::Look => "Look",
             Section::Numbers => "Numbers",
             Section::MadeOf => "Made of",

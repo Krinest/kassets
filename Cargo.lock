@@ -2446,7 +2446,7 @@ dependencies = [
 [[package]]
 name = "gpui-design-system"
 version = "0.1.0"
-source = "git+https://github.com/KristenJestin/gpui-design-system?tag=v0.4.0-beta.90#58177c46fcba2fe13d03cd1894e089ae87859001"
+source = "git+https://github.com/KristenJestin/gpui-design-system?tag=v0.4.0-beta.91#62c59d7b2dbb262fcae404764051f53301d77349"
 dependencies = [
  "gpui-kit",
  "markdown",
@@ -4039,6 +4039,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "ufbx",
  "wgpu",
 ]
 

@@ -281,10 +281,10 @@ and in which format. It is written by hand: no command writes it.
 | `format` | `"glb"` or `"fbx"`. Without it, a GLB. It counts without `models` too |
 | `volumes` | `"meshes"`: each [volume](assemblies.md#points-pivots-what-comes-off-volumes) is written as a plain mesh, under the part that holds it, with the name that the script gave it. Without it, as before: a box is a point with its sides, another shape a point with its name |
 
-- **Each script has a folder of its own** there, after the folders of the scripts: `parts/tyre/Tyre.luau` goes to
+- **Each script has a folder of its own** there, after the folders of the scripts: `parts/tyre/Tyre.kasset` goes to
   `<models>/parts/Tyre/Tyre.fbx`. A last folder that has the name of the script, letter case aside, is not repeated.
   A folder that has a script of its name takes the spelling of that script for all that is in it:
-  `parts/tyre/Rim.luau` goes to `<models>/parts/Tyre/Rim/Rim.fbx`, as two spellings would be two folders on one disk
+  `parts/tyre/Rim.kasset` goes to `<models>/parts/Tyre/Rim/Rim.fbx`, as two spellings would be two folders on one disk
   and one on another. A variant is in the folder of its model, `Tyre-worn.fbx`, and so is the light detail,
   `Tyre-light.fbx`.
 - The pictures of an FBX are in `textures/`, beside it, and the models of one folder share it: the name of each holds

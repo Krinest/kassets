@@ -104,9 +104,9 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference,
-    OnSizes, OnView, OpenPlaced, OpenSource, Resize, Retry, RunScripts, Save, StopRun, TakeBack,
-    Trouble, WriteSettings, size_keys,
+    AboutLook, Ask, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, NoteMotions, OnLimits,
+    OnReference, OnSizes, OnView, OpenPlaced, OpenSource, Resize, Retry, RunScripts, Save, StopRun,
+    TakeBack, Trouble, WriteSettings, size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -228,6 +228,7 @@ pub struct Library {
     _take_back: Subscription,
     _run: Subscription,
     _stop: Subscription,
+    _note: Subscription,
     _room: Subscription,
     _source: Subscription,
     _placed: Subscription,
@@ -468,6 +469,7 @@ impl Library {
         let stop = cx.subscribe(&view, |this, _, asked: &StopRun, cx| {
             this.stop_run(asked, cx);
         });
+        let note = cx.subscribe(&view, |this, _, _: &NoteMotions, cx| this.note_motions(cx));
         // Less is left to the view beside the list than in a tab of its own.
         let room = cx.subscribe_in(&view, window, |this, _, _: &NeedsRoom, window, cx| {
             this.open_chosen(window, cx);
@@ -567,6 +569,7 @@ impl Library {
             _take_back: take_back,
             _run: run,
             _stop: stop,
+            _note: note,
             _room: room,
             _source: source,
             _placed: placed,

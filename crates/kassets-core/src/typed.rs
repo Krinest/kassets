@@ -404,7 +404,7 @@ mod tests {
         }
         let folder = Folder::open(&root).unwrap();
         let seats = root.join("seats");
-        let script = seats.join("chair.luau");
+        let script = seats.join("chair.kasset");
 
         let comes = || fs::write(&script, "theirs").unwrap();
         let refused = save_again_while(&folder, &script, "mine", comes).unwrap_err();

@@ -2,6 +2,7 @@
 //!
 //! What is read again from it is the same model. What cannot be is said in [`Written::lost`].
 
+mod clips;
 pub(crate) mod disk;
 pub(crate) mod geometry;
 pub(crate) mod materials;
@@ -22,6 +23,7 @@ use self::geometry::{Buffer, check_size};
 use self::materials::Materials;
 use crate::Model;
 use crate::model::{Part, Volume, VolumeShape};
+use crate::motions::Clip;
 use crate::own_file::refusal;
 
 pub use crate::model::Volumes;
@@ -100,15 +102,17 @@ pub fn write(model: &Model, path: &Path, options: &Options) -> Result<Written, W
 }
 
 /// The same, with these files in the folder of the pictures beside it, by their names: the
-/// distances of one picture.
+/// distances of one picture. And with these movements, each an animation under its name, of the
+/// parts of this model.
 pub fn write_beside(
     model: &Model,
     path: &Path,
     options: &Options,
     beside: &[(String, Vec<u8>)],
+    clips: &[Clip],
 ) -> Result<Written, WriteError> {
     let make = |folder: &str| {
-        let mut document = build(model, options.pictures, folder, options.volumes)?;
+        let mut document = build(model, options.pictures, folder, options.volumes, clips)?;
         for (name, bytes) in beside {
             if document.beside.iter().all(|(known, _)| known != name) {
                 document.beside.push((name.clone(), bytes.clone()));
@@ -120,14 +124,18 @@ pub fn write_beside(
 }
 
 /// The file with its pictures inside, for whoever writes it together with another one.
-pub(crate) fn document(model: &Model, volumes: Volumes) -> Result<Document, WriteError> {
-    build(model, Pictures::Inside, "", volumes)
+pub(crate) fn document(
+    model: &Model,
+    volumes: Volumes,
+    clips: &[Clip],
+) -> Result<Document, WriteError> {
+    build(model, Pictures::Inside, "", volumes, clips)
 }
 
 /// What the file of a model would not hold as the model does, for whoever says it before. As long to
 /// know as the file is to make.
 pub fn lost(model: &Model, volumes: Volumes) -> Result<Vec<String>, WriteError> {
-    Ok(document(model, volumes)?.lost)
+    Ok(document(model, volumes, &[])?.lost)
 }
 
 /// `meanwhile` is what happens just before a file takes its name: nothing, but for a test.
@@ -137,7 +145,7 @@ fn write_with(
     options: &Options,
     meanwhile: impl FnMut(&Path) -> io::Result<()>,
 ) -> Result<Written, WriteError> {
-    let make = |folder: &str| build(model, options.pictures, folder, options.volumes);
+    let make = |folder: &str| build(model, options.pictures, folder, options.volumes, &[]);
     disk::write(path, options.replace, disk::is_ours, make, meanwhile)
 }
 
@@ -146,6 +154,7 @@ fn build(
     pictures: Pictures,
     folder: &str,
     volumes: Volumes,
+    clips: &[Clip],
 ) -> Result<Document, WriteError> {
     let mut materials = Materials::of(model)?;
     let mut buffer = Buffer::default();
@@ -237,6 +246,7 @@ fn build(
             node.insert("children".into(), json!(children));
         }
     }
+    let (animations, mut not_moved) = clips::animations(clips, model, &mut nodes, &mut buffer)?;
 
     let mut images = Vec::new();
     let mut beside: Vec<(String, Vec<u8>)> = Vec::new();
@@ -287,6 +297,7 @@ fn build(
     for (key, list) in [
         ("nodes", nodes.into_iter().map(Value::from).collect()),
         ("meshes", meshes),
+        ("animations", animations),
         ("materials", materials.materials),
         ("textures", materials.textures),
         ("images", images),
@@ -307,6 +318,7 @@ fn build(
     if is_named {
         lost.push(VOLUME_NAMED.to_owned());
     }
+    lost.append(&mut not_moved);
     Ok(Document {
         bytes: glb,
         beside,
@@ -357,7 +369,15 @@ fn place(part: &Part) -> Result<Object<String, Value>, WriteError> {
         if moved != Vec3::ZERO {
             node.insert("translation".into(), json!(moved.to_array()));
         }
-        let size = Vec3::new(x.x, y.y, z.z);
+        let mut size = Vec3::new(x.x, y.y, z.z);
+        // Two sizes below 0 are half a turn around the third axis. An engine would keep them as they are
+        // written, and give a mirror to a collider that is put under the part.
+        let below = size.cmplt(Vec3::ZERO);
+        if below.bitmask().count_ones() == 2 {
+            let around = Vec3::select(below, Vec3::ZERO, Vec3::ONE);
+            node.insert("rotation".into(), json!(around.extend(0.0).to_array()));
+            size = size.abs();
+        }
         if size != Vec3::ONE {
             node.insert("scale".into(), json!(size.to_array()));
         }

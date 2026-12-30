@@ -441,9 +441,8 @@ impl Shelf {
     }
 }
 
-/// The path that `require` takes in the folder `from` for a script.
+/// The path that `require` takes in the folder `from` for a script: with its extension.
 fn asked_as(from: &Path, script: &Path) -> String {
-    let script = script.with_extension("");
     let from: Vec<_> = from.components().collect();
     let to: Vec<_> = script.components().collect();
     let same = from.iter().zip(&to).take_while(|(a, b)| a == b).count();

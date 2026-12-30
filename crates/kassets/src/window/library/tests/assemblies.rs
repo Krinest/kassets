@@ -32,7 +32,7 @@ impl Maker for Placer {
             .filter_map(|line| line.strip_prefix("-- places "));
         let placed = lines.filter_map(|said| {
             let (what, times) = said.rsplit_once(' ')?;
-            let path = what.ends_with(".luau").then(|| PathBuf::from(what));
+            let path = what.ends_with(".kasset").then(|| PathBuf::from(what));
             let name = match &path {
                 Some(path) => path.file_stem()?.to_string_lossy().into_owned(),
                 None => what.to_owned(),
@@ -70,24 +70,24 @@ fn script(places: &[&str]) -> String {
     text
 }
 
-const TROLLEY: &str = "carts/trolley.luau";
-const WHEEL: &str = "parts/wheel.luau";
-const HUB: &str = "parts/hub.luau";
+const TROLLEY: &str = "carts/trolley.kasset";
+const WHEEL: &str = "parts/wheel.kasset";
+const HUB: &str = "parts/hub.kasset";
 
 /// A trolley of four wheels, a handle made in its own script, a pallet and a hub; each wheel has its
 /// hub.
 fn trolley() -> Vec<(&'static str, String)> {
     let trolley = [
-        "parts/wheel.luau 4",
+        "parts/wheel.kasset 4",
         "handle 1",
-        "pallet.luau 1",
-        "parts/hub.luau 1",
+        "pallet.kasset 1",
+        "parts/hub.kasset 1",
     ];
     vec![
         (TROLLEY, script(&trolley)),
-        (WHEEL, script(&["parts/hub.luau 1"])),
+        (WHEEL, script(&["parts/hub.kasset 1"])),
         (HUB, script(&[])),
-        ("pallet.luau", script(&[])),
+        ("pallet.kasset", script(&[])),
     ]
 }
 
@@ -179,7 +179,7 @@ fn a_model_that_places_others_says_which_ones(cx: &mut TestAppContext) {
     bench.press("g");
 
     // With another model of the same name, the folder stays, and the line goes after it.
-    let other = folder.join("old/trolley.luau");
+    let other = folder.join("old/trolley.kasset");
     fs::create_dir_all(other.parent().unwrap()).unwrap();
     fs::write(&other, script(&[])).unwrap();
     bench.changed(&came(&other));
@@ -203,7 +203,7 @@ fn the_tooltip_says_how_many_of_each(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_assemblies_are_over_the_categories(cx: &mut TestAppContext) {
-    let files = [(HUB, script(&[])), ("pallet.luau", script(&[]))];
+    let files = [(HUB, script(&[])), ("pallet.kasset", script(&[]))];
     let (mut bench, folder) = opened(&files, None, cx);
     // Only when there is one.
     assert!(!bench.sees("column-assemblies"));
@@ -234,18 +234,18 @@ fn the_assemblies_are_over_the_categories(cx: &mut TestAppContext) {
 fn the_list_shows_the_kind_that_is_said(cx: &mut TestAppContext) {
     // An assembly that places nothing with its own settings, and an asset that places two wheels.
     let files = [
-        ("yard.luau", format!("{}\n-- kind assembly", script(&[]))),
+        ("yard.kasset", format!("{}\n-- kind assembly", script(&[]))),
         (
-            "crate.luau",
-            format!("{}\n-- kind asset", script(&["parts/wheel.luau 2"])),
+            "crate.kasset",
+            format!("{}\n-- kind asset", script(&["parts/wheel.kasset 2"])),
         ),
         (WHEEL, script(&[])),
     ];
     let (mut bench, folder) = opened(&files, None, cx);
-    bench.knows(&folder.join("crate.luau"));
+    bench.knows(&folder.join("crate.kasset"));
     bench.knows(&folder.join(WHEEL));
     // What is placed is still said, from the reading.
-    assert_eq!(bench.placed_line(&folder, "crate.luau"), "wheel");
+    assert_eq!(bench.placed_line(&folder, "crate.kasset"), "wheel");
 
     assert!(bench.sees("column-assemblies"));
     assert_eq!(bench.read(|library| library.rows.counts().assemblies), 1);
@@ -310,7 +310,7 @@ fn the_line_goes_when_the_script_places_nothing_any_more(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn an_open_model_says_what_uses_it(cx: &mut TestAppContext) {
     let mut files = trolley();
-    files.push(("cart.luau", format!("{}\n{UNREADABLE}", a_box("1"))));
+    files.push(("cart.kasset", format!("{}\n{UNREADABLE}", a_box("1"))));
     let (mut bench, folder) = opened(&files, None, cx);
     bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();

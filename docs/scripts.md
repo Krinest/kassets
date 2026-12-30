@@ -13,7 +13,7 @@ shows such a model](window.md#a-model-made-by-a-script), changes [its settings](
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
 file without a script is still read, looked at and changed as today.
 
-[`shelf.luau`](scripts/shelf.luau), whole:
+[`shelf.kasset`](scripts/shelf.kasset), whole:
 
 ```lua
 --!strict
@@ -46,13 +46,13 @@ return ka.model({
 })
 ```
 
-The demo chair is [`chair.luau`](scripts/chair.luau), which uses [`caster.luau`](scripts/caster.luau).
+The demo chair is [`chair.kasset`](scripts/chair.kasset), which uses [`caster.kasset`](scripts/caster.kasset).
 
 ## Words
 
 | Word | Meaning |
 |---|---|
-| Script | A `.luau` file that makes a model |
+| Script | A `.kasset` file, which makes a model. A `.luau` file is a helper, which serves the scripts |
 | Setting | What a script lets one choose: a width, with or without armrests |
 | Model | What a script makes, or what a file holds |
 | Part | A piece of the model that has a name. As today |
@@ -69,8 +69,8 @@ The demo chair is [`chair.luau`](scripts/chair.luau), which uses [`caster.luau`]
 ## The files
 
 ```text
-furniture/chair.luau                      the script, and the model
-furniture/caster.luau                     a script it uses, and a model too
+furniture/chair.kasset                      the script, and the model
+furniture/caster.kasset                     a script it uses, and a model too
 furniture/textures/fabric_basecolor.png
 furniture/chair.glb                       an export
 kassets/variants/meeting-room-4k2p.toml   as today
@@ -83,27 +83,32 @@ kassets/exports/chair-9d1c.toml           what chair.glb was made from
 has a script, those that none made are apart, in [`Files`](window.md#the-files). Without a script, the files are the
 models.
 
-- **It is a model when its text calls `ka.model`**, outside of comments and strings, unless it gives back a table
-  or a function that it made itself: `return { … }`, or `return M` with `local M = { … }`; `return function(…) … end`,
-  or `return make` with `local function make(…)` or `local make = function(…)`. A name that is given something else
-  too, wherever it is in the script, does not count.
-- **It is one too when it ends with a call to what another script gives**, and that one calls `ka.model`, or asks for
-  one that does: see [a model given through a module](#a-model-given-through-a-module).
-- Other `.luau` files are helpers: they are used by scripts, and are not listed. `ka validate` names them.
-- In doubt, a script that calls `ka.model` is a model: one too many is seen, one that is left out is not.
-- The texts are read, in the background, 1 MiB at most for each; nothing is run for it.
-- Put aside: an extension of its own (`.ka.luau`: editors and `require` would have to be taught), a folder
-  for scripts (away from their textures), a first line to write (one forgets it).
+- **A model is a `.kasset` file**, and a `.kasset` file is a model: the extension alone says it, and no text is
+  read for it. Its text is Luau, which ends with `return ka.model({ … })`, or with what gives a model.
+- **A helper is a `.luau` file**: what scripts share, which gives no model. It is not listed. `ka validate` names
+  them.
+- `chair.kasset` and `chair.luau` side by side are a model and a helper: one line in the list, no conflict.
+- **A `.luau` file that ends with `return ka.model(…)` is said**, and never read as a model: the folder says it
+  once in [its notes](window.md#checking-the-project), `ka validate` and `ka search` say it as a warning, and a command
+  given one stops with `rename it to chair.kasset`. Kassets renames nothing. [Moving a project of
+  before](moving-to-kasset.md) says what to do.
+- A `.kassets` file is said too, with the right name.
+- Put aside: a model told by its text (the rules grew with each way to write one, and some were never told), an
+  extension that ends in `.luau` (`.ka.luau`: the helpers and the models could not be told apart by their name),
+  a folder for scripts (away from their textures), a first line to write (one forgets it).
 
 **A script uses another** with the `require` of Luau, by a path from its own folder:
 
 ```lua
-local caster = require("./caster")
+local caster = require("./caster.kasset")
 local wheels = caster:make({ wheel = s.wheel, detail = s.detail })
 ```
 
-- The path is written with `./` or `../`, `.luau` may be left out, and it stays in the project. No alias, no `.luaurc`: read by nobody, it
-  would change what a path means.
+- The path is written with `./` or `../`, and it stays in the project. **A model is asked for with its extension**:
+  `require("./caster.kasset")`. Without one, `require("./common")` is the helper `common.luau`, never a model:
+  when there is no `common.luau` and there is a `common.kasset`, the error says to write
+  `require("./common.kasset")`. No alias, no `.luaurc`: read by nobody, it would change what a path means.
+- A `.kasset` that is asked for and gives no model is an error, on the line where it ends.
 - What another script gives is a model: `:make` takes settings and gives its part, as many times as wanted. It takes
   [one of its variants](assemblies.md#with-settings-a-variant-or-a-file) too, by its file:
   `caster:make({}, { variant = "worn-7c1e" })`.
@@ -119,33 +124,28 @@ picture that is not there is an error, on the line of its material, with the nam
 
 #### A model given through a module
 
-What the models of a project share may be in a module, which gives them:
+What the models of a project share may be in a helper, which gives them:
 
 ```lua
--- common.luau: a helper, as it gives a table
+-- common.luau: a helper, as its name says
 local M = {}
 function M.model(make)
 	return ka.model({ version = 1, make = make })
 end
 return M
 
--- stool.luau: a model
+-- stool.kasset: a model, as its name says
 local common = require("./common")
 return common.model(function()
 	return ka.part("stool", { ka.box(0.4, 0.45, 0.4) })
 end)
 ```
 
-- A module may give the one function that makes its models: it is a helper too, and `return require("./kit")("crate")`
-  is a model.
-- The call may be `require("./common").model(…)`, and its function or what it gave may be kept in a name first:
-  `local stool = common.model(…)`, then `return stool`.
-- A call to the `:make` of a model gives a part: a script that ends so is a helper.
-- A module out of the project, or over 1 MiB, is not read, and neither are more than 100 for one script.
-- When a module changes, the scripts that use it are told again.
-- **What a text does not tell is not guessed**: a module whose path is made while it runs, a function of the script
-  that calls the module for it, a `return` that chooses with `if`. Such a script is taken for a helper: `ka validate`
-  names it, and `ka inspect` still reads it. Ending with the call is enough to have it listed.
+- A `.kasset` gives the model that it ends with, wherever it was made: by a helper, or by another `.kasset`,
+  `return require("./stool.kasset")`. Nothing of its text is read to list it.
+- A call to the `:make` of a model gives a part: a `.kasset` that ends so gives no model, which is an error on the
+  line where it ends.
+- When a helper changes, the scripts that use it are told again.
 
 ### An export, and what it was made from
 
@@ -154,15 +154,15 @@ Each export has a file of its own, as a variant has: its record. Two people who 
 ```toml
 version = 1
 file = "furniture/chair-meeting-room.glb"
-script = "furniture/chair.luau"
+script = "furniture/chair.kasset"
 variant = "meeting-room-4k2p"
 detail = "fine"
 made = "5b1e…"
 content = "c07a…"
 size = 48212
 sources = [
-  "furniture/caster.luau",
-  "furniture/chair.luau",
+  "furniture/caster.kasset",
+  "furniture/chair.kasset",
   "furniture/textures/fabric_basecolor.png",
 ]
 
@@ -195,7 +195,7 @@ says is not exported again until Kassets is updated.
   never looked for went in nothing.
 - `made` is the same on another machine: it holds no whole path. The name of a variant does not count, only
   what it changes. When Git changes the ends of the lines of a script on another system, it is another file, and
-  its exports are out of date there: `*.luau text eol=lf` in `.gitattributes` avoids it.
+  its exports are out of date there: `*.kasset text eol=lf` and `*.luau text eol=lf` in `.gitattributes` avoid it.
 - Two things are not seen: a texture of a variant that is out of the project, which is said when it is
   exported, and a link of the project that now leads to another file.
 - **It is never written again by itself.** It is said, and one click or `ka export --all` does it.
@@ -265,7 +265,8 @@ two. What is done is done in the order it is written.
 
 | Parts and materials | |
 |---|---|
-| `ka.model({ version, settings, kind, picture, make })` | The model. `make` takes the settings and gives one part. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it, `ka validate` judges it, and a GLB or an FBX is written in it, with the picture of its distances beside. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
+| `ka.model({ version, settings, kind, standalone, motions, clips, picture, make })` | The model. `make` takes the settings and gives one part. `motions` are [its movements](movements.md), in their order. `clips = "file"` writes them as [the clips of its GLB or its FBX](movements.md#the-clips-of-an-export) when it is exported: without it, none is written. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `standalone = true` says that it is [of use alone](assemblies.md#what-a-script-says-it-is) though others place it. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it, `ka validate` judges it, and a GLB or an FBX is written in it, with the picture of its distances beside. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
+| `ka.motion(name, setting, from, to, { seconds })` | [A movement](movements.md): the setting, a length, an angle or a number, goes evenly from one value to the other in so many seconds, and only the places of the parts change |
 | `ka.part(name, list, { apart })` | A part, and what it holds: shapes and parts. `apart = 0.03` is how far, in metres, a piece of it, or of what it holds, may be [from the nearest one](kassets-toml.md#pieces-that-touch-nothing), where the project has a limit `apart`: a wheel with its play. A copy says the same, and no export does |
 | `ka.point(name)` | A part that holds nothing: a place to attach something to |
 | `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it |
@@ -342,7 +343,7 @@ nor `~`, which [the path of a part](changes.md) is written with.
 
 A part turns around its pivot, the origin it was made around. To judge how a setting moves the model,
 [the window plays it](window.md#playing-a-setting): from its `min` to its `max` and back, until it is
-stopped. The script says nothing more. [`barrier.luau`](scripts/barrier.luau), whole:
+stopped. The script says nothing more. [`barrier.kasset`](scripts/barrier.kasset), whole:
 
 ```lua
 --!strict
@@ -376,6 +377,8 @@ return ka.model({
 
 - **A part that stays level is turned back as much**, inside the one that turns: the sign hangs from the end
   of the arm, and is turned the other way.
+- **A movement that the script declares**, [`ka.motion`](movements.md), is noted once, to be played and exported
+  without the script.
 - How long a movement takes in a game is said by the game: the window takes 2 seconds each way, slow at both
   ends, and keeps nothing of it.
 
@@ -591,7 +594,7 @@ to know that the model is no longer the right one.
 
 ### The demo chair
 
-[`chair.luau`](scripts/chair.luau) and [`caster.luau`](scripts/caster.luau) make the chair of
+[`chair.kasset`](scripts/chair.kasset) and [`caster.kasset`](scripts/caster.kasset) make the chair of
 `assets/demo`, with the same names of parts, that is made today by [`build.py`](../assets/demo/build.py).
 Ten settings:
 
@@ -607,7 +610,7 @@ cuts round things a little otherwise. The tests also run the three scripts of th
 lowest and at its highest. The CI checks those scripts, and those that `ka api` shows, against [its
 types](#in-an-editor), in strict mode.
 
-[`corner.luau`](../assets/demo/corner/corner.luau) puts that chair in a corner to read in: it is the example of an
+[`corner.kasset`](../assets/demo/corner/corner.kasset) puts that chair in a corner to read in: it is the example of an
 [assembly](assemblies.md).
 
 ## Closed in
@@ -725,7 +728,7 @@ A variant holds both, and only what differs:
 ```toml
 version = 1
 name = "Meeting room"
-model = "furniture/chair.luau"
+model = "furniture/chair.kasset"
 content = "1f0b…"
 
 [settings]
@@ -889,7 +892,7 @@ instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s ther
 | Command | |
 |---|---|
 | `ka api [name] [--json \| --luau]` | The functions: all of them in one page, one with an example, or the types for an editor |
-| `ka new <file.luau>` | A script that runs, with one setting and one part |
+| `ka new <file.kasset>` | A script that runs, with one setting and one part |
 | `ka inspect <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file, with the settings, their limits and the exports |
 | `ka render <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file |
 | `ka validate <script or folder> [--trust]` | Runs it as written, then each setting at its limits, each choice and each switch, one at a time |
@@ -907,19 +910,19 @@ types are made from it, so none can say something else.
 
 ```text
 ka api                                              what exists, in one page
-ka new chair.luau                                   a script that runs
-ka render chair.luau --output chair.png             what it looks like
-ka render chair.luau --set arms=false --output …    the same without armrests
-ka render chair.luau --set arms=false --beside chair.luau --output …
+ka new chair.kasset                                 a script that runs
+ka render chair.kasset --output chair.png           what it looks like
+ka render chair.kasset --set arms=false --output …  the same without armrests
+ka render chair.kasset --set arms=false --beside chair.kasset --output …
                                                     without them, beside the chair as it is written
-ka validate chair.luau                              all its limits
-ka export chair.luau --to chair.glb
+ka validate chair.kasset                            all its limits
+ka export chair.kasset --to chair.glb
 ```
 
 An error says the file, the line, what is wrong and what may be right:
 
 ```text
-error: chair.luau:78: there is no setting "widht": "width"?
+error: chair.kasset:78: there is no setting "widht": "width"?
 ```
 
 Under `--json` it has `line` and `file`. The code is 1, as for a file that cannot be shown. A value of `--set` that
@@ -932,12 +935,24 @@ complete the names:
 
 ```
 ka api --luau >ka.d.luau
-luau-lsp analyze --platform=standard --definitions=ka.d.luau chair.luau
+luau-lsp analyze --platform=standard --definitions=ka.d.luau common.luau
 ```
 
 [`luau-lsp`](https://github.com/JohnnyMorganz/luau-lsp) works in several editors. There, the file goes in
 the setting `luau-lsp.types.definitionFiles`, and `luau-lsp.platform.type` is `standard`. The file is written
 again after an update of Kassets. A script needs none of it, and Kassets reads neither.
+
+**A `.kasset` is Luau under another name**, and the tools only know `.luau` by themselves. `ka new` writes nothing
+for them: two lines do it, once for a project.
+
+- In VS Code, `.vscode/settings.json` gives it the language of Luau: `"files.associations": { "*.kasset": "luau" }`.
+- On GitHub, `.gitattributes` colours it as Luau: `*.kasset linguist-language=Luau`, with
+  `*.kasset text eol=lf` for [its exports](#an-export-and-what-it-was-made-from).
+
+What the tools of Luau do not do with it, as `luau-lsp` 1.71.0 does: `luau-lsp analyze chair.kasset` refuses to open
+the file, and `require("./chair.kasset")` is an `Unknown require` for it, as it looks for `chair.kasset.luau`. The
+types of what a model gives through `require` are so unknown to it: Kassets knows them when it runs. What an editor
+does with `files.associations` beside it was not tried.
 
 What a value may be has a name, for the functions one writes: `Shape`, `Part`, `Thing` (one or the other),
 `Material`, `Setting`, `Model`, `Colour`, `Path`, `Point`, `Way`, `Ring`, `Axis`, `Detail`, `Settings` (what
@@ -1065,7 +1080,7 @@ model. The corners at the same place are one, the normals and the places on the 
 bytes each time.
 
 - **A place is a move, a turn and a size** (`Lcl Translation` in centimetres, `Lcl Rotation` in degrees around
-  X, then Y, then Z, `Lcl Scaling`). A mirror is one negative size; half a turn is a turn, not two negative sizes.
+  X, then Y, then Z, `Lcl Scaling`). A mirror is one negative size; half a turn is a turn, not two negative sizes, as in a GLB.
   A part that is sheared by more than a tenth of a millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
 - **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
 - **The colours of the corners are in sRGB**, in one layer for the mesh: a surface that has none is white there.
@@ -1131,8 +1146,8 @@ were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
 2. **What did not change is not made again**: a picture whose file is the same, by its real path, its date and its
    size, is neither read, nor decoded, nor sent to the card again, as long as a model that has it is there. It
    leaves with the last of them.
-3. **What is known to change is not computed during the gesture**: the small pictures, the masks of the layers
-   and how far each piece is from the others wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
+3. **What is known to change is not computed during the gesture**: the small pictures, the masks of the layers,
+   what is checked and measured of the model, and how far each piece is from the others wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
    and the others come over the images that follow.
 4. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
    shape: a wheel does not change when the back leans. `:warp` is left out, as its function cannot be

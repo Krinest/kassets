@@ -32,6 +32,7 @@ mod lines;
 mod looks;
 mod made_of;
 mod marks;
+mod motions;
 mod nothing_lost;
 mod panel;
 mod pixels;
@@ -681,6 +682,7 @@ fn a_box(folder: &Folder) -> Ready {
         model: Arc::new(reading.model),
         spent: Default::default(),
         gaps_wait: false,
+        judging: None,
     }
 }
 

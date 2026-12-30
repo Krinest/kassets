@@ -1,0 +1,230 @@
+# Movements
+
+A script **declares** the movements of its model: one setting goes from a value to another in so many seconds, and
+only moves parts. Kassets never guesses one. Its places are noted once, at a few values of the setting; what plays
+it then needs the script no more: a door is dragged in a large assembly, and two parts turn, where the whole script
+would run again for each pose. This page says how it is written, what is refused, how the places are noted, and
+what waits.
+
+Of it are built: the declaration, the noting with its checks, [`ka inspect`](cli.md#inspect),
+[`ka validate`](cli.md#validate), [what plays a moment](#a-moment-without-the-script) on the card, [the
+window](window.md#the-movements), which plays them and shows them under a hand on their setting, [the clips of a
+GLB and of an FBX](#the-clips-of-an-export) and [a moment drawn](#on-the-command-line) by `ka render`.
+
+| Question | Answer |
+|---|---|
+| Who says it | [The script](#how-it-is-written), in `motions` of `ka.model`. A setting that the window [plays](window.md#playing-a-setting) is no movement |
+| What goes | One setting, a length, an angle or a number, evenly from one value to the other in the time said |
+| What may change | [The places of the parts](#what-is-refused), and nothing else, to the last bit |
+| How it is noted | [The script is run](#how-the-places-are-noted) at even values, then where a straight line between two moments leaves the way of a part by more than 1 mm |
+| What is noted | The moments in seconds, and for each part that moves its place relative to what holds it: move, turn, size |
+| Who reads a moment | One function, `Noted::at`, for the window, the command line and the exports |
+| Where it is written | [In the GLB or the FBX](#the-clips-of-an-export), an animation under its name, when the script says `clips = "file"`. Nowhere without it |
+| What it costs | Some twenty runs of the script for a hinge, more for a crank. Only when it is asked |
+
+## How it is written
+
+[`ka.motion`](scripts.md#the-functions)`(name, setting, from, to, { seconds })`, in `motions` of `ka.model`:
+
+```lua
+return ka.model({
+	version = 1,
+	settings = { ka.angle("open", 0, { min = 0, max = 110 }) },
+	motions = {
+		ka.motion("open", "open", 0, 110, { seconds = 1.5 }),
+		ka.motion("close", "open", 110, 0, { seconds = 1 }),
+	},
+	make = function(s) --[[ the door is a part, turned by s.open ]] end,
+})
+```
+
+- **The setting goes evenly** from `from` to `to`. An easing, or a leaf that starts later, is written by the script
+  from the value of the setting: the second leaf of a gate turns by `math.max(s.open * 2 - 1, 0) * 90`.
+- The names are those of the settings in form, each once in a model. A movement may have the name of its setting.
+- Their order is that of the script.
+- **What the model is at rest is what its settings say**, as without movements: a movement changes nothing of it.
+- **An assembly does not copy the movements of what it places.** Its own settings may move them, given to `:make`,
+  and it declares its own.
+
+## What is refused
+
+When the script runs, each mistake is a sentence of [the table of the functions](scripts.md#the-functions), as for the
+others: `seconds` from 0.001 to 3600, two ends that differ, a setting that the model has and that is a number, both ends
+within its limits, a name once.
+
+```text
+the movement "open" reaches 120, and "open" goes from 0 to 90
+the movement "on" goes along "lit", a switch: a movement goes along a length, an angle or a number
+```
+
+**When it is noted, only places change.** The parts, their names, their order and who holds whom, their meshes, their
+materials and what they carry are the same at each value as at rest, to the last bit. The first that is not stops it,
+with the value where it is seen:
+
+```text
+the movement open changes the shape of frame/lock at open = 22.5
+the movement open makes frame/bolt come at open = 67.5
+the movement open renames frame/lock as lock_open at open = 67.5
+```
+
+So a door is a part that is turned, `door:turn("y", -s.open)`, and not a shape that is: the shape of a part is made
+around its pivot and stays, as in [a setting that moves](scripts.md#a-setting-that-moves). A part that is placed twice,
+the two leaves of a gate, moves as the others, each its own way and at its own time. A lamp that changes its material
+on the way is refused too: [it is out of a movement](#what-waits).
+
+## How the places are noted
+
+The script is run at values of the setting, the others as they are asked: with `--set` and `--variant` too.
+
+1. **At five even moments first**, the ends among them.
+2. **Between two moments, three looks**, at 1/e, a half and 1/√2 of the way. At each, the place that a straight line
+   between the two moments gives, turned by the shortest way, is compared with the place that the script gives
+   there. When a corner of the box of a part, or its pivot for one that shows nothing, is more than **1 mm** away, the
+   three looks become moments, and each of the four ways between them is looked at the same way.
+3. **A part turns by less than half a turn between two moments**: by the shortest way, it would turn the other way.
+
+The box, and not the angle alone: what is seen to leave its way is the far end of a long leaf, and an arm two metres
+long that is a hundredth of a degree off is 0.35 mm off at its end. 1 mm is as far as a round shape of the light
+detail is from its true curve: a place is never further from its way than such a curve is from itself.
+A part that turns around its own pivot at an even speed is exact between any two moments; a hinge needs no more than
+the first five. A crank, whose pivot goes round, needs one about every 9 degrees for 30 cm.
+
+**A wheel of three turns makes three turns.** From the place alone, 0 and 360 degrees are one: at even moments a turn
+a moment, nothing would be seen. A part that makes whole turns between two moments is back where it was at both, and
+seen at a look unless its turns times each of 1/e, 1/2 and 1/√2 are whole numbers too, to a hundredth of a turn: the
+least number of turns that does so is 6,108, in one quarter of the movement. One that turns fast enough to hide does not
+fit in 1,000 moments anyway. These numbers are not even shares of one another, which is why they were taken: 0.3, 0.5
+and 0.7 are all whole for 10 turns.
+
+**A bound**, with a sentence. 1,000 moments at most: one that turns too fast for it is refused, never noted with turns
+that are lost. A part whose way jumps, as an `if` on the setting does, is said too. 60 seconds of runs at most.
+
+```text
+the movement fast moves cart/wheel too fast to be noted: more than 1000 moments at turns = 3.9
+the movement open makes frame/lid jump at open = 45
+```
+
+**What is noted**, in the form that a clip of a GLB takes: the moments in seconds, from 0 to the length of the
+movement, with the value of the setting at each; and for each part that moves, its place relative to the part that
+holds it: a translation, a turn as a quaternion, and a size, written once when it does not change. Each turn is on the
+side of the one before, so that no reader goes the long way. `Noted::at` gives the place of each part that moves at any
+time, between the two moments around it: a straight line, and a turn by the shortest way. The other parts are where
+the model has them. It reads two parts out of hundreds sixty times a second without a thought.
+
+**It costs runs of the script**: three for each way between two moments, five at first. It is never done where nobody
+asks; a model that is read says only which movements it declares, checked as above. It can be stopped as any run,
+and what it gives is kept by whoever asked for it.
+
+## On the command line
+
+[`ka inspect`](cli.md#inspect) lists the movements, with their setting, both ends and how long, in the text and in
+`--json`. With `--motions`, it notes them: the parts that each moves and how many moments, or why it is refused.
+
+```text
+movements (2)
+  open   open from 0 to 110  1.5 s  1 part in 5 moments
+  close  open from 110 to 0  1 s    1 part in 5 moments
+```
+
+[`ka validate`](cli.md#validate) notes each one of the script as written. One that is refused is an error of the model,
+`motion_refused`.
+
+[`ka render`](cli.md#a-moment-of-a-movement) draws a moment: `ka render door.kasset --motion open --at 0.7`, in seconds
+from its start. The model is put at the places that are noted, by `Noted::at`, and drawn as one at rest is, with the
+same light: the picture is that of the script run at that value, within what the noting allows. A name that the script
+does not declare proposes the nearest, a time out of the movement says how long it is, and `--json` says the moment.
+
+## The clips of an export
+
+**An export writes the movements when the script asks for them**, with `clips = "file"` in `ka.model`, beside
+`motions`. Many models have movements only to be followed in the window, and an engine moves them by its own code:
+without the word, the file is the same, to the byte, as without movements, nothing is noted, and the text of
+[`ka export`](cli.md#export) says it in one line, with the word to write. `clips` without a movement, or another word,
+is a mistake of the table of the functions, as any other.
+
+```text
+$ ka export door.kasset
+door.glb: written, kassets/exports/door-3f2a.toml says it
+its movements are not written: clips = "file" in ka.model writes them in the file
+```
+
+- **In a GLB**: one animation for each movement, under its name, in the order of the script. The keys are the noted
+  moments, `LINEAR`: a straight line between two of them, and a turn by the shortest way, as `Noted::at` reads them.
+  A channel is written only for what changes, by more than a millionth, a translation, a rotation, or a scale; the
+  channels of one movement share their list of times. The same script gives the same bytes.
+- **In an FBX**: one animation stack for each movement, under its name, in the order of the script, with one layer.
+  Its start is 0 and its end the length of the movement, exact in the ticks of an FBX, as each key is. A part has a
+  curve node for its move, its turn or its size when one of them is anywhere other than where the file has it at rest,
+  and three curves in it, along X, Y and Z, of straight lines between their keys. All the curves of a movement share
+  their keys. The other objects of the file, and their numbers, are those of a file without clips.
+  Read in Blender 5.3 and in Unity 6000.7, where each stack is a clip under its name, at 30 images a second.
+  Unity keeps fewer keys of a turn on three axes by its own settings (`Anim. Compression`): up to half a degree away.
+- **A turn in an FBX is three angles**, around X, then Y, then Z, in degrees, and a straight line between two keys of
+  angles is not the shortest way of a turn. The keys are the noted moments, and more between two of them where a
+  corner of the box of a part, or its pivot for one that shows nothing, would be more than **0.1 mm** away from where
+  `Noted::at` puts it, in the space of the model, held parts too: a tenth of what the noting allows, looked at in eight
+  even steps between two keys. A millionth of the distance from the origin of the model is let through beside: the
+  turns are noted in 32 bits, whose last ones are a tenth of a millimetre at a kilometre. A part that turns around X, Y or Z alone, as most hinges and wheels do, needs no more
+  than the moments; a turn on three axes some more. The angles of a key go on from those of the key before, by whole turns too: a wheel that turns three times goes to
+  1080 degrees, and nothing flips by half a turn near a quarter turn around Y, where only the angle around Z is kept
+  from the key before. More than 100,000 keys refuse the movement, with a sentence: it is never written with turns that
+  are not its own.
+- **The model in the file is at rest**, as without clips. In a GLB, the nodes that move say their places as a move, a
+  turn and a size, which glTF asks of them, and give the same model; in an FBX, nothing of the model changes, to the
+  byte. A clip starts where its movement starts.
+- **What is exported is what is played**: the clip of a GLB read again and `Noted::at` give the same place at any
+  time, to 1e-5 in each number of its matrix, a hundredth of a millimetre for a part a few metres away: what an `f32`
+  and a turn by the shortest way allow. In an FBX, to the 0.1 mm above.
+- **A clip moves the node that is written**: a part that a variant hides is not there, and neither is its track; the
+  meshes of [one picture](one-picture.md) and two parts of one name move as the others.
+- The settings of the export count: `--set`, `--variant`, `--detail`, `--all`, and the model as it is asked is the rest
+  that each clip moves from. `clips` is in the text of the script: the record of the export says it already.
+- **A movement that is refused refuses the export**, with its sentence, `motion_refused`, and the code 1: nothing is
+  written, and a file of before stays whole.
+- **An assembly does not write the movements of what it places**, and says how many are left out, once for each
+  model.
+
+## A moment without the script
+
+What the window plays is made of two things.
+
+**The loader notes the movements of the model that is shown**, when it is asked to: once the model rests, at once
+in a tab and after a second in the list, or when one of them is asked to be played. It runs on a thread of its own, one
+movement after the other, with the settings as they are, and lets the models that are looked at run first. It
+leaves at once when anything else is asked of it: a model, a hand on a setting, a stop; the movement it was on waits
+to be asked again. Each movement of a model is then **waiting**, **on its way**, **noted**, or **refused**, with its
+sentence, which it keeps.
+
+- **The model as it was asked is where a movement starts from.** A setting of the movement that is not at its
+  default is the rest all the same: the noted places are of the parts that move, relative to what holds them, and
+  the others are those of the model.
+- **What was noted is kept with the model** as long as its script, what it reads and its other settings are the
+  same. The value of the setting of the movement does not count while it is between the ends of the movement: a door
+  left half open is not noted again. Past an end it does, for a part that moves only there would be shown where
+  another value has it. Another value of another setting is another model, noted again.
+
+**A scene takes the places of a moment** (`Scene::pose`): the parts that the movement moves, from `Noted::at`, and
+all that they hold, are put where they are in the model, and only their places are written for the card, 96 bytes
+for each of their pieces. Nothing is laid out, sent or freed, and nothing that an image does is in proportion to the
+triangles. With them follow what reads a place: where each piece is drawn, its middle, by which glass is sorted, its
+corners, by which it is picked and outlined, whether it is mirrored, the zones drawn on it, and the place of each part
+for the points and the pivot over the picture (`Scene::moved`). `Scene::rest` puts back the places of the model, to
+the byte.
+
+- **The ball and the ground** of the scene are those of all that the movement reaches, from its first moment: the
+  box of the model, and that of the pieces that move at each noted moment. They grow, rarely, when what is between two
+  moments reaches further. So the light, its shadows on the ground and the near side of the camera do not move with
+  each image; at rest they are those of the model again. The ground that the window gives goes on being its own.
+- **The light** is drawn again at each moment: from one direction of four while the scene is held, as under a hand,
+  from a few for a very large model; then the exact one once it is let go.
+- **What waits for the hand to rest**: the masks of the layers on the edges and in the hollows, which are looked for
+  again for the moment where it stops, and are those of the model again at rest; how far the pieces are from each
+  other, which the window measures on the model. The patches of a layer keep the size of the model at rest.
+
+## What waits
+
+- A material that changes on the way, as a lamp that flashes while a gate opens: it is refused, and stays out of a
+  movement, as the issue says.
+
+Left to settle, from the issue: the movements beside the model, in files of their own, and how they are named; and
+whether `ka validate` says which parts go through each other on the way.

@@ -9,6 +9,7 @@ use kassets_core::changes::text::read_zone;
 use kassets_core::changes::{Changes, Choices, Given, Known, Places};
 use kassets_core::layout;
 use kassets_core::made_of::{MadeOf, ModelKind};
+use kassets_core::motions::Motion;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
@@ -16,7 +17,7 @@ use kassets_core::variants::Variant;
 use kassets_core::{Folder, Limits, Reading};
 use kassets_script::{Chosen, Lines, Sleeping};
 
-use crate::inspect::{open, read};
+use crate::inspect::{not_misnamed, open, read};
 use crate::output::{self, Failure};
 use crate::script::Script;
 use crate::variants;
@@ -206,12 +207,20 @@ pub struct Opened {
     pub made_of: MadeOf,
     /// What the script says its model is. None for a file, and for a script that says nothing.
     pub kind: Option<ModelKind>,
+    /// Whether the script says that its model is of use alone. A file says nothing.
+    pub standalone: bool,
     /// What the script asks of its one picture. None for a file, and for a script that asks none.
     pub picture: Option<layout::Asked>,
     /// The settings that share that picture.
     pub sharing: Vec<BTreeMap<String, Given>>,
     /// What the materials of a script give the engine, by their keys.
     pub numbers: BTreeMap<String, f32>,
+    /// The movements that a script declares, in its order.
+    pub motions: Vec<Motion>,
+    /// Whether the script asks for them as clips in the file of its model.
+    pub clips: bool,
+    /// What a script was run with. None for a file.
+    pub run_with: Option<kassets_script::Asked>,
     /// The images that a script lays with `:sign`, by the materials of their faces.
     pub signs: layout::Signs,
 }
@@ -226,6 +235,10 @@ impl Opened {
 impl Asked<'_> {
     /// What is not right in the changes is said on the error output, and is no failure.
     pub fn open(&self, limits: &Limits) -> Result<Opened, Failure> {
+        // Before what is asked: of a helper, it would be said as of a file.
+        if !is_script(self.model) {
+            not_misnamed(self.model)?;
+        }
         self.making.check(self.model)?;
         if is_script(self.model) {
             return self.open_script(&Script::named(self.model, self.folder)?);
@@ -248,9 +261,13 @@ impl Asked<'_> {
             lines: None,
             made_of: MadeOf::default(),
             kind: None,
+            standalone: false,
             picture: None,
             sharing: Vec::new(),
             numbers: BTreeMap::new(),
+            motions: Vec::new(),
+            clips: false,
+            run_with: None,
             signs: layout::Signs::new(),
         })
     }
@@ -269,6 +286,7 @@ impl Asked<'_> {
         };
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;
+        let run_with = Some(asked);
         for unmet in &made.unmet {
             self.warn(&unmet.to_string());
         }
@@ -288,9 +306,13 @@ impl Asked<'_> {
             lines: Some(made.lines),
             made_of: made.made_of,
             kind: made.kind,
+            standalone: made.standalone,
             picture: made.picture,
             sharing: made.sharing,
             numbers: made.numbers,
+            motions: made.motions,
+            clips: made.clips,
+            run_with,
             signs: made.signs,
         })
     }

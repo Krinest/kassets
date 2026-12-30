@@ -320,10 +320,10 @@ const FRONT: &str = "{ paint = [[0.3, 0.5, 0.05], [-0.3, 0.5, 0.05]], radius = 0
 #[test]
 fn a_zone_is_written_in_the_file() {
     let project = Project::new();
-    fs::write(project.path().join("plate.luau"), PLATE).unwrap();
-    project.keep("plate.luau", &zone("Front", FRONT, BLUE));
+    fs::write(project.path().join("plate.kasset"), PLATE).unwrap();
+    project.keep("plate.kasset", &zone("Front", FRONT, BLUE));
     for file in ["plate.glb", "plate.fbx"] {
-        project.done(&["export", "plate.luau", "--variant", "Zoned", "--to", file]);
+        project.done(&["export", "plate.kasset", "--variant", "Zoned", "--to", file]);
         let folder = Folder::open(project.path()).unwrap();
         let read = read_model(&folder, &folder.root().join(file), &Limits::default());
         let model = read.unwrap().model;
@@ -368,7 +368,7 @@ fn a_zone_is_written_in_the_file() {
 #[test]
 fn a_later_zone_is_over_an_earlier_one() {
     let project = Project::new();
-    fs::write(project.path().join("plate.luau"), PLATE).unwrap();
+    fs::write(project.path().join("plate.kasset"), PLATE).unwrap();
     let front = zone("Front", FRONT, GREEN);
     // One of the two triangles of the front.
     let half = zone(
@@ -376,18 +376,18 @@ fn a_later_zone_is_over_an_earlier_one() {
         "{ paint = [[0.3, 0.5, 0.05]], radius = 0.02 }",
         BLUE,
     );
-    project.keep("plate.luau", &[&*front, &*half].concat());
-    let found = project.inspect("plate.luau");
+    project.keep("plate.kasset", &[&*front, &*half].concat());
+    let found = project.inspect("plate.kasset");
     let expected = [("chair", 10), ("chair/Front", 1), ("chair/Half", 1)];
     assert_eq!(triangles(&found), expected);
-    let [left, right] = project.seen("plate.luau", "front");
+    let [left, right] = project.seen("plate.kasset", "front");
     assert!(left[0] + right[0] > 500 && left[1] + right[1] > 500);
 
     // The other way round, nothing is seen of the smaller one.
-    project.keep("plate.luau", &[&*half, &*front].concat());
-    let found = project.inspect("plate.luau");
+    project.keep("plate.kasset", &[&*half, &*front].concat());
+    let found = project.inspect("plate.kasset");
     assert_eq!(triangles(&found), [("chair", 10), ("chair/Front", 2)]);
-    let [left, right] = project.seen("plate.luau", "front");
+    let [left, right] = project.seen("plate.kasset", "front");
     assert_eq!((left[0], right[0]), (0, 0));
     assert!(left[1] > 500 && right[1] > 500);
 }
@@ -440,18 +440,23 @@ fn a_zone_is_made_from_a_place_that_is_typed() {
     refused("inspect", "chair.glb", none, "steps");
     refused("inspect", "chair.glb", "width=2", "goes with a script");
     // No record would say it.
-    fs::write(project.path().join("plate.luau"), PLATE).unwrap();
-    refused("export", "plate.luau", &typed, "the variant that holds it");
+    fs::write(project.path().join("plate.kasset"), PLATE).unwrap();
+    refused(
+        "export",
+        "plate.kasset",
+        &typed,
+        "the variant that holds it",
+    );
 }
 
 /// The place goes by the object that the script names, whatever the size it is made at.
 #[test]
 fn a_zone_lives_through_another_setting() {
     let project = Project::new();
-    fs::write(project.path().join("plate.luau"), PLATE).unwrap();
-    project.keep("plate.luau", &zone("Front", FRONT, BLUE));
+    fs::write(project.path().join("plate.kasset"), PLATE).unwrap();
+    project.keep("plate.kasset", &zone("Front", FRONT, BLUE));
     for width in ["width=0.8", "width=2"] {
-        let args = ["inspect", "plate.luau", "--variant", "Zoned", "--json"];
+        let args = ["inspect", "plate.kasset", "--variant", "Zoned", "--json"];
         let found = document(&project.done(&[&args[..], &["--set", width]].concat()));
         assert_eq!(triangles(&found), [("chair", 10), ("chair/Front", 2)]);
         assert_eq!(found["variants"][0]["lost"], json!([]));

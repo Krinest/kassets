@@ -15,7 +15,7 @@ use kassets_core::trials::Trials;
 use kassets_core::variants::{VARIANTS, Variant, Variants};
 use kassets_script::{Asked, Given, Made, Sleeping, Stop, choose};
 
-const BENCH: &str = "bench.luau";
+const BENCH: &str = "bench.kasset";
 
 const SCRIPT: &str = r##"
 local wood = ka.material("wood", { tint = "#cdb48a" })

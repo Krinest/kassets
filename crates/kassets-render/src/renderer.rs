@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable, bytes_of};
 use kassets_core::glam::{Mat4, Vec3};
@@ -10,13 +11,15 @@ use wgpu::util::DeviceExt;
 use crate::gpu::{with_memory, with_support};
 use crate::layers::{Kit, Layered};
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
+use crate::measure::{Stages, Watch};
 use crate::offscreen::{check_size, extent};
+use crate::packed::Packed;
 use crate::parts::Marks;
 use crate::pipelines::{
     ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT, Zones,
 };
-use crate::prepared::LookKind;
-use crate::scene::{Piece, Samplers, Sent, bind};
+use crate::prepared::{self, LookKind};
+use crate::scene::{OnCard, Piece, Samplers, Sent, Shape, bind};
 use crate::sending::{Stop, wait};
 use crate::studio::{self, SIDE};
 use crate::{
@@ -38,6 +41,10 @@ pub struct Renderer {
     target: Option<Target>,
     /// What was last beside a model.
     pub(crate) beside: Option<Companion>,
+    /// Only for what measures it.
+    pub(crate) watch: Option<Watch>,
+    /// What the light of the last picture took: see [`Self::light_took`].
+    light_took: Duration,
 }
 
 /// What is beside a model, on the device of a [`Renderer`]. It has a light of its own, so that the
@@ -83,13 +90,20 @@ pub(crate) struct Common {
     /// What an image may ask of the card for a light that moves.
     pub triangles_an_image: usize,
     /// The pictures of the models that are there.
-    sent: Mutex<Sent>,
+    sent: Mutex<Sent<Packed, OnCard>>,
+    /// Their shapes.
+    shapes: Mutex<Sent<prepared::Shape, Shape>>,
 }
 
 impl Common {
-    pub fn sent(&self) -> MutexGuard<'_, Sent> {
+    pub fn sent(&self) -> MutexGuard<'_, Sent<Packed, OnCard>> {
         // Nothing that can panic is done while it is held.
         self.sent.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn shapes(&self) -> MutexGuard<'_, Sent<prepared::Shape, Shape>> {
+        // The same.
+        self.shapes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -289,6 +303,8 @@ impl Renderer {
             }),
             target: None,
             beside: None,
+            watch: None,
+            light_took: Duration::ZERO,
             common: Arc::new(Common {
                 device: device.clone(),
                 queue: queue.clone(),
@@ -304,6 +320,7 @@ impl Renderer {
                 zones: Default::default(),
                 triangles_an_image: TRIANGLES_AN_IMAGE,
                 sent: Mutex::default(),
+                shapes: Mutex::default(),
             }),
         }
     }
@@ -439,6 +456,7 @@ impl Renderer {
         picture: &wgpu::TextureView,
         (is_bounded, columns): (bool, Range<u32>),
     ) -> Result<bool, Error> {
+        let start = Instant::now();
         check_size(&self.common.device, request.width, request.height)?;
         let size = (request.width, request.height);
         if self.target.as_ref().is_none_or(|t| t.size != size) {
@@ -538,7 +556,13 @@ impl Renderer {
             let outlined = scene.outlined(outline, &view_projection, size)?;
             Some((marks, outlined))
         });
+        let lit = Instant::now();
+        self.light_took = lit - start;
         let mut encoder = common.device.create_command_encoder(&Default::default());
+        let clock = self.watch.as_ref().and_then(|watch| watch.clock.as_ref());
+        if let Some(clock) = clock {
+            encoder.write_timestamp(&clock.set, 0);
+        }
         let of_kind = |kind: LookKind, is_zone: bool| {
             scene.pieces_shown().filter(move |piece| {
                 piece.over.is_some() == is_zone && scene.materials[piece.material].kind == kind
@@ -698,8 +722,30 @@ impl Renderer {
             }
         }
         drop(pass);
-        common.queue.submit([encoder.finish()]);
+        if let Some(clock) = clock {
+            encoder.write_timestamp(&clock.set, 1);
+            encoder.resolve_query_set(&clock.set, 0..2, &clock.resolved, 0);
+        }
+        let written = Instant::now();
+        let commands = encoder.finish();
+        let translated = Instant::now();
+        common.queue.submit([commands]);
+        if let Some(watch) = &mut self.watch {
+            watch.stages = Some(Stages {
+                start,
+                lit,
+                written,
+                translated,
+                submitted: Instant::now(),
+            });
+        }
         Ok(is_exact)
+    }
+
+    /// How long the light of the last picture took on the processor: the maps that it drew, and what
+    /// the picture is drawn with.
+    pub fn light_took(&self) -> Duration {
+        self.light_took
     }
 
     /// Draws without a window, and reads the picture.

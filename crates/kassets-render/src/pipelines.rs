@@ -55,6 +55,8 @@ const PLACE_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
     4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
     7 => Float32x4, 8 => Float32x4, 9 => Float32x4
 ];
+/// The piece an instance is, among those whose shadows are drawn together.
+const CASTER_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![11 => Uint32];
 /// How much of a zone there is.
 const ZONE_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![10 => Float32];
 
@@ -213,7 +215,7 @@ impl Layouts {
                 "lights",
                 &[values(false), maps, compare, cube, smooth, numbers, words],
             ),
-            toward: layout("toward", &[values(true), words]),
+            toward: layout("toward", &[values(true), words, numbers]),
             material: layout("material", &material),
             frame: layout("frame", &[values(false), flat, flat]),
             layers: layout("layers", &layers),
@@ -242,6 +244,8 @@ enum Reads {
     /// None: a triangle covers everything.
     Nothing,
     Model,
+    /// The vertices, and the piece of each instance: the shader reads where it is.
+    ModelOfCasters,
     /// Where the pieces are. Their vertices are read by the shader itself.
     Places,
     /// The same as the last two, with how much of a zone there is.
@@ -283,6 +287,11 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
         step_mode: wgpu::VertexStepMode::Instance,
         attributes: &PLACE_ATTRIBUTES,
     };
+    let casters = wgpu::VertexBufferLayout {
+        array_stride: 4,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &CASTER_ATTRIBUTES,
+    };
     let zones = wgpu::VertexBufferLayout {
         array_stride: 4,
         step_mode: wgpu::VertexStepMode::Vertex,
@@ -296,6 +305,7 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
     let buffers: &[Option<wgpu::VertexBufferLayout>] = match recipe.reads {
         Reads::Nothing => &[],
         Reads::Model => &[Some(vertices), Some(places)],
+        Reads::ModelOfCasters => &[Some(vertices), Some(casters)],
         Reads::Places => &[None, Some(places)],
         Reads::ModelOfZone => &[Some(vertices), Some(places), Some(zones)],
         Reads::PlacesOfZone => &[None, Some(places), Some(zones)],
@@ -550,7 +560,7 @@ impl Pipelines {
                     shader: &map,
                     vertex: "from_light",
                     fragment,
-                    reads: Reads::Model,
+                    reads: Reads::ModelOfCasters,
                     cull: None,
                     depth: Some(state),
                     samples: 1,

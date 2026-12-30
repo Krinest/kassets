@@ -26,6 +26,8 @@ pub struct Source {
     /// The real path of the file it is, for one that `ka.file` gives. `script` and `line`
     /// are then where it is asked for.
     pub file: Option<Arc<Path>>,
+    /// How many movements its model declares: a model that places it does not write them.
+    pub motions: usize,
     /// Every setting of its script, with the value it was made with. Empty for a file. The parts
     /// are cloned with their source: it is shared.
     pub made_with: Arc<MadeWith>,
@@ -89,7 +91,7 @@ pub struct Placed {
     /// script that places it, and for a script outside of the root.
     pub path: Option<PathBuf>,
     /// Its file without its folders and its extension, or `street:5` for a model that stays at line 5 of
-    /// `street.luau`.
+    /// `street.kasset`.
     pub name: String,
     /// How many times the model places it itself.
     pub times: u32,
@@ -101,6 +103,8 @@ pub struct Placed {
 pub struct Placing {
     pub placed: Arc<[Placed]>,
     pub kind: Option<ModelKind>,
+    /// Whether its script says that it is of use alone, though others place it.
+    pub standalone: bool,
 }
 
 impl Placing {
@@ -109,6 +113,7 @@ impl Placing {
         Self {
             placed: Arc::from([]),
             kind: None,
+            standalone: false,
         }
     }
 

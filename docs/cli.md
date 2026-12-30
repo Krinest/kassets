@@ -5,7 +5,7 @@
 ```
 ka [<folder>]
 ka api [<name>] [--json | --luau]
-ka new <file.luau> [--json]
+ka new <file.kasset> [--json]
 ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--trial] [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
@@ -36,7 +36,7 @@ ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
 ka references delete <name or file>
-ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]...
+ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]...
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka trust [<folder>] [--remove] [--json]
@@ -75,8 +75,12 @@ wrong command. A model reached through a link counts where it really is.
 
 ## A script
 
-`inspect`, `render` and `validate` also take a `.luau` file, [a script that makes a model](scripts.md), and
+`inspect`, `render` and `validate` also take a `.kasset` file, [a script that makes a model](scripts.md), and
 `export` takes nothing else.
+
+- **A `.luau` file is a helper**, which gives no model. One that ends with `return ka.model(…)`, given to a
+  command, is a wrong command: `error: chair.luau: a model is a .kasset file: rename it to chair.kasset`.
+  Kassets renames nothing: [moving a project of before](moving-to-kasset.md). So is a file named `.kassets`.
 
 - **A script that is named is run**: naming it is asking, for it and for those it requires. Nothing is
   remembered. A script that was only found in a folder is run when [its project is trusted](#trust).
@@ -89,7 +93,7 @@ wrong command. A model reached through a link counts where it really is.
   folder, and its line:
 
 ```text
-error: chair.luau:78: there is no setting "widht": "width"?
+error: chair.kasset:78: there is no setting "widht": "width"?
 ```
 
 ## `api`
@@ -113,10 +117,10 @@ Writes a [script](scripts.md) to start from: the one that is whole on the page o
 the byte. One line says what was written and how to see it:
 
 ```text
-chair.luau: written. See it: ka render chair.luau
+chair.kasset: written. See it: ka render chair.kasset
 ```
 
-- `.luau` is added to a name without an ending. Another ending is a wrong command, which says the right name.
+- `.kasset` is added to a name without an ending. Another ending is a wrong command, which says the right name.
 - **Nothing is written over**: neither a file, also one that appears meanwhile, nor a link, wherever it leads.
   That is a wrong command. The file is written whole or not at all.
 - A folder that does not exist is not made: the code is 3, as when the file cannot be written.
@@ -193,13 +197,23 @@ its variant gives, the first eight only.
 
 ```text
 made of (3)
-  source          times  asked by        settings   not given
-  street.luau     1
-  street.luau:16  2      street.luau     lamps = 6
-  street.luau:5   10     street.luau:16
+  source            times  asked by          settings   not given
+  street.kasset     1
+  street.kasset:16  2      street.kasset     lamps = 6
+  street.kasset:5   10     street.kasset:16
 ```
 
 The [label](assemblies.md#the-label) of a part comes after its name, between quotes: `lamp_1 "Lamp by the door"`.
+
+The [movements](movements.md) that a script declares come after its settings: the setting of each, both ends and how
+long it takes. With `--motions` they are noted, which runs the script again along each: the parts that each moves and
+in how many moments, or why it is refused.
+
+```text
+movements (2)
+  open   open from 0 to 110  1.5 s  1 part in 5 moments
+  close  open from 110 to 0  1 s    1 part in 5 moments
+```
 
 Two parts of one name in one place are [a warning](#validate), as for `validate`.
 
@@ -209,9 +223,11 @@ Two parts of one name in one place are [a warning](#validate), as for `validate`
 | `--set`, `--detail` | With a script, as for [`render`](#the-settings-of-a-script). `--set` also takes [a zone](#a-zone), of any model |
 | `--variant <name or file>` | With a [variant](variants.md) of the model, named as for [`render`](#a-variant) |
 | `--trial` | With what is tried on the model in the window, or on the variant with `--variant`, as for [`render`](#render). It is not kept: nothing is written |
+| `--motions` | With the [movements](movements.md) of a script noted |
 
-All that is said is then of the model so made: `ka inspect chair.luau --set width=0.62 --detail light` says its size
-and its triangles without an export. The variant and the light detail are said under the name of the model.
+All that is said is then of the model so made: `ka inspect chair.kasset --set width=0.62 --detail light` says its size
+and its triangles without an export. The variant and the light detail are said under the name of the model, and so is
+`standalone` when its script [says it](assemblies.md#what-a-script-says-it-is).
 
 With `--variant`, the model is the one that [`export`](#export) writes: with the settings of the variant and its
 changes, without what is hidden nor the materials that nothing wears any more. Its [zones](zones.md) are parts like the
@@ -309,7 +325,7 @@ next and when the view moves. There is one warning for each two materials, in on
 both cover, counted once, and a place in it:
 
 ```text
-warning: post.luau
+warning: post.kasset
   faces of the part "post" (material "red") and of the same part (material "blue") share a plane on 2.34 m², around (-0.188, -0.508, 0.047): they flicker
 ```
 
@@ -409,8 +425,8 @@ at its lowest and at its highest, each other choice and the other side of each s
 gives no model then is an error of the script, with the setting that breaks it:
 
 ```text
-error: chair.luau
-  chair.luau:14: with width = 0.7: too wide
+error: chair.kasset
+  chair.kasset:14: with width = 0.7: too wide
 ```
 
 - A warning that only comes with one of them is said once, with the first that brings it.
@@ -422,8 +438,10 @@ error: chair.luau
 - A script that [says what it is](assemblies.md#what-a-script-says-it-is) and is not has an error, `wrong_kind`,
   on the line of its `ka.model`: an assembly that draws, an asset that places another model. It names the first
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
-- All these runs take a minute at most for each script, and are 10,000 at most. What was left out is a
-  warning, `not_tried`.
+- Each [movement](movements.md) of the script as written is noted. One that cannot be, as one that changes the
+  shape of a part on its way, is an error, `motion_refused`, that says the first part and the value. The code is 1.
+- The runs with other settings take a minute at most for each script, and are 10,000 at most; those of a movement
+  take a minute at most for each. What was left out is a warning, `not_tried`.
 - Only the fine detail is made.
 
 ### A limit of the project
@@ -432,7 +450,7 @@ What the project says its models [may be](kassets-toml.md#limits) is judged for 
 error, `over_limit`, with the line that says the limit, what the model has and what it may have. The code is 1.
 
 ```text
-error: stool.luau
+error: stool.kasset
   kassets.toml:9: with feet = 6, 24,310 triangles, 8,000 at most for Seats
 ```
 
@@ -455,10 +473,27 @@ whatever the project is. Otherwise none is run: they are listed under `not run`,
 the project, or why it cannot be, and the rest of the folder is judged as usual. They do not count as models and
 do not change the code.
 
-**The other scripts of a folder are its helpers.** They are not checked, and are named, on one line: the first five in
-text, all of them with `--json`. When one of them should be a model, its
-[text does not tell it](scripts.md#a-model-given-through-a-module). They do not count as models and do not change
-the code.
+**The `.luau` files of a folder are its helpers.** They are not checked, and are named, on one line: the first five in
+text, all of them with `--json`. They do not count as models and do not change the code.
+
+```text
+helpers: 2 are not checked, as a helper gives no model: common.luau, made.luau
+```
+
+**A helper that makes a model is said**, as a warning before them, and is not one of them: one whose text ends with
+`return ka.model(…)`. Three are named, and how many more:
+
+```text
+warning: 4 files make a model, and a model is a .kasset file: rename them to .kasset: chair.luau, lamp.luau, shelf.luau and 1 more
+```
+
+**What names a model that is not there is said** as a warning, by the file that names it: a variant, a reference,
+the record of an export, a line of [`[categories]`](kassets-toml.md#categories). When a `.kasset` of the same name is
+there, it is said too: it was a model of before, which became a `.kasset`, and that file is to be written again.
+
+```text
+warning: kassets/variants/blue-1a2b.toml: the variant `Blue` names a model that is not there: stool.luau, and stool.kasset is: a model is a .kasset file
+```
 
 In text, a model that is right has no line. Those with errors come first, as they are found, then
 those with warnings, then the count of the three. A folder of game assets holds many files that are
@@ -474,8 +509,9 @@ Lists the models of a folder, the current one or `--folder <path>`, that have ev
 order, in their name or in the folders they are in. No model is opened and nothing is written. The
 folder is listed as `validate` lists it.
 
-The models are the scripts that [give one](scripts.md#the-files). The files come after them, and `--json` gives
-them apart. In a folder without a script, the files are the models.
+The models are the `.kasset` files, [the scripts](scripts.md#the-files). The files come after them, and `--json` gives
+them apart. In a folder without a script, the files are the models. A `.luau` file that makes a model is not one: the
+error output says it, as [`validate`](#the-scripts-of-a-folder) does.
 
 Accents and case do not matter. `ß`, `œ`, `ø` and the other Latin letters that hold no accent are
 typed as `ss`, `oe`, `o`, or as they are. What separates words in a name (a space, `_`, `-`, `.` and
@@ -504,7 +540,8 @@ while that is still right. A script the window has not shown, or that changed si
 its name. What a model found places is said on the error output, `places wheel ×4, handle`, and
 `--json` gives it in `places`, by model: the path of each from the folder (none for a model that
 stays in its script), its name, and how many times it is placed. What a script [says it
-is](assemblies.md#what-a-script-says-it-is) is kept in the same way, and is in `kinds`.
+is](assemblies.md#what-a-script-says-it-is) is kept in the same way, and is in `kinds`. So is `standalone`, the
+models found that are of use alone though others place them: the error output says `of use alone` of each.
 
 ## `categories`
 
@@ -686,9 +723,10 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--detail fine\|light` | With a script, how round is what is round. `fine` without it |
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
 | `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
+| `--motion <name>` | With a script, the model at a moment of one of its movements: [see below](#a-moment-of-a-movement) |
 | `--beside <model or script>` | With another model at its right: [see below](#two-models) |
 | `--curtain <model or script>` | With another model at the same place, cut by a line |
-| `--at <0 to 1>` | With `--curtain`: where the line is, from the left. `0.5` without it |
+| `--at <0 to 1>` | With `--curtain`: where the line is, from the left. `0.5` without it. With `--motion`, the time in seconds |
 | `--other-variant <name or file>`, `--other-set <name>=<value>` | The variant and the settings of the other model |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close. Without it, what [the project says](kassets-toml.md#render), or else `smooth` |
@@ -770,7 +808,7 @@ never written over, even with `--force`.
 `--set` gives one of the settings that `ka inspect` lists, and is given once for each:
 
 ```text
-ka render chair.luau --set base=legs --set width=0.62
+ka render chair.kasset --set base=legs --set width=0.62
 ```
 
 - A number is written with a point, in metres or in degrees: `0.62`. A switch is `true` or `false`, and
@@ -800,6 +838,24 @@ ka render chair.glb --set zone.Seat='{ object = "chair", steps = [{ region = [0,
 - `ka export` does not take it: a zone is exported with the variant that holds it.
 - A step that finds nothing is a finding, and a zone too, as a part that is gone.
 
+### A moment of a movement
+
+`--motion` draws the model of a script at a moment of one of [its movements](movements.md), and `--at` says the time, in
+seconds from its start, `0` without it:
+
+```text
+ka render door.kasset --motion open --at 0.7
+```
+
+- The movement is noted from the model as it is asked, with `--set`, `--variant` and `--detail`, and the parts are put
+  where the noted places say: the picture is that of the script run at that value, within what the noting allows, with
+  the same light and the same camera.
+- A name that the script does not declare is a wrong command, which proposes the nearest. So is a time out of the
+  movement, which says how long it is, and a file or a script without movement. A movement that is refused is an
+  error, `motion_refused`, with its sentence, and the code is 1.
+- `--json` says it: `motion` has its `name`, the time `at` and how long it is, `seconds`. It is null at rest.
+- Not with `--curtain`, whose `--at` is the line.
+
 ### A variant
 
 `--variant` draws the model as the window shows the variant: the same textures, tints and layers. It takes
@@ -826,8 +882,8 @@ since the trial began.
 them](window.md#comparing-two-models). To see what a change of a setting does, a script is drawn beside itself:
 
 ```text
-ka render chair.luau --set width=0.62 --beside chair.luau
-ka render chair.luau --set width=0.62 --beside chair.luau --other-set width=0.45
+ka render chair.kasset --set width=0.62 --beside chair.kasset
+ka render chair.kasset --set width=0.62 --beside chair.kasset --other-set width=0.45
 ```
 
 The first one is at the left, with `width` at 0.62. At the right is the chair as its script is written, then with
@@ -852,7 +908,7 @@ Runs a script and writes its model in a GLB, the pictures inside, or in an FBX, 
 from](scripts.md#an-export-and-what-it-was-made-from) in `kassets/exports/`.
 
 ```text
-$ ka export furniture/chair.luau --variant "Meeting room"
+$ ka export furniture/chair.kasset --variant "Meeting room"
 furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d1c.toml says it
 ```
 
@@ -866,12 +922,12 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
   export that is there, the file is to be named with `--to`.
 - An export whose file was moved in the project is written where it is now, unless `--to` says another place.
 - When [`kassets.toml` names a folder for the models](kassets-toml.md#export), each script has its own there:
-  `parts/tyre/Tyre.luau` goes to `<models>/parts/Tyre/Tyre.fbx`. An export of before, beside the script, stays where
+  `parts/tyre/Tyre.kasset` goes to `<models>/parts/Tyre/Tyre.fbx`. An export of before, beside the script, stays where
   it is, and a warning says it once: when the model goes in the folder of the models the first time, and when the
   file of before is there.
 - A script that was moved or renamed gives a new model, and the one of before stays: `--all` says that its script is
-  not there any more. One moved so that its model would be the same file, as `parts/tyre/Tyre.luau` to
-  `parts/Tyre/Tyre.luau`, is refused: the file is the export of the script of before, as its record says. To export
+  not there any more. One moved so that its model would be the same file, as `parts/tyre/Tyre.kasset` to
+  `parts/Tyre/Tyre.kasset`, is refused: the file is the export of the script of before, as its record says. To export
   it there, take that record and the file away first.
 - A part that the file of before had, and that this one has not, is a warning: what an engine gave it by its name
   has nothing left to hold to.
@@ -894,6 +950,9 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
   part that the variant says and that the model does not have any more is one too.
 - A [zone](zones.md#how-it-is-written-in-a-file) is an object of its name inside the one it is on, with its own material. Its soft edge
   is lost, and it is said.
+- [The movements](movements.md#the-clips-of-an-export) of a script that says `clips = "file"` are the animations of a GLB
+  or of an FBX, each under its name: they are noted first, and one that is refused writes nothing. Without the word, the
+  file is the same as without movements, and a line of the text says it.
 
 **`--all` writes again the exports of the project that are out of date**, each with its variant, its settings and
 its detail. The project is the one that `--folder`, or the current folder, is in.
@@ -1008,8 +1067,8 @@ a lower version without `--yes` included, and 3 that the settings cannot be read
 For `remove`, 1 means that Kassets is running (nothing is removed), 2 that nobody can be asked, and 3
 that something cannot be read or removed. An answer of no is 0.
 
-A missing texture is a warning: the model is shown without it. Every finding is a warning, but `over_limit` and
-`wrong_kind`; any other error is what stops the model from being shown.
+A missing texture is a warning: the model is shown without it. Every finding is a warning, but `over_limit`,
+`wrong_kind` and `motion_refused`; any other error is what stops the model from being shown.
 
 A broken file, or one made to do harm, ends with code 1 in a [bounded time and
 memory](hostile-files.md).
@@ -1020,7 +1079,7 @@ Errors go to the error output, one line: `error: file: place: message`. Under `-
 also written there. In a text for a terminal, the control characters of a name are escaped. A closed
 pipe is not an error.
 
-An error of a script has its line after the file, as editors take it: `error: chair.luau:78: message`.
+An error of a script has its line after the file, as editors take it: `error: chair.kasset:78: message`.
 
 ## JSON
 
@@ -1050,7 +1109,7 @@ are there. Otherwise the document only holds `version` and `error`.
 ### `new`
 
 ```json
-{ "version": 1, "error": null, "file": "chair.luau", "project": "/projects/furniture", "trusted": false }
+{ "version": 1, "error": null, "file": "chair.kasset", "project": "/projects/furniture", "trusted": false }
 ```
 
 `file` is the name as given, with its ending. `project` is the [root](variants.md#the-root-of-the-project) of its
@@ -1068,7 +1127,7 @@ project, `trusted` whether the commands on a folder run its scripts.
 | `functions[].says` | A sentence |
 | `functions[].takes` | What it takes, in this order |
 | `functions[].options` | What it takes after that by name, in a table between `{ }` |
-| `functions[].gives` | `model`, `setting`, `part`, `material`, `shape`, `points` (a list of `{ x, y, z }`), `number` or `same` (a shape for a shape, a part for a part) |
+| `functions[].gives` | `model`, `setting`, `motion` (a movement), `part`, `material`, `shape`, `points` (a list of `{ x, y, z }`), `number` or `same` (a shape for a shape, a part for a part) |
 | `functions[].errors` | Mistakes that are easily made: `writes`, and the `message` that is said of it. Not all of them |
 | `functions[].example` | The text of a whole script that uses it |
 
@@ -1077,7 +1136,7 @@ Each of `takes` and of `options` has:
 | Field | |
 |---|---|
 | `name`, `says` | Its name, and a sentence |
-| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, `values` (those of settings, by their names), or `picture` (`{ density = 512, settings = { { lid = true } }, distances = 128 }`) |
+| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `motions` (a list of movements), `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, `values` (those of settings, by their names), or `picture` (`{ density = 512, settings = { { lid = true } }, distances = 128 }`) |
 | `needed` | `false` when it may be left out |
 | `unit` | `m`, `degrees` or `null` |
 | `min`, `max` | The limits of a `number`, of each of the `numbers`, or of a `whole`. `null` for the others |
@@ -1098,11 +1157,13 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
 | `kind` | What the script [says it is](assemblies.md#what-a-script-says-it-is): `asset` or `assembly`. `null` for a file, and for a script that says nothing |
+| `standalone` | `true` when the script says that the model is [of use alone](assemblies.md#what-a-script-says-it-is), though others place it. `false` for a file, and for a script that says nothing |
 | `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles` (of the settings shown), `not_laid`, `shared` (`false` when the settings shown are not among those that share it, and the picture is their own), `islands`, and `distances`: their `texels_by_metre`, `reach` in metres, `width` and `height`, or why they are `not_painted`. The distances are those of all the settings that share the picture, so that the reach and the size are those of the shared picture; the picture of its own has those of its model alone. `halved`: that its texels by metre were halved to fit, in the sentence that the export says, or `null`. `null` for a file, and for a script that asks none |
 | `picture.width`, `height` | In texels, powers of two. `null` when the islands are not laid |
 | `picture.on_triangles` | The percent of its texels whose middle is on a triangle, to a tenth. `null` when they are not counted: past 400 million looks, or when the islands are not laid |
 | `picture.not_laid` | Why its islands are not laid, or `null` |
 | `picture.islands` | Each rectangle that has texels of its own, the highest first: `material` (its key), `texels_by_metre` (`null` for a material without a picture, whose islands share one block), `at` and `size` (in texels, its margin included) and `islands` (how many lie there) |
+| `motions` | The [movements](movements.md) of a script, in its order: `name`, `setting`, `from`, `to`, `seconds`, and `noted`: with `--motions`, `parts` (the paths of those that move), `moments` (how many are noted) and `error` (why it is refused, or `null`); `null` without it. `null` for a file |
 | `signs` | Each [sign](scripts.md#a-sign) once on each part that shows it: `part`, `image` (from the opened folder), `size` (across and down, in metres, as it lies on its largest triangle) and `texels` (across and down: the pixels of its image, or fewer in [one picture](one-picture.md) that was halved). `null` for a file |
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
@@ -1178,14 +1239,16 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `not_judged` | Why the limits of the project are not known, or `null`: no model is then judged by them |
 | `not_left_out` | Why the materials that the project leaves out are not known, or `null`: none is then left out. No model has a finding for it |
 | `unread_variants` | As for `inspect`: `file` (from the root of the project) and `message` |
-| `variants_without_model` | The variants whose model is missing from what was checked: `name`, `file` (from the root of the project) and `model` (from the opened folder) |
+| `without_model` | What names a model that is missing from what was checked: `of` (`variant`, `reference`, `export` or `category`), `name` (of the variant, the reference, the record or the category), `file` (that names it, from the root of the project), `model` (from the opened folder) and `beside` (the `.kasset` of the same name, from the opened folder, or `null`) |
+| `misnamed` | The `.luau` files that end with `return ka.model(…)`, and the `.kassets` files: `file` and `name`, the name to give it, from the opened folder |
 | `scripts_not_run` | `null`, or the scripts of a project that is not trusted: `scripts` (from the opened folder), `project` (its root, a whole path) and `why` (it cannot be, or `null` when nobody said that it is) |
-| `helpers` | The scripts of the folder that were not checked, as their text gives no model: by path, from the opened folder. Empty for a model alone. `complete` does not count them |
+| `helpers` | The `.luau` files of the folder, which were not checked, as a helper gives no model, but for those of `misnamed`: by path, from the opened folder. Empty for a model alone. `complete` does not count them |
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
 message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`,
 which `inspect` says too, `setting_unmet`, `not_tried`, `side_not_sure` and `wrong_kind`, whose `place` is the line
-of the script, `chair.luau:14`: [see above](#validate). `wrong_kind` is an error: its `object` is the first part that
+of the script, `chair.kasset:14`: [see above](#validate), and `motion_refused`, without a place. `wrong_kind` and
+`motion_refused` are errors. The `object` of `wrong_kind` is the first part that
 is drawn, or the first occurrence of a model that is placed.
 
 `over_limit` is the other finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
@@ -1212,6 +1275,7 @@ asked.
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 | `places` | What the models found place, by model path, when the window kept it: a list of `path` (from the folder, `null` for a model that stays in its script), `name` and `times`. A model that places nothing, or whose sources are not known, is not in it |
 | `kinds` | What the scripts found say they are, by model path, when the window kept it: `asset` or `assembly`. A script that says nothing, or that was not read, is not in it |
+| `standalone` | The paths of the models found whose scripts say that they are [of use alone](assemblies.md#what-a-script-says-it-is), the best first, when the window kept it |
 
 ### `categories`
 

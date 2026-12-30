@@ -165,7 +165,7 @@ fn a_warp_that_calls_what_makes_is_an_error() {
             end) })
         end })";
     failed(
-        Project::new(&[("main.luau", script)]).model("main.luau"),
+        Project::new(&[("main.kasset", script)]).model("main.kasset"),
         4,
         inside,
     );
@@ -239,10 +239,10 @@ fn a_warp_that_never_ends_is_stopped() {
             "return ka.model({{ version = 1, make = function()
             return ka.part('a', {{ ka.box(1, 1, 1):warp(function()\n{body}\nend) }}) end }})"
         );
-        let mut project = Project::new(&[("main.luau", &script)]);
+        let mut project = Project::new(&[("main.kasset", &script)]);
         project.limits.time = Duration::from_millis(300);
         let start = Instant::now();
-        let error = project.model("main.luau").unwrap_err();
+        let error = project.model("main.kasset").unwrap_err();
         assert_eq!(error.kind, ScriptErrorKind::TooLong, "{error}");
         assert!(start.elapsed() < Duration::from_millis(1500), "{body}");
     }
@@ -386,14 +386,14 @@ fn what_is_made_without_end_is_stopped() {
         ),
     ] {
         let script = format!("return ka.model({{ version = 1, make = function()\n{make}\nend }})");
-        let mut project = Project::new(&[("main.luau", &script)]);
+        let mut project = Project::new(&[("main.kasset", &script)]);
         project.limits.shapes = Budget {
             triangles: 100_000,
             bytes: 32 << 20,
         };
         project.limits.time = Duration::from_secs(3);
         let start = Instant::now();
-        let error = project.model("main.luau").unwrap_err();
+        let error = project.model("main.kasset").unwrap_err();
         println!("{:?} {error}", start.elapsed());
         assert!(kinds.contains(&error.kind), "{make}: {error}");
         assert!(start.elapsed() < Duration::from_millis(4500), "{make}");
@@ -453,9 +453,9 @@ fn any_value_given_to_any_function_is_answered() {
             return part
         end }})"
     );
-    let mut project = Project::new(&[("main.luau", &script)]);
+    let mut project = Project::new(&[("main.kasset", &script)]);
     project.limits.time = Duration::from_secs(60);
-    if let Err(error) = project.model("main.luau") {
+    if let Err(error) = project.model("main.kasset") {
         // The limits hold for what is caught too.
         assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
     }
@@ -475,6 +475,7 @@ fn a_script_that_calls_each_function() {
             ka.switch('foot', true),
             ka.choice('form', 'round', { 'round', 'square' }),
         },
+        motions = { ka.motion('raise', 'high', 0.4, 1, { seconds = 2 }) },
         make = function(s)
             local wood = ka.material('wood', { tint = '#8a5a3c', roughness = 0.5, metallic = 0, pattern = 0.2 })
             local things = {
@@ -505,13 +506,13 @@ fn a_script_that_calls_each_function() {
         let called = format!("{before}{}(", function.name);
         assert!(script.contains(&called), "{called}");
     }
-    let project = Project::new(&[("main.luau", script)]);
+    let project = Project::new(&[("main.kasset", script)]);
     project.write(
         "stool.glb",
         include_bytes!("../../kassets-core/tests/projects/0.5.0/project/furniture/stool-low.glb"),
     );
     project.write("mark.png", &common::png(8, 4));
-    let model = project.model("main.luau");
+    let model = project.model("main.kasset");
     let model = model
         .unwrap_or_else(|error| panic!("{error}"))
         .reading
@@ -556,12 +557,12 @@ fn the_labels_count_in_the_memory_of_a_run() {
                 return a
             end }})"
         );
-        let mut project = Project::new(&[("main.luau", &script)]);
+        let mut project = Project::new(&[("main.kasset", &script)]);
         project.limits.shapes = Budget {
             bytes: 1_500_000,
             ..Budget::default()
         };
-        project.model("main.luau")
+        project.model("main.kasset")
     };
     assert!(run("nil").is_ok());
     let label = "{ label = string.rep('灯', 300) }";
@@ -574,9 +575,9 @@ fn what_is_made_past_the_limit_is_said_to_be_made() {
         for _ = 1, 100 do ka.box(1, 1, 1) end
         return ka.point('a')
     end })";
-    let mut project = Project::new(&[("main.luau", script)]);
+    let mut project = Project::new(&[("main.kasset", script)]);
     project.limits.shapes.triangles = 100;
-    over(project.model("main.luau"), "it would make");
+    over(project.model("main.kasset"), "it would make");
 }
 
 /// A shape that is put in another part is written again there: that is no mesh shown twice.
@@ -587,10 +588,10 @@ fn a_shape_in_many_parts_is_made_for_each_of_them() {
         for at = 1, 100 do lamps[at] = ka.part('lamp', { box:move(at, 0, 0) }) end
         return ka.part('lamps', lamps)
     end })";
-    let mut project = Project::new(&[("main.luau", script)]);
+    let mut project = Project::new(&[("main.kasset", script)]);
     project.limits.shapes.triangles = 600;
     over(
-        project.model("main.luau"),
+        project.model("main.kasset"),
         "the mesh of the part \"lamp\": it would make 12 triangles",
     );
 }

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::{AppContext, Context, Task};
-use kassets_core::scripts::is_script;
+use kassets_core::scripts::{is_luau, is_script};
 use kassets_core::watch::{Changes, Watcher};
 use kassets_core::{Folder, is_model, is_texture};
 use kassets_render::Unread;
@@ -178,7 +178,7 @@ impl Library {
         self.count_exports(cx);
         self.count_changed(cx);
         // What a script that is running gives is of before.
-        let has_script = moved_or_saved(changes).any(|path| is_script(path));
+        let has_script = moved_or_saved(changes).any(|path| is_luau(path));
         // It is made of the variants and the files that it may place too, of the data of a file, and of the
         // size that the project gives to one.
         let is_of_others = !self.view.read(cx).parts.tree().sources().is_empty();

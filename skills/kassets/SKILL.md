@@ -1,12 +1,13 @@
 ---
 name: kassets
-description: Make, look at and correct a 3D model (furniture, a prop, a building, a scene made of others) as a Luau script with Kassets, whose command is `ka`. Use it when a 3D object is asked for or has to be changed in a project where `ka` is installed, when a `.luau` file calls `ka.model`, or when a GLB or an FBX has to be checked or drawn.
+description: Make, look at and correct a 3D model (furniture, a prop, a building, a scene made of others) as a Luau script with Kassets, whose command is `ka`. Use it when a 3D object is asked for or has to be changed in a project where `ka` is installed, when a `.kasset` file is there, or when a GLB or an FBX has to be checked or drawn.
 ---
 
 # Models with Kassets
 
-A model is a script: a `.luau` file that says its settings and makes its parts from them. A GLB or an FBX is what it
-exports. **To change a model is to change its script, never its export.**
+A model is a script: a `.kasset` file, written in Luau, that says its settings and makes its parts from them. A
+`.luau` file is a helper, which gives no model. A GLB or an FBX is what it exports. **To change a model is to change
+its script, never its export.**
 
 Two things you cannot guess, and that the tool tells you:
 
@@ -41,7 +42,7 @@ model and cannot be found.
 ### 3. Write the script
 
 ```sh
-ka new stool.luau
+ka new stool.kasset
 ```
 
 It writes a small one that runs, to change. [Writing a script](writing.md) has a whole example, and what makes a model
@@ -52,8 +53,8 @@ Start with the large shapes and the right size. Look. Then the details.
 ### 4. Check, then look
 
 ```sh
-ka validate bench.luau
-ka render bench.luau --output /tmp/bench.png --force
+ka validate bench.kasset
+ka render bench.kasset --output /tmp/bench.png --force
 ```
 
 `ka validate` runs the script with each of its settings at its lowest and at its highest, and says what is wrong and
@@ -75,7 +76,7 @@ Give the person the picture, what can be set, what you assumed and what you are 
 
 **What is kept is theirs to choose.** Do not do these without being asked:
 
-- write an export, or write over one: `ka export bench.luau`;
+- write an export, or write over one: `ka export bench.kasset`;
 - keep, rename or delete a variant, a view, a look or a reference;
 - change the limits, the categories or the sizes that are corrected;
 - let the scripts of a project run from now on, with `ka trust`. To run one, name it: that is enough.
