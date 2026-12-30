@@ -590,6 +590,26 @@ mod tests {
     }
 
     #[test]
+    fn the_folder_of_kassets_is_taken_however_it_is_written() {
+        let (home, _) = a_project();
+        for to in [
+            "kassets/build",
+            "kassets/build/",
+            "./kassets/build",
+            "kassets//build",
+        ] {
+            fs::write(
+                home.path().join(project::FILE),
+                format!("[engine]\nto = \"{to}\"\n"),
+            )
+            .unwrap();
+            let place = Place::of(&Folder::open(home.path()).unwrap());
+            let place = place.unwrap_or_else(|error| panic!("{to}: {error}"));
+            assert_eq!(place.said(), BUILD, "{to}");
+        }
+    }
+
+    #[test]
     fn a_name_of_an_index_is_one_that_a_build_writes() {
         for name in ["outputs/a.json", "models/a.fbx", "pictures/a.png"] {
             assert_eq!(own_name(name).as_deref(), Some(name));
