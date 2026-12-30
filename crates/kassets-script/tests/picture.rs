@@ -40,14 +40,14 @@ fn root() -> PathBuf {
 }
 
 fn stool() -> Project {
-    let project = Project::new(&[("stool.luau", STOOL)]);
+    let project = Project::new(&[("stool.kasset", STOOL)]);
     project.copy_folder(&root().join("assets/demo/textures"), "textures");
     project
 }
 
 fn picture_of(project: &Project) -> (Model, Picture) {
     let made = project
-        .model("stool.luau")
+        .model("stool.kasset")
         .unwrap_or_else(|error| panic!("{error}"));
     let asked = made.picture.expect("the script asks for a picture");
     let model = made.reading.model;
@@ -133,8 +133,8 @@ fn demo(script: &str) -> Model {
 #[test]
 fn a_plain_material_spares_texels_in_the_demo() {
     for (name, script) in [
-        ("Demo chair", "chair.luau"),
-        ("Demo corner", "corner/corner.luau"),
+        ("Demo chair", "chair.kasset"),
+        ("Demo corner", "corner/corner.kasset"),
     ] {
         let model = demo(script);
         let islands = layout::islands(
@@ -197,7 +197,7 @@ return ka.model({
 "##;
 
 fn crate_with(script: &str) -> Project {
-    let project = Project::new(&[("crate.luau", script)]);
+    let project = Project::new(&[("crate.kasset", script)]);
     project.copy_folder(&root().join("assets/demo/textures"), "textures");
     project
 }
@@ -211,9 +211,9 @@ fn shared_of(project: &Project, settings: &[(&str, Given)]) -> (Made, Shared) {
         settings: settings.collect(),
         ..Run::default()
     };
-    let made = project.model_with("crate.luau", &asked).0;
+    let made = project.model_with("crate.kasset", &asked).0;
     let made = made.unwrap_or_else(|error| panic!("{error}"));
-    let run = |asked: &Run| project.model_with("crate.luau", asked).0;
+    let run = |asked: &Run| project.model_with("crate.kasset", asked).0;
     let wanted = made.picture.expect("the script asks for a picture");
     let mut shared = Shared::of(wanted, &made.sharing, Detail::Fine, run);
     shared.picture_of(&made.settings);
@@ -281,7 +281,7 @@ fn the_settings_of_a_picture_are_checked() {
         ("{ { detail = \"light\" } }", "the detail of the model"),
     ] {
         let script = CRATE.replace("{ { lid = true } }", settings);
-        let error = crate_with(&script).model("crate.luau").unwrap_err();
+        let error = crate_with(&script).model("crate.kasset").unwrap_err();
         assert_eq!(error.kind, ScriptErrorKind::Failed, "{settings}: {error}");
         assert!(error.what.contains(says), "{settings}: {error}");
     }
@@ -295,10 +295,10 @@ fn the_settings_of_a_picture_are_checked() {
 
 /// The pictures of the stool as it is written, painted, and the picture they are of.
 fn painted_stool(script: &str) -> (Picture, painting::Painted, Vec<u8>) {
-    let project = Project::new(&[("stool.luau", script)]);
+    let project = Project::new(&[("stool.kasset", script)]);
     project.copy_folder(&root().join("assets/demo/textures"), "textures");
     let made = project
-        .model("stool.luau")
+        .model("stool.kasset")
         .unwrap_or_else(|error| panic!("{error}"));
     let asked = made.picture.expect("the script asks for a picture");
     let model = &made.reading.model;
@@ -370,9 +370,9 @@ fn a_number_for_the_engine_is_in_the_alpha() {
     assert_eq!(rest(&painted), rest(&without));
     // From 0 to 1.
     let script = STOOL.replace("roughness = 0.62 })", "roughness = 0.62, engine = 2 })");
-    let project = Project::new(&[("stool.luau", &script)]);
+    let project = Project::new(&[("stool.kasset", &script)]);
     project.copy_folder(&root().join("assets/demo/textures"), "textures");
-    let error = project.model("stool.luau").unwrap_err();
+    let error = project.model("stool.kasset").unwrap_err();
     assert!(error.what.contains("\"engine\""), "{error}");
 }
 

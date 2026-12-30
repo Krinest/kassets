@@ -26,20 +26,20 @@ return ka.model({{ version = 1, make = function()
 	return ka.part('crate', {{ box }})
 end }})"
     );
-    let project = Project::new(&[("main.luau", &script)]);
+    let project = Project::new(&[("main.kasset", &script)]);
     project.write("number.png", &png(32, 16));
     project
 }
 
 #[track_caller]
 fn made(lines: &str) -> Made {
-    let made = crate_with(lines).model("main.luau");
+    let made = crate_with(lines).model("main.kasset");
     made.unwrap_or_else(|error| panic!("{error}"))
 }
 
 #[track_caller]
 fn refused(lines: &str, what: &str) {
-    match crate_with(lines).model("main.luau") {
+    match crate_with(lines).model("main.kasset") {
         Ok(_) => panic!("laid: {lines}"),
         Err(error) => assert!(error.what.contains(what), "{what:?}, but {error}"),
     }
@@ -83,10 +83,10 @@ end })";
     let marks = "return { numbered = function(shape)
 	return shape:sign('./number.png', { 0, 0.5, 0.05 }, { 0, 0, 1 }, 0.2)
 end }";
-    let project = Project::new(&[("doors/door.luau", door), ("marks/marks.luau", marks)]);
+    let project = Project::new(&[("doors/door.kasset", door), ("marks/marks.luau", marks)]);
     project.write("doors/handle.png", &png(16, 16));
     project.write("marks/number.png", &png(32, 16));
-    let made = project.model("doors/door.luau");
+    let made = project.model("doors/door.kasset");
     let made = made.unwrap_or_else(|error| panic!("{error}"));
     let textures = made.reading.model.textures.iter();
     let mut names: Vec<_> = textures.map(|it| it.name.as_str()).collect();
@@ -125,7 +125,7 @@ fn a_sign_is_refused_with_a_sentence() {
 fn an_image_too_large_is_refused() {
     let project = crate_with("box = box:sign('./wide.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.2)");
     project.write("wide.png", &png(8193, 1));
-    match project.model("main.luau") {
+    match project.model("main.kasset") {
         Ok(_) => panic!("laid"),
         Err(error) => assert!(error.what.contains("8192 on a side at most"), "{error}"),
     }
@@ -147,9 +147,9 @@ return ka.model({ version = 1, make = function()
 	pane = pane:sign('./number.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.2)
 	return ka.part('pane', { pane })
 end })";
-    let project = Project::new(&[("main.luau", script)]);
+    let project = Project::new(&[("main.kasset", script)]);
     project.write("number.png", &png(32, 16));
-    let made = project.model("main.luau");
+    let made = project.model("main.kasset");
     let made = made.unwrap_or_else(|error| panic!("{error}"));
     let materials = &made.reading.model.materials;
     let glass = materials.iter().find(|it| it.name == "glass").unwrap();
@@ -191,7 +191,7 @@ return ka.model({{ version = 1, picture = {{ density = 128 }}, make = function()
 	return ka.part('crate', {{ shape }})
 end }})"
     );
-    let project = Project::new(&[("main.luau", &script)]);
+    let project = Project::new(&[("main.kasset", &script)]);
     let [wide, high] = PIXELS;
     project.write("number.png", &rgba_png(wide, high, pixel));
     project.copy_folder(&root().join("assets/demo/textures"), "textures");
@@ -212,10 +212,10 @@ struct Painted {
 
 #[track_caller]
 fn painted(project: &Project) -> Painted {
-    let made = project.model("main.luau");
+    let made = project.model("main.kasset");
     let made = made.unwrap_or_else(|error| panic!("{error}"));
     let wanted = made.picture.expect("the script asks for one picture");
-    let run = |asked: &Asked| project.model_with("main.luau", asked).0;
+    let run = |asked: &Asked| project.model_with("main.kasset", asked).0;
     let mut shared = Shared::with_models(wanted, &made.sharing, Detail::Fine, run);
     let limits = kassets_core::Limits::default();
     let in_picture = shared.in_picture(Shown::from(&made), "crate", &limits, &|| true);
@@ -532,7 +532,7 @@ fn an_image_too_large_for_one_picture_is_refused() {
 	shape = shape:sign('./wide.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.24)";
     let project = asking_one_picture(lines, "{ tint = '#c8a165' }");
     project.write("wide.png", &png(8185, 4));
-    match project.model("main.luau") {
+    match project.model("main.kasset") {
         Ok(_) => panic!("laid"),
         Err(error) => assert!(
             error.what.contains("8184 on a side at most in one picture"),
@@ -540,13 +540,13 @@ fn an_image_too_large_for_one_picture_is_refused() {
         ),
     }
     project.write("wide.png", &png(8184, 4));
-    if let Err(error) = project.model("main.luau") {
+    if let Err(error) = project.model("main.kasset") {
         panic!("{error}");
     }
     // Without one picture, it is as large as one picture.
     let project = crate_with("box = box:sign('./wide.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.2)");
     project.write("wide.png", &png(8192, 4));
-    if let Err(error) = project.model("main.luau") {
+    if let Err(error) = project.model("main.kasset") {
         panic!("{error}");
     }
 }
@@ -557,10 +557,10 @@ fn an_image_replaced_by_a_huge_one_is_said() {
     let lines = "local shape = ka.box(0.6, 0.4, 0.4):paint(pine)
 	shape = shape:sign('./number.png', { 0, 0, 0.2 }, { 0, 0, 1 }, 0.24)";
     let project = asking_one_picture(lines, "{ tint = '#c8a165' }");
-    let made = project.model("main.luau");
+    let made = project.model("main.kasset");
     let made = made.unwrap_or_else(|error| panic!("{error}"));
     let wanted = made.picture.expect("the script asks for one picture");
-    let run = |asked: &Asked| project.model_with("main.luau", asked).0;
+    let run = |asked: &Asked| project.model_with("main.kasset", asked).0;
     let mut shared = Shared::with_models(wanted, &made.sharing, Detail::Fine, run);
     // Its pixels would take more than the memory of the export.
     project.write("number.png", &png(4096, 4096));
@@ -589,9 +589,9 @@ return ka.model({ version = 1, picture = { density = 64 }, make = function()
 end })";
     let half = rgba_png(32, 16, |x, _| [200, 0, 0, if x < 16 { 255 } else { 0 }]);
     for (image, painted) in [(png(32, 16), 0), (half, 1)] {
-        let project = Project::new(&[("main.luau", script)]);
+        let project = Project::new(&[("main.kasset", script)]);
         project.write("number.png", &image);
-        let made = project.model("main.luau");
+        let made = project.model("main.kasset");
         let made = made.unwrap_or_else(|error| panic!("{error}"));
         let model = &made.reading.model;
         let limits = kassets_core::Limits::default();

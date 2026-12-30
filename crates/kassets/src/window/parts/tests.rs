@@ -1,5 +1,8 @@
 use kassets_core::changes::Given;
+use kassets_core::declared::SettingKind;
 use kassets_core::facts::{MaterialFacts, PartFacts, Roles, SourceFacts};
+use kassets_core::made_of::{MadeValue, PartKind};
+use kassets_core::solids::Detail;
 
 use super::*;
 
@@ -13,6 +16,8 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
         };
         PartFacts {
             path: (*path).to_owned(),
+            id: (*path).to_owned(),
+            kind: PartKind::Part,
             name: name_in(step),
             label: None,
             parent,
@@ -54,6 +59,7 @@ fn name_in(key: &str) -> String {
 fn material(key: &str) -> MaterialFacts {
     MaterialFacts {
         key: key.to_owned(),
+        id: key.to_owned(),
         name: name_in(key),
         base_color: [1.0; 3],
         metallic: 0.0,
@@ -482,6 +488,37 @@ fn the_label_of_the_single_root_has_no_row() {
     assert!(parts.tree.has_labels());
 }
 
+/// What a model was given over a script that says 1 and false, and that reads it.
+fn made_with(given: &[(String, Given)]) -> Arc<MadeWith> {
+    let settings = given.iter().map(|(name, value)| {
+        let (kind, written) = match value {
+            Given::Number(_) => {
+                let kind = SettingKind::Length { min: 0.0, max: 9.0 };
+                (kind, Given::Number(1.0))
+            }
+            _ => (SettingKind::Switch, Given::Switch(false)),
+        };
+        Setting {
+            name: name.clone(),
+            kind,
+            written,
+            group: None,
+            note: None,
+            colours: Default::default(),
+        }
+    });
+    let values = given.iter().map(|(_, value)| MadeValue {
+        value: value.clone(),
+        is_read: true,
+        from: ValueFrom::Given,
+        over: None,
+    });
+    Arc::new(MadeWith {
+        settings: settings.collect(),
+        values: values.collect(),
+    })
+}
+
 /// A row of so many lamps, which the street makes itself, and a stool of another script that has one too.
 fn street(lamps: usize) -> Arc<Tree> {
     street_and(lamps, &[])
@@ -522,27 +559,30 @@ fn street_and(lamps: usize, more: &[(&str, &[&str], Option<usize>)]) -> Arc<Tree
     let count = |source: usize| all.iter().filter(|it| it.2 == Some(source)).count();
     let source =
         |at: usize, script: &str, line: Option<u32>, settings: Vec<(String, Given)>| SourceFacts {
+            key: format!("source-{at}"),
+            label: String::new(),
             script: script.to_owned(),
             line,
             variant: None,
             file: None,
+            made_with: made_with(&settings),
             settings,
             by: (at > 0).then_some(0),
             occurrences: count(at),
-            made_with: Arc::default(),
+            detail: Detail::Fine,
         };
     let given = vec![
         ("high".to_owned(), Given::Number(4.0)),
         ("lit".to_owned(), Given::Switch(true)),
     ];
     facts.sources = Some(vec![
-        source(0, "street.luau", None, Vec::new()),
-        source(1, "street.luau", Some(5), given),
-        source(2, "seats/stool.luau", None, Vec::new()),
+        source(0, "street.kasset", None, Vec::new()),
+        source(1, "street.kasset", Some(5), given),
+        source(2, "seats/stool.kasset", None, Vec::new()),
         // The stool gave it back as it is.
         SourceFacts {
             by: Some(2),
-            ..source(3, "seats/seat.luau", None, Vec::new())
+            ..source(3, "seats/seat.kasset", None, Vec::new())
         },
     ]);
     Arc::new(Tree::of(&"street".into(), &facts))
@@ -555,10 +595,10 @@ fn a_triangle_is_of_the_nearest_source() {
     let said = sources.map(|it| (it.name.as_ref(), it.times, it.once, it.in_all));
     // The one that the stool has shows half as much: the first one is said.
     let expected = [
-        ("street.luau", 1, 24, 24),
-        ("street.luau:5", 3, 24, 60),
-        ("seats/stool.luau", 1, 24, 24),
-        ("seats/seat.luau", 0, 0, 0),
+        ("street.kasset", 1, 24, 24),
+        ("street.kasset:5", 3, 24, 60),
+        ("seats/stool.kasset", 1, 24, 24),
+        ("seats/seat.kasset", 0, 0, 0),
     ];
     assert_eq!(said.collect::<Vec<_>>(), expected);
     let [_, lamp, stool, seat] = tree.sources() else {
@@ -567,9 +607,9 @@ fn a_triangle_is_of_the_nearest_source() {
     assert_eq!(lamp.settings.as_deref(), Some("high = 4, lit = true"));
     assert_eq!(
         (stool.short.as_ref(), &stool.settings),
-        ("stool.luau", &None)
+        ("stool.kasset", &None)
     );
-    assert_eq!(seat.given_by.as_deref(), Some("seats/stool.luau"));
+    assert_eq!(seat.given_by.as_deref(), Some("seats/stool.kasset"));
     assert_eq!((&lamp.given_by, &stool.given_by), (&None, &None));
 }
 
@@ -631,14 +671,14 @@ fn a_part_says_the_occurrence_it_is_in() {
     parts.show(street(2), false);
     // The head of the first lamp, which stays in the script of the street.
     parts.choose(3, How::Alone);
-    assert_eq!(around(&parts), said_around("lamp_1", "street.luau:5"));
+    assert_eq!(around(&parts), said_around("lamp_1", "street.kasset:5"));
     // The source of the stool is said without its folders.
     parts.choose(7, How::Alone);
-    assert_eq!(around(&parts), said_around("stool", "stool.luau"));
+    assert_eq!(around(&parts), said_around("stool", "stool.kasset"));
 
     // Several are said to be in it when all of them are, the occurrence itself not.
     parts.choose(8, How::Also);
-    assert_eq!(around(&parts), said_around("stool", "stool.luau"));
+    assert_eq!(around(&parts), said_around("stool", "stool.kasset"));
     parts.choose(6, How::Also);
     assert_eq!(around(&parts), None);
     parts.choose(3, How::Alone);
@@ -675,11 +715,11 @@ fn the_nearest_occurrence_is_said() {
         false,
     );
     parts.choose(10, How::Alone);
-    assert_eq!(around(&parts), said_around("lamp", "street.luau:5"));
+    assert_eq!(around(&parts), said_around("lamp", "street.kasset:5"));
     // The one around that one is said once it is chosen.
     parts.choose_around();
     assert_eq!(parts.chosen(), [8]);
-    assert_eq!(around(&parts), said_around("stool", "stool.luau"));
+    assert_eq!(around(&parts), said_around("stool", "stool.kasset"));
     parts.choose_around();
     assert_eq!(parts.chosen(), [6]);
     assert_eq!(around(&parts), None);

@@ -73,7 +73,7 @@ fn furnish(folder: &Path) {
         let to = folder.join("textures").join(texture.file_name());
         fs::copy(texture.path(), to).unwrap();
     }
-    for name in ["chair.luau", "caster.luau"] {
+    for name in ["chair.kasset", "caster.kasset"] {
         fs::copy(demo().join(name), folder.join(name)).unwrap();
     }
 }
@@ -140,100 +140,45 @@ impl Bench {
 fn a_script_is_listed_and_a_helper_is_not(cx: &mut TestAppContext) {
     let model = a_box("1");
     let files = [
-        ("stool.luau", &*model),
-        ("wide.luau", "-- For ka.model(..) of stool.luau.\nreturn 2"),
+        ("stool.kasset", &*model),
+        ("stool.luau", "return 2"),
+        ("wide.luau", &*model),
         ("notes.txt", &*model),
     ];
     let (mut bench, folder) = scripts(&files, cx);
     bench.open(&folder);
+    // A model and its helper of the same name are one line.
     assert_eq!(bench.names(), ["stool"]);
     assert_eq!(bench.count(), "1");
     let format = bench.read(|library| library.rows.get(0).unwrap().format);
-    assert_eq!(format, "LUAU");
+    assert_eq!(format, "KASSET");
 
-    // It becomes one, and another comes with a helper of its own.
-    fs::write(folder.join("wide.luau"), &model).unwrap();
+    // Its name says what it is, whatever its text: a helper that changes stays one.
+    fs::write(folder.join("wide.luau"), format!("-- Saved.\n{model}")).unwrap();
     bench.changed(&saved(&folder.join("wide.luau")));
-    bench.settle();
-    assert_eq!(bench.names(), ["stool", "wide"]);
-    for (name, text) in [("bench.luau", &*model), ("long.luau", "return 3")] {
+    for (name, text) in [("bench.kasset", "return 3"), ("long.luau", &*model)] {
         fs::write(folder.join(name), text).unwrap();
         bench.changed(&came(&folder.join(name)));
     }
     bench.settle();
-    assert_eq!(bench.names(), ["bench", "stool", "wide"]);
-
-    // It is a helper again: it leaves the list, a moment later.
-    fs::write(folder.join("wide.luau"), "return 2").unwrap();
-    bench.changed(&saved(&folder.join("wide.luau")));
-    bench.pass(6_000);
-    bench.settle();
     assert_eq!(bench.names(), ["bench", "stool"]);
-}
 
-#[gpui_kit::test]
-fn the_library_follows_a_module_that_changes(cx: &mut TestAppContext) {
-    let model = a_box("1");
-    let common = "local M = {}\n\
-        function M.model(make) return ka.model({ version = 1, make = make }) end\n\
-        return M";
-    let base = "local base = require('./base')\n\
-        return { model = function(make) return base.model(make) end }";
-    let through = "local common = require('./common')\nreturn common.model(function() end)";
-    let files = [
-        ("a.luau", &*model),
-        ("common.luau", common),
-        ("seats/bench.luau", "return require('../common').model(f)"),
-        ("stool.luau", through),
-    ];
-    let (mut bench, folder) = scripts(&files, cx);
-    bench.open(&folder);
-    // By category, then by name.
-    assert_eq!(bench.names(), ["a", "stool", "bench"]);
-    assert_eq!(bench.chosen(), Some(folder.join("a.luau")));
-
-    // It gives models no more: those that use it leave the list, a moment later.
-    let module = folder.join("common.luau");
-    fs::write(&module, "return {}").unwrap();
-    bench.changed(&saved(&module));
+    // One that goes leaves the list, a moment later.
+    fs::remove_file(folder.join("bench.kasset")).unwrap();
+    bench.changed(&left(&folder.join("bench.kasset")));
     bench.wait_for_the_absent();
-    assert_eq!(bench.names(), ["a"]);
-    // It gives them through another one, which is not there yet.
-    fs::write(&module, base).unwrap();
-    bench.changed(&saved(&module));
-    bench.wait_for_the_absent();
-    assert_eq!(bench.names(), ["a"]);
-    fs::write(folder.join("base.luau"), common).unwrap();
-    bench.changed(&came(&folder.join("base.luau")));
-    bench.settle();
-    assert_eq!(bench.names(), ["a", "stool", "bench"]);
-    // That one is gone.
-    fs::remove_file(folder.join("base.luau")).unwrap();
-    bench.changed(&left(&folder.join("base.luau")));
-    bench.wait_for_the_absent();
-    assert_eq!(bench.names(), ["a"]);
-
-    // One that is looked at stays: what is wrong is said in its place.
-    fs::write(&module, common).unwrap();
-    bench.changed(&saved(&module));
-    bench.settle();
-    bench.press("down");
-    assert_eq!(bench.chosen(), Some(folder.join("stool.luau")));
-    fs::write(&module, "return {}").unwrap();
-    bench.changed(&saved(&module));
-    bench.wait_for_the_absent();
-    assert_eq!(bench.names(), ["a", "stool"]);
+    assert_eq!(bench.names(), ["stool"]);
 }
 
 #[gpui_kit::test]
 fn a_script_asks_before_it_runs(cx: &mut TestAppContext) {
     let model = a_box("1");
-    let (mut bench, folder) = scripts(&[("a.luau", &model), ("b.luau", &model)], cx);
+    let (mut bench, folder) = scripts(&[("a.kasset", &model), ("b.kasset", &model)], cx);
     bench.open(&folder);
     bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
     let said = bench.told().unwrap();
-    assert!(said.starts_with("Run a.luau?\na.luau\n"), "{said}");
+    assert!(said.starts_with("Run a.kasset?\na.kasset\n"), "{said}");
     assert!(said.contains("has no network"), "{said}");
     assert_eq!(bench.label("run-scripts"), "Run the scripts of opened");
     assert!(!bench.sees("read-again"));
@@ -259,7 +204,7 @@ fn a_script_asks_before_it_runs(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_project_that_cannot_be_trusted_has_no_button(cx: &mut TestAppContext) {
-    let (mut bench, folder) = scripts(&[("a.luau", &a_box("1"))], cx);
+    let (mut bench, folder) = scripts(&[("a.kasset", &a_box("1"))], cx);
     // A list of a later Kassets.
     let state = bench.home.path().join("state/kassets");
     fs::create_dir_all(&state).unwrap();
@@ -268,7 +213,7 @@ fn a_project_that_cannot_be_trusted_has_no_button(cx: &mut TestAppContext) {
     bench.wait("the reason", |bench| bench.told().is_some());
     bench.settle();
     let said = bench.told().unwrap();
-    assert!(said.starts_with("a.luau is not run\n"), "{said}");
+    assert!(said.starts_with("a.kasset is not run\n"), "{said}");
     assert!(said.contains("version 1000"), "{said}");
     assert!(!bench.sees("run-scripts") && bench.sees("read-again"));
 }
@@ -314,9 +259,9 @@ fn a_script_shows_its_model(cx: &mut TestAppContext) {
     // Saved, it is the same model: what is tried stays, and where it is seen from too.
     let (looks, pieces) = (bench.looks(), bench.chosen_pieces());
     let first = bench.reading();
-    let text = fs::read_to_string(folder.join("chair.luau")).unwrap();
+    let text = fs::read_to_string(folder.join("chair.kasset")).unwrap();
     let start = Instant::now();
-    bench.save(&folder.join("chair.luau"), &format!("{text}\n"));
+    bench.save(&folder.join("chair.kasset"), &format!("{text}\n"));
     bench.wait_for_another(first);
     println!("save -> new model of the chair: {:?}", start.elapsed());
     assert_eq!((bench.looks(), bench.chosen_pieces()), (looks, pieces));
@@ -326,7 +271,7 @@ fn a_script_shows_its_model(cx: &mut TestAppContext) {
 /// From the disk to the picture: the watch is a real one.
 #[gpui_kit::test]
 fn a_script_saved_elsewhere_is_seen_at_once(cx: &mut TestAppContext) {
-    let (mut bench, folder) = scripts(&[("a.luau", &a_box("1"))], cx);
+    let (mut bench, folder) = scripts(&[("a.kasset", &a_box("1"))], cx);
     bench
         .library
         .update(&mut bench.cx, |library, _| library.watch(|| {}));
@@ -346,9 +291,9 @@ fn a_script_saved_elsewhere_is_seen_at_once(cx: &mut TestAppContext) {
 
     // Written beside, then renamed, as many editors do.
     let start = Instant::now();
-    let beside = folder.join(".a.luau.swp");
+    let beside = folder.join(".a.kasset.swp");
     fs::write(&beside, a_box("2")).unwrap();
-    fs::rename(&beside, folder.join("a.luau")).unwrap();
+    fs::rename(&beside, folder.join("a.kasset")).unwrap();
     bench.wait_for_width(2.0);
     println!("save -> new model of a box: {:?}", start.elapsed());
     assert_eq!((bench.looks().1, bench.chosen_pieces()), (light, pieces));
@@ -359,11 +304,11 @@ fn a_script_saved_elsewhere_is_seen_at_once(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_script_saved_wrong_keeps_the_last_model_and_says_the_line(cx: &mut TestAppContext) {
     let model = a_box("1");
-    let (mut bench, folder) = trusted(&[("a.luau", &model), ("b.luau", &model)], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", &model), ("b.kasset", &model)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     let first = bench.reading();
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
 
     bench.save(
         &file,
@@ -397,7 +342,7 @@ fn a_script_saved_wrong_keeps_the_last_model_and_says_the_line(cx: &mut TestAppC
     assert_eq!((bench.wrong(), bench.mark("a")), (None, None));
 
     // One that never gave a model says it in the place of the picture.
-    let other = folder.join("c.luau");
+    let other = folder.join("c.kasset");
     fs::write(&other, "local a\nlocal b = a.b\nreturn ka.model({})").unwrap();
     bench.changed(&came(&other));
     bench.settle();
@@ -406,7 +351,7 @@ fn a_script_saved_wrong_keeps_the_last_model_and_says_the_line(cx: &mut TestAppC
     bench.settle();
     let said = bench.told().unwrap();
     assert!(
-        said.starts_with("c cannot be read\nc.luau\nLine 2: "),
+        said.starts_with("c cannot be read\nc.kasset\nLine 2: "),
         "{said}"
     );
     assert!(bench.sees("read-again"));
@@ -415,7 +360,7 @@ fn a_script_saved_wrong_keeps_the_last_model_and_says_the_line(cx: &mut TestAppC
 #[gpui_kit::test]
 fn another_script_it_uses_is_followed_too(cx: &mut TestAppContext) {
     let model = a_box("require('./wide')");
-    let (mut bench, folder) = trusted(&[("a.luau", &model), ("wide.luau", "return 1")], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", &model), ("wide.luau", "return 1")], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     let wide = folder.join("wide.luau");
@@ -440,9 +385,9 @@ fn another_script_it_uses_is_followed_too(cx: &mut TestAppContext) {
 fn a_script_that_is_awaited_is_said(cx: &mut TestAppContext) {
     let model = a_box("1");
     let files = [
-        ("a.luau", ENDLESS),
-        ("b.luau", ENDLESS),
-        ("c.luau", &*model),
+        ("a.kasset", ENDLESS),
+        ("b.kasset", ENDLESS),
+        ("c.kasset", &*model),
     ];
     let (mut bench, folder) = trusted(&files, cx);
     assert!(bench.sees("coming") && bench.sees("running"));
@@ -496,7 +441,7 @@ fn a_script_that_is_awaited_is_said(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn another_model_chosen_stops_the_run(cx: &mut TestAppContext) {
     let model = a_box("1");
-    let (mut bench, _) = trusted(&[("a.luau", &model), ("b.luau", ENDLESS)], cx);
+    let (mut bench, _) = trusted(&[("a.kasset", &model), ("b.kasset", ENDLESS)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
 
@@ -526,13 +471,13 @@ fn another_model_chosen_stops_the_run(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_run_is_stopped_by_hand(cx: &mut TestAppContext) {
     let model = a_box("1");
-    let (mut bench, folder) = trusted(&[("a.luau", &model)], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", &model)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     let first = bench.reading();
 
     // It is saved with a mistake that never ends: the last model stays, and nothing is dimmed.
-    bench.save(&folder.join("a.luau"), ENDLESS);
+    bench.save(&folder.join("a.kasset"), ENDLESS);
     bench.pass(RUN_LATE.as_millis() as u64);
     bench.pass(200);
     assert!(bench.sees("running") && !bench.sees("coming"));
@@ -548,9 +493,9 @@ fn a_run_is_stopped_by_hand(cx: &mut TestAppContext) {
     assert!(bench.is_in_list());
 
     // A save during a run is what counts, and starts it again.
-    bench.save(&folder.join("a.luau"), &format!("{ENDLESS} --"));
+    bench.save(&folder.join("a.kasset"), &format!("{ENDLESS} --"));
     let start = Instant::now();
-    bench.save(&folder.join("a.luau"), &a_box("2"));
+    bench.save(&folder.join("a.kasset"), &a_box("2"));
     bench.wait_for_width(2.0);
     assert!(start.elapsed() < Duration::from_secs(4));
 }
@@ -558,7 +503,7 @@ fn a_run_is_stopped_by_hand(cx: &mut TestAppContext) {
 /// Zones are weights on the triangles of a file: the next setting would change those of a script.
 #[gpui_kit::test]
 fn a_script_has_no_zone(cx: &mut TestAppContext) {
-    let (mut bench, _) = trusted(&[("stool.luau", &a_box("1"))], cx);
+    let (mut bench, _) = trusted(&[("stool.kasset", &a_box("1"))], cx);
     bench.wait("the model", |bench| bench.shown().is_some());
     bench.settle();
     bench.press("p");

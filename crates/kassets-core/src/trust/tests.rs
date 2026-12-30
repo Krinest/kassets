@@ -34,7 +34,7 @@ impl Desk {
     fn project(&self, path: &str) -> PathBuf {
         let root = self.folder(path);
         fs::write(root.join(project::FILE), "").unwrap();
-        fs::write(root.join("chair.luau"), "return ka.model({})").unwrap();
+        fs::write(root.join("chair.kasset"), "return ka.model({})").unwrap();
         root
     }
 
@@ -116,9 +116,9 @@ fn a_trusted_project_stays_so_at_the_next_start() {
         panic!("its folder is not trusted");
     };
     assert_eq!(trusted.root(), workshop);
-    let script = trusted.script(&workshop.join("chair.luau")).unwrap();
+    let script = trusted.script(&workshop.join("chair.kasset")).unwrap();
     assert_eq!(script.folder().root(), workshop);
-    assert_eq!(script.path(), workshop.join("chair.luau"));
+    assert_eq!(script.path(), workshop.join("chair.kasset"));
     assert_eq!(desk.trust().projects().unwrap(), [workshop]);
 }
 
@@ -604,15 +604,15 @@ fn a_script_that_is_named_runs_and_reaches_its_project_only() {
     let desk = Desk::new();
     let workshop = desk.path("work/workshop");
     let seats = desk.folder("work/workshop/seats");
-    let chair = workshop.join("chair.luau");
+    let chair = workshop.join("chair.kasset");
     let script = Runnable::named(&open(&seats), &chair).unwrap();
     assert_eq!(script.path(), chair);
     assert_eq!(script.folder().root(), workshop);
     assert!(!is_trusted(&desk.trust(), &workshop));
 
     // Neither by its path nor by a link does a project give a script of another one.
-    let other = desk.project("other").join("chair.luau");
-    let link = workshop.join("link.luau");
+    let other = desk.project("other").join("chair.kasset");
+    let link = workshop.join("link.kasset");
     symlink(&other, &link).unwrap();
     let trusted = Trusted::for_this_run(&open(&workshop)).unwrap();
     for path in [&other, &link] {

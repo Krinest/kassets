@@ -34,8 +34,8 @@ end
 ";
 
 fn stool() -> (Project, Made) {
-    let project = Project::new(&[("a.luau", STOOL), ("leg.luau", LEG)]);
-    let made = project.model("a.luau");
+    let project = Project::new(&[("a.kasset", STOOL), ("leg.luau", LEG)]);
+    let made = project.model("a.kasset");
     (project, made.unwrap_or_else(|error| panic!("{error}")))
 }
 
@@ -88,7 +88,9 @@ return ka.model({ version = 1, make = function()
 	return ka.part('boxes', { one, other:move(2, 0, 0) })
 end })
 ";
-    let made = Project::new(&[("a.luau", twice)]).model("a.luau").unwrap();
+    let made = Project::new(&[("a.kasset", twice)])
+        .model("a.kasset")
+        .unwrap();
     let parts = &made.reading.model.parts;
     assert_eq!(parts[1].mesh, parts[2].mesh);
     for (part, line) in [(1, "a 2"), (2, "a 3")] {
@@ -103,14 +105,18 @@ fn the_lines_are_those_of_the_text_that_ran() {
     let folder = project.folder();
     let path = |name: &str| folder.root().join(name);
     let is_right = |name: &str, text: &str| made.lines.is_right(&path(name), &number_of(text));
-    assert!(is_right("a.luau", STOOL) && is_right("leg.luau", LEG));
-    assert!(!is_right("a.luau", LEG) && !is_right("b.luau", STOOL));
-    assert!(!made.lines.is_right(Path::new("a.luau"), &number_of(STOOL)));
+    assert!(is_right("a.kasset", STOOL) && is_right("leg.luau", LEG));
+    assert!(!is_right("a.kasset", LEG) && !is_right("b.kasset", STOOL));
+    assert!(
+        !made
+            .lines
+            .is_right(Path::new("a.kasset"), &number_of(STOOL))
+    );
 
     // As it is shown: whatever ends its lines.
-    project.write("a.luau", STOOL.replace('\n', "\r\n").as_bytes());
-    let made = project.model("a.luau").unwrap();
-    assert!(made.lines.is_right(&path("a.luau"), &number_of(STOOL)));
+    project.write("a.kasset", STOOL.replace('\n', "\r\n").as_bytes());
+    let made = project.model("a.kasset").unwrap();
+    assert!(made.lines.is_right(&path("a.kasset"), &number_of(STOOL)));
     assert_eq!(said(&made, made.lines.of_part(0)), ["a 14"]);
 }
 
@@ -119,13 +125,13 @@ fn the_lines_are_those_of_the_text_that_ran() {
 fn what_the_lines_of_the_demo_chair_take() {
     let root = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
     let project = Project::new(&[]);
-    for name in ["chair.luau", "caster.luau"] {
+    for name in ["chair.kasset", "caster.kasset"] {
         let script = root.join("docs/scripts").join(name);
         project.write(name, &std::fs::read(script).unwrap());
     }
     project.copy_folder(&root.join("assets/demo/textures"), "textures");
     for turn in 0..5 {
-        let made = project.model("chair.luau").unwrap();
+        let made = project.model("chair.kasset").unwrap();
         println!("run {turn}: {:?}", made.took);
         // Its casters are made by the other script.
         let lead = |part| said(&made, made.lines.of_part(part)).join(", ");
@@ -152,10 +158,10 @@ return ka.model({ version = 1, make = function()
 	return ka.part('many', things)
 end })
 ";
-    let project = Project::new(&[("many.luau", many)]);
+    let project = Project::new(&[("many.kasset", many)]);
     for turn in 0..5 {
         let start = Instant::now();
-        let made = project.model("many.luau").unwrap();
+        let made = project.model("many.kasset").unwrap();
         println!("run {turn}: {:?}, {:?}", start.elapsed(), made.took);
         assert_eq!(made.reading.model.parts.len(), 10_001);
         assert_eq!(

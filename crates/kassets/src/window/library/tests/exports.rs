@@ -81,7 +81,7 @@ impl Bench {
 
 /// A script that gives a box one metre wide, in the picture.
 pub(super) fn stool(cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let (mut bench, folder) = trusted(&[("stool.luau", &a_box("1"))], cx);
+    let (mut bench, folder) = trusted(&[("stool.kasset", &a_box("1"))], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     (bench, folder)
@@ -133,7 +133,7 @@ fn an_export_is_made_from_what_is_saved(cx: &mut TestAppContext) {
     bench.write("Metal");
     bench.press("enter");
     bench.settle();
-    let kept = the_only(&folder.join("stool.luau"));
+    let kept = the_only(&folder.join("stool.kasset"));
     assert_eq!((kept.name.as_str(), &kept.changes), ("Metal", &tried));
     let made = records(&folder);
     let files: Vec<&str> = made.iter().map(|(it, _)| it.file.as_str()).collect();
@@ -148,7 +148,7 @@ fn an_export_is_made_from_what_is_saved(cx: &mut TestAppContext) {
     bench.tries(TOP, 0.25);
     bench.exports();
     assert!(!bench.sees("part-name-field"));
-    let kept = the_only(&folder.join("stool.luau"));
+    let kept = the_only(&folder.join("stool.kasset"));
     assert_eq!(kept.changes, bench.tried());
     let made = records(&folder);
     assert_eq!(made.len(), 2);
@@ -161,10 +161,10 @@ fn an_export_is_made_from_what_is_saved(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_window_and_the_command_find_the_same_project(cx: &mut TestAppContext) {
     let text = a_box("1");
-    let (mut bench, root) = scripts(&[("furniture/stool.luau", &text)], cx);
+    let (mut bench, root) = scripts(&[("furniture/stool.kasset", &text)], cx);
     fs::write(root.join(".git"), "gitdir: elsewhere").unwrap();
     let furniture = root.join("furniture");
-    let script = furniture.join("stool.luau");
+    let script = furniture.join("stool.kasset");
     let of_the_command = || {
         let script = Script::named(&script, None).unwrap_or_else(|_| panic!("it is there"));
         script.folder().root().to_owned()
@@ -210,7 +210,7 @@ fn the_count_says_what_is_out_of_date(cx: &mut TestAppContext) {
     // None is out of date: no number.
     assert_eq!(bench.exporting(), "Export");
 
-    bench.save(&folder.join("stool.luau"), &a_box("2"));
+    bench.save(&folder.join("stool.kasset"), &a_box("2"));
     bench.wait_for_width(2.0);
     assert_eq!(bench.exporting(), "Export, 2 out of date");
     // One that somebody wrote is not one that a click repairs.
@@ -235,10 +235,10 @@ fn the_count_says_what_is_out_of_date(cx: &mut TestAppContext) {
     let states = records(&folder);
     assert_eq!(states[0].1.place, Place::Changed);
     assert_eq!(states[1].1.is_current, Ok(true));
-    bench.save(&folder.join("stool.luau"), &a_box("3"));
+    bench.save(&folder.join("stool.kasset"), &a_box("3"));
     bench.wait_for_width(3.0);
     assert_eq!(bench.exporting(), "Export, 1 out of date");
-    bench.save(&folder.join("stool.luau"), &a_box("2"));
+    bench.save(&folder.join("stool.kasset"), &a_box("2"));
     bench.wait_for_width(2.0);
     assert_eq!(bench.exporting(), "Export");
 }
@@ -258,7 +258,7 @@ fn an_fbx_is_listed_as_a_glb_is(cx: &mut TestAppContext) {
     assert_eq!(bench.exporting(), "Export");
 
     // It is out of date, and made again by a click, as a GLB.
-    bench.save(&folder.join("stool.luau"), &a_box("2"));
+    bench.save(&folder.join("stool.kasset"), &a_box("2"));
     bench.wait_for_width(2.0);
     assert_eq!(bench.exporting(), "Export, 1 out of date");
     let record = records(&folder)[0].0.record.clone();
@@ -273,7 +273,7 @@ fn an_fbx_is_listed_as_a_glb_is(cx: &mut TestAppContext) {
     bench.press("ctrl-z");
     bench.settle();
     assert!(!file.exists());
-    bench.save(&folder.join("stool.luau"), &a_box("1"));
+    bench.save(&folder.join("stool.kasset"), &a_box("1"));
     assert_eq!(all_of(&folder), before);
 }
 
@@ -290,7 +290,7 @@ fn an_export_is_undone(cx: &mut TestAppContext) {
 
     // The file of before comes back, by the keys.
     bench.exports();
-    bench.save(&folder.join("stool.luau"), &a_box("2"));
+    bench.save(&folder.join("stool.kasset"), &a_box("2"));
     bench.wait_for_width(2.0);
     let before = all_of(&folder);
     bench.exports();
@@ -378,7 +378,7 @@ fn one_that_fails_does_not_stop_the_others(cx: &mut TestAppContext) {
     bench.click("export-pill");
     bench.click("export-detail-light");
     bench.click("export-do");
-    bench.save(&folder.join("stool.luau"), &a_box("2"));
+    bench.save(&folder.join("stool.kasset"), &a_box("2"));
     bench.wait_for_width(2.0);
     assert_eq!(bench.exporting(), "Export, 3 out of date");
     let looks = bench.looks();
@@ -432,7 +432,7 @@ fn one_that_fails_does_not_stop_the_others(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn only_a_script_that_runs_has_the_button(cx: &mut TestAppContext) {
-    let (mut bench, folder) = scripts(&[("stool.luau", &a_box("1"))], cx);
+    let (mut bench, folder) = scripts(&[("stool.kasset", &a_box("1"))], cx);
     fs::copy(demo().join("chair.glb"), folder.join("chair.glb")).unwrap();
     bench.open(&folder);
     bench.wait("the question", |bench| {
@@ -449,7 +449,7 @@ fn only_a_script_that_runs_has_the_button(cx: &mut TestAppContext) {
         bench.settle();
         assert!(!bench.sees("export-pill"));
         bench.click("column-all");
-        bench.click(&model(&folder.join("stool.luau")));
+        bench.click(&model(&folder.join("stool.kasset")));
     };
     chair(&mut bench);
     bench.wait("the question", |bench| {
@@ -467,7 +467,7 @@ fn only_a_script_that_runs_has_the_button(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_setting_that_is_tried_is_kept_to_be_exported(cx: &mut TestAppContext) {
-    let (mut bench, folder) = trusted(&[("stool.luau", STOOL)], cx);
+    let (mut bench, folder) = trusted(&[("stool.kasset", STOOL)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     bench.exports();
@@ -484,7 +484,7 @@ fn a_setting_that_is_tried_is_kept_to_be_exported(cx: &mut TestAppContext) {
     bench.click("export-do");
     bench.write("Wide");
     bench.press("enter");
-    let kept = the_only(&folder.join("stool.luau"));
+    let kept = the_only(&folder.join("stool.kasset"));
     assert_eq!(kept.changes.choices(), &tried);
     assert!((width_of(&folder.join("stool-wide.glb")) - wide).abs() < 1e-4);
     assert!((width_of(&folder.join("stool.glb")) - plain).abs() < 1e-4);
@@ -506,7 +506,7 @@ fn three_late(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     bench.click("export-pill");
     bench.goes_in(folder.join("out"));
     bench.click("export-do");
-    bench.save(&folder.join("stool.luau"), &a_box("2"));
+    bench.save(&folder.join("stool.kasset"), &a_box("2"));
     bench.wait_for_width(2.0);
     assert_eq!(bench.exporting(), "Export, 3 out of date");
     (bench, folder)
@@ -708,7 +708,7 @@ fn tab_goes_through_the_list_of_the_exports(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_model_goes_in_the_folder_of_the_project(cx: &mut TestAppContext) {
     let export = "[export]\nmodels = \"models\"\n";
-    let files = [("stool.luau", &*a_box("1")), ("kassets.toml", export)];
+    let files = [("stool.kasset", &*a_box("1")), ("kassets.toml", export)];
     let (mut bench, folder) = trusted(&files, cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
@@ -733,7 +733,7 @@ fn a_model_goes_in_the_folder_of_the_project(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_name_is_typed_for_the_folder_of_the_project(cx: &mut TestAppContext) {
     let export = "[export]\nmodels = \"models\"\n";
-    let files = [("stool.luau", &*a_box("1")), ("kassets.toml", export)];
+    let files = [("stool.kasset", &*a_box("1")), ("kassets.toml", export)];
     let (mut bench, folder) = trusted(&files, cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
@@ -768,7 +768,7 @@ fn a_script_of_one_picture_is_exported_in_it(cx: &mut TestAppContext) {
     let script = "return ka.model({ version = 1, picture = { density = 64 }, make = function()\n\
                   return ka.part('stool', { ka.part('top', { ka.box(1, 0.1, 1) }) })\n\
                   end })";
-    let (mut bench, folder) = trusted(&[("stool.luau", script)], cx);
+    let (mut bench, folder) = trusted(&[("stool.kasset", script)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     bench.exports();

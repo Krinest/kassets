@@ -86,7 +86,7 @@ fn what_the_most_that_is_shown_costs() {
     );
     let home = tempfile::tempdir().unwrap();
     let folder = Folder::open(home.path()).unwrap();
-    let path = folder.root().join("posts.luau");
+    let path = folder.root().join("posts.kasset");
     fs::write(&path, script).unwrap();
     let pixel = |x: u32, y: u32| image::Rgb([(x * 4) as u8, (y * 4) as u8, 40]);
     let picture = image::RgbImage::from_fn(64, 64, pixel);

@@ -67,7 +67,7 @@ is says how far that goes. It is [the same for the window and the commands](vari
 **In a Git repository where Kassets keeps nothing yet, the project is the whole repository**, not the folder of the
 script. What that opens:
 
-- A script that is named, `ka render furniture/chair.luau`, may ask for the other scripts of the repository and name
+- A script that is named, `ka render furniture/chair.kasset`, may ask for the other scripts of the repository and name
   its textures, hidden folders included. From the folder alone, `../` was refused.
 - What it asks for runs with it, wherever it is in the repository.
 - A yes to the question of the window, or `ka trust`, is for all the scripts of the repository. The question and the

@@ -17,7 +17,7 @@ const FIELD: &str = "limit-parts-0";
 /// A stool of three parts, itself and the two it holds, in a category. The project may have limits.
 fn stool(limits: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let script = a_box("1");
-    let mut files = vec![("seats/stool.luau", script.as_str())];
+    let mut files = vec![("seats/stool.kasset", script.as_str())];
     if !limits.is_empty() {
         files.push((FILE, limits));
     }
@@ -104,7 +104,10 @@ fn the_models_over_a_limit_come_into_sight(cx: &mut TestAppContext) {
     bench.resize(1280.0, high - under);
 
     bench.click("limits-over");
-    let row = format!("limits-over-{}", folder.join("seats/stool.luau").display());
+    let row = format!(
+        "limits-over-{}",
+        folder.join("seats/stool.kasset").display()
+    );
     let (lines, row) = (bench.bounds("limits-lines"), bench.bounds(&row));
     let is_in = row.top() >= lines.top() && row.bottom() <= lines.bottom() + px(1.0);
     assert!(is_in, "{row:?} is not in {lines:?}");
@@ -235,7 +238,7 @@ end })
 
 /// The lamps in their tab, chosen whole.
 fn lamps(limits: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let (mut bench, folder) = trusted(&[("lamps.luau", LAMPS), (FILE, limits)], cx);
+    let (mut bench, folder) = trusted(&[("lamps.kasset", LAMPS), (FILE, limits)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     bench.press("enter");
@@ -354,7 +357,7 @@ const FLOATING: &str = "return ka.model({ version = 1, make = function()\n\
 #[gpui_kit::test]
 fn the_window_and_the_json_say_the_same_piece_apart(cx: &mut TestAppContext) {
     let files = [
-        ("seats/stool.luau", FLOATING),
+        ("seats/stool.kasset", FLOATING),
         (FILE, "[limits]\napart = 0.002\n"),
     ];
     let (mut bench, folder) = trusted(&files, cx);

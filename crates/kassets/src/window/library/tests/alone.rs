@@ -11,7 +11,7 @@ use crate::window::pose::Act;
 
 /// A desk with two lamps, which are given a width of 0.5 where their script says 0.3.
 const DESK: &str = "\
-local lamp = require('./lamp')
+local lamp = require('./lamp.kasset')
 return ka.model({ version = 1, make = function()
 local wide = lamp:make({ width = 0.5 })
 return ka.part('desk', {
@@ -39,7 +39,7 @@ const BULB: usize = 3;
 
 /// The bench in its tab, where all of its list is in sight.
 fn workbench(cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let (mut bench, folder) = trusted(&[("desk.luau", DESK), ("lamp.luau", LAMP)], cx);
+    let (mut bench, folder) = trusted(&[("desk.kasset", DESK), ("lamp.kasset", LAMP)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1500.0, 1200.0);
     bench.press("enter");
@@ -288,7 +288,7 @@ fn an_object_that_goes_away_gives_the_model_back(cx: &mut TestAppContext) {
     let (before, _) = bench.looks();
     bench.press("o");
     // The script runs again, and still gives it.
-    let file = folder.join("desk.luau");
+    let file = folder.join("desk.kasset");
     bench.save(&file, &DESK.replace("box(2,", "box(2.4,"));
     bench.wait_for_width(2.4);
     assert_eq!(bench.label("alone-said"), "lamp_2 alone");

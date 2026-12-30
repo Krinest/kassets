@@ -37,9 +37,9 @@ fn board(options: &str) -> (TempDir, Folder, Model) {
         unreachable!("it is made in memory")
     };
     fs::write(home.path().join("mesh.png"), bytes).unwrap();
-    fs::write(home.path().join("board.luau"), script).unwrap();
+    fs::write(home.path().join("board.kasset"), script).unwrap();
     let folder = Folder::open(home.path()).unwrap();
-    let script = Runnable::named(&folder, &folder.root().join("board.luau")).unwrap();
+    let script = Runnable::named(&folder, &folder.root().join("board.kasset")).unwrap();
     let limits = kassets_script::Limits::default();
     let (asked, stop) = (Asked::default(), Stop::default());
     let made = kassets_script::model(&script, &asked, &limits, &stop, &mut Files::default());

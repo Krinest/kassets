@@ -24,7 +24,7 @@ fn furnish(folder: &Path) {
 /// Two scripts and three files, opened. Its scripts are not trusted.
 fn mixed(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (one, two) = (a_box("1"), a_box("2"));
-    let files = [("seats/chair.luau", &*one), ("tables/desk.luau", &*two)];
+    let files = [("seats/chair.kasset", &*one), ("tables/desk.kasset", &*two)];
     let (mut bench, folder) = scripts(&files, cx);
     furnish(&folder);
     bench.open(&folder);
@@ -43,12 +43,12 @@ fn category(name: &str, count: usize) -> (String, usize) {
 fn the_list_is_the_scripts_and_the_files_are_apart(cx: &mut TestAppContext) {
     let (mut bench, folder) = mixed(cx);
     assert_eq!(bench.names(), ["chair", "desk"]);
-    assert_eq!(bench.formats(), ["LUAU", "LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET", "KASSET"]);
     assert_eq!(bench.count(), "2");
     // A category that holds nothing but files is not there.
     let categories = [category("Seats", 1), category("Tables", 1)];
     assert_eq!(bench.categories(), categories);
-    assert_eq!(bench.chosen(), Some(folder.join("seats/chair.luau")));
+    assert_eq!(bench.chosen(), Some(folder.join("seats/chair.kasset")));
     // Nothing tells the script from a file that is not beside it.
     let apart = bench.read(|library| library.rows.get(0).unwrap().apart.clone());
     assert_eq!(apart, None);
@@ -60,7 +60,7 @@ fn the_list_is_the_scripts_and_the_files_are_apart(cx: &mut TestAppContext) {
     assert_eq!(bench.formats(), ["FBX", "GLB", "GLB"]);
     assert_eq!(bench.count(), "3");
     assert_eq!(bench.categories(), categories);
-    assert_eq!(bench.chosen(), Some(folder.join("seats/chair.luau")));
+    assert_eq!(bench.chosen(), Some(folder.join("seats/chair.kasset")));
 
     // They are walked, chosen, looked at and kept as variants there.
     let chair = folder.join("chair.glb");
@@ -85,7 +85,7 @@ fn the_list_is_the_scripts_and_the_files_are_apart(cx: &mut TestAppContext) {
     assert_eq!(bench.favourites(), None);
     bench.click("column-all");
     assert_eq!(bench.names(), ["chair", "desk"]);
-    bench.click(&model(&folder.join("tables/desk.luau")));
+    bench.click(&model(&folder.join("tables/desk.kasset")));
     bench.press("f");
     assert_eq!(bench.favourites(), Some(1));
 }
@@ -95,9 +95,9 @@ fn a_file_that_was_looked_at_last_is_shown_again(cx: &mut TestAppContext) {
     let (mut bench, folder) = mixed(cx);
     // A model, as long as it was not a file.
     let bench_of = |bench: Bench, cx: &mut TestAppContext| bench.starts_again(&folder, cx);
-    bench.click(&model(&folder.join("tables/desk.luau")));
+    bench.click(&model(&folder.join("tables/desk.kasset")));
     let mut bench = bench_of(bench, cx);
-    assert_eq!(bench.chosen(), Some(folder.join("tables/desk.luau")));
+    assert_eq!(bench.chosen(), Some(folder.join("tables/desk.kasset")));
     assert_eq!(bench.names(), ["chair", "desk"]);
 
     assert!(bench.sees("column-files"));
@@ -110,7 +110,7 @@ fn a_file_that_was_looked_at_last_is_shown_again(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_folder_without_a_script_lists_its_files(cx: &mut TestAppContext) {
-    // One that gives no model counts for nothing.
+    // A helper counts for nothing.
     let (mut bench, folder) = scripts(&[("sizes.luau", "return 2")], cx);
     furnish(&folder);
     bench.open(&folder);
@@ -134,7 +134,7 @@ fn the_first_script_of_a_folder_puts_the_files_apart(cx: &mut TestAppContext) {
     assert_eq!(bench.names(), files);
 
     // What is looked at stays so: the list goes where it is.
-    let script = folder.join("stool.luau");
+    let script = folder.join("stool.kasset");
     fs::write(&script, a_box("1")).unwrap();
     bench.changed(&came(&script));
     bench.settle();
@@ -143,7 +143,7 @@ fn the_first_script_of_a_folder_puts_the_files_apart(cx: &mut TestAppContext) {
     assert_eq!(bench.chosen(), Some(brass.clone()));
     assert_eq!(bench.categories(), [category("Opened", 1)]);
     bench.click("column-all");
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET"]);
 
     // The last one that goes brings them back, whatever is looked at.
     bench.click("column-files");
@@ -167,11 +167,11 @@ fn no_file_is_among_the_models_while_the_folder_is_read(cx: &mut TestAppContext)
     bench.settle();
     assert!(bench.names().is_empty());
     assert_eq!(bench.chosen(), None);
-    say.try_send(found(&folder, ["stool.luau".to_owned()]))
+    say.try_send(found(&folder, ["stool.kasset".to_owned()]))
         .unwrap();
     bench.settle();
     assert_eq!(bench.names(), ["stool"]);
-    assert_eq!(bench.chosen(), Some(folder.join("stool.luau")));
+    assert_eq!(bench.chosen(), Some(folder.join("stool.kasset")));
     drop(say);
     bench.settle();
     assert_eq!(bench.names(), ["stool"]);
@@ -184,7 +184,7 @@ fn a_search_finds_the_models_before_the_files(cx: &mut TestAppContext) {
     let (mut bench, _) = mixed(cx);
     bench.press("ctrl-f");
     bench.write("chair");
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET"]);
     // The column says that there is one there too.
     assert!(bench.sees("column-files"));
     bench.click("column-files");
@@ -227,7 +227,7 @@ fn an_export_is_in_neither(cx: &mut TestAppContext) {
         bench.changed(&changes);
     }
     bench.settle();
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET"]);
     assert_eq!(bench.categories(), [category("Opened", 1)]);
     assert!(bench.sees("column-files"));
     bench.click("column-files");
@@ -239,17 +239,17 @@ fn an_export_is_in_neither(cx: &mut TestAppContext) {
     bench.wait_for_the_absent();
     bench.settle();
     assert!(!bench.sees("column-files"));
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!(bench.formats(), ["KASSET"]);
 }
 
 #[gpui_kit::test]
 fn the_comparison_gives_the_models_first(cx: &mut TestAppContext) {
     let (one, two) = (a_box("1"), a_box("2"));
-    let files = [("seats/chair.luau", &*one), ("tables/desk.luau", &*two)];
+    let files = [("seats/chair.kasset", &*one), ("tables/desk.kasset", &*two)];
     let (mut bench, folder) = scripts(&files, cx);
     furnish(&folder);
     bench.open(&folder);
-    bench.click(&model(&folder.join("seats/chair.luau")));
+    bench.click(&model(&folder.join("seats/chair.kasset")));
     bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
     bench.click("run-scripts");
@@ -267,11 +267,11 @@ fn the_comparison_gives_the_models_first(cx: &mut TestAppContext) {
     let named: Vec<&str> = offers.iter().map(|(file, _)| &**file).collect();
     let files = ["seats/bench.fbx", "lamps/brass.glb", "chair.glb"];
     // The first one is the chair as it is now.
-    let models = ["seats/chair.luau", "tables/desk.luau"];
+    let models = ["seats/chair.kasset", "tables/desk.kasset"];
     assert_eq!(named, [&models[..], &files].concat());
     // Each one says that it is a file.
     for (file, line) in &offers {
-        assert_eq!(line.starts_with("File · "), !file.ends_with(".luau"));
+        assert_eq!(line.starts_with("File · "), !file.ends_with(".kasset"));
     }
     bench.click("compare-with-chair.glb##");
     bench.wait("the guest", |bench| {

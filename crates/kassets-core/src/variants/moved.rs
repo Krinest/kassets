@@ -78,7 +78,7 @@ impl Variants {
         let folder = self.project.listed_again();
         let mut is_cut = false;
         let mut models: Vec<(Rank, bool, u64, PathBuf)> = Vec::new();
-        for some in folder.models_and_scripts_listed() {
+        for some in folder.models_and_scripts_as_read() {
             is_cut |= some.cut || !some.unread.is_empty();
             for file in some.files {
                 let Ok(real) = folder.locate(&file) else {

@@ -13,10 +13,10 @@ use kassets_core::facts::{
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
-use kassets_core::made_of::ModelKind;
+use kassets_core::made_of::{ModelKind, own_identity};
 use kassets_core::project;
 use kassets_core::same::Same;
-use kassets_core::scripts::is_script;
+use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
 use kassets_core::{Finding, Folder, Limits, Model, Reading, read_model};
@@ -65,6 +65,8 @@ struct Inspection {
     settings: Option<Vec<Chosen>>,
     /// `fine` or `light`. None for a file.
     detail: Option<&'static str>,
+    /// What an engine holds it by: see [`model_id`].
+    id: String,
     /// What the script says the model is. None for a file, and for a script that says nothing.
     kind: Option<ModelKind>,
     /// The one picture its script asks for. None for a file, and for a script that asks none.
@@ -462,6 +464,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
             Detail::Fine => "fine",
             Detail::Light => "light",
         }),
+        id: model_id(&opened.folder, &opened.real, opened.id),
         kind: opened.kind,
         picture,
         motions,
@@ -474,6 +477,11 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         variants: of_model.variants,
         unread_variants: of_model.unread,
     })
+}
+
+/// What an engine holds a model by: the path that its script says, or else its own.
+fn model_id(folder: &Folder, real: &Path, said: Option<String>) -> String {
+    said.unwrap_or_else(|| own_identity(project::root_of(folder), real))
 }
 
 /// Reads one model in the size the project says, and what corrected it. `real` is its real path.
@@ -542,11 +550,28 @@ fn motions_of(script: &Script, opened: &Opened, noting: bool) -> Result<Vec<Moti
     Ok(facts.collect())
 }
 
+/// Refuses a file that is meant to be a model and is not named so: nothing reads it as the model it was
+/// meant to be, and nothing renames it.
+pub(crate) fn not_misnamed(model: &Path) -> Result<(), Failure> {
+    let real = fs::canonicalize(model).ok();
+    let folder = real.as_deref().and_then(Path::parent);
+    let folder = folder.and_then(|folder| Folder::open(folder).ok());
+    let right =
+        (real.as_ref().zip(folder)).and_then(|(real, folder)| scripts::misnamed(&folder, real));
+    let Some(right) = right else {
+        return Ok(());
+    };
+    let name = right.file_name().unwrap_or_default().to_string_lossy();
+    let what = format!("a model is a .kasset file: rename it to {}", shown(&name));
+    Err(Failure::usage_of(model, what))
+}
+
 /// The folder to open for a model, and the real path of the model in it.
 pub(crate) fn open(
     model: &Path,
     folder: Option<&Path>,
 ) -> Result<(Folder, std::path::PathBuf), Failure> {
+    not_misnamed(model)?;
     let unreadable = |file: &Path, error: FolderError| Failure::unreadable(file, error.to_string());
     let real = fs::canonicalize(model).map_err(|e| unreadable(model, e.into()))?;
     // The folder of a file always exists: only the root of the disk has none.
@@ -1204,6 +1229,8 @@ mod tests {
     fn what_was_not_compared_is_said() {
         let part = PartFacts {
             path: "stool".into(),
+            id: String::new(),
+            kind: kassets_core::made_of::PartKind::Part,
             name: "stool".into(),
             label: None,
             parent: None,
