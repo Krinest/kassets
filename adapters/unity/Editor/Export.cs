@@ -139,6 +139,9 @@ namespace Kassets
                     continue;
                 }
                 var path = list[0];
+                // The variant refers to the guid of its output: a base with another one is nobody's.
+                if (AssetDatabase.AssetPathToGUID(path) != Ids.Guid("base", output.Id))
+                    throw new Build.Error(path + " is the base of the output \"" + output.Id + "\", and has not its guid any more: its variant refers to a base that is not there. Put its .meta back from Git, then export again (docs/unity.md)");
                 bases[output.Id] = path;
                 var variant = records[path].Variant;
                 var variantPath = variant == null ? "" : AssetDatabase.GUIDToAssetPath(variant);

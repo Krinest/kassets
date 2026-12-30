@@ -91,7 +91,7 @@ to one of the variants, not always those of one pair. The export then **stops, n
    their `.meta`.
 3. Put the `.meta` of the two that are kept back from Git, as the branches had them. Everything refers to the `guid`
    that is there, whichever files Unity gave another.
-4. Open Unity, and export again.
+4. Open Unity, and export again. A base that is left with another `guid` than its own is named, and stops the export.
 
 **Two variants under one base are not seen**: one branch moved the variant that both have, and the merge keeps it at its
 two places. Unity gives one of them another `guid`, and it is then a prefab of the project like any other. After a
