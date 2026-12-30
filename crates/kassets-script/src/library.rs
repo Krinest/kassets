@@ -784,13 +784,13 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             "there is another material {name}{place}{other:?} is not the same. One of them needs another name"
         )));
     }
-    let identity = said.id.as_deref().unwrap_or(name);
-    let of_other = |other: &&Rc<Look>| other.said.id.as_deref().unwrap_or(&other.name) == identity;
-    if let Some(other) = looks.values().find(of_other) {
+    let identity = said.id.clone().unwrap_or_else(|| name.to_owned());
+    let mut identities = desk.bench.identities.borrow_mut();
+    if let Some(other) = identities.get(&identity) {
         let place = other
             .at
             .map(|(script, line)| format!(" at @{script}:{line}"));
-        let (name, identity) = (quoted(name), quoted(identity));
+        let (name, identity) = (quoted(name), quoted(&identity));
         let other = format!("{}{}", quoted(&other.name), place.unwrap_or_default());
         return Err(Said::failed(format!(
             "the material {name} has the identity {identity}, as the material {other} has: one of them says another with id"
@@ -802,6 +802,7 @@ pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         at,
     });
     looks.insert(name.to_owned(), Rc::clone(&look));
+    identities.insert(identity, Rc::clone(&look));
     give(lua, Paint(look))
 }
 
