@@ -145,8 +145,8 @@ pub(super) fn flipped(local: Mat4) -> Mat4 {
 /// last bit, and one of them is enough. The place it is given does not count.
 pub(super) fn number_of(whole: &Model, made_of: &MadeOf, at: usize) -> String {
     let mut number = Number::default();
-    for index in at..end_of(whole, at) {
-        let part = &whole.parts[index];
+    let parts = whole.parts.iter().enumerate();
+    for (index, part) in parts.take(end_of(whole, at)).skip(at) {
         let volume = part.volume.as_ref().map(|volume| match volume {
             Volume::Box(sides) => format!("{:?}", sides.to_array().map(f32::to_bits)),
             Volume::Shape(shape) => format!("{:?}", Arc::as_ptr(shape)),
