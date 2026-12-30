@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: MIT
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace Kassets.Tests
+{
+    // The scenarios of the package, on builds written by hand (Data~): a lamp with a point, a yard that
+    // places two of them on a slab, a place that holds two yards, a gate of two leaves. Each test has
+    // its own folders in the project and its own copy of the build.
+    public sealed class ExportTests
+    {
+        const string Root = "Assets/KassetsTests";
+        string build;
+        Folders folders;
+
+        static string Data => Path.Combine(UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(Export).Assembly).resolvedPath, "Tests", "Editor", "Data~");
+
+        [SetUp]
+        public void Make()
+        {
+            build = Path.Combine(Path.GetTempPath(), "kassets-build-" + System.Guid.NewGuid().ToString("N"));
+            Copy(Path.Combine(Data, "build"), build);
+            AssetDatabase.DeleteAsset(Root);
+            folders = new Folders { Build = build, Generated = Root + "/Kassets", Variants = Root + "/Prefabs" };
+        }
+
+        [TearDown]
+        public void Clean()
+        {
+            AssetDatabase.DeleteAsset(Root);
+            if (Directory.Exists(build)) Directory.Delete(build, true);
+        }
+
+        static void Copy(string from, string to)
+        {
+            foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(to, file.Substring(from.Length + 1));
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(file, target, true);
+            }
+        }
+
+        // The second build: the post of the lamp is named pole, and the yard has a lamp before the others.
+        void Second() => Copy(Path.Combine(Data, "second"), build);
+
+        string Base(string name) => Root + "/Kassets/Bases/" + name + ".base.prefab";
+        string Variant(string name) => Root + "/Prefabs/" + name + ".prefab";
+
+        static GameObject Load(string path) => AssetDatabase.LoadAssetAtPath<GameObject>(path);
+
+        static long Local(Object o)
+        {
+            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(o, out string _, out long id);
+            return id;
+        }
+
+        static byte[] Bytes(string path) => File.ReadAllBytes(path);
+
+        [Test]
+        public void a_first_export_makes_a_base_and_its_variant()
+        {
+            Export.Run(folders);
+
+            var lamp = Load(Base("lamp"));
+            Assert.That(lamp, Is.Not.Null, "the base of the lamp");
+            Assert.That(PrefabUtility.GetPrefabAssetType(lamp), Is.EqualTo(PrefabAssetType.Regular), "a native prefab, not a variant of the model");
+            Assert.That(lamp.transform.Cast<Transform>().Select(t => t.name), Is.EqualTo(new[] { "post", "head", "light" }));
+            var post = lamp.transform.Find("post");
+            Assert.That(AssetDatabase.GetAssetPath(post.GetComponent<MeshFilter>().sharedMesh), Is.EqualTo(Root + "/Kassets/Models/lamp.fbx"));
+            Assert.That(post.GetComponent<MeshRenderer>().sharedMaterial, Is.EqualTo(AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/steel.mat")));
+            Assert.That(lamp.transform.Find("head").localPosition, Is.EqualTo(new Vector3(0, 3.1f, 0)));
+            Assert.That(lamp.transform.Find("light").GetComponents<Component>().Length, Is.EqualTo(1), "a point is an empty object");
+            Assert.That(lamp.GetComponentsInChildren<Component>(true).All(c => c.GetType().Assembly == typeof(GameObject).Assembly || c.GetType().Namespace.StartsWith("UnityEngine")), "no component of the package");
+
+            var variant = Load(Variant("lamp"));
+            Assert.That(PrefabUtility.GetPrefabAssetType(variant), Is.EqualTo(PrefabAssetType.Variant));
+            Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(variant), Is.EqualTo(lamp));
+            Assert.That(variant.transform.childCount, Is.EqualTo(3));
+            Assert.That(PrefabUtility.GetObjectOverrides(variant).Count + PrefabUtility.GetAddedComponents(variant).Count + PrefabUtility.GetAddedGameObjects(variant).Count, Is.EqualTo(0), "empty");
+
+            var stone = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/stone.mat");
+            Assert.That(stone.mainTexture, Is.EqualTo(AssetDatabase.LoadAssetAtPath<Texture>(Root + "/Kassets/Pictures/stone.png")));
+            var steel = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/steel.mat");
+            Assert.That(steel.GetFloat("_Metallic"), Is.EqualTo(1));
+            Assert.That(steel.GetFloat(steel.HasProperty("_Smoothness") ? "_Smoothness" : "_Glossiness"), Is.EqualTo(0.5f));
+
+            // The ids are derived from the identities: another clone that exports the same makes the same files.
+            Assert.That(AssetDatabase.AssetPathToGUID(Base("lamp")), Is.EqualTo(Ids.Guid("base", "parts/lamp")));
+            Assert.That(AssetDatabase.AssetPathToGUID(Variant("lamp")), Is.EqualTo(Ids.Guid("variant", "parts/lamp")));
+            Assert.That(Local(post.gameObject), Is.EqualTo(Ids.FileId("base\nparts/lamp", "post", typeof(GameObject).FullName)));
+        }
+
+        [Test]
+        public void a_second_export_never_writes_a_variant()
+        {
+            Export.Run(folders);
+            var variants = new[] { "lamp", "yard", "place", "gate" }.ToDictionary(n => n, n => Bytes(Variant(n)));
+            var metas = variants.Keys.ToDictionary(n => n, n => Bytes(Variant(n) + ".meta"));
+            Second();
+
+            var written = Export.Run(folders).Written;
+
+            Assert.That(written, Does.Contain(Base("lamp")), "the base changed");
+            Assert.That(written.Where(p => p.StartsWith(Root + "/Prefabs")), Is.Empty);
+            foreach (var name in variants.Keys)
+            {
+                Assert.That(Bytes(Variant(name)), Is.EqualTo(variants[name]), name);
+                Assert.That(Bytes(Variant(name) + ".meta"), Is.EqualTo(metas[name]), name + ".meta");
+            }
+        }
+
+        [Test]
+        public void an_object_that_is_renamed_keeps_its_file_id()
+        {
+            Export.Run(folders);
+            var post = Local(Load(Base("lamp")).transform.Find("post").gameObject);
+            var placed = Local(Load(Base("yard")).transform.Find("lamp_west/post").gameObject);
+            Second();
+
+            Export.Run(folders);
+
+            var lamp = Load(Base("lamp"));
+            Assert.That(lamp.transform.Find("post"), Is.Null);
+            Assert.That(Local(lamp.transform.Find("pole").gameObject), Is.EqualTo(post));
+            Assert.That(Local(Load(Base("yard")).transform.Find("lamp_west/pole").gameObject), Is.EqualTo(placed), "as placed in the yard");
+            Assert.That(lamp.transform.Find("pole").GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo("pole"), "the mesh of the new model");
+        }
+
+        [Test]
+        public void an_occurrence_put_first_moves_no_other()
+        {
+            Export.Run(folders);
+            var yard = Load(Base("yard"));
+            var before = new[] { "slab", "lamp_west", "lamp_east" }.ToDictionary(n => n, n => (Local(yard.transform.Find(n).gameObject), yard.transform.Find(n).localPosition, yard.transform.Find(n).localRotation));
+            Second();
+
+            Export.Run(folders);
+
+            yard = Load(Base("yard"));
+            Assert.That(yard.transform.Cast<Transform>().Select(t => t.name), Is.EqualTo(new[] { "lamp_first", "slab", "lamp_west", "lamp_east" }));
+            foreach (var pair in before)
+            {
+                var t = yard.transform.Find(pair.Key);
+                Assert.That(Local(t.gameObject), Is.EqualTo(pair.Value.Item1), pair.Key);
+                Assert.That(t.localPosition, Is.EqualTo(pair.Value.Item2), pair.Key);
+                Assert.That(t.localRotation, Is.EqualTo(pair.Value.Item3), pair.Key);
+            }
+        }
+
+        [Test]
+        public void an_assembly_places_the_variants()
+        {
+            Export.Run(folders);
+
+            var yard = Load(Base("yard"));
+            var lamp = Load(Variant("lamp"));
+            foreach (var name in new[] { "lamp_west", "lamp_east" })
+            {
+                var placed = yard.transform.Find(name).gameObject;
+                Assert.That(PrefabUtility.GetOutermostPrefabInstanceRoot(placed), Is.EqualTo(placed), name);
+                Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(placed), Is.EqualTo(lamp), name + " is the variant of the lamp");
+            }
+            // Kassets is right-handed: X is mirrored, a half turn around Y stays one.
+            Assert.That(yard.transform.Find("lamp_west").localPosition, Is.EqualTo(new Vector3(3, 0.2f, 1)));
+            Assert.That(Quaternion.Angle(yard.transform.Find("lamp_east").localRotation, Quaternion.Euler(0, 180, 0)), Is.LessThan(0.01f));
+            Assert.That(yard.transform.Find("lamp_east").localScale, Is.EqualTo(Vector3.one));
+        }
+
+        [Test]
+        public void a_variant_that_was_moved_is_found()
+        {
+            Export.Run(folders);
+            AssetDatabase.CreateFolder(Root, "Elsewhere");
+            Assert.That(AssetDatabase.MoveAsset(Variant("lamp"), Root + "/Elsewhere/street lamp.prefab"), Is.Empty);
+            Second();
+
+            var written = Export.Run(folders).Written;
+
+            var moved = Load(Root + "/Elsewhere/street lamp.prefab");
+            Assert.That(File.Exists(Variant("lamp")), Is.False, "no second variant");
+            Assert.That(written.Where(p => p.EndsWith(".prefab") && !p.Contains("/Kassets/Bases/")), Is.Empty);
+            var first = Load(Base("yard")).transform.Find("lamp_first").gameObject;
+            Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(first), Is.EqualTo(moved));
+        }
+
+        [Test]
+        public void the_same_build_writes_nothing()
+        {
+            Export.Run(folders);
+            var files = Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(f => f, f => (Bytes(f), File.GetLastWriteTimeUtc(f)));
+
+            var written = Export.Run(folders).Written;
+
+            Assert.That(written, Is.Empty);
+            Assert.That(Directory.GetFiles(Root, "*", SearchOption.AllDirectories), Is.EquivalentTo(files.Keys));
+            foreach (var pair in files)
+            {
+                Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value.Item1), pair.Key);
+                Assert.That(File.GetLastWriteTimeUtc(pair.Key), Is.EqualTo(pair.Value.Item2), pair.Key);
+            }
+        }
+
+        [Test]
+        public void an_assembly_inside_another_places_its_variant()
+        {
+            Export.Run(folders);
+
+            var place = Load(Base("place"));
+            var yard = Load(Variant("yard"));
+            foreach (var name in new[] { "yard_south", "yard_north" })
+            {
+                var placed = place.transform.Find(name).gameObject;
+                Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(placed), Is.EqualTo(yard), name);
+                Assert.That(placed.transform.Find("lamp_west"), Is.Not.Null, name + " holds its lamps");
+            }
+            Assert.That(place.transform.Find("yard_north").localPosition, Is.EqualTo(new Vector3(0, 0, 12)));
+            Assert.That(Quaternion.Angle(place.transform.Find("yard_north").localRotation, Quaternion.Euler(0, -90, 0)), Is.LessThan(0.01f));
+        }
+
+        [Test]
+        public void two_bases_of_one_identity_are_named()
+        {
+            Export.Run(folders);
+            // What a merge of two branches leaves, when each made the base of the lamp under another name.
+            var other = Root + "/Kassets/Bases/lamp 2.base.prefab";
+            File.Copy(Base("lamp"), other);
+            File.WriteAllText(other + ".meta", File.ReadAllText(Base("lamp") + ".meta").Replace(Ids.Guid("base", "parts/lamp"), "0123456789abcdef0123456789abcdef"));
+            AssetDatabase.Refresh();
+            Second();
+            var files = Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(f => f, Bytes);
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(Base("lamp")).And.Contain(other).And.Contain("parts/lamp"));
+            foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), "nothing is written: " + pair.Key);
+        }
+    }
+}

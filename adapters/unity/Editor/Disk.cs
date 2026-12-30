@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditorInternal;
+using UnityEngine;
+
+namespace Kassets
+{
+    // Every file that an export writes, and every .meta, goes through here, and only through here: the
+    // check before writing and the recovery of an export that is stopped come in at this one place.
+    // What was written is listed.
+    public sealed class Disk
+    {
+        public readonly List<string> Written = new List<string>();
+
+        void Wrote(string path)
+        {
+            if (!Written.Contains(path)) Written.Add(path);
+        }
+
+        // A file of the project, written only when its bytes change. A new one is imported once with
+        // the .meta that Unity makes, whose settings are those of a file put there by hand, then given
+        // the guid of its identity before anything refers to it (docs/unity.md).
+        public bool File(string path, byte[] bytes, string guid)
+        {
+            var exists = System.IO.File.Exists(path);
+            if (exists && System.IO.File.ReadAllBytes(path).SequenceEqual(bytes)) return false;
+            System.IO.File.WriteAllBytes(path, bytes);
+            Wrote(path);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            if (exists) return true;
+            var meta = System.IO.File.ReadAllText(path + ".meta");
+            var made = AssetDatabase.AssetPathToGUID(path);
+            if (made != guid)
+            {
+                System.IO.File.WriteAllText(path + ".meta", meta.Replace("guid: " + made, "guid: " + guid));
+                Wrote(path + ".meta");
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                if (AssetDatabase.AssetPathToGUID(path) != guid) throw new Build.Error(path + ": Unity did not take the guid " + guid);
+            }
+            return true;
+        }
+
+        // Before the first import of a file that is about to be made.
+        public void Meta(string path, string guid)
+        {
+            System.IO.File.WriteAllText(path + ".meta", "fileFormatVersion: 2\nguid: " + guid + "\n");
+            Wrote(path + ".meta");
+        }
+
+        public void Folder(string path, string guid)
+        {
+            if (AssetDatabase.IsValidFolder(path)) return;
+            var parent = Path.GetDirectoryName(path).Replace('\\', '/');
+            if (!AssetDatabase.IsValidFolder(parent)) Folder(parent, Ids.Guid("folder", parent));
+            Directory.CreateDirectory(path);
+            System.IO.File.WriteAllText(path + ".meta", "fileFormatVersion: 2\nguid: " + guid + "\nfolderAsset: yes\nDefaultImporter:\n  externalObjects: {}\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n");
+            Wrote(path + ".meta");
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        // The settings of an import, in the .meta: the caller changed them.
+        public void Importer(AssetImporter importer)
+        {
+            Wrote(importer.assetPath + ".meta");
+            importer.SaveAndReimport();
+        }
+
+        // A prefab, from objects in memory, or from contents opened with LoadPrefabContents.
+        public void Prefab(GameObject root, string path)
+        {
+            PrefabUtility.SaveAsPrefabAsset(root, path, out var saved);
+            if (!saved) throw new Build.Error(path + " could not be saved");
+            Wrote(path);
+        }
+
+        // A new material, its text written whole: AssetDatabase.CreateAsset would give it a guid of its own.
+        public void NewMaterial(Material material, string path, string guid)
+        {
+            Meta(path, guid);
+            InternalEditorUtility.SaveToSerializedFileAndForget(new Object[] { material }, path, true);
+            Wrote(path);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+        }
+
+        public void Asset(Object asset)
+        {
+            EditorUtility.SetDirty(asset);
+            AssetDatabase.SaveAssetIfDirty(asset);
+            Wrote(AssetDatabase.GetAssetPath(asset));
+        }
+    }
+}

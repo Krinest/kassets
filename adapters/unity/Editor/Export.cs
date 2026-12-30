@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: MIT
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace Kassets
+{
+    // Reads a build of Kassets and makes native files of it: the models, the pictures, the materials,
+    // and for each output a base, changed in place, and a variant, made once and never written again
+    // (docs/unity.md). A trial: the check before writing, the protection and the recovery come later.
+    public static class Export
+    {
+        public const string Trial = "Kassets (trial)";
+
+        public sealed class Result
+        {
+            public List<string> Written = new List<string>();
+            public int Outputs;
+        }
+
+        [MenuItem("Tools/Kassets/Export the build")]
+        static void FromMenu()
+        {
+            try
+            {
+                Run(Settings.instance.Folders);
+            }
+            catch (Build.Error e)
+            {
+                Debug.LogError(Trial + ": nothing more was written. " + e.Message);
+            }
+        }
+
+        // Unity -batchmode -nographics -projectPath <project> -executeMethod Kassets.Export.FromCommandLine
+        // The code is 0 when all went well.
+        public static void FromCommandLine()
+        {
+            var code = 0;
+            try
+            {
+                Run(Settings.instance.Folders);
+            }
+            catch (Build.Error e)
+            {
+                Debug.LogError(Trial + ": nothing more was written. " + e.Message);
+                code = 1;
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                code = 2;
+            }
+            EditorApplication.Exit(code);
+        }
+
+        public static Result Run(Folders folders)
+        {
+            var build = Build.Read(Path.GetFullPath(folders.Build));
+            var disk = new Disk();
+            var export = new Exporter(build, folders, disk);
+            export.Check();
+            export.Write();
+            var result = new Result { Written = disk.Written, Outputs = build.Outputs.Count };
+            Debug.Log(Trial + ": " + result.Outputs + " outputs read in " + folders.Build + ". "
+                + (result.Written.Count == 0 ? "Nothing to write." : result.Written.Count + " files written:\n" + string.Join("\n", result.Written)));
+            return result;
+        }
+    }
+
+    sealed class Exporter
+    {
+        readonly Build build;
+        readonly Folders folders;
+        readonly Disk disk;
+        // What is found before anything is written: the base of each output that has one.
+        readonly Dictionary<string, string> bases = new Dictionary<string, string>();
+        readonly Dictionary<string, Record> records = new Dictionary<string, Record>();
+        readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
+        readonly Dictionary<string, Texture> pictures = new Dictionary<string, Texture>();
+
+        public Exporter(Build build, Folders folders, Disk disk)
+        {
+            this.build = build;
+            this.folders = folders;
+            this.disk = disk;
+        }
+
+        string Bases => folders.Generated + "/Bases";
+
+        // All that stops the export is found before the first write.
+        public void Check()
+        {
+            if (EditorSettings.serializationMode != SerializationMode.ForceText)
+                throw new Build.Error("the project does not keep its assets as text (Edit › Project Settings › Editor › Asset Serialization: Force Text). The package writes the ids of its objects in the text of its files");
+            if (!folders.Generated.StartsWith("Assets/") || !folders.Variants.StartsWith("Assets/"))
+                throw new Build.Error("the generated folder and the folder of the variants are to be inside Assets/: " + folders.Generated + ", " + folders.Variants);
+            Shader();
+            var found = new Dictionary<string, List<string>>();
+            if (AssetDatabase.IsValidFolder(Bases))
+                foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { Bases }))
+                {
+                    var path = AssetDatabase.GUIDToAssetPath(guid);
+                    var record = Record.Read(AssetImporter.GetAtPath(path)?.userData);
+                    if (record == null) continue;
+                    if (!found.TryGetValue(record.Output, out var list)) found[record.Output] = list = new List<string>();
+                    list.Add(path);
+                    records[path] = record;
+                }
+            foreach (var pair in found.Where(p => p.Value.Count > 1).OrderBy(p => p.Key, StringComparer.Ordinal))
+                throw new Build.Error("two bases are of the output \"" + pair.Key + "\": " + string.Join(" and ", pair.Value.OrderBy(p => p, StringComparer.Ordinal))
+                    + ". Two branches each made it, and were merged. Keep the one whose variant the project uses, take the other one and its variant away, then export again (docs/unity.md)");
+            foreach (var output in build.Outputs)
+            {
+                if (!found.TryGetValue(output.Id, out var list)) continue;
+                var path = list[0];
+                bases[output.Id] = path;
+                var variant = records[path].Variant;
+                var variantPath = variant == null ? "" : AssetDatabase.GUIDToAssetPath(variant);
+                if (variantPath.Length == 0 || !File.Exists(variantPath))
+                    throw new Build.Error("the variant of " + path + " is not there any more (guid " + variant + "). It is the project's, and is never made a second time: put it back from Git, or take the base away with it to start this output again");
+            }
+        }
+
+        public void Write()
+        {
+            foreach (var folder in new[] { "Models", "Pictures", "Materials", "Bases" })
+                disk.Folder(folders.Generated + "/" + folder, Ids.Guid("folder", folders.Generated + "/" + folder));
+            disk.Folder(folders.Variants, Ids.Guid("folder", folders.Variants));
+            foreach (var picture in build.Pictures) MakePicture(picture);
+            foreach (var material in build.Materials) MakeMaterial(material);
+            foreach (var output in build.Outputs) MakeOutput(output);
+        }
+
+        // The path of a file the package made, found by its guid, which is derived from its identity: a
+        // file that was moved inside the generated folder is still the one.
+        static string Existing(string guid)
+        {
+            var path = AssetDatabase.GUIDToAssetPath(guid);
+            return path.Length > 0 && File.Exists(path) ? path : null;
+        }
+
+        string NewPath(string folder, string name, string extension) =>
+            folder + "/" + Names.Free(name, n => File.Exists(folder + "/" + n + extension)) + extension;
+
+        void MakePicture(Picture picture)
+        {
+            var guid = Ids.Guid("picture", picture.Id);
+            var path = Existing(guid) ?? NewPath(folders.Generated + "/Pictures", picture.Id, Path.GetExtension(picture.File).ToLowerInvariant());
+            disk.File(path, File.ReadAllBytes(Path.Combine(build.Folder, picture.File)), guid);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            var type = picture.Holds == "normal" ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            var srgb = picture.Holds == "color";
+            if (importer.textureType != type || importer.sRGBTexture != srgb)
+            {
+                importer.textureType = type;
+                importer.sRGBTexture = srgb;
+                disk.Importer(importer);
+            }
+            pictures[picture.Id] = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        static bool Urp => UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+
+        static Shader Shader()
+        {
+            var name = Urp ? "Universal Render Pipeline/Lit" : "Standard";
+            return UnityEngine.Shader.Find(name)
+                ?? throw new Build.Error("the shader " + name + " is not there: the package makes materials for URP or for the built-in pipeline");
+        }
+
+        // From the description, never from what the importer reads of the FBX.
+        void MakeMaterial(MaterialEntry entry)
+        {
+            var guid = Ids.Guid("material", entry.Id);
+            var path = Existing(guid);
+            var material = path == null ? new Material(Shader()) { name = Names.File(entry.Name) } : AssetDatabase.LoadAssetAtPath<Material>(path);
+            var changed = Look.Apply(material, entry, pictures, Urp);
+            if (path == null)
+            {
+                path = NewPath(folders.Generated + "/Materials", entry.Name, ".mat");
+                disk.NewMaterial(material, path, guid);
+                material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            }
+            else if (changed) disk.Asset(material);
+            materials[entry.Id] = material;
+        }
+
+        void MakeOutput(Output output)
+        {
+            string model = null;
+            bases.TryGetValue(output.Id, out var basePath);
+            var name = basePath != null ? Path.GetFileName(basePath).Substring(0, Path.GetFileName(basePath).Length - ".base.prefab".Length)
+                : Names.Free(output.Name, n => File.Exists(Bases + "/" + n + ".base.prefab") || File.Exists(folders.Variants + "/" + n + ".prefab"));
+            if (output.Model != null) model = MakeModel(output, name);
+            if (basePath == null) New(output, name, model);
+            else Change(output, basePath, model);
+        }
+
+        string MakeModel(Output output, string name)
+        {
+            var guid = Ids.Guid("model", output.Id);
+            var path = Existing(guid) ?? NewPath(folders.Generated + "/Models", name, ".fbx");
+            var made = !File.Exists(path);
+            disk.File(path, File.ReadAllBytes(Path.Combine(build.Folder, output.Model)), guid);
+            var importer = (ModelImporter)AssetImporter.GetAtPath(path);
+            if (made || importer.materialImportMode != ModelImporterMaterialImportMode.None)
+            {
+                // The materials are the package's, made from the description.
+                importer.materialImportMode = ModelImporterMaterialImportMode.None;
+                disk.Importer(importer);
+            }
+            return path;
+        }
+
+        // A first export of this output: its base, then its variant, empty.
+        void New(Output output, string name, string model)
+        {
+            var path = Bases + "/" + name + ".base.prefab";
+            var variantPath = folders.Variants + "/" + name + ".prefab";
+            var owner = "base\n" + output.Id;
+            Dictionary<string, string> identities;
+            var root = new GameObject(name);
+            try
+            {
+                var tree = new Tree(root, new Dictionary<string, GameObject> { [""] = root }, this, model);
+                tree.Apply(output);
+                disk.Meta(path, Ids.Guid("base", output.Id));
+                identities = tree.Identities();
+                disk.Prefab(root, path);
+                Settle(path, owner, identities, new HashSet<long>());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+
+            var basePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(basePrefab);
+            try
+            {
+                instance.name = name;
+                disk.Meta(variantPath, Ids.Guid("variant", output.Id));
+                disk.Prefab(instance, variantPath);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(instance);
+            }
+            Settle(variantPath, "variant\n" + output.Id, new Dictionary<string, string> { [""] = "" }, new HashSet<long>());
+
+            var record = new Record { Output = output.Id, Variant = AssetDatabase.AssetPathToGUID(variantPath) };
+            Remember(path, record, identities);
+            bases[output.Id] = path;
+            records[path] = record;
+        }
+
+        // A later export: the base is opened, changed in place, and saved only when something changed.
+        void Change(Output output, string path, string model)
+        {
+            var record = records[path];
+            var before = new HashSet<long>(AssetDatabase.LoadAllAssetsAtPath(path).Where(o => o != null).Select(Local));
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            // An object of the asset and the same one in the contents have the same place in the tree.
+            var byId = record.Objects.ToDictionary(p => p.Value, p => p.Key);
+            var places = new Dictionary<string, string>();
+            foreach (var t in asset.GetComponentsInChildren<Transform>(true))
+                if (byId.TryGetValue(Local(t.gameObject), out var identity) && !places.ContainsKey(identity)) places[identity] = Place(t, asset.transform);
+            places[""] = "";
+            Dictionary<string, string> identities;
+            var contents = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                var found = new Dictionary<string, GameObject>();
+                foreach (var pair in places)
+                {
+                    var t = Find(contents.transform, pair.Value);
+                    if (t != null) found[pair.Key] = t.gameObject;
+                }
+                var tree = new Tree(contents, found, this, model);
+                if (!tree.Apply(output)) return;
+                identities = tree.Identities();
+                disk.Prefab(contents, path);
+                Settle(path, "base\n" + output.Id, identities, before);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(contents);
+            }
+            Remember(path, record, identities);
+        }
+
+        // The ids of the objects of the base, as they are now in its file, kept in its .meta when they
+        // changed. The places in the tree are those of the save.
+        void Remember(string path, Record record, Dictionary<string, string> identities)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var objects = new SortedDictionary<string, long>(StringComparer.Ordinal);
+            foreach (var t in asset.GetComponentsInChildren<Transform>(true))
+                if (identities.TryGetValue(Place(t, asset.transform), out var identity)) objects[identity] = Local(t.gameObject);
+            record.Objects = objects;
+            var importer = AssetImporter.GetAtPath(path);
+            var text = record.Write();
+            if (importer.userData == text) return;
+            importer.userData = text;
+            disk.Importer(importer);
+        }
+
+        // The objects that this save made get the ids of their identities, before anything refers to
+        // them: the anchors and the references in the text, then Unity saves the file once more, which
+        // puts its objects in the order of their ids. What was there before keeps its ids.
+        void Settle(string path, string owner, Dictionary<string, string> identities, HashSet<long> before)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var map = new Dictionary<long, long>();
+            var instances = new Dictionary<long, long>();
+            foreach (var t in asset.GetComponentsInChildren<Transform>(true))
+            {
+                var go = t.gameObject;
+                if (!identities.TryGetValue(Place(t, asset.transform), out var identity)) continue;
+                if (Outer(go, asset) == go)
+                {
+                    var handle = Local(PrefabUtility.GetPrefabInstanceHandle(go));
+                    if (!before.Contains(handle)) map[handle] = instances[handle] = Ids.FileId(owner, identity, "PrefabInstance");
+                    continue;
+                }
+                if (PrefabUtility.IsPartOfPrefabInstance(go)) continue;
+                if (!before.Contains(Local(go))) map[Local(go)] = Ids.FileId(owner, identity, typeof(GameObject).FullName);
+                foreach (var group in go.GetComponents<Component>().Where(c => c != null).GroupBy(c => c.GetType().FullName))
+                {
+                    var i = 0;
+                    foreach (var component in group)
+                    {
+                        if (!before.Contains(Local(component))) map[Local(component)] = Ids.FileId(owner, identity, group.Key + (i == 0 ? "" : "#" + i));
+                        i++;
+                    }
+                }
+            }
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(path))
+            {
+                if (o == null) continue;
+                var id = Local(o);
+                if (map.ContainsKey(id) || before.Contains(id)) continue;
+                var go = o is Component c ? c.gameObject : o as GameObject;
+                if (go == null) continue;
+                var outer = Outer(go, asset);
+                if (outer == null) continue;
+                var handle = Local(PrefabUtility.GetPrefabInstanceHandle(outer));
+                var source = PrefabUtility.GetCorrespondingObjectFromSource(o);
+                if (source != null && instances.TryGetValue(handle, out var instance))
+                    map[id] = Ids.Stripped(instance, Local(source));
+            }
+            if (map.All(p => p.Key == p.Value)) return;
+            var text = File.ReadAllText(path);
+            disk.File(path, System.Text.Encoding.UTF8.GetBytes(FileIds.Rewrite(text, map)), null);
+            var contents = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                disk.Prefab(contents, path);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(contents);
+            }
+        }
+
+        // The outermost instance of a prefab that holds the object, in an asset: the root of a variant
+        // is an instance of its base.
+        static GameObject Outer(GameObject go, GameObject asset)
+        {
+            var outer = PrefabUtility.GetOutermostPrefabInstanceRoot(go);
+            return outer == null && PrefabUtility.IsPartOfVariantPrefab(asset) ? asset : outer;
+        }
+
+        internal static long Local(UnityEngine.Object o)
+        {
+            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(o, out string _, out long id);
+            return id;
+        }
+
+        // The place of an object in its tree: the rank of each step under its parent.
+        internal static string Place(Transform t, Transform root)
+        {
+            var steps = new List<string>();
+            for (; t != root && t != null; t = t.parent) steps.Insert(0, t.GetSiblingIndex().ToString());
+            return string.Join("/", steps);
+        }
+
+        static Transform Find(Transform root, string place)
+        {
+            if (place.Length == 0) return root;
+            foreach (var step in place.Split('/'))
+            {
+                var i = int.Parse(step);
+                if (i >= root.childCount) return null;
+                root = root.GetChild(i);
+            }
+            return root;
+        }
+
+        internal Material MaterialOf(string id) => materials[id];
+
+        internal GameObject VariantOf(string output)
+        {
+            var record = records[bases[output]];
+            return AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(record.Variant));
+        }
+
+        // The objects of a base, made or changed after the description.
+        sealed class Tree
+        {
+            readonly GameObject root;
+            readonly Dictionary<string, GameObject> found;
+            readonly Exporter exporter;
+            readonly string model;
+            bool changed;
+
+            public Tree(GameObject root, Dictionary<string, GameObject> found, Exporter exporter, string model)
+            {
+                this.root = root;
+                this.found = found;
+                this.exporter = exporter;
+                this.model = model;
+            }
+
+            // The identity of each object, by its place in the tree, as it is about to be saved.
+            public Dictionary<string, string> Identities() =>
+                found.Where(p => p.Value != null).ToDictionary(p => Place(p.Value.transform, root.transform), p => p.Key);
+
+            // True when something changed.
+            public bool Apply(Output output)
+            {
+                var keep = new HashSet<string>(output.Nodes.Select(n => n.Id));
+                foreach (var node in output.Ordered())
+                {
+                    found.TryGetValue(node.Id, out var go);
+                    if (go != null && node.Parent != null && !Fits(go, node))
+                    {
+                        // An occurrence of another output, or a part that is now an occurrence: another object.
+                        found.Remove(node.Id);
+                        UnityEngine.Object.DestroyImmediate(go);
+                        go = null;
+                        changed = true;
+                    }
+                    if (go == null)
+                    {
+                        go = node.Kind == "occurrence"
+                            ? (GameObject)PrefabUtility.InstantiatePrefab(exporter.VariantOf(node.Output), found[node.Parent].transform)
+                            : new GameObject(node.Name);
+                        go.transform.SetParent(found[node.Parent].transform, false);
+                        found[node.Id] = go;
+                        changed = true;
+                    }
+                    if (node.Parent != null)
+                    {
+                        var parent = found[node.Parent].transform;
+                        if (go.transform.parent != parent) { go.transform.SetParent(parent, false); changed = true; }
+                        if (go.name != node.Name) { go.name = node.Name; changed = true; }
+                    }
+                    Put(go.transform, node);
+                    if (node.Kind != "occurrence") Draw(go, node);
+                }
+                foreach (var gone in found.Where(p => !keep.Contains(p.Key)).ToList())
+                {
+                    found.Remove(gone.Key);
+                    if (gone.Value != null) UnityEngine.Object.DestroyImmediate(gone.Value);
+                    changed = true;
+                }
+                // The children in the order of the description, after what the project added.
+                foreach (var parent in output.Nodes)
+                {
+                    var children = output.Nodes.Where(n => n.Parent == parent.Id).Select(n => found[n.Id].transform).ToList();
+                    var first = children.Count == 0 ? 0 : children.Min(c => c.GetSiblingIndex());
+                    for (var i = 0; i < children.Count; i++)
+                        if (children[i].GetSiblingIndex() != first + i) { children[i].SetSiblingIndex(first + i); changed = true; }
+                }
+                return changed;
+            }
+
+            bool Fits(GameObject go, Node node)
+            {
+                var instance = PrefabUtility.GetOutermostPrefabInstanceRoot(go) == go;
+                if (node.Kind != "occurrence") return !instance;
+                return instance && PrefabUtility.GetCorrespondingObjectFromSource(go) == exporter.VariantOf(node.Output);
+            }
+
+            // Kassets is right-handed, Unity left-handed: X is mirrored, as the importer of the FBX does
+            // to the meshes (docs/unity.md).
+            void Put(Transform t, Node node)
+            {
+                var position = new Vector3(-(float)node.Position[0], (float)node.Position[1], (float)node.Position[2]);
+                var rotation = new Quaternion((float)node.Rotation[0], -(float)node.Rotation[1], -(float)node.Rotation[2], (float)node.Rotation[3]);
+                var scale = new Vector3((float)node.Scale[0], (float)node.Scale[1], (float)node.Scale[2]);
+                if (!Same(t.localPosition, position)) { t.localPosition = position; changed = true; }
+                var r = t.localRotation;
+                if (r.x != rotation.x || r.y != rotation.y || r.z != rotation.z || r.w != rotation.w) { t.localRotation = rotation; changed = true; }
+                if (!Same(t.localScale, scale)) { t.localScale = scale; changed = true; }
+            }
+
+            static bool Same(Vector3 a, Vector3 b) => a.x == b.x && a.y == b.y && a.z == b.z;
+
+            // The mesh of the model and the materials of the package; a node without a mesh has neither.
+            void Draw(GameObject go, Node node)
+            {
+                var filter = go.GetComponent<MeshFilter>();
+                var renderer = go.GetComponent<MeshRenderer>();
+                if (node.MeshNode == null)
+                {
+                    if (renderer != null) { UnityEngine.Object.DestroyImmediate(renderer); changed = true; }
+                    if (filter != null) { UnityEngine.Object.DestroyImmediate(filter); changed = true; }
+                    return;
+                }
+                var mesh = MeshIn(model, node.MeshNode);
+                if (mesh.subMeshCount != node.Materials.Count)
+                    throw new Build.Error(model + ": the mesh of " + node.MeshNode + " has " + mesh.subMeshCount + " parts, the description gives " + node.Materials.Count + " materials");
+                if (filter == null) { filter = go.AddComponent<MeshFilter>(); changed = true; }
+                if (renderer == null) { renderer = go.AddComponent<MeshRenderer>(); changed = true; }
+                if (filter.sharedMesh != mesh) { filter.sharedMesh = mesh; changed = true; }
+                var wanted = node.Materials.Select(exporter.MaterialOf).ToArray();
+                if (!renderer.sharedMaterials.SequenceEqual(wanted)) { renderer.sharedMaterials = wanted; changed = true; }
+            }
+
+            // The root node of the FBX is the root of the model that Unity makes of it, named after the file.
+            static Mesh MeshIn(string model, string node)
+            {
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(model);
+                var slash = node.IndexOf('/');
+                var t = (slash < 0 ? null : prefab.transform.Find(node.Substring(slash + 1))) ?? prefab.transform.Find(node);
+                var mesh = t == null ? null : t.GetComponent<MeshFilter>()?.sharedMesh ?? t.GetComponent<SkinnedMeshRenderer>()?.sharedMesh;
+                return mesh ?? throw new Build.Error(model + ": no mesh at " + node);
+            }
+        }
+    }
+}
