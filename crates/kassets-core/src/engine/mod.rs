@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::{fmt, io};
 
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
 pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
@@ -55,7 +55,8 @@ const MOST_NAMES: usize = 16 << 20;
 /// The bytes of one description: an adapter reads no more.
 const MOST_TEXT: usize = 64 << 20;
 
-/// A size is 1 when it is nearer than this: it is what is left of the numbers of a turn.
+/// A size is 1 when it is nearer than this, and a root is at the origin: it is what is left of the
+/// numbers of a turn.
 const ROUNDING: f32 = 1e-6;
 
 /// Why there is no build.
@@ -261,6 +262,15 @@ impl<'a> Building<'a> {
             around: Vec::new(),
         };
         let id = self.output(&mut cutting, 0)?;
+        let place = ran.model.parts[0].local;
+        if !place.abs_diff_eq(Mat4::IDENTITY, ROUNDING) {
+            let what = format!(
+                "{id}: its script moves or turns its root, and the root of an output is at the origin. That is left out: hold what is moved in a part"
+            );
+            if !self.lost.contains(&what) {
+                self.lost.push(what);
+            }
+        }
         self.asked.insert(id);
         Ok(())
     }
