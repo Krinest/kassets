@@ -802,14 +802,14 @@ def occurrence_around_light(binary, folder, home, environment, mouse):
 
 
 @scene
-def assemblies_dark(binary, folder, home, environment, mouse):
-    assemblies(binary, folder, home, environment, mouse)
+def objects_dark(binary, folder, home, environment, mouse):
+    objects(binary, folder, home, environment, mouse)
 
 
 @scene
-def assemblies_light(binary, folder, home, environment, mouse):
+def objects_light(binary, folder, home, environment, mouse):
     with light(home):
-        assemblies(binary, folder, home, environment, mouse, "-light")
+        objects(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -3346,9 +3346,10 @@ def files(binary, folder, home, environment, mouse, theme=""):
         shutil.copy(ASSETS / "demo" / name, opened / name)
     for place in [opened, alone]:
         subprocess.check_call([binary, "trust", place], env=environment, stdout=subprocess.DEVNULL)
-    # In the column: every model, the checks, one category, then the files. The rows of the files have no title.
+    # In the column: the objects, every model, the checks, one category, then the files. The rows of the files
+    # have no title.
     top = TABS + 46
-    every, apart, first = top + 14, top + 2 * 28 + 12 + 28 + 12 + 14, top + 23
+    every, apart, first = top + 28 + 14, top + 3 * 28 + 12 + 28 + 12 + 14, top + 23
 
     with Kassets(binary, folder, environment, opened) as window:
         window.model(f"files-models{theme}")
@@ -3615,10 +3616,10 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     metal = HEIGHT - BAR - FOOT - 27
 
     with Kassets(binary, folder, environment, opened) as window:
-        # The row of the script, once the list is whole: a key is lost while the window is busy. The
-        # exports are not in it.
+        # The row of the script, the first of the objects once the list is whole: a key is lost while the
+        # window is busy. The exports are not in it.
         window.shot(f"export-opened{theme}")
-        click(mouse, CATEGORIES + 150, 182)
+        click(mouse, CATEGORIES + 150, TABS + HEAD + 23)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.model(f"export-none{theme}")
         window.is_idle()
@@ -3658,7 +3659,7 @@ def exports(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"export-undone{theme}")
         window.key("w", "ctrl")
         window.shot(f"export-closed{theme}")
-        click(mouse, CATEGORIES + 150, 182)
+        click(mouse, CATEGORIES + 150, TABS + HEAD + 23)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.key("End")
         time.sleep(2)
@@ -4484,9 +4485,9 @@ end })
 """
 
 
-def assemblies(binary, folder, home, environment, mouse, theme=""):
-    """Models that place others: their line in the list and in the grid, their entry in the column,
-    what uses a wheel in the panel, and the list at its narrowest."""
+def objects(binary, folder, home, environment, mouse, theme=""):
+    """The objects of a yard: a trolley with its pieces folded under it, then unfolded in the list and in
+    the grid, what uses a wheel in the panel, and the list at its narrowest."""
     opened = pathlib.Path(home, "yard")
     (opened / "carts/parts").mkdir(parents=True)
     (opened / "old").mkdir()
@@ -4509,22 +4510,37 @@ def assemblies(binary, folder, home, environment, mouse, theme=""):
         until("a model", 60, window.drawn)
         # The pictures of the list, and with them what the scripts place.
         time.sleep(5)
-        listed = window.shot(f"assemblies-list{theme}")
+        # The first row, for the list to have the keyboard: there are two objects, and no title over them.
+        click(mouse, CATEGORIES + 150, TABS + HEAD + 23)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        listed = window.shot(f"objects-list{theme}")
+        window.key("Right")
+        unfolded = window.shot(f"objects-unfolded{theme}")
+        changed = difference(listed, unfolded, CATEGORIES + 1)
+        print(f"the pieces of the trolley: {changed:.2%} of the list and the picture changed")
+        if changed < 0.005:
+            fail("the trolley does not unfold")
+        window.key("Right")
+        window.shot(f"objects-piece{theme}")
+        window.is_idle()
         window.key("g")
-        window.shot(f"assemblies-grid{theme}")
+        window.shot(f"objects-grid{theme}")
+        window.key("space")
+        window.shot(f"objects-grid-folded{theme}")
         window.key("g")
         window.is_idle()
 
-        # What uses the wheel, in the panel of its tab.
+        # What uses the wheel, in the panel of its tab. It is found before the trolley, which is chosen.
         window.find("wheel")
-        window.key("Down")
+        window.key("Up")
+        window.shot(f"objects-found{theme}")
         window.key("Return")
         # The panel comes with the keyboard on its list: the whole model is its first line.
         window.key("p")
         window.key("Down")
         # High enough for all that is said of it to be in sight.
         screen(environment, WIDTH, 1300, 1)
-        used = window.shot(f"assemblies-used-by{theme}")
+        used = window.shot(f"objects-used-by{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         changed = difference(listed, used, WIDTH - PANEL + 1)
         print(f"the panel of the wheel: {changed:.2%} of it changed")
@@ -4535,7 +4551,7 @@ def assemblies(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH - 1, HEIGHT - 1)
         screen(environment, 900, 420, 1)
         time.sleep(1)
-        window.shot(f"assemblies-narrow{theme}")
+        window.shot(f"objects-narrow{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -4853,16 +4869,16 @@ def checks(binary, folder, home, environment, mouse, theme=""):
     right = pathlib.Path(home, "right")
     right.mkdir()
     (right / "chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
-    # The row under `All`, the button at the end of the first line of the list, and where the list starts
-    # under it, with the height of its lines.
-    entry = TABS + 46 + 28 + 14
+    # The row under `All`, with `Objects` over it as long as a script is not read, the button at the end of
+    # the first line of the list, and where the list starts under it, with the height of its lines.
+    entry = TABS + 46 + 2 * 28 + 14
     act = (COLUMN - 38, TABS + 46 + 26)
     top, line = TABS + 46 + 53, 46
 
     def away():
         mouse.move(WIDTH - 1, HEIGHT - 1)
 
-    def begin(window):
+    def begin(window, entry=entry):
         click(mouse, 80, entry)
         away()
         # From the column to the search, then to the only button.
@@ -4918,7 +4934,8 @@ def checks(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
     with Kassets(binary, folder, environment, right, has_panel=True) as window:
         window.model(f"checks-right-opened{theme}")
-        begin(window)
+        # No script, no `Objects`.
+        begin(window, entry - 28)
         time.sleep(3)
         window.shot(f"checks-nothing{theme}")
         # The lowest and narrowest one that the list is made for.
@@ -5799,7 +5816,7 @@ GROUPS = {
         same_dark,
         made_of_dark,
         occurrence_around_dark,
-        assemblies_dark,
+        objects_dark,
         points_dark,
         volumes_dark,
         alone_dark,
@@ -5816,7 +5833,7 @@ GROUPS = {
         same_light,
         made_of_light,
         occurrence_around_light,
-        assemblies_light,
+        objects_light,
         points_light,
         volumes_light,
         alone_light,

@@ -434,6 +434,8 @@ impl Library {
             chosen,
             words: self.rows.text().to_owned(),
             category: self.chosen_category().map(str::to_owned),
+            entry: self.entry_word().map(str::to_owned),
+            unfolded: self.rows.unfolded().iter().map(|it| below(it)).collect(),
             first,
             list_width: Some(list_width),
             grid_width,
@@ -506,6 +508,12 @@ impl Library {
         toast(failure.detail(detail).keyed(NOT_WRITTEN), cx);
     }
 
+    /// The chosen model is the first of the list for want of another, and nobody did anything since.
+    pub(super) fn is_on_the_first(&self) -> bool {
+        let is_at_rest = self.tabs.is_library() && self.rows.query().is_none();
+        is_at_rest && self.back.is_first_chosen && self.is_untouched()
+    }
+
     /// Nobody scrolled nor chose since the folder is opened: the list may still go to its place.
     pub(super) fn is_untouched(&self) -> bool {
         !self.is_used && self.list.scrolled() <= 0.0
@@ -522,7 +530,12 @@ impl Library {
         let favourites = kept.favourites.into_iter();
         self.rows
             .set_favourites(favourites.map(|path| root.join(path)));
-        self.choose_category(kept.category, cx);
+        self.await_entry(kept.entry.as_deref());
+        if let Some(category) = kept.category {
+            self.choose_category(Some(category), cx);
+        }
+        let unfolded = kept.unfolded.into_iter();
+        self.rows.set_unfolded(unfolded.map(|path| root.join(path)));
         // Unless something else is typed already.
         if self.rows.text().is_empty() {
             self.back.first = kept.first.map(|path| root.join(path));
@@ -575,9 +588,14 @@ impl Library {
         }
         if let Some(chosen) = &self.back.chosen {
             // One that is an export since is under its script.
-            let chosen = self.rows.script_of(chosen).unwrap_or(chosen).to_owned();
+            let script = self.rows.script_of(chosen);
+            let was_a_file = script.is_some();
+            let chosen = script.unwrap_or(chosen).to_owned();
             if self.rows.choose_path(&chosen) {
                 self.back.chosen = None;
+                if was_a_file {
+                    self.leave_the_files(cx);
+                }
                 self.back.is_brought = true;
                 self.follow_files(cx);
                 if self.tabs.is_library() {

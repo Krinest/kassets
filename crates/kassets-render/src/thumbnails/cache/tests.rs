@@ -193,6 +193,7 @@ fn what_a_model_places_is_kept_with_its_picture() {
     let placed = Placing {
         placed: Arc::from([wheel(), handle]),
         kind: None,
+        standalone: false,
     };
     let with = |placed: Option<Placing>| Version {
         placed,
@@ -249,16 +250,19 @@ fn what_a_script_says_it_is_is_kept_with_its_picture() {
     let path = bench.write("trolley.kasset", b"return ka.model({})");
     let cache = &bench.cache;
     for kind in [None, Some(ModelKind::Asset), Some(ModelKind::Assembly)] {
-        let version = Version {
-            placed: Some(Placing {
+        for standalone in [false, true] {
+            let placing = Placing {
                 placed: Arc::from([wheel()]),
                 kind,
-            }),
-            ..version(&folder, &path)
-        };
-        assert!(cache.keep(&folder, &path, Filter::Smooth, &version, &picture(90)));
-        let placed = cache.placed(&folder, &path);
-        assert_eq!(placed.map(|it| it.kind), Some(kind));
+                standalone,
+            };
+            let version = Version {
+                placed: Some(placing.clone()),
+                ..version(&folder, &path)
+            };
+            assert!(cache.keep(&folder, &path, Filter::Smooth, &version, &picture(90)));
+            assert_eq!(cache.placed(&folder, &path), Some(placing));
+        }
     }
 
     // One kept before it was said is not known, and is read again: what it places with it.
@@ -266,21 +270,31 @@ fn what_a_script_says_it_is_is_kept_with_its_picture() {
         placed: Some(Placing {
             placed: Arc::from([wheel()]),
             kind: Some(ModelKind::Assembly),
+            standalone: true,
         }),
         ..version(&folder, &path)
     };
     let bytes = cache
         .written(&folder, &path, &version, &picture(90))
         .unwrap();
-    // The magic words and the hash, then all but the last byte.
-    let before = &bytes[MAGIC.len() + 16..bytes.len() - 1];
-    fs::write(
-        cache.file(&folder, &path, Filter::Smooth),
-        whole(before).unwrap(),
-    )
-    .unwrap();
-    let found = cache.find(&folder, &path, Filter::Smooth, false);
-    assert!(found.is_some_and(|(version, _)| version.placed.is_none()));
+    let file = cache.file(&folder, &path, Filter::Smooth);
+    let find = || cache.find(&folder, &path, Filter::Smooth, false);
+    // Before whether it is of use alone was kept, then before what it says it is.
+    for missing in [1, 2] {
+        fs::write(&file, signed(&bytes[..bytes.len() - missing])).unwrap();
+        let found = find();
+        assert!(
+            found.is_some_and(|(version, _)| version.placed.is_none()),
+            "without its last {missing}"
+        );
+        assert_eq!(cache.placed(&folder, &path), None);
+    }
+
+    // What is neither yes nor no is not what was written.
+    let mut wrong = bytes;
+    *wrong.last_mut().unwrap() = 2;
+    fs::write(&file, signed(&wrong)).unwrap();
+    assert!(find().is_none());
     assert_eq!(cache.placed(&folder, &path), None);
 }
 
@@ -298,6 +312,7 @@ fn a_placed_model_outside_the_folder_is_refused() {
             placed: Some(Placing {
                 placed: Arc::from([placed]),
                 kind: None,
+                standalone: false,
             }),
             ..version(&folder, &path)
         };

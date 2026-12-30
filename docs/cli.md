@@ -229,7 +229,8 @@ Two parts of one name in one place are [a warning](#validate), as for `validate`
 | `--motions` | With the [movements](movements.md) of a script noted |
 
 All that is said is then of the model so made: `ka inspect chair.kasset --set width=0.62 --detail light` says its size
-and its triangles without an export. The variant and the light detail are said under the name of the model.
+and its triangles without an export. The variant and the light detail are said under the name of the model, and so is
+`standalone` when its script [says it](assemblies.md#what-a-script-says-it-is).
 
 With `--variant`, the model is the one that [`export`](#export) writes: with the settings of the variant and its
 changes, without what is hidden nor the materials that nothing wears any more. Its [zones](zones.md) are parts like the
@@ -542,7 +543,8 @@ while that is still right. A script the window has not shown, or that changed si
 its name. What a model found places is said on the error output, `places wheel ×4, handle`, and
 `--json` gives it in `places`, by model: the path of each from the folder (none for a model that
 stays in its script), its name, and how many times it is placed. What a script [says it
-is](assemblies.md#what-a-script-says-it-is) is kept in the same way, and is in `kinds`.
+is](assemblies.md#what-a-script-says-it-is) is kept in the same way, and is in `kinds`. So is `standalone`, the
+models found that are of use alone though others place them: the error output says `of use alone` of each.
 
 ## `categories`
 
@@ -1209,6 +1211,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
 | `id` | What an engine holds the model by, [its identity](assemblies.md#the-identity): the path that its script says, or else its own from the root of the project, without its extension |
 | `kind` | What the script [says it is](assemblies.md#what-a-script-says-it-is): `asset` or `assembly`. `null` for a file, and for a script that says nothing |
+| `standalone` | `true` when the script says that the model is [of use alone](assemblies.md#what-a-script-says-it-is), though others place it. `false` for a file, and for a script that says nothing |
 | `picture` | [The one picture](one-picture.md) that the script asks for, as it is laid: `density`, `width`, `height`, `on_triangles` (of the settings shown), `not_laid`, `shared` (`false` when the settings shown are not among those that share it, and the picture is their own), `islands`, and `distances`: their `texels_by_metre`, `reach` in metres, `width` and `height`, or why they are `not_painted`. The distances are those of all the settings that share the picture, so that the reach and the size are those of the shared picture; the picture of its own has those of its model alone. `halved`: that its texels by metre were halved to fit, in the sentence that the export says, or `null`. `null` for a file, and for a script that asks none |
 | `picture.width`, `height` | In texels, powers of two. `null` when the islands are not laid |
 | `picture.on_triangles` | The percent of its texels whose middle is on a triangle, to a tenth. `null` when they are not counted: past 400 million looks, or when the islands are not laid |
@@ -1328,6 +1331,7 @@ asked.
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 | `places` | What the models found place, by model path, when the window kept it: a list of `path` (from the folder, `null` for a model that stays in its script), `name` and `times`. A model that places nothing, or whose sources are not known, is not in it |
 | `kinds` | What the scripts found say they are, by model path, when the window kept it: `asset` or `assembly`. A script that says nothing, or that was not read, is not in it |
+| `standalone` | The paths of the models found whose scripts say that they are [of use alone](assemblies.md#what-a-script-says-it-is), the best first, when the window kept it |
 
 ### `categories`
 

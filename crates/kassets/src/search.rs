@@ -34,6 +34,8 @@ struct Search {
     places: BTreeMap<String, Vec<Source>>,
     /// What the scripts found say their models are, by their paths, when it is known and said.
     kinds: BTreeMap<String, ModelKind>,
+    /// Those found whose scripts say that they are of use alone, when it is known, the best first.
+    standalone: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -92,6 +94,11 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
             Some((model.to_string_lossy().into(), kind))
         })
         .collect();
+    let standalone: Vec<String> = models
+        .iter()
+        .filter(|model| placed.get(*model).is_some_and(|it| it.standalone))
+        .map(|model| model.to_string_lossy().into())
+        .collect();
     let unseen = unseen(&folder, &listed);
     for what in &unseen {
         output::message_line("warning", None, None, what);
@@ -110,6 +117,7 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
             complete: unseen.is_empty(),
             places,
             kinds,
+            standalone,
         };
         return Ok(output::print_document(&search, Code::Done));
     }
@@ -121,6 +129,9 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
     for (model, sources) in &places {
         let what = format!("places {}", said(sources));
         output::message_line("note", Some(model), None, &what);
+    }
+    for model in &standalone {
+        output::message_line("note", Some(model), None, "of use alone");
     }
     if models.is_empty() && files.is_empty() && exports.is_empty() {
         output::message_line("note", None, None, "no model is found");

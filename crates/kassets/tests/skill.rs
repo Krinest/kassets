@@ -54,7 +54,10 @@ fn project() -> (TempDir, Vec<String>) {
 #[test]
 fn the_scripts_of_the_skill_make_their_models() {
     let (project, names) = project();
-    assert_eq!(names, ["bench.kasset", "meeting_place.kasset"]);
+    assert_eq!(
+        names,
+        ["bench.kasset", "chest.kasset", "meeting_place.kasset"]
+    );
     for name in names {
         let output = run(project.path(), &["validate", &name, "--json"]);
         let found = document(&output);

@@ -297,9 +297,9 @@ impl Library {
         let shelf = &self.filing.shelf;
         let at = match self.column_entry() {
             Entry::Category(id) => shelf.index_of(id),
-            Entry::All
+            Entry::Objects
+            | Entry::All
             | Entry::Favourites
-            | Entry::Assemblies
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
@@ -462,9 +462,9 @@ impl Library {
         let category = number.and_then(|number| self.filing.shelf.of().get(number).copied()?);
         let is_elsewhere = match self.column_entry() {
             Entry::All => false,
+            Entry::Objects => self.rows.chosen_index().is_none(),
             Entry::Category(_) => category.is_some() && self.rows.chosen_index().is_none(),
             Entry::Favourites
-            | Entry::Assemblies
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks

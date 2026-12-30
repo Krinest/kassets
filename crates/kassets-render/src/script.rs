@@ -196,6 +196,8 @@ pub(crate) struct Given {
     pub made_of: MadeOf,
     /// What the script says the model is.
     pub kind: Option<ModelKind>,
+    /// Whether the script says that the model is of use alone.
+    pub standalone: bool,
     /// The images its signs lay, by their materials.
     pub signs: Signs,
     /// What its script asks of one picture. None when it asks none.
@@ -311,6 +313,7 @@ impl Scripts {
                 script: Scripted::default(),
                 made_of: MadeOf::default(),
                 kind: None,
+                standalone: false,
                 signs: Signs::new(),
                 picture: None,
             });
@@ -343,6 +346,7 @@ impl Scripts {
             },
             made_of: made.made_of,
             kind: made.kind,
+            standalone: made.standalone,
             signs: made.signs,
             picture: made.picture,
         });
@@ -606,6 +610,7 @@ pub fn sources_of(files: Files, script: &Path) -> Sources {
         names: Vec::new(),
         placed: Vec::new(),
         kind: None,
+        standalone: false,
     }
 }
 

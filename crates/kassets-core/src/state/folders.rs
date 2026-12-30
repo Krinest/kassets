@@ -18,8 +18,9 @@ use crate::{is_model, own_file, sizes};
 /// first.
 const MOST: usize = 100;
 
-/// The most favourites of a folder: more than anyone chooses by hand.
-const MOST_FAVOURITES: usize = 100_000;
+/// The most paths of a list, of the favourites or of what is unfolded: more than anyone chooses by
+/// hand.
+const MOST_PATHS: usize = 100_000;
 
 /// Beside `state.toml`.
 const FOLDERS: &str = "folders";
@@ -47,6 +48,10 @@ pub struct FolderState {
     pub words: String,
     /// The name of the category that is chosen.
     pub category: Option<String>,
+    /// What the list is about when it is no category, by its word. None when it was never chosen.
+    pub entry: Option<String>,
+    /// The models whose pieces are unfolded under them in the list, there or not.
+    pub unfolded: BTreeSet<PathBuf>,
     /// The first model in sight in the list. None at its top.
     pub first: Option<PathBuf>,
     pub list_width: Option<f32>,
@@ -141,7 +146,7 @@ pub fn keep_favourites(
     are_favourites: bool,
 ) -> io::Result<()> {
     change(state, root, |document| {
-        let mut all = favourites(document);
+        let mut all = paths(document, "favourites");
         for path in models {
             if are_favourites {
                 all.insert(path.clone());
@@ -149,9 +154,7 @@ pub fn keep_favourites(
                 all.remove(path);
             }
         }
-        let all: Array = all.iter().filter_map(|path| path.to_str()).collect();
-        let all = Some(all).filter(|all| !all.is_empty());
-        put(document, "favourites", all.map(Value::Array));
+        put(document, "favourites", array(&all));
     })
 }
 
@@ -199,7 +202,8 @@ fn forget_the_oldest(written: &Path) -> io::Result<()> {
     };
     files.sort();
     // They were chosen by hand, and are nowhere else.
-    let has_none = |path: &Path| own_file::read(path).is_ok_and(|it| favourites(&it).is_empty());
+    let has_none =
+        |path: &Path| own_file::read(path).is_ok_and(|it| paths(&it, "favourites").is_empty());
     let files = files.into_iter().filter(|(_, path)| has_none(path));
     for (_, path) in files.take(more) {
         match fs::remove_file(path) {
@@ -242,19 +246,27 @@ fn read(document: &Table) -> FolderState {
         chosen: text(document, "chosen").and_then(model),
         words: line("words").unwrap_or_default(),
         category: line("category"),
+        entry: line("entry"),
+        unfolded: paths(document, "unfolded"),
         first: text(document, "first").and_then(model),
         list_width: width("list"),
         grid_width: width("grid"),
         is_grid: widths.is_some_and(|widths| is(widths, "is_grid")),
-        favourites: favourites(document),
+        favourites: paths(document, "favourites"),
     }
 }
 
-fn favourites(document: &Table) -> BTreeSet<PathBuf> {
-    let paths = document.get("favourites").and_then(Item::as_array);
+fn paths(document: &Table, key: &str) -> BTreeSet<PathBuf> {
+    let paths = document.get(key).and_then(Item::as_array);
     let paths = paths.into_iter().flat_map(Array::iter);
     let paths = paths.filter_map(Value::as_str).filter_map(model);
-    paths.take(MOST_FAVOURITES).collect()
+    paths.take(MOST_PATHS).collect()
+}
+
+/// None when there is none: nothing is written then.
+fn array(paths: &BTreeSet<PathBuf>) -> Option<Value> {
+    let paths: Array = paths.iter().filter_map(|path| path.to_str()).collect();
+    Some(paths).filter(|all| !all.is_empty()).map(Value::Array)
 }
 
 fn read_look(table: &dyn TableLike) -> Look {
@@ -306,6 +318,9 @@ fn write(document: &mut Table, kept: &FolderState) {
     put(document, "words", words.map(Value::from));
     let category = kept.category.as_deref().map(Value::from);
     put(document, "category", category);
+    let entry = kept.entry.as_deref().map(Value::from);
+    put(document, "entry", entry);
+    put(document, "unfolded", array(&kept.unfolded));
     let used = kept.used.iter().filter_map(|tab| match tab {
         Some(path) => path.to_str(),
         None => Some(LIBRARY),
@@ -474,6 +489,8 @@ mod tests {
             chosen: Some("lamp.fbx".into()),
             words: "old chair".into(),
             category: Some("Seats".into()),
+            entry: Some("objects".into()),
+            unfolded: ["lamp.fbx", "seats/été.glb"].map(PathBuf::from).into(),
             first: Some("seats/a.gltf".into()),
             list_width: Some(333.3),
             grid_width: Some(620.0),
@@ -574,6 +591,8 @@ mod tests {
             "chosen = \"notes.txt\"\nfirst = \"\"",
             "used = [3, \"../a.glb\", \"/etc/a.glb\", \"notes.txt\"]",
             "favourites = 3",
+            "entry = 3\nunfolded = \"a.glb\"",
+            "entry = \"\\u0007\"\nunfolded = [3, \"../a.glb\", \"notes.txt\"]",
             "favourites = [3, \"../a.glb\", \"/a.glb\", \"notes.txt\", [\"a.glb\"]]",
             "[widths]\nlist = nan\ngrid = inf\nis_grid = 1",
             "[widths]\nlist = -4\ngrid = 1e30",
@@ -590,10 +609,11 @@ mod tests {
 
         // The others stay.
         let kept = home.written(
-            "words = 3\nchosen = \"a.glb\"\n[widths]\nlist = 300\ngrid = -1\n\
+            "words = 3\nchosen = \"a.glb\"\nunfolded = [3, \"b.glb\"]\n[widths]\nlist = 300\ngrid = -1\n\
              [[tabs]]\npath = \"b.glb\"\nyaw = 725\npitch = \"up\"\nlight = 10",
         );
         assert_eq!(kept.chosen, Some("a.glb".into()));
+        assert_eq!(kept.unfolded, [PathBuf::from("b.glb")].into());
         assert_eq!((kept.list_width, kept.grid_width), (Some(300.0), None));
         let look = &kept.tabs[0].look;
         assert_eq!((look.yaw, look.pitch), (Some(5.0), None));

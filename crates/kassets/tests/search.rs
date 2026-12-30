@@ -79,6 +79,7 @@ fn every_word_is_found_in_the_name_or_the_folders() {
         "complete": true,
         "places": {},
         "kinds": {},
+        "standalone": [],
     });
     assert_eq!(document(&output), expected);
 }
@@ -104,6 +105,7 @@ fn the_search_finds_a_script() {
         "complete": true,
         "places": {},
         "kinds": {},
+        "standalone": [],
     });
     assert_eq!(document(&output), expected);
 }
@@ -198,12 +200,12 @@ fn a_closed_pipe_is_not_an_error() {
     assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
 }
 
-/// Says that each script is an assembly that places four wheels, as the window would have read it,
-/// without running it.
+/// Says that each script is an assembly that places four wheels, and that the trolley is of use alone, as
+/// the window would have read it, without running it.
 struct Wheels;
 
 impl Maker for Wheels {
-    fn make(&mut self, _: &Folder, _: &Path, _: Filter, _: &dyn Fn() -> bool) -> Made {
+    fn make(&mut self, _: &Folder, path: &Path, _: Filter, _: &dyn Fn() -> bool) -> Made {
         let picture = Picture {
             width: WIDTH,
             height: HEIGHT,
@@ -217,6 +219,7 @@ impl Maker for Wheels {
         let sources = Sources {
             placed: vec![wheel],
             kind: Some(ModelKind::Assembly),
+            standalone: path.ends_with("trolley.kasset"),
             ..Sources::default()
         };
         let size = Size {
@@ -287,4 +290,69 @@ fn a_search_finds_an_assembly_by_what_it_places() {
     fs::write(folder.path().join("trolley.kasset"), script).unwrap();
     let output = search(&["search", "wheel"]);
     assert_eq!(text(&output.stdout), "parts/wheel.kasset\n");
+}
+
+#[test]
+fn inspect_and_search_say_what_is_standalone() {
+    let folder = TempDir::new().unwrap();
+    let write = |name: &str, text: &str| {
+        let path = folder.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let script = |said: &str| {
+        format!(
+            "return ka.model({{ version = 1,{said} make = function()\n\
+             return ka.part('thing', {{ ka.box(1, 1, 1) }}) end }})\n"
+        )
+    };
+    write("trolley.kasset", &script(" standalone = true,"));
+    write("parts/wheel.kasset", &script(""));
+    write("kassets.toml", "");
+    write(
+        "kassets/variants/red.toml",
+        "version = 1\nname = \"Red\"\nmodel = \"trolley.kasset\"\n\n\
+         [[change]]\non = { object = \"thing\" }\ntint = \"#c01010\"\n",
+    );
+
+    // A variant says what its model says.
+    let asked: [(&[&str], bool); 3] = [
+        (&["trolley.kasset"], true),
+        (&["trolley.kasset", "--variant", "Red"], true),
+        (&["parts/wheel.kasset"], false),
+    ];
+    for (args, standalone) in asked {
+        let output = run(folder.path(), &[&["inspect"][..], args].concat());
+        let said = text(&output.stdout);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let line = "standalone as its script says";
+        assert_eq!(said.lines().any(|it| it == line), standalone, "{said}");
+        let output = run(folder.path(), &[&["inspect", "--json"][..], args].concat());
+        assert_eq!(document(&output)["standalone"], json!(standalone));
+    }
+
+    let home = TempDir::new().unwrap();
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let search = |args: &[&str]| {
+        let output = command(binary, folder.path(), &home).args(args).output();
+        output.expect("kassets starts")
+    };
+    // Not known yet.
+    let found = document(&search(&["search", "trolley", "--json"]));
+    assert_eq!(found["standalone"], json!([]));
+    kept(folder.path(), "trolley.kasset", &home);
+    kept(folder.path(), "parts/wheel.kasset", &home);
+    let found = document(&search(&["search", "wheel", "--json"]));
+    assert_eq!(
+        found["models"],
+        json!(["parts/wheel.kasset", "trolley.kasset"])
+    );
+    assert_eq!(found["standalone"], json!(["trolley.kasset"]));
+    let said = text(&search(&["search", "wheel"]).stderr);
+    let alone: Vec<_> = said
+        .lines()
+        .filter(|line| line.contains("of use alone"))
+        .collect();
+    assert_eq!(alone.len(), 1, "{said}");
+    assert!(alone[0].contains("trolley.kasset"), "{said}");
 }

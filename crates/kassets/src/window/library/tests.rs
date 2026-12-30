@@ -3,7 +3,6 @@
 
 mod again;
 mod alone;
-mod assemblies;
 mod back;
 mod behind;
 mod both_sides;
@@ -35,6 +34,7 @@ mod made_of;
 mod marks;
 mod motions;
 mod nothing_lost;
+mod objects;
 mod panel;
 mod pixels;
 mod placed;

@@ -165,6 +165,7 @@ impl Maker for Actor {
             size: Some(size_of(path)),
             placed: Vec::new(),
             kind: None,
+            standalone: false,
         }))
     }
 }

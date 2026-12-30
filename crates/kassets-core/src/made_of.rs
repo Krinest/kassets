@@ -271,6 +271,8 @@ pub struct Placed {
 pub struct Placing {
     pub placed: Arc<[Placed]>,
     pub kind: Option<ModelKind>,
+    /// Whether its script says that it is of use alone, though others place it.
+    pub standalone: bool,
 }
 
 impl Placing {
@@ -279,14 +281,7 @@ impl Placing {
         Self {
             placed: Arc::from([]),
             kind: None,
-        }
-    }
-
-    /// Whether the list has it among the assemblies: as it says, or else when it places another model.
-    pub fn is_assembly(&self) -> bool {
-        match self.kind {
-            Some(kind) => kind == ModelKind::Assembly,
-            None => !self.placed.is_empty(),
+            standalone: false,
         }
     }
 }
