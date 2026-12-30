@@ -28,17 +28,43 @@ impl How {
     }
 }
 
+/// A row of the list, whichever others come and go: a model by its number, and the object it is folded
+/// under, by its own. A model that several objects place has a row under each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct At {
+    pub number: usize,
+    /// None for a row of the first level.
+    pub under: Option<usize>,
+}
+
+impl At {
+    /// The row of a model that is folded under no other.
+    pub fn top(number: usize) -> Self {
+        Self {
+            number,
+            under: None,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Choice {
-    /// The one the keys are on. It is always one of those chosen.
-    on: Option<usize>,
+    /// The row the keys are on. Its model is always one of those chosen.
+    on: Option<At>,
+    /// The models, each once whatever the rows it has: it is chosen in all of them.
     all: HashSet<usize>,
     /// Where a choice made with Shift starts from.
-    from: Option<usize>,
+    from: Option<At>,
 }
 
 impl Choice {
+    /// The model the keys are on.
     pub fn on(&self) -> Option<usize> {
+        self.on.map(|row| row.number)
+    }
+
+    /// The row they are on, which may not be in the list any more.
+    pub fn row(&self) -> Option<At> {
         self.on
     }
 
@@ -54,45 +80,45 @@ impl Choice {
         self.all.iter().copied()
     }
 
-    /// `sight` gives those of the list, in its order: the others are left out of several.
-    pub fn choose(&mut self, one: usize, how: How, sight: impl FnOnce() -> Vec<usize>) {
+    /// `sight` gives the rows of the list, in its order: the others are left out of several.
+    pub fn choose(&mut self, one: At, how: How, sight: impl FnOnce() -> Vec<At>) {
         match how {
             How::Alone => self.alone(one),
             How::Also => {
                 let sight = sight();
-                self.all = in_order(&sight, &self.all).collect();
-                if self.all.len() > 1 && self.all.remove(&one) {
-                    if self.on == Some(one) {
+                self.all = in_order(&sight, &self.all).map(|row| row.number).collect();
+                if self.all.len() > 1 && self.all.remove(&one.number) {
+                    if self.on() == Some(one.number) {
                         self.on = self.nearest(one, &sight);
                     }
                 } else {
-                    self.all.insert(one);
+                    self.all.insert(one.number);
                     self.on = Some(one);
                 }
                 self.from = self.on;
             }
             How::UpTo => {
                 let sight = sight();
-                let at = |number: usize| sight.iter().position(|one| *one == number);
-                let Some(to) = at(one) else { return };
-                let from = self.from.and_then(at).unwrap_or(to);
+                let Some(to) = place(one, &sight) else { return };
+                let from = self.from.and_then(|from| place(from, &sight));
+                let from = from.unwrap_or(to);
                 let between = &sight[from.min(to)..=from.max(to)];
-                self.all = between.iter().copied().collect();
+                self.all = between.iter().map(|row| row.number).collect();
                 self.from = Some(sight[from]);
                 self.on = Some(one);
             }
         }
     }
 
-    fn alone(&mut self, one: usize) {
-        self.all = HashSet::from([one]);
+    fn alone(&mut self, one: At) {
+        self.all = HashSet::from([one.number]);
         self.on = Some(one);
         self.from = Some(one);
     }
 
-    pub fn choose_all(&mut self, sight: &[usize]) {
+    pub fn choose_all(&mut self, sight: &[At]) {
         if !sight.is_empty() {
-            self.all = sight.iter().copied().collect();
+            self.all = sight.iter().map(|row| row.number).collect();
             self.stay_in(sight);
         }
     }
@@ -106,36 +132,44 @@ impl Choice {
 
     /// Of several, only those in sight stay chosen. When none is, the one the keys are on is alone
     /// again, as one that is no longer found is.
-    pub fn keep(&mut self, sight: &[usize]) {
-        let left: Vec<usize> = in_order(sight, &self.all).collect();
+    pub fn keep(&mut self, sight: &[At]) {
+        let left: Vec<At> = in_order(sight, &self.all).collect();
         if left.is_empty() {
             return self.choose_one();
         }
-        self.all = left.iter().copied().collect();
+        self.all = left.iter().map(|row| row.number).collect();
         self.stay_in(&left);
     }
 
-    /// The keys stay where they are when it is one of these, else go to the first.
-    fn stay_in(&mut self, these: &[usize]) {
-        if !self.on.is_some_and(|on| self.has(on)) {
+    /// The keys stay where they are when they are on one of these models, else go to the first.
+    fn stay_in(&mut self, these: &[At]) {
+        if !self.on.is_some_and(|on| self.has(on.number)) {
             self.on = these.first().copied();
         }
-        if !self.from.is_some_and(|from| self.has(from)) {
+        if !self.from.is_some_and(|from| self.has(from.number)) {
             self.from = self.on;
         }
     }
 
     /// The chosen one that is the closest to where `one` is.
-    fn nearest(&self, one: usize, sight: &[usize]) -> Option<usize> {
-        let at = sight.iter().position(|number| *number == one)?;
-        let chosen = sight.iter().enumerate().filter(|(_, one)| self.has(**one));
+    fn nearest(&self, one: At, sight: &[At]) -> Option<At> {
+        let at = place(one, sight)?;
+        let chosen = sight.iter().enumerate();
+        let chosen = chosen.filter(|(_, row)| self.has(row.number));
         let nearest = chosen.min_by_key(|(index, _)| index.abs_diff(at));
-        nearest.map(|(_, one)| *one)
+        nearest.map(|(_, row)| *row)
     }
 }
 
-fn in_order<'a>(sight: &'a [usize], all: &'a HashSet<usize>) -> impl Iterator<Item = usize> + 'a {
-    sight.iter().copied().filter(move |one| all.contains(one))
+/// Where a row is, or else the first one of its model: the object it was under may be folded.
+fn place(row: At, sight: &[At]) -> Option<usize> {
+    let same = sight.iter().position(|one| *one == row);
+    same.or_else(|| sight.iter().position(|one| one.number == row.number))
+}
+
+fn in_order<'a>(sight: &'a [At], all: &'a HashSet<usize>) -> impl Iterator<Item = At> + 'a {
+    let chosen = move |row: &At| all.contains(&row.number);
+    sight.iter().copied().filter(chosen)
 }
 
 #[cfg(test)]
@@ -145,14 +179,19 @@ mod tests {
     /// The numbers are not in the order of the list.
     const SIGHT: [usize; 6] = [4, 2, 5, 0, 3, 1];
 
+    fn rows(numbers: &[usize]) -> Vec<At> {
+        numbers.iter().copied().map(At::top).collect()
+    }
+
     fn choose(choice: &mut Choice, one: usize, how: How) {
-        choice.choose(one, how, || SIGHT.to_vec());
+        choice.choose(At::top(one), how, || rows(&SIGHT));
     }
 
     /// In the order of the list, then the one the keys are on.
     fn said(choice: &Choice) -> (Vec<usize>, Option<usize>) {
-        let all = in_order(&SIGHT, &choice.all).collect();
-        (all, choice.on())
+        let sight = rows(&SIGHT);
+        let all = in_order(&sight, &choice.all).map(|row| row.number);
+        (all.collect(), choice.on())
     }
 
     #[test]
@@ -189,7 +228,7 @@ mod tests {
         assert_eq!(said(&choice), (vec![4, 2, 5], Some(4)));
         choice.choose_one();
         assert_eq!(said(&choice), (vec![4], Some(4)));
-        choice.choose_all(&SIGHT);
+        choice.choose_all(&rows(&SIGHT));
         assert_eq!(said(&choice), (SIGHT.to_vec(), Some(4)));
     }
 
@@ -199,20 +238,53 @@ mod tests {
         choose(&mut choice, 2, How::Alone);
         choose(&mut choice, 3, How::UpTo);
         assert_eq!(said(&choice), (vec![2, 5, 0, 3], Some(3)));
-        choice.keep(&[3, 1, 5]);
+        choice.keep(&rows(&[3, 1, 5]));
         assert_eq!(said(&choice), (vec![5, 3], Some(3)));
         // The one the keys are on goes: they are on another one.
-        choice.keep(&[5, 1]);
+        choice.keep(&rows(&[5, 1]));
         assert_eq!(said(&choice), (vec![5], Some(5)));
 
-        choice.choose_all(&SIGHT);
+        choice.choose_all(&rows(&SIGHT));
         choice.keep(&[]);
         assert_eq!(said(&choice), (vec![5], Some(5)));
         // That one is hidden: it is not in what is chosen next.
-        choice.choose(1, How::Also, || vec![3, 1]);
+        choice.choose(At::top(1), How::Also, || rows(&[3, 1]));
         assert_eq!(said(&choice), (vec![1], Some(1)));
-        choice.choose(4, How::Alone, Vec::new);
-        choice.choose(3, How::UpTo, || vec![1, 3]);
+        choice.choose(At::top(4), How::Alone, Vec::new);
+        choice.choose(At::top(3), How::UpTo, || rows(&[1, 3]));
         assert_eq!(said(&choice), (vec![3], Some(3)));
+    }
+
+    #[test]
+    fn a_model_of_several_rows_is_chosen_once() {
+        // Two objects, 0 and 1, which place 7 both.
+        let under = |number, object| At {
+            number,
+            under: Some(object),
+        };
+        let sight = [
+            At::top(0),
+            under(7, 0),
+            At::top(1),
+            under(6, 1),
+            under(7, 1),
+        ];
+        let mut choice = Choice::default();
+        choice.choose(sight[4], How::Alone, Vec::new);
+        assert_eq!((choice.row(), choice.count()), (Some(sight[4]), 1));
+        // From the row the choice started on, and not from the first one of its model.
+        choice.choose(sight[2], How::UpTo, || sight.to_vec());
+        assert_eq!((choice.row(), choice.count()), (Some(sight[2]), 3));
+        assert!([1, 6, 7].into_iter().all(|one| choice.has(one)));
+        choice.choose_all(&sight);
+        assert_eq!(choice.count(), 4);
+        // It is taken out by any of its rows.
+        choice.choose(sight[1], How::Also, || sight.to_vec());
+        assert!(!choice.has(7));
+
+        // The object of the row the keys are on is folded: they are on the other row of the model.
+        choice.choose(sight[4], How::Alone, Vec::new);
+        choice.choose(sight[0], How::UpTo, || sight[..3].to_vec());
+        assert_eq!(choice.count(), 2);
     }
 }

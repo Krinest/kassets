@@ -742,6 +742,27 @@ fn the_window_says_the_movements_that_a_file_does_not_hold(cx: &mut TestAppConte
     assert!(clips_of(&folder.join("door.glb")).is_empty());
 }
 
+/// A script that does not say `clips = 'file'` has its movements in no file, and in the window all the
+/// same. The command line draws them too: the test of this name in `tests/clips.rs`.
+#[gpui_kit::test]
+fn a_model_that_exports_no_movement_still_plays_it(cx: &mut TestAppContext) {
+    let (mut bench, folder) = door(cx);
+    bench.presses("motion-open-play");
+    bench.pass(500);
+    assert!(is_near(bench.moment(), 0.5, 0.05), "{:?}", bench.moment());
+    bench.presses("motion-open-play");
+    bench.pass(16);
+    assert_eq!(bench.moment(), None);
+    bench.exports();
+    let said = bench.toasts().pop().unwrap();
+    assert!(said.contains("Its movements are not written"), "{said}");
+    assert!(clips_of(&folder.join("door.glb")).is_empty());
+    // The export took nothing from them: both are noted for the window.
+    for motion in ["open", "close"] {
+        assert!(matches!(bench.noting(motion), Some(Noting::Noted(_))));
+    }
+}
+
 /// Nothing is written of a script whose movement is refused, and it is said why.
 #[gpui_kit::test]
 fn a_movement_that_is_refused_is_not_exported_by_the_window(cx: &mut TestAppContext) {

@@ -2188,6 +2188,23 @@ fn an_export_is_the_same_whatever_the_kind() {
     assert_eq!(glb(" kind = 'asset',"), said_nothing);
 }
 
+#[test]
+fn standalone_changes_nothing_of_the_files() {
+    for file in ["yard.glb", "yard.fbx"] {
+        let written = |standalone: &str| {
+            let project = yard(standalone, "");
+            let args = ["export", "yard.kasset", "--to", file];
+            ended(&run(project.path(), &args), 0);
+            fs::read(project.path().join(file)).unwrap()
+        };
+        let said_nothing = written("");
+        for standalone in [" standalone = true,", " standalone = false,"] {
+            let is_same = written(standalone) == said_nothing;
+            assert!(is_same, "{file}:{standalone}");
+        }
+    }
+}
+
 /// A barrier whose arm a setting raises, with two movements along it.
 const BARRIER: &str = r#"return ka.model({
 	version = 1,

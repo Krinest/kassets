@@ -128,8 +128,8 @@ pub struct Version {
     /// The one that the file of the model says, never the one that the project corrects. None without
     /// a shape, and with a picture that was kept before sizes were.
     pub(super) size: Option<Size>,
-    /// What the model places itself, with its own settings, and what its script says it is. None for a
-    /// picture that was kept before both were.
+    /// What the model places itself, with its own settings, and what its script says of it. None for a
+    /// picture that was kept before all of it was.
     pub(super) placed: Option<Placing>,
 }
 
@@ -168,6 +168,7 @@ impl Version {
             placed: Some(Placing {
                 placed: sources.placed.into(),
                 kind: sources.kind,
+                standalone: sources.standalone,
             }),
         }
     }
@@ -583,7 +584,7 @@ impl Cache {
         let kept = if kind == PICTURE {
             let jpeg = from.text()?;
             // It ended here before sizes were kept, then before what a model places was, then before
-            // what it says it is: it is read again for both.
+            // what it says it is, then before whether it is of use alone: it is read again for all.
             if !from.0.is_empty() {
                 version.size = from.size()?;
             }
@@ -591,7 +592,14 @@ impl Cache {
                 let placed = from.placed()?;
                 if !from.0.is_empty() {
                     let kind = from.model_kind()?;
-                    version.placed = Some(Placing { placed, kind });
+                    if !from.0.is_empty() {
+                        let standalone = from.standalone()?;
+                        version.placed = Some(Placing {
+                            placed,
+                            kind,
+                            standalone,
+                        });
+                    }
                 }
             }
             Kept::Picture(jpeg)
@@ -652,8 +660,9 @@ fn described(folder: &Folder, path: &Path, version: &Version) -> Vec<u8> {
     to
 }
 
-/// The size comes after the picture, then what the model places, then what it says it is, so that a
-/// picture kept before they were is still read. A size that is not known is one that makes no sense.
+/// The size comes after the picture, then what the model places, then what it says it is, then whether
+/// it is of use alone, so that a picture kept before they were is still read. A size that is not known is
+/// one that makes no sense.
 fn put_picture(to: &mut Vec<u8>, jpeg: &[u8], version: &Version) {
     to.push(PICTURE);
     put(to, jpeg);
@@ -666,7 +675,12 @@ fn put_picture(to: &mut Vec<u8>, jpeg: &[u8], version: &Version) {
     for side in size.unwrap_or([f64::NAN; 3]) {
         to.extend(side.to_le_bytes());
     }
-    if let Some(Placing { placed, kind }) = &version.placed {
+    if let Some(Placing {
+        placed,
+        kind,
+        standalone,
+    }) = &version.placed
+    {
         put_count(to, placed.len());
         for one in placed.iter() {
             match &one.path {
@@ -684,6 +698,7 @@ fn put_picture(to: &mut Vec<u8>, jpeg: &[u8], version: &Version) {
             Some(ModelKind::Asset) => 1,
             Some(ModelKind::Assembly) => 2,
         });
+        to.push(u8::from(*standalone));
     }
 }
 
@@ -768,6 +783,16 @@ impl<'a> Left<'a> {
             0 => Some(None),
             1 => Some(Some(ModelKind::Asset)),
             2 => Some(Some(ModelKind::Assembly)),
+            _ => None,
+        }
+    }
+
+    /// Whether a script says that its model is of use alone.
+    fn standalone(&mut self) -> Option<bool> {
+        let [standalone] = self.some()?;
+        match standalone {
+            0 => Some(false),
+            1 => Some(true),
             _ => None,
         }
     }
