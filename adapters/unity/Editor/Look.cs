@@ -29,7 +29,8 @@ namespace Kassets
             look.Color("_EmissionColor", lit ? emissive : Color.black);
             look.Texture("_EmissionMap", Map(entry.EmissiveMap));
             look.Keyword("_EMISSION", lit);
-            var flags = lit ? MaterialGlobalIlluminationFlags.BakedEmissive : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+            // URP keeps _EMISSION only with a direct emission (BaseShaderGUI.SetMaterialKeywords).
+            var flags = lit ? MaterialGlobalIlluminationFlags.RealtimeDirectEmission : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
             if (material.globalIlluminationFlags != flags) { material.globalIlluminationFlags = flags; look.Changed = true; }
 
             var mask = entry.Transparency == "mask";
