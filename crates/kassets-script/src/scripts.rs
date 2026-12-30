@@ -20,7 +20,7 @@ use crate::given;
 use crate::library::{self, Desk};
 use crate::lines::RanScript;
 use crate::shelf::Shelf;
-use crate::things::{Model, held};
+use crate::things::{Making, Model, Placed, held};
 use crate::words::{self, quoted};
 
 /// How a script asks for another one, by its path from the folder it is in.
@@ -95,6 +95,16 @@ impl Scripts {
     /// Those that ran, by their rank.
     pub fn ran(&self) -> Vec<RanScript> {
         self.ran.borrow().clone()
+    }
+
+    /// A variant of a model that a script gave back.
+    pub fn variant(
+        &self,
+        bench: &Bench,
+        making: &Making,
+        file: &str,
+    ) -> std::result::Result<Rc<Placed>, Said> {
+        self.shelf.variant(bench, making, file)
     }
 
     /// What the variants that were placed say, and that is not in the model.

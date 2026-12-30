@@ -156,6 +156,9 @@ pub struct Asked {
     /// For a build for an engine: each value of a setting, that of a model that is placed too, is the one
     /// that its key says. See [`Setting::on_step`].
     pub on_grid: bool,
+    /// The variant that the model is made with, by the name of its file without `.toml`, as when another
+    /// script places it: its changes are then in the model, and its settings come under all those above.
+    pub placed_with: Option<String>,
 }
 
 impl Default for Asked {
@@ -167,6 +170,7 @@ impl Default for Asked {
             typed: BTreeMap::new(),
             detail: Detail::Fine,
             on_grid: false,
+            placed_with: None,
         }
     }
 }
@@ -517,7 +521,10 @@ impl Ran<'_> {
             kind: ScriptErrorKind::Refused,
             ..Said::failed(why)
         })?);
-        let (part, values) = library::part_of_model(self.bench, &making, given, None, None)?;
+        let variant = asked.placed_with.as_deref();
+        let variant = variant.map(|file| self.scripts.variant(self.bench, &making, file));
+        let (part, values) =
+            library::part_of_model(self.bench, &making, given, None, variant.transpose()?)?;
         let assembling = Instant::now();
         let (model, leads, noted, numbers, signs, looks) = assemble::model(&part, self.bench)?;
         if making.picture.is_some() {

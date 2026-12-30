@@ -538,6 +538,22 @@ pub fn own_identity(root: &Path, file: &Path) -> String {
     path_from(root, &file.with_extension(""))
 }
 
+/// The key and the name to read of a model that was not run, with a variant or without: those that it has
+/// as its file writes it, when it says no `id`.
+pub(crate) fn key_of_file(root: &Path, file: &Path, variant: Option<&str>) -> (String, String) {
+    let identity = match crate::scripts::is_script(file) {
+        true => own_identity(root, file),
+        false => path_from(root, file),
+    };
+    let mut key = encoded_path(&identity);
+    let mut name = identity.rsplit('/').next().unwrap_or_default().to_owned();
+    if let Some(variant) = variant {
+        key.push_str(&format!("~{}", encoded(variant, IN_A_WORD)));
+        name.push_str(&format!(", {variant}"));
+    }
+    (key, name)
+}
+
 /// The path of a file from a folder that it is in, with `/`. What is not UTF-8 is replaced.
 pub(crate) fn path_from(root: &Path, file: &Path) -> String {
     let inside = file.strip_prefix(root).unwrap_or(file);

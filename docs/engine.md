@@ -13,11 +13,65 @@ kassets/build: 2 outputs, 7 files written
 ```
 
 - **Each script is taken as its file writes it**, with all that it places: `--engine` goes with none of `--to`, `--set`,
-  `--variant`, `--detail`, `--all` and `--check`.
+  `--variant`, `--detail` and `--check`.
 - **A build is whole**: it is what this command names, and nothing of the one of before. Two scripts are given together,
   `ka export yard.kasset lamp.kasset --engine`. They are of one project.
-- The window has nothing of it yet. Which models a project gives its engine, and what is seen before anything is
-  written, there and in the command, is [#580](https://github.com/Krinest/kassets/issues/580).
+- **`ka export --all --engine` names none**: it takes [what the project says](#what-an-engine-gets) that an engine
+  always gets. `ka export --all --plan` says before what that would be, and why.
+
+## What an engine gets
+
+Each model, and each of its variants, says one of three things. It is said by a hand, with
+[`ka engine set`](cli.md#engine), and Kassets never chooses it.
+
+| | |
+|---|---|
+| `always` | Made at each `ka export --all --engine` |
+| On demand, when nothing is written | Made when something that is made places it |
+| `never` | Not made. What is made and places it is stopped |
+
+- **For a model it is a line of [`kassets.toml`](kassets-toml.md#engine)**, and holds whatever its settings: with `never`,
+  no slab is made, long or short. With `always`, the model is made as its script writes it. Those of other settings are
+  made when something places them.
+- **For a variant it is a line of [its file](variants.md)**, and says nothing of the model, nor the model of it. One that
+  is always made is the output that a script gets when it places it, `parts/lamp~red`.
+- **A file, a GLB or an FBX, is made with what places it**: it may be `never`, and not `always`. A model that stays in the
+  script of another one, or that a helper gives, has no line: it is made with what places it.
+- **A `never` that something needs stops all**, and nothing is written. The refusal says both, and the command that lets
+  the model be made. What is never made, and is placed only by something that is not made, stops nothing.
+- **Nothing is written either when no model is asked for**, or when one that is always made is not there any more, has a
+  script that fails, or when the file of a variant is not understood: the build of before stays.
+
+### The plan
+
+```text
+$ ka export --all --plan
+new            parts/lamp#high=4  lamp 4.00 m  placed by depot
+changed        depot              depot        always
+the same       parts/lamp         lamp         placed by yard
+the same       yard               yard         always
+not asked for  kiosk
+not made       bridge             bridge       never
+not made       kiosk              kiosk        on demand, and nothing places it
+
+parts/lamp is now parts/lamp and parts/lamp#high=4: depot gets parts/lamp#high=4, yard gets parts/lamp. What was added in the engine to one that goes does not follow
+what is not asked for leaves the build: its files in the engine stay
+kassets/build: 1 new, 1 changed, 2 the same, 1 not asked for any more
+```
+
+- **It writes nothing**, nowhere. The scripts of what is always made are run, as a build does: the project is to be
+  [trusted](cli.md#trust).
+- **Each output has its reason**: `always`, or what places it, by its name to read.
+- **New, changed or the same** is told by `content`, in the `index.json` of the last build. It is so of what the
+  output holds itself: a yard is the same when the lamp that it places has changed. After a build that was stopped, what
+  it names is changed, as its files may be of two builds. With no index, or one of another version, all is new.
+- **The materials and the pictures that changed are said apart**: an output that wears a picture is the same when
+  that picture is painted again, and the build still writes it.
+- **Two that shared an output and part, or two that become one, are said, with who goes where.** What places them is
+  followed by its nodes, which keep their identities, against the descriptions of the last build. Another model in the
+  place of the first is none of these. After a build that was stopped, nothing is said of it.
+- **What nobody asks for any more is said**: it leaves the build. An adapter never takes its files away by itself.
+- What is not made is at the end, by the identity that its path gives: its script is not run, and may write another one.
 
 ## Where
 
@@ -134,7 +188,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `outputs` | Each after those that it places |
 | `outputs[].file` | Its description, from the folder of the build |
 | `outputs[].content` | What tells it from what it was: the SHA-256 of the bytes of its description, followed by those of its FBX when it has one, in 64 lowercase hexadecimal digits. Nothing is put between the two. It says nothing of the pictures nor of the outputs that it places |
-| `outputs[].asked` | `always` for one that was asked for, `needed` for one that is there because another one places it |
+| `outputs[].asked` | `always` for one that was asked for, by its name or by [its line](#what-an-engine-gets), `needed` for one that is there because another one places it |
 | `outputs[].needed_by` | Those that place it themselves, sorted |
 | `materials` | Those of the outputs, each once for the project, by `id` |
 | `materials[].id` | [Its identity](assemblies.md#the-identity). That of a file that is placed is the path of the file from the root of the project, `~~`, and its key in that file: `parts/bench.glb~~wood`. One that a variant changes has the name of that variant after it, `oak~worn`; when only some parts look so, that of the first of them too. That of [a sign](scripts.md#a-sign) is what is under it, and the path of its image. `~neutral` is that of what has no material, and `~coloured` that of what has only the colours of its corners |

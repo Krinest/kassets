@@ -1,7 +1,8 @@
 //! The folder of a build. It is made again from the project, so nothing in it is kept: but it is only
 //! taken when it is one, and only what a build wrote there is taken away.
 
-use std::collections::BTreeSet;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -54,6 +55,26 @@ pub struct Written {
     pub removed: Vec<String>,
 }
 
+/// What the index of the last build says. Nothing, when there is none that is understood.
+#[derive(Default)]
+pub(super) struct Before {
+    /// Whether that build was not stopped: the files are then those that it says.
+    pub is_whole: bool,
+    /// The identities of its outputs, in its order.
+    pub ids: Vec<String>,
+    /// By their identities.
+    pub outputs: HashMap<String, WasMade>,
+    /// Its materials and its pictures: see [`looks_of`].
+    pub looks: HashMap<(&'static str, String), Value>,
+}
+
+/// An output of the last build.
+pub(super) struct WasMade {
+    pub content: String,
+    /// Its description, from the folder of the build.
+    pub file: String,
+}
+
 /// What an index says of the files beside it.
 #[derive(Deserialize)]
 struct Index {
@@ -92,6 +113,39 @@ impl Place {
     /// The folder of the build, from the root of the project.
     pub fn said(&self) -> &str {
         &self.said
+    }
+
+    /// What the last build said. Nothing is written, and no error is given: without it, all is new.
+    pub(super) fn before(&self) -> Before {
+        let Some((_, said)) = self.index() else {
+            return Before::default();
+        };
+        let mut before = Before {
+            is_whole: said.get(UNFINISHED) != Some(&Value::Bool(true)),
+            looks: looks_of(&said),
+            ..Before::default()
+        };
+        let outputs = said.get("outputs").and_then(Value::as_array);
+        for output in outputs.into_iter().flatten() {
+            let text = |key: &str| output[key].as_str().map(str::to_owned);
+            // One that a stopped build added has a file alone.
+            let (Some(id), Some(content), Some(file)) = (text("id"), text("content"), text("file"))
+            else {
+                continue;
+            };
+            if let Entry::Vacant(vacant) = before.outputs.entry(id) {
+                before.ids.push(vacant.key().clone());
+                vacant.insert(WasMade { content, file });
+            }
+        }
+        before
+    }
+
+    /// The description of an output of the last build, by the file that its index names.
+    pub(super) fn description(&self, file: &str) -> Option<Value> {
+        self.is_own(OUTPUTS).ok()?;
+        let bytes = own_bytes(&self.whole.join(own_name(file)?), MOST_TEXT as u64)?;
+        serde_json::from_slice(&bytes).ok()
     }
 
     /// Puts a build there, in the place of the one of before. What is the same already is not written,
@@ -329,6 +383,20 @@ fn unfinished(before: Option<Map<String, Value>>, build: &Build) -> Vec<u8> {
         }
     }
     Value::Object(index).to_string().into_bytes()
+}
+
+/// The materials and the pictures of an index, by their list and their identity.
+pub(super) fn looks_of(index: &Map<String, Value>) -> HashMap<(&'static str, String), Value> {
+    let mut looks = HashMap::new();
+    for list in ["materials", "pictures"] {
+        let all = index.get(list).and_then(Value::as_array);
+        for look in all.into_iter().flatten() {
+            if let Some(id) = look["id"].as_str() {
+                looks.insert((list, id.to_owned()), look.clone());
+            }
+        }
+    }
+    looks
 }
 
 /// Whether a folder says that it is a build of Kassets: what is in it is no model of the project.

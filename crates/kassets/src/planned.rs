@@ -1,0 +1,292 @@
+//! `ka export --all --plan`: what an engine would get, in words and in JSON. Nothing is written.
+
+use std::path::Path;
+
+use kassets_core::engine::plan::{Needer, Plan, Shared, State, Wanted, Why};
+use kassets_core::project;
+use serde::Serialize;
+
+use crate::engine;
+use crate::inspect::table;
+use crate::named::ENDING;
+use crate::output::{self, Code, Failure, shown};
+use crate::validate::listable;
+use crate::wanted::{self, in_words, listed};
+
+/// How many of what places an output its row says. The JSON says them all.
+const MOST_NAMED: usize = 3;
+
+#[derive(Serialize)]
+struct Report<'a> {
+    /// The folder of the build, from the root of the project.
+    folder: &'a str,
+    /// The root of the project, a whole path.
+    project: String,
+    /// Whether a build would write nothing.
+    is_same: bool,
+    counts: Counts,
+    /// All that the build would have, each after those it places.
+    outputs: Vec<Output<'a>>,
+    /// Those that are never made and are needed: nothing would be written.
+    stopped: Vec<Stopped<'a>>,
+    shared: &'a [Shared],
+    /// The identities of the outputs of the last build that nobody asks for any more.
+    gone: &'a [String],
+    /// Those of the materials and the pictures that changed.
+    worn: &'a [String],
+    /// The models and the variants that are not made.
+    left: Vec<Left<'a>>,
+    lost: &'a [String],
+    /// When no model is asked for, the command that asks for a first one.
+    settle: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Counts {
+    new: usize,
+    changed: usize,
+    same: usize,
+    gone: usize,
+}
+
+#[derive(Serialize)]
+struct Output<'a> {
+    id: &'a str,
+    name: &'a str,
+    source: &'a str,
+    variant: Option<String>,
+    wanted: Wanted,
+    has_choice: bool,
+    /// `always`, or `needed` when it is there because others place it.
+    asked: &'static str,
+    /// Their names, when it is `needed`.
+    placed_by: &'a [String],
+    /// The identities of all that places it.
+    needed_by: &'a [String],
+    state: State,
+}
+
+#[derive(Serialize)]
+struct Stopped<'a> {
+    id: &'a str,
+    name: &'a str,
+    source: &'a str,
+    variant: Option<String>,
+    needed_by: &'a [Needer],
+    /// The command that lets it be made.
+    settle: String,
+}
+
+#[derive(Serialize)]
+struct Left<'a> {
+    id: &'a str,
+    name: &'a str,
+    source: &'a str,
+    variant: Option<String>,
+    wanted: Wanted,
+}
+
+pub fn run(folder: Option<&Path>, trust: bool, json: bool) -> Result<Code, Failure> {
+    let folder = listable(folder)?;
+    let plan = match trust {
+        true => engine::plan_this_time(&folder)?,
+        false => engine::plan(&folder)?,
+    };
+    let root = project::root_of(&folder);
+    let code = match plan.stopped.is_empty() {
+        true => Code::Done,
+        false => Code::ModelErrors,
+    };
+    for what in &plan.lost {
+        output::message_line("warning", None, None, what);
+    }
+    Ok(match json {
+        true => output::print_document(&Report::of(root, &plan), code),
+        false => output::print(&text(root, &plan), code),
+    })
+}
+
+fn file_of(variant: Option<&String>) -> Option<String> {
+    variant.map(|file| format!("{file}{ENDING}"))
+}
+
+impl Counts {
+    fn of(plan: &Plan) -> Self {
+        let of = |state: State| plan.outputs.iter().filter(|it| it.state == state).count();
+        Self {
+            new: of(State::New),
+            changed: of(State::Changed),
+            same: of(State::Same),
+            gone: plan.gone.len(),
+        }
+    }
+}
+
+impl<'a> Report<'a> {
+    fn of(root: &Path, plan: &'a Plan) -> Self {
+        let outputs = plan.outputs.iter().map(|it| {
+            let (asked, placed_by) = match &it.why {
+                Why::Always => ("always", &[] as &[String]),
+                Why::PlacedBy(names) => ("needed", names.as_slice()),
+            };
+            Output {
+                id: &it.id,
+                name: &it.name,
+                source: &it.source,
+                variant: file_of(it.variant.as_ref()),
+                wanted: it.wanted,
+                has_choice: it.has_choice,
+                asked,
+                placed_by,
+                needed_by: &it.needed_by,
+                state: it.state,
+            }
+        });
+        let stopped = plan.stopped.iter().map(|it| Stopped {
+            id: &it.id,
+            name: &it.name,
+            source: &it.source,
+            variant: file_of(it.variant.as_ref()),
+            needed_by: &it.needed_by,
+            settle: wanted::settling(root, it),
+        });
+        let left = plan.left.iter().map(|it| Left {
+            id: &it.id,
+            name: &it.name,
+            source: &it.source,
+            variant: file_of(it.variant.as_ref()),
+            wanted: it.wanted,
+        });
+        Self {
+            folder: &plan.folder,
+            project: root.display().to_string(),
+            is_same: plan.is_same(),
+            counts: Counts::of(plan),
+            outputs: outputs.collect(),
+            stopped: stopped.collect(),
+            shared: &plan.shared,
+            gone: &plan.gone,
+            worn: &plan.worn,
+            left: left.collect(),
+            lost: &plan.lost,
+            settle: match is_empty(plan) {
+                true => wanted::asking(root, plan),
+                false => None,
+            },
+        }
+    }
+}
+
+fn is_empty(plan: &Plan) -> bool {
+    plan.outputs.is_empty() && plan.stopped.is_empty()
+}
+
+/// What is to be written first, then what is not.
+fn text(root: &Path, plan: &Plan) -> String {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for (state, word) in [
+        (State::New, "new"),
+        (State::Changed, "changed"),
+        (State::Same, "the same"),
+    ] {
+        for output in plan.outputs.iter().filter(|it| it.state == state) {
+            let why = match &output.why {
+                Why::Always => "always".to_owned(),
+                Why::PlacedBy(names) => {
+                    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                    format!("placed by {}", listed(&names, MOST_NAMED))
+                }
+            };
+            rows.push(vec![
+                word.to_owned(),
+                shown(&output.id),
+                shown(&output.name),
+                shown(&why),
+            ]);
+        }
+    }
+    for id in &plan.gone {
+        rows.push(vec!["not asked for".to_owned(), shown(id)]);
+    }
+    for left in &plan.left {
+        let why = match left.wanted {
+            Wanted::Never => in_words(left.wanted).to_owned(),
+            _ => "on demand, and nothing places it".to_owned(),
+        };
+        rows.push(vec![
+            "not made".to_owned(),
+            shown(&left.id),
+            shown(&left.name),
+            why,
+        ]);
+    }
+    let rows = table(rows);
+    let mut text: String = rows
+        .iter()
+        .map(|row| format!("{}\n", row.trim_start()))
+        .collect();
+
+    let mut said = Vec::new();
+    for shared in &plan.shared {
+        said.push(of_shared(shared));
+    }
+    if !plan.worn.is_empty() {
+        said.push(format!(
+            "changed in the materials and the pictures: {}",
+            plan.worn.join(", ")
+        ));
+    }
+    if !plan.gone.is_empty() {
+        said.push(
+            "what is not asked for leaves the build: its files in the engine stay".to_owned(),
+        );
+    }
+    for stopped in &plan.stopped {
+        said.push(format!("stopped: {}", wanted::stopped(root, stopped)));
+    }
+    if is_empty(plan) {
+        said.push(wanted::nothing_asked(root, plan));
+    }
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    for line in said {
+        text.push_str(&format!("{}\n", shown(&line)));
+    }
+    let Counts {
+        new,
+        changed,
+        same,
+        gone,
+    } = Counts::of(plan);
+    let counts = [
+        (new, "new"),
+        (changed, "changed"),
+        (same, "the same"),
+        (gone, "not asked for any more"),
+    ];
+    let counts = counts.iter().filter(|(count, _)| *count > 0);
+    let counts: Vec<String> = counts.map(|(count, of)| format!("{count} {of}")).collect();
+    let counts = match counts.is_empty() {
+        true => "no output".to_owned(),
+        false => counts.join(", "),
+    };
+    text.push_str(&format!("{}: {counts}\n", shown(&plan.folder)));
+    text
+}
+
+/// Who goes where, once an output of before is several, or several are one.
+fn of_shared(shared: &Shared) -> String {
+    let who = shared.who.iter();
+    let who: Vec<String> = who.map(|(by, now)| format!("{by} gets {now}")).collect();
+    let all = |ids: &[String]| ids.join(" and ");
+    let is_parted = shared.before.len() == 1;
+    format!(
+        "{} {} now {}{}: {}. What was added in the engine to one that goes does not follow",
+        all(&shared.before),
+        if is_parted { "is" } else { "are" },
+        if is_parted { "" } else { "one, " },
+        all(&shared.now),
+        who.join(", ")
+    )
+}

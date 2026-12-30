@@ -899,6 +899,8 @@ instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s ther
 | `ka validate <script or folder> [--trust]` | Runs it as written, then each setting at its limits, each choice and each switch, one at a time |
 | `ka export <script> [--to <file>] [--set …] [--variant …] [--detail …]` | Writes the file and its record |
 | `ka export --all [--check \| --trust]` | Writes again those that are out of date. `--check` only says them, with the code 1 |
+| `ka export --all --plan`, `ka export --all --engine` | What [an engine gets](engine.md#what-an-engine-gets): said, then written |
+| `ka engine set <script> always\|on-demand\|never [--variant …]` | Whether it gets that model |
 | `ka trust [<folder>] [--remove]` | [See above](#when-it-runs) |
 
 `ka api` comes from [one table in the code](#in-the-code). The functions, their check, the text, the JSON and the

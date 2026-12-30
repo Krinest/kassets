@@ -15,6 +15,7 @@ mod named;
 mod new;
 mod output;
 mod picture;
+mod planned;
 mod references;
 mod remove;
 mod render;
@@ -27,6 +28,7 @@ mod update;
 mod validate;
 mod variants;
 mod views;
+mod wanted;
 mod window;
 
 use std::ffi::OsString;
@@ -108,6 +110,8 @@ enum Command {
     Render(Box<render::Options>),
     /// Write the model of a script in a GLB, and say which exports of a project are out of date
     Export(Box<export::Options>),
+    /// Say what an engine gets of a model or of a variant: always, on demand or never
+    Engine(wanted::Options),
     /// Let the scripts of a project run from now on, or no more
     Trust(trust::Options),
     /// Install the latest version of the channel in use (needs `curl`)
@@ -168,6 +172,7 @@ fn main() -> ExitCode {
         Some(Command::References(options)) => references::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Export(options)) => export::run(&options, cli.json),
+        Some(Command::Engine(options)) => wanted::run(&options, cli.json),
         Some(Command::Trust(options)) => trust::run(&options, cli.json),
         Some(Command::Update {
             desktop_entry: true,

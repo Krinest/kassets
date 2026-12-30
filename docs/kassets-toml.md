@@ -1,7 +1,8 @@
 # `kassets.toml`
 
 The categories of a project, the sizes it corrects, what its models may be, what is left out of their checks,
-how its textures look from close, and where its models are exported and built for an engine are in one file at its root. It appears with the first change and
+how its textures look from close, where its models are exported and built for an engine, and which ones that engine gets
+are in one file at its root. It appears with the first change and
 goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
 writes it, but it can be read and corrected by hand.
 
@@ -338,8 +339,17 @@ record of a model out of the project, and leaves it and its file; the one of a m
 
 ## `[engine]`
 
-`to` is the folder of [the build for an engine](engine.md), from the root of the project: `to = "../Engine/kassets"`.
-Without it, `kassets/build`. It is written by hand: no command writes it.
+```toml
+[engine]
+to = "../Engine/kassets"
+
+[engine.models]
+"trials/bridge.kasset" = "never"
+"yard.kasset" = "always"
+```
+
+`to` is the folder of [the build for an engine](engine.md), from the root of the project. Without it, `kassets/build`.
+It is written by hand: no command writes it.
 
 - **It is refused where [the folder of the models](#export) is**: a whole path, a folder out of the Git repository of the
   project, or out of the project without a repository, one of Git, of another repository or of Kassets, one that a link
@@ -347,6 +357,16 @@ Without it, `kassets/build`. It is written by hand: no command writes it.
   a build is left.
 - When the table is not understood, `ka export --engine` writes nothing, and says the line.
 - When the line changes, the build of before stays where it was.
+
+`[engine.models]` says [what an engine gets](engine.md#what-an-engine-gets) of each model, by its path from the root of the
+project: `"always"` or `"never"`. One without a line is made on demand, when something that is made places it.
+[`ka engine set`](cli.md#engine) writes it. A variant says it in [its own file](variants.md).
+
+- Any other word makes the table not understood: `ka export --all` with `--plan` or `--engine` then writes nothing, and
+  says the line.
+- **A model that is always made and that is not there is an error**, unlike a line of the other tables: the engine would
+  lose it without a word. One that is moved or renamed leaves its line behind: the error says the command that takes
+  it away. A line `"never"` of a model that is not there says nothing.
 
 ## How it is written
 
