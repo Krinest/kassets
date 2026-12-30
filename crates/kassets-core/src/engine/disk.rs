@@ -157,7 +157,7 @@ impl Place {
             written.push(name.to_owned());
             Ok(())
         };
-        // Before the index goes away: one of the two says at any time that the folder is a build.
+        // Before the index goes away: when the build is stopped, it still says what the folder is.
         if !has_ignored {
             let ignored = format!("{SIGN}\n# Git keeps nothing of it.\n*\n");
             put(IGNORED, ignored.as_bytes())?;
