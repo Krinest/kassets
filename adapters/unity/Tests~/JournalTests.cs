@@ -140,8 +140,8 @@ namespace Kassets.Tests
                         stops++;
                     }
                     Journal.Hook = null;
-                    // Once its journal is taken away, the export went to its end.
-                    var done = worked && !File.Exists(JournalOf(root));
+                    // The export went to its end once its journal says so, and when it is taken away.
+                    var done = worked && (!File.Exists(JournalOf(root)) || File.ReadAllText(JournalOf(root)).EndsWith("{\"done\":true}\n"));
 
                     Journal.Recover(root);
 
@@ -564,6 +564,7 @@ namespace Kassets.Tests
                     using (var journal = new Journal(root)) journal.Before(Model);
                     var bytes = File.ReadAllBytes(JournalOf(root));
                     last = cut == bytes.Length;
+                    if (last) File.WriteAllText(Path.Combine(root, Model), "half of");
                     File.WriteAllBytes(JournalOf(root), bytes.Take(cut).ToArray());
 
                     Journal.Recover(root);
@@ -572,6 +573,52 @@ namespace Kassets.Tests
                 });
                 if (last) return;
             }
+        }
+
+        // Another program holds the journal when the export takes it away, or the power goes just before.
+        public static void an_export_that_went_to_its_end_is_not_put_back()
+        {
+            With(root =>
+            {
+                byte[] held = null;
+                Journal.Hook = what =>
+                {
+                    if (what == "done") held = File.ReadAllBytes(JournalOf(root));
+                };
+                var journal = new Journal(root);
+                journal.Run(() => Work(root, journal));
+                Journal.Hook = null;
+                var after = All(root);
+                Directory.CreateDirectory(Path.GetDirectoryName(JournalOf(root)));
+                File.WriteAllBytes(JournalOf(root), held);
+
+                var back = new List<string>();
+                Journal.Recover(root, back);
+
+                Check.Equal(0, back.Count, "what is put back");
+                Check.Equal(after, All(root), "the project");
+            });
+        }
+
+        // Unity is to read them again, though the rest waits.
+        public static void a_recovery_that_stops_gives_what_it_put_back()
+        {
+            With(root =>
+            {
+                Leave(root);
+                File.WriteAllText(Path.Combine(root, Model), "somebody's");
+                var back = new List<string>();
+                try
+                {
+                    Journal.Recover(root, back);
+                }
+                catch (Build.Error)
+                {
+                    Check.That(back.Contains(Steel) && back.Contains(Base) && !back.Contains(Model), "it gives " + string.Join(", ", back));
+                    return;
+                }
+                throw new Exception("the recovery went to its end");
+            });
         }
 
         public static void a_copy_that_changed_is_not_put_back()

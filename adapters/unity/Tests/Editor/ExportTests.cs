@@ -487,7 +487,8 @@ namespace Kassets.Tests
                 if (second) Second();
                 var files = Files();
                 var stops = 0;
-                for (var at = 1; ; at += 25)
+                // The second one writes less.
+                for (var at = 1; ; at += second ? 7 : 25)
                 {
                     var lines = 0;
                     Journal.Hook = what =>

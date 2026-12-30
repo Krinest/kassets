@@ -19,8 +19,9 @@ namespace Kassets
     //   {"path":"Assets/a","before":STATE,"at":TIME}     the file is about to change for the first time
     //   {"path":"Assets/a","again":true,"at":TIME}       it is about to change once more
     //   {"path":"Assets/a","after":STATE,"at":TIME}      it was written
-    // A STATE is "nothing", "folder", or the SHA-256 of the bytes. A TIME is in UTC, in ISO 8601. Each line is on the disk before what
-    // it announces, so a line that is cut announces nothing that was done.
+    //   {"done":true}                                    the export went to its end: nothing is to be put back
+    // A STATE is "nothing", "folder", or the SHA-256 of the bytes. A TIME is in UTC, in ISO 8601. Each line
+    // is on the disk before what it announces, so a line that is cut announces nothing that was done.
     public sealed class Journal : IDisposable
     {
         public const int Version = 1;
@@ -28,10 +29,11 @@ namespace Kassets
         const string Lines = Folder + "/journal", Ignore = Folder + "/.gitignore";
         const string Ignored = "*\n", BeforeEnd = ".before";
         static readonly string First = "{\"kassets_recovery\":" + Version + "}";
+        const string Done = "{\"done\":true}";
         const string Nothing = "nothing", AFolder = "folder";
         const string WaysOut = "No export starts until this is settled: put the files back from Git and take " + Folder
             + " away, or take " + Folder + " away to keep what is there";
-        const string Linked = Folder + " goes through a link: what is elsewhere is neither read nor written. Put a folder in the place of the link, then export again";
+        const string Linked = Folder + " goes through a link: what is elsewhere is neither read nor written. Put a folder in the place of the link, then export again. A folder that OneDrive keeps elsewhere may be taken for one";
         // The time of a file says that the export wrote it from this long before the line of the file, since
         // some disks round their times, to this long after the last line of the journal.
         const double SecondsBefore = 2, SecondsAfter = 60;
@@ -61,13 +63,14 @@ namespace Kassets
         // Root is the folder of the project. Nothing is made before the first write is announced.
         public Journal(string root) { this.root = root; }
 
-        // The work, then its end. An error in it puts everything back, then is thrown again.
+        // The work, then its end. An error in it puts everything back, then is thrown again. What comes after
+        // the last line, which says that all is there, puts nothing back.
         public void Run(Action work)
         {
             try
             {
                 work();
-                End();
+                SayDone();
             }
             catch (Exception e)
             {
@@ -82,6 +85,7 @@ namespace Kassets
                 }
                 throw;
             }
+            Close();
         }
 
         // The files that the next step makes, changes, moves or takes away, before it touches them. They
@@ -131,7 +135,14 @@ namespace Kassets
                 var full = At(root, path);
                 if (File.Exists(full))
                 {
-                    Flush(full);
+                    try
+                    {
+                        Flush(full);
+                    }
+                    catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                    {
+                        throw new Build.Error("\"" + path + "\" was written, and cannot be put on the disk for good: " + e.Message + " Close what has it open, then export again");
+                    }
                     Hook?.Invoke("flush");
                 }
                 Append(path, "after", "\"" + State(full) + "\"");
@@ -139,12 +150,30 @@ namespace Kassets
             open.Clear();
         }
 
-        // The export went to its end: its journal is taken away.
+        // The export went to its end.
         internal void End()
+        {
+            SayDone();
+            Close();
+        }
+
+        void SayDone()
+        {
+            if (lines == null) return;
+            Write(Done);
+            Hook?.Invoke("done");
+        }
+
+        // Its journal is taken away. Another program may hold it: the next recovery takes it away then.
+        void Close()
         {
             if (lines == null) return;
             Dispose();
-            Clear(root);
+            try
+            {
+                Clear(root);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
         }
 
         // Closes the journal, which stays on the disk.
@@ -180,30 +209,36 @@ namespace Kassets
 
         void Append(string line)
         {
-            var bytes = Encoding.UTF8.GetBytes(line + "\n");
-            lines.Write(bytes, 0, bytes.Length);
-            lines.Flush(true);
+            Write(line);
             Hook?.Invoke("line");
         }
 
-        // Puts back what an export that was stopped left, then takes the journal away, and gives the files
-        // it was about. A file that is neither as before nor as the export left it is somebody's: it is
-        // not touched, and the recovery stops there. Stopped in any way, it starts again from the same journal.
-        public static List<string> Recover(string root)
+        void Write(string line)
         {
-            if (!Directory.Exists(At(root, Folder))) return new List<string>();
+            var bytes = Encoding.UTF8.GetBytes(line + "\n");
+            lines.Write(bytes, 0, bytes.Length);
+            lines.Flush(true);
+        }
+
+        // Puts back what an export that was stopped left, then takes the journal away. The files that are as
+        // before again are given one after the other, also when the recovery stops in the middle. A file that is neither as before nor as the export left it is somebody's: it is
+        // not touched, and the recovery stops there. Stopped in any way, it starts again from the same journal.
+        public static void Recover(string root, ICollection<string> back = null)
+        {
+            if (!Directory.Exists(At(root, Folder))) return;
             if (ThroughLink(root, Folder)) throw new Build.Error(Linked);
             List<Entry> entries;
             DateTime last;
+            bool isDone;
             try
             {
-                entries = Read(root, out last);
+                entries = Read(root, out last, out isDone);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 throw new Build.Error("an export was stopped, and " + Lines + " cannot be read: " + e.Message + " " + WaysOut);
             }
-            for (var i = entries.Count - 1; i >= 0; i--)
+            for (var i = isDone ? -1 : entries.Count - 1; i >= 0; i--)
             {
                 string why;
                 try
@@ -214,7 +249,11 @@ namespace Kassets
                 {
                     why = "cannot be written: " + e.Message;
                 }
-                if (why == null) continue;
+                if (why == null)
+                {
+                    back?.Add(entries[i].Path);
+                    continue;
+                }
                 var left = entries.Take(i).Where(e => IsLeft(root, e)).Select(e => e.Path).ToList();
                 // Git may not have them: the copies are the only ones of what was not committed.
                 var copies = entries.Take(i + 1).Where(e => IsLeft(root, e) && File.Exists(At(root, Copy(e.Rank)))).Select(e => Copy(e.Rank) + " is that of " + e.Path).ToList();
@@ -228,9 +267,8 @@ namespace Kassets
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
-                throw new Build.Error("the project is as it was before the export that was stopped, and " + Lines + " cannot be taken away: " + e.Message + " Take " + Folder + " away, then export again");
+                throw new Build.Error((isDone ? "the last export went to its end" : "the project is as it was before the export that was stopped") + ", and " + Lines + " cannot be taken away: " + e.Message + " Take " + Folder + " away, then export again");
             }
-            return entries.Select(e => e.Path).ToList();
         }
 
         // Whether a file is still to be put back: one that cannot be read may be.
@@ -324,10 +362,11 @@ namespace Kassets
         }
 
         // The journal is read as a file from elsewhere: it says what is written over and taken away.
-        // Last is the time of its last line.
-        static List<Entry> Read(string root, out DateTime last)
+        // Last is the time of its last line, but for the one that says that the export is done.
+        static List<Entry> Read(string root, out DateTime last, out bool isDone)
         {
             last = default;
+            isDone = false;
             var entries = new List<Entry>();
             if (!File.Exists(At(root, Lines))) return entries;
             var bytes = File.ReadAllBytes(At(root, Lines));
@@ -353,6 +392,13 @@ namespace Kassets
                 {
                     if (!(line.TryGetValue("kassets_recovery", out var v) && v is double version)) throw Bad("this is not what the package writes");
                     if (version != Version) throw Bad("version " + version.ToString(CultureInfo.InvariantCulture) + ", this package reads version " + Version + ". Update the package to put back the export that was stopped");
+                    continue;
+                }
+                if (isDone) throw Bad("nothing comes after the end of an export");
+                if (line.ContainsKey("done"))
+                {
+                    if (opened > 0) throw Bad("the export ends before the end of a step");
+                    isDone = true;
                     continue;
                 }
                 if (!(line.TryGetValue("path", out var p) && p is string path)) throw Bad("this is not what the package writes");
@@ -398,9 +444,10 @@ namespace Kassets
         {
             var steps = path.Split('/');
             // Windows passes over the points and the spaces that end a name: ".. " is a "..".
-            if (steps.Length < 2 || steps[0] != "Assets" && steps[0] != "ProjectSettings" || steps.Any(s => s.Trim(' ', '.').Length == 0)
-                || path.Any(c => char.IsControl(c) || c == '\\' || c == ':'))
+            if (steps.Length < 2 || steps[0] != "Assets" && steps[0] != "ProjectSettings" || steps.Any(s => s.Trim(' ', '.').Length == 0))
                 return "is no path under Assets/ or ProjectSettings/";
+            if (path.Any(c => char.IsControl(c) || c == '\\' || c == ':'))
+                return "has a letter that is a name nowhere else: \\, : or one that no line shows";
             return ThroughLink(root, path) ? "goes through a link" : null;
         }
 
