@@ -485,7 +485,7 @@ impl Fbx {
 
     #[track_caller]
     fn stack(&self, name: &str) -> &ufbx::AnimStack {
-        let stacks = self.scene.anim_stacks.iter();
+        let mut stacks = self.scene.anim_stacks.iter();
         let found = stacks.find(|stack| stack.element.name == name);
         found.unwrap_or_else(|| panic!("no stack {name}"))
     }
@@ -498,7 +498,7 @@ impl Fbx {
 
     #[track_caller]
     fn node(&self, name: &str) -> &ufbx::Node {
-        let nodes = self.scene.nodes.iter();
+        let mut nodes = self.scene.nodes.iter();
         let found = nodes.find(|node| node.element.name == name);
         found.unwrap_or_else(|| panic!("no part {name}"))
     }
@@ -515,7 +515,7 @@ impl Fbx {
         let anim = &self.stack(stack).anim;
         let options = ufbx::EvaluateOpts::default();
         let posed = ufbx::evaluate_scene(&self.scene, anim, seconds, options).unwrap();
-        let nodes = posed.nodes.iter();
+        let mut nodes = posed.nodes.iter();
         let node = nodes.find(|node| node.element.name == part).unwrap();
         let m = &node.node_to_world;
         let axes = [
