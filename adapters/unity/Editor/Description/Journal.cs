@@ -251,7 +251,9 @@ namespace Kassets
             var full = At(root, entry.Path);
             var now = State(full);
             if (now == entry.Before) return null;
-            if (now != entry.Left && !(entry.Open && InTheMiddle(root, entries, entry, last, now))) return changed;
+            if (now != entry.Left && !(entry.Open && InTheMiddle(root, entries, entry, last, now)))
+                return now == Nothing && State(At(root, Copy(entry.Rank))) == entry.Before
+                    ? "is not there any more, and " + Copy(entry.Rank) + " is its copy from before the export, to move back by hand" : changed;
             if (now == AFolder)
             {
                 if (entry.Before != Nothing || Directory.EnumerateFileSystemEntries(full).Any()) return "holds what the export did not put there";
