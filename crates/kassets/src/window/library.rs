@@ -56,8 +56,8 @@ use gpui_kit::base::input::{Redo, Undo};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, FocusHandle, InteractiveElement,
-    IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render, Role, SharedString, Styled,
-    Subscription, TestSupportExt, Window, actions, div, px,
+    IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, actions, div, px,
 };
 use kassets_core::Folder;
 use kassets_core::exports::Filed;

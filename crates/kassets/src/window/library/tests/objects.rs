@@ -144,7 +144,7 @@ impl Bench {
     }
 
     /// The rows of the list: an object, then `- wheel` for each of the pieces that are unfolded under it.
-    fn listed(&self) -> Vec<String> {
+    fn rows_said(&self) -> Vec<String> {
         self.read(|library| {
             let lines = library.rows.lines();
             let said = lines.iter().map(|line| {
@@ -197,14 +197,14 @@ fn the_objects_are_first_and_folded_the_first_time(cx: &mut TestAppContext) {
     let (mut bench, folder) = opened(&trolley(), None, cx);
     assert_eq!(bench.entry(), Entry::Objects);
     // The hub was the first of the list as long as nothing was read.
-    assert_eq!(bench.listed(), ["trolley"]);
+    assert_eq!(bench.rows_said(), ["trolley"]);
     assert_eq!((bench.on(), bench.count()), ("trolley".into(), "1".into()));
     let objects = bench.bounds("column-objects");
     assert!(objects.top() < bench.bounds("column-all").top());
 
     // The chevron of the object, which is not a click on it.
     bench.click(&format!("{}-fold", id(&folder, TROLLEY)));
-    assert_eq!(bench.listed(), UNFOLDED);
+    assert_eq!(bench.rows_said(), UNFOLDED);
     assert_eq!(bench.count(), "1");
     let row = bench.bounds(&id(&folder, TROLLEY));
     let piece = bench.bounds(&id_under(&folder, TROLLEY, WHEEL));
@@ -217,7 +217,7 @@ fn the_objects_are_first_and_folded_the_first_time(cx: &mut TestAppContext) {
 
     // Every model is still there, flat.
     bench.click("column-all");
-    assert_eq!(bench.listed(), ["hub", "pallet", "trolley", "wheel"]);
+    assert_eq!(bench.rows_said(), ["hub", "pallet", "trolley", "wheel"]);
 }
 
 #[gpui_kit::test]
@@ -232,7 +232,7 @@ fn a_piece_of_two_objects_is_one_model_in_both(cx: &mut TestAppContext) {
     for object in ["stool.kasset", "table.kasset"] {
         bench.click(&format!("{}-fold", id(&folder, object)));
     }
-    assert_eq!(bench.listed(), ["stool", "- leg", "table", "- leg"]);
+    assert_eq!(bench.rows_said(), ["stool", "- leg", "table", "- leg"]);
     for (object, index) in [("stool.kasset", 1), ("table.kasset", 3)] {
         bench.click(&id_under(&folder, object, leg));
         bench.read(|library| {
@@ -258,7 +258,7 @@ fn a_piece_that_is_found_says_its_object(cx: &mut TestAppContext) {
     bench.press("ctrl-f");
     bench.write("hub");
     // It is found from the objects, in a row of its own, then those that place it.
-    let mut found = bench.listed();
+    let mut found = bench.rows_said();
     found[1..].sort();
     assert_eq!(found, ["hub", "trolley", "wheel"]);
     let said = bench.label(&id(&folder, HUB));
@@ -269,7 +269,7 @@ fn a_piece_that_is_found_says_its_object(cx: &mut TestAppContext) {
     // Once it is chosen, its object unfolds when the search is emptied.
     bench.click(&id(&folder, HUB));
     bench.press("escape");
-    assert_eq!(bench.listed(), UNFOLDED);
+    assert_eq!(bench.rows_said(), UNFOLDED);
     assert_eq!(bench.on(), "hub");
 }
 
@@ -280,7 +280,7 @@ fn a_model_that_is_not_read_yet_is_in_the_list(cx: &mut TestAppContext) {
         (WHEEL, format!("{}\n{UNREADABLE}", a_box("1"))),
     ];
     let (mut bench, folder) = opened(&files, None, cx);
-    assert_eq!(bench.listed(), ["trolley", "wheel"]);
+    assert_eq!(bench.rows_said(), ["trolley", "wheel"]);
     let said = "1 model not read yet: in the list until it is";
     assert_eq!(bench.label("awaited"), said);
 
@@ -288,7 +288,7 @@ fn a_model_that_is_not_read_yet_is_in_the_list(cx: &mut TestAppContext) {
     fs::write(&wheel, script(&[])).unwrap();
     bench.changed(&saved(&wheel));
     bench.knows(&wheel);
-    assert_eq!(bench.listed(), ["trolley"]);
+    assert_eq!(bench.rows_said(), ["trolley"]);
     assert!(!bench.sees("awaited"));
 }
 
@@ -302,7 +302,7 @@ fn a_grid_unfolds_an_object_in_a_band(cx: &mut TestAppContext) {
     assert!(!bench.sees("models-band-0"));
 
     bench.press("space");
-    assert_eq!(bench.listed(), UNFOLDED);
+    assert_eq!(bench.rows_said(), UNFOLDED);
     let (tile, band) = (bench.bounds(&tile), bench.bounds("models-band-0"));
     assert!(band.top() >= tile.bottom());
     for piece in [WHEEL, HUB] {
@@ -316,7 +316,7 @@ fn a_grid_unfolds_an_object_in_a_band(cx: &mut TestAppContext) {
     assert_ne!(bench.on(), "trolley");
     bench.press("space");
     assert_eq!(
-        (bench.listed(), bench.on()),
+        (bench.rows_said(), bench.on()),
         (vec!["trolley".into()], "trolley".into())
     );
     assert!(!bench.sees("models-band-0"));
@@ -326,7 +326,7 @@ fn a_grid_unfolds_an_object_in_a_band(cx: &mut TestAppContext) {
 fn the_keys_unfold_and_fold(cx: &mut TestAppContext) {
     let (mut bench, _) = opened(&trolley(), None, cx);
     bench.press("right");
-    assert_eq!((bench.listed().len(), bench.on()), (4, "trolley".into()));
+    assert_eq!((bench.rows_said().len(), bench.on()), (4, "trolley".into()));
     bench.press("right");
     assert_eq!(bench.on(), "wheel");
     bench.press("down");
@@ -334,17 +334,17 @@ fn the_keys_unfold_and_fold(cx: &mut TestAppContext) {
     bench.press("end");
     assert_eq!(bench.on(), "hub");
     bench.press("left");
-    assert_eq!((bench.listed().len(), bench.on()), (4, "trolley".into()));
+    assert_eq!((bench.rows_said().len(), bench.on()), (4, "trolley".into()));
     bench.press("left");
-    assert_eq!(bench.listed(), ["trolley"]);
+    assert_eq!(bench.rows_said(), ["trolley"]);
 
     bench.press("space");
-    assert_eq!(bench.listed(), UNFOLDED);
+    assert_eq!(bench.rows_said(), UNFOLDED);
     bench.press("down");
     // From a piece, which goes with the others.
     bench.press("space");
     assert_eq!(
-        (bench.listed(), bench.on()),
+        (bench.rows_said(), bench.on()),
         (vec!["trolley".into()], "trolley".into())
     );
 
@@ -370,7 +370,7 @@ fn what_is_unfolded_is_there_again_the_next_time(cx: &mut TestAppContext) {
     bench.knows(&folder.join(TROLLEY));
     bench.knows(&folder.join(WHEEL));
     assert_eq!(
-        (bench.listed(), bench.on()),
+        (bench.rows_said(), bench.on()),
         (UNFOLDED.map(String::from).into(), "wheel".into())
     );
 
@@ -403,7 +403,7 @@ fn without_an_assembly_there_is_no_objects(cx: &mut TestAppContext) {
     assert!(bench.sees("column-objects"));
     assert_eq!(bench.entry(), Entry::All);
     bench.click("column-objects");
-    assert_eq!(bench.listed(), ["pallet", "wheel"]);
+    assert_eq!(bench.rows_said(), ["pallet", "wheel"]);
 }
 
 #[gpui_kit::test]
