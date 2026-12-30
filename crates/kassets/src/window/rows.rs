@@ -739,11 +739,11 @@ impl Rows {
             || self.placers(model).next().is_none()
     }
 
-    /// Whether an object of this category has the model under it.
+    /// Whether a model of this category places the model: it is a piece there, even when that one is a
+    /// piece of something else.
     fn is_held_in(&self, model: usize, category: usize) -> bool {
         let is_in = |user: usize| self.categories.get(user) == Some(&Some(category));
-        let mut users = self.placers(model);
-        users.any(|user| is_in(user) && self.is_object(user))
+        self.placers(model).any(is_in)
     }
 
     /// The models that place the one of a row, when the row says it: under an object, the other ones. For
@@ -1217,7 +1217,7 @@ impl Rows {
             let is_first = is_searched || self.is_object(number);
             let is_object = !is_shapeless && !is_aside && is_first;
             counts.objects += usize::from(is_object);
-            // One whose object is there too is under it.
+            // One that a model of its category places is not whole there.
             let is_in_its = !is_shapeless
                 && !is_aside
                 && category.is_some_and(|at| is_first || !self.is_held_in(number, at));

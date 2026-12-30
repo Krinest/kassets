@@ -263,6 +263,43 @@ fn a_category_shows_a_piece_whose_objects_are_elsewhere() {
     assert!(within(&rows, leg.unwrap()).is_empty());
 }
 
+/// A yard that places a trolley, whose wheels have a hub.
+const YARD: Places = &[
+    ("hub.kasset", &[]),
+    ("trolley.kasset", &[("wheel.kasset", 4)]),
+    ("wheel.kasset", &[("hub.kasset", 1)]),
+    ("yard.kasset", &[("trolley.kasset", 2)]),
+];
+
+#[test]
+fn a_category_has_no_row_for_the_pieces_of_a_model_that_is_placed_elsewhere() {
+    let mut rows = objects(YARD);
+    let (carts, places) = (0, 1);
+    let mut categories = vec![Some(carts); 4];
+    categories[number(&rows, "yard.kasset")] = Some(places);
+    rows.file(&categories, 2, Part::Category(carts));
+    assert_eq!(listed(&rows), ["> trolley"]);
+    assert_eq!(rows.counts().categories, [1, 1]);
+    // What was looked for leaves, and the category is there again.
+    rows.search("wheel");
+    assert!(rows.find(&path("wheel.kasset")).is_some() && rows.len() > 1);
+    rows.search("");
+    assert_eq!(listed(&rows), ["> trolley"]);
+}
+
+#[test]
+fn a_category_has_no_row_for_a_piece_of_a_piece() {
+    let mut placed = placing(YARD);
+    let mut rows = objects(YARD);
+    let categories = vec![Some(0); 4];
+    rows.file(&categories, 1, Part::Category(0));
+    assert_eq!(listed(&rows), ["> yard"]);
+    // One that says that it is of use alone has its row, and what it holds is under it.
+    placed.get_mut(&path("trolley.kasset")).unwrap().standalone = true;
+    rows.set_placed(Path::new(ROOT), placed);
+    assert_eq!(listed(&rows), ["> trolley", "> yard"]);
+}
+
 #[test]
 fn what_was_unfolded_may_be_gone() {
     let mut rows = objects(FURNITURE);

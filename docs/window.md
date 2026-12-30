@@ -161,8 +161,9 @@ the others, by name: the models that no other one places. What an object is made
   one model: chosen in all its rows, counted once, and opened in one tab.
 - **A script may say that it is an object** though others place it, `standalone = true` in its `ka.model`: it is in the
   list and under those that place it.
-- **A category reads the same way**: its objects, folded, with all that each one is made of. A piece of the category has
-  a row of its own there when no object of the category places it, and says where it is, `in trolley`.
+- **A category reads the same way**: what is whole in it, folded, with all that each one is made of. A trolley that is
+  placed in a yard has its row among the carts, and its wheels, carts too, have none. A model that only other categories
+  place says where it is, `in yard`.
 - **The search is flat** and looks in everything. A piece that is found is a row of its own, `in cart · trolley`, or
   `in 5 models` over two.
 - **Nothing is out of reach.** `All` has every model, flat. A piece that nobody places any more is an object again. A
