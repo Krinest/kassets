@@ -11,7 +11,7 @@ namespace Kassets
 {
     // Reads a build of Kassets and makes native files of it: the models, the pictures, the materials,
     // and for each output a base, changed in place, and a variant, made once and never written again
-    // (docs/unity.md). A trial: the check before writing and the protection come later.
+    // (docs/unity.md). Nothing is written when something would be lost: the check comes first.
     public static class Export
     {
         public const string Trial = "Kassets (trial)";
@@ -20,6 +20,15 @@ namespace Kassets
         {
             public List<string> Written = new List<string>();
             public int Outputs;
+        }
+
+        // What the check found: what stops the export, what is said and does not stop, what is asked once.
+        public sealed class Findings
+        {
+            public readonly List<string> Stops = new List<string>(), Said = new List<string>(), Asked = new List<string>();
+
+            // Of the check without a window: 0 nothing to say, 1 stopped, 3 something is said (2 is an error).
+            public int Code => Stops.Count > 0 ? 1 : Said.Count + Asked.Count > 0 ? 3 : 0;
         }
 
         [MenuItem("Tools/Kassets/Export the build")]
@@ -34,6 +43,108 @@ namespace Kassets
                 Debug.LogError(Trial + ": nothing was exported. " + e.Message);
             }
         }
+
+        [MenuItem("Tools/Kassets/Check the build")]
+        static void CheckFromMenu() => Tell(Check(Settings.instance.Folders));
+
+        [MenuItem("Tools/Kassets/Accept the generated files as they are")]
+        static void AcceptFromMenu()
+        {
+            if (!EditorUtility.DisplayDialog(Trial, "Each generated file that is not as Kassets wrote it is taken as it is now, and the next export may write over what was changed in it. "
+                + "Do it once the diff shows that Unity alone wrote them again, after an update of Unity or of the package.", "Accept", "Cancel")) return;
+            try
+            {
+                var written = Accept(Settings.instance.Folders);
+                Debug.Log(Trial + ": " + (written.Count == 0 ? "every generated file was as Kassets wrote it." : written.Count + " .meta written:\n" + string.Join("\n", written)));
+            }
+            catch (Build.Error e)
+            {
+                Debug.LogError(Trial + ": nothing was accepted. " + e.Message);
+            }
+        }
+
+        // Unity -batchmode -nographics -projectPath <project> -executeMethod Kassets.Export.CheckFromCommandLine
+        // The code is that of Findings, 2 for an error.
+        public static void CheckFromCommandLine()
+        {
+            var code = 2;
+            try
+            {
+                var found = Check(Settings.instance.Folders);
+                Tell(found);
+                code = found.Code;
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+            }
+            EditorApplication.Exit(code);
+        }
+
+        static void Tell(Findings found)
+        {
+            if (found.Stops.Count > 0) Debug.LogError(Trial + ": " + Stopped(found));
+            else if (found.Code == 0) Debug.Log(Trial + ": the check has nothing to say.");
+            if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
+            if (found.Asked.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks first:", found.Asked));
+        }
+
+        static string Lines(string head, List<string> lines) => head + "\n" + string.Join("\n", lines.Select(line => "- " + line));
+
+        static string Stopped(Findings found) =>
+            Lines(found.Stops.Count == 1 ? "nothing is written, for this reason:" : "nothing is written, for these " + found.Stops.Count + " reasons:", found.Stops);
+
+        // What the export would find, written nowhere: an export that was stopped is not put back.
+        public static Findings Check(Folders folders)
+        {
+            var found = new Findings();
+            if (Journal.IsPending(Recovery.Root))
+            {
+                found.Stops.Add(Journal.Folder + ": an export was stopped, and is not put back yet. Open the editor, or export: it is put back first");
+                return found;
+            }
+            try
+            {
+                new Exporter(Build.Read(Path.GetFullPath(folders.Build)), folders, null).Check(found);
+            }
+            catch (Build.Error e)
+            {
+                found.Stops.Add(e.Message);
+            }
+            return found;
+        }
+
+        // Each generated file and its .meta are taken as they are now: their fingerprints are written again.
+        // The .meta that were written are listed.
+        public static List<string> Accept(Folders folders)
+        {
+            Recovery.PutBack();
+            var build = Build.Read(Path.GetFullPath(folders.Build));
+            var journal = new Journal(Recovery.Root);
+            var disk = new Disk(journal);
+            var export = new Exporter(build, folders, disk);
+            Protection.Open++;
+            try
+            {
+                journal.Run(() =>
+                {
+                    foreach (var path in export.Own()) disk.Stamp(path);
+                });
+            }
+            catch
+            {
+                Recovery.ReadAgain(disk.Touched);
+                throw;
+            }
+            finally
+            {
+                Protection.Open--;
+            }
+            return disk.Written;
+        }
+
+        // With a window, a dialog; without one, nobody answers.
+        static bool Ask(string question) => !Application.isBatchMode && EditorUtility.DisplayDialog(Trial, question, "Export", "Cancel");
 
         // Unity -batchmode -nographics -projectPath <project> -executeMethod Kassets.Export.FromCommandLine
         // The code is 0 when all went well.
@@ -57,22 +168,42 @@ namespace Kassets
             EditorApplication.Exit(code);
         }
 
-        public static Result Run(Folders folders)
+        public static Result Run(Folders folders, Func<string, bool> ask = null)
         {
             Recovery.PutBack();
             var build = Build.Read(Path.GetFullPath(folders.Build));
             var journal = new Journal(Recovery.Root);
             var disk = new Disk(journal);
             var export = new Exporter(build, folders, disk);
-            export.Check();
+            var found = new Findings();
+            export.Check(found);
+            if (found.Stops.Count > 0)
+                throw new Build.Error(Stopped(found) + (found.Said.Count > 0 ? "\n" + Lines("And this is said:", found.Said) : ""));
+            if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
+            if (found.Asked.Count > 0)
+            {
+                var question = Lines("what the project added does not follow these pieces:", found.Asked);
+                if (!(ask ?? Ask)(question))
+                    throw new Build.Error("nothing was written, since " + question + "\n" + (Application.isBatchMode
+                        ? "Without a window, nobody is asked: export once from the editor, which asks." : "Export again to say yes."));
+            }
+            Protection.Open++;
             try
             {
-                journal.Run(export.Write);
+                journal.Run(() =>
+                {
+                    export.Write();
+                    export.Stamp();
+                });
             }
             catch
             {
                 Recovery.ReadAgain(disk.Touched);
                 throw;
+            }
+            finally
+            {
+                Protection.Open--;
             }
             var result = new Result { Written = disk.Written, Outputs = build.Outputs.Count };
             Debug.Log(Trial + ": " + result.Outputs + " outputs read in " + folders.Build + ". "
@@ -84,7 +215,7 @@ namespace Kassets
         }
     }
 
-    sealed class Exporter
+    sealed partial class Exporter
     {
         readonly Build build;
         readonly Folders folders;
@@ -99,6 +230,8 @@ namespace Kassets
         readonly Dictionary<string, Texture> metals = new Dictionary<string, Texture>();
         readonly Dictionary<string, Picture> pictureOf;
         readonly Dictionary<string, Names.Listed> listed = new Dictionary<string, Names.Listed>();
+        // The outputs whose base or variant stops the export: what is in them is not looked at.
+        readonly HashSet<string> broken = new HashSet<string>();
 
         public Exporter(Build build, Folders folders, Disk disk)
         {
@@ -110,19 +243,20 @@ namespace Kassets
 
         string Bases => folders.Generated + "/Bases";
 
-        // What the build and the project can tell is found before the first write. What only the import
-        // of a model tells, a mesh that is not there or that has other parts, stops the export later.
-        public void Check()
+        // What the build and the project can tell is found before the first write, all of it, then said at
+        // once. What only the import of a model tells, a mesh that is not there or that has other parts, stops
+        // the export later, and it is put back.
+        public void Check(Export.Findings found)
         {
             if (EditorSettings.serializationMode != SerializationMode.ForceText)
                 throw new Build.Error("the project does not keep its assets as text (Edit › Project Settings › Editor › Asset Serialization: Force Text). The package writes the ids of its objects in the text of its files");
             if (!Names.InAssets(folders.Generated) || !Names.InAssets(folders.Variants))
                 throw new Build.Error("the generated folder and the folder of the variants are to be inside Assets/, with no empty, . or .. step: " + folders.Generated + ", " + folders.Variants);
             Shader();
-            var found = new Dictionary<string, List<string>>();
+            var byOutput = new Dictionary<string, List<string>>();
             void Add(string path, Record record)
             {
-                if (!found.TryGetValue(record.Output, out var list)) found[record.Output] = list = new List<string>();
+                if (!byOutput.TryGetValue(record.Output, out var list)) byOutput[record.Output] = list = new List<string>();
                 list.Add(path);
                 records[path] = record;
             }
@@ -141,15 +275,23 @@ namespace Kassets
                 var known = records.TryGetValue(path, out var record);
                 if (!known) record = Record.Read(AssetImporter.GetAtPath(path)?.userData);
                 if (record == null || record.Output != output.Id)
-                    throw new Build.Error(path + " is the base of the output \"" + output.Id + "\", and its .meta does not say so any more. Put its .meta back from Git, or take that base away with its .meta: it is made again with the same ids, and its variant is kept");
+                {
+                    found.Stops.Add(path + " is the base of the output \"" + output.Id + "\", and its .meta does not say so any more. Put its .meta back from Git, or take that base away with its .meta: it is made again with the same ids, and its variant is kept");
+                    broken.Add(output.Id);
+                    continue;
+                }
                 if (!known) Add(path, record);
             }
-            foreach (var pair in found.Where(p => p.Value.Count > 1).OrderBy(p => p.Key, StringComparer.Ordinal))
-                throw new Build.Error("two bases are of the output \"" + pair.Key + "\": " + string.Join(" and ", pair.Value.OrderBy(p => p, StringComparer.Ordinal))
+            foreach (var pair in byOutput.Where(p => p.Value.Count > 1).OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                found.Stops.Add("two bases are of the output \"" + pair.Key + "\": " + string.Join(" and ", pair.Value.OrderBy(p => p, StringComparer.Ordinal))
                     + ". Two branches each made it, and were merged. Keep one base and one variant, take the others away, put the .meta of the two that are kept back from Git, since Unity may have given them another guid, then export again (docs/unity.md)");
+                broken.Add(pair.Key);
+            }
             foreach (var output in build.Outputs)
             {
-                if (!found.TryGetValue(output.Id, out var list))
+                if (broken.Contains(output.Id)) continue;
+                if (!byOutput.TryGetValue(output.Id, out var list))
                 {
                     // Its base was lost: the variant is the project's, and waits for the same base.
                     var kept = Existing(Ids.Guid("variant", output.Id));
@@ -159,13 +301,38 @@ namespace Kassets
                 var path = list[0];
                 // The variant refers to the guid of its output: a base with another one is nobody's.
                 if (AssetDatabase.AssetPathToGUID(path) != Ids.Guid("base", output.Id))
-                    throw new Build.Error(path + " is the base of the output \"" + output.Id + "\", and has not its guid any more: its variant refers to a base that is not there. Put its .meta back from Git, then export again (docs/unity.md)");
+                {
+                    found.Stops.Add(path + " is the base of the output \"" + output.Id + "\", and has not its guid any more: its variant refers to a base that is not there. Put its .meta back from Git, then export again (docs/unity.md)");
+                    broken.Add(output.Id);
+                    continue;
+                }
                 bases[output.Id] = path;
                 var variant = records[path].Variant;
                 var variantPath = variant == null ? "" : AssetDatabase.GUIDToAssetPath(variant);
                 if (variantPath.Length == 0 || !File.Exists(variantPath))
-                    throw new Build.Error("the variant of " + path + " is not there any more (guid " + variant + "). It is the project's, and is never made a second time: put it back from Git, or take the base away with it to start this output again");
+                {
+                    found.Stops.Add("the variant of " + path + " is not there any more (guid " + variant + "). It is the project's, and is never made a second time: put it back from Git, or take the base away with it to start this output again");
+                    broken.Add(output.Id);
+                    continue;
+                }
+                var source = PrefabUtility.GetCorrespondingObjectFromSource(AssetDatabase.LoadAssetAtPath<GameObject>(variantPath));
+                var sourcePath = source == null ? "" : AssetDatabase.GetAssetPath(source);
+                if (sourcePath != path)
+                {
+                    found.Stops.Add(variantPath + " is the variant of " + path + " in the .meta of that base, and its base is another: " + (sourcePath.Length == 0 ? "none" : sourcePath)
+                        + ". Put the .meta of " + path + " back from Git, or the variant, then export again");
+                    broken.Add(output.Id);
+                }
             }
+            var asked = new HashSet<string>(build.Outputs.Select(o => o.Id));
+            foreach (var pair in records.Where(p => !asked.Contains(p.Value.Output)).OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                var variantPath = pair.Value.Variant == null ? "" : AssetDatabase.GUIDToAssetPath(pair.Value.Variant);
+                found.Said.Add(pair.Key + ": nobody asks for the output \"" + pair.Value.Output + "\" any more. It stays" + (variantPath.Length == 0 ? "" : ", and so does its variant " + variantPath)
+                    + ": take them away by hand once nothing needs them");
+            }
+            Fingerprints(found);
+            Pieces(found);
         }
 
         public void Write()
@@ -272,21 +439,24 @@ namespace Kassets
                 + "\n" + entry.Roughness.ToString("R", CultureInfo.InvariantCulture);
             var path = Existing(guid);
             var importer = path == null ? null : AssetImporter.GetAtPath(path) as TextureImporter;
-            if (importer == null || importer.userData != mark)
+            if (importer == null || Fingerprint.Get(importer.userData, MadeOf) != mark)
             {
                 path ??= NewPath(folders.Generated + "/Pictures", entry.Name + " metal", ".png");
                 disk.File(path, Metal(entry, picture), guid);
                 importer = (TextureImporter)AssetImporter.GetAtPath(path);
             }
-            if (importer.textureType != TextureImporterType.Default || importer.sRGBTexture || importer.userData != mark)
+            if (importer.textureType != TextureImporterType.Default || importer.sRGBTexture || Fingerprint.Get(importer.userData, MadeOf) != mark)
                 disk.Importer(importer, i =>
                 {
                     i.textureType = TextureImporterType.Default;
                     i.sRGBTexture = false;
-                    i.userData = mark;
+                    i.userData = Fingerprint.With(i.userData, MadeOf, mark);
                 });
             metals[entry.Id] = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
+
+        // What a picture made for a material is made from, in the userData of its importer.
+        const string MadeOf = "made_of";
 
         byte[] Metal(MaterialEntry entry, Picture picture)
         {
@@ -399,28 +569,7 @@ namespace Kassets
             var before = new HashSet<long>(AssetDatabase.LoadAllAssetsAtPath(path).Where(o => o != null).Select(Local));
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             // An object of the asset and the same one in the contents have the same place in the tree.
-            var byId = record.Objects.ToDictionary(p => p.Value, p => p.Key);
-            var places = new Dictionary<string, string>();
-            var unknown = new List<Transform>();
-            foreach (var t in asset.GetComponentsInChildren<Transform>(true))
-                if (!byId.TryGetValue(Local(t.gameObject), out var identity)) unknown.Add(t);
-                else if (!places.ContainsKey(identity)) places[identity] = Place(t, asset.transform);
-            places[""] = "";
-            // After a merge, the record may miss an object that the other branch made: its id, derived from
-            // its identity, says which one it is. Made again, it would have the id of the one that is there.
-            var derived = new Dictionary<long, string>();
-            foreach (var node in output.Nodes.Where(n => !places.ContainsKey(n.Id)))
-            {
-                // It may be there as the other kind: it is then made again, as when the record has it.
-                derived[Ids.FileId(owner, node.Id, "PrefabInstance")] = node.Id;
-                derived[Ids.FileId(owner, node.Id, typeof(GameObject).FullName)] = node.Id;
-            }
-            foreach (var t in unknown)
-            {
-                var go = t.gameObject;
-                var id = Outer(go, asset) == go ? Local(PrefabUtility.GetPrefabInstanceHandle(go)) : Local(go);
-                if (derived.TryGetValue(id, out var identity)) places[identity] = Place(t, asset.transform);
-            }
+            var places = Objects(output, path, asset).ToDictionary(p => p.Key, p => Place(p.Value.transform, asset.transform));
             Dictionary<string, string> identities;
             var contents = PrefabUtility.LoadPrefabContents(path);
             try
@@ -447,6 +596,35 @@ namespace Kassets
             Remember(path, record, identities);
         }
 
+        // The object of each identity in a base, the root as "", and those that the build takes away too.
+        Dictionary<string, GameObject> Objects(Output output, string path, GameObject asset)
+        {
+            var owner = "base\n" + output.Id;
+            var byId = records[path].Objects.ToDictionary(p => p.Value, p => p.Key);
+            var objects = new Dictionary<string, GameObject>();
+            var unknown = new List<Transform>();
+            foreach (var t in asset.GetComponentsInChildren<Transform>(true))
+                if (!byId.TryGetValue(Local(t.gameObject), out var identity)) unknown.Add(t);
+                else if (!objects.ContainsKey(identity)) objects[identity] = t.gameObject;
+            objects[""] = asset;
+            // After a merge, the record may miss an object that the other branch made: its id, derived from
+            // its identity, says which one it is. Made again, it would have the id of the one that is there.
+            var derived = new Dictionary<long, string>();
+            foreach (var node in output.Nodes.Where(n => !objects.ContainsKey(n.Id)))
+            {
+                // It may be there as the other kind: it is then made again, as when the record has it.
+                derived[Ids.FileId(owner, node.Id, "PrefabInstance")] = node.Id;
+                derived[Ids.FileId(owner, node.Id, typeof(GameObject).FullName)] = node.Id;
+            }
+            foreach (var t in unknown)
+            {
+                var go = t.gameObject;
+                var id = Outer(go, asset) == go ? Local(PrefabUtility.GetPrefabInstanceHandle(go)) : Local(go);
+                if (derived.TryGetValue(id, out var identity)) objects[identity] = go;
+            }
+            return objects;
+        }
+
         // The ids of the objects of the base, as they are now in its file, kept in its .meta when they
         // changed. The places in the tree are those of the save.
         void Remember(string path, Record record, Dictionary<string, string> identities)
@@ -457,7 +635,7 @@ namespace Kassets
                 if (identities.TryGetValue(Place(t, asset.transform), out var identity)) objects[identity] = Local(t.gameObject);
             record.Objects = objects;
             var importer = AssetImporter.GetAtPath(path);
-            var text = record.Write();
+            var text = Fingerprint.Keep(importer.userData, record.Write());
             if (importer.userData == text) return;
             disk.Importer(importer, i => i.userData = text);
         }
@@ -556,6 +734,12 @@ namespace Kassets
             return root;
         }
 
+        static Vector3 PositionOf(Node node) => new Vector3(-(float)node.Position[0], (float)node.Position[1], (float)node.Position[2]);
+
+        static Quaternion RotationOf(Node node) => new Quaternion((float)node.Rotation[0], -(float)node.Rotation[1], -(float)node.Rotation[2], (float)node.Rotation[3]);
+
+        static Vector3 ScaleOf(Node node) => new Vector3((float)node.Scale[0], (float)node.Scale[1], (float)node.Scale[2]);
+
         internal Material MaterialOf(string id) => materials[id];
 
         internal GameObject VariantOf(string output)
@@ -646,9 +830,9 @@ namespace Kassets
             // to the meshes (docs/unity.md).
             void Put(Transform t, Node node)
             {
-                var position = new Vector3(-(float)node.Position[0], (float)node.Position[1], (float)node.Position[2]);
-                var rotation = new Quaternion((float)node.Rotation[0], -(float)node.Rotation[1], -(float)node.Rotation[2], (float)node.Rotation[3]);
-                var scale = new Vector3((float)node.Scale[0], (float)node.Scale[1], (float)node.Scale[2]);
+                var position = PositionOf(node);
+                var rotation = RotationOf(node);
+                var scale = ScaleOf(node);
                 if (!Same(t.localPosition, position)) { t.localPosition = position; changed = true; }
                 // Unity makes the length of a turn 1 when it is set, which may change its last digit: what is
                 // read back is compared, never what was asked.

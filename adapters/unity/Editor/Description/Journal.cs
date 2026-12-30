@@ -271,6 +271,21 @@ namespace Kassets
             }
         }
 
+        // Whether an export was stopped and is not put back yet. Nothing is written to know it: the check
+        // alone does not put it back. A journal that cannot be read is one.
+        public static bool IsPending(string root)
+        {
+            if (!Directory.Exists(At(root, Folder))) return false;
+            try
+            {
+                return Read(root, out _, out var isDone).Count > 0 && !isDone;
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
         // Whether a file is still to be put back: one that cannot be read may be.
         static bool IsLeft(string root, Entry entry)
         {
