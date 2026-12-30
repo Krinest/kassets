@@ -153,6 +153,9 @@ pub struct Asked {
     /// They come over all the others.
     pub typed: BTreeMap<String, String>,
     pub detail: Detail,
+    /// For a build for an engine: each value of a setting, that of a model that is placed too, is the one
+    /// that its key says. See [`Setting::on_step`].
+    pub on_grid: bool,
 }
 
 impl Default for Asked {
@@ -163,6 +166,7 @@ impl Default for Asked {
             settings: BTreeMap::new(),
             typed: BTreeMap::new(),
             detail: Detail::Fine,
+            on_grid: false,
         }
     }
 }
@@ -224,7 +228,10 @@ pub fn model(
     files: &mut Files,
 ) -> Result<Made, ScriptError> {
     let used = Used::default();
-    let work = Work::new(script, limits, asked.detail, used.clone());
+    let work = Work {
+        on_grid: asked.on_grid,
+        ..Work::new(script, limits, asked.detail, used.clone())
+    };
     let asked = asked.clone();
     let made = watched(work, limits, stop, move |ran| ran.model(asked));
     *files = used.so_far();
@@ -387,6 +394,7 @@ struct Work {
     shown: u64,
     time: Duration,
     detail: Detail,
+    on_grid: bool,
     used: Used,
     is_over: Arc<AtomicBool>,
 }
@@ -412,6 +420,7 @@ impl Work {
             shown: limits.shown,
             time: limits.time,
             detail,
+            on_grid: false,
             used,
             is_over: Arc::default(),
         }
@@ -433,6 +442,7 @@ impl Work {
         let (lua, given) = given::machine(SEED).map_err(not_run)?;
         let bench = Bench::new(self.shapes, self.shown, self.detail, self.is_over);
         bench.until.set(start.checked_add(self.time));
+        bench.on_grid.set(self.on_grid);
         let bench = Rc::new(bench);
         let scripts = Scripts::new(
             &lua,

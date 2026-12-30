@@ -39,6 +39,9 @@ pub struct Making {
     /// It is about the other model of a picture, whose options have names of their own.
     #[arg(skip)]
     is_other: bool,
+    /// It is for a build for an engine, whose models are those that their keys say.
+    #[arg(skip)]
+    on_grid: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -69,6 +72,15 @@ impl Making {
             }),
             given,
             is_other: false,
+            on_grid: false,
+        }
+    }
+
+    /// A model as its script writes it, for a build for an engine.
+    pub fn of_build() -> Self {
+        Self {
+            on_grid: true,
+            ..Self::default()
         }
     }
 
@@ -80,6 +92,7 @@ impl Making {
             detail: self.detail.filter(|_| is_script(model)),
             given: Choices::default(),
             is_other: true,
+            on_grid: false,
         }
     }
 
@@ -284,6 +297,7 @@ impl Asked<'_> {
             settings: self.making.named(),
             typed: self.making.typed(),
             detail: self.making.detail(),
+            on_grid: self.making.on_grid,
         };
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;

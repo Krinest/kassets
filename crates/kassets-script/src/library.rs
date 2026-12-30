@@ -1412,6 +1412,11 @@ pub fn part_of_model(
         }
         values[at] = value.clone();
     }
+    if bench.on_grid.get() {
+        for (value, setting) in values.iter_mut().zip(making.settings.iter()) {
+            *value = setting.on_step(value);
+        }
+    }
     let values = values.into_iter().map(|value| Valued {
         value,
         is_read: Cell::new(false),

@@ -90,7 +90,7 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
     let mut lost = Vec::new();
     for script in &scripts {
         let model = script.given();
-        let making = Making::default();
+        let making = Making::of_build();
         let asked = Asked {
             model,
             folder,
@@ -192,6 +192,7 @@ fn moves(project: &Folder, source: &Source) -> Result<Option<Moves>, String> {
     let asked = kassets_script::Asked {
         settings: settings.collect::<BTreeMap<_, _>>(),
         detail: source.detail,
+        on_grid: true,
         ..kassets_script::Asked::default()
     };
     let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
