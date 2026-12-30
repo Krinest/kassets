@@ -326,30 +326,65 @@ mod tests {
         (home, place)
     }
 
+    /// Whether the index says that its build is not done, and the files that it names.
+    fn said(place: &Place) -> (bool, BTreeSet<String>) {
+        let bytes = fs::read(place.whole.join(INDEX)).unwrap();
+        let index: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let lists = ["outputs", "pictures"].map(|list| index[list].as_array().unwrap());
+        let named = lists.into_iter().flatten();
+        let files = named.map(|it| it["file"].as_str().unwrap().to_owned());
+        (index["unfinished"] == true, files.collect())
+    }
+
     #[test]
     fn a_build_that_was_stopped_is_told() {
         let (_home, place) = a_project();
         let there = |name: &str| place.whole.join(name).exists();
         place.write(&build(&[("a", "1"), ("b", "1")])).unwrap();
-        assert!(there(INDEX));
+        assert!(!said(&place).0);
 
-        // It stops at the second file: the index of before does not say what is there any more.
-        let next = build(&[("a", "2"), ("b", "2")]);
+        // It stops at its second file: the index says so, and names what may be there, of before and of now.
+        let next = build(&[("a", "2"), ("c", "2")]);
         let stopped = place.write_with(&next, |name| {
-            assert!(!there(INDEX), "{name}");
+            assert!(said(&place).0, "{name}");
             match name {
-                "outputs/b.json" => Err(io::Error::other("stopped")),
+                "outputs/c.json" => Err(io::Error::other("stopped")),
                 _ => Ok(()),
             }
         });
         assert!(matches!(stopped, Err(EngineError::Io(..))), "{stopped:?}");
-        assert!(!there(INDEX) && there("outputs/a.json"));
+        let all = ["outputs/a.json", "outputs/b.json", "outputs/c.json"];
+        assert_eq!(said(&place), (true, all.map(str::to_owned).into()));
+        assert!(there("outputs/a.json") && there("outputs/b.json"));
 
-        // The next one takes the folder again, and ends what was left.
+        // The next one takes the folder again, and takes away what the one before it had.
+        let done = place.write(&build(&[("d", "3")])).unwrap();
+        assert_eq!(done.written, ["outputs/d.json", INDEX]);
+        assert_eq!(done.removed, ["outputs/a.json", "outputs/b.json"]);
+        assert_eq!(said(&place), (false, ["outputs/d.json".to_owned()].into()));
+        assert_eq!(
+            place.write(&build(&[("d", "3")])).unwrap(),
+            Written::default()
+        );
+    }
+
+    #[test]
+    fn a_stopped_build_is_one_whatever_its_gitignore_says() {
+        let (_home, place) = a_project();
+        let ignored = place.whole.join(IGNORED);
+        place.write(&build(&[("a", "1")])).unwrap();
+        fs::write(&ignored, "mine").unwrap();
+        let next = build(&[("a", "2"), ("b", "2")]);
+        let stopped = place.write_with(&next, |name| match name {
+            "outputs/b.json" => Err(io::Error::other("stopped")),
+            _ => Ok(()),
+        });
+        stopped.unwrap_err();
+        assert!(!is_build(&place.whole));
+
         let done = place.write(&next).unwrap();
         assert_eq!(done.written, ["outputs/b.json", INDEX]);
-        assert!(there(INDEX));
-        assert_eq!(place.write(&next).unwrap(), Written::default());
+        assert_eq!(fs::read_to_string(&ignored).unwrap(), "mine");
     }
 
     #[test]
