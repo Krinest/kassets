@@ -57,7 +57,7 @@ namespace Kassets
             return sb.ToString();
         }
 
-        static void Quote(StringBuilder sb, string text)
+        internal static void Quote(StringBuilder sb, string text)
         {
             if (text == null) { sb.Append("null"); return; }
             sb.Append('"');

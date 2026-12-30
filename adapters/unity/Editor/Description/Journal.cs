@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: MIT
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+
+[assembly: InternalsVisibleTo("Kassets.Editor.Tests")]
+
+namespace Kassets
+{
+    // What the files of the project were before an export touched them, so that one that is stopped is
+    // put back (docs/unity.md). In Kassets/Recovery, beside Assets: a copy of each file that was there,
+    // named by its rank, and the journal, one line of JSON for each thing said:
+    //   {"kassets_recovery":1}                 the first line
+    //   {"path":"Assets/a","before":STATE}     the file is about to change for the first time
+    //   {"path":"Assets/a","again":true}       it is about to change once more
+    //   {"path":"Assets/a","after":STATE}      it was written
+    // A STATE is "nothing", "folder", or the SHA-256 of the bytes. Each line is on the disk before what
+    // it announces, so a line that is cut announces nothing that was done.
+    public sealed class Journal : IDisposable
+    {
+        public const int Version = 1;
+        public const string Folder = "Kassets/Recovery";
+        const string Lines = Folder + "/journal";
+        const string Nothing = "nothing", AFolder = "folder";
+        const string WaysOut = "No export starts until this is settled: put the files back from Git and take " + Folder
+            + " away, or take " + Folder + " away to keep what is there";
+        // How far from the last line of the journal the time of a file still says that the export wrote it.
+        const double Seconds = 60;
+
+        // Called after each write of the journal and of the recovery, with its kind: the tests stop there.
+        internal static Action<string> Hook = null;
+
+        sealed class Entry
+        {
+            // Left is null until the file was written once.
+            public string Path, Before, Left;
+            public bool Open;
+            // The name of its copy.
+            public int Rank;
+        }
+
+        readonly string root;
+        // The files that were recorded, and those of the step that is not ended.
+        readonly HashSet<string> known = new HashSet<string>(StringComparer.Ordinal);
+        readonly List<string> open = new List<string>();
+        FileStream lines;
+
+        // Root is the folder of the project. Nothing is made before the first write is announced.
+        public Journal(string root) { this.root = root; }
+
+        // The work, then its end. An error in it puts everything back, then is thrown again.
+        public void Run(Action work)
+        {
+            try
+            {
+                work();
+                End();
+            }
+            catch (Exception e)
+            {
+                Dispose();
+                try
+                {
+                    Recover(root);
+                }
+                catch (Build.Error cannot)
+                {
+                    throw new Build.Error("the export was stopped by an error (" + e.Message + "), and not all of it could be put back: " + cannot.Message);
+                }
+                throw;
+            }
+        }
+
+        // The files that the next step makes, changes, moves or takes away, before it touches them. They
+        // are put back from the last to the first: a .meta comes before its file, a folder before what it holds.
+        public void Before(params string[] paths)
+        {
+            foreach (var path in paths)
+            {
+                var wrong = Wrong(root, path);
+                if (wrong != null) throw new Build.Error("\"" + path + "\" " + wrong + ": it could not be put back if the export was stopped, and is not written");
+            }
+            foreach (var path in paths)
+            {
+                if (known.Contains(path)) Append(path, "again", "true");
+                else
+                {
+                    if (lines == null) Begin();
+                    var full = At(root, path);
+                    var before = Directory.Exists(full) ? AFolder : Nothing;
+                    if (File.Exists(full))
+                    {
+                        var copy = At(root, Folder + "/" + (known.Count + 1));
+                        File.Copy(full, copy, true);
+                        using (var stream = new FileStream(copy, FileMode.Open, FileAccess.ReadWrite)) stream.Flush(true);
+                        Hook?.Invoke("copy");
+                        // Of the copy: it is what will be put back.
+                        before = State(copy);
+                    }
+                    Append(path, "before", "\"" + before + "\"");
+                    known.Add(path);
+                }
+                open.Add(path);
+            }
+        }
+
+        // The step is done: what it left.
+        public void After()
+        {
+            foreach (var path in open) Append(path, "after", "\"" + State(At(root, path)) + "\"");
+            open.Clear();
+        }
+
+        // The export went to its end: its journal is taken away.
+        internal void End()
+        {
+            if (lines == null) return;
+            Dispose();
+            Clear(root);
+        }
+
+        // Closes the journal, which stays on the disk.
+        public void Dispose()
+        {
+            lines?.Dispose();
+            lines = null;
+        }
+
+        void Begin()
+        {
+            Directory.CreateDirectory(At(root, Folder));
+            File.WriteAllText(At(root, Folder + "/.gitignore"), "*\n");
+            Hook?.Invoke("line");
+            // Without a buffer: what the disk refused is not written again when the file is closed.
+            lines = new FileStream(At(root, Lines), FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1);
+            Append("{\"kassets_recovery\":" + Version + "}");
+        }
+
+        void Append(string path, string what, string value)
+        {
+            var line = new StringBuilder("{\"path\":");
+            Record.Quote(line, path);
+            Append(line.Append(",\"").Append(what).Append("\":").Append(value).Append('}').ToString());
+        }
+
+        void Append(string line)
+        {
+            var bytes = Encoding.UTF8.GetBytes(line + "\n");
+            lines.Write(bytes, 0, bytes.Length);
+            lines.Flush(true);
+            Hook?.Invoke("line");
+        }
+
+        // Puts back what an export that was stopped left, then takes the journal away, and gives the files
+        // it was about. A file that is neither as before nor as the export left it is somebody's: it is
+        // not touched, and the recovery stops there. Stopped in any way, it starts again from the same journal.
+        public static List<string> Recover(string root)
+        {
+            if (!Directory.Exists(At(root, Folder))) return new List<string>();
+            List<Entry> entries;
+            try
+            {
+                entries = Read(root);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                throw new Build.Error("an export was stopped, and " + Lines + " cannot be read: " + e.Message + " " + WaysOut);
+            }
+            for (var i = entries.Count - 1; i >= 0; i--)
+            {
+                string why;
+                try
+                {
+                    why = PutBack(root, entries, entries[i]);
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                {
+                    why = "cannot be written: " + e.Message;
+                }
+                if (why == null) continue;
+                var left = entries.Take(i).Where(e => State(At(root, e.Path)) is var now && now != e.Before && now != AFolder).Select(e => e.Path).ToList();
+                throw new Build.Error("an export was stopped, and the project cannot be put back as it was. " + entries[i].Path + " " + why + "; it is not touched"
+                    + (left.Count == 0 ? "" : ", and these are not put back yet: " + string.Join(", ", left)) + ". " + WaysOut);
+            }
+            try
+            {
+                Clear(root);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                throw new Build.Error("the project is as it was before the export that was stopped, and " + Lines + " cannot be taken away: " + e.Message + " Take " + Folder + " away, then export again");
+            }
+            return entries.Select(e => e.Path).ToList();
+        }
+
+        // Null when the file is as it was before the export, or why it is not.
+        static string PutBack(string root, List<Entry> entries, Entry entry)
+        {
+            const string changed = "was changed by something else since";
+            var full = At(root, entry.Path);
+            var now = State(full);
+            if (now == entry.Before) return null;
+            if (now != entry.Left && !(entry.Open && InTheMiddle(root, entries, entry, now))) return changed;
+            if (now == AFolder)
+            {
+                if (entry.Before != Nothing || Directory.EnumerateFileSystemEntries(full).Any()) return "holds what the export did not put there";
+                Directory.Delete(full);
+            }
+            else if (entry.Before == Nothing) File.Delete(full);
+            else if (entry.Before == AFolder) return changed;
+            else
+            {
+                // The copy itself goes back, in one move: nothing is ever half written, and a disk that is
+                // full has room for it.
+                var copy = At(root, Folder + "/" + entry.Rank);
+                if (State(copy) != entry.Before) return "cannot be put back, its copy in " + Folder + " is not there or was changed";
+                if (now == Nothing) File.Move(copy, full);
+                else File.Replace(copy, full, null);
+            }
+            Hook?.Invoke("back");
+            return null;
+        }
+
+        // The export was stopped before it said what it left of this file: is what is there of its hand?
+        // Only the time tells. It wrote the file right after the last line of the journal; at any other
+        // time, somebody may have, and is asked.
+        static bool InTheMiddle(string root, List<Entry> entries, Entry entry, string now)
+        {
+            var full = At(root, entry.Path);
+            if (now == AFolder) return true;
+            // Nothing is lost by putting back a file that is not there, but for a folder that somebody took away.
+            if (now == Nothing) return Directory.Exists(Path.GetDirectoryName(full));
+            // Unity makes the .meta that a new file misses, at its start too: it goes with that file.
+            if (entry.Before == Nothing && entries.Any(e => e.Before == Nothing && e.Path + ".meta" == entry.Path)) return true;
+            return Math.Abs((File.GetLastWriteTimeUtc(full) - File.GetLastWriteTimeUtc(At(root, Lines))).TotalSeconds) <= Seconds;
+        }
+
+        // The journal goes first: without it, nothing is to be put back.
+        static void Clear(string root)
+        {
+            File.Delete(At(root, Lines));
+            Hook?.Invoke("clear");
+            try
+            {
+                Directory.Delete(At(root, Folder), true);
+                var parent = Path.GetDirectoryName(At(root, Folder));
+                if (!Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent);
+            }
+            // What is left of the copies is taken away by the next recovery.
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Hook?.Invoke("clear");
+        }
+
+        // The journal is read as a file from elsewhere: it says what is written over and taken away.
+        static List<Entry> Read(string root)
+        {
+            var entries = new List<Entry>();
+            if (!File.Exists(At(root, Lines))) return entries;
+            var bytes = File.ReadAllBytes(At(root, Lines));
+            // What follows the last end of a line was cut.
+            var texts = Encoding.UTF8.GetString(bytes, 0, Array.LastIndexOf(bytes, (byte)'\n') + 1).Split('\n');
+            var byPath = new Dictionary<string, Entry>(StringComparer.Ordinal);
+            var opened = 0;
+            var closing = false;
+            for (var i = 0; i < texts.Length - 1; i++)
+            {
+                Build.Error Bad(string what) => new Build.Error(Lines + ", line " + (i + 1) + ": " + what + ". It is left as it is. " + WaysOut);
+                Dictionary<string, object> line = null;
+                try
+                {
+                    line = Json.Parse(texts[i]) as Dictionary<string, object>;
+                }
+                catch (Json.Error) { }
+                if (line == null) throw Bad("this is not what the package writes");
+                if (i == 0)
+                {
+                    if (!(line.TryGetValue("kassets_recovery", out var v) && v is double version)) throw Bad("this is not what the package writes");
+                    if (version != Version) throw Bad("version " + version.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", this package reads version " + Version + ". Update the package to put back the export that was stopped");
+                    continue;
+                }
+                if (!(line.TryGetValue("path", out var p) && p is string path)) throw Bad("this is not what the package writes");
+                var wrong = Wrong(root, path);
+                if (wrong != null) throw Bad("\"" + path + "\" " + wrong);
+                byPath.TryGetValue(path, out var entry);
+                if (line.TryGetValue("after", out var after))
+                {
+                    if (entry == null || !entry.Open || !IsState(after)) throw Bad("this is not what the package writes");
+                    entry.Left = (string)after;
+                    entry.Open = false;
+                    opened--;
+                    closing = true;
+                    continue;
+                }
+                // Only the last step may have files whose end was not said.
+                if (closing && opened > 0) throw Bad("a step begins before the end of another");
+                closing = false;
+                if (line.TryGetValue("before", out var before))
+                {
+                    if (entry != null || !IsState(before)) throw Bad("this is not what the package writes");
+                    entry = new Entry { Path = path, Before = (string)before, Rank = entries.Count + 1 };
+                    entries.Add(entry);
+                    byPath[path] = entry;
+                }
+                else if (entry == null || entry.Open || !line.ContainsKey("again")) throw Bad("this is not what the package writes");
+                entry.Open = true;
+                opened++;
+            }
+            return entries;
+        }
+
+        static bool IsState(object value) =>
+            value is string s && (s == Nothing || s == AFolder || s.Length == 64 && s.All(c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f'));
+
+        // Why a path is not one that the recovery writes, or null.
+        static string Wrong(string root, string path)
+        {
+            var steps = path.Split('/');
+            // Windows passes over the points and the spaces that end a name: ".. " is a "..".
+            if (steps.Length < 2 || steps[0] != "Assets" && steps[0] != "ProjectSettings" || steps.Any(s => s.Trim(' ', '.').Length == 0)
+                || path.Any(c => char.IsControl(c) || c == '\\' || c == ':'))
+                return "is no path under Assets/ or ProjectSettings/";
+            var at = root;
+            foreach (var step in steps)
+            {
+                at = Path.Combine(at, step);
+                var attributes = new FileInfo(at).Attributes;
+                // Nothing is there, and nothing below it.
+                if (attributes == (FileAttributes)(-1)) return null;
+                if ((attributes & FileAttributes.ReparsePoint) != 0) return "goes through a link";
+            }
+            return null;
+        }
+
+        static string At(string root, string path) => Path.Combine(root, path);
+
+        static string State(string full)
+        {
+            if (Directory.Exists(full)) return AFolder;
+            if (!File.Exists(full)) return Nothing;
+            using (var sha = SHA256.Create())
+            using (var stream = File.OpenRead(full))
+                return string.Concat(sha.ComputeHash(stream).Select(b => b.ToString("x2")));
+        }
+    }
+}
