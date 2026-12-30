@@ -69,7 +69,7 @@ struct Shown {
 impl Gate {
     fn new() -> Self {
         let home = tempfile::tempdir().unwrap();
-        let path = home.path().join("gate.luau");
+        let path = home.path().join("gate.kasset");
         std::fs::write(&path, GATE).unwrap();
         let folder = Folder::open(home.path()).unwrap();
         let runnable = Runnable::named(&folder, &path).unwrap_or_else(|error| panic!("{error}"));

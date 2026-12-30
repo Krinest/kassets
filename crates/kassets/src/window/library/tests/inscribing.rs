@@ -67,7 +67,7 @@ fn the_settings_are_written_in_the_text(cx: &mut TestAppContext) {
     assert!(bench.is_on_script());
     assert_eq!(bench.text(), said(number));
     assert_eq!(bench.choices().len(), 0);
-    let toast = "2 settings written in a.luau | Not saved yet.";
+    let toast = "2 settings written in a.kasset | Not saved yet.";
     assert_eq!(bench.last_toast(), toast);
     // It is the same model, looked at in the same way.
     assert_eq!((bench.width(), bench.wrong()), (width, None));
@@ -77,7 +77,7 @@ fn the_settings_are_written_in_the_text(cx: &mut TestAppContext) {
     bench.press("ctrl-z");
     assert_eq!(bench.text(), STOOL);
     bench.wait_for_width_of_typed(1.0);
-    assert!(!bench.is_unsaved(&folder.join("a.luau")));
+    assert!(!bench.is_unsaved(&folder.join("a.kasset")));
 }
 
 #[gpui_kit::test]
@@ -148,7 +148,7 @@ fn a_value_that_is_computed_is_left_and_said(cx: &mut TestAppContext) {
     assert_eq!(bench.choices().len(), 1);
     assert_eq!(bench.number("foot_height"), high);
     let left = "Foot height is not a plain value there, and stays tried.";
-    let toast = format!("1 setting written in a.luau | Not saved yet. {left}");
+    let toast = format!("1 setting written in a.kasset | Not saved yet. {left}");
     assert_eq!(bench.last_toast(), toast);
 
     // There is nothing else to write: nothing changes.
@@ -156,7 +156,7 @@ fn a_value_that_is_computed_is_left_and_said(cx: &mut TestAppContext) {
     bench.writes_them();
     assert_eq!(
         bench.last_toast(),
-        format!("No setting is written in a.luau | {left}")
+        format!("No setting is written in a.kasset | {left}")
     );
     assert!(!bench.is_on_script());
     assert_eq!(bench.number("foot_height"), high);
@@ -167,7 +167,7 @@ fn a_value_that_is_computed_is_left_and_said(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn writing_the_settings_does_not_save(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     let before = content(&folder);
     let number = bench.tries_two();
     let width = bench.width();
@@ -194,7 +194,7 @@ fn the_message_takes_the_settings_out_of_the_text(cx: &mut TestAppContext) {
     assert_eq!(bench.text(), STOOL);
     assert_eq!((bench.choices(), bench.width()), (tried, width));
     assert!(!bench.sees("script-save"));
-    assert!(bench.is_dotted(&folder.join("a.luau")));
+    assert!(bench.is_dotted(&folder.join("a.kasset")));
 }
 
 #[gpui_kit::test]
@@ -202,7 +202,7 @@ fn the_settings_of_a_variant_are_not_written(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
     bench.drags("width", &[0.4]);
     bench.keeps("part-keep", "Wide");
-    let kept = the_only(&folder.join("a.luau"));
+    let kept = the_only(&folder.join("a.kasset"));
     bench.click("setting-foot");
     bench.rests();
     let tried = bench.choices();
@@ -215,5 +215,5 @@ fn the_settings_of_a_variant_are_not_written(cx: &mut TestAppContext) {
         "{toasts:?}"
     );
     assert!(!bench.is_on_script() && !bench.sees("script-save"));
-    assert_eq!(the_only(&folder.join("a.luau")).changes, kept.changes);
+    assert_eq!(the_only(&folder.join("a.kasset")).changes, kept.changes);
 }

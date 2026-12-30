@@ -38,7 +38,10 @@ fn project() -> (TempDir, Vec<String>) {
             // Its second line says its name.
             let name = script.lines().nth(1).unwrap();
             let name = name.trim_start_matches("-- ").split(':').next().unwrap();
-            assert!(name.ends_with(".luau"), "{name}");
+            assert!(
+                name.ends_with(".kasset") || name.ends_with(".luau"),
+                "{name}"
+            );
             fs::write(project.path().join(name), script).unwrap();
             names.push(name.to_owned());
         }
@@ -51,7 +54,7 @@ fn project() -> (TempDir, Vec<String>) {
 #[test]
 fn the_scripts_of_the_skill_make_their_models() {
     let (project, names) = project();
-    assert_eq!(names, ["bench.luau", "meeting_place.luau"]);
+    assert_eq!(names, ["bench.kasset", "meeting_place.kasset"]);
     for name in names {
         let output = run(project.path(), &["validate", &name, "--json"]);
         let found = document(&output);

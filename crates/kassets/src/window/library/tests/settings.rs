@@ -36,7 +36,7 @@ fn slow() -> String {
 }
 
 pub(super) fn stool(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let (mut bench, folder) = trusted(&[("a.luau", text), ("b.luau", text)], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", text), ("b.kasset", text)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     bench.press("p");
@@ -182,7 +182,7 @@ fn a_setting_is_dragged_and_the_model_follows(cx: &mut TestAppContext) {
     assert_eq!((bench.told(), bench.wrong()), (None, None));
 
     // It is tried, and nothing more: the project is as it was.
-    assert!(bench.is_dotted(&folder.join("a.luau")));
+    assert!(bench.is_dotted(&folder.join("a.kasset")));
     assert_eq!(content(&folder), before);
 
     // The foot counts it as it does the parts.
@@ -288,7 +288,7 @@ fn a_setting_that_was_not_read_is_grey(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_setting_goes_back_as_written(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     assert!(!bench.sees("setting-width-back") && !bench.sees("settings-menu"));
     bench.drags("width", &[0.4]);
     assert!(bench.sees("setting-width-back") && bench.sees("setting-width-dot"));
@@ -460,7 +460,7 @@ fn the_detail_is_never_kept(cx: &mut TestAppContext) {
     bench.looks_in_detail(Detail::Light);
     assert_eq!(bench.detail(), Detail::Light);
     // It is no trial: nothing is marked, nothing can be undone.
-    assert!(bench.choices().is_empty() && !bench.is_dotted(&folder.join("a.luau")));
+    assert!(bench.choices().is_empty() && !bench.is_dotted(&folder.join("a.kasset")));
     assert!(!bench.goes(Way::Undo));
     assert_eq!(content(&folder), before);
     // Another value is seen in the same detail, and says nothing of it.
@@ -573,7 +573,7 @@ fn a_part_that_a_setting_takes_away_is_not_said_to_be_gone(cx: &mut TestAppConte
     assert!(!bench.sees("waits"));
     // The script gives it with no settings any more.
     let text = STOOL.replace("ka.part('foot'", "ka.part('leg'");
-    bench.save(&folder.join("a.luau"), &text);
+    bench.save(&folder.join("a.kasset"), &text);
     bench.rests();
     bench.wait("the parts", is_known);
     bench.settle();
@@ -596,7 +596,7 @@ fn a_value_that_breaks_the_script_can_be_taken_back(cx: &mut TestAppContext) {
     assert_eq!((bench.width(), bench.told()), (width, None));
     assert!(bench.number("width") > 2.0);
     // As if it was opened again: there is still something to go back from.
-    bench.save(&folder.join("a.luau"), &format!("{text}\n"));
+    bench.save(&folder.join("a.kasset"), &format!("{text}\n"));
     bench.rests();
     assert!(bench.wrong().is_some() && bench.sees("setting-width"));
     assert!(bench.goes(Way::Undo));
@@ -612,7 +612,7 @@ fn a_model_whose_trial_breaks_it_is_shown_as_written(cx: &mut TestAppContext) {
         "make = function(s)\n",
         "make = function(s)\nassert(s.width < 2, 'too wide')\n",
     );
-    fs::write(folder.join("a.luau"), text).unwrap();
+    fs::write(folder.join("a.kasset"), text).unwrap();
     // The model that was kept in memory is of another text and other settings: it is forgotten.
     let refused = bench.library.update(&mut bench.cx, |library, cx| {
         library.view.update(cx, |view, cx| {
@@ -842,7 +842,7 @@ fn the_times_of_a_pose_are_said_when_asked(cx: &mut TestAppContext) {
     for line in &lines {
         assert!(!line.contains(&*root), "{line}");
         let said = line
-            .strip_prefix("a.luau: ")
+            .strip_prefix("a.kasset: ")
             .and_then(|it| it.strip_suffix(" ms"));
         let said = said.unwrap_or_else(|| panic!("{line}"));
         let said: Vec<(&str, f64)> = said
@@ -905,8 +905,8 @@ fn what_is_judged_waits_for_the_hand(cx: &mut TestAppContext) {
                return ka.part('stool', parts)";
     let tagged = STOOL.replace("return ka.part('stool', parts)", tag);
     let files = [
-        ("a.luau", &*tagged),
-        ("b.luau", &*tagged),
+        ("a.kasset", &*tagged),
+        ("b.kasset", &*tagged),
         ("kassets.toml", "[limits]\napart = 0.002\n"),
     ];
     let (mut bench, _) = trusted(&files, cx);

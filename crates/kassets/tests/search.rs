@@ -89,16 +89,16 @@ fn the_search_finds_a_script() {
     fs::create_dir(folder.path().join("seats")).unwrap();
     // It would never end, were it run.
     let script = "while true do end\nreturn ka.model({})";
-    fs::write(folder.path().join("seats/chair.luau"), script).unwrap();
+    fs::write(folder.path().join("seats/chair.kasset"), script).unwrap();
     let output = run(folder.path(), &["search", "chair"]);
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "seats/chair.luau\n");
+    assert_eq!(text(&output.stdout), "seats/chair.kasset\n");
     assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
     let output = run(folder.path(), &["search", "seats", "--json"]);
     let expected = json!({
         "version": 1,
         "error": null,
-        "models": ["seats/chair.luau"],
+        "models": ["seats/chair.kasset"],
         "files": [],
         "exports": [],
         "complete": true,
@@ -113,19 +113,19 @@ fn a_search_finds_the_models_before_the_files() {
     let folder = folder(&["a/chair.glb", "props/chair.fbx", "props/desk.glb"]);
     let script = "local ka = require('@ka')\nreturn ka.model({})";
     fs::create_dir(folder.path().join("seats")).unwrap();
-    fs::write(folder.path().join("seats/chair.luau"), script).unwrap();
+    fs::write(folder.path().join("seats/chair.kasset"), script).unwrap();
     // One that gives no model is not found.
-    fs::write(folder.path().join("chair_sizes.luau"), "return 2").unwrap();
+    fs::write(folder.path().join("chair_sizes.kasset"), "return 2").unwrap();
     let output = run(folder.path(), &["search", "chair"]);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "seats/chair.luau\na/chair.glb\nprops/chair.fbx\n"
+        "seats/chair.kasset\na/chair.glb\nprops/chair.fbx\n"
     );
 
     let output = run(folder.path(), &["search", "chair", "--json"]);
     let said = document(&output);
-    assert_eq!(said["models"], json!(["seats/chair.luau"]));
+    assert_eq!(said["models"], json!(["seats/chair.kasset"]));
     assert_eq!(said["files"], json!(["a/chair.glb", "props/chair.fbx"]));
     // Without a script that is found, the files are files all the same.
     let output = run(folder.path(), &["search", "desk", "--json"]);
@@ -210,7 +210,7 @@ impl Maker for Wheels {
             rgba: vec![128; (WIDTH * HEIGHT * 4) as usize],
         };
         let wheel = Placed {
-            path: Some(PathBuf::from("parts/wheel.luau")),
+            path: Some(PathBuf::from("parts/wheel.kasset")),
             name: "wheel".into(),
             times: 4,
         };
@@ -250,8 +250,8 @@ fn a_search_finds_an_assembly_by_what_it_places() {
     let folder = TempDir::new().unwrap();
     let script = "local ka = require('@ka')\nreturn ka.model({})";
     fs::create_dir(folder.path().join("parts")).unwrap();
-    fs::write(folder.path().join("parts/wheel.luau"), script).unwrap();
-    fs::write(folder.path().join("trolley.luau"), script).unwrap();
+    fs::write(folder.path().join("parts/wheel.kasset"), script).unwrap();
+    fs::write(folder.path().join("trolley.kasset"), script).unwrap();
     let home = TempDir::new().unwrap();
     let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
     let search = |args: &[&str]| {
@@ -260,28 +260,31 @@ fn a_search_finds_an_assembly_by_what_it_places() {
     };
     // Not read yet: only found by its name.
     let output = search(&["search", "wheel"]);
-    assert_eq!(text(&output.stdout), "parts/wheel.luau\n");
+    assert_eq!(text(&output.stdout), "parts/wheel.kasset\n");
 
-    kept(folder.path(), "trolley.luau", &home);
+    kept(folder.path(), "trolley.kasset", &home);
     let output = search(&["search", "wheel"]);
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "parts/wheel.luau\ntrolley.luau\n");
+    assert_eq!(text(&output.stdout), "parts/wheel.kasset\ntrolley.kasset\n");
     let said = text(&output.stderr);
     assert!(
-        said.contains("trolley.luau") && said.contains("places wheel \u{d7}4"),
+        said.contains("trolley.kasset") && said.contains("places wheel \u{d7}4"),
         "{said}"
     );
     let output = search(&["search", "wheel", "--json"]);
     let said = document(&output);
-    assert_eq!(said["models"], json!(["parts/wheel.luau", "trolley.luau"]));
+    assert_eq!(
+        said["models"],
+        json!(["parts/wheel.kasset", "trolley.kasset"])
+    );
     let places =
-        json!({"trolley.luau": [{"path": "parts/wheel.luau", "name": "wheel", "times": 4}]});
+        json!({"trolley.kasset": [{"path": "parts/wheel.kasset", "name": "wheel", "times": 4}]});
     assert_eq!(said["places"], places);
-    assert_eq!(said["kinds"], json!({"trolley.luau": "assembly"}));
+    assert_eq!(said["kinds"], json!({"trolley.kasset": "assembly"}));
 
     // Once the script changed, what was kept is no longer what it places.
     let script = "local ka = require('@ka')\nreturn ka.model({ name = 'trolley' })";
-    fs::write(folder.path().join("trolley.luau"), script).unwrap();
+    fs::write(folder.path().join("trolley.kasset"), script).unwrap();
     let output = search(&["search", "wheel"]);
-    assert_eq!(text(&output.stdout), "parts/wheel.luau\n");
+    assert_eq!(text(&output.stdout), "parts/wheel.kasset\n");
 }

@@ -129,7 +129,7 @@ fn a_volume_is_read_again() {
     let model = model_of(ROOM);
     for name in ["room.glb", "room.fbx"] {
         let project = Project::new(&[(
-            "house.luau",
+            "house.kasset",
             &format!(
                 "local room = ka.file('./{name}')
 return ka.model({{ version = 1, make = function()
@@ -155,7 +155,7 @@ end }})"
         // Placed by a script in a project that says it is twice as large: so is its volume.
         let scale = format!("[scale]\n\"{name}\" = 2\n");
         project.write("kassets.toml", scale.as_bytes());
-        let house = project.model("house.luau");
+        let house = project.model("house.kasset");
         let house = house
             .unwrap_or_else(|error| panic!("{error}"))
             .reading
@@ -189,7 +189,7 @@ fn a_volume_is_in_no_budget() {
     let folder: Folder = project.folder();
     let facts = |model: Model| {
         let reading = kassets_core::Reading::made(model, &folder);
-        Facts::of(Path::new("room.luau"), &reading, &folder).unwrap()
+        Facts::of(Path::new("room.kasset"), &reading, &folder).unwrap()
     };
     // A shape counts no more than a box.
     let shaped = ROOM.replace(
@@ -240,24 +240,24 @@ end }})"
     };
     let mut project = Project::new(&[
         (
-            "volumes.luau",
+            "volumes.kasset",
             &many("ka.volume('reach', shape:move(at, 0, 0))"),
         ),
-        ("points.luau", &many("ka.point('reach'):move(at, 0, 0)")),
+        ("points.kasset", &many("ka.point('reach'):move(at, 0, 0)")),
         (
-            "parts.luau",
+            "parts.kasset",
             &many("ka.part('reach', { shape:move(at, 0, 0) })"),
         ),
     ]);
     project.limits.shown = 1_000;
-    project.model("volumes.luau").unwrap();
-    let error = project.model("parts.luau").expect_err("too many shown");
+    project.model("volumes.kasset").unwrap();
+    let error = project.model("parts.kasset").expect_err("too many shown");
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
     // But they are made: they are taken from what may be made, as the meshes are.
     project.limits.shown = u64::MAX;
     project.limits.shapes.triangles = 1_000;
-    project.model("points.luau").unwrap();
-    let error = project.model("volumes.luau").expect_err("too many made");
+    project.model("points.kasset").unwrap();
+    let error = project.model("volumes.kasset").expect_err("too many made");
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
     assert!(error.what.contains("reach"), "{error}");
 }
@@ -426,7 +426,7 @@ fn a_volume_read_again_is_a_volume() {
     let drawn = model_of("return ka.part('bench', { ka.box(1, 0.05, 0.3):move(0, 0.4, 0) })");
     for name in ["bench.glb", "bench.fbx"] {
         let project = Project::new(&[(
-            "street.luau",
+            "street.kasset",
             &format!(
                 "local bench = ka.file('./{name}')
 return ka.model({{ version = 1, make = function()
@@ -475,7 +475,7 @@ end }})"
             assert!(signed(&shape.mesh) > 0.0, "{what}");
         }
         // Placed by a script, they are carried; mirrored, they still look out.
-        let street = project.model("street.luau");
+        let street = project.model("street.kasset");
         let street = street
             .unwrap_or_else(|error| panic!("{error}"))
             .reading
@@ -502,7 +502,7 @@ fn a_file_counts_the_shapes_of_its_volumes() {
 })",
     );
     let mut project = Project::new(&[(
-        "street.luau",
+        "street.kasset",
         "local cols = ka.file('./cols.glb')
 return ka.model({ version = 1, make = function()
 	return ka.part('street', { ka.box(1, 1, 1), cols:make() })
@@ -510,12 +510,12 @@ end })",
     )]);
     written_as(&cols, project.folder().root(), "cols.glb", Volumes::Meshes);
     project
-        .model("street.luau")
+        .model("street.kasset")
         .unwrap_or_else(|error| panic!("{error}"));
     // Room for the box of the street, not for the shapes of the file.
     project.limits.shapes.triangles = 20;
     let error = project
-        .model("street.luau")
+        .model("street.kasset")
         .expect_err("too many triangles");
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
     assert!(error.what.contains("cols.glb"), "{error}");
@@ -525,7 +525,7 @@ end })",
 #[test]
 fn a_volume_follows_its_occurrence() {
     let project = Project::new(&[(
-        "room.luau",
+        "room.kasset",
         "local lamp = ka.model({ version = 1, make = function()
 	return ka.part('lamp', { ka.box(0.2, 1, 0.2), ka.volume('reach', 0.4, 0.3, 0.2):move(0.3, 1, 0) })
 end })
@@ -537,7 +537,7 @@ return ka.model({ version = 1, make = function()
 	})
 end })",
     )]);
-    let made = project.model("room.luau");
+    let made = project.model("room.kasset");
     let model = made.unwrap_or_else(|error| panic!("{error}")).reading.model;
     let half = Vec3::new(0.2, 0.15, 0.1);
     // Turned a quarter around Y, its width goes along Z.

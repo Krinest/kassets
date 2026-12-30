@@ -42,7 +42,7 @@ fn line(at: usize) -> usize {
 
 fn stool(cx: &mut TestAppContext) -> Bench {
     let text = format!("{}{STOOL}", "-- A line.\n".repeat(OVER));
-    let (mut bench, _) = trusted(&[("a.luau", &text), ("leg.luau", LEG)], cx);
+    let (mut bench, _) = trusted(&[("a.kasset", &text), ("leg.luau", LEG)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     // In its tab, where there is room for its text.
@@ -190,7 +190,7 @@ fn a_line_outlines_the_parts_it_makes(cx: &mut TestAppContext) {
     assert_eq!((bench.chosen_parts(), bench.led()), (vec![], vec![]));
 
     // One line may make several parts.
-    bench.click("script-tabs-leg.luau");
+    bench.click("script-tabs-leg.kasset");
     assert_eq!(goes(&mut bench, 2), [LEG_ONE, OTHER]);
 
     // It goes as soon as the text is another one, and comes back with its model.
@@ -213,7 +213,7 @@ fn a_part_of_another_script_opens_its_tab(cx: &mut TestAppContext) {
     let mut bench = stool(cx);
     bench.press("2");
     bench.press("ctrl-e");
-    bench.click("script-tabs-leg.luau");
+    bench.click("script-tabs-leg.kasset");
     assert_eq!(bench.script_tabs().1, 1);
     // The leg has its line in the script that is shown.
     bench.click_model(Vec3::new(-0.8, 0.0, 0.05), LEG_ONE);
@@ -227,7 +227,7 @@ fn a_part_of_another_script_opens_its_tab(cx: &mut TestAppContext) {
     // Another tab is chosen by hand: it has the lines of the same part, and does not leave.
     bench.click_model(Vec3::new(0.2, 0.0, 0.05), OTHER);
     assert_eq!((bench.script_tabs().1, bench.led()), (0, vec![line(10)]));
-    bench.click("script-tabs-leg.luau");
+    bench.click("script-tabs-leg.kasset");
     assert_eq!((bench.script_tabs().1, bench.led()), (1, vec![2]));
 }
 

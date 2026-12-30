@@ -70,16 +70,19 @@ fn done(output: &Output) -> String {
 #[test]
 fn a_new_script_renders() {
     let workshop = Workshop::new();
-    let said = done(&workshop.run(&["new", "chair.luau"]));
+    let said = done(&workshop.run(&["new", "chair.kasset"]));
     let first = said.lines().next().unwrap();
-    assert_eq!(first, "chair.luau: written. See it: ka render chair.luau");
     assert_eq!(
-        fs::read_to_string(workshop.at("chair.luau")).unwrap(),
+        first,
+        "chair.kasset: written. See it: ka render chair.kasset"
+    );
+    assert_eq!(
+        fs::read_to_string(workshop.at("chair.kasset")).unwrap(),
         START
     );
-    assert_eq!(workshop.holds(), ["chair.luau"]);
+    assert_eq!(workshop.holds(), ["chair.kasset"]);
 
-    let output = workshop.run(&["render", "chair.luau"]);
+    let output = workshop.run(&["render", "chair.kasset"]);
     done(&output);
     assert!(workshop.at("chair.png").is_file());
 }
@@ -87,67 +90,72 @@ fn a_new_script_renders() {
 #[test]
 fn a_file_that_exists_is_not_written_over() {
     let workshop = Workshop::new();
-    fs::write(workshop.at("chair.luau"), "mine").unwrap();
-    fs::write(workshop.at("locked.luau"), "mine too").unwrap();
+    fs::write(workshop.at("chair.kasset"), "mine").unwrap();
+    fs::write(workshop.at("locked.kasset"), "mine too").unwrap();
     let read_only = fs::Permissions::from_mode(0o444);
-    fs::set_permissions(workshop.at("locked.luau"), read_only).unwrap();
-    fs::create_dir(workshop.at("folder.luau")).unwrap();
+    fs::set_permissions(workshop.at("locked.kasset"), read_only).unwrap();
+    fs::create_dir(workshop.at("folder.kasset")).unwrap();
 
     // The name without its ending is the same file.
-    for name in ["chair.luau", "chair", "locked.luau", "folder.luau"] {
+    for name in ["chair.kasset", "chair", "locked.kasset", "folder.kasset"] {
         let said = refused(&workshop.run(&["new", name]), 2);
         assert!(said.contains("it is there already"), "{name}: {said}");
     }
     assert_eq!(
-        fs::read_to_string(workshop.at("chair.luau")).unwrap(),
+        fs::read_to_string(workshop.at("chair.kasset")).unwrap(),
         "mine"
     );
-    let locked = fs::read_to_string(workshop.at("locked.luau")).unwrap();
+    let locked = fs::read_to_string(workshop.at("locked.kasset")).unwrap();
     assert_eq!(locked, "mine too");
     assert_eq!(
         workshop.holds(),
-        ["chair.luau", "folder.luau", "locked.luau"]
+        ["chair.kasset", "folder.kasset", "locked.kasset"]
     );
 }
 
 #[test]
 fn a_link_that_leads_nowhere_is_not_written_through() {
     let workshop = Workshop::new();
-    symlink("gone.luau", workshop.at("chair.luau")).unwrap();
-    let said = refused(&workshop.run(&["new", "chair.luau"]), 2);
+    symlink("gone.kasset", workshop.at("chair.kasset")).unwrap();
+    let said = refused(&workshop.run(&["new", "chair.kasset"]), 2);
     assert!(said.contains("it is there already"), "{said}");
-    assert!(workshop.at("chair.luau").is_symlink());
-    assert_eq!(workshop.holds(), ["chair.luau"]);
+    assert!(workshop.at("chair.kasset").is_symlink());
+    assert_eq!(workshop.holds(), ["chair.kasset"]);
 }
 
 #[test]
-fn luau_is_added_to_a_name_without_an_ending() {
+fn kasset_is_added_to_a_name_without_an_ending() {
     let workshop = Workshop::new();
     fs::create_dir(workshop.at("seats")).unwrap();
     let said = done(&workshop.run(&["new", "seats/arm chair"]));
     let first = said.lines().next().unwrap();
     assert_eq!(
         first,
-        "seats/arm chair.luau: written. See it: ka render 'seats/arm chair.luau'"
+        "seats/arm chair.kasset: written. See it: ka render 'seats/arm chair.kasset'"
     );
-    assert!(workshop.at("seats/arm chair.luau").is_file());
+    assert!(workshop.at("seats/arm chair.kasset").is_file());
     // A name that begins as an option is written so that it is not taken for one.
     let said = done(&workshop.run(&["new", "--", "-x"]));
-    assert!(said.contains("ka render ./-x.luau"), "{said}");
+    assert!(said.contains("ka render ./-x.kasset"), "{said}");
 }
 
 #[test]
 fn another_ending_is_a_wrong_command() {
     let workshop = Workshop::new();
-    for (name, right) in [("chair.lua", "chair.luau"), ("chair.glb", "chair.luau")] {
+    for (name, right) in [
+        ("chair.lua", "chair.kasset"),
+        ("chair.glb", "chair.kasset"),
+        ("chair.luau", "chair.kasset"),
+        ("chair.kassets", "chair.kasset"),
+    ] {
         let said = refused(&workshop.run(&["new", name]), 2);
-        assert!(said.contains("a script ends in .luau"), "{said}");
+        assert!(said.contains("a script ends in .kasset"), "{said}");
         assert!(said.contains(&format!("`ka new {right}`")), "{said}");
     }
     assert_eq!(workshop.holds(), [""; 0]);
     // The case of the ending does not count, as for the other commands.
-    done(&workshop.run(&["new", "chair.LUAU"]));
-    assert_eq!(workshop.holds(), ["chair.LUAU"]);
+    done(&workshop.run(&["new", "chair.KASSET"]));
+    assert_eq!(workshop.holds(), ["chair.KASSET"]);
 }
 
 #[test]
@@ -155,7 +163,11 @@ fn a_folder_that_does_not_exist_is_not_made() {
     let workshop = Workshop::new();
     fs::write(workshop.at("file"), "").unwrap();
     symlink("nowhere", workshop.at("link")).unwrap();
-    for name in ["gone/chair.luau", "file/chair.luau", "link/chair.luau"] {
+    for name in [
+        "gone/chair.kasset",
+        "file/chair.kasset",
+        "link/chair.kasset",
+    ] {
         let said = refused(&workshop.run(&["new", name]), 3);
         let folder = name.split('/').next().unwrap();
         let why = format!("there is no folder \"{folder}\"");
@@ -168,11 +180,11 @@ fn a_folder_that_does_not_exist_is_not_made() {
 fn a_name_that_kassets_refuses_is_refused() {
     let workshop = Workshop::new();
     let names: [(&[u8], &str); 7] = [
-        (b".chair.luau", "hidden"),
-        (b".luau", "hidden"),
-        (b"ch\\air.luau", "\\"),
-        (b"ch\nair.luau", "control character"),
-        (b"ch\xffair.luau", "UTF-8"),
+        (b".chair.kasset", "hidden"),
+        (b".kasset", "hidden"),
+        (b"ch\\air.kasset", "\\"),
+        (b"ch\nair.kasset", "control character"),
+        (b"ch\xffair.kasset", "UTF-8"),
         (b"seats/", "no name of a file"),
         (b"..", "no name of a file"),
     ];
@@ -190,7 +202,7 @@ fn a_file_that_cannot_be_written_leaves_nothing() {
     let folder = workshop.at("closed");
     fs::create_dir(&folder).unwrap();
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
-    let output = workshop.run(&["new", "closed/chair.luau", "--json"]);
+    let output = workshop.run(&["new", "closed/chair.kasset", "--json"]);
     let left = fs::read_dir(&folder).unwrap().count();
     // Before anything can fail: the temporary folder is taken away.
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
@@ -203,7 +215,7 @@ fn a_file_that_cannot_be_written_leaves_nothing() {
 fn only_a_project_that_is_not_trusted_is_said_so() {
     let workshop = Workshop::new();
     fs::write(workshop.at("kassets.toml"), "").unwrap();
-    let said = done(&workshop.run(&["new", "chair.luau"]));
+    let said = done(&workshop.run(&["new", "chair.kasset"]));
     let lines: Vec<&str> = said.lines().collect();
     assert_eq!(lines.len(), 2, "{said}");
     assert!(lines[1].contains("is not trusted"), "{said}");
@@ -215,7 +227,7 @@ fn only_a_project_that_is_not_trusted_is_said_so() {
     assert_eq!(said["models"].as_array().unwrap().len(), 0, "{said:#}");
 
     done(&workshop.run(&["trust"]));
-    let said = done(&workshop.run(&["new", "table.luau"]));
+    let said = done(&workshop.run(&["new", "table.kasset"]));
     assert_eq!(said.lines().count(), 1, "{said}");
 }
 
@@ -227,7 +239,7 @@ fn a_new_script_is_said_in_json() {
     let said = document(&output);
     assert_eq!(said["version"], 1);
     assert_eq!(said["error"], Value::Null);
-    assert_eq!(said["file"], "chair.luau");
+    assert_eq!(said["file"], "chair.kasset");
     assert_eq!(said["trusted"], false);
     let project = fs::canonicalize(workshop.project.path()).unwrap();
     assert_eq!(said["project"], project.to_str().unwrap());
@@ -236,7 +248,7 @@ fn a_new_script_is_said_in_json() {
     assert_eq!(output.status.code(), Some(2));
     let error = &document(&output)["error"];
     assert_eq!(error["kind"], "usage");
-    assert_eq!(error["file"], "chair.luau");
+    assert_eq!(error["file"], "chair.kasset");
 }
 
 #[test]
@@ -245,7 +257,7 @@ fn the_page_of_the_functions_starts_next_with_new() {
     let next = page.split("\nNext\n").nth(1).expect("Next");
     let first = next.lines().next().unwrap();
     assert!(
-        first.trim_start().starts_with("ka new stool.luau "),
+        first.trim_start().starts_with("ka new stool.kasset "),
         "{first}"
     );
 }

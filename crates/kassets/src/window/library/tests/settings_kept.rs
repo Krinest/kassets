@@ -17,7 +17,7 @@ const STAYS: &str = "Left as it is, it is there the next time.";
 
 /// What a variant is on the disk.
 fn text_of(folder: &Path, name: &str) -> String {
-    let all = variants(&folder.join("a.luau"));
+    let all = variants(&folder.join("a.kasset"));
     let variant = all.iter().find(|it| it.name == name).expect("it is kept");
     fs::read_to_string(folder.join(variant.path())).unwrap()
 }
@@ -79,7 +79,7 @@ impl Bench {
 #[gpui_kit::test]
 fn keep_writes_a_variant_and_not_the_script(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     let before = content(&folder);
     bench.drags("width", &[0.4]);
     bench.click("setting-foot");
@@ -97,7 +97,7 @@ fn keep_writes_a_variant_and_not_the_script(cx: &mut TestAppContext) {
     assert!(text.ends_with(&settings), "{text}");
     // The scripts are what they were, to the byte and to the date.
     let after = content(&folder);
-    for script in ["a.luau", "b.luau"].map(|name| folder.join(name)) {
+    for script in ["a.kasset", "b.kasset"].map(|name| folder.join(name)) {
         assert_eq!(after.get(&script), before.get(&script));
         assert!(after.contains_key(&script));
     }
@@ -124,7 +124,7 @@ fn keep_writes_a_variant_and_not_the_script(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_variant_brings_its_settings_back(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     // One of settings, one of changes, and one of both.
     bench.drags("width", &[0.4]);
     let wide = bench.width();
@@ -214,7 +214,7 @@ fn a_setting_that_is_given_back_leaves_the_variant(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_setting_that_the_script_lost_stays_in_the_variant(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     bench.drags("width", &[0.4]);
     bench.drags("foot_height", &[0.9]);
     let height = bench.number("foot_height");
@@ -256,7 +256,7 @@ fn a_setting_that_the_script_lost_stays_in_the_variant(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn a_setting_that_the_script_lost_can_be_forgotten(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     bench.drags("width", &[0.4]);
     bench.drags("foot_height", &[0.9]);
     let (width, height) = (bench.number("width"), bench.number("foot_height"));
@@ -295,7 +295,7 @@ fn a_setting_that_the_script_lost_can_be_forgotten(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn what_is_tried_on_a_lost_setting_can_be_forgotten(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     bench.drags("foot_height", &[0.9]);
     let first = bench.reading();
     bench.save(&file, &STOOL.replace("foot_height", "leg"));
@@ -311,7 +311,7 @@ fn what_is_tried_on_a_lost_setting_can_be_forgotten(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_tab_closed_asks_for_its_settings(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     bench.tries(TOP, 0.5);
     bench.closes_the_tab();
     assert_eq!(bench.asks(), format!("Not kept: 1 part. {STAYS}"));

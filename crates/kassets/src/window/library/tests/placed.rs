@@ -26,7 +26,7 @@ end,
 const NARROW: &str = "\
 version = 1
 name = \"Narrow\"
-model = \"tray.luau\"
+model = \"tray.kasset\"
 
 [settings]
 width = 0.5
@@ -35,7 +35,7 @@ length = 0.6
 
 /// Four trays, one of them given a variant, and a lamp that stays in this script.
 const ROOM: &str = "\
-local tray = require('./tray')
+local tray = require('./tray.kasset')
 local lamp = ka.model({ version = 1, settings = { ka.switch('lit', true) }, make = function(s)
 local high = if s.lit then 1 else 0.9
 return ka.part('lamp', { ka.box(0.1, high, 0.1) })
@@ -54,8 +54,8 @@ end })
 /// The room in its tab, in a window where all of its list is in sight.
 fn room(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let files = [
-        ("room.luau", ROOM),
-        ("tray.luau", TRAY),
+        ("room.kasset", ROOM),
+        ("tray.kasset", TRAY),
         ("kassets/variants/narrow.toml", NARROW),
     ];
     let (mut bench, folder) = trusted(&files, cx);
@@ -112,7 +112,7 @@ fn the_settings_of_an_occurrence_are_told_from_those_of_the_assembly(cx: &mut Te
         "nothing says what the occurrence was made with"
     );
     // A section of its own, over its look, and nothing in it is a control.
-    assert_eq!(bench.label("placed"), "Settings of tray.luau, read only");
+    assert_eq!(bench.label("placed"), "Settings of tray.kasset, read only");
     assert!(bench.top_of("section-placed") < bench.top_of("section-look"));
     assert!(!bench.sees("section-settings") && !bench.sees("setting-width"));
     // The line under the name does not say them any more.
@@ -120,7 +120,7 @@ fn the_settings_of_an_occurrence_are_told_from_those_of_the_assembly(cx: &mut Te
 
     // Several of one script: what is not alike says so.
     bench.choose_rows(&["wide", "wider"]);
-    let width = "Width, 1.20–1.50 m, given by room.luau";
+    let width = "Width, 1.20–1.50 m, given by room.kasset";
     assert_eq!(bench.label("placed-width"), width);
     let note = "Of 2. Where they differ, both ends are shown.";
     assert_eq!(bench.label("placed-note"), note);
@@ -146,7 +146,7 @@ fn an_occurrence_says_the_settings_it_was_not_given(cx: &mut TestAppContext) {
     let said =
         ["width", "length", "wood", "lid"].map(|name| bench.label(&format!("placed-{name}")));
     let expected = [
-        "Width, 1.20 m, given by room.luau",
+        "Width, 1.20 m, given by room.kasset",
         "Length, 0.40 m, as written",
         "Wood, Oak, as written",
         "Lid, Off, as written, changes nothing for now",
@@ -156,11 +156,14 @@ fn an_occurrence_says_the_settings_it_was_not_given(cx: &mut TestAppContext) {
     let tops =
         ["width", "length", "wood", "lid"].map(|name| bench.top_of(&format!("placed-{name}")));
     assert!(tops.is_sorted(), "{tops:?}");
-    let note = "1 given by room.luau, the others as written.";
+    let note = "1 given by room.kasset, the others as written.";
     assert_eq!(bench.label("placed-note"), note);
 
     bench.choose_named("plain");
-    assert_eq!(bench.label("placed-note"), "All as tray.luau writes them.");
+    assert_eq!(
+        bench.label("placed-note"),
+        "All as tray.kasset writes them."
+    );
 
     // A model that stays in the script says its own, and is not opened as placed: it has no tab.
     bench.choose_named("lamp");
@@ -178,12 +181,12 @@ fn a_value_says_where_it_comes_from(cx: &mut TestAppContext) {
     );
     let said = ["width", "length", "wood"].map(|name| bench.label(&format!("placed-{name}")));
     let expected = [
-        "Width, 1.20 m, given by room.luau",
+        "Width, 1.20 m, given by room.kasset",
         "Length, 0.60 m, from narrow",
         "Wood, Oak, as written",
     ];
     assert_eq!(said, expected);
-    let note = "1 given by room.luau, 1 from narrow, the others as written.";
+    let note = "1 given by room.kasset, 1 from narrow, the others as written.";
     assert_eq!(bench.label("placed-note"), note);
 
     // What the assembly gave is gone to in its script, as `<>` does.
@@ -210,7 +213,7 @@ fn a_source_is_opened_as_it_is_placed(cx: &mut TestAppContext) {
     assert_eq!((bench.number("width"), bench.number("length")), (1.2, 0.6));
     let said = bench.toasts().pop().unwrap_or_default();
     assert!(
-        said.starts_with("tray.luau with the values of narrow"),
+        said.starts_with("tray.kasset with the values of narrow"),
         "{said}"
     );
     // It is tried, and nothing more.

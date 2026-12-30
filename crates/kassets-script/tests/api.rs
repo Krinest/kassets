@@ -119,15 +119,19 @@ fn the_demo_chair_is_right_against_the_types() {
     for folder in ["assets/demo", "assets/demo/corner", "docs/scripts"] {
         for file in fs::read_dir(root().join(folder)).unwrap() {
             let path = file.unwrap().path();
-            if path.extension().is_some_and(|it| it == "luau") {
-                let name = path.file_name().unwrap().to_str().unwrap();
-                let name = format!("{folder}/{name}");
-                project.write(&name, &fs::read(path).unwrap());
-                names.push(name);
-            }
+            let name = path.file_name().unwrap().to_str().unwrap();
+            // The checker opens no `.kasset`. Under this name, `require("./chair.kasset")` finds it,
+            // as Luau adds `.luau`.
+            let name = match path.extension().and_then(|it| it.to_str()) {
+                Some("luau") => format!("{folder}/{name}"),
+                Some("kasset") => format!("{folder}/{name}.luau"),
+                _ => continue,
+            };
+            project.write(&name, &fs::read(path).unwrap());
+            names.push(name);
         }
     }
-    assert!(names.contains(&"assets/demo/chair.luau".to_owned()));
+    assert!(names.contains(&"assets/demo/chair.kasset.luau".to_owned()));
     for (name, text) in examples() {
         project.write(&name, text.as_bytes());
         names.push(name);

@@ -94,7 +94,7 @@ impl Bench {
 #[gpui_kit::test]
 fn the_script_is_shown_beside_the_same_view(cx: &mut TestAppContext) {
     let text = format!("{}{}", "-- A line.\n".repeat(200), a_box("1"));
-    let (mut bench, _) = trusted(&[("a.luau", &text)], cx);
+    let (mut bench, _) = trusted(&[("a.kasset", &text)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     for key in ["4", "right", "+", "p", "down", "right", "down"] {
@@ -158,7 +158,7 @@ fn the_script_is_shown_beside_the_same_view(cx: &mut TestAppContext) {
 fn a_script_that_is_used_has_its_tab(cx: &mut TestAppContext) {
     let model = a_box("require('./wide') * require('./sub/wide')");
     let files = [
-        ("a.luau", &*model),
+        ("a.kasset", &*model),
         ("sub/wide.luau", "return 1"),
         ("wide.luau", "return 2"),
     ];
@@ -167,7 +167,7 @@ fn a_script_that_is_used_has_its_tab(cx: &mut TestAppContext) {
     bench.settle();
     bench.press("ctrl-e");
     let names = |names: &[&str]| Vec::from_iter(names.iter().map(ToString::to_string));
-    let all = names(&["a.luau", "opened/wide.luau", "sub/wide.luau"]);
+    let all = names(&["a.kasset", "opened/wide.luau", "sub/wide.luau"]);
     assert_eq!(bench.script_tabs(), (all.clone(), 0));
     bench.click("script-tabs-sub/wide.luau");
     assert_eq!(bench.script_tabs().1, 2);
@@ -183,7 +183,7 @@ fn a_script_that_is_used_has_its_tab(cx: &mut TestAppContext) {
     assert_eq!(bench.script().as_deref(), Some("-- Wider.\nreturn 2"));
 
     // One that is wrong keeps those it names, and those of the last good run.
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     bench.save(&file, "local wide = require('./sub/wide')\nlocal a = = 1");
     bench.wait("the error", |bench| bench.wrong().is_some());
     bench.settle();
@@ -193,7 +193,7 @@ fn a_script_that_is_used_has_its_tab(cx: &mut TestAppContext) {
     // The one that is shown goes away: the first one takes its place.
     bench.save(&file, &a_box("require('./wide')"));
     bench.wait_for_width(2.0);
-    assert_eq!(bench.script_tabs(), (names(&["a.luau", "wide.luau"]), 0));
+    assert_eq!(bench.script_tabs(), (names(&["a.kasset", "wide.luau"]), 0));
     assert!(bench.is_typed());
 }
 
@@ -202,7 +202,7 @@ fn a_script_is_read_without_being_run(cx: &mut TestAppContext) {
     let model = a_box("require('./wide') + require('./large') + require('./absent')");
     let large = "-".repeat((1 << 20) + 1);
     let files = [
-        ("a.luau", &*model),
+        ("a.kasset", &*model),
         ("large.luau", &*large),
         ("wide.luau", "return 1"),
     ];
@@ -214,15 +214,15 @@ fn a_script_is_read_without_being_run(cx: &mut TestAppContext) {
     bench.click("read-it");
     assert!(bench.is_on_script() && bench.is_typed());
     assert_eq!(bench.script(), Some(model));
-    let tabs = ["a.luau", "wide.luau", "large.luau"];
+    let tabs = ["a.kasset", "wide.luau", "large.luau"];
     assert_eq!(bench.script_tabs(), (tabs.map(str::to_owned).to_vec(), 0));
 
     // Why one is not shown is said in its place.
-    bench.click("script-tabs-large.luau");
+    bench.click("script-tabs-large.kasset");
     let why = bench.unread().unwrap();
     assert!(why.contains("more than the 1048576 allowed"), "{why}");
     assert!(bench.sees("script-unread"));
-    bench.click("script-tabs-wide.luau");
+    bench.click("script-tabs-wide.kasset");
     assert_eq!(bench.script().as_deref(), Some("return 1"));
 
     // Nothing ran, nothing is trusted, and it is still asked.
@@ -244,7 +244,7 @@ fn a_script_is_read_without_being_run(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_file_without_a_script_has_no_switch(cx: &mut TestAppContext) {
-    let (mut bench, folder) = scripts(&[("a.luau", &a_box("1"))], cx);
+    let (mut bench, folder) = scripts(&[("a.kasset", &a_box("1"))], cx);
     let file = "chair_simple.glb";
     fs::copy(demo().join(file), folder.join(file)).unwrap();
     bench.open(&folder);
@@ -277,7 +277,7 @@ fn a_file_without_a_script_has_no_switch(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_panel_leaves_room_for_the_model_at_1100_pixels(cx: &mut TestAppContext) {
-    let (mut bench, _) = trusted(&[("a.luau", &a_box("3"))], cx);
+    let (mut bench, _) = trusted(&[("a.kasset", &a_box("3"))], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1100.0, 700.0);
     bench.press("enter");
@@ -319,12 +319,12 @@ fn the_panel_leaves_room_for_the_model_at_1100_pixels(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_line_that_is_wrong_is_gone_to(cx: &mut TestAppContext) {
     let lines = "-- A line.\n".repeat(200);
-    let (mut bench, folder) = trusted(&[("a.luau", &format!("{lines}{}", a_box("1")))], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", &format!("{lines}{}", a_box("1")))], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     bench.press("ctrl-e");
     assert_eq!(bench.place(), (1, 1));
-    let file = folder.join("a.luau");
+    let file = folder.join("a.kasset");
     let wrong = format!("{lines}local a = = 1\n");
     bench.save(&file, &wrong);
     bench.wait("the error", |bench| bench.wrong().is_some());
@@ -336,7 +336,7 @@ fn the_line_that_is_wrong_is_gone_to(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn an_editor_that_does_not_open_is_said(cx: &mut TestAppContext) {
-    let (mut bench, folder) = trusted(&[("a.luau", &a_box("1"))], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", &a_box("1"))], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -353,7 +353,7 @@ fn an_editor_that_does_not_open_is_said(cx: &mut TestAppContext) {
     });
     bench.press("ctrl-e");
     bench.click("script-out");
-    assert_eq!(*asked.lock().unwrap(), [folder.join("a.luau")]);
+    assert_eq!(*asked.lock().unwrap(), [folder.join("a.kasset")]);
     let said = bench.toasts();
-    assert_eq!(said, ["a.luau does not open | No program opens it."]);
+    assert_eq!(said, ["a.kasset does not open | No program opens it."]);
 }

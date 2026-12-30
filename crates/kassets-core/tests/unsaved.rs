@@ -39,7 +39,7 @@ impl Desk {
     fn text(&self, name: &str, text: &str) -> Text {
         Text {
             script: self.folder.root().join(name),
-            model: self.folder.root().join("chair.luau"),
+            model: self.folder.root().join("chair.kasset"),
             base: number_of("before"),
             text: text.into(),
         }
@@ -78,10 +78,10 @@ fn a_text_comes_back_as_it_was_typed_and_is_for_the_user_alone() {
     assert_eq!(mode_of(&desk.file()), 0o600);
 
     desk.unsaved()
-        .forget(&desk.folder.root().join("chair.luau"))
+        .forget(&desk.folder.root().join("chair.kasset"))
         .unwrap();
     desk.unsaved()
-        .forget(&desk.folder.root().join("chair.luau"))
+        .forget(&desk.folder.root().join("chair.kasset"))
         .unwrap();
     assert_eq!(desk.list().0, [caster]);
     // Those of another folder are not told.

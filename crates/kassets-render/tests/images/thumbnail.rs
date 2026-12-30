@@ -143,7 +143,7 @@ fn a_thumbnail_wears_the_variant_that_is_placed() {
         fs::create_dir_all(shop.join("kassets/variants")).unwrap();
         let write = |name: &str, text: &str| fs::write(shop.join(name), text).unwrap();
         write(
-            "box.luau",
+            "box.kasset",
             &format!(
                 "local paint = ka.material('paint', {{ tint = '{tint}' }})
                 return ka.model({{ version = 1, make = function()
@@ -152,9 +152,9 @@ fn a_thumbnail_wears_the_variant_that_is_placed() {
             ),
         );
         write(
-            "shelf.luau",
+            "shelf.kasset",
             &format!(
-                "local box = require('./box')
+                "local box = require('./box.kasset')
                 return ka.model({{ version = 1, make = function()
                     return ka.part('shelf', {{ box:make({{}}, {{ {placed} }}) }})
                 end }})"
@@ -162,7 +162,7 @@ fn a_thumbnail_wears_the_variant_that_is_placed() {
         );
         write(
             "kassets/variants/red.toml",
-            "version = 1\nname = \"Red\"\nmodel = \"box.luau\"\n
+            "version = 1\nname = \"Red\"\nmodel = \"box.kasset\"\n
 [[change]]\non = { object = \"box\" }\ntint = \"#c01010\"\n",
         );
         let trust = Trust::of(Some(state.as_os_str()), Some(home.path().as_os_str())).unwrap();
@@ -170,7 +170,7 @@ fn a_thumbnail_wears_the_variant_that_is_placed() {
             panic!("it is not asked");
         };
         trust.trust(&question).unwrap();
-        let window = Window::of(&shop, "shelf.luau", &cache, Scripts::new(Some(trust)));
+        let window = Window::of(&shop, "shelf.kasset", &cache, Scripts::new(Some(trust)));
         window.thumbnails.draw_with(Some((&gpu.device, &gpu.queue)));
         window.picture()
     };

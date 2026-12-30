@@ -103,7 +103,7 @@ fn what_is_played_is_neither_tried_nor_kept(cx: &mut TestAppContext) {
     // No trial: nothing to undo, no dot on the tab, nothing to keep, no arrow to give it back.
     assert!(bench.choices().is_empty());
     assert!(!bench.can_undo());
-    assert!(!bench.is_dotted(&folder.join("a.luau")));
+    assert!(!bench.is_dotted(&folder.join("a.kasset")));
     assert!(!bench.sees("part-unkept") && !bench.sees("part-keep"));
     assert!(!bench.sees("setting-width-back"));
     // Nothing of it is written for the next opening, nor in the project.

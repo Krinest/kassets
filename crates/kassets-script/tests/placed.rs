@@ -37,7 +37,7 @@ return ka.model({
 const MEETING_ROOM: &str = "\
 version = 1
 name = \"Meeting room\"
-model = \"chair.luau\"
+model = \"chair.kasset\"
 
 [settings]
 width = 0.7
@@ -61,20 +61,20 @@ const FILE: &str = "kassets/variants/meeting-room-4k2p.toml";
 /// A room that holds what is written, beside the chair and its variant.
 fn room(things: &str) -> Project {
     let room = format!(
-        "local chair = require('./chair')
+        "local chair = require('./chair.kasset')
 return ka.model({{ version = 1, make = function()
 	return ka.part('room', {{ {things} }})
 end }})"
     );
     Project::new(&[
-        ("room.luau", &room),
-        ("chair.luau", CHAIR),
+        ("room.kasset", &room),
+        ("chair.kasset", CHAIR),
         (FILE, MEETING_ROOM),
     ])
 }
 
 fn made(project: &Project) -> Made {
-    let made = project.model("room.luau");
+    let made = project.model("room.kasset");
     made.unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -91,6 +91,30 @@ fn look(model: &Model, looks: &Looks, path: &str) -> Look {
 fn width(model: &Model, path: &str) -> f32 {
     let bounds = model.part_bounds(model.part_at(path).unwrap()).unwrap();
     (bounds.max.x - bounds.min.x).abs()
+}
+
+/// A model is asked for with its extension, and the helper beside it of the same name is another file.
+#[test]
+fn an_assembly_places_a_kasset() {
+    let project = room(
+        "chair:make():named('plain'),
+		require('./chair').seat:move(1, 0, 0)",
+    );
+    project.write(
+        "chair.luau",
+        b"return { seat = ka.part('seat', { ka.box(0.3, 0.05, 0.3) }) }",
+    );
+    let (made, files) = project.model_with("room.kasset", &Asked::default());
+    let model = made.unwrap_or_else(|error| panic!("{error}")).reading.model;
+    assert_eq!(width(&model, "room/plain/seat"), 0.5);
+    assert_eq!(width(&model, "room/seat"), 0.3);
+    let real = |name: &str| project.folder().root().join(name);
+    let scripts = [
+        real("room.kasset"),
+        real("chair.kasset"),
+        real("chair.luau"),
+    ];
+    assert_eq!(files.scripts, scripts);
 }
 
 #[test]
@@ -153,27 +177,27 @@ fn the_assembly_changes_over_the_variant() {
 
 #[test]
 fn an_unknown_variant_names_the_near_one() {
-    let error = |things: &str| room(things).model("room.luau").unwrap_err();
+    let error = |things: &str| room(things).model("room.kasset").unwrap_err();
     for near in ["meeting", "meeting-room-4k2q"] {
         let error = error(&format!("\nchair:make({{}}, {{ variant = '{near}' }})"));
-        let what = format!("chair.luau has no variant \"{near}\": \"meeting-room-4k2p\"?");
+        let what = format!("chair.kasset has no variant \"{near}\": \"meeting-room-4k2p\"?");
         assert_error(&error, ScriptErrorKind::Failed, Some(4), &what);
         assert_eq!(error.what, what);
-        assert_eq!(error.file.to_str(), Some("room.luau"));
+        assert_eq!(error.file.to_str(), Some("room.kasset"));
     }
     // Only a model that a script gives back has a file that a variant can be of.
     let project = room(
         "ka.model({ version = 1, make = function() return ka.point('a') end })
 			:make({}, { variant = 'meeting-room-4k2p' })",
     );
-    let error = project.model("room.luau").unwrap_err();
+    let error = project.model("room.kasset").unwrap_err();
     let what = "this model has no variant: only the one that a script gives back has some";
     assert_eq!((error.kind, &*error.what), (ScriptErrorKind::Failed, what));
 }
 
 /// A variant of the chair that says this.
 fn variant(says: &str) -> String {
-    format!("version = 1\nname = \"Other\"\nmodel = \"chair.luau\"\n\n{says}")
+    format!("version = 1\nname = \"Other\"\nmodel = \"chair.kasset\"\n\n{says}")
 }
 
 const OTHER: &str = "kassets/variants/other.toml";
@@ -201,7 +225,7 @@ tint = \"#aa0000\"
 ";
     project.write(OTHER, variant(says).as_bytes());
     project.write("oak.png", b"located, and not read");
-    let (made, files) = project.model_with("room.luau", &Asked::default());
+    let (made, files) = project.model_with("room.kasset", &Asked::default());
     let made = made.unwrap_or_else(|error| panic!("{error}"));
     let findings = made.reading.findings.iter();
     let said: Vec<_> = findings.map(|it| (it.kind, &*it.what)).collect();
@@ -214,7 +238,7 @@ tint = \"#aa0000\"
     let out = "1 picture is out of the project: it is not worn";
     assert_eq!(said[2].1, out);
     assert!(said[3].1.contains("zones"), "{said:?}");
-    let is_there = |it: &Finding| it.place == "the variant other.toml of chair.luau";
+    let is_there = |it: &Finding| it.place == "the variant other.toml of chair.kasset";
     assert!(made.reading.findings.iter().all(is_there));
 
     // The nearest value is taken, and the other picture is worn.
@@ -236,7 +260,7 @@ fn a_variant_is_read_once_for_all_its_occurrences() {
 		chair:make({ width = 0.6 }, { variant = 'meeting-room-4k2p' }):named('same'),
 		chair:make({ width = 0.6, height = 0.5 }):named('plain')",
     );
-    let (made, files) = project.model_with("room.luau", &Asked::default());
+    let (made, files) = project.model_with("room.kasset", &Asked::default());
     let made = made.unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(files.variants, [project.folder().root().join(FILE)]);
     let model = &made.reading.model;
@@ -254,11 +278,11 @@ fn a_variant_is_read_once_for_all_its_occurrences() {
 #[test]
 fn a_variant_around_others_is_over_theirs() {
     let project = Project::new(&[
-        ("chair.luau", CHAIR),
+        ("chair.kasset", CHAIR),
         (FILE, MEETING_ROOM),
         (
-            "pair.luau",
-            "local chair = require('./chair')
+            "pair.kasset",
+            "local chair = require('./chair.kasset')
 return ka.model({ version = 1, make = function()
 	return ka.part('pair', {
 		chair:make({}, { variant = 'meeting-room-4k2p' }):named('left'),
@@ -268,12 +292,12 @@ end })",
         ),
         (
             "kassets/variants/blue.toml",
-            "version = 1\nname = \"Blue\"\nmodel = \"pair.luau\"\n
+            "version = 1\nname = \"Blue\"\nmodel = \"pair.kasset\"\n
 [[change]]\non = { object = \"pair/left/seat\" }\ntint = \"#0000aa\"\n",
         ),
         (
-            "room.luau",
-            "local pair = require('./pair')
+            "room.kasset",
+            "local pair = require('./pair.kasset')
 return ka.model({ version = 1, make = function()
 	return ka.part('room', { pair:make({}, { variant = 'blue' }):named('here') })
 end })",
@@ -290,14 +314,14 @@ end })",
 #[test]
 fn a_variant_that_is_not_there_is_waited_for() {
     let project = room("chair:make({}, { variant = 'other' })");
-    let (made, files) = project.model_with("room.luau", &Asked::default());
+    let (made, files) = project.model_with("room.kasset", &Asked::default());
     assert!(made.is_err());
     assert_eq!(files.missing, [project.folder().root().join(OTHER)]);
     assert_eq!(files.variants, [] as [std::path::PathBuf; 0]);
     // A name is one of a file of that folder, and leads nowhere else.
     for name in ["../variants/meeting-room-4k2p", "/etc/hostname", "", ".."] {
         let project = room(&format!("chair:make({{}}, {{ variant = '{name}' }})"));
-        let (made, files) = project.model_with("room.luau", &Asked::default());
+        let (made, files) = project.model_with("room.kasset", &Asked::default());
         assert!(made.is_err(), "{name}");
         assert!(
             files.variants.is_empty() && files.missing.is_empty(),
@@ -314,9 +338,9 @@ fn a_variant_behind_a_link_is_not_read() {
     fs::write(&away, variant("")).unwrap();
     let link = project.folder().root().join(OTHER);
     std::os::unix::fs::symlink(&away, link).unwrap();
-    let error = project.model("room.luau").unwrap_err();
+    let error = project.model("room.kasset").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::Unreadable, "{error}");
-    let start = "the variant \"other\" of chair.luau: ";
+    let start = "the variant \"other\" of chair.kasset: ";
     assert!(error.what.starts_with(start), "{error}");
     let root = project.folder().root().display().to_string();
     assert!(!error.what.contains(&root), "{error}");
@@ -336,7 +360,7 @@ end)()"
             let file = format!("kassets/variants/v{i}.toml");
             project.write(&file, variant("").as_bytes());
         }
-        project.model("room.luau")
+        project.model("room.kasset")
     };
     assert!(places(100).is_ok());
     let error = places(101).unwrap_err();
@@ -346,20 +370,20 @@ end)()"
 /// What a hall of so many times this model, each under the variant that says this, ends with.
 fn hall(times: usize, many: &str, says: &str) -> Result<Made, ScriptError> {
     let hall = format!(
-        "local many = require('./many')
+        "local many = require('./many.kasset')
 return ka.model({{ version = 1, make = function()
 	local all = {{}}
 	for i = 1, {times} do table.insert(all, many:make({{}}, {{ variant = 'dusty' }}):named('m' .. i)) end
 	return ka.part('hall', all)
 end }})"
     );
-    let says = format!("version = 1\nname = \"Dusty\"\nmodel = \"many.luau\"\n\n{says}");
+    let says = format!("version = 1\nname = \"Dusty\"\nmodel = \"many.kasset\"\n\n{says}");
     let project = Project::new(&[
-        ("hall.luau", &hall),
-        ("many.luau", many),
+        ("hall.kasset", &hall),
+        ("many.kasset", many),
         ("kassets/variants/dusty.toml", &says),
     ]);
-    project.model("hall.luau")
+    project.model("hall.kasset")
 }
 
 fn assert_too_many(ended: Result<Made, ScriptError>) {
