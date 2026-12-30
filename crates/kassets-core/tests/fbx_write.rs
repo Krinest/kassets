@@ -1619,8 +1619,8 @@ fn the_fbx_clip_read_again_is_what_is_noted() {
     let base = &scene.nodes[node(&scene, "base")];
     assert!(ufbx::find_anim_props(layer, &base.element).is_empty());
 
-    // In the space of the model: each corner of each box where the noting puts it, within what it
-    // allows, at the moments, between them, before and after.
+    // In the space of the model: each corner of each box where the noting puts it, to a tenth of a
+    // millimetre and what 32 bits lose, at the moments, between them, before and after.
     let corners_of = |mesh: &Mesh| -> Vec<Vec3> {
         let bounds = mesh.bounds().unwrap();
         let (min, max) = (bounds.min, bounds.max);
@@ -1651,9 +1651,39 @@ fn the_fbx_clip_read_again_is_what_is_noted() {
                 let found = read.transform_point3(corner.as_dvec3() * 100.0) / 100.0;
                 let far = wanted.distance(found);
                 worst = worst.max(far);
-                assert!(far <= 1e-3, "{} at {seconds} s: {far} m", part.name);
+                assert!(far <= 1.5e-4, "{} at {seconds} s: {far} m", part.name);
             }
         }
     }
     println!("at most {worst} m from what is noted");
+}
+
+/// A kilometre away, the last bits of a turn alone are a tenth of a millimetre: they ask for no key.
+#[test]
+fn a_very_long_part_that_turns_takes_no_more_keys() {
+    let way: Way = |t| Mat4::from_rotation_y(-t * std::f32::consts::FRAC_PI_2);
+    let mut model = Model::default();
+    model.meshes.push(boxed("boom", [2000.0, 1.0, 1.0]));
+    model.parts.push(Part {
+        name: "boom".into(),
+        rank: 1,
+        parent: None,
+        local: Mat4::IDENTITY,
+        world: Mat4::IDENTITY,
+        mesh: Some(0),
+        volume: None,
+    });
+    let clip = Clip {
+        name: "go".into(),
+        noted: noted(&[(0, way)], 5, 2.0),
+    };
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("boom.fbx");
+    fbx::write_beside(&model, &path, false, Volumes::Points, &[], &[clip]).unwrap();
+    let scene = scene_of(&path);
+    let boom = &scene.nodes[node(&scene, "boom")];
+    let layer = &scene.anim_stacks[0].layers[0];
+    let turned = ufbx::find_anim_prop(layer, &boom.element, "Lcl Rotation").unwrap();
+    let curve = turned.anim_value.curves[1].as_ref().unwrap();
+    assert_eq!(curve.keyframes.len(), 5);
 }
