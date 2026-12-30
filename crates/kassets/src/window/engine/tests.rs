@@ -42,6 +42,7 @@ fn left(id: &str, name: &str, source: &str, wanted: Wanted) -> Left {
         source: source.into(),
         variant: None,
         wanted,
+        needed_by: Vec::new(),
     }
 }
 
@@ -238,6 +239,85 @@ fn a_model_that_is_never_made_stops_what_needs_it() {
 }
 
 #[test]
+fn what_only_a_stopped_model_places_says_so() {
+    let mut plan = stopped();
+    let mut hinge = left(
+        "gates/hinge",
+        "hinge",
+        "gates/hinge.kasset",
+        Wanted::OnDemand,
+    );
+    let needer = |id: &str, name: &str| Needer {
+        id: id.into(),
+        name: name.into(),
+        source: "gates/leaf.kasset".into(),
+    };
+    // The second one is not made either: the page has it without its settings.
+    hinge.needed_by = vec![
+        needer("gates/leaf", "leaf"),
+        needer("parts/crate#wide=2", "crate 2.00 m"),
+    ];
+    plan.left.push(hinge);
+    let line =
+        "gates/hinge | On demand, and only what is stopped places it: leaf and crate 2.00 m | ";
+    let said = said(&lines(&plan, false));
+    assert!(said.contains(&line.to_owned()), "{said:?}");
+    let to = |name: &'static str, id: &'static str| Link::To {
+        name: name.into(),
+        id: id.into(),
+    };
+    assert_eq!(
+        about(&plan, "gates/hinge").unwrap().links,
+        [
+            Link::Heading("Placed by"),
+            to("leaf", "gates/leaf"),
+            to("crate 2.00 m", "parts/crate"),
+        ]
+    );
+}
+
+#[test]
+fn with_no_model_asked_for_nothing_is_said_to_be_written() {
+    let plan = Plan {
+        left: yards().left,
+        ..plan_of(Vec::new())
+    };
+    let said = "No model is asked for: nothing will be written";
+    assert_eq!(summary(&plan), said);
+    assert!(count(&plan).is_empty() && !plan.is_same());
+}
+
+#[test]
+fn what_is_said_of_the_outputs_may_change_alone() {
+    let mut plan = written(yards());
+    plan.is_index_same = false;
+    let said = "8 the same, what is said of them changed";
+    assert_eq!((summary(&plan).as_str(), plan.is_same()), (said, false));
+}
+
+#[test]
+fn a_word_taken_back_from_a_folder_leaves_where_the_project_is() {
+    let project = tempfile::tempdir().unwrap();
+    let (rules, parts) = (
+        project.path().join("kassets.toml"),
+        project.path().join("parts"),
+    );
+    std::fs::create_dir(&parts).unwrap();
+    std::fs::write(parts.join("lamp.kasset"), "").unwrap();
+    std::fs::write(&rules, "").unwrap();
+    // The window is opened on the folder of the parts.
+    let opened = Folder::open(&parts).unwrap();
+    let lamp = On {
+        source: "parts/lamp.kasset".into(),
+        variant: None,
+    };
+    want(&opened, &lamp, ALWAYS).unwrap();
+    assert!(std::fs::read_to_string(&rules).unwrap().contains("always"));
+    want(&opened, &lamp, ON_DEMAND).unwrap();
+    assert_eq!(std::fs::read_to_string(&rules).unwrap(), "");
+}
+
+#[test]
 fn two_that_part_and_two_that_become_one_are_said() {
     let mut plan = yards();
     let high = "parts/lamp#high=3";
@@ -275,6 +355,7 @@ fn two_that_part_and_two_that_become_one_are_said() {
 fn what_nobody_asks_for_any_more_is_said() {
     let mut plan = written(yards());
     plan.gone = vec!["parts/slab#long=12,wide=4".into(), "trials/bridge".into()];
+    plan.is_index_same = false;
     assert_eq!(summary(&plan), "8 the same, 2 no longer asked for");
     assert!(!plan.is_same());
     let said = said(&lines(&plan, false));
@@ -357,6 +438,7 @@ fn a_word_that_cannot_be_said_says_why() {
 fn what_changed_or_is_lost_beside_the_outputs_is_said() {
     let mut plan = written(yards());
     plan.worn = vec!["oak".into()];
+    plan.is_index_same = false;
     plan.lost = vec!["yard.kasset: its numbers for the engine are not in a build".into()];
     let said = "8 the same, 1 material or picture changed";
     assert_eq!((summary(&plan).as_str(), plan.is_same()), (said, false));

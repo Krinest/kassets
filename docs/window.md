@@ -269,7 +269,8 @@ and of the picture. The window shows it and adds nothing to it.
   file for a variant. The build is written by the button alone.
 - **What is to write comes first**, the new ones then those that changed. Those that nobody asks for any more come next:
   they leave the build, and their files in the engine stay. Those that are the same are only counted, unless there is
-  nothing else to see. What is not made is last, with its reason.
+  nothing else to see. What is not made is last, with its reason: one that only what is stopped places says so, and
+  leads to it.
 - **Each line says why it is there**: `Always`, or what places it by its name to read. Its identity is under its name.
 - **The word is of a model, whatever its settings**, and the panel says so for one that is made with some. A variant
   has its own.
@@ -285,8 +286,9 @@ and of the picture. The window shows it and adds nothing to it.
   gets with what places it, and any word of a model that stays in the script of another one.
 - What the build does not say as the models do is said over the lines, as the command says it. A material or a picture
   that changed is in the first line of the page: the outputs that wear it may be the same, and there is something to
-  export.
-- With no model asked for, `Export` is off even when there was a build: it stays as it was.
+  export. So it is when only what is said of the outputs changed, as why one is there.
+- With no model asked for, the first line says that nothing will be written, and `Export` is off even when there was a
+  build: it stays as it was, and nothing is said to leave it.
 
 **Making the plan runs the scripts**, away from the window, and the page says that it goes on. It is made when the page
 is seen, and again when a file of the project changes while it is; otherwise it waits for the page. The one that is there
@@ -296,7 +298,7 @@ its end.
 
 A project whose scripts nobody allowed has no plan: `Run them` is the yes for the
 [whole project](scripts.md#when-it-runs), as anywhere else. When the plan cannot be made, the page says why, with the
-script and its line, and `Try again`.
+script and its line, and `Try again`. So it is when the folder of the build holds something else, or has a link in it.
 
 The keys of the models and of the picture do nothing there. Ctrl F, a new script, and what the menu of a category opens
 bring the models back.

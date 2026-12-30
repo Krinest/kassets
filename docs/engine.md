@@ -38,9 +38,11 @@ Each model, and each of its variants, says one of three things. It is said by a 
 - **A file, a GLB or an FBX, is made with what places it**: it may be `never`, and not `always`. A model that stays in the
   script of another one, or that a helper gives, has no line: it is made with what places it.
 - **A `never` that something needs stops all**, and nothing is written. The refusal says both, and the command that lets
-  the model be made. What is never made, and is placed only by something that is not made, stops nothing.
+  the model be made. One that is placed only by what is stopped is said with it, when it is never made either: the two
+  commands are there at once. What is never made, and is placed only by something that nobody asks for, stops nothing.
 - **Nothing is written either when no model is asked for**, or when one that is always made is not there any more, has a
-  script that fails, or when the file of a variant is not understood: the build of before stays.
+  script that fails, or when the file of a variant is not understood: the build of before stays. The plan says it too,
+  and takes nothing from that build.
 
 ### The plan
 
@@ -61,17 +63,24 @@ kassets/build: 1 new, 1 changed, 2 the same, 1 not asked for any more
 
 - **It writes nothing**, nowhere. The scripts of what is always made are run, as a build does: the project is to be
   [trusted](cli.md#trust).
+- **It is refused where the build would be**, with the same words and the same code: when [the folder](#where) holds
+  something else than a build, or has a link in it.
 - **Each output has its reason**: `always`, or what places it, by its name to read.
 - **New, changed or the same** is told by `content`, in the `index.json` of the last build. It is so of what the
   output holds itself: a yard is the same when the lamp that it places has changed. After a build that was stopped, what
   it names is changed, as its files may be of two builds. With no index, or one of another version, all is new.
 - **The materials and the pictures that changed are said apart**: an output that wears a picture is the same when
   that picture is painted again, and the build still writes it.
+- **When only what the index says of the outputs changed, it is said too**: a lamp that a yard places, and that is now
+  always made, is the same, and the build still writes `index.json`. So it is after another version of Kassets.
 - **Two that shared an output and part, or two that become one, are said, with who goes where.** What places them is
   followed by its nodes, which keep their identities, against the descriptions of the last build. Another model in the
-  place of the first is none of these. After a build that was stopped, nothing is said of it.
-- **What nobody asks for any more is said**: it leaves the build. An adapter never takes its files away by itself.
-- What is not made is at the end, by the identity that its path gives: its script is not run, and may write another one.
+  place of the first is none of these, even when one script holds the two. After a build that was stopped, nothing is
+  said of it.
+- **What nobody asks for any more is said**: it leaves the build. An adapter never takes its files away by itself. When
+  no model at all is asked for, nothing leaves: the build is refused.
+- What is not made is at the end, by the identity that its path gives: its script may write another one. Its reason is
+  `never`, that nothing places it, or that only what is stopped does, with the names of that.
 
 ## Where
 

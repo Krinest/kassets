@@ -3,8 +3,8 @@
 
 use super::scripts::{a_box, scripts, trusted};
 use super::*;
-use crate::window::engine::Told;
 use crate::window::engine::tests::{many, plan_of, stopped, yards};
+use crate::window::engine::{Told, written};
 use kassets_core::engine::plan::Plan;
 
 const ENTRY: &str = "column-engine";
@@ -175,11 +175,12 @@ fn a_never_that_something_needs_holds_the_export_back(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn what_nobody_asks_for_any_more_is_on_the_page(cx: &mut TestAppContext) {
-    let mut plan = plan_of(Vec::new());
-    plan.gone = vec!["trials/bridge".into()];
+    let mut plan = written(yards());
+    plan.gone = vec!["trials/hut".into()];
+    plan.is_index_same = false;
     let mut bench = on(plan, cx);
-    assert_eq!(bench.label("engine-state-trials/bridge"), "Not asked for");
-    bench.click("output-trials/bridge");
+    assert_eq!(bench.label("engine-state-trials/hut"), "Not asked for");
+    bench.click("output-trials/hut");
     let becomes = bench.label("engine-becomes");
     assert!(becomes.starts_with("It was made before"), "{becomes}");
     // Its model is not known: there is no word to say.
@@ -188,6 +189,47 @@ fn what_nobody_asks_for_any_more_is_on_the_page(cx: &mut TestAppContext) {
         (bench.label(EXPORT), bench.waits()),
         ("Export".into(), String::new())
     );
+}
+
+#[gpui_kit::test]
+fn with_no_model_asked_for_nothing_is_said_to_be_written(cx: &mut TestAppContext) {
+    let mut bench = on(plan_of(Vec::new()), cx);
+    let said = "No model is asked for: nothing will be written";
+    assert_eq!(bench.label(SAID), said);
+    assert!(bench.sees("engine-unasked"));
+    bench.click(EXPORT);
+    assert!(!bench.is_planning());
+}
+
+#[gpui_kit::test]
+fn what_is_said_of_the_outputs_alone_can_be_exported(cx: &mut TestAppContext) {
+    let mut plan = written(yards());
+    plan.is_index_same = false;
+    let mut bench = on(plan, cx);
+    let said = "8 the same, what is said of them changed";
+    assert_eq!(bench.label(SAID), said);
+    bench.click(EXPORT);
+    assert!(bench.is_planning());
+}
+
+#[gpui_kit::test]
+fn a_folder_that_the_build_refuses_gives_no_plan(cx: &mut TestAppContext) {
+    let lamp = a_box("1");
+    let (mut bench, folder) = trusted(&[("lamp.kasset", &*lamp), ("yard.kasset", YARD)], cx);
+    bench.wait("the lamp", |bench| bench.shown().is_some());
+    let mine = folder.join("kassets/build/mine.txt");
+    fs::create_dir_all(mine.parent().unwrap()).unwrap();
+    fs::write(&mine, "mine").unwrap();
+    thread::sleep(Duration::from_millis(50));
+    bench.click(ENTRY);
+    bench.until("the refusal", |bench| bench.sees("engine-failed"));
+    bench.click(EXPORT);
+    assert!(!bench.is_planning());
+
+    // It is taken away by hand: the plan is there again.
+    fs::remove_file(&mine).unwrap();
+    bench.click("engine-again");
+    bench.until_planned("No model is asked for");
 }
 
 #[gpui_kit::test]

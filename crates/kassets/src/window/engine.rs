@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use gpui_kit::SharedString;
-use kassets_core::engine::plan::{self, Plan, Planned, State, Wanted, Why};
+use kassets_core::engine::plan::{self, Needer, Plan, Planned, State, Wanted, Why};
 use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
 use kassets_core::{Folder, project, refusal};
@@ -157,13 +157,13 @@ fn work(folder: &Folder, scripts: &Scripts, is_build: bool) -> Told {
 
 /// Writes one of the three words where the project says it: for the background.
 pub fn want(folder: &Folder, on: &On, to: usize) -> Result<(), String> {
-    let project = project::open(folder).map_err(|error| refusal(&error))?;
     let to = match to {
         ALWAYS => Wanted::Always,
         NEVER => Wanted::Never,
         _ => Wanted::OnDemand,
     };
-    plan::want(&project, &on.source, on.variant.as_deref(), to).map_err(|error| error.to_string())
+    let done = plan::want(folder, &on.source, on.variant.as_deref(), to);
+    done.map(drop).map_err(|error| error.to_string())
 }
 
 /// What a word is said of: a model, or one of its variants.
@@ -293,6 +293,10 @@ fn names_of(plan: &Plan) -> HashMap<&str, &str> {
         .collect()
 }
 
+fn names_to_read(needers: &[Needer]) -> Vec<String> {
+    needers.iter().map(|it| it.name.clone()).collect()
+}
+
 fn why(output: &Planned, names: &HashMap<&str, &str>) -> SharedString {
     match &output.why {
         Why::PlacedBy(names) => format!("Placed by {}", list(names)).into(),
@@ -330,11 +334,6 @@ pub fn to_write(plan: &Plan) -> usize {
     plan.outputs.iter().filter(|it| !is_same(it)).count()
 }
 
-/// Nobody asks for a model, and there is nothing else to say.
-pub fn is_unasked(plan: &Plan) -> bool {
-    plan.outputs.is_empty() && plan.stopped.is_empty() && plan.gone.is_empty()
-}
-
 /// What is beside the name of the page in the column.
 pub fn count(plan: &Plan) -> SharedString {
     match (plan.stopped.is_empty(), to_write(plan)) {
@@ -361,8 +360,8 @@ pub fn summary(plan: &Plan) -> String {
     if !plan.stopped.is_empty() {
         return "Stopped: nothing will be written".to_owned();
     }
-    if is_unasked(plan) {
-        return NOBODY.to_owned();
+    if plan.is_unasked() {
+        return format!("{NOBODY}: nothing will be written");
     }
     let is_new = |it: &&Planned| matches!(it.state, State::New);
     let new = plan.outputs.iter().filter(is_new).count();
@@ -378,10 +377,7 @@ pub fn summary(plan: &Plan) -> String {
     let said = [
         counted(new, "new"),
         counted(changed, "changed"),
-        Some(match plan.outputs.is_empty() {
-            true => NOBODY.to_owned(),
-            false => format!("{} the same", many(same)),
-        }),
+        Some(format!("{} the same", many(same))),
         counted(plan.gone.len(), "no longer asked for"),
         // The outputs that wear them may be the same.
         match plan.worn.len() {
@@ -389,6 +385,8 @@ pub fn summary(plan: &Plan) -> String {
             1 => Some("1 material or picture changed".to_owned()),
             worn => Some(format!("{} materials or pictures changed", many(worn))),
         },
+        plan.is_index_alone()
+            .then(|| "what is said of them changed".to_owned()),
     ];
     said.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
@@ -419,7 +417,13 @@ pub fn lines(plan: &Plan, is_open: bool) -> Vec<Line> {
             name: text(&left.name),
             why: match left.wanted {
                 Wanted::Never => "Never made".into(),
-                Wanted::Always | Wanted::OnDemand => "On demand, and nothing places it".into(),
+                Wanted::Always | Wanted::OnDemand if left.needed_by.is_empty() => {
+                    "On demand, and nothing places it".into()
+                }
+                Wanted::Always | Wanted::OnDemand => {
+                    let names = list(&names_to_read(&left.needed_by));
+                    format!("On demand, and only what is stopped places it: {names}").into()
+                }
             },
             state: "",
         })
@@ -466,7 +470,7 @@ fn name_of(plan: &Plan, id: &str) -> SharedString {
 pub fn notes(plan: &Plan) -> Vec<Note> {
     let stops = plan.stopped.iter().map(|it| {
         let name = text(&it.name);
-        let needers: Vec<String> = it.needed_by.iter().map(|it| it.name.clone()).collect();
+        let needers = names_to_read(&it.needed_by);
         let (needers, need) = match needers.len() {
             1 => (list(&needers), "needs"),
             _ => (list(&needers), "need"),
@@ -553,13 +557,21 @@ pub fn notes(plan: &Plan) -> Vec<Note> {
     stops.chain(shared).chain(lost).collect()
 }
 
+/// Whether something is said of this identity.
+fn is_known(plan: &Plan, id: &str) -> bool {
+    plan.outputs.iter().any(|it| it.id == id)
+        || plan.stopped.iter().any(|it| it.id == id)
+        || plan.left.iter().any(|it| it.id == id)
+        || plan.gone.iter().any(|it| it == id)
+}
+
 /// What is said of an output, of a model that is not made, or of what nobody asks for any more.
 pub fn about(plan: &Plan, id: &str) -> Option<About> {
     let output = plan.outputs.iter().find(|it| it.id == id);
     let stopped = plan.stopped.iter().find(|it| it.id == id);
     let left = plan.left.iter().find(|it| it.id == id);
     let is_gone = plan.gone.iter().any(|it| it == id);
-    if output.is_none() && stopped.is_none() && left.is_none() && !is_gone {
+    if !is_known(plan, id) {
         return None;
     }
     let said = of_model(plan, id);
@@ -582,10 +594,17 @@ pub fn about(plan: &Plan, id: &str) -> Option<About> {
             .iter()
             .filter(|it| it.needed_by.contains(&output.id));
         group("Places", placed.map(|it| to(&it.id)).collect());
-    } else if let Some(stopped) = stopped {
-        let needers = stopped.needed_by.iter().map(|it| Link::To {
-            name: text(&it.name),
-            id: it.id.clone().into(),
+    } else {
+        let stopped = stopped.map(|it| &it.needed_by);
+        let needers = stopped.or(left.map(|it| &it.needed_by));
+        let needers = needers.into_iter().flatten().filter_map(|it| {
+            // One that is not made is there without its settings.
+            let mut ids = [it.id.as_str(), whole_of(&it.id)].into_iter();
+            let id = ids.find(|id| is_known(plan, id))?;
+            Some(Link::To {
+                name: text(&it.name),
+                id: id.to_owned().into(),
+            })
         });
         group("Placed by", needers.collect());
     }
@@ -651,6 +670,7 @@ pub fn written(mut plan: Plan) -> Plan {
     plan.shared.clear();
     plan.gone.clear();
     plan.worn.clear();
+    plan.is_index_same = true;
     plan
 }
 

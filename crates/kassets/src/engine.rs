@@ -254,9 +254,10 @@ impl Made {
             }
         }
         let (build, lost) = making.end()?;
+        let plan = Plan::of(&place, &build, &choices);
         let plan = Plan {
             lost,
-            ..Plan::of(&place, &build, &choices)
+            ..plan.map_err(|error| refused(None, &error))?
         };
         Ok(Self { place, build, plan })
     }
@@ -270,7 +271,7 @@ impl Made {
             let why = why.collect::<Vec<_>>().join(". ");
             return Err(Failure::of_kind(Code::ModelErrors, "never_made", None, why));
         }
-        if self.plan.outputs.is_empty() {
+        if self.plan.is_unasked() {
             return Err(Failure::usage(wanted::nothing_asked(root, &self.plan)));
         }
         let written = self.place.write(&self.build);
@@ -289,8 +290,6 @@ pub fn plan_this_time(project: &Folder) -> Result<Plan, Failure> {
 }
 
 /// Writes it, with what was planned just before.
-// For the window: the command says the files of the outputs too.
-#[allow(dead_code)]
 pub fn build(project: &Folder) -> Result<(Plan, Written), Failure> {
     let made = Made::of(project, false)?;
     let written = made.write()?;

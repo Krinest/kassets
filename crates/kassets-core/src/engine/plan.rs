@@ -9,11 +9,11 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::disk::{Before, looks_of};
-use super::{Build, Output, Place};
+use super::{Build, EngineError, Output, Place};
 use crate::changes::text::TextError;
 use crate::folder::FolderError;
 use crate::made_of::key_of_file;
-use crate::project::{self, ProjectError};
+use crate::project::{self, Done, ProjectError};
 use crate::scripts::is_script;
 use crate::variants::{VARIANTS, VariantError, Variants};
 use crate::{Folder, is_model, kept};
@@ -90,15 +90,19 @@ pub struct Planned {
 /// A model or a variant that is not made: on demand and nothing places it, or never.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Left {
-    /// That of its path: its script is not run, and may say another one.
+    /// That of its path: its script may say another one.
     pub id: String,
     pub name: String,
     pub source: String,
     pub variant: Option<String>,
     pub wanted: Wanted,
+    /// What is not made itself because of what is [stopped](Plan::stopped), and places it. Empty when
+    /// nothing does.
+    pub needed_by: Vec<Needer>,
 }
 
-/// One that is never made, and that something made places.
+/// One that is never made, and that something needs: what is made, or what would be once another one is
+/// not stopped any more.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stopped {
     pub id: String,
@@ -136,22 +140,41 @@ pub struct Plan {
     /// Not empty: nothing is written.
     pub stopped: Vec<Stopped>,
     pub shared: Vec<Shared>,
-    /// The outputs of the last build that nobody asks for any more.
+    /// The outputs of the last build that nobody asks for any more. Empty when no model is asked for:
+    /// nothing is written then, and that build stays.
     pub gone: Vec<String>,
     /// The materials and the pictures of the last build that are not the same any more. An output that
     /// wears one may be the same.
     pub worn: Vec<String>,
     /// What the build does not say as the models do, one sentence each.
     pub lost: Vec<String>,
+    /// Whether the index of the last build is the one that this build would write, to the byte.
+    pub is_index_same: bool,
 }
 
 impl Plan {
-    /// Whether a build would write nothing of what the last one says.
+    /// Whether the last build is already what is asked for.
     pub fn is_same(&self) -> bool {
-        self.stopped.is_empty()
+        self.stopped.is_empty() && self.is_index_same
+    }
+
+    /// Whether no model is asked for. The build of before stays then.
+    pub fn is_unasked(&self) -> bool {
+        self.outputs.is_empty() && self.stopped.is_empty()
+    }
+
+    /// Whether a build would write something.
+    pub fn is_to_write(&self) -> bool {
+        self.stopped.is_empty() && !self.is_unasked() && !self.is_same()
+    }
+
+    /// Whether only the index is to be written: what it says of the outputs changed, and none of them did.
+    pub fn is_index_alone(&self) -> bool {
+        let is_same = |it: &Planned| it.state == State::Same;
+        self.is_to_write()
             && self.gone.is_empty()
             && self.worn.is_empty()
-            && self.outputs.iter().all(|it| it.state == State::Same)
+            && self.outputs.iter().all(is_same)
     }
 }
 
@@ -202,31 +225,17 @@ const NOT_A_SCRIPT: &str =
     "it is a file: an engine gets it with what places it, and not always by itself";
 const NOT_A_MODEL: &str = "it is not a model of the project";
 
-/// What the project of the opened folder says of a model, by its path from the root, or of a variant, by
-/// the name of its file without `.toml`.
-pub fn wanted(opened: &Folder, model: &str, variant: Option<&str>) -> Result<Wanted, ChoiceError> {
-    match variant {
-        None => {
-            let models = project::engine_models(opened)?;
-            Ok(models.get(model).copied().unwrap_or_default())
-        }
-        Some(file) => {
-            let refused = |error| ChoiceError::Variant(file_of(file), error);
-            let variants = Variants::of(opened).map_err(refused)?;
-            let variant = variants.open(file).map_err(refused)?;
-            of_variant(file, variant.engine.as_deref())
-        }
-    }
-}
-
-/// Says it, in `kassets.toml` for a model and in its file for a variant: the rest of the file stays as it is
-/// written. [`Wanted::OnDemand`] takes the line away, and may be said of a model that is gone.
+/// Says what an engine gets of a model, by its path from the root of the project, or of a variant, by the
+/// name of its file without `.toml`. It is written in `kassets.toml` for a model and in its file for a
+/// variant: the rest of the file stays as it is written. [`Wanted::OnDemand`] takes the line away, and may
+/// be said of a model that is gone. The folder is the one that somebody is in: a `kassets.toml` that alone
+/// says where its project is stays, empty.
 pub fn want(
     opened: &Folder,
     model: &str,
     variant: Option<&str>,
     wanted: Wanted,
-) -> Result<(), ChoiceError> {
+) -> Result<Done, ChoiceError> {
     let refused = |what| ChoiceError::model(model, variant, what);
     if wanted != Wanted::OnDemand {
         let path = Path::new(model);
@@ -243,8 +252,7 @@ pub fn want(
         }
     }
     let Some(file) = variant else {
-        project::want_model(opened, model, wanted)?;
-        return Ok(());
+        return Ok(project::want_model(opened, model, wanted)?);
     };
     let refused = |error| ChoiceError::Variant(file_of(file), error);
     let variants = Variants::of(opened).map_err(refused)?;
@@ -253,10 +261,11 @@ pub fn want(
         let what = "the variant is one of another model";
         return Err(ChoiceError::model(model, variant, what));
     }
-    if read.engine.as_deref() != wanted.written() {
-        variants.want(&read, wanted.written()).map_err(refused)?;
+    if read.engine.as_deref() == wanted.written() {
+        return Ok(Done::Unchanged);
     }
-    Ok(())
+    variants.want(&read, wanted.written()).map_err(refused)?;
+    Ok(Done::Written)
 }
 
 fn file_of(variant: &str) -> String {
@@ -276,6 +285,9 @@ fn of_variant(file: &str, word: Option<&str>) -> Result<Wanted, ChoiceError> {
         )
     })
 }
+
+/// By model and by variant, for those that only what is stopped keeps from being made: what places them.
+type Held<'a> = HashMap<(&'a str, Option<&'a str>), BTreeMap<&'a str, Needer>>;
 
 /// What a project says of its models and of their variants.
 #[derive(Debug)]
@@ -366,7 +378,7 @@ impl Choices {
     }
 
     /// The models and the variants that are not among those that were met.
-    fn left(&self, root: &Path, met: &HashSet<(&str, Option<&str>)>) -> Vec<Left> {
+    fn left(&self, root: &Path, met: &HashSet<(&str, Option<&str>)>, held: &Held) -> Vec<Left> {
         let scripts = self.scripts.iter().map(|it| (it.as_str(), None));
         // A file is made with what places it alone: only what is said of it is worth a line.
         let never = |wanted: &Wanted| *wanted == Wanted::Never;
@@ -389,6 +401,12 @@ impl Choices {
                 source: source.to_owned(),
                 variant: variant.map(str::to_owned),
                 wanted: self.said(source, variant),
+                needed_by: held
+                    .get(&(source, variant))
+                    .into_iter()
+                    .flat_map(BTreeMap::values)
+                    .cloned()
+                    .collect(),
             }
         });
         left.collect()
@@ -396,8 +414,10 @@ impl Choices {
 }
 
 impl Plan {
-    /// That of a build of all that is [asked for](Choices::asked), against the one that is in its place.
-    pub fn of(place: &Place, build: &Build, choices: &Choices) -> Self {
+    /// That of a build of all that is [asked for](Choices::asked), against the one that is in its place. It
+    /// is refused where the build would be, by the same error.
+    pub fn of(place: &Place, build: &Build, choices: &Choices) -> Result<Self, EngineError> {
+        place.check(build)?;
         let outputs = &build.outputs;
         let before = place.before();
         let ranks = outputs.iter().enumerate();
@@ -405,20 +425,23 @@ impl Plan {
         let wanted: Vec<Wanted> = outputs.iter().map(|it| choices.of_output(it)).collect();
 
         // Each comes after those it places: from the last one, all that places one is known before it.
-        // What is not made asks for nothing.
+        // What is not made asks for nothing, and what it places is held with it.
         let mut is_needed: Vec<bool> = outputs.iter().map(|it| it.is_asked).collect();
         let mut needed_by: Vec<Vec<usize>> = vec![Vec::new(); outputs.len()];
+        let mut held_by: Vec<Vec<usize>> = vec![Vec::new(); outputs.len()];
         for at in (0..outputs.len()).rev() {
-            if !is_needed[at] || wanted[at] == Wanted::Never {
-                continue;
-            }
+            let is_made = is_needed[at] && wanted[at] != Wanted::Never;
             for (_, placed) in &outputs[at].places {
                 let Some(&placed) = ranks.get(placed.as_str()) else {
                     continue;
                 };
-                is_needed[placed] = true;
-                if needed_by[placed].last() != Some(&at) {
-                    needed_by[placed].push(at);
+                is_needed[placed] |= is_made;
+                let by = match is_made {
+                    true => &mut needed_by[placed],
+                    false => &mut held_by[placed],
+                };
+                if by.last() != Some(&at) {
+                    by.push(at);
                 }
             }
         }
@@ -426,20 +449,33 @@ impl Plan {
         let mut plan = Self {
             folder: place.said().to_owned(),
             lost: build.lost.clone(),
+            is_index_same: place.has_index_of(build)?,
             ..Self::default()
         };
         let mut met: HashSet<(&str, Option<&str>)> = HashSet::new();
+        let mut held = Held::new();
         for (at, output) in outputs.iter().enumerate() {
-            if !is_needed[at] {
+            let is_never = wanted[at] == Wanted::Never;
+            let by = &mut needed_by[at];
+            if is_never {
+                // One that is held is needed as soon as what holds it is made: it is said at once.
+                by.append(&mut held_by[at]);
+            }
+            by.sort_by(|a, b| outputs[*a].id.cmp(&outputs[*b].id));
+            let by = by.iter().map(|at| &outputs[*at]);
+            let model = (output.source.as_str(), output.variant.as_deref());
+            if !is_needed[at] && !is_never {
+                if output.is_whole {
+                    let holding = held_by[at].iter().map(|at| &outputs[*at]);
+                    let holding = holding.map(|it| (it.id.as_str(), Needer::of(it)));
+                    held.entry(model).or_default().extend(holding);
+                }
                 continue;
             }
             if output.is_whole {
-                met.insert((output.source.as_str(), output.variant.as_deref()));
+                met.insert(model);
             }
-            let by = &mut needed_by[at];
-            by.sort_by(|a, b| outputs[*a].id.cmp(&outputs[*b].id));
-            let by = by.iter().map(|at| &outputs[*at]);
-            if wanted[at] == Wanted::Never {
+            if is_never {
                 plan.stopped.push(Stopped {
                     id: output.id.clone(),
                     name: output.name.clone(),
@@ -470,7 +506,11 @@ impl Plan {
                 state,
             });
         }
-        plan.left = choices.left(place.root(), &met);
+        plan.left = choices.left(place.root(), &met, &held);
+        if outputs.is_empty() {
+            // No model is asked for: the build is refused, and the one of before loses nothing.
+            return Ok(plan);
+        }
         // With what is stopped among them: whichever way it is settled, the others are as said.
         let gone = before
             .ids
@@ -479,7 +519,7 @@ impl Plan {
         plan.gone = gone.cloned().collect();
         plan.worn = worn(&before, build);
         plan.shared = shared(place, &before, outputs, &ranks);
-        plan
+        Ok(plan)
     }
 }
 
@@ -569,7 +609,7 @@ fn shared(
                     });
                     source
                         .as_ref()
-                        .is_some_and(|it| is_from(it, &outputs[now].source))
+                        .is_some_and(|it| is_from(it, old, &outputs[now]))
                 });
             if is_of_one {
                 let (old, now) = (old.as_str(), now.as_str());
@@ -617,13 +657,21 @@ fn shared(
     shared
 }
 
-/// Whether the source of a description is this model, by its path from the root.
-fn is_from(described: &Value, source: &str) -> bool {
+/// Whether an output of before is of the model of this one, by the source of its description and by its
+/// identity.
+fn is_from(described: &Value, old: &str, now: &Output) -> bool {
     match described["file"].as_str() {
-        Some(file) => file == source,
+        Some(file) => file == now.source,
         None => {
-            let script = Path::new(source).with_extension("");
+            let script = Path::new(&now.source).with_extension("");
+            // A script holds as many models as it wants: those that stay there are told by their names.
             described["script"].as_str() == script.to_str()
+                && (now.is_whole || model_of(old) == model_of(&now.id))
         }
     }
+}
+
+/// The identity of an output without its variant, its settings nor its mirror: see `Source::key`.
+fn model_of(id: &str) -> &str {
+    id.split(['~', '#']).next().unwrap_or(id)
 }

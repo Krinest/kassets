@@ -998,7 +998,8 @@ that is always made is not there.
 
 **`--all --plan` says what `--all --engine` would write**, and writes nothing: each output, why it is there, whether it
 is new, changed or the same, and what nobody asks for any more. See [the plan](engine.md#the-plan). The code is 1 when a
-model that is never made stops it, and 0 otherwise, whatever there is to write.
+model that is never made stops it, and 0 otherwise, whatever there is to write. What refuses the build without being in
+the plan refuses the plan with the same code: a script that fails, or a folder that holds something else than a build.
 
 ```text
 $ ka export --all --plan
@@ -1023,12 +1024,14 @@ written: kassets.toml
 | Command | |
 |---|---|
 | `set <model> always` | It is made at each `ka export --all --engine`. Only the model of a script is |
-| `set <model> on-demand` | It is made when something that is made places it, as when nothing is said: the line goes away. The model may be gone |
+| `set <model> on-demand` | It is made when something that is made places it, as when nothing is said: the line goes away. The model may be gone, or be a script whose name is not the one of a model |
 | `set <model> never` | It is not made, and what is made and places it is stopped |
 
 With `--variant <name or file>`, it is for that variant alone, and is written in its file. The project is the one that
 the model is in, [from its folder up](kassets-toml.md#from-any-folder-of-the-project), or else the current folder.
 `--folder` says another one. When nothing had to change, it says so and the code is 0. The rest of the file stays as it is.
+A `kassets.toml` that has nothing left to say is removed, and that is said, unless it alone says that the current folder
+is in a project: it then stays, empty.
 
 ## `trust`
 
@@ -1522,7 +1525,8 @@ With `--all --plan`, what the text says, and more. Nothing in it is cut:
 | Field | |
 |---|---|
 | `folder`, `project`, `lost` | The same |
-| `is_same` | Whether nothing of the last build would change |
+| `is_same` | Whether the last build is already what is asked for, its index included. `false` when something stops the build, and when no model is asked for |
+| `is_to_write` | Whether `--engine` would write something: `false` too when something stops it, and when no model is asked for |
 | `counts` | How many outputs are `new`, `changed`, `same` and `gone` |
 | `outputs` | All that the build would have, each after those it places. Without what is stopped |
 | `outputs[].id`, `name` | Its identity, and its name to read |
@@ -1533,18 +1537,18 @@ With `--all --plan`, what the text says, and more. Nothing in it is cut:
 | `outputs[].placed_by` | The names of these, when it is `needed` |
 | `outputs[].needed_by` | The identities of all that places it, sorted |
 | `outputs[].state` | `new`, `changed` or `same` |
-| `stopped` | Those that are never made and are needed: when there is one, nothing would be written. `id`, `name`, `source`, `variant`, `needed_by` (`id`, `name` and `source` of each) and `settle`, the command that lets it be made, as it is typed in a shell from the current folder |
+| `stopped` | Those that are never made and are needed, by what is made or by another one that is stopped: when there is one, nothing would be written. `id`, `name`, `source`, `variant`, `needed_by` (`id`, `name` and `source` of each) and `settle`, the command that lets it be made, as it is typed in a shell from the current folder |
 | `shared` | Outputs that part, or that become one: `before` and `now`, their identities, and `who`, pairs of what places one and of the output that it now gets |
-| `gone` | The identities of the outputs of the last build that nobody asks for any more |
+| `gone` | The identities of the outputs of the last build that nobody asks for any more. Empty when no model is asked for: that build stays |
 | `worn` | The identities of its materials and of its pictures that are not the same any more |
-| `left` | The models and the variants that are not made: `id`, `name`, `source`, `variant` and `wanted` |
+| `left` | The models and the variants that are not made: `id`, `name`, `source`, `variant`, `wanted` and `needed_by` (`id`, `name` and `source` of what places it and is not made because of what is stopped; empty when nothing does) |
 | `settle` | When no model is asked for, a command that asks for one. `null` otherwise, and when no script may be |
 
 ### `engine`
 
 | Field | |
 |---|---|
-| `action` | `written` or `unchanged` |
+| `action` | `written`, `removed` or `unchanged`. `removed` is of a `kassets.toml` that has nothing left to say |
 | `model`, `variant` | The model, from the root of the project, and the file of its variant, or `null` |
 | `wanted` | What is now said: `always`, `on_demand` or `never` |
 | `file` | The file that says it, by the folder given, or its whole path when it is not in that folder |

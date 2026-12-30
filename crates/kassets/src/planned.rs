@@ -22,8 +22,10 @@ struct Report<'a> {
     folder: &'a str,
     /// The root of the project, a whole path.
     project: String,
-    /// Whether a build would write nothing.
+    /// Whether the last build is already what is asked for.
     is_same: bool,
+    /// Whether a build would write something: not when something stops it, nor when no model is asked for.
+    is_to_write: bool,
     counts: Counts,
     /// All that the build would have, each after those it places.
     outputs: Vec<Output<'a>>,
@@ -84,6 +86,8 @@ struct Left<'a> {
     source: &'a str,
     variant: Option<String>,
     wanted: Wanted,
+    /// What places it and is not made either, because of what is stopped.
+    needed_by: &'a [Needer],
 }
 
 pub fn run(folder: Option<&Path>, trust: bool, json: bool) -> Result<Code, Failure> {
@@ -156,11 +160,13 @@ impl<'a> Report<'a> {
             source: &it.source,
             variant: file_of(it.variant.as_ref()),
             wanted: it.wanted,
+            needed_by: &it.needed_by,
         });
         Self {
             folder: &plan.folder,
             project: root.display().to_string(),
             is_same: plan.is_same(),
+            is_to_write: plan.is_to_write(),
             counts: Counts::of(plan),
             outputs: outputs.collect(),
             stopped: stopped.collect(),
@@ -169,16 +175,12 @@ impl<'a> Report<'a> {
             worn: &plan.worn,
             left: left.collect(),
             lost: &plan.lost,
-            settle: match is_empty(plan) {
+            settle: match plan.is_unasked() {
                 true => wanted::asking(root, plan),
                 false => None,
             },
         }
     }
-}
-
-fn is_empty(plan: &Plan) -> bool {
-    plan.outputs.is_empty() && plan.stopped.is_empty()
 }
 
 /// What is to be written first, then what is not.
@@ -211,7 +213,14 @@ fn text(root: &Path, plan: &Plan) -> String {
     for left in &plan.left {
         let why = match left.wanted {
             Wanted::Never => in_words(left.wanted).to_owned(),
-            _ => "on demand, and nothing places it".to_owned(),
+            _ if left.needed_by.is_empty() => "on demand, and nothing places it".to_owned(),
+            _ => {
+                let names: Vec<&str> = left.needed_by.iter().map(|it| it.name.as_str()).collect();
+                let names = listed(&names, MOST_NAMED);
+                shown(&format!(
+                    "on demand, and only what is stopped places it: {names}"
+                ))
+            }
         };
         rows.push(vec![
             "not made".to_owned(),
@@ -241,10 +250,13 @@ fn text(root: &Path, plan: &Plan) -> String {
             "what is not asked for leaves the build: its files in the engine stay".to_owned(),
         );
     }
+    if plan.is_index_alone() {
+        said.push("the outputs are the same: only what the index says of them changes".to_owned());
+    }
     for stopped in &plan.stopped {
         said.push(format!("stopped: {}", wanted::stopped(root, stopped)));
     }
-    if is_empty(plan) {
+    if plan.is_unasked() {
         said.push(wanted::nothing_asked(root, plan));
     }
     if !text.is_empty() {
@@ -267,8 +279,8 @@ fn text(root: &Path, plan: &Plan) -> String {
     ];
     let counts = counts.iter().filter(|(count, _)| *count > 0);
     let counts: Vec<String> = counts.map(|(count, of)| format!("{count} {of}")).collect();
-    let counts = match counts.is_empty() {
-        true => "no output".to_owned(),
+    let counts = match plan.is_unasked() {
+        true => "nothing is written".to_owned(),
         false => counts.join(", "),
     };
     text.push_str(&format!("{}: {counts}\n", shown(&plan.folder)));

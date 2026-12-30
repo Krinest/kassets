@@ -172,17 +172,48 @@ impl Place {
         done
     }
 
-    /// Makes the folder when it is not there. No link leads to it.
-    fn take(&self) -> Result<(), EngineError> {
+    /// Refuses a folder that this build may not take: one that is not a build and holds something, or one
+    /// that a link leads to, or that has a link where the build writes. It only reads: a plan is refused
+    /// where its build is.
+    pub(super) fn check(&self, build: &Build) -> Result<(), EngineError> {
+        self.may_be_there()?;
+        if fs::symlink_metadata(&self.whole).is_err() {
+            return Ok(());
+        }
+        // In that order: a plan has no lock, and the first file of a build that begins meanwhile says so.
+        if self.index().is_none() && !self.is_empty()? && !is_build(&self.whole) {
+            return Err(EngineError::Foreign(self.said.clone()));
+        }
+        let files = build.files.keys().map(String::as_str);
+        let mut own = [OUTPUTS, MODELS, PICTURES, INDEX].into_iter().chain(files);
+        own.try_for_each(|name| self.is_own(name))
+    }
+
+    /// Whether the index that is there is the one of this build, to the byte.
+    pub(super) fn has_index_of(&self, build: &Build) -> Result<bool, EngineError> {
+        self.holds(INDEX, &build.index)
+    }
+
+    /// Refuses a folder that cannot be made, or that a link leads to.
+    fn may_be_there(&self) -> Result<(), EngineError> {
+        let refused = |error| EngineError::Io(self.whole.clone(), error);
         let mut above = self.whole.ancestors();
         if let Some(there) = above.find(|it| fs::symlink_metadata(it).is_ok()) {
             is_no_link(there)?;
+            if !there.is_dir() {
+                return Err(refused(io::ErrorKind::NotADirectory.into()));
+            }
         }
-        let refused = |error| EngineError::Io(self.whole.clone(), error);
         // A disk that is away leaves its place: what would be made there is taken for the project.
         fs::metadata(&self.root).map_err(refused)?;
-        fs::create_dir_all(&self.whole).map_err(refused)?;
-        is_no_link(&self.whole)
+        Ok(())
+    }
+
+    /// Makes the folder when it is not there.
+    fn take(&self) -> Result<(), EngineError> {
+        self.may_be_there()?;
+        let made = fs::create_dir_all(&self.whole);
+        made.map_err(|error| EngineError::Io(self.whole.clone(), error))
     }
 
     fn put_all(
@@ -190,13 +221,8 @@ impl Place {
         build: &Build,
         mut meanwhile: impl FnMut(&str) -> io::Result<()>,
     ) -> Result<Written, EngineError> {
+        self.check(build)?;
         let before = self.index();
-        if before.is_none() && !is_build(&self.whole) && !self.is_empty()? {
-            return Err(EngineError::Foreign(self.said.clone()));
-        }
-        for folder in [OUTPUTS, MODELS, PICTURES] {
-            self.is_own(folder)?;
-        }
         self.sweep()?;
         // One that somebody wrote or changed is theirs. The index says then that the folder is a build.
         let has_ignored = fs::symlink_metadata(self.whole.join(IGNORED)).is_ok();
@@ -207,8 +233,7 @@ impl Place {
             }
         }
         let removed = self.gone(before.as_ref().map(|(index, _)| index), build);
-        let is_same =
-            changed.is_empty() && removed.is_empty() && self.holds(INDEX, &build.index)?;
+        let is_same = changed.is_empty() && removed.is_empty() && self.has_index_of(build)?;
 
         let mut written = Vec::new();
         let mut put = |name: &str, bytes: &[u8]| -> Result<(), EngineError> {

@@ -21,7 +21,6 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::engine::plan::{Plan, Wanted};
-use kassets_core::made_of::Placing;
 use kassets_render::Untrusted;
 
 use super::Library;
@@ -186,7 +185,7 @@ impl ForEngine {
             Some(plan) if !plan.stopped.is_empty() => {
                 Some("A model that is never made is needed: one of the two has to change")
             }
-            Some(plan) if plan.outputs.is_empty() => {
+            Some(plan) if plan.is_unasked() => {
                 Some("No model is asked for: the build of before stays")
             }
             Some(plan) if plan.is_same() => Some("All is as it was written"),
@@ -420,7 +419,7 @@ impl Library {
         self.see_plan();
         let head = self.engine_head(window, cx);
         let engine = &self.engine;
-        let is_unasked = engine.plan.as_ref().is_some_and(engine::is_unasked);
+        let is_unasked = engine.plan.as_ref().is_some_and(Plan::is_unasked);
         let said = if let Some(project) = engine.locked.clone() {
             Some(self.engine_locked(project, cx))
         } else if engine.failed.is_some() {
@@ -605,12 +604,12 @@ impl Library {
         let left = engine.plan.iter().flat_map(|plan| &plan.left);
         let offered = left.filter(|left| {
             let path = engine.root.join(&left.source);
-            let is_assembly = || {
+            let places_others = || {
                 let placing = self.rows.placed_of(&path);
-                placing.is_some_and(Placing::is_assembly)
+                placing.is_some_and(|it| !it.placed.is_empty())
             };
             let is_free = left.variant.is_none() && left.wanted == Wanted::OnDemand;
-            is_free && is_assembly() && self.rows.users_of(&path).is_empty()
+            is_free && places_others() && self.rows.users_of(&path).is_empty()
         });
         let offered = offered.take(2).map(|left| {
             let on = On {

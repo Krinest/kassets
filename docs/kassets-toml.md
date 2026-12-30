@@ -364,6 +364,8 @@ project: `"always"` or `"never"`. One without a line is made on demand, when som
 
 - Any other word makes the table not understood: `ka export --all` with `--plan` or `--engine` then writes nothing, and
   says the line.
+- **So does a path that is written in another form**, as `"./yard.kasset"` or `"../yard.kasset"`: it would name no model,
+  and the line would do nothing. The error says the right one when there is one.
 - **A model that is always made and that is not there is an error**, unlike a line of the other tables: the engine would
   lose it without a word. One that is moved or renamed leaves its line behind: the error says the command that takes
   it away. A line `"never"` of a model that is not there says nothing.

@@ -2,11 +2,13 @@
 //! `[engine.models]` the models that it always gets, or never.
 
 use std::collections::BTreeMap;
+use std::path::{Component, Path};
 
 use toml_edit::Value;
 
 use super::{Content, ProjectError, Values, no_place, not_understood, parsed, table_of};
 use crate::engine::plan::Wanted;
+use crate::kept;
 
 const NAME: &str = "engine";
 const TO: &str = "to";
@@ -28,6 +30,15 @@ impl Values for Own {
     }
 
     fn take(&mut self, place: &str, value: Option<&Value>) -> Result<(), String> {
+        // A line that names no model would do nothing, and no command would find it.
+        if kept::inside(place).as_deref() != Some(place) {
+            return Err(match from_root(place) {
+                Some(right) => format!("the path \"{place}\" is to be written \"{right}\""),
+                None => format!(
+                    "\"{place}\" is no path of the project: a model is written from its root, as \"parts/lamp.kasset\""
+                ),
+            });
+        }
         let wanted = value.and_then(Value::as_str).and_then(Wanted::of_written);
         let wanted = wanted.ok_or_else(|| {
             format!("what an engine gets of \"{place}\" is neither \"always\" nor \"never\"")
@@ -35,6 +46,22 @@ impl Values for Own {
         self.insert(place.to_owned(), wanted);
         Ok(())
     }
+}
+
+/// A path as Kassets writes it, without the steps that lead nowhere. None when it leaves the project.
+fn from_root(written: &str) -> Option<String> {
+    let mut steps = Vec::new();
+    for step in Path::new(written).components() {
+        match step {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                steps.pop()?;
+            }
+            Component::Normal(name) => steps.push(name.to_str()?),
+            Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    (!steps.is_empty()).then(|| steps.join("/"))
 }
 
 fn content(text: &str) -> Result<Content<Own>, ProjectError> {
@@ -133,6 +160,26 @@ mod tests {
         ] {
             let error = models(text).expect_err(text).to_string();
             assert!(error.contains(line), "{text}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_path_that_is_not_as_kassets_writes_it_is_refused_with_the_right_one() {
+        for (written, right) in [
+            ("./lamp.kasset", "written \"lamp.kasset\""),
+            ("parts//lamp.kasset", "written \"parts/lamp.kasset\""),
+            ("parts/../lamp.kasset", "written \"lamp.kasset\""),
+            ("../x.kasset", "no path of the project"),
+            ("/yard/lamp.kasset", "no path of the project"),
+            ("", "no path of the project"),
+        ] {
+            let text = format!(
+                "[engine.models]\n\"yard.kasset\" = \"always\"\n\"{written}\" = \"never\"\n"
+            );
+            let error = models(&text).expect_err(&text).to_string();
+            assert!(error.contains("line 3") && error.contains(right), "{error}");
+            // No word is written beside it.
+            changed(&text, "lamp.kasset", Wanted::Always).expect_err(&text);
         }
     }
 

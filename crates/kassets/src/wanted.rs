@@ -7,12 +7,12 @@ use std::{env, fs, io};
 use clap::{Args, Subcommand, ValueEnum};
 use kassets_core::Folder;
 use kassets_core::engine::plan::{self, ChoiceError, Plan, Stopped, Wanted};
-use kassets_core::project;
+use kassets_core::project::{self, Done};
 use kassets_core::scripts::is_script;
 use kassets_core::variants::{VARIANTS, VariantError};
 use serde::Serialize;
 
-use crate::categories::{by_folder, failed};
+use crate::categories::{action, by_folder, failed};
 use crate::inspect::not_misnamed;
 use crate::named::{ENDING, typed, word};
 use crate::output::{self, Code, Failure, shown};
@@ -67,14 +67,15 @@ impl From<Word> for Wanted {
 
 #[derive(Serialize)]
 struct Report {
-    /// `written` or `unchanged`.
+    /// `written`, `removed` or `unchanged`.
     action: &'static str,
     /// From the root of the project.
     model: String,
     /// The name of its file.
     variant: Option<String>,
     wanted: Wanted,
-    /// The file that says it, by the folder given, or its whole path when it is not in that folder.
+    /// The file that says it, or that said it when it is removed: by the folder given, or its whole path
+    /// when it is not in that folder.
     file: String,
 }
 
@@ -94,14 +95,20 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         real => real,
     };
     let real = real.map_err(|error| Failure::unreadable(model, error.to_string()))?;
-    not_misnamed(model)?;
-    let folder = match options.folder {
-        Some(_) => current.clone(),
-        None => match around(&real) {
-            Some(root) => Folder::open(&root)
-                .map_err(|error| Failure::unreadable(&root, error.to_string()))?,
-            None => current.clone(),
-        },
+    if wanted != Wanted::OnDemand {
+        // A line that was written by hand for such a file may still be taken away.
+        not_misnamed(model)?;
+    }
+    let found = match options.folder {
+        Some(_) => None,
+        None => around(&real),
+    };
+    let folder = match found {
+        // The folder one is in is kept: `kassets.toml` stays, empty, when it says alone where the project is.
+        Some(root) if root != project::root_of(&current) => {
+            Folder::open(&root).map_err(|error| Failure::unreadable(&root, error.to_string()))?
+        }
+        _ => current.clone(),
     };
     let source = real.strip_prefix(project::root_of(&folder)).ok();
     let source = source.and_then(Path::to_str).ok_or_else(|| {
@@ -115,10 +122,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     };
     let variant = variant.as_deref();
 
-    // A word that is not understood in the file of a variant is no reason to keep it.
-    let before = plan::wanted(&folder, source, variant).ok();
-    plan::want(&folder, source, variant, wanted).map_err(|error| refused(&error))?;
-    let is_changed = before != Some(wanted);
+    // Before it is written: the file may say alone where the project is.
     let file = match variant {
         Some(file) => {
             let file = format!("{VARIANTS}/{file}{ENDING}");
@@ -126,11 +130,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         }
         None => project::file_of(&folder),
     };
+    let done = plan::want(&folder, source, variant, wanted).map_err(|error| refused(&error))?;
     let file = by_folder(file, &current, options.folder.as_deref());
     let file = file.to_string_lossy().into_owned();
     if json {
         let report = Report {
-            action: if is_changed { "written" } else { "unchanged" },
+            action: action(done),
             model: source.to_owned(),
             variant: variant.map(|file| format!("{file}{ENDING}")),
             wanted,
@@ -138,19 +143,17 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         };
         return Ok(output::print_document(&report, Code::Done));
     }
-    if !is_changed {
-        return Ok(output::print("nothing to change\n", Code::Done));
-    }
+    let file = shown(&file);
+    let end = match done {
+        Done::Unchanged => return Ok(output::print("nothing to change\n", Code::Done)),
+        Done::Written => format!("written: {file}\n"),
+        Done::Removed => format!("removed: {file}, it had nothing left to say\n"),
+    };
     let of = match variant {
         Some(file) => format!("{source}, {file}{ENDING}"),
         None => source.to_owned(),
     };
-    let line = format!(
-        "{}: {}\nwritten: {}\n",
-        shown(&of),
-        in_words(wanted),
-        shown(&file)
-    );
+    let line = format!("{}: {}\n{end}", shown(&of), in_words(wanted));
     Ok(output::print(&line, Code::Done))
 }
 
@@ -258,10 +261,11 @@ pub fn nothing_asked(root: &Path, plan: &Plan) -> String {
     match asking(root, plan) {
         Some(command) => {
             format!(
-                "no model is asked for. Say it of those that an engine always gets: `{command}`"
+                "no model is asked for: nothing is written. Say it of those that an engine always gets: `{command}`"
             )
         }
-        None => "no model is asked for, and no script of the project may be".to_owned(),
+        None => "no model is asked for, and no script of the project may be: nothing is written"
+            .to_owned(),
     }
 }
 

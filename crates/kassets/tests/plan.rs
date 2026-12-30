@@ -712,3 +712,275 @@ fn what_cannot_be_made_is_said_and_nothing_is_written() {
     assert_eq!(refused(1)["kind"], "not_trusted");
     ended(&workshop.run(&["export", "--all", "--plan", "--trust"]), 0);
 }
+
+#[test]
+fn a_word_taken_back_from_a_folder_leaves_where_the_project_is() {
+    let lamp = part("lamp", "high", "3");
+    let workshop = Workshop::with(&[("parts/lamp.kasset", &lamp)]);
+    let project = || {
+        let output = workshop.run_from("parts", &["export", "--all", "--plan", "--json"]);
+        ended(&output, 0);
+        document(&output)["project"].clone()
+    };
+    let set = |folder: &str, model: &str, word: &str| {
+        let output = workshop.run_from(folder, &["engine", "set", model, word, "--json"]);
+        ended(&output, 0);
+        document(&output)
+    };
+    // Nothing else than the file says that the parts are in a project.
+    let before = project();
+    set("parts", "lamp.kasset", "always");
+    let said = set("parts", "lamp.kasset", "on-demand");
+    assert_eq!(said["action"], "written");
+    assert_eq!(workshop.read("kassets.toml"), "");
+    assert_eq!(project(), before);
+    let said = set("parts", "lamp.kasset", "on-demand");
+    assert_eq!(said["action"], "unchanged");
+
+    // From its root, the file is of no use once it is empty: it goes, and that is what is said.
+    let model = "parts/lamp.kasset";
+    set("", model, "always");
+    let said = set("", model, "on-demand");
+    assert_eq!(said["action"], "removed");
+    assert_eq!(said["file"], "kassets.toml");
+    assert!(!workshop.at("kassets.toml").exists());
+    workshop.says(model, "always");
+    let output = workshop.run(&["engine", "set", model, "on-demand"]);
+    let said = text(&output.stdout);
+    assert!(said.contains("\nremoved: kassets.toml"), "{said}");
+}
+
+#[test]
+fn with_no_model_asked_for_the_plan_takes_nothing_from_the_build() {
+    let workshop = Workshop::with(&[
+        (
+            "yard.kasset",
+            &placing("yard", &[("lamp", "parts/lamp.kasset", "")]),
+        ),
+        ("parts/lamp.kasset", &part("lamp", "high", "3")),
+    ]);
+    workshop.says("yard.kasset", "always");
+    workshop.builds();
+    workshop.says("yard.kasset", "on-demand");
+    let plan = workshop.plan(0);
+    assert_eq!(plan["gone"], json!([]));
+    assert_eq!(plan["counts"]["gone"], 0);
+    assert_eq!(plan["is_to_write"], false);
+    let said = text(&workshop.run(&["export", "--all", "--plan"]).stdout);
+    assert!(
+        said.contains("no model is asked for: nothing is written"),
+        "{said}"
+    );
+    assert!(
+        said.ends_with("kassets/build: nothing is written\n"),
+        "{said}"
+    );
+    assert!(!said.contains("leaves the build"), "{said}");
+    // It is so: the build of before stays.
+    let before = workshop.files();
+    ended(&workshop.run(&["export", "--all", "--engine"]), 2);
+    assert!(workshop.files() == before);
+}
+
+#[test]
+fn a_folder_that_the_build_refuses_is_refused_by_the_plan() {
+    let workshop = Workshop::with(&[
+        (
+            "yard.kasset",
+            &placing("yard", &[("lamp", "parts/lamp.kasset", "")]),
+        ),
+        ("parts/lamp.kasset", &part("lamp", "high", "3")),
+        ("kassets/build/mine.txt", "mine"),
+    ]);
+    workshop.says("yard.kasset", "always");
+    let refused = |code: i32| {
+        let before = workshop.files();
+        let [planned, built] = ["--plan", "--engine"].map(|what| {
+            let output = workshop.run(&["export", "--all", what, "--json"]);
+            ended(&output, code);
+            document(&output)["error"].clone()
+        });
+        assert_eq!(planned, built);
+        assert!(workshop.files() == before);
+        planned["message"].as_str().unwrap().to_owned()
+    };
+    let said = refused(2);
+    assert!(said.contains("holds no build of Kassets"), "{said}");
+    fs::remove_file(workshop.at("kassets/build/mine.txt")).unwrap();
+    workshop.builds();
+
+    // A link in it, for one file then for a folder.
+    let link = |name: &str| {
+        let path = workshop.at(BUILD).join(name);
+        let away = workshop.at("away");
+        fs::rename(&path, &away).unwrap();
+        std::os::unix::fs::symlink(&away, &path).unwrap();
+        let said = refused(3);
+        assert!(said.contains("is a link"), "{said}");
+        fs::remove_file(&path).unwrap();
+        fs::rename(&away, &path).unwrap();
+    };
+    link("outputs/yard.json");
+    link("outputs");
+    assert_eq!(workshop.plan(0)["is_same"], true);
+}
+
+#[test]
+fn two_models_that_one_script_holds_do_not_part() {
+    // The left and the right of a yard, which have both a bar.
+    let yard = |bar: &str| {
+        format!(
+            "\
+local post = ka.model({{ version = 1,
+	settings = {{ ka.length('high', 2, {{ min = 1, max = 20 }}) }},
+	make = function(s) return ka.part('post', {{ ka.box(1, s.high, 1) }}) end,
+}})
+local rail = ka.model({{ version = 1, make = function()
+	return ka.part('rail', {{ ka.box(3, 1, 1) }})
+end }})
+local left = ka.model({{ version = 1, make = function()
+	return ka.part('left', {{ post:make():named('bar') }})
+end }})
+local right = ka.model({{ version = 1, make = function()
+	return ka.part('right', {{ {bar}:named('bar') }})
+end }})
+return ka.model({{ version = 1, make = function()
+	return ka.part('yard', {{ left:make(), right:make():move(9, 0, 0) }})
+end }})
+"
+        )
+    };
+    let workshop = Workshop::with(&[("yard.kasset", &yard("post:make()"))]);
+    workshop.says("yard.kasset", "always");
+    workshop.builds();
+    workshop.put("yard.kasset", yard("rail:make()"));
+    let plan = workshop.plan(0);
+    assert_eq!(of(&plan["outputs"], "yard:rail")["state"], "new");
+    assert_eq!(plan["shared"], json!([]));
+
+    // The same model with another setting does part.
+    workshop.put("yard.kasset", yard("post:make({ high = 3 })"));
+    let parted = json!([{
+        "before": ["yard:post"],
+        "now": ["yard:post", "yard:post#high=3"],
+        "who": [["yard:left", "yard:post"], ["yard:right", "yard:post#high=3"]],
+    }]);
+    assert_eq!(workshop.plan(0)["shared"], parted);
+}
+
+#[test]
+fn a_path_that_is_written_in_another_form_is_refused_with_the_right_one() {
+    let workshop = Workshop::with(&[("lamp.kasset", &part("lamp", "high", "3"))]);
+    for (line, right) in [
+        (
+            "\"./lamp.kasset\" = \"never\"",
+            "is to be written \"lamp.kasset\"",
+        ),
+        ("\"../x.kasset\" = \"always\"", "from its root"),
+    ] {
+        let rules = format!("[engine.models]\n{line}\n");
+        workshop.put("kassets.toml", &rules);
+        for args in [
+            &["export", "--all", "--plan"][..],
+            &["export", "--all", "--engine"],
+            &["engine", "set", "lamp.kasset", "on-demand"],
+        ] {
+            let output = workshop.run(args);
+            ended(&output, 3);
+            let said = text(&output.stderr);
+            assert!(said.contains("line 2") && said.contains(right), "{said}");
+        }
+        assert_eq!(workshop.read("kassets.toml"), rules);
+    }
+}
+
+#[test]
+fn what_only_a_stopped_model_places_says_so_and_stops_at_once_when_it_is_never_made() {
+    let lamp = "parts/lamp.kasset";
+    let workshop = Workshop::with(&[
+        (
+            "yard.kasset",
+            &placing("yard", &[("gate", "gate.kasset", "")]),
+        ),
+        ("gate.kasset", &placing("gate", &[("lamp", lamp, "")])),
+        (lamp, &part("lamp", "high", "3")),
+        ("parts/crate.kasset", &part("crate", "wide", "1")),
+    ]);
+    workshop.says("yard.kasset", "always");
+    workshop.says("gate.kasset", "never");
+    let plan = workshop.plan(1);
+    assert_eq!(each(&plan["stopped"], "id"), ["gate"]);
+    let held = of(&plan["left"], "parts/lamp");
+    assert_eq!(held["wanted"], "on_demand");
+    let gate = json!([{ "id": "gate", "name": "gate", "source": "gate.kasset" }]);
+    assert_eq!(held["needed_by"], gate);
+    assert_eq!(of(&plan["left"], "parts/crate")["needed_by"], json!([]));
+    let said = text(&workshop.run(&["export", "--all", "--plan"]).stdout);
+    for why in [
+        "on demand, and only what is stopped places it: gate\n",
+        "on demand, and nothing places it\n",
+    ] {
+        assert!(said.contains(why), "{said}");
+    }
+
+    // Both are said, each with its command: there is no second stop after the first one.
+    workshop.says(lamp, "never");
+    let stopped = workshop.plan(1)["stopped"].clone();
+    assert_eq!(each(&stopped, "id"), ["parts/lamp", "gate"]);
+    assert_eq!(stopped[0]["needed_by"], gate);
+    let refused = workshop.run(&["export", "--all", "--engine"]);
+    ended(&refused, 1);
+    let said = text(&refused.stderr);
+    for command in each(&stopped, "settle") {
+        assert!(said.contains(command), "{said}");
+        workshop.types_from("", command);
+    }
+    let ids = ["parts/lamp", "gate", "yard"];
+    assert_eq!(each(&workshop.plan(0)["outputs"], "id"), ids);
+}
+
+#[test]
+fn a_plan_is_the_same_only_when_the_index_is() {
+    let lamp = "parts/lamp.kasset";
+    let workshop = Workshop::with(&[
+        ("yard.kasset", &placing("yard", &[("lamp", lamp, "")])),
+        (lamp, &part("lamp", "high", "3")),
+    ]);
+    // There is no build, and none is asked for.
+    let plan = workshop.plan(0);
+    assert_eq!(plan["is_same"], false);
+    assert_eq!(plan["is_to_write"], false);
+
+    workshop.says("yard.kasset", "always");
+    workshop.builds();
+    assert_eq!(workshop.plan(0)["is_same"], true);
+    // The lamp is there already: what changes is why, which the index says.
+    workshop.says(lamp, "always");
+    let plan = workshop.plan(0);
+    assert_eq!(each(&plan["outputs"], "state"), ["same", "same"]);
+    assert_eq!(plan["is_same"], false);
+    assert_eq!(plan["is_to_write"], true);
+    let said = text(&workshop.run(&["export", "--all", "--plan"]).stdout);
+    assert!(said.contains("only what the index says"), "{said}");
+    assert_eq!(workshop.builds()["written"], json!(["index.json"]));
+    let plan = workshop.plan(0);
+    assert_eq!(plan["is_same"], true);
+    assert_eq!(plan["is_to_write"], false);
+}
+
+#[test]
+fn the_command_of_a_refusal_takes_back_a_script_that_is_named_wrong() {
+    // It gives a model, and only its name says that it is a helper.
+    let lamp = part("lamp", "high", "3");
+    let rules = "[engine.models]\n\"lamp.luau\" = \"always\"\n";
+    let workshop = Workshop::with(&[("lamp.luau", &lamp), ("kassets.toml", rules)]);
+    let refused = workshop.run(&["export", "--all", "--plan"]);
+    ended(&refused, 2);
+    workshop.types_from("", &command_in(&text(&refused.stderr)));
+    assert_eq!(workshop.plan(0)["outputs"], json!([]));
+    // No other word is said of it.
+    let set = workshop.run(&["engine", "set", "lamp.luau", "never"]);
+    ended(&set, 2);
+    let said = text(&set.stderr);
+    assert!(said.contains("rename it to lamp.kasset"), "{said}");
+}
