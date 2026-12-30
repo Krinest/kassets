@@ -697,3 +697,61 @@ fn a_build_is_no_model_of_the_project() {
     assert!(said.contains("yard.kasset"), "{said}");
     assert!(!said.contains(".fbx"), "{said}");
 }
+
+#[test]
+fn two_values_on_one_step_of_the_grid_are_one_output() {
+    // What its script writes is between two steps too, and its movement goes from there.
+    let door = "\
+return ka.model({
+	version = 1,
+	settings = {
+		ka.length('wide', 1.0000004, { min = 0.5, max = 2 }),
+		ka.angle('open', 0, { min = 0, max = 90 }),
+	},
+	motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
+	make = function(s)
+		local leaf = ka.part('leaf', { ka.box(s.wide, 2, 0.05):move(s.wide / 2, 1, 0) })
+		return ka.part('door', { leaf:turn('y', -s.open):move(s.wide, 0, 0) })
+	end,
+})
+";
+    let yard = |wide: [&str; 2]| {
+        format!(
+            "local door = require('./door.kasset')\n\
+             return ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('yard', {{\n\
+             \t\tdoor:make({}):named('a'),\n\
+             \t\tdoor:make({}):named('b'),\n\
+             \t}})\n\
+             end }})\n",
+            wide[0], wide[1]
+        )
+    };
+    let wide = ["", "{ wide = 1.000001 }"];
+    let workshop = Workshop::with(&[("door.kasset", door), ("yard.kasset", &yard(wide))]);
+    workshop.builds(&["yard.kasset"]);
+    assert_eq!(each(&workshop.index()["outputs"], "id"), ["door", "yard"]);
+    let output = workshop.output("door");
+    assert_eq!(
+        output["source"]["settings"],
+        json!({ "open": 0, "wide": 1 })
+    );
+    assert_eq!(node(&output, "leaf")["position"], json!([1, 0, 0]));
+    assert_eq!(each(&output["movements"], "name"), ["open"]);
+    // Whichever comes first, and whatever the value is.
+    let files = workshop.files();
+    workshop.put("yard.kasset", yard([wide[1], wide[0]]));
+    assert_eq!(workshop.builds(&["yard.kasset"])["written"], json!([]));
+    assert_eq!(workshop.files(), files);
+
+    // An export has the exact value.
+    let place = |to: &str| {
+        ended(&workshop.run(&["export", "door.kasset", "--to", to]), 0);
+        let model = workshop.model(&workshop.at(to));
+        model.parts[model.part_at("door/leaf").unwrap()]
+            .local
+            .w_axis
+            .x
+    };
+    assert_eq!(place("door.glb"), 1.000_000_4);
+}
