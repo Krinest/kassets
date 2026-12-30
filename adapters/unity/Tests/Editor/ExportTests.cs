@@ -331,6 +331,22 @@ namespace Kassets.Tests
             }
         }
 
+        // URP puts an object of its own in each new material, with an id drawn by lot, and saves it later.
+        [Test]
+        public void what_unity_saves_after_an_export_is_the_same_in_two_clones()
+        {
+            System.Collections.Generic.Dictionary<string, byte[]> Files() =>
+                Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(f => f, Bytes);
+            Export.Run(folders);
+            var first = Files();
+            AssetDatabase.SaveAssets();
+            foreach (var pair in Files()) Assert.That(pair.Value, Is.EqualTo(first[pair.Key]), pair.Key + ", once the project is saved");
+
+            AssetDatabase.DeleteAsset(Root);
+            Export.Run(folders);
+            foreach (var pair in Files()) Assert.That(pair.Value, Is.EqualTo(first[pair.Key]), pair.Key + ", in another clone");
+        }
+
         [Test]
         public void an_assembly_inside_another_places_its_variant()
         {
