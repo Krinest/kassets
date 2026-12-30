@@ -28,7 +28,7 @@ use crate::glb::materials::in_range;
 use crate::glb::pictures::Images;
 use crate::glb::{VOLUME_NAMED, WriteError, Written};
 use crate::model::{DEEPEST, Material, Mesh, Part, Volume, VolumeShape, Volumes, too_deep};
-use crate::motions::Clip;
+use crate::motions::{Clip, Track};
 
 /// In a metre. A unit of the file is one: it is what most tools take for granted.
 const CENTIMETRES: f64 = 100.0;
@@ -164,6 +164,11 @@ pub(crate) fn document(
         beside,
         lost,
     })
+}
+
+/// Whether the clip of a movement moves this part in the file.
+pub(crate) fn moves(part: &Part, track: &Track) -> Result<bool, WriteError> {
+    Ok(clips::is_moving(track, &place::values(part)?))
 }
 
 /// A mesh in the file.

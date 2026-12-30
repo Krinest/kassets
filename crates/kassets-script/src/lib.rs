@@ -509,8 +509,7 @@ impl Ran<'_> {
         })?);
         let (part, values) = library::part_of_model(self.bench, &making, given, None, None)?;
         let assembling = Instant::now();
-        let (model, leads, noted, numbers, signs, material_ids) =
-            assemble::model(&part, self.bench)?;
+        let (model, leads, noted, numbers, signs, looks) = assemble::model(&part, self.bench)?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
                 at: making.home.at,
@@ -531,7 +530,13 @@ impl Ran<'_> {
         });
         let ran = self.scripts.ran();
         let mut made_of = sources::made_of(&noted, &ran, self.bench)?;
-        made_of.materials = material_ids;
+        for (id, at) in looks {
+            let at = at.and_then(|(script, line)| Some((ran.get(script)?.path.as_path(), line)));
+            made_of.materials.push(id);
+            made_of
+                .material_lines
+                .push(at.map(|(script, line)| (Arc::from(script), line)));
+        }
         let root = self.folder.root();
         let unlike = making
             .kind

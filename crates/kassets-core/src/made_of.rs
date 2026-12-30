@@ -217,9 +217,15 @@ pub struct MadeOf {
     pub points: Vec<bool>,
     /// For each part of the model, the word that its script says a point or a volume is for.
     pub roles: Vec<Option<Arc<str>>>,
+    /// For each part that `:make` gave, the name that its model gave it: `:named` may have given it
+    /// another one since, where it is placed.
+    pub made_as: Vec<Option<Arc<str>>>,
     /// For each material of the model, the identity that its script wrote with `id`, when it wrote one.
     /// Without one, it is its key.
     pub materials: Vec<Option<Arc<str>>>,
+    /// For each of them, the real path of the script and the line that said it first. None for one that
+    /// no `ka.material` said.
+    pub material_lines: Vec<Option<(Arc<Path>, u32)>>,
 }
 
 /// What a part is, for an engine.
@@ -428,7 +434,9 @@ impl MadeOf {
             ids: left_of(self.ids, became),
             points: left_of(self.points, became),
             roles: left_of(self.roles, became),
+            made_as: left_of(self.made_as, became),
             materials: self.materials,
+            material_lines: self.material_lines,
         }
     }
 
