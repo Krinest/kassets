@@ -95,8 +95,8 @@ namespace Kassets
         {
             if (EditorSettings.serializationMode != SerializationMode.ForceText)
                 throw new Build.Error("the project does not keep its assets as text (Edit › Project Settings › Editor › Asset Serialization: Force Text). The package writes the ids of its objects in the text of its files");
-            if (!folders.Generated.StartsWith("Assets/") || !folders.Variants.StartsWith("Assets/"))
-                throw new Build.Error("the generated folder and the folder of the variants are to be inside Assets/: " + folders.Generated + ", " + folders.Variants);
+            if (!Names.InAssets(folders.Generated) || !Names.InAssets(folders.Variants))
+                throw new Build.Error("the generated folder and the folder of the variants are to be inside Assets/, with no empty, . or .. step: " + folders.Generated + ", " + folders.Variants);
             Shader();
             var found = new Dictionary<string, List<string>>();
             if (AssetDatabase.IsValidFolder(Bases))
@@ -143,7 +143,7 @@ namespace Kassets
         }
 
         string NewPath(string folder, string name, string extension) =>
-            folder + "/" + Names.Free(name, n => File.Exists(folder + "/" + n + extension)) + extension;
+            folder + "/" + Names.Free(name, n => Names.Taken(folder, n + extension)) + extension;
 
         void MakePicture(Picture picture)
         {
@@ -193,7 +193,7 @@ namespace Kassets
             string model = null;
             bases.TryGetValue(output.Id, out var basePath);
             var name = basePath != null ? Path.GetFileName(basePath).Substring(0, Path.GetFileName(basePath).Length - ".base.prefab".Length)
-                : Names.Free(output.Name, n => File.Exists(Bases + "/" + n + ".base.prefab") || File.Exists(folders.Variants + "/" + n + ".prefab"));
+                : Names.Free(output.Name, n => Names.Taken(Bases, n + ".base.prefab") || Names.Taken(folders.Variants, n + ".prefab"));
             if (output.Model != null) model = MakeModel(output, name);
             if (basePath == null) New(output, name, model);
             else Change(output, basePath, model);
@@ -526,8 +526,8 @@ namespace Kassets
             static Mesh MeshIn(string model, string node)
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(model);
-                var slash = node.IndexOf('/');
-                var t = (slash < 0 ? null : prefab.transform.Find(node.Substring(slash + 1))) ?? prefab.transform.Find(node);
+                var under = Names.UnderRoot(node);
+                var t = under.Length == 0 ? prefab.transform : prefab.transform.Find(under) ?? prefab.transform.Find(node);
                 var mesh = t == null ? null : t.GetComponent<MeshFilter>()?.sharedMesh ?? t.GetComponent<SkinnedMeshRenderer>()?.sharedMesh;
                 return mesh ?? throw new Build.Error(model + ": no mesh at " + node);
             }
