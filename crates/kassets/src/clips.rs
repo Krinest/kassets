@@ -107,11 +107,14 @@ pub fn noted_of(
 /// The movements of the models that a script places, which its file does not hold: how many, once
 /// for each model, named from `folder`.
 pub fn left_out(made_of: &MadeOf, folder: &Folder) -> Vec<String> {
+    // The model that the script gives back, its own or that of another one: the last to give the part
+    // that holds all the others.
+    let whole = made_of.parts.first().and_then(Option::as_ref);
+    let own = whole.and_then(|ranks| ranks.first().copied());
     let mut counted: Vec<(&Path, Option<u32>, usize)> = Vec::new();
-    for source in &made_of.sources {
+    for (rank, source) in made_of.sources.iter().enumerate() {
         let (of, line) = (&*source.script, source.line);
-        // The model that the script gives back, its own or that of another one.
-        let is_own = line.is_none();
+        let is_own = own == Some(rank);
         let is_said = counted.iter().any(|it| (it.0, it.1) == (of, line));
         if source.motions > 0 && !is_own && !is_said {
             counted.push((of, line, source.motions));
