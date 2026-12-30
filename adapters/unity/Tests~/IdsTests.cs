@@ -28,6 +28,21 @@ namespace Kassets.Tests
                 + "  m_Mesh: {fileID: 11, guid: 0123456789abcdef0123456789abcdef, type: 3}\n  m_Father: {fileID: 0}\n", FileIds.Rewrite(text, map), "the text");
         }
 
+        public static void an_id_given_to_two_objects_is_found()
+        {
+            var text = "--- !u!1 &11\nGameObject:\n--- !u!1 &22\nGameObject:\n--- !u!4 &33 stripped\nTransform:\n";
+            Check.Equal(null, FileIds.Twice(text, new Dictionary<long, long> { [11] = 1111, [22] = 2222 }), "ids that are free");
+            Check.Equal(null, FileIds.Twice(text, new Dictionary<long, long> { [11] = 22, [22] = 2222 }), "one that is given up by another object");
+            Check.Equal((long?)33, FileIds.Twice(text, new Dictionary<long, long> { [11] = 33 }), "one that another object keeps");
+            Check.Equal((long?)44, FileIds.Twice(text, new Dictionary<long, long> { [11] = 44, [22] = 44 }), "one that is given twice");
+        }
+
+        public static void a_name_that_looks_like_an_id_is_left_alone()
+        {
+            var text = "--- !u!1 &11\nGameObject:\n  m_Name: '{fileID: 99999999999999999999}'\n";
+            Check.Equal(text.Replace("&11", "&1111"), FileIds.Rewrite(text, new Dictionary<long, long> { [11] = 1111 }), "the text");
+        }
+
         public static void a_record_is_read_as_it_was_written()
         {
             var record = new Record { Output = "parts/\"lamp\"", Variant = "0123456789abcdef0123456789abcdef" };
