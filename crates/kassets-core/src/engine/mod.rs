@@ -1,0 +1,1134 @@
+//! What a project gives an engine, whichever one: its models, their pictures, and a description that an
+//! adapter reads without Kassets. `docs/engine.md` says the format.
+//!
+//! The models are run by whoever asks for the build. Each one that is given is cut in outputs, one for
+//! each configuration that it is made of: see [`Source::key`]. Nothing here knows of Luau, of a command
+//! nor of a window.
+
+mod cut;
+mod disk;
+mod same;
+mod text;
+mod worn;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::{fmt, io};
+
+use glam::{Quat, Vec3};
+
+pub(crate) use self::disk::is_build;
+pub use self::disk::{BUILD, Place, Written};
+
+use self::cut::{Cut, cut, end_of, flipped, is_occurrence};
+use self::same::{Worn, is_own_mirror, number_of};
+use self::text::{Field, Holds, Number, document, line, numbers};
+use self::worn::{Described, Laid, Picture, described};
+use crate::changes::{Changes, Given, Looks, Piece, Places};
+use crate::content;
+use crate::export::{as_seen, maps_mut};
+use crate::exports::detail_word;
+use crate::folder::Folder;
+use crate::glb::WriteError;
+use crate::glb::pictures::Images;
+use crate::layout::Signs;
+use crate::made_of::{MadeOf, PartKind, Source, encoded_path, own_identity, path_from};
+use crate::model::{Material, Mesh, Part, Volume, Volumes};
+use crate::motions::{Clip, Noted, Place as Placed, Track};
+use crate::own_file::refusal;
+use crate::report::quoted;
+use crate::{Limits, Model, fbx};
+
+/// What the identity of a configuration ends with when its shapes are those of a mirror. No other key has
+/// it but that of a variant called so, which is then refused beside it.
+const MIRRORED: &str = "~mirrored";
+
+/// The material of a surface that has none, and of one whose corners have colours: no name has a `~`.
+const NEUTRAL: [&str; 2] = ["~neutral", "~coloured"];
+/// What it is called.
+const NO_MATERIAL: &str = "no material";
+
+/// The bytes that the identities of the parts of one model may take: as many as its paths elsewhere.
+const MOST_NAMES: usize = 16 << 20;
+
+/// The bytes of one description: an adapter reads no more.
+const MOST_TEXT: usize = 64 << 20;
+
+/// A size is 1 when it is nearer than this: it is what is left of the numbers of a turn.
+const ROUNDING: f32 = 1e-6;
+
+/// Why there is no build.
+#[derive(Debug)]
+pub enum EngineError {
+    /// A model, or two of them together, cannot be described: a sentence.
+    Model(String),
+    /// A movement is refused: a sentence.
+    Movement(String),
+    /// The folder of the build cannot be what the project says.
+    Folder(String),
+    /// Something else than a build is in its folder.
+    Foreign(String),
+    Io(PathBuf, io::Error),
+}
+
+impl fmt::Display for EngineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Model(what) | Self::Movement(what) | Self::Folder(what) => f.write_str(what),
+            Self::Foreign(folder) => write!(
+                f,
+                "{folder} is there already, and holds no build of Kassets: it is left. Take away what is in it, or name another folder with `to` in `[engine]`"
+            ),
+            Self::Io(path, error) => write!(f, "{}: {}", path.display(), refusal(error)),
+        }
+    }
+}
+
+impl std::error::Error for EngineError {}
+
+impl From<WriteError> for EngineError {
+    fn from(error: WriteError) -> Self {
+        match error {
+            WriteError::Model(what) => Self::Model(what),
+            WriteError::Foreign(path) => Self::Foreign(path.display().to_string()),
+            WriteError::Io(path, error) => Self::Io(path, error),
+        }
+    }
+}
+
+/// A model that was run, as its file writes it.
+pub struct Ran<'a> {
+    /// Where the pictures of its variants are looked for.
+    pub folder: &'a Folder,
+    pub model: &'a Model,
+    pub made_of: &'a MadeOf,
+    /// The images that it lays with `:sign`, by their materials.
+    pub signs: &'a Signs,
+    /// The script and the line that placed a part, when they are known.
+    pub line_of: &'a dyn Fn(usize) -> Option<(PathBuf, u32)>,
+}
+
+/// The movements of a model, noted on this model alone.
+pub struct Moves {
+    /// Its parts at rest.
+    pub rest: Vec<Part>,
+    pub movements: Vec<Moving>,
+}
+
+/// A movement, of the parts of its model.
+pub struct Moving {
+    pub name: String,
+    pub seconds: f64,
+    pub noted: Noted,
+}
+
+/// Runs a source alone, and notes its movements. None when it cannot be run alone.
+type Note<'a> = Box<dyn FnMut(&Source) -> Result<Option<Moves>, String> + 'a>;
+
+/// An output of a build, for whoever says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Output {
+    pub id: String,
+    /// To read: it identifies nothing.
+    pub name: String,
+    /// From the folder of the build.
+    pub file: String,
+    /// Its FBX. None when it draws nothing itself.
+    pub model: Option<String>,
+    /// Whether it was asked for: otherwise others place it.
+    pub is_asked: bool,
+    /// Those that place it.
+    pub needed_by: Vec<String>,
+}
+
+impl Output {
+    /// Why it is in the build, in a word.
+    pub fn asked(&self) -> &'static str {
+        match self.is_asked {
+            true => "always",
+            false => "needed",
+        }
+    }
+}
+
+/// A build, before it is on the disk.
+#[derive(Debug)]
+pub struct Build {
+    /// Each after those it places.
+    pub outputs: Vec<Output>,
+    /// What it does not say as the models do, one sentence each.
+    pub lost: Vec<String>,
+    /// All its files but the index, by their paths from its folder.
+    files: BTreeMap<String, Vec<u8>>,
+    index: Vec<u8>,
+}
+
+/// An output that was made.
+struct Made {
+    name: String,
+    text: String,
+    fbx: Option<Vec<u8>>,
+    /// Those that it places, each once.
+    places: Vec<String>,
+    /// What tells it from another one that has its identity.
+    number: String,
+    /// Whether it is its own mirror.
+    is_symmetric: bool,
+    /// Whether it was cut from an occurrence in a mirror: the plain one is taken once it is there.
+    is_folded: bool,
+    /// The script and the line it is from, for an error.
+    from: String,
+}
+
+/// The outputs of a project, as its models are given.
+pub struct Building<'a> {
+    /// The root of the project: the paths go from it.
+    root: PathBuf,
+    note: Note<'a>,
+    outputs: HashMap<String, Made>,
+    /// With where each is said.
+    materials: BTreeMap<String, (text::Material, String)>,
+    pictures: BTreeMap<String, Picture>,
+    /// By key.
+    moves: HashMap<String, Option<Rc<Moves>>>,
+    asked: BTreeSet<String>,
+    lost: Vec<String>,
+    /// The bytes that its files may still take.
+    left: u64,
+}
+
+/// One model while it is cut.
+struct Cutting<'a> {
+    ran: &'a Ran<'a>,
+    identities: Vec<String>,
+    /// None when no variant is placed.
+    looks: Option<Looks>,
+    /// The outputs of its occurrences, by their numbers: those that are the same are made once.
+    known: HashMap<String, String>,
+    /// Those that are being made, each in the one before, with where they are from.
+    around: Vec<(String, String)>,
+}
+
+/// What is left of one once its variants are put on it.
+struct Shown {
+    model: Model,
+    /// For each of its parts, the one of the model that was run.
+    whole: Vec<usize>,
+    /// For each part of the cut, the one it became.
+    became: Vec<Option<usize>>,
+    /// For each of its materials: its identity, and whether it wears a picture.
+    worn: Vec<(String, bool)>,
+    lost: Vec<String>,
+}
+
+impl<'a> Building<'a> {
+    /// `root` is that of the project, a real path. `note` runs a model alone for its movements: an error
+    /// of it is a sentence, and stops the build.
+    pub fn new(
+        root: &Path,
+        note: impl FnMut(&Source) -> Result<Option<Moves>, String> + 'a,
+    ) -> Self {
+        Self {
+            root: root.to_owned(),
+            note: Box::new(note),
+            outputs: HashMap::new(),
+            materials: BTreeMap::new(),
+            pictures: BTreeMap::new(),
+            moves: HashMap::new(),
+            asked: BTreeSet::new(),
+            lost: Vec::new(),
+            left: Limits::default().memory,
+        }
+    }
+
+    /// Adds a model that is asked for, with all that it places.
+    pub fn add(&mut self, ran: &Ran) -> Result<(), EngineError> {
+        let mut left = MOST_NAMES;
+        let identities = ran.made_of.identities(ran.model, &mut left);
+        let identities = identities.ok_or_else(|| {
+            EngineError::Model(format!(
+                "the identities of its parts take more than {MOST_NAMES} bytes"
+            ))
+        })?;
+        let is_dressed = !ran.model.dressed.is_empty();
+        let looks = is_dressed.then(|| Places::of(ran.model).looks(&Changes::default()));
+        let mut cutting = Cutting {
+            ran,
+            identities,
+            looks,
+            known: HashMap::new(),
+            around: Vec::new(),
+        };
+        let id = self.output(&mut cutting, 0)?;
+        self.asked.insert(id);
+        Ok(())
+    }
+
+    /// Makes the output of a part that `:make` gave, and those that it places. Gives its identity.
+    fn output(&mut self, cutting: &mut Cutting, at: usize) -> Result<String, EngineError> {
+        let ran = cutting.ran;
+        let (model, made_of) = (ran.model, ran.made_of);
+        let ranks = made_of.parts.get(at).and_then(Option::as_ref);
+        let source = ranks.and_then(|ranks| made_of.sources.get(*ranks.first()?));
+        let (Some(ranks), Some(source)) = (ranks, source) else {
+            let what = "a model that no script made is in no build";
+            return Err(EngineError::Model(what.to_owned()));
+        };
+        let number = cutting
+            .looks
+            .is_none()
+            .then(|| cut::number_of(model, made_of, at));
+        if let Some(known) = number.as_ref().and_then(|it| cutting.known.get(it)) {
+            return Ok(known.clone());
+        }
+        let key = source.key(&self.root);
+        let is_mirrored = made_of.mirrored.get(at) == Some(&true);
+        let asked_as = match is_mirrored {
+            true => format!("{key}{MIRRORED}"),
+            false => key.clone(),
+        };
+        let from = self.from(ran, at, source);
+        // One in itself would never end: they are two models of one key.
+        if let Some((_, other)) = cutting.around.iter().find(|(id, _)| *id == asked_as) {
+            return Err(two_of(&asked_as, other, &from));
+        }
+
+        let name = made_of.made_as.get(at).cloned().flatten();
+        let name = name.map_or_else(|| model.parts[at].name.clone(), |name| name.to_string());
+        let cut = cut(model, made_of, at, &name);
+        if cut.model.parts[0].volume.is_some() {
+            let what = format!("{from}: its root is a volume: hold it in a part");
+            return Err(EngineError::Model(what));
+        }
+        let looks = Places::of(&cut.model).looks(&Changes::default());
+        self.is_alone(cutting, &cut, &looks)?;
+        let variants = ranks.iter().filter_map(|&rank| made_of.sources.get(rank));
+        let variants: Vec<&str> = variants.filter_map(|it| it.variant.as_deref()).collect();
+        let mut shown = self.shown(cutting, &cut, &looks, &variants, &from)?;
+        if shown.model.parts.is_empty() {
+            let what = format!("{from}: its variant hides all of it");
+            return Err(EngineError::Model(what));
+        }
+
+        cutting.around.push((asked_as.clone(), from.clone()));
+        let mut placed: Vec<Option<String>> = vec![None; shown.whole.len()];
+        for (part, &whole) in shown.whole.iter().enumerate().skip(1) {
+            if is_occurrence(model, made_of, whole) {
+                placed[part] = Some(self.output(cutting, whole)?);
+            }
+        }
+        cutting.around.pop();
+
+        let is_symmetric = source.motions == 0 && self.is_symmetric(&shown, &placed);
+        let is_folded = is_mirrored && is_symmetric;
+        let id = if is_folded { key.clone() } else { asked_as };
+        let identities = &cutting.identities;
+        let moves = (source, key.as_str(), is_mirrored);
+        let (clips, movements) = self.movements(ran, at, moves, &cut, &mut shown, identities)?;
+
+        let has_model = !clips.is_empty() || shapes(&shown.model).next().is_some();
+        let file = has_model.then(|| model_file(&id));
+        let mut label = source.label(&self.root);
+        if is_mirrored && !is_folded {
+            label.push_str(", mirrored");
+        }
+        let nodes = nodes(made_of, &shown, &placed, identities, (model, name.as_str()))?;
+        let text = document(&[
+            ("version", Field::One(text::VERSION.to_string())),
+            ("id", Field::One(line(&id)?)),
+            ("name", Field::One(line(&label)?)),
+            ("source", Field::One(line(&self.source_line(source))?)),
+            ("model", Field::One(line(&file)?)),
+            ("nodes", Field::List(nodes)),
+            ("movements", Field::List(movements)),
+        ]);
+        if text.len() > MOST_TEXT {
+            let what = format!("{from}: its description takes more than {MOST_TEXT} bytes");
+            return Err(EngineError::Model(what));
+        }
+
+        let mut own_number = content::Number::default();
+        own_number.add(text.as_bytes());
+        let worn = worn_of(&shown.worn);
+        for mesh in shapes(&shown.model) {
+            own_number.add(number_of(mesh, &worn, false).as_bytes());
+        }
+        let own_number = own_number.digits();
+        if let Some(known) = self.outputs.get(&id) {
+            if known.number != own_number {
+                return Err(two_of(&id, &known.from, &from));
+            }
+            if !known.is_folded || is_folded {
+                if let Some(number) = number {
+                    cutting.known.insert(number, id.clone());
+                }
+                return Ok(id);
+            }
+        }
+        let fbx = if has_model {
+            flatten(&mut shown.model);
+            let written = fbx::document(&shown.model, "", Volumes::Meshes, &clips)?;
+            shown.lost.extend(written.lost);
+            Some(written.bytes)
+        } else {
+            None
+        };
+        self.take(text.len() + fbx.as_ref().map_or(0, Vec::len))?;
+        for what in shown.lost {
+            let what = format!("{id}: {what}");
+            if !self.lost.contains(&what) {
+                self.lost.push(what);
+            }
+        }
+        let mut places: Vec<String> = Vec::new();
+        for one in placed.into_iter().flatten() {
+            if !places.contains(&one) {
+                places.push(one);
+            }
+        }
+        let made = Made {
+            name: label,
+            text,
+            fbx,
+            places,
+            number: own_number,
+            is_symmetric,
+            is_folded,
+            from,
+        };
+        self.outputs.insert(id.clone(), made);
+        if let Some(number) = number {
+            cutting.known.insert(number, id.clone());
+        }
+        Ok(id)
+    }
+
+    /// Where a model is from, and where it is placed, for an error.
+    fn from(&self, ran: &Ran, at: usize, source: &Source) -> String {
+        let line = |script: &Path, line: u32| format!("{}:{line}", path_from(&self.root, script));
+        let made = match (&source.file, source.line) {
+            (Some(file), _) => path_from(&self.root, file),
+            (None, Some(at)) => line(&source.script, at),
+            (None, None) => path_from(&self.root, &source.script),
+        };
+        if at == 0 {
+            return made;
+        }
+        let path = quoted(&ran.model.part_path(at));
+        match (ran.line_of)(at) {
+            Some((script, at)) => format!("{made}, placed as {path} at {}", line(&script, at)),
+            None => format!("{made}, placed as {path}"),
+        }
+    }
+
+    /// Refuses an occurrence that a variant of what places it changes: an output is the same wherever it
+    /// is placed. `alone` is what its own variant makes of it.
+    fn is_alone(&self, cutting: &Cutting, cut: &Cut, alone: &Looks) -> Result<(), EngineError> {
+        let Some(looks) = &cutting.looks else {
+            return Ok(());
+        };
+        let ran = cutting.ran;
+        for (own, &whole) in cut.parts.iter().enumerate() {
+            if own > 0 && is_occurrence(ran.model, ran.made_of, whole) {
+                continue;
+            }
+            let mesh = cut.model.parts[own].mesh.map(|it| &cut.model.meshes[it]);
+            let mut worn = mesh.into_iter().flat_map(|mesh| &mesh.surfaces);
+            let is_same = looks.hides(whole) == alone.hides(own)
+                && worn.all(|surface| {
+                    let here = Piece {
+                        part: own,
+                        material: surface.material,
+                    };
+                    let there = Piece {
+                        part: whole,
+                        material: surface.material.map(|material| cut.materials[material]),
+                    };
+                    looks.of(there) == alone.of(here)
+                });
+            if !is_same {
+                let path = quoted(&ran.model.part_path(whole));
+                return Err(EngineError::Model(format!(
+                    "{path} is changed by a variant of what places it, and a model is one output for the whole project: place it with a variant of its own"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The model of an output as it is seen, with its materials and its pictures, which are noted for the
+    /// project.
+    fn shown(
+        &mut self,
+        cutting: &Cutting,
+        cut: &Cut,
+        looks: &Looks,
+        variants: &[&str],
+        from: &str,
+    ) -> Result<Shown, EngineError> {
+        let ran = cutting.ran;
+        let seen = as_seen(&cut.model, looks, ran.folder, &Limits::default())?;
+        let (mut model, mut lost) = (seen.model, seen.lost);
+        let mut held: Vec<(String, String, String)> = Vec::with_capacity(model.materials.len());
+        for (index, origin) in seen.origins.iter().enumerate() {
+            let whole = origin.of.map(|material| cut.materials[material]);
+            let (mut id, mut name) = match whole {
+                Some(whole) => {
+                    let name = ran.model.materials[whole].name.clone();
+                    (self.material_id(ran, whole), name)
+                }
+                None => (NEUTRAL[0].to_owned(), NO_MATERIAL.to_owned()),
+            };
+            let is_as_it_was = origin
+                .of
+                .is_some_and(|of| is_same_material((&model, index), (&cut.model, of)));
+            if !is_as_it_was {
+                // By the variant, which says the same of it in every output that has it, and by the part
+                // when only some of them look so.
+                for variant in variants {
+                    id.push_str(&format!("~{}", encoded_path(variant)));
+                    name.push_str(&format!(", {variant}"));
+                }
+                if !origin.is_usual {
+                    let part = &cutting.identities[cut.parts[origin.part]];
+                    id.push_str(&format!("~{part}"));
+                    name.push_str(&format!(", {part}"));
+                }
+            }
+            let line = whole.and_then(|whole| ran.made_of.material_lines.get(whole)?.as_ref());
+            let place = match line {
+                Some((script, line)) => format!("{}:{line}", path_from(&self.root, script)),
+                None => from.to_owned(),
+            };
+            held.push((id, name, place));
+        }
+        for id in with_neutral(&mut model) {
+            held.push((id.to_owned(), NO_MATERIAL.to_owned(), from.to_owned()));
+        }
+
+        let mut images = Images::new(&model);
+        let mut laid = Vec::with_capacity(held.len());
+        let mut worn = Vec::with_capacity(held.len());
+        let mut named = Vec::with_capacity(held.len());
+        for (at, (id, name, place)) in held.into_iter().enumerate() {
+            let known = described(&mut images, (&model, at), (&id, &name), &self.root)?;
+            let Described {
+                material,
+                pictures,
+                laid: own,
+            } = known;
+            named.push(Material {
+                name,
+                base_color: Vec3::from_array([0, 1, 2].map(|at| material.color[at].0)),
+                metallic: material.metallic.0,
+                roughness: material.roughness.0,
+                // What is seen through it, and its light, are for the description to say.
+                ..Material::default()
+            });
+            laid.push(own);
+            worn.push((id, own.is_some()));
+            self.keep(material, pictures, place)?;
+        }
+        lost.append(&mut images.lost);
+        drop(images);
+
+        let mut is_coloured = false;
+        let mut is_cut_off = false;
+        for surface in model.meshes.iter_mut().flat_map(|mesh| &mut mesh.surfaces) {
+            // Those of a file are of its own coordinates, and an engine makes them again.
+            surface.tangents = Vec::new();
+            is_coloured |= !surface.colours.is_empty();
+            let own = surface.material.and_then(|at| laid[at]);
+            let Some(Laid {
+                set,
+                to_picture,
+                is_repeated,
+            }) = own
+            else {
+                continue;
+            };
+            let uvs = surface.uv_sets.get(set).cloned().unwrap_or_default();
+            let uvs = uvs.into_iter().map(|uv| to_picture.transform_point2(uv));
+            let uvs: Vec<_> = uvs.collect();
+            let is_out = |v: f32| !(-1e-3..=1.001).contains(&v);
+            is_cut_off |= !is_repeated && uvs.iter().any(|uv| is_out(uv.x) || is_out(uv.y));
+            surface.uv_sets = match uvs.is_empty() {
+                true => Vec::new(),
+                false => vec![uvs],
+            };
+        }
+        if is_coloured {
+            let what = "the colours of corners are in its FBX alone: no material says them";
+            lost.push(what.to_owned());
+        }
+        if is_cut_off {
+            let what = "a picture goes past its edges, and is not repeated there in the model: an engine repeats it";
+            lost.push(what.to_owned());
+        }
+        model.materials = named;
+        model.textures = Vec::new();
+        let mut whole = vec![0; model.parts.len()];
+        for (before, now) in seen.became.iter().enumerate() {
+            if let Some(now) = now {
+                whole[*now] = cut.parts[before];
+            }
+        }
+        Ok(Shown {
+            model,
+            whole,
+            became: seen.became,
+            worn,
+            lost,
+        })
+    }
+
+    /// What an engine holds a material of a model by. That of an image that `:sign` lays says the image
+    /// and what is under it: its name is given to others too.
+    fn material_id(&self, ran: &Ran, material: usize) -> String {
+        let Some(signed) = ran.signs.get(&material) else {
+            return ran.made_of.material_identity(ran.model, material);
+        };
+        let under = signed
+            .under
+            .map(|under| ran.made_of.material_identity(ran.model, under));
+        let image = encoded_path(&path_from(&self.root, &signed.image));
+        format!("{}~{image}", under.unwrap_or_default())
+    }
+
+    /// Notes a material for the whole project, with its pictures.
+    fn keep(
+        &mut self,
+        material: text::Material,
+        pictures: Vec<Picture>,
+        place: String,
+    ) -> Result<(), EngineError> {
+        let mut is_same = true;
+        for picture in pictures {
+            match self.pictures.get(&picture.id) {
+                Some(known) if known.is_of_file && known.bytes != picture.bytes => {
+                    let id = quoted(&picture.id);
+                    let what =
+                        format!("the picture {id} changed while the build was made: make it again");
+                    return Err(EngineError::Model(what));
+                }
+                Some(known) => is_same &= known.bytes == picture.bytes,
+                None => {
+                    self.take(picture.bytes.len())?;
+                    self.pictures.insert(picture.id.clone(), picture);
+                }
+            }
+        }
+        match self.materials.get(&material.id) {
+            Some((known, other)) if !is_same || *known != material => {
+                let id = quoted(&material.id);
+                Err(EngineError::Model(format!(
+                    "two materials have the identity {id} and are not the same: {} at {other} and {} at {place}. One of them says another with id, or both say the same",
+                    quoted(&known.name),
+                    quoted(&material.name)
+                )))
+            }
+            Some(_) => Ok(()),
+            None => {
+                self.materials
+                    .insert(material.id.clone(), (material, place));
+                Ok(())
+            }
+        }
+    }
+
+    /// Whether nothing tells an output from its mirror: neither its shapes, nor the places in it.
+    fn is_symmetric(&self, shown: &Shown, placed: &[Option<String>]) -> bool {
+        let worn = worn_of(&shown.worn);
+        let mut parts = shown.model.parts.iter().zip(placed);
+        parts.all(|(part, placed)| {
+            let is_other = placed.as_ref().and_then(|id| self.outputs.get(id));
+            flipped(part.local) == part.local && is_other.is_none_or(|other| other.is_symmetric)
+        }) && shapes(&shown.model).all(|mesh| is_own_mirror(mesh, &worn))
+    }
+
+    /// The movements that a model declares, as the clips of its FBX and as its description says them.
+    fn movements(
+        &mut self,
+        ran: &Ran,
+        at: usize,
+        (source, key, is_mirrored): (&Source, &str, bool),
+        cut: &Cut,
+        shown: &mut Shown,
+        identities: &[String],
+    ) -> Result<(Vec<Clip>, Vec<String>), EngineError> {
+        let nothing = (Vec::new(), Vec::new());
+        if source.motions == 0 {
+            return Ok(nothing);
+        }
+        let moves = match self.moves.get(key) {
+            Some(known) => known.clone(),
+            None => {
+                let noted = (self.note)(source).map_err(EngineError::Movement)?;
+                let noted = noted.map(Rc::new);
+                self.moves.insert(key.to_owned(), noted.clone());
+                noted
+            }
+        };
+        let Some(moves) = moves else {
+            let what = "its movements are left out: a model that stays in the script of another one is not run alone. Give it a script of its own";
+            shown.lost.push(what.to_owned());
+            return Ok(nothing);
+        };
+        if !is_at_rest(ran.model, at, is_mirrored, &moves.rest) {
+            let what = "its movements are left out: made alone, its parts are not those that are placed here";
+            shown.lost.push(what.to_owned());
+            return Ok(nothing);
+        }
+        // The root is where the output is placed: an engine would put it back there at each moment.
+        let became: Vec<Option<usize>> = (cut.own.iter().enumerate())
+            .map(|(rank, own)| own.filter(|_| rank > 0).and_then(|own| shown.became[own]))
+            .collect();
+        let (mut clips, mut lines) = nothing;
+        for moving in &moves.movements {
+            let name = quoted(&moving.name);
+            let mut noted = moving.noted.of_parts(&became);
+            for track in &moving.noted.tracks {
+                let what = match cut.own.get(track.part) {
+                    _ if track.part == 0 => {
+                        "moves the whole model, which an engine places: hold what moves in a part"
+                    }
+                    Some(None) => "moves what the model places, which is of another output",
+                    _ => continue,
+                };
+                let what = format!("the movement {name} {what}. That is left out");
+                if !shown.lost.contains(&what) {
+                    shown.lost.push(what);
+                }
+            }
+            if is_mirrored {
+                noted.tracks.iter_mut().for_each(flip);
+            }
+            let mut tracks = Vec::with_capacity(noted.tracks.len());
+            for track in noted.tracks {
+                if fbx::moves(&shown.model.parts[track.part], &track)? {
+                    tracks.push(track);
+                }
+            }
+            noted.tracks = tracks;
+            if noted.tracks.is_empty() {
+                let what = format!("the movement {name} moves nothing of its own: it is left out");
+                shown.lost.push(what);
+                continue;
+            }
+            let nodes = noted.tracks.iter();
+            let nodes = nodes.map(|track| identities[shown.whole[track.part]].as_str());
+            lines.push(line(&text::MovementLine {
+                name: &moving.name,
+                seconds: Number(moving.seconds as f32),
+                clip: &moving.name,
+                nodes: nodes.collect(),
+            })?);
+            clips.push(Clip {
+                name: moving.name.clone(),
+                noted,
+            });
+        }
+        Ok((clips, lines))
+    }
+
+    fn source_line<'s>(&self, source: &'s Source) -> text::SourceLine<'s> {
+        let made_with = &source.made_with;
+        let settings = made_with.settings.iter().zip(&made_with.values);
+        let settings = settings.filter(|(_, made)| made.is_read);
+        let settings = settings.map(|(setting, made)| {
+            let value: serde_json::Value = match &made.value {
+                Given::Switch(value) => (*value).into(),
+                Given::Word(word) => word.as_str().into(),
+                // Its digits are those of a number.
+                Given::Number(_) => {
+                    serde_json::from_str(&setting.kind.on_grid(&made.value)).unwrap_or_default()
+                }
+            };
+            (setting.name.as_str(), value)
+        });
+        let file = source.file.as_ref().map(|file| path_from(&self.root, file));
+        let script = match file {
+            Some(_) => None,
+            None => Some(own_identity(&self.root, &source.script)),
+        };
+        text::SourceLine {
+            script,
+            file,
+            variant: source.variant.as_deref(),
+            settings: settings.collect(),
+            detail: detail_word(source.detail),
+        }
+    }
+
+    /// Counts what is held before it is written.
+    fn take(&mut self, bytes: usize) -> Result<(), EngineError> {
+        self.left = self.left.checked_sub(bytes as u64).ok_or_else(|| {
+            let most = Limits::default().memory;
+            EngineError::Model(format!("the build takes more than {most} bytes"))
+        })?;
+        Ok(())
+    }
+
+    /// All that was added, ready to be written. `made_by` is the version of Kassets.
+    pub fn end(mut self, made_by: &str) -> Result<Build, EngineError> {
+        let order = self.order();
+        let mut needed_by: HashMap<&str, Vec<String>> = HashMap::new();
+        for id in &order {
+            for placed in &self.outputs[id].places {
+                needed_by.entry(placed).or_default().push(id.clone());
+            }
+        }
+        let mut needed_by: HashMap<String, Vec<String>> = needed_by
+            .into_iter()
+            .map(|(id, all)| (id.to_owned(), all))
+            .collect();
+
+        let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        let mut put = |name: &str, bytes: Vec<u8>| match files.insert(name.to_owned(), bytes) {
+            None => Ok(()),
+            Some(_) => {
+                let what = format!("two files of the build would be {name}: rename a script");
+                Err(EngineError::Model(what))
+            }
+        };
+        let (mut outputs, mut output_lines) = (Vec::new(), Vec::new());
+        for id in order {
+            let Some(made) = self.outputs.remove(&id) else {
+                continue;
+            };
+            let mut number = content::Number::default();
+            number.add(made.text.as_bytes());
+            number.add(made.fbx.as_deref().unwrap_or_default());
+            let mut needed_by = needed_by.remove(&id).unwrap_or_default();
+            needed_by.sort();
+            let output = Output {
+                name: made.name,
+                file: output_file(&id),
+                model: made.fbx.is_some().then(|| model_file(&id)),
+                is_asked: self.asked.contains(&id),
+                needed_by,
+                id,
+            };
+            output_lines.push(line(&text::OutputLine {
+                id: &output.id,
+                file: &output.file,
+                content: &number.digits(),
+                asked: output.asked(),
+                needed_by: &output.needed_by,
+            })?);
+            put(&output.file, made.text.into_bytes())?;
+            if let (Some(name), Some(bytes)) = (&output.model, made.fbx) {
+                put(name, bytes)?;
+            }
+            outputs.push(output);
+        }
+
+        // Those that are made for a material, and are the same as that of another one, are one: by the
+        // first identity.
+        let mut firsts: HashMap<(String, Holds), String> = HashMap::new();
+        let mut one_for: HashMap<String, String> = HashMap::new();
+        let mut picture_lines = Vec::new();
+        for (id, picture) in std::mem::take(&mut self.pictures) {
+            let mut number = content::Number::default();
+            number.add(&picture.bytes);
+            let content = number.digits();
+            if !picture.is_of_file {
+                let first = firsts.entry((content.clone(), picture.holds));
+                let first = first.or_insert_with(|| id.clone());
+                if *first != id {
+                    one_for.insert(id, first.clone());
+                    continue;
+                }
+            }
+            let name = text::picture_name(&id, picture.extension);
+            let file = format!("{}/{name}", disk::PICTURES);
+            picture_lines.push(line(&text::PictureLine {
+                id: &id,
+                file: &file,
+                content: &content,
+                holds: picture.holds,
+            })?);
+            put(&file, picture.bytes)?;
+        }
+        let mut material_lines = Vec::new();
+        for (mut material, _) in std::mem::take(&mut self.materials).into_values() {
+            let maps = &mut material.maps;
+            for map in [
+                &mut maps.color,
+                &mut maps.normal,
+                &mut maps.orm,
+                &mut maps.emissive,
+            ] {
+                if let Some(other) = map.as_ref().and_then(|id| one_for.get(id)) {
+                    *map = Some(other.clone());
+                }
+            }
+            material_lines.push(line(&material)?);
+        }
+        let index = document(&[
+            ("version", Field::One(text::VERSION.to_string())),
+            ("made_by", Field::One(line(&made_by)?)),
+            ("outputs", Field::List(output_lines)),
+            ("materials", Field::List(material_lines)),
+            ("pictures", Field::List(picture_lines)),
+        ]);
+        if index.len() > MOST_TEXT {
+            let what = format!("the index of the build takes more than {MOST_TEXT} bytes");
+            return Err(EngineError::Model(what));
+        }
+        Ok(Build {
+            outputs,
+            lost: self.lost,
+            files,
+            index: index.into_bytes(),
+        })
+    }
+
+    /// The outputs, each after those it places: those that are asked for by their identities, whatever
+    /// the order they were given in.
+    fn order(&self) -> Vec<String> {
+        let mut order: Vec<String> = Vec::with_capacity(self.outputs.len());
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        // Those to look at, the next one last: with whether what it places is there already.
+        let mut next: Vec<(&str, bool)> = Vec::new();
+        for id in &self.asked {
+            next.push((id, false));
+            while let Some((id, is_ready)) = next.pop() {
+                if is_ready {
+                    order.push(id.to_owned());
+                    continue;
+                }
+                if !seen.insert(id) {
+                    continue;
+                }
+                next.push((id, true));
+                let places = self
+                    .outputs
+                    .get(id)
+                    .map_or(&[][..], |made| made.places.as_slice());
+                next.extend(places.iter().rev().map(|placed| (placed.as_str(), false)));
+            }
+        }
+        order
+    }
+}
+
+fn output_file(id: &str) -> String {
+    format!("{}/{}.json", disk::OUTPUTS, text::file_name(id))
+}
+
+/// It has the name of its output: the file of one says where the other is.
+fn model_file(id: &str) -> String {
+    format!("{}/{}.fbx", disk::MODELS, text::file_name(id))
+}
+
+/// Two models that an engine would hold one for the other.
+fn two_of(key: &str, one: &str, other: &str) -> EngineError {
+    EngineError::Model(format!(
+        "two models have the key {} and are not the same: {one}, and {other}. An engine would hold one for the other: say an id in the ka.model of one of them, or make them the same",
+        quoted(key)
+    ))
+}
+
+fn worn_of(worn: &[(String, bool)]) -> Vec<Worn<'_>> {
+    let worn = worn.iter();
+    worn.map(|(id, is_pictured)| Worn {
+        id,
+        is_pictured: *is_pictured,
+    })
+    .collect()
+}
+
+/// The shapes that the parts of a model draw or carry, in their order.
+fn shapes(model: &Model) -> impl Iterator<Item = &Mesh> {
+    model.parts.iter().filter_map(|part| match &part.volume {
+        Some(Volume::Shape(shape)) => Some(&shape.mesh),
+        _ => part.mesh.map(|mesh| &model.meshes[mesh]),
+    })
+}
+
+/// Whether a material is the one it was made from, with the same pictures, whatever it is called.
+fn is_same_material((now, at): (&Model, usize), (before, of): (&Model, usize)) -> bool {
+    let (mut one, mut other) = (now.materials[at].clone(), before.materials[of].clone());
+    (one.name, one.rank) = (String::new(), 1);
+    (other.name, other.rank) = (String::new(), 1);
+    let both = maps_mut(&mut one).into_iter().zip(maps_mut(&mut other));
+    for (one, other) in both {
+        if let (Some(one), Some(other)) = (one, other) {
+            if now.textures[one.texture] != before.textures[other.texture] {
+                return false;
+            }
+            one.texture = other.texture;
+        }
+    }
+    one == other
+}
+
+/// Gives a material to the surfaces that have none: a reader finds one for each piece of a mesh. Gives
+/// the identities of those that were added, in their order.
+fn with_neutral(model: &mut Model) -> Vec<&'static str> {
+    let mut added: Vec<&'static str> = Vec::new();
+    let mut places: [Option<usize>; 2] = [None; 2];
+    let Model {
+        meshes, materials, ..
+    } = model;
+    for surface in meshes.iter_mut().flat_map(|mesh| &mut mesh.surfaces) {
+        if surface.material.is_some() {
+            continue;
+        }
+        let kind = usize::from(!surface.colours.is_empty());
+        let place = *places[kind].get_or_insert_with(|| {
+            let material = match kind {
+                0 => Material::default(),
+                _ => Material::under_colours(),
+            };
+            materials.push(material);
+            added.push(NEUTRAL[kind]);
+            materials.len() - 1
+        });
+        surface.material = Some(place);
+    }
+    added
+}
+
+/// Whether the parts of a model that was made alone are those from `at` on in the whole one, at the same
+/// places. Its root is wherever it is placed.
+fn is_at_rest(whole: &Model, at: usize, is_mirrored: bool, rest: &[Part]) -> bool {
+    let end = end_of(whole, at);
+    let here = &whole.parts[at..end];
+    here.len() == rest.len()
+        && here.iter().zip(rest).skip(1).all(|(here, alone)| {
+            let local = match is_mirrored {
+                true => flipped(alone.local),
+                false => alone.local,
+            };
+            here.name == alone.name
+                && here.parent.map(|parent| parent - at) == alone.parent
+                && here.local == local
+        })
+}
+
+/// The track of a part in the mirror that is put in the shapes: see [`flipped`].
+fn flip(track: &mut Track) {
+    for moved in &mut track.translations {
+        moved.x = -moved.x;
+    }
+    for turn in &mut track.rotations {
+        *turn = Quat::from_xyzw(turn.x, -turn.y, -turn.z, turn.w);
+    }
+}
+
+/// Makes the names in a file those of the paths of its parts: two that have one name under one holder
+/// are told apart. A box is said by the description, and needs no mesh.
+fn flatten(model: &mut Model) {
+    let steps: Vec<String> = model.parts.iter().map(|it| model.part_step(it)).collect();
+    for (part, step) in model.parts.iter_mut().zip(steps) {
+        part.name = step;
+        if matches!(part.volume, Some(Volume::Box(_))) {
+            part.volume = None;
+        }
+    }
+}
+
+/// The lines of the nodes of an output.
+fn nodes(
+    made_of: &MadeOf,
+    shown: &Shown,
+    placed: &[Option<String>],
+    identities: &[String],
+    (whole, root): (&Model, &str),
+) -> Result<Vec<String>, EngineError> {
+    let model = &shown.model;
+    let text_of =
+        |all: &'_ [Option<std::sync::Arc<str>>], at: usize| all.get(at).cloned().flatten();
+    let mut lines = Vec::with_capacity(model.parts.len());
+    for (at, part) in model.parts.iter().enumerate() {
+        let of = shown.whole[at];
+        let id = |at: usize| match at {
+            0 => "",
+            at => identities[shown.whole[at]].as_str(),
+        };
+        let kind = match at {
+            0 => PartKind::Part,
+            _ => made_of.kind_of(whole, of),
+        };
+        let path = model.part_path(at);
+        let place = Placed::of(&part.local).filter(|it| it.scale.min_element() > 0.0);
+        let place = place.ok_or_else(|| {
+            let what = "is sheared, flat or mirrored: it is no place, turn and size";
+            EngineError::Model(format!("the place of the part {} {what}", quoted(&path)))
+        })?;
+        let step = model.part_step(part);
+        let name = match (at, part.name.as_str()) {
+            (0, _) => root,
+            (_, "") => step.as_str(),
+            (_, name) => name,
+        };
+        // Where it is placed is for what places it to say.
+        let label = text_of(&made_of.labels, of).filter(|_| at > 0);
+        let role = text_of(&made_of.roles, of);
+        let has_role = matches!(kind, PartKind::Point | PartKind::Volume);
+        let sides = match &part.volume {
+            Some(Volume::Box(sides)) => Some(numbers(sides.to_array())),
+            _ => None,
+        };
+        let shape = match (&part.volume, part.mesh) {
+            (Some(Volume::Shape(shape)), _) => Some(&shape.mesh),
+            (None, Some(mesh)) => Some(&model.meshes[mesh]),
+            _ => None,
+        };
+        let shape = shape.filter(|mesh| mesh.triangle_count() > 0);
+        let mesh = shape.map(|mesh| text::MeshLine {
+            node: &path,
+            materials: materials_of(mesh, &shown.worn),
+        });
+        lines.push(line(&text::Node {
+            id: id(at),
+            parent: part.parent.map(id),
+            name,
+            label: label.as_deref(),
+            kind,
+            role: has_role.then_some(role.as_deref()),
+            output: placed[at].as_deref(),
+            position: numbers(place.translation.to_array()),
+            rotation: numbers(one_way(place.rotation).to_array()),
+            scale: numbers(place.scale.to_array().map(rounded)),
+            mesh,
+            sides,
+        })?);
+    }
+    Ok(lines)
+}
+
+/// Those of the pieces of a mesh, in the order that an FBX has them.
+fn materials_of<'a>(mesh: &Mesh, worn: &'a [(String, bool)]) -> Vec<&'a str> {
+    let mut seen: Vec<usize> = Vec::new();
+    let drawn = mesh.surfaces.iter().filter(|it| !it.triangles.is_empty());
+    for material in drawn.filter_map(|surface| surface.material) {
+        if !seen.contains(&material) {
+            seen.push(material);
+        }
+    }
+    seen.into_iter().map(|at| worn[at].0.as_str()).collect()
+}
+
+fn rounded(size: f32) -> f32 {
+    if (size - 1.0).abs() < ROUNDING {
+        1.0
+    } else {
+        size
+    }
+}
+
+/// A turn is said by two quaternions, one against the other: the one whose last number is not below 0,
+/// or else whose first number that is not 0 is above it.
+fn one_way(turn: Quat) -> Quat {
+    let all = [turn.w, turn.x, turn.y, turn.z];
+    let first = all.into_iter().find(|it| *it != 0.0);
+    if first.is_some_and(|it| it < 0.0) {
+        -turn
+    } else {
+        turn
+    }
+}

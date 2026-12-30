@@ -1430,9 +1430,10 @@ impl Origin {
 }
 
 /// The folder of the models that a project names, or that of its build for an engine, as `called` says,
-/// from its root: in its Git repository, or in it when it is in none, and reached through no link. Neither a folder of Git, nor one of another repository,
-/// nor the folder of Kassets of a project, nor one that holds the project. It is judged again before
-/// each file is written, as a link may come meanwhile.
+/// from its root: in its Git repository, or in it when it is in none, and reached through no link.
+/// Neither a folder of Git, nor one of another repository, nor the folder of Kassets of a project, nor
+/// one that holds the project. It is judged again before each file is written, as a link may come
+/// meanwhile.
 fn models_at(root: &Path, called: &str, written: &str) -> Result<Models, String> {
     let refused = |why: &str| format!("{called}, {written}, {why}");
     let mut whole = root.to_owned();
@@ -1538,7 +1539,7 @@ pub(crate) fn build_at(root: &Path, written: &str) -> Result<(String, PathBuf), 
 }
 
 /// Refuses a folder that is not there, or that a link leads to.
-fn is_no_link(folder: &Path) -> Result<(), ExportError> {
+pub(crate) fn is_no_link(folder: &Path) -> Result<(), ExportError> {
     let real = fs::canonicalize(folder);
     let real = real.map_err(|error| ExportError::Folder(folder.to_owned(), error))?;
     if real == folder {

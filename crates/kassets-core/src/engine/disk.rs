@@ -1,0 +1,400 @@
+//! The folder of a build. It is made again from the project, so nothing in it is kept: but it is only
+//! taken when it is one, and only what a build wrote there is taken away.
+
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use super::{Build, EngineError, MOST_TEXT, text};
+use crate::folder::{Folder, is_hidden, read_at_most};
+use crate::{exports, kept, project, rewrite};
+
+/// Where a build goes when the project says nothing, from its root.
+pub const BUILD: &str = "kassets/build";
+
+/// The folders of a build. It writes nowhere else, but for the two files beside them.
+pub(super) const OUTPUTS: &str = "outputs";
+pub(super) const MODELS: &str = "models";
+pub(super) const PICTURES: &str = "pictures";
+
+/// What is read first, and written last.
+const INDEX: &str = "index.json";
+const IGNORED: &str = ".gitignore";
+
+/// The first line of the `.gitignore` of a build, which says that the folder is one.
+const SIGN: &str = "# A build of Kassets: this folder is made again from the project.";
+
+/// The bytes of a `.gitignore` that may be that of a build.
+const MOST_SIGN: u64 = 4 << 10;
+
+/// Where the build of a project goes.
+#[derive(Clone, Debug)]
+pub struct Place {
+    root: PathBuf,
+    /// From the root of the project, with `/`.
+    said: String,
+    whole: PathBuf,
+}
+
+/// What a build changed on the disk, by the paths from its folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Written {
+    /// In the order they were written.
+    pub written: Vec<String>,
+    /// What the build of before had, and this one has not.
+    pub removed: Vec<String>,
+}
+
+/// What an index says of the files beside it.
+#[derive(Deserialize)]
+struct Index {
+    version: u32,
+    outputs: Vec<Named>,
+    pictures: Vec<Named>,
+}
+
+#[derive(Deserialize)]
+struct Named {
+    file: String,
+}
+
+impl Place {
+    /// That of the project the opened folder is in, as its `kassets.toml` says it. The folder may not be
+    /// there.
+    pub fn of(opened: &Folder) -> Result<Self, EngineError> {
+        let root = project::root_of(opened).to_owned();
+        let written = project::engine_folder(opened);
+        let written = written
+            .map_err(|error| EngineError::Folder(format!("{}: {error}", project::FILE)))?
+            // Written as it is by default, it is still in the folder of Kassets, where no other one goes.
+            .filter(|it| it != BUILD);
+        let (said, whole) = match written {
+            None => (BUILD.to_owned(), root.join(BUILD)),
+            Some(written) => exports::build_at(&root, &written).map_err(EngineError::Folder)?,
+        };
+        Ok(Self { root, said, whole })
+    }
+
+    /// The root of the project.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The folder of the build, from the root of the project.
+    pub fn said(&self) -> &str {
+        &self.said
+    }
+
+    /// Puts a build there, in the place of the one of before. What is the same already is not written,
+    /// and nothing is when all is.
+    pub fn write(&self, build: &Build) -> Result<Written, EngineError> {
+        self.write_with(build, |_| Ok(()))
+    }
+
+    /// `meanwhile` is what happens just before a file is written: nothing, but for a test.
+    fn write_with(
+        &self,
+        build: &Build,
+        meanwhile: impl FnMut(&str) -> io::Result<()>,
+    ) -> Result<Written, EngineError> {
+        let made = kept::missing(std::slice::from_ref(&self.whole));
+        let done = self.take().and_then(|()| {
+            // One Kassets writes at a time. A disk that has no lock is written without.
+            let _lock = File::open(&self.whole).ok().filter(|it| it.lock().is_ok());
+            self.put_all(build, meanwhile)
+        });
+        if done.is_err() {
+            kept::remove_empty(&made);
+        }
+        done
+    }
+
+    /// Makes the folder when it is not there. No link leads to it.
+    fn take(&self) -> Result<(), EngineError> {
+        let mut above = self.whole.ancestors();
+        if let Some(there) = above.find(|it| fs::symlink_metadata(it).is_ok()) {
+            is_no_link(there)?;
+        }
+        let refused = |error| EngineError::Io(self.whole.clone(), error);
+        // A disk that is away leaves its place: what would be made there is taken for the project.
+        fs::metadata(&self.root).map_err(refused)?;
+        fs::create_dir_all(&self.whole).map_err(refused)?;
+        is_no_link(&self.whole)
+    }
+
+    fn put_all(
+        &self,
+        build: &Build,
+        mut meanwhile: impl FnMut(&str) -> io::Result<()>,
+    ) -> Result<Written, EngineError> {
+        let before = self.index();
+        if before.is_none() && !is_build(&self.whole) && !self.is_empty()? {
+            return Err(EngineError::Foreign(self.said.clone()));
+        }
+        for folder in [OUTPUTS, MODELS, PICTURES] {
+            self.is_own(folder)?;
+        }
+        let ignored = format!("{SIGN}\n# Git keeps nothing of it.\n*\n");
+        let is_said = self.holds(IGNORED, ignored.as_bytes())?;
+        let mut changed: Vec<(&str, &[u8])> = Vec::new();
+        for (name, bytes) in &build.files {
+            if !self.holds(name, bytes)? {
+                changed.push((name, bytes));
+            }
+        }
+        let removed = self.gone(before.as_ref(), build);
+        let is_same =
+            changed.is_empty() && removed.is_empty() && self.holds(INDEX, &build.index)?;
+
+        let mut written = Vec::new();
+        let mut put = |name: &str, bytes: &[u8]| -> Result<(), EngineError> {
+            meanwhile(name)
+                .and_then(|()| self.put(name, bytes))
+                .map_err(|error| EngineError::Io(self.whole.join(name), error))?;
+            written.push(name.to_owned());
+            Ok(())
+        };
+        // Before the index goes away: one of the two says at any time that the folder is a build.
+        if !is_said {
+            put(IGNORED, ignored.as_bytes())?;
+        }
+        if !is_same {
+            self.remove(INDEX)?;
+            for (name, bytes) in changed {
+                put(name, bytes)?;
+            }
+            for name in &removed {
+                self.remove(name)?;
+            }
+            put(INDEX, &build.index)?;
+        }
+        Ok(Written { written, removed })
+    }
+
+    /// The index that is there. None when it is not one that is understood.
+    fn index(&self) -> Option<Index> {
+        let bytes = own_bytes(&self.whole.join(INDEX), MOST_TEXT as u64)?;
+        let index: Index = serde_json::from_slice(&bytes).ok()?;
+        (index.version == text::VERSION).then_some(index)
+    }
+
+    fn is_empty(&self) -> Result<bool, EngineError> {
+        let entries = fs::read_dir(&self.whole);
+        let mut entries = entries.map_err(|error| EngineError::Io(self.whole.clone(), error))?;
+        Ok(entries.next().is_none())
+    }
+
+    /// Refuses a link in the place of what a build writes: it leads to what is not of the build.
+    fn is_own(&self, name: &str) -> Result<(), EngineError> {
+        let path = self.whole.join(name);
+        match path.is_symlink() {
+            true => Err(EngineError::Folder(format!(
+                "{} is a link, and none is followed",
+                path.display()
+            ))),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether a file of the build is there with these bytes.
+    fn holds(&self, name: &str, bytes: &[u8]) -> Result<bool, EngineError> {
+        self.is_own(name)?;
+        let path = self.whole.join(name);
+        rewrite::holds(&path, Some(bytes)).map_err(|error| EngineError::Io(path, error))
+    }
+
+    /// In one step: a file is the one of before or the new one, never a part of it.
+    fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let path = self.whole.join(name);
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        let beside = project::write_beside(&path, bytes)?;
+        beside.persist(&path).map_err(|error| error.error)?;
+        Ok(())
+    }
+
+    fn remove(&self, name: &str) -> Result<(), EngineError> {
+        let path = self.whole.join(name);
+        match fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                Err(EngineError::Io(path, error))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The files that the index of before names, that are there, and that this build has not.
+    fn gone(&self, before: Option<&Index>, build: &Build) -> Vec<String> {
+        let mut gone = BTreeSet::new();
+        for named in before
+            .iter()
+            .flat_map(|it| it.outputs.iter().chain(&it.pictures))
+        {
+            let Some(name) = own_name(&named.file) else {
+                continue;
+            };
+            // The model of an output has the name of its description.
+            let step = name.strip_prefix(OUTPUTS);
+            if let Some(step) = step.and_then(|it| it.strip_suffix(".json")) {
+                gone.insert(format!("{MODELS}{step}.fbx"));
+            }
+            gone.insert(name);
+        }
+        let is_gone = |name: &String| {
+            let there = fs::symlink_metadata(self.whole.join(name));
+            // A disk that passes over letter case has one file for the two.
+            !build.files.contains_key(&name.to_lowercase()) && there.is_ok_and(|it| it.is_file())
+        };
+        gone.into_iter().filter(is_gone).collect()
+    }
+}
+
+/// Whether a folder says that it is a build of Kassets: what is in it is no model of the project.
+pub(crate) fn is_build(folder: &Path) -> bool {
+    let text = own_bytes(&folder.join(IGNORED), MOST_SIGN);
+    text.is_some_and(|text| text.starts_with(SIGN.as_bytes()))
+}
+
+/// What a file holds, when it is one, is no link and is not larger than that.
+fn own_bytes(path: &Path, most: u64) -> Option<Vec<u8>> {
+    // Before it is opened: a pipe would wait for ever.
+    let kind = fs::symlink_metadata(path).ok()?;
+    kind.is_file().then(|| read_at_most(path, most).ok())?
+}
+
+/// The path of a file that an index names, when it is one that a build writes. The index is a file as
+/// any other: it may name what is out of its folder.
+fn own_name(written: &str) -> Option<String> {
+    let name = kept::inside(written)?;
+    let (folder, file) = name.split_once('/')?;
+    let is_own = [OUTPUTS, MODELS, PICTURES].contains(&folder)
+        && !file.contains(['/', '\\'])
+        && !is_hidden(file.as_ref());
+    is_own.then_some(name)
+}
+
+fn is_no_link(folder: &Path) -> Result<(), EngineError> {
+    exports::is_no_link(folder).map_err(|error| EngineError::Folder(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    /// A build of these outputs, each with one text.
+    fn build(outputs: &[(&str, &str)]) -> Build {
+        let file = |name: &str| format!("{OUTPUTS}/{name}.json");
+        let files: BTreeMap<String, Vec<u8>> = (outputs.iter())
+            .map(|(name, text)| (file(name), text.as_bytes().to_vec()))
+            .collect();
+        let lines = outputs.iter().map(|(name, text)| {
+            let line = serde_json::json!({ "file": file(name), "content": text });
+            line.to_string()
+        });
+        let lines: Vec<String> = lines.collect();
+        let index = format!(
+            "{{\"version\":1,\"outputs\":[{}],\"pictures\":[]}}",
+            lines.join(",")
+        );
+        Build {
+            outputs: Vec::new(),
+            lost: Vec::new(),
+            files,
+            index: index.into_bytes(),
+        }
+    }
+
+    fn a_project() -> (tempfile::TempDir, Place) {
+        let home = tempfile::tempdir().unwrap();
+        fs::write(home.path().join(project::FILE), "").unwrap();
+        let place = Place::of(&Folder::open(home.path()).unwrap()).unwrap();
+        (home, place)
+    }
+
+    #[test]
+    fn a_build_that_was_stopped_is_told() {
+        let (_home, place) = a_project();
+        let there = |name: &str| place.whole.join(name).exists();
+        place.write(&build(&[("a", "1"), ("b", "1")])).unwrap();
+        assert!(there(INDEX));
+
+        // It stops at the second file: the index of before does not say what is there any more.
+        let next = build(&[("a", "2"), ("b", "2")]);
+        let stopped = place.write_with(&next, |name| {
+            assert!(!there(INDEX), "{name}");
+            match name {
+                "outputs/b.json" => Err(io::Error::other("stopped")),
+                _ => Ok(()),
+            }
+        });
+        assert!(matches!(stopped, Err(EngineError::Io(..))), "{stopped:?}");
+        assert!(!there(INDEX) && there("outputs/a.json"));
+
+        // The next one takes the folder again, and ends what was left.
+        let done = place.write(&next).unwrap();
+        assert_eq!(done.written, ["outputs/b.json", INDEX]);
+        assert!(there(INDEX));
+        assert_eq!(place.write(&next).unwrap(), Written::default());
+    }
+
+    #[test]
+    fn a_first_build_that_was_stopped_left_a_folder_of_its_own() {
+        let (_home, place) = a_project();
+        let first = build(&[("a", "1")]);
+        let stopped = place.write_with(&first, |name| match name {
+            "outputs/a.json" => Err(io::Error::other("stopped")),
+            _ => Ok(()),
+        });
+        stopped.unwrap_err();
+        assert!(is_build(&place.whole));
+        let done = place.write(&first).unwrap();
+        assert_eq!(done.written, ["outputs/a.json", INDEX]);
+    }
+
+    #[test]
+    fn a_name_of_an_index_is_one_that_a_build_writes() {
+        for name in ["outputs/a.json", "models/a.fbx", "pictures/a.png"] {
+            assert_eq!(own_name(name).as_deref(), Some(name));
+        }
+        for name in [
+            "",
+            "a.json",
+            "outputs",
+            "outputs/../a.json",
+            "../outputs/a.json",
+            "/outputs/a.json",
+            "outputs/a/b.json",
+            "outputs/a\\b.json",
+            "outputs/.a",
+            "other/a.json",
+        ] {
+            assert_eq!(own_name(name), None, "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_build_follows_no_link() {
+        use std::os::unix::fs::symlink;
+        let (home, place) = a_project();
+        let mine = home.path().join("mine");
+        fs::create_dir(&mine).unwrap();
+        fs::create_dir(home.path().join("kassets")).unwrap();
+        symlink(&mine, &place.whole).unwrap();
+        let one = build(&[("a", "1")]);
+        assert!(matches!(place.write(&one), Err(EngineError::Folder(_))));
+        fs::remove_file(&place.whole).unwrap();
+
+        place.write(&one).unwrap();
+        fs::remove_dir_all(place.whole.join(OUTPUTS)).unwrap();
+        symlink(&mine, place.whole.join(OUTPUTS)).unwrap();
+        assert!(matches!(place.write(&one), Err(EngineError::Folder(_))));
+        assert_eq!(fs::read_dir(&mine).unwrap().count(), 0);
+    }
+}

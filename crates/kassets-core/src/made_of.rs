@@ -133,6 +133,11 @@ fn encoded(text: &str, meant: &[char]) -> String {
     written
 }
 
+/// The path of a file as a key writes it.
+pub(crate) fn encoded_path(path: &str) -> String {
+    encoded(path, IN_A_PATH)
+}
+
 /// A length as it is read: more decimals only when two do not say it.
 fn with_two_decimals(length: String) -> String {
     match length.split_once('.').map_or(0, |(_, after)| after.len()) {
