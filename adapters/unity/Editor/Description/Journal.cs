@@ -92,6 +92,9 @@ namespace Kassets
             {
                 var wrong = Wrong(root, path);
                 if (wrong != null) throw new Build.Error("\"" + path + "\" " + wrong + ": it could not be put back if the export was stopped, and is not written");
+                // Windows gives this mark to folders too, where it means nothing.
+                if (File.Exists(At(root, path)) && (File.GetAttributes(At(root, path)) & FileAttributes.ReadOnly) != 0)
+                    throw new Build.Error("\"" + path + "\" is read-only, and is not written. Make it writable, or check it out, then export again");
             }
             foreach (var path in paths)
             {
@@ -105,6 +108,8 @@ namespace Kassets
                     {
                         var copy = At(root, Copy(known.Count + 1));
                         File.Copy(full, copy, true);
+                        // A copy that is read-only could be neither flushed nor, on Windows, taken away.
+                        File.SetAttributes(copy, File.GetAttributes(copy) & ~FileAttributes.ReadOnly);
                         Flush(copy);
                         Hook?.Invoke("copy");
                         // Of the copy: it is what will be put back.
