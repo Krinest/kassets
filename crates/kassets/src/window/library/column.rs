@@ -240,7 +240,7 @@ impl Library {
             Entry::Variants => self.rows.has_variant(),
             Entry::Files => self.rows.files().next().is_some(),
             Entry::Animations => self.rows.counts().shapeless > 0,
-            Entry::All | Entry::Category(_) | Entry::Checks => true,
+            Entry::All | Entry::Category(_) | Entry::Checks | Entry::Engine => true,
         };
         if is_there && self.is_untouched() {
             self.look_in_as_left(entry, cx);
