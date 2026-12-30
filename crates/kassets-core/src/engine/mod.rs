@@ -495,12 +495,13 @@ impl<'a> Building<'a> {
                 .is_some_and(|of| is_same_material((&model, index), (&cut.model, of)));
             if !is_as_it_was {
                 // By the variant, which says the same of it in every output that has it, and by the part
-                // when only some of them look so.
+                // when only some of them look so: as the output names it, wherever it is placed. Its root
+                // has no name there.
                 for variant in variants {
                     id.push_str(&format!("~{}", encoded_path(variant)));
                     name.push_str(&format!(", {variant}"));
                 }
-                if !origin.is_usual {
+                if !origin.is_usual && origin.part > 0 {
                     let part = &cutting.identities[cut.parts[origin.part]];
                     id.push_str(&format!("~{part}"));
                     name.push_str(&format!(", {part}"));
