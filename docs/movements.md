@@ -157,6 +157,8 @@ its movements are not written: clips = "file" in ka.model writes them in the fil
   curve node for its move, its turn or its size when one of them is anywhere other than where the file has it at rest,
   and three curves in it, along X, Y and Z, of straight lines between their keys. All the curves of a movement share
   their keys. The other objects of the file, and their numbers, are those of a file without clips.
+  Read in Blender 5.3 and in Unity 6000.7, where each stack is a clip under its name, at 30 images a second.
+  Unity keeps fewer keys of a turn on three axes by its own settings (`Anim. Compression`): up to half a degree away.
 - **A turn in an FBX is three angles**, around X, then Y, then Z, in degrees, and a straight line between two keys of
   angles is not the shortest way of a turn. The keys are the noted moments, and more between two of them where a
   corner of the box of a part, or its pivot for one that shows nothing, would be more than **0.1 mm** away from where

@@ -138,6 +138,7 @@ pub(super) struct Record {
     name: &'static str,
     values: Vec<Value>,
     records: Vec<Record>,
+    is_block: bool,
 }
 
 /// A record of that name, still empty.
@@ -146,6 +147,7 @@ pub(super) fn record(name: &'static str) -> Record {
         name,
         values: Vec::new(),
         records: Vec::new(),
+        is_block: false,
     }
 }
 
@@ -160,9 +162,15 @@ impl Record {
         self
     }
 
+    /// A block with nothing in it: some readers want the end of the block still.
+    pub fn block(mut self) -> Self {
+        self.is_block = true;
+        self
+    }
+
     /// One without a value is a block, even when nothing is in it.
     fn is_block(&self) -> bool {
-        !self.records.is_empty() || self.values.is_empty()
+        self.is_block || !self.records.is_empty() || self.values.is_empty()
     }
 
     /// How long it is in the file. An error when a number of it is none.

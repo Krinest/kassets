@@ -149,13 +149,9 @@ pub(super) fn animations(
             named_as("AnimationStack", "AnimStack", stack, &clip.name, "")?
                 .holds([properties(span)]),
         );
-        made.layers.push(named_as(
-            "AnimationLayer",
-            "AnimLayer",
-            layer,
-            &clip.name,
-            "",
-        )?);
+        // Unity finds no movement at all in a file whose layer has not the end of a block.
+        made.layers
+            .push(named_as("AnimationLayer", "AnimLayer", layer, &clip.name, "")?.block());
         made.links.push(link(layer, stack));
         for (index, track) in noted.tracks.iter().enumerate() {
             let object = objects[track.part];
