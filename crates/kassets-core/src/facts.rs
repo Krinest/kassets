@@ -16,6 +16,7 @@ use crate::folder::Folder;
 use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::report::{Finding, ReadError, ReadErrorKind};
+use crate::solids::Detail;
 use crate::{Reading, checks, faces};
 
 /// The bytes the paths of the parts, their labels, the names of their materials and the texts of
@@ -109,6 +110,10 @@ pub struct PartFacts {
 /// A model of a script, with the settings it was given: what is repeated.
 #[derive(Clone, Debug, Serialize)]
 pub struct SourceFacts {
+    /// What tells the model with its settings from any other: see [`Source::key`].
+    pub key: String,
+    /// The same for whoever reads: see [`Source::label`].
+    pub label: String,
     /// From the opened folder.
     pub script: String,
     /// That of a model that stays in its script. None for the one that the script gives back.
@@ -131,6 +136,9 @@ pub struct SourceFacts {
     /// its sources.
     #[serde(rename = "other_settings", serialize_with = "not_given")]
     pub made_with: Arc<MadeWith>,
+    /// The one it was made with: the key says it on the command line.
+    #[serde(skip)]
+    pub detail: Detail,
 }
 
 impl SourceFacts {
@@ -505,9 +513,14 @@ fn sources(
                         settings,
                         variant,
                         file,
+                        id: _,
+                        part: _,
+                        detail,
                         motions: _,
                         made_with,
                     } = &made_of.sources[source];
+                    let key = made_of.sources[source].key(folder.root());
+                    let label = made_of.sources[source].label(folder.root());
                     let script = relative(folder, script);
                     let file = file.as_ref().map(|file| relative(folder, file));
                     let texts = settings.iter().map(|(name, value)| match value {
@@ -522,13 +535,17 @@ fn sources(
                         Given::Word(word) => setting.name.len() + word.len(),
                         Given::Number(_) | Given::Switch(_) => setting.name.len(),
                     });
-                    let texts = script.len()
+                    let texts = key.len()
+                        + label.len()
+                        + script.len()
                         + variant_text
                         + file_text
                         + texts.sum::<usize>()
                         + others.sum::<usize>();
                     *left = left.checked_sub(texts)?;
                     all.push(SourceFacts {
+                        key,
+                        label,
                         script,
                         line: *line,
                         settings: settings.clone(),
@@ -537,6 +554,7 @@ fn sources(
                         by,
                         occurrences: 0,
                         made_with: Arc::clone(made_with),
+                        detail: *detail,
                     });
                     all.len() - 1
                 }

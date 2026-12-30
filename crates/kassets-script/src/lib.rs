@@ -568,7 +568,7 @@ impl Ran<'_> {
             lines: Lines::new(ran, leads),
             made_of,
             kind: making.kind,
-            id: making.id.clone(),
+            id: making.id.as_deref().map(str::to_owned),
             picture: making.picture,
             sharing: making.sharing.clone(),
             numbers,

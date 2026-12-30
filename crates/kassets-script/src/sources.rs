@@ -2,12 +2,14 @@
 //! the script then.
 
 use std::collections::{HashMap, HashSet};
+use std::iter;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::changes::Given;
 use kassets_core::made_of::{MadeOf, MadeValue, MadeWith, Source, ValueFrom};
+use kassets_core::solids::Detail;
 
 use crate::check::Bench;
 use crate::error::Said;
@@ -60,12 +62,22 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
                 (None, Some((script, line))) => (script, Some(line)),
                 (None, None) => (0, None),
             };
+            let stays = given.home.given_back.get().is_none() && given.home.file.is_none();
+            let (id, part): (_, Option<Arc<str>>) = match stays && given.id.is_none() {
+                true => (ran[script].id.clone(), Some(Arc::from(&*given.name))),
+                false => (given.id.clone(), None),
+            };
+            // A file is the same at both.
+            let detail = match given.home.file {
+                Some(_) => Detail::Fine,
+                None => given.made_at,
+            };
             let script = firsts[script];
             let settings = settings_of(given);
             let variant = given.variant.as_ref().map(|it| it.file.clone());
             let file: Option<Arc<Path>> =
                 given.home.file.as_ref().map(|it| it.path.as_path().into());
-            let in_words = format!("{settings:?} {variant:?} {file:?}");
+            let in_words = format!("{settings:?} {variant:?} {file:?} {id:?} {part:?} {detail:?}");
             // There, and in the source.
             bench.keep(2 * in_words.len())?;
             let next = made_of.sources.len();
@@ -82,7 +94,10 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
                     }
                 };
                 let values = values_of(given);
-                let words = values.iter().map(|it| match &it.value {
+                let words = values
+                    .iter()
+                    .flat_map(|it| iter::once(&it.value).chain(&it.over));
+                let words = words.map(|it| match it {
                     Given::Word(word) => word.len(),
                     Given::Number(_) | Given::Switch(_) => 0,
                 });
@@ -93,6 +108,9 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
                     settings,
                     variant,
                     file,
+                    id,
+                    part,
+                    detail,
                     motions: given.motions,
                     made_with: Arc::new(MadeWith {
                         settings: settings_of_model,
@@ -130,11 +148,11 @@ fn settings_of(given: &Occurrence) -> Vec<(String, Given)> {
 /// The value of each setting of its model, and where it comes from: what was given comes over the
 /// variant, which comes over the script.
 fn values_of(given: &Occurrence) -> Vec<MadeValue> {
-    let mut from = vec![ValueFrom::Script; given.declared.len()];
+    let mut from = vec![(ValueFrom::Script, None); given.declared.len()];
     let of_variant = given.variant.iter().flat_map(|it| &it.settings);
-    for (at, _) in of_variant {
+    for (at, value) in of_variant {
         if let Some(from) = from.get_mut(*at) {
-            *from = ValueFrom::Variant;
+            *from = (ValueFrom::Variant, Some(value));
         }
     }
     let given_ones: HashSet<*const Setting> = given
@@ -144,14 +162,15 @@ fn values_of(given: &Occurrence) -> Vec<MadeValue> {
         .collect();
     for (setting, from) in given.declared.iter().zip(&mut from) {
         if given_ones.contains(&Rc::as_ptr(setting)) {
-            *from = ValueFrom::Given;
+            from.0 = ValueFrom::Given;
         }
     }
     let values = given.values.iter().zip(from);
-    let values = values.map(|(valued, from)| MadeValue {
+    let values = values.map(|(valued, (from, of_variant))| MadeValue {
         value: valued.value.clone(),
         is_read: valued.is_read.get(),
         from,
+        over: of_variant.filter(|_| from == ValueFrom::Given).cloned(),
     });
     values.collect()
 }

@@ -12,6 +12,7 @@ use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::facts::{Facts, SourceFacts};
 use kassets_core::made_of::{MadeOf, ValueFrom};
 use kassets_core::report::{ScriptLine, Side};
+use kassets_core::solids::Detail;
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Reading};
 use kassets_render::Scripts;
@@ -323,7 +324,8 @@ pub fn given(source: &SourceFacts) -> String {
 }
 
 /// What a model was not given, on one line: each other setting of its script with its value, `(variant)`
-/// after one that its variant gives. The first ones only: a script may have a thousand.
+/// after one that its variant gives. The first ones only: a script may have a thousand. Then the detail,
+/// when it is `light`.
 pub fn not_given(source: &SourceFacts) -> String {
     let made_with = &source.made_with;
     let all = made_with.settings.iter().zip(&made_with.values);
@@ -339,6 +341,12 @@ pub fn not_given(source: &SourceFacts) -> String {
     let mut said = said.collect::<Vec<_>>().join(", ");
     if count > MOST_NOT_GIVEN {
         said.push_str(&format!(" and {} more", count - MOST_NOT_GIVEN));
+    }
+    // It came with what places the model: another line may say the same settings without it.
+    let is_given = source.settings.iter().any(|(name, _)| name == "detail");
+    if source.detail == Detail::Light && !is_given {
+        let before = if said.is_empty() { "" } else { ", " };
+        said.push_str(&format!("{before}detail = light"));
     }
     said
 }

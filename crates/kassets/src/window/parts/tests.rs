@@ -1,6 +1,7 @@
 use kassets_core::changes::Given;
 use kassets_core::facts::{MaterialFacts, PartFacts, Roles, SourceFacts};
 use kassets_core::made_of::PartKind;
+use kassets_core::solids::Detail;
 
 use super::*;
 
@@ -526,6 +527,8 @@ fn street_and(lamps: usize, more: &[(&str, &[&str], Option<usize>)]) -> Arc<Tree
     let count = |source: usize| all.iter().filter(|it| it.2 == Some(source)).count();
     let source =
         |at: usize, script: &str, line: Option<u32>, settings: Vec<(String, Given)>| SourceFacts {
+            key: format!("source-{at}"),
+            label: String::new(),
             script: script.to_owned(),
             line,
             variant: None,
@@ -534,6 +537,7 @@ fn street_and(lamps: usize, more: &[(&str, &[&str], Option<usize>)]) -> Arc<Tree
             by: (at > 0).then_some(0),
             occurrences: count(at),
             made_with: Arc::default(),
+            detail: Detail::Fine,
         };
     let given = vec![
         ("high".to_owned(), Given::Number(4.0)),

@@ -92,7 +92,11 @@ pub struct Occurrence {
     pub settings: Vec<(Rc<Setting>, Given)>,
     /// When it was given too.
     pub detail: Option<Detail>,
+    /// The one it was made with: that one, or else the one around.
+    pub made_at: Detail,
     pub variant: Option<Rc<Placed>>,
+    /// The identity that its model wrote, when it wrote one.
+    pub id: Option<Arc<str>>,
     /// The name of the part when `make` gave it back: the changes of the variant go from it.
     pub name: Rc<str>,
     /// Those of its model, which all its calls share.
@@ -253,7 +257,7 @@ pub struct Moving(pub Rc<Motion>);
 /// How a model is made.
 pub struct Making {
     /// Its path from the root of the project, without its extension, when its script says another.
-    pub id: Option<String>,
+    pub id: Option<Arc<str>>,
     pub settings: Rc<[Rc<Setting>]>,
     /// What its script says it is. None for a file, and for a script that says nothing.
     pub kind: Option<ModelKind>,

@@ -1483,11 +1483,15 @@ return ka.model({
 })
 ";
 
-/// The sources that `inspect` says, with the settings they were given and without the others.
+/// The sources that `inspect` says, with the settings they were given and without the others, nor their
+/// keys, which `identities.rs` is about.
 fn given(found: &Value) -> Value {
     let mut sources = found["sources"].clone();
     for source in sources.as_array_mut().unwrap() {
-        source.as_object_mut().unwrap().remove("other_settings");
+        let source = source.as_object_mut().unwrap();
+        for apart in ["other_settings", "key", "label"] {
+            assert!(source.remove(apart).is_some(), "{apart}: {source:?}");
+        }
     }
     sources
 }
@@ -1562,17 +1566,18 @@ end })
     let from = project.path();
     let found = inspected(from, &["room.kasset"]);
     // Two calls that say the same in another order are one, and what is given counts as given, also
-    // when the script says the same.
+    // when the script says the same. The cushion of a light stool is light too: it is another one.
     let expected = json!([
         {"script": "room.kasset", "line": null, "settings": {}, "variant": null, "file": null, "by": null, "occurrences": 1},
         {"script": "stool.kasset", "line": null, "settings": {}, "variant": null, "file": null, "by": 0, "occurrences": 1},
-        {"script": "stool.kasset", "line": 1, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 4},
+        {"script": "stool.kasset", "line": 1, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 2},
         {
             "script": "stool.kasset", "line": null, "variant": null, "file": null, "by": 0, "occurrences": 2,
             "settings": {
                 "height": 0.45, "feet": 3, "wood": "birch", "back": false, "detail": "light",
             },
         },
+        {"script": "stool.kasset", "line": 1, "settings": {}, "variant": null, "file": null, "by": 3, "occurrences": 2},
         {"script": "stool.kasset", "line": null, "settings": {"height": 0.5}, "variant": null, "file": null, "by": 0, "occurrences": 1},
     ]);
     assert_eq!(given(&found), expected, "{:#}", found["sources"]);
@@ -1582,7 +1587,7 @@ end })
         {"name": "wood", "value": "oak", "is_read": false, "from": "script"},
         {"name": "back", "value": true, "is_read": false, "from": "script"},
     ]);
-    assert_eq!(found["sources"][4]["other_settings"], expected);
+    assert_eq!(found["sources"][5]["other_settings"], expected);
     let not_given = |at: usize| {
         found["sources"][at]["other_settings"]
             .as_array()
@@ -1595,10 +1600,10 @@ end })
         ("room/stool_1", 1),
         ("room/stool_1/cushion", 2),
         ("room/stool_2", 3),
-        ("room/stool_2/cushion", 2),
+        ("room/stool_2/cushion", 4),
         ("room/stool_3", 3),
-        ("room/stool_3/cushion", 2),
-        ("room/stool_4", 4),
+        ("room/stool_3/cushion", 4),
+        ("room/stool_4", 5),
         ("room/stool_4/cushion", 2),
     ];
     assert_eq!(occurrences(&found), expected);
@@ -1610,12 +1615,13 @@ end })
     println!("{report}");
     let said = report.split("\n\n").find(|it| it.starts_with("made of"));
     let expected = "\
-made of (5)
+made of (6)
   source        times  asked by    settings                                          not given
   room.kasset     1
   stool.kasset    1      room.kasset                                                     height = 0.5, feet = 4, wood = oak, back = true
-  stool.kasset:1  4      stool.kasset
+  stool.kasset:1  2      stool.kasset
   stool.kasset    2      room.kasset   height = 0.45, feet = 3, wood = birch, back = false, detail = light
+  stool.kasset:1  2      stool.kasset                                                    detail = light
   stool.kasset    1      room.kasset   height = 0.5                                      feet = 4, wood = oak, back = true";
     assert_eq!(said, Some(expected));
 
