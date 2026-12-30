@@ -164,7 +164,7 @@ mod tests {
             script: &script,
             variant: None,
             settings: &Choices::default(),
-            detail: Detail::default(),
+            detail: Detail::Fine,
             files: &files,
         };
         let first = exports.origin(&inputs).unwrap();
