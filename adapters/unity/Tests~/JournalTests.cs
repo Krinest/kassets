@@ -1,0 +1,465 @@
+// SPDX-License-Identifier: MIT
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace Kassets.Tests
+{
+    // The journal of an export, on a small project in the temporary folder. The export is one of these
+    // tests: it writes as the package does, in the order of its calls. It is stopped by an exception
+    // after each write, those of the journal too, and in the middle of each file.
+    public static class JournalTests
+    {
+        const string Model = "Assets/Kassets/lamp.fbx";
+        const string Steel = "Assets/Kassets/steel.mat";
+        const string Moved = "Assets/Kassets/Materials/steel.mat";
+        const string Base = "Assets/Kassets/Bases/lamp.base.prefab";
+        const string Mine = "Assets/Prefabs/mine.prefab";
+
+        // The editor that stops. It is no error of the disk.
+        sealed class Stopped : Exception { }
+
+        static void With(Action<string> test)
+        {
+            var root = Path.Combine(Path.GetTempPath(), "kassets-journal-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (var file in new[] { Model, Steel, Mine })
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, file)));
+                    File.WriteAllText(Path.Combine(root, file), "the first " + file);
+                    File.WriteAllText(Path.Combine(root, file + ".meta"), "the first .meta of " + file);
+                }
+                Directory.CreateDirectory(Path.Combine(root, "Assets/Kassets/Materials"));
+                test(root);
+            }
+            finally
+            {
+                Journal.Hook = null;
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
+        }
+
+        // Every folder and every file of the project, with what it holds.
+        static string All(string root) =>
+            string.Join("\n", Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal)
+                .Select(p => p.Substring(root.Length + 1) + (File.Exists(p) ? ": " + File.ReadAllText(p) : "/")));
+
+        static string JournalOf(string root) => Path.Combine(root, "Kassets", "Recovery", "journal");
+
+        static void Put(string root, string path, string text)
+        {
+            var full = Path.Combine(root, path);
+            File.WriteAllText(full, text.Substring(0, text.Length / 2));
+            Journal.Hook?.Invoke("write");
+            File.WriteAllText(full, text);
+            Journal.Hook?.Invoke("write");
+        }
+
+        static void Work(string root, Journal journal)
+        {
+            // A model that changes.
+            journal.Before(Model + ".meta", Model);
+            Put(root, Model, "the second model");
+            journal.After();
+            // A new folder, and a new file in it, written twice.
+            journal.Before("Assets/Kassets/Bases.meta", "Assets/Kassets/Bases");
+            Directory.CreateDirectory(Path.Combine(root, "Assets/Kassets/Bases"));
+            Journal.Hook?.Invoke("write");
+            Put(root, "Assets/Kassets/Bases.meta", "the .meta of a folder");
+            journal.After();
+            journal.Before(Base + ".meta", Base);
+            Put(root, Base, "a new base");
+            Put(root, Base + ".meta", "a new .meta");
+            journal.After();
+            journal.Before(Base + ".meta", Base);
+            Put(root, Base, "a new base, with its ids");
+            journal.After();
+            // A file that is moved is one that goes and one that comes.
+            journal.Before(Steel, Moved);
+            File.Move(Path.Combine(root, Steel), Path.Combine(root, Moved));
+            Journal.Hook?.Invoke("write");
+            journal.After();
+            // The .meta of the model, whose bytes were kept above.
+            journal.Before(Model + ".meta");
+            Put(root, Model + ".meta", "the second .meta");
+            journal.After();
+        }
+
+        static Action<string> StopAt(int at)
+        {
+            var writes = 0;
+            return _ =>
+            {
+                if (++writes == at) throw new Stopped();
+            };
+        }
+
+        // The whole work, then the editor stops before the export is ended.
+        static void Leave(string root)
+        {
+            using (var journal = new Journal(root)) Work(root, journal);
+        }
+
+        static string Refused(string root)
+        {
+            try
+            {
+                Journal.Recover(root);
+            }
+            catch (Build.Error e)
+            {
+                return e.Message;
+            }
+            throw new Exception("the recovery went to its end");
+        }
+
+        public static void an_export_stopped_after_each_write_is_put_back()
+        {
+            var stops = 0;
+            for (var ended = false; !ended; )
+                With(root =>
+                {
+                    var before = All(root);
+                    var worked = false;
+                    Journal.Hook = StopAt(stops + 1);
+                    try
+                    {
+                        using (var journal = new Journal(root))
+                        {
+                            Work(root, journal);
+                            worked = true;
+                            journal.End();
+                        }
+                        ended = true;
+                    }
+                    catch (Stopped)
+                    {
+                        stops++;
+                    }
+                    Journal.Hook = null;
+                    // Once its journal is taken away, the export went to its end.
+                    var done = worked && !File.Exists(JournalOf(root));
+
+                    Journal.Recover(root);
+
+                    Check.That(!Directory.Exists(Path.Combine(root, "Kassets")), "stop " + stops + ": the journal is taken away");
+                    if (done) Check.That(All(root).Contains("the second model") && All(root).Contains("with its ids") && !All(root).Contains("Kassets/Recovery"), "stop " + stops + ": the export is whole");
+                    else Check.Equal(before, All(root), "stop " + stops + ": the project");
+                });
+            Check.That(stops > 30, "only " + stops + " writes");
+        }
+
+        public static void a_recovery_that_is_stopped_starts_again()
+        {
+            var stops = 0;
+            for (var ended = false; !ended; )
+                With(root =>
+                {
+                    var before = All(root);
+                    Leave(root);
+                    Journal.Hook = StopAt(stops + 1);
+                    try
+                    {
+                        Journal.Recover(root);
+                        ended = true;
+                    }
+                    catch (Stopped)
+                    {
+                        stops++;
+                    }
+                    Journal.Hook = null;
+
+                    Journal.Recover(root);
+
+                    Check.Equal(before, All(root), "stop " + stops + ": the project");
+                });
+            Check.That(stops >= 8, "only " + stops + " writes");
+
+            // Stopped each time after one more write.
+            With(root =>
+            {
+                var before = All(root);
+                Leave(root);
+                for (var times = 0; ; times++)
+                {
+                    Check.That(times < 100, "it never ends");
+                    Journal.Hook = StopAt(1);
+                    try
+                    {
+                        Journal.Recover(root);
+                        break;
+                    }
+                    catch (Stopped) { }
+                }
+                Check.Equal(before, All(root), "the project");
+            });
+        }
+
+        public static void a_file_that_git_changed_since_is_not_written_over()
+        {
+            With(root =>
+            {
+                var before = All(root);
+                Leave(root);
+                File.WriteAllText(Path.Combine(root, Model), "the one of another branch");
+
+                var message = Refused(root);
+
+                Check.That(message.Contains(Model + " was changed") && message.Contains("Git") && message.Contains("Kassets/Recovery"), message);
+                Check.Equal("the one of another branch", File.ReadAllText(Path.Combine(root, Model)), "the file");
+                Check.That(File.Exists(JournalOf(root)), "the journal stays");
+                Check.Equal(message, Refused(root), "asked again at the next start");
+
+                // The file put back as it was before the export: the recovery goes to its end.
+                File.WriteAllText(Path.Combine(root, Model), "the first " + Model);
+                Journal.Recover(root);
+                Check.Equal(before, All(root), "the project");
+            });
+        }
+
+        public static void a_recovery_that_stops_names_what_is_not_put_back()
+        {
+            With(root =>
+            {
+                Leave(root);
+                File.WriteAllText(Path.Combine(root, Base), "somebody's");
+
+                var message = Refused(root);
+
+                Check.That(message.Contains(Base + " was changed") && message.Contains("not put back yet: " + Model), message);
+                Check.That(!message.Contains(Steel) && !message.Contains(Mine), "neither what is back nor what was not written: " + message);
+            });
+        }
+
+        public static void a_folder_that_holds_something_else_is_not_taken_away()
+        {
+            With(root =>
+            {
+                Leave(root);
+                File.WriteAllText(Path.Combine(root, "Assets/Kassets/Bases/other.txt"), "somebody's");
+
+                var message = Refused(root);
+
+                Check.That(message.Contains("Assets/Kassets/Bases holds"), message);
+                Check.That(File.Exists(Path.Combine(root, "Assets/Kassets/Bases/other.txt")), "the file stays");
+            });
+        }
+
+        // The export was stopped in the middle of a file, whose state it could not say: the time of the
+        // file tells that somebody wrote it later.
+        public static void a_file_written_long_after_the_stop_is_not_written_over()
+        {
+            With(root =>
+            {
+                using (var journal = new Journal(root))
+                {
+                    journal.Before(Model);
+                    Put(root, Model, "half of a model");
+                }
+                File.SetLastWriteTimeUtc(Path.Combine(root, Model), File.GetLastWriteTimeUtc(JournalOf(root)).AddHours(1));
+
+                Check.That(Refused(root).Contains(Model + " was changed"), "it is named");
+                Check.Equal("half of a model", File.ReadAllText(Path.Combine(root, Model)), "the file");
+            });
+        }
+
+        // Stopped before Unity made the .meta of a new file: Unity makes it at its start, before the recovery.
+        public static void a_meta_made_at_the_next_start_goes_with_its_file()
+        {
+            With(root =>
+            {
+                var before = All(root);
+                using (var journal = new Journal(root))
+                {
+                    journal.Before(Moved + ".meta", Moved);
+                    Put(root, Moved, "a new material");
+                }
+                File.WriteAllText(Path.Combine(root, Moved + ".meta"), "made by Unity");
+                File.SetLastWriteTimeUtc(Path.Combine(root, Moved + ".meta"), File.GetLastWriteTimeUtc(JournalOf(root)).AddHours(1));
+
+                Journal.Recover(root);
+
+                Check.Equal(before, All(root), "the project");
+            });
+        }
+
+        public static void only_what_is_about_to_change_is_copied()
+        {
+            With(root =>
+            {
+                Leave(root);
+
+                var folder = Path.Combine(root, "Kassets", "Recovery");
+                var copies = Directory.GetFiles(folder).Where(f => Path.GetFileName(f) != "journal" && Path.GetFileName(f) != ".gitignore")
+                    .Select(File.ReadAllText).OrderBy(t => t, StringComparer.Ordinal);
+                Check.Equal(string.Join("\n", "the first .meta of " + Model, "the first " + Model, "the first " + Steel), string.Join("\n", copies), "the copies, one for each file");
+                Check.Equal("*\n", File.ReadAllText(Path.Combine(folder, ".gitignore")), "Git keeps nothing of it");
+            });
+            With(root =>
+            {
+                new Journal(root).Run(() => Check.That(!Directory.Exists(Path.Combine(root, "Kassets")), "no journal before the first write"));
+                Check.That(!Directory.Exists(Path.Combine(root, "Kassets")), "an export that changes nothing makes no journal");
+            });
+        }
+
+        // The disk is full at one write, and stays so: nothing more can be written, not even a copy.
+        public static void a_full_disk_leaves_the_project_as_it_was()
+        {
+            var full = 0;
+            for (var ended = false; !ended; )
+                With(root =>
+                {
+                    var before = All(root);
+                    var writes = 0;
+                    Journal.Hook = what =>
+                    {
+                        if ((what == "copy" || what == "line" || what == "write") && ++writes > full) throw new IOException("the disk is full");
+                    };
+                    try
+                    {
+                        var journal = new Journal(root);
+                        journal.Run(() => Work(root, journal));
+                        ended = true;
+                    }
+                    catch (IOException e)
+                    {
+                        Check.Equal("the disk is full", e.Message, "the error is the one of the disk");
+                        Check.Equal(before, All(root), "full after " + full + " writes: the project");
+                        full++;
+                    }
+                });
+            Check.That(full > 30, "only " + full + " writes");
+        }
+
+        public static void an_error_that_cannot_be_put_back_is_said_with_the_files()
+        {
+            With(root =>
+            {
+                var journal = new Journal(root);
+                try
+                {
+                    journal.Run(() =>
+                    {
+                        Work(root, journal);
+                        File.WriteAllText(Path.Combine(root, Model), "somebody's");
+                        throw new IOException("the disk is full");
+                    });
+                }
+                catch (Build.Error e)
+                {
+                    Check.That(e.Message.Contains("the disk is full") && e.Message.Contains(Model + " was changed"), e.Message);
+                    return;
+                }
+                throw new Exception("nothing was said");
+            });
+        }
+
+        // The file that a line is about is touched after the line is whole.
+        public static void a_line_cut_in_two_was_not_written()
+        {
+            for (var cut = 0; ; cut++)
+            {
+                var last = false;
+                With(root =>
+                {
+                    var before = All(root);
+                    using (var journal = new Journal(root)) journal.Before(Model);
+                    var bytes = File.ReadAllBytes(JournalOf(root));
+                    last = cut == bytes.Length;
+                    File.WriteAllBytes(JournalOf(root), bytes.Take(cut).ToArray());
+
+                    Journal.Recover(root);
+
+                    Check.Equal(before, All(root), "cut after " + cut + " bytes: the project");
+                });
+                if (last) return;
+            }
+        }
+
+        public static void a_copy_that_changed_is_not_put_back()
+        {
+            With(root =>
+            {
+                Leave(root);
+                foreach (var copy in Directory.GetFiles(Path.Combine(root, "Kassets", "Recovery")).Where(f => char.IsDigit(Path.GetFileName(f)[0])))
+                    File.AppendAllText(copy, "!");
+
+                Check.That(Refused(root).Contains("its copy"), "it is said");
+                Check.Equal("the second .meta", File.ReadAllText(Path.Combine(root, Model + ".meta")), "the file");
+            });
+        }
+
+        static void Write(string root, string text)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(JournalOf(root)));
+            File.WriteAllText(JournalOf(root), text);
+        }
+
+        public static void a_journal_of_a_later_version_is_left()
+        {
+            With(root =>
+            {
+                Write(root, "{\"kassets_recovery\":2}\n{\"later\":true}\n");
+                var before = All(root);
+
+                var message = Refused(root);
+
+                Check.That(message.Contains("version 2") && message.Contains("Kassets/Recovery"), message);
+                Check.Equal(before, All(root), "the project and the journal");
+            });
+        }
+
+        public static void a_journal_that_the_package_did_not_write_is_refused()
+        {
+            var one = "{\"path\":\"" + Model + "\",\"before\":\"nothing\"}\n";
+            foreach (var lines in new[]
+            {
+                "not json\n",
+                "{\"path\":\"" + Model + "\"}\n",
+                "{\"path\":\"" + Model + "\",\"before\":\"../../1\"}\n",
+                "{\"path\":\"" + Model + "\",\"after\":\"nothing\"}\n",
+                "{\"path\":\"" + Model + "\",\"again\":true}\n",
+                one + one,
+                // A step begins when every file of the one before was written.
+                one + "{\"path\":\"" + Steel + "\",\"before\":\"nothing\"}\n{\"path\":\"" + Steel + "\",\"after\":\"nothing\"}\n{\"path\":\"" + Mine + "\",\"before\":\"nothing\"}\n",
+            })
+                With(root =>
+                {
+                    Write(root, "{\"kassets_recovery\":1}\n" + lines);
+                    var before = All(root);
+                    Check.That(Refused(root).Contains("line "), lines);
+                    Check.Equal(before, All(root), "nothing is changed: " + lines);
+                });
+        }
+
+        public static void a_path_that_leaves_the_project_is_refused()
+        {
+            foreach (var path in new[] { "", "Assets", "/etc/lamp", "Library/lamp", "Assets/../lamp", "Assets/.. /lamp", "Assets//lamp", "Assets/a\\\\lamp", "Assets/a:lamp", "Assets/link/lamp" })
+                With(root =>
+                {
+                    Directory.CreateDirectory(Path.Combine(root, "elsewhere"));
+                    File.WriteAllText(Path.Combine(root, "elsewhere", "lamp"), "somebody's");
+                    Directory.CreateSymbolicLink(Path.Combine(root, "Assets", "link"), Path.Combine(root, "elsewhere"));
+                    Write(root, "{\"kassets_recovery\":1}\n{\"path\":\"" + path + "\",\"before\":\"nothing\"}\n");
+
+                    Check.That(Refused(root).Contains("line 2"), "\"" + path + "\" in a journal");
+                    Check.That(File.Exists(Path.Combine(root, "elsewhere", "lamp")), "what is elsewhere stays");
+                    Directory.Delete(Path.Combine(root, "Kassets"), true);
+
+                    // The export stops before it writes what could not be put back.
+                    try
+                    {
+                        new Journal(root).Before(path.Replace("\\\\", "\\"));
+                    }
+                    catch (Build.Error)
+                    {
+                        Check.That(!Directory.Exists(Path.Combine(root, "Kassets")), "no journal is made");
+                        return;
+                    }
+                    throw new Exception("\"" + path + "\" was taken");
+                });
+        }
+    }
+}
