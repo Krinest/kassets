@@ -1004,3 +1004,23 @@ end })
     assert_eq!(node(&output, "")["mesh"]["materials"], json!(["wood~red"]));
     assert_eq!(node(&output, "leg")["mesh"]["materials"], json!(["wood"]));
 }
+
+#[test]
+fn two_materials_of_one_identity_and_two_names_are_one() {
+    let of = |name: &str| {
+        format!(
+            "local oak = ka.material('{name}', {{ id = 'oak', tint = '#8a5a3c' }})\n\
+             return ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('box', {{ ka.box(1, 1, 1):paint(oak) }})\n\
+             end }})\n"
+        )
+    };
+    let workshop = Workshop::with(&[("a.kasset", &of("oak")), ("b.kasset", &of("Oak"))]);
+    workshop.builds(&["a.kasset", "b.kasset"]);
+    let index = workshop.index();
+    assert_eq!(each(&index["materials"], "id"), ["oak"]);
+    // Whichever is built first.
+    assert_eq!(each(&index["materials"], "name"), ["Oak"]);
+    workshop.builds(&["b.kasset", "a.kasset"]);
+    assert_eq!(workshop.index()["materials"], index["materials"]);
+}
