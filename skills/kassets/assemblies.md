@@ -46,7 +46,7 @@ return ka.model({
 - **When you rename a part that an engine already has, say the name it had**: `:named("bench_east", { id = "bench_3" })`,
   `ka.part("mast", { ... }, { id = "post" })`. The same `id` on `ka.point`, `ka.volume`, `ka.material`, and on
   `ka.model` with the path its script had, as `"parts/bench"`. Without it, the identity is the name: write one only
-  once something is renamed. `ka inspect --json` says it as `id`.
+  once something is renamed. `ka inspect <model> --json` says it as `id`.
 - **A variant that was kept can be placed**, by the name of its file in `kassets/variants/`, without `.toml`:
   `chair:make({ width = 0.62 }, { variant = "meeting-room-4k2p" })`. The settings given come over its own.
 - **A model file of the project can be placed**: `ka.file("./bench.glb"):make():named("bench_door")`. It has no

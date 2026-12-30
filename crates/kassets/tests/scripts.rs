@@ -1616,7 +1616,7 @@ end })
     let said = report.split("\n\n").find(|it| it.starts_with("made of"));
     let expected = "\
 made of (6)
-  source        times  asked by    settings                                          not given
+  source          times  asked by      settings                                          not given
   room.kasset     1
   stool.kasset    1      room.kasset                                                     height = 0.5, feet = 4, wood = oak, back = true
   stool.kasset:1  2      stool.kasset
@@ -1743,7 +1743,7 @@ end })
     let report = text(&run(from, &["inspect", "street.kasset"]).stdout);
     let expected = "
 made of (3)
-  source          times  asked by        settings   not given
+  source            times  asked by          settings   not given
   street.kasset     1
   street.kasset:16  2      street.kasset     lamps = 6
   street.kasset:5   10     street.kasset:16
