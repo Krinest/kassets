@@ -1211,6 +1211,8 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `settings[].colours` | The `#rrggbb` of each word of a `choice` that has a colour, by the word, or `null` when none has |
 | `settings[].group`, `note` | The title it is under and its sentence, or `null` |
 | `settings[].is_read` | `false` when the script did not ask for it: it changes nothing for now |
+| `sources[].key` | What tells the model with its settings from any other, [its configuration](assemblies.md#the-configuration): `parts/slab#long=6,wide=4`. Several entries may have the same: they are then one, asked for in several ways |
+| `sources[].label` | The same to read, with units: `slab 6.00 x 4.00 m`. It identifies nothing |
 | `sources[].script` | The script of the model, from the opened folder |
 | `sources[].line` | Where the model is made in it, or `null` for the one that the script gives back |
 | `sources[].settings` | Those it was given, by their names, also when the script says the same: numbers, `true` or `false`, or words. `detail` is there when it was given to `:make`. For the script itself, those of `--set` and of `--variant` |
