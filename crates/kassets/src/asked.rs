@@ -223,6 +223,8 @@ pub struct Opened {
     /// The path that the script says its model is held by. None for a file, and for a script that says
     /// none.
     pub id: Option<String>,
+    /// Whether the script says that its model is of use alone. A file says nothing.
+    pub standalone: bool,
     /// What the script asks of its one picture. None for a file, and for a script that asks none.
     pub picture: Option<layout::Asked>,
     /// The settings that share that picture.
@@ -276,6 +278,7 @@ impl Asked<'_> {
             made_of: MadeOf::default(),
             kind: None,
             id: None,
+            standalone: false,
             picture: None,
             sharing: Vec::new(),
             numbers: BTreeMap::new(),
@@ -322,6 +325,7 @@ impl Asked<'_> {
             made_of: made.made_of,
             kind: made.kind,
             id: made.id,
+            standalone: made.standalone,
             picture: made.picture,
             sharing: made.sharing,
             numbers: made.numbers,

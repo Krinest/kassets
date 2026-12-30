@@ -2,12 +2,14 @@
 //! its pictures are the first ones asked for.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
-    Button, Carry, GroupHeading, Icon, KeyList, ListKeys, SplitChange, Type, palette,
+    Button, Carry, GroupHeading, Icon, KeyList, ListKeys, SplitChange, TreeNode, Type, icon,
+    palette,
 };
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement,
@@ -18,9 +20,9 @@ use gpui_kit::{
 use super::column::{Entry, Models};
 use super::{Library, Page};
 use crate::output::shown;
-use crate::window::choice::How;
-use crate::window::item::{GAP, Item, ROW, Tiles, picture_width, since};
-use crate::window::rows::{Part, Place, Row};
+use crate::window::choice::{At, How};
+use crate::window::item::{Branch, GAP, Item, ROW, Tiles, picture_width, since};
+use crate::window::rows::{Line, Part, Row};
 use crate::window::widths;
 
 /// Of the name of a category in the list, which stays over its models.
@@ -46,6 +48,8 @@ pub struct List {
     together: Rc<[usize]>,
     /// How many models a line had in the last image, and the height of one.
     lines: (usize, f32),
+    /// The first row in sight in the last image.
+    top: usize,
     /// What was laid out for this image.
     seen: Rc<RefCell<Vec<Seen>>>,
 }
@@ -70,6 +74,7 @@ impl List {
             chosen_at: None,
             together: Rc::default(),
             lines: (1, ROW),
+            top: 0,
             seen: Rc::default(),
         }
     }
@@ -134,12 +139,71 @@ fn not_there(cx: &App) -> impl IntoElement + use<> {
         .child("Not there")
 }
 
+/// The rows of the list as objects that hold others, in bands under their tiles when there are tiles
+/// for them.
+fn as_a_tree(
+    list: KeyList,
+    lines: Rc<[Line]>,
+    small: Option<Tiles>,
+    cx: &Context<Library>,
+) -> KeyList {
+    let nodes = lines.clone();
+    let node = move |index: usize| match (nodes[index].at.under, nodes[index].unfolded) {
+        (Some(_), _) => TreeNode::leaf(2),
+        (None, Some(is_unfolded)) => TreeNode::branch(1, is_unfolded),
+        (None, None) => TreeNode::leaf(1),
+    };
+    let (library, folds) = (cx.weak_entity(), lines.clone());
+    let on_fold = move |index: usize, is_unfolded: bool, _: &mut Window, cx: &mut App| {
+        // It is what is drawn: it is there.
+        let object = folds[index].at.number;
+        let _ = library.update(cx, |this, cx| this.fold(object, is_unfolded, cx));
+    };
+    let list = list.tree(node, on_fold);
+    let Some(small) = small else {
+        return list;
+    };
+    let library = cx.weak_entity();
+    let heading = move |index: usize, _: &mut Window, cx: &mut App| {
+        let object = lines[index].at.number;
+        let library = library.upgrade();
+        let name = library.and_then(|it| it.read(cx).rows.of_number(object).map(Row::said));
+        let name = name.unwrap_or_default();
+        let sign = icon(Icon::Lucide("component")).size(px(12.0));
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(sign.text_color(palette(cx).faint))
+            .child(format!("{name} · made of"))
+    };
+    list.band(px(small.least), px(small.height()))
+        .band_heading(heading)
+}
+
+/// Where else a model is, in the words of its row: two names, or how many there are.
+fn within(users: &[&Row], is_under_one: bool) -> Option<SharedString> {
+    let what = match users {
+        [] => return None,
+        [one] => one.said().to_string(),
+        [one, other] => format!("{} · {}", one.said(), other.said()),
+        many if is_under_one => format!("{} others", many.len()),
+        many => format!("{} models", many.len()),
+    };
+    let word = if is_under_one { "also in" } else { "in" };
+    Some(format!("{word} {what}").into())
+}
+
 impl Library {
     /// The list, in a column of this width.
     pub(super) fn models(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         self.list.seen.borrow_mut().clear();
         self.list.together = self.rows.chosen_numbers().into();
-        let tiles = self.widths.is_grid().then(|| Tiles::of(width - 2.0 * SIDE));
+        let inside = width - 2.0 * SIDE;
+        let tiles = self.widths.is_grid().then(|| Tiles::of(inside));
+        let small = self.widths.is_grid().then(|| Tiles::of_pieces(inside));
+        // A model may be in sight as an object and as a piece: it has one picture for both.
+        let wide = picture_width(tiles);
         self.list.lines = match tiles {
             Some(tiles) => {
                 let width = f32::from(self.list.scroll.bounds().size.width);
@@ -153,10 +217,19 @@ impl Library {
         if tiles.is_none() || (laid_out - (width - 2.0 * SIDE)).abs() < 2.0 {
             self.go_back();
         }
-        let library = cx.weak_entity();
-        let item = move |index, window: &mut Window, cx: &mut App| {
+        // One that folds away is drawn from here for a moment, once the list does not have it any more.
+        let (lines, epoch) = (self.rows.lines(), self.list.epoch);
+        let (library, drawn) = (cx.weak_entity(), lines.clone());
+        let item = move |index: usize, window: &mut Window, cx: &mut App| {
             // It is what is drawn: it is there.
-            let item = library.update(cx, |this, cx| this.item(index, tiles, window, cx));
+            let line = drawn[index];
+            let own = match line.at.under {
+                Some(_) => small,
+                None => tiles,
+            };
+            let item = library.update(cx, |this, cx| {
+                this.item(index, line, (own, wide), window, cx)
+            });
             item.ok()
                 .flatten()
                 .unwrap_or_else(|| div().into_any_element())
@@ -169,8 +242,8 @@ impl Library {
                 let _ = library.update(cx, |this, cx| this.asked(index, how, window, cx));
             }
         };
-        let (order, epoch) = (self.rows.order(), self.list.epoch);
-        let key = move |index: usize| ElementId::Integer((epoch << 32) | order[index] as u64);
+        let keys = lines.clone();
+        let key = move |index: usize| ElementId::Integer((epoch << 32) | keys[index].key as u64);
         let chosen = self.rows.chosen_index().filter(|_| !self.list.is_aside);
         let height = tiles.map_or(ROW, |tiles| tiles.height());
         let list = KeyList::new("models", "Models", &self.list.scroll, None)
@@ -182,6 +255,10 @@ impl Library {
         let list = match tiles {
             Some(tiles) => list.tiles(px(tiles.least), px(GAP)),
             None => list,
+        };
+        let list = match self.rows.is_tree() {
+            true => as_a_tree(list, lines, small, cx),
+            false => list,
         };
         let groups = self.rows.groups();
         let list = match groups.is_empty() {
@@ -231,7 +308,8 @@ impl Library {
     fn item(
         &mut self,
         index: usize,
-        tiles: Option<Tiles>,
+        line: Line,
+        (tiles, wide): (Option<Tiles>, f32),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -239,9 +317,11 @@ impl Library {
         {
             self.built += 1;
         }
-        let row = self.rows.get(index)?;
+        let row = self.rows.of_number(line.at.number)?;
+        // Not when it folds away.
+        let is_there = self.rows.line(index).is_some_and(|it| it.at == line.at);
         let now = cx.background_executor().now();
-        let width = picture_width(tiles) * window.scale_factor();
+        let width = wide * window.scale_factor();
         let path = &row.place.path;
         let variant = row.place.variant.clone();
         let picture = self.pictures.as_mut().map(|pictures| match &variant {
@@ -250,25 +330,42 @@ impl Library {
         });
         let naming = self.varying.naming.as_ref().filter(|it| it.is_row);
         let is_named = naming.is_some_and(|it| it.on.model == *path && it.on.of.variant == variant);
+        let id = self.rows.id_of(line.at)?;
         let naming = is_named
-            .then(|| self.naming_field(format!("{}-naming", row.id()), cx))
+            .then(|| self.naming_field(format!("{id}-naming"), cx))
             .flatten();
-        let place = row.place.clone();
         let on_count = cx.listener(move |this, _: &ClickEvent, _, cx| {
-            this.list_variants_of(&place, cx);
+            this.list_variants_of(line.at, cx);
         });
         // Those that are found come from everywhere.
         let is_mixed = self.rows.query().is_some()
             && matches!(
                 self.column_entry(),
-                Entry::All | Entry::Favourites | Entry::Assemblies
+                Entry::Objects | Entry::All | Entry::Favourites
             );
+        let number = line.at.number;
+        let on_fold = cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.fold(number, line.unfolded == Some(false), cx);
+        });
+        let branch = self.rows.is_tree().then(|| match line.at.under {
+            Some(_) => Branch::Piece {
+                times: line.times,
+                is_last: line.is_last,
+            },
+            None => Branch::Object {
+                pieces: self.rows.count_pieces(number),
+                is_unfolded: line.unfolded == Some(true),
+            },
+        });
         let shelf = &self.filing.shelf;
         let at = shelf.of().get(row.number).copied().flatten();
         let at = at.filter(|_| is_mixed);
         let category = at.map(|at| shown(&shelf.list()[at].name).into());
         let item = Item {
+            id,
             row,
+            branch,
+            within: within(&self.rows.placed_in(line), line.at.under.is_some()),
             category,
             query: self.rows.query(),
             // What was wrong was of its model, which is said to be gone.
@@ -282,7 +379,7 @@ impl Library {
                 None => self.kept.unkept(path).is_some(),
             },
             is_chosen: self.rows.is_chosen(row),
-            is_current: self.rows.chosen() == Some(&row.place),
+            is_current: is_there && self.rows.chosen_index() == Some(index),
             // A variant is of its model, which says it.
             placed: self
                 .rows
@@ -292,8 +389,8 @@ impl Library {
                 .cloned(),
             naming,
             on_count: Box::new(on_count),
+            on_fold: Box::new(on_fold),
         };
-        let place = row.place.clone();
         let carried = match self.rows.count_chosen() > 1 && self.rows.is_chosen(row) {
             true => (self.list.together.clone(), "models".into()),
             false => (Rc::from([row.number]), row.name.clone()),
@@ -301,7 +398,7 @@ impl Library {
         let on_click = cx.listener(move |this, event: &ClickEvent, window, cx| {
             let how = How::held(event.modifiers());
             // Others may have come before it since it was drawn.
-            if let Some(index) = this.rows.index_of(&place) {
+            if let Some(index) = this.rows.index_at(line.at) {
                 this.choose(index, how, cx);
             }
             if event.click_count() == 2 && how == How::Alone {
@@ -315,7 +412,7 @@ impl Library {
             true => element,
             false => {
                 let (models, label) = carried;
-                let id = SharedString::from(format!("carry-{}", row.number));
+                let id = SharedString::from(format!("carry-{}", line.key));
                 let count = models.len();
                 let carry = Carry::new(id, Models(models), label).count(count);
                 carry.child(element).into_any_element()
@@ -330,6 +427,9 @@ impl Library {
         let heading = px(if is_cut { HEADING } else { 0.0 });
         let look = canvas(
             move |bounds, window, _| {
+                if !is_there {
+                    return;
+                }
                 let mask = window.content_mask().bounds;
                 let shown = mask.intersect(&bounds).size.height;
                 let clear = mask.top() + heading;
@@ -350,10 +450,10 @@ impl Library {
             window.request_animation_frame();
         }
         let around = div().relative().w_full().opacity(share * (1.0 - left.0));
-        let place = row.place.clone();
+        let is_variant = variant.is_some();
         let on_right = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
             cx.stop_propagation();
-            let Some(index) = this.rows.index_of(&place) else {
+            let Some(index) = this.rows.index_at(line.at) else {
                 return;
             };
             let is_chosen = this
@@ -361,10 +461,10 @@ impl Library {
                 .get(index)
                 .is_some_and(|it| this.rows.is_chosen(it));
             // One of several is for all of them.
-            if !is_chosen || place.variant.is_some() {
+            if !is_chosen || is_variant {
                 this.choose(index, How::Alone, cx);
             }
-            match place.variant.is_some() {
+            match is_variant {
                 true => this.menu_of_chosen(event.position, window, cx),
                 false => this.open_model_menu(event.position, window, cx),
             }
@@ -379,8 +479,11 @@ impl Library {
     /// before. What it held may have changed: its place is the one of a model.
     fn go_back(&mut self) {
         let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
-        // The categories say in which order they are.
-        if !is_whole || !(self.filing.is_known() || self.filing.refused.is_some()) {
+        // The categories say in which order they are, and the entry which ones.
+        if self.column.coming.is_some()
+            || !is_whole
+            || !(self.filing.is_known() || self.filing.refused.is_some())
+        {
             return;
         }
         let is_untouched = self.is_untouched();
@@ -389,6 +492,8 @@ impl Library {
         };
         let row = self.rows.find(&first);
         match row.and_then(|row| self.rows.index_of(&row.place)) {
+            // What is unfolded in a grid takes room that the list alone knows.
+            Some(_) if self.has_bands() => self.list.bring_chosen(),
             Some(index) => {
                 let down = self.down_to(index);
                 self.list.back_to_the_top();
@@ -398,8 +503,22 @@ impl Library {
         }
     }
 
-    /// The first model in sight. None when the list is at its top.
+    /// Whether what an object holds is in a band under its tile.
+    fn has_bands(&self) -> bool {
+        self.widths.is_grid() && self.rows.is_tree()
+    }
+
+    /// The first model in sight, or the object it is under. None when the list is at its top.
     pub(super) fn first_in_sight(&self) -> Option<&Row> {
+        let index = match self.has_bands() {
+            true => self.list.top,
+            false => self.first_laid_out()?,
+        };
+        let line = self.rows.line(index).filter(|_| index > 0)?;
+        self.rows.of_number(line.at.under.unwrap_or(line.at.number))
+    }
+
+    fn first_laid_out(&self) -> Option<usize> {
         // A line that is there but for a pixel is whole.
         let (columns, height) = self.list.lines;
         let down = self.list.scrolled() + 1.0;
@@ -407,8 +526,7 @@ impl Library {
         let (first, count, top) = blocks.into_iter().rfind(|(_, _, top)| *top <= down)?;
         let line = ((down - top) / height) as usize;
         let line = line.min(count.div_ceil(columns).saturating_sub(1));
-        let index = first + line * columns;
-        self.rows.get(index).filter(|_| index > 0)
+        Some(first + line * columns)
     }
 
     /// How far the list is scrolled when this model is the first in sight.
@@ -465,6 +583,8 @@ impl Library {
             .any(|it| it.is_whole && Some(it.index) == chosen);
         let at = seen.iter().find(|it| Some(it.index) == chosen);
         self.list.chosen_at = at.map(|it| it.bounds);
+        let visible = seen.iter().filter(|it| it.is_visible).map(|it| it.index);
+        self.list.top = visible.min().unwrap_or_default();
         if self.varying.naming.as_ref().is_some_and(|it| it.is_row) && at.is_none() {
             // Its row is out of sight, and the field with it.
             self.varying.naming = None;
@@ -479,6 +599,9 @@ impl Library {
         }
         seen.sort_by_key(|it| (!it.is_visible, it.index));
         let rows = seen.iter().filter_map(|it| self.rows.get(it.index));
+        // A model of several rows has one picture.
+        let mut had = HashSet::new();
+        let rows = rows.filter(|row| had.insert(row.number));
         // A variant whose model is gone keeps the picture it had.
         let (lost, rows): (Vec<_>, Vec<_>) = rows.partition(|row| {
             let is_variant = row.place.variant.is_some();
@@ -509,12 +632,39 @@ impl Library {
     }
 
     /// The count of a model leads to its variants: the list over the view, once it is shown.
-    pub(super) fn list_variants_of(&mut self, place: &Place, cx: &mut Context<Self>) {
-        if let Some(index) = self.rows.index_of(place) {
+    pub(super) fn list_variants_of(&mut self, row: At, cx: &mut Context<Self>) {
+        if let Some(index) = self.rows.index_at(row) {
             self.choose(index, How::Alone, cx);
-            self.varying.opens = Some(place.path.clone());
+            let model = self.rows.of_number(row.number);
+            self.varying.opens = model.map(|row| row.place.path.clone());
             cx.notify();
         }
+    }
+
+    /// Unfolds an object of the list, or folds it.
+    fn fold(&mut self, object: usize, is_unfolded: bool, cx: &mut Context<Self>) {
+        self.is_used = true;
+        let before = self.rows.chosen().cloned();
+        self.relist(cx, |rows| rows.fold(object, is_unfolded));
+        if self.rows.chosen() != before.as_ref() {
+            // It was on one of its pieces.
+            self.list.bring_chosen();
+        }
+    }
+
+    /// Unfolds the object the keys are on, or folds the one that is unfolded, also from what is under it.
+    /// Whether there is one.
+    pub(super) fn turn_fold(&mut self, cx: &mut Context<Self>) -> bool {
+        let line = self.rows.chosen_index();
+        let Some(line) = line.and_then(|index| self.rows.line(index)) else {
+            return false;
+        };
+        match (line.at.under, line.unfolded) {
+            (Some(object), _) => self.fold(object, false, cx),
+            (None, Some(is_unfolded)) => self.fold(line.at.number, !is_unfolded, cx),
+            (None, None) => return false,
+        }
+        true
     }
 
     /// From the list to the grid, or back. Whether there is a grid.

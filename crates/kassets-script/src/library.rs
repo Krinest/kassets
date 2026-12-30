@@ -1167,6 +1167,7 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     // The word was checked.
     let kind = call.text("kind").and_then(ModelKind::of_word);
+    let standalone = call.value("standalone").as_boolean() == Some(true);
     let (picture, sharing) = match call.value("picture") {
         Value::Table(picture) => {
             let (asked, sharing) = picture_of(&picture, &settings)?;
@@ -1178,6 +1179,7 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         id: id.map(Arc::from),
         settings: settings.into(),
         kind,
+        standalone,
         make: Some(make),
         home: Rc::new(home),
         picture,
@@ -1333,6 +1335,7 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         id: None,
         settings: Vec::new().into(),
         kind: None,
+        standalone: false,
         make: None,
         home: Rc::new(home),
         picture: None,
