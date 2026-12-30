@@ -1,0 +1,94 @@
+# Moving a project to `.kasset`
+
+Since 1.4, **a model is a `.kasset` file, and a `.luau` file is a helper** ([the rule](scripts.md#the-files)).
+A project of before has its models in `.luau` files: they are no longer models, and Kassets renames nothing. This
+page says what to do by hand, in this order. The commands are run from the root of the project, in a repository of
+Git, after a commit: `git diff` then shows all that they changed.
+
+Save the texts that are being written in the window first, and close it: a text that is not saved stays with the
+name of before.
+
+The project of the examples, invented:
+
+```text
+common.luau                         a helper, which gives a material
+seats/chair.luau                    a model, which requires ./caster and ../common
+seats/caster.luau                   a model
+seats/stool.luau                    a model, which requires ./chair.luau
+kassets.toml                        [categories] "seats/chair.luau" = "Seats"
+kassets/variants/blue-1a2b.toml     model = "seats/chair.luau"
+kassets/references/photo-1a2b.toml  model = "seats/chair.luau"
+kassets/exports/chair-9d1c.toml     script = "seats/chair.luau", and its sources
+```
+
+## 1. The files
+
+The models are the `.luau` files that end with `return ka.model(…)`. They are listed in a file, which the next steps
+read:
+
+```sh
+git grep -l 'return ka.model(' -- '*.luau' >models.txt
+```
+
+Read that list before going on. A helper that makes models in one of its functions has the line too: take it out. A
+model that ends otherwise, with what a helper gives (`return common.model(…)`), is not found: add it.
+
+```sh
+while read -r file; do git mv "$file" "${file%.luau}.kasset"; done <models.txt
+```
+
+## 2. Each `require`
+
+A model is asked for with its extension: `require("./caster")` becomes `require("./caster.kasset")`.
+`require("./common")` stays, as it asks for a helper.
+
+```sh
+while read -r file; do
+  name=$(basename "$file" .luau)
+  git grep -lE "require\(['\"][./[:alnum:]_-]*/$name(\.luau)?['\"]\)" -- '*.kasset' '*.luau' |
+    xargs -r sed -i -E "s#require\((['\"])([./[:alnum:]_-]*/)$name(\.luau)?(['\"])\)#require(\1\2$name.kasset\4)#g"
+done <models.txt
+```
+
+It changes each `require` of that name, in any folder: a helper of the same name elsewhere would be changed too. `git
+diff` shows it, and step 4 says it.
+
+## 3. The paths in the files of the project
+
+The variants, the references, `[categories]` in `kassets.toml` and the records of the exports name a model by its
+path. The views and the looks name none.
+
+```sh
+while read -r file; do
+  grep -rlF "\"$file\"" kassets.toml kassets/ 2>/dev/null |
+    xargs -r sed -i "s#\"$file\"#\"${file%.luau}.kasset\"#g"
+done <models.txt
+rm models.txt
+```
+
+A record of an export that was written again may say its export is out of date: `ka export --all` writes again
+those that are.
+
+## 4. The check
+
+```sh
+ka validate .
+```
+
+It says what is left:
+
+- a `.luau` file that makes a model: `warning: seats/stool.luau makes a model, and a model is a .kasset file: rename
+  it to seats/stool.kasset`;
+- what names a model that is not there, with the `.kasset` of the same name when there is one: ``warning:
+  kassets/variants/blue-1a2b.toml: the variant `Blue` names a model that is not there: seats/chair.luau, and
+  seats/chair.kasset is: a model is a .kasset file``;
+- a `require` without the extension of a model, on its line: `"./caster.luau": the file is not found, and a model is
+  asked for with its extension: require("./caster.kasset")`.
+
+Then, for the editors, the two lines of [`In an editor`](scripts.md#in-an-editor).
+
+## What was tried
+
+Steps 1 to 3 were run on the project above, with Git 2 and GNU sed: they gave the files, the `require` and the paths
+that this page says. Step 4 needs Kassets 1.4, which was not published when the page was written: what it says is
+what its tests check.

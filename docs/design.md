@@ -111,7 +111,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 |---|---|
 | Model | What a script makes. Without a script in the folder, a file that holds geometry |
 | File | An FBX, a GLB or a glTF. Beside scripts it is no model of the project: it is an export of one, or something that [lies there](window.md#the-files) |
-| Script | A `.luau` file that [makes a model](scripts.md) |
+| Script | A `.kasset` file, which [makes a model](scripts.md). A `.luau` file is a helper of scripts |
 | Setting | What a script lets one choose: a width, with or without armrests |
 | Export | A GLB or an FBX written from a script |
 | Part | A piece of the model that can be chosen: an object, a material, or a zone drawn by the user |
