@@ -81,8 +81,9 @@ wrong command. A model reached through a link counts where it really is.
 `inspect`, `render` and `validate` also take a `.kasset` file, [a script that makes a model](scripts.md), and
 `export` takes nothing else.
 
-- **A `.luau` file is a helper**, which gives no model. One that ends with `return ka.model(…)`, given to a
-  command, is a wrong command: `error: chair.luau: a model is a .kasset file: rename it to chair.kasset`.
+- **A `.luau` file is a helper**, which gives no model: given to a command, it is a wrong command, and it is said.
+  One that ends with `return ka.model(…)` has its own words:
+  `error: chair.luau: a model is a .kasset file: rename it to chair.kasset`.
   Kassets renames nothing: [moving a project of before](moving-to-kasset.md). So is a file named `.kassets`.
 
 - **A script that is named is run**: naming it is asking, for it and for those it requires. Nothing is
@@ -210,7 +211,8 @@ The [label](assemblies.md#the-label) of a part comes after its name, between quo
 
 The [movements](movements.md) that a script declares come after its settings: the setting of each, both ends and how
 long it takes. With `--motions` they are noted, which runs the script again along each: the parts that each moves and
-in how many moments, or why it is refused.
+in how many moments, or why it is refused. One that is long because a part turns around an axis
+[far from its own origin](movements.md#how-the-places-are-noted) is a warning, `far_pivot`, that says what mends it.
 
 ```text
 movements (2)
@@ -443,6 +445,8 @@ error: chair.kasset
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
 - Each [movement](movements.md) of the script as written is noted. One that cannot be, as one that changes the
   shape of a part on its way, is an error, `motion_refused`, that says the first part and the value. The code is 1.
+  One that moves no part is a warning, `moves_nothing`, and so is one that takes many moments because a part turns
+  around an axis [far from its own origin](movements.md#how-the-places-are-noted), `far_pivot`, with what mends it.
 - The runs with other settings take a minute at most for each script, and are 10,000 at most; those of a movement
   take a minute at most for each. What was left out is a warning, `not_tried`.
 - Only the fine detail is made.
@@ -1255,7 +1259,8 @@ none, as a JPEG: only the beginning of the picture is read), `too_small` (the lo
 1 km), `not_corrected` (the size is the one the file says: `kassets.toml` is not understood, or its factor
 is too large for the model), `not_left_out` (the table `[checks]` of `kassets.toml` is not understood, and
 something is said of the pictures of the model), `animation_only` (the file holds an animation and no mesh) and
-`nothing_shown` (no triangle, for another reason).
+`nothing_shown` (no triangle, for another reason). Of a script, also `far_pivot` (a movement is long for the pivot of
+the part that is its `object`), which `inspect` says with `--motions` only.
 
 `inspect` also has:
 
@@ -1306,9 +1311,9 @@ something is said of the pictures of the model), `animation_only` (the file hold
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
 message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`,
 which `inspect` says too, `setting_unmet`, `not_tried`, `side_not_sure` and `wrong_kind`, whose `place` is the line
-of the script, `chair.kasset:14`: [see above](#validate), and `motion_refused`, without a place. `wrong_kind` and
-`motion_refused` are errors. The `object` of `wrong_kind` is the first part that
-is drawn, or the first occurrence of a model that is placed.
+of the script, `chair.kasset:14`: [see above](#validate), and `motion_refused` and
+`moves_nothing`, without a place. `wrong_kind` and `motion_refused` are errors. The `object` of `wrong_kind` is the
+first part that is drawn, or the first occurrence of a model that is placed.
 
 `over_limit` is the other finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
 `object` the first part whose name is wrong, or the part whose density is, with its `material`, and its `limit` holds:

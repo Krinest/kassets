@@ -423,3 +423,32 @@ fn noting_stops_when_it_is_asked_and_says_the_value_a_script_fails_at() {
         other => panic!("{other:?}"),
     }
 }
+
+/// Nobody typed the digits of a value on the way: it is as short as it can be told apart. An end is as
+/// it was typed.
+#[test]
+fn a_refusal_of_a_movement_gives_a_short_value() {
+    // The largest value of the setting, which is the end of its movement, and where the shape changes.
+    for (end, change, said) in [
+        ("100000", "s.spin > 9000 and s.spin < 10000", "9196.986"),
+        ("90", "s.spin > 45", "67.5"),
+        ("0.02", "s.spin > 0.0018 and s.spin < 0.0019", "0.00184"),
+        ("0.123456", "s.spin > 0.12", "0.123456"),
+    ] {
+        let script = format!(
+            "\
+return ka.model({{
+	version = 1,
+	settings = {{ ka.number('spin', 0, {{ min = 0, max = {end} }}) }},
+	motions = {{ ka.motion('spin', 'spin', 0, {end}, {{ seconds = 1 }}) }},
+	make = function(s)
+		return ka.part('drum', {{ ka.box(if {change} then 2 else 1, 1, 1) }})
+	end,
+}})
+"
+        );
+        let project = Project::new(&[("drum.kasset", &script)]);
+        let wanted = format!("the movement spin changes the shape of drum at spin = {said}");
+        assert_eq!(refused(&project, "drum.kasset", "spin"), wanted);
+    }
+}

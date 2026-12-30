@@ -184,6 +184,11 @@ pub enum FindingKind {
     /// A movement that a script declares cannot be noted: it changes more than places, goes too fast,
     /// or the script gives no model on its way.
     MotionRefused,
+    /// A movement that a script declares moves no part: it has no clip.
+    MovesNothing,
+    /// A part turns around an axis that is far from its own origin, and its movement takes many moments
+    /// for it.
+    FarPivot,
 }
 
 impl FindingKind {
@@ -215,7 +220,9 @@ impl FindingKind {
             | Self::SettingUnmet
             | Self::NotTried
             | Self::SideNotSure
-            | Self::CutsNothing => false,
+            | Self::CutsNothing
+            | Self::MovesNothing
+            | Self::FarPivot => false,
             Self::OverLimit | Self::WrongKind | Self::MotionRefused => true,
         }
     }
@@ -256,7 +263,9 @@ impl FindingKind {
             | Self::CutsNothing
             | Self::OverLimit
             | Self::WrongKind
-            | Self::MotionRefused => return None,
+            | Self::MotionRefused
+            | Self::MovesNothing
+            | Self::FarPivot => return None,
         };
         Some(format!("{count} {what}"))
     }
