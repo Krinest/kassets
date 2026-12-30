@@ -967,3 +967,40 @@ end })
     let name = "models/parts.lamp.fbx";
     assert!(workshop.files()[name] == alone.1[name]);
 }
+
+#[test]
+fn a_variant_on_the_root_alone_is_the_same_wherever_it_is_placed() {
+    let bench = "\
+local wood = ka.material('wood', { tint = '#8a5a3c' })
+return ka.model({ version = 1, make = function()
+	return ka.part('bench', {
+		ka.box(1, 0.1, 0.4):move(0, 0.5, 0):paint(wood),
+		ka.part('leg', { ka.box(0.1, 0.5, 0.4):move(0, 0.25, 0):paint(wood) }),
+	})
+end })
+";
+    let yard = "\
+local bench = require('./bench.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		bench:make({}, { variant = 'red' }):named('west'),
+		bench:make({}, { variant = 'red' }):move(2, 0, 0):named('east'),
+	})
+end })
+";
+    // On the surfaces of its root, and not on what the root holds.
+    let red = "version = 1\nname = \"Red\"\nmodel = \"bench.kasset\"\n\n\
+               [[change]]\non = { object = \"bench\", material = \"wood\" }\ntint = \"#aa0000\"\n";
+    let workshop = Workshop::with(&[
+        ("bench.kasset", bench),
+        ("yard.kasset", yard),
+        ("kassets/variants/red.toml", red),
+    ]);
+    workshop.builds(&["yard.kasset"]);
+    let index = workshop.index();
+    assert_eq!(each(&index["outputs"], "id"), ["bench~red", "yard"]);
+    assert_eq!(each(&index["materials"], "id"), ["wood", "wood~red"]);
+    let output = workshop.output("bench~red");
+    assert_eq!(node(&output, "")["mesh"]["materials"], json!(["wood~red"]));
+    assert_eq!(node(&output, "leg")["mesh"]["materials"], json!(["wood"]));
+}
