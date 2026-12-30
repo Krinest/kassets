@@ -1100,8 +1100,8 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 **`Made of`** has a line for each source, in the order of the parts, the script itself first: how many times
 it is there, the triangles of one and those of all, then its variant and its settings that are not as its script says.
 However it was asked for, one [configuration](assemblies.md#the-configuration) is one line.
-**A triangle is counted once, for the nearest source around it**: a shelf is without its books, which have their own line, and what is in all of each line makes the triangles that are drawn. No line
-says what is unique: parts of one source may share a mesh, and so may two sources.
+**A triangle is counted once, for the nearest source around it**: a shelf is without its books, which have their own line,
+and what is in all of each line makes the triangles that are drawn. No line says what is unique: parts of one source may share a mesh, and so may two sources.
 The triangles of one are those of the first: where a script draws by chance, the others may have more or less. One whose part
 another model gave back as it is has no occurrence of its own, and says which one. A part that is hidden is counted, as in the
 numbers over it. After twelve lines, the others are counted together with their triangles; `ka inspect --json` has them all.

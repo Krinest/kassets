@@ -17,7 +17,7 @@ use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::solids::Detail;
-use crate::{Reading, checks, faces};
+use crate::{Reading, checks, faces, project};
 
 /// The bytes the paths of the parts, their labels, the names of their materials and the texts of
 /// their sources may take together. A path holds every name above its part, so a small hostile file
@@ -497,6 +497,8 @@ fn sources(
     parts: &mut [PartFacts],
     left: &mut usize,
 ) -> Option<Vec<SourceFacts>> {
+    // As the identity of the model: a folder of the project may be the one that is opened.
+    let root = project::root_of(folder);
     let mut all: Vec<SourceFacts> = Vec::new();
     let mut places: Vec<Option<usize>> = vec![None; made_of.sources.len()];
     // The nearest one around what each part holds.
@@ -519,8 +521,8 @@ fn sources(
                         motions: _,
                         made_with,
                     } = &made_of.sources[source];
-                    let key = made_of.sources[source].key(folder.root());
-                    let label = made_of.sources[source].label(folder.root());
+                    let key = made_of.sources[source].key(root);
+                    let label = made_of.sources[source].label(root);
                     let script = relative(folder, script);
                     let file = file.as_ref().map(|file| relative(folder, file));
                     let texts = settings.iter().map(|(name, value)| match value {
