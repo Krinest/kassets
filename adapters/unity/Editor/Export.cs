@@ -128,7 +128,7 @@ namespace Kassets
             }
             foreach (var pair in found.Where(p => p.Value.Count > 1).OrderBy(p => p.Key, StringComparer.Ordinal))
                 throw new Build.Error("two bases are of the output \"" + pair.Key + "\": " + string.Join(" and ", pair.Value.OrderBy(p => p, StringComparer.Ordinal))
-                    + ". Two branches each made it, and were merged. Keep the one whose variant the project uses, take the other one and its variant away, then export again (docs/unity.md)");
+                    + ". Two branches each made it, and were merged. Keep one base and one variant, take the others away, put the .meta of the two that are kept back from Git, since Unity may have given them another guid, then export again (docs/unity.md)");
             foreach (var output in build.Outputs)
             {
                 if (!found.TryGetValue(output.Id, out var list))
@@ -294,14 +294,28 @@ namespace Kassets
         void Change(Output output, string path, string model)
         {
             var record = records[path];
+            var owner = "base\n" + output.Id;
             var before = new HashSet<long>(AssetDatabase.LoadAllAssetsAtPath(path).Where(o => o != null).Select(Local));
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             // An object of the asset and the same one in the contents have the same place in the tree.
             var byId = record.Objects.ToDictionary(p => p.Value, p => p.Key);
             var places = new Dictionary<string, string>();
+            var unknown = new List<Transform>();
             foreach (var t in asset.GetComponentsInChildren<Transform>(true))
-                if (byId.TryGetValue(Local(t.gameObject), out var identity) && !places.ContainsKey(identity)) places[identity] = Place(t, asset.transform);
+                if (!byId.TryGetValue(Local(t.gameObject), out var identity)) unknown.Add(t);
+                else if (!places.ContainsKey(identity)) places[identity] = Place(t, asset.transform);
             places[""] = "";
+            // After a merge, the record may miss an object that the other branch made: its id, derived from
+            // its identity, says which one it is. Made again, it would have the id of the one that is there.
+            var derived = new Dictionary<long, string>();
+            foreach (var node in output.Nodes.Where(n => !places.ContainsKey(n.Id)))
+                derived[node.Kind == "occurrence" ? Ids.FileId(owner, node.Id, "PrefabInstance") : Ids.FileId(owner, node.Id, typeof(GameObject).FullName)] = node.Id;
+            foreach (var t in unknown)
+            {
+                var go = t.gameObject;
+                var id = Outer(go, asset) == go ? Local(PrefabUtility.GetPrefabInstanceHandle(go)) : Local(go);
+                if (derived.TryGetValue(id, out var identity)) places[identity] = Place(t, asset.transform);
+            }
             Dictionary<string, string> identities;
             var contents = PrefabUtility.LoadPrefabContents(path);
             try
@@ -313,10 +327,13 @@ namespace Kassets
                     if (t != null) found[pair.Key] = t.gameObject;
                 }
                 var tree = new Tree(contents, found, this, model);
-                if (!tree.Apply(output)) return;
+                var changed = tree.Apply(output);
                 identities = tree.Identities();
-                disk.Prefab(contents, path);
-                Settle(path, "base\n" + output.Id, identities, before);
+                if (changed)
+                {
+                    disk.Prefab(contents, path);
+                    Settle(path, owner, identities, before);
+                }
             }
             finally
             {
@@ -387,6 +404,8 @@ namespace Kassets
             }
             if (map.All(p => p.Key == p.Value)) return;
             var text = File.ReadAllText(path);
+            if (FileIds.Twice(text, map) is long twice)
+                throw new Build.Error(path + ": two of its objects would have the id " + twice + ". Put that base and its .meta back from Git, then export again");
             disk.File(path, System.Text.Encoding.UTF8.GetBytes(FileIds.Rewrite(text, map)), null);
             var contents = PrefabUtility.LoadPrefabContents(path);
             try
