@@ -284,6 +284,25 @@ namespace Kassets.Tests
             Assert.That(File.Exists(Variant("lamp 2") + ".meta"), Is.False);
         }
 
+        // The numbers of a build are linear. Unity takes those of a colour as sRGB, but for a HDR one in a
+        // linear project: measured on what each of the two shaders draws, in both spaces.
+        [Test]
+        public void a_colour_of_the_build_is_drawn_as_it_is_there()
+        {
+            Export.Run(folders);
+            var materials = AssetDatabase.FindAssets("t:Material", new[] { Root })
+                .Select(guid => AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid))).ToList();
+            var urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+            var steel = materials.Single(material => material.name == "steel").GetColor(urp ? "_BaseColor" : "_Color");
+            Assert.That(steel.r, Is.EqualTo(0.4731f).Within(0.001f));
+            Assert.That(steel.b, Is.EqualTo(0.5371f).Within(0.001f));
+            var pane = materials.Single(material => material.name == "pane").GetColor(urp ? "_BaseColor" : "_Color");
+            Assert.That(pane.a, Is.EqualTo(0.3f).Within(0.001f), "an opacity is no colour");
+            var glass = materials.Single(material => material.name == "glass").GetColor("_EmissionColor");
+            var asIs = urp && QualitySettings.activeColorSpace == ColorSpace.Linear;
+            Assert.That(glass.b, Is.EqualTo(asIs ? 0.6f : 0.7977f).Within(0.001f));
+        }
+
         [Test]
         public void the_same_build_writes_nothing()
         {
