@@ -56,3 +56,10 @@ and under which licence. `tools/private-check.sh` refuses one that is not listed
 | `crates/kassets-render/tests/images/kept/seat.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/solids.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/star.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
+| `adapters/unity/Tests/Editor/Data~/source/textures/stone_color.png` | Kassets, drawn by `adapters/unity/Tests/Editor/Data~/make.sh` | MIT (`adapters/unity/LICENSE`) |
+| `adapters/unity/Tests/Editor/Data~/build/pictures/stone.png` | Kassets, a copy of `adapters/unity/Tests/Editor/Data~/source/textures/stone_color.png` by `adapters/unity/Tests/Editor/Data~/make.sh` | MIT (`adapters/unity/LICENSE`) |
+| `adapters/unity/Tests/Editor/Data~/build/pictures/brass.orm.png` | Kassets, drawn by `adapters/unity/Tests/Editor/Data~/make.sh` | MIT (`adapters/unity/LICENSE`) |
+| `adapters/unity/Tests/Editor/Data~/build/models/lamp.fbx` | Kassets 1.3.0 (f8378485), exported from `adapters/unity/Tests/Editor/Data~/source/lamp.luau` by `adapters/unity/Tests/Editor/Data~/make.sh` | MIT (`adapters/unity/LICENSE`) |
+| `adapters/unity/Tests/Editor/Data~/build/models/yard.fbx` | Kassets 1.3.0 (f8378485), exported from `adapters/unity/Tests/Editor/Data~/source/yard.luau` by `adapters/unity/Tests/Editor/Data~/make.sh` | MIT (`adapters/unity/LICENSE`) |
+| `adapters/unity/Tests/Editor/Data~/build/models/gate.fbx` | Kassets 1.3.0 (f8378485), exported from `adapters/unity/Tests/Editor/Data~/source/gate.luau` by `adapters/unity/Tests/Editor/Data~/make.sh` | MIT (`adapters/unity/LICENSE`) |
+| `adapters/unity/Tests/Editor/Data~/second/models/lamp.fbx` | Kassets 1.3.0 (f8378485), exported from `adapters/unity/Tests/Editor/Data~/source/lamp_second.luau` by `adapters/unity/Tests/Editor/Data~/make.sh` | MIT (`adapters/unity/LICENSE`) |
