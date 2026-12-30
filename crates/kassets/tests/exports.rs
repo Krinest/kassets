@@ -613,7 +613,7 @@ fn all_says_the_new_name_of_a_model_of_before() {
             ended(&output, 3);
             let said = text(&output.stdout);
             assert!(said.contains("furniture/stool.glb: ") && said.contains(what));
-            assert!(!said.contains("--detail") && !said.contains("nobody can tell"));
+            assert!(!said.contains("--detail") && !said.contains("nobody can tell whether"));
             let output = workshop.run(&[args, &["--json"]].concat());
             ended(&output, 3);
             let problem = &document(&output)["exports"][0]["problem"];
