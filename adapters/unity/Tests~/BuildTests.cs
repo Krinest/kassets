@@ -224,7 +224,7 @@ namespace Kassets.Tests
         {
             var material = Refused(With("index.json", "\"id\": \"glass\"", "\"id\": \"steel\""));
             Check.That(material.Contains("the material \"steel\"") && material.Contains("given twice"), material);
-            var picture = Refused(With("index.json", "\"pictures\": [ ", "\"pictures\": [ { \"id\": \"stone\", \"file\": \"pictures/stone.png\", \"content\": \"p0\", \"holds\": \"data\" }, "));
+            var picture = Refused(With("index.json", "\"pictures\": [", "\"pictures\": [ { \"id\": \"stone\", \"file\": \"pictures/stone.png\", \"content\": \"p0\", \"holds\": \"data\" }, "));
             Check.That(picture.Contains("the picture \"stone\"") && picture.Contains("given twice"), picture);
         }
     }
