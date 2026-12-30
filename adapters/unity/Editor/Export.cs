@@ -75,8 +75,10 @@ namespace Kassets
         readonly Build build;
         readonly Folders folders;
         readonly Disk disk;
-        // What is found before anything is written: the base of each output that has one.
+        // What is found before anything is written: the base of each output that has one, and the
+        // variant of each that lost its base.
         readonly Dictionary<string, string> bases = new Dictionary<string, string>();
+        readonly Dictionary<string, string> variants = new Dictionary<string, string>();
         readonly Dictionary<string, Record> records = new Dictionary<string, Record>();
         readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
         readonly Dictionary<string, Texture> pictures = new Dictionary<string, Texture>();
@@ -90,7 +92,8 @@ namespace Kassets
 
         string Bases => folders.Generated + "/Bases";
 
-        // All that stops the export is found before the first write.
+        // What the build and the project can tell is found before the first write. What only the import
+        // of a model tells, a mesh that is not there or that has other parts, stops the export later.
         public void Check()
         {
             if (EditorSettings.serializationMode != SerializationMode.ForceText)
@@ -99,22 +102,42 @@ namespace Kassets
                 throw new Build.Error("the generated folder and the folder of the variants are to be inside Assets/, with no empty, . or .. step: " + folders.Generated + ", " + folders.Variants);
             Shader();
             var found = new Dictionary<string, List<string>>();
+            void Add(string path, Record record)
+            {
+                if (!found.TryGetValue(record.Output, out var list)) found[record.Output] = list = new List<string>();
+                list.Add(path);
+                records[path] = record;
+            }
             if (AssetDatabase.IsValidFolder(Bases))
                 foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { Bases }))
                 {
                     var path = AssetDatabase.GUIDToAssetPath(guid);
                     var record = Record.Read(AssetImporter.GetAtPath(path)?.userData);
-                    if (record == null) continue;
-                    if (!found.TryGetValue(record.Output, out var list)) found[record.Output] = list = new List<string>();
-                    list.Add(path);
-                    records[path] = record;
+                    if (record != null) Add(path, record);
                 }
+            // A base that was moved elsewhere is still the one: its guid is derived from its output.
+            foreach (var output in build.Outputs)
+            {
+                var path = Existing(Ids.Guid("base", output.Id));
+                if (path == null) continue;
+                var known = records.TryGetValue(path, out var record);
+                if (!known) record = Record.Read(AssetImporter.GetAtPath(path)?.userData);
+                if (record == null || record.Output != output.Id)
+                    throw new Build.Error(path + " is the base of the output \"" + output.Id + "\", and its .meta does not say so any more. Put its .meta back from Git, or take that base away with its .meta: it is made again with the same ids, and its variant is kept");
+                if (!known) Add(path, record);
+            }
             foreach (var pair in found.Where(p => p.Value.Count > 1).OrderBy(p => p.Key, StringComparer.Ordinal))
                 throw new Build.Error("two bases are of the output \"" + pair.Key + "\": " + string.Join(" and ", pair.Value.OrderBy(p => p, StringComparer.Ordinal))
                     + ". Two branches each made it, and were merged. Keep the one whose variant the project uses, take the other one and its variant away, then export again (docs/unity.md)");
             foreach (var output in build.Outputs)
             {
-                if (!found.TryGetValue(output.Id, out var list)) continue;
+                if (!found.TryGetValue(output.Id, out var list))
+                {
+                    // Its base was lost: the variant is the project's, and waits for the same base.
+                    var kept = Existing(Ids.Guid("variant", output.Id));
+                    if (kept != null) variants[output.Id] = kept;
+                    continue;
+                }
                 var path = list[0];
                 bases[output.Id] = path;
                 var variant = records[path].Variant;
@@ -192,8 +215,9 @@ namespace Kassets
         {
             string model = null;
             bases.TryGetValue(output.Id, out var basePath);
-            var name = basePath != null ? Path.GetFileName(basePath).Substring(0, Path.GetFileName(basePath).Length - ".base.prefab".Length)
-                : Names.Free(output.Name, n => Names.Taken(Bases, n + ".base.prefab") || Names.Taken(folders.Variants, n + ".prefab"));
+            var hasVariant = variants.ContainsKey(output.Id);
+            var name = basePath != null ? Path.GetFileName(basePath).Replace(".base.prefab", "")
+                : Names.Free(output.Name, n => Names.Taken(Bases, n + ".base.prefab") || !hasVariant && Names.Taken(folders.Variants, n + ".prefab"));
             if (output.Model != null) model = MakeModel(output, name);
             if (basePath == null) New(output, name, model);
             else Change(output, basePath, model);
@@ -215,11 +239,11 @@ namespace Kassets
             return path;
         }
 
-        // A first export of this output: its base, then its variant, empty.
+        // A first export of this output: its base, then its variant, empty. When the base alone was lost,
+        // it is made again with the same ids, and the variant is left as it is.
         void New(Output output, string name, string model)
         {
             var path = Bases + "/" + name + ".base.prefab";
-            var variantPath = folders.Variants + "/" + name + ".prefab";
             var owner = "base\n" + output.Id;
             Dictionary<string, string> identities;
             var root = new GameObject(name);
@@ -237,6 +261,19 @@ namespace Kassets
                 UnityEngine.Object.DestroyImmediate(root);
             }
 
+            // Unity reads again the variant, and what places it, that were without their base.
+            if (variants.TryGetValue(output.Id, out var variantPath)) AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            else variantPath = NewVariant(output, name, path);
+
+            var record = new Record { Output = output.Id, Variant = AssetDatabase.AssetPathToGUID(variantPath) };
+            Remember(path, record, identities);
+            bases[output.Id] = path;
+            records[path] = record;
+        }
+
+        string NewVariant(Output output, string name, string path)
+        {
+            var variantPath = folders.Variants + "/" + name + ".prefab";
             var basePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(basePrefab);
             try
@@ -250,11 +287,7 @@ namespace Kassets
                 UnityEngine.Object.DestroyImmediate(instance);
             }
             Settle(variantPath, "variant\n" + output.Id, new Dictionary<string, string> { [""] = "" }, new HashSet<long>());
-
-            var record = new Record { Output = output.Id, Variant = AssetDatabase.AssetPathToGUID(variantPath) };
-            Remember(path, record, identities);
-            bases[output.Id] = path;
-            records[path] = record;
+            return variantPath;
         }
 
         // A later export: the base is opened, changed in place, and saved only when something changed.

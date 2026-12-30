@@ -27,6 +27,7 @@ namespace Kassets
         {
             var exists = System.IO.File.Exists(path);
             if (exists && System.IO.File.ReadAllBytes(path).SequenceEqual(bytes)) return false;
+            if (!exists) CheckGuid(path, guid);
             System.IO.File.WriteAllBytes(path, bytes);
             Wrote(path);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
@@ -43,9 +44,19 @@ namespace Kassets
             return true;
         }
 
+        // Unity gives another guid to one of two files that have the same, and what refers to that one is
+        // lost: the second is never made.
+        static void CheckGuid(string path, string guid)
+        {
+            var other = AssetDatabase.GUIDToAssetPath(guid);
+            if (other.Length > 0 && other != path && System.IO.File.Exists(other))
+                throw new Build.Error(path + " is not made: " + other + " already has its guid " + guid);
+        }
+
         // Before the first import of a file that is about to be made.
         public void Meta(string path, string guid)
         {
+            CheckGuid(path, guid);
             System.IO.File.WriteAllText(path + ".meta", "fileFormatVersion: 2\nguid: " + guid + "\n");
             Wrote(path + ".meta");
         }
@@ -56,7 +67,9 @@ namespace Kassets
             var parent = Path.GetDirectoryName(path).Replace('\\', '/');
             if (!AssetDatabase.IsValidFolder(parent)) Folder(parent, Ids.Guid("folder", parent));
             Directory.CreateDirectory(path);
-            System.IO.File.WriteAllText(path + ".meta", "fileFormatVersion: 2\nguid: " + guid + "\nfolderAsset: yes\nDefaultImporter:\n  externalObjects: {}\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n");
+            // A folder that was moved keeps its guid. Nothing refers to a folder: Unity gives one to this one.
+            if (!AssetDatabase.IsValidFolder(AssetDatabase.GUIDToAssetPath(guid)))
+                System.IO.File.WriteAllText(path + ".meta", "fileFormatVersion: 2\nguid: " + guid + "\nfolderAsset: yes\nDefaultImporter:\n  externalObjects: {}\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n");
             Wrote(path + ".meta");
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
         }
