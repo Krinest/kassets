@@ -388,7 +388,7 @@ fn validate_says_the_parts_a_variant_lost() {
     });
     assert_eq!(gone, [&expected], "{found}");
     assert_eq!(found["unread_variants"], json!([]));
-    assert_eq!(found["variants_without_model"], json!([]));
+    assert_eq!(found["without_model"], json!([]));
     let said = text(&output.stderr);
     assert!(
         said.contains("warning: ./seats/chair.gltf: object `thing_left`: "),
@@ -485,16 +485,18 @@ fn a_variant_whose_model_is_gone_is_said() {
         let output = run(&root, &["validate", opened, "--json"]);
         assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
         let found = document(&output);
-        let gone = json!([{"name": "Old", "file": file, "model": model}]);
-        assert_eq!(found["variants_without_model"], gone, "{found}");
+        let gone =
+            json!([{"of": "variant", "name": "Old", "file": file, "model": model, "beside": null}]);
+        assert_eq!(found["without_model"], gone, "{found}");
         // It is not a model: nothing is counted for it.
         assert_eq!(found["counts"]["warnings"], 0, "{found}");
         let said = text(&output.stderr);
         assert!(said.contains(&file), "{said}");
 
         let report = text(&run(&root, &["validate", opened]).stdout);
-        let line =
-            format!("warning: {file}: the model of the variant `Old` is not there: {model}\n");
+        let line = format!(
+            "warning: {file}: the variant `Old` names a model that is not there: {model}\n"
+        );
         assert!(report.contains(&line), "{report}");
     }
 
@@ -505,11 +507,7 @@ fn a_variant_whose_model_is_gone_is_said() {
     ] {
         let output = run(&root, args);
         let found = document(&output);
-        assert_eq!(
-            found["variants_without_model"],
-            json!([]),
-            "{args:?}: {found}"
-        );
+        assert_eq!(found["without_model"], json!([]), "{args:?}: {found}");
         assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
     }
 }
@@ -540,8 +538,8 @@ fn a_cutout_of_a_picture_without_holes_is_said() {
         let folder = TempDir::new().unwrap();
         picture(&folder.path().join("solid.png"), png::ColorType::Rgb);
         picture(&folder.path().join("holed.png"), png::ColorType::Rgba);
-        fs::write(folder.path().join("mesh.luau"), script).unwrap();
-        let output = run(folder.path(), &["validate", "mesh.luau", "--json"]);
+        fs::write(folder.path().join("mesh.kasset"), script).unwrap();
+        let output = run(folder.path(), &["validate", "mesh.kasset", "--json"]);
         assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
         let found = document(&output);
         println!("{found:#}");

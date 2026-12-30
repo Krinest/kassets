@@ -18,7 +18,7 @@ use toml_edit::{DocumentMut, Item, value};
 
 use crate::changes::text::{later, on_one_line};
 use crate::content::Number;
-use crate::scripts::{self, is_script};
+use crate::scripts::{self, is_luau};
 use crate::toml_text::{self, Refused};
 use crate::trust::{self, TrustError};
 use crate::{Folder, own_file};
@@ -312,11 +312,13 @@ fn parse(bytes: &[u8]) -> Result<Text, Refusal> {
         let said = document.get(key).and_then(Item::as_str);
         said.ok_or_else(|| damaged(&format!("it does not say its `{key}`")))
     };
+    // What was typed may be one of the helpers that the model uses. A text of before, typed beside a
+    // model in `.luau`, stays as it was: it is written for nobody, and is not lost.
     let whole = |key: &str| {
         let path = Path::new(said(key)?);
         let is_whole =
             path.is_absolute() && !path.components().any(|it| it == Component::ParentDir);
-        let is_whole = is_whole && is_script(path);
+        let is_whole = is_whole && is_luau(path);
         let path = is_whole.then(|| path.to_owned());
         path.ok_or_else(|| damaged(&format!("`{key}` is not the whole path of a script")))
     };

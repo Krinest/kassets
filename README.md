@@ -3,7 +3,7 @@
 A desktop application to make, find, look at and vary 3D assets, and a command line that does the
 same.
 
-A model is a [script](docs/scripts.md) in Luau: it gives the parts, and the settings the window
+A model is a [script](docs/scripts.md) in Luau, a `.kasset` file: it gives the parts, and the settings the window
 shows. Change one and the model follows, write the script beside it, keep what is tried under a name,
 and export a GLB that says when it is out of date.
 
@@ -68,7 +68,7 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ libr
 - [What Kassets is and the decisions behind it](docs/design.md)
 - [The window: the mouse and the keys](docs/window.md)
 - [The command line: commands, exit codes, JSON](docs/cli.md)
-- [The models made by a script](docs/scripts.md)
+- [The models made by a script](docs/scripts.md), and [moving a project of before to `.kasset`](docs/moving-to-kasset.md)
 - [Assemblies: an object made of others](docs/assemblies.md)
 - [One picture: a model and its settings in one picture and one material](docs/one-picture.md)
 - [Movements: what a script declares moves, and the places noted along it](docs/movements.md)

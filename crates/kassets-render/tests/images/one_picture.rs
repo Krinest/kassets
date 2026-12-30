@@ -148,7 +148,10 @@ fn say(name: &str, picture: &Picture) {
 /// one picture in the middle, what moved on the right.
 #[test]
 fn an_exported_model_looks_like_the_model_of_today() {
-    for (name, script) in [("chair", "chair.luau"), ("corner", "corner/corner.luau")] {
+    for (name, script) in [
+        ("chair", "chair.kasset"),
+        ("corner", "corner/corner.kasset"),
+    ] {
         let [today, one] = today_and_in_one_picture(script);
         let (today, one) = (prepare(&today), prepare(&one));
         let near = three_quarters(today.bounds, 256, 256);

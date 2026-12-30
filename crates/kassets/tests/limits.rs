@@ -107,7 +107,7 @@ fn over(model: &Value) -> Vec<&Value> {
 
 #[test]
 fn without_a_limit_nothing_is_judged() {
-    let folder = folder(&[("My Stool.gltf", &stool()), ("script.luau", SCRIPT)]);
+    let folder = folder(&[("My Stool.gltf", &stool()), ("script.kasset", SCRIPT)]);
     let from = folder.path();
     assert_eq!(said(from, &["limits"]), "no limit is set\n");
     for text in ["", "[limits]\n", "[scale]\n\"My Stool.gltf\" = 100\n"] {
@@ -345,11 +345,11 @@ fn the_limit_of_a_category_wins() {
 
 #[test]
 fn a_setting_that_goes_over_a_limit_is_named() {
-    let folder = folder(&[("stool.luau", SCRIPT)]);
+    let folder = folder(&[("stool.kasset", SCRIPT)]);
     let from = folder.path();
     // As it is written, it has 6 parts. With 6 legs it has 9, and with 9 boards 14.
     limit(&folder, "[limits]\nparts = 8\nwidth = [0, 0.6]\n");
-    for args in [&["stool.luau"][..], &[".", "--trust"]] {
+    for args in [&["stool.kasset"][..], &[".", "--trust"]] {
         let found = validated(from, args, 1);
         let model = &found["models"][0];
         assert_eq!(model["error"], Value::Null, "{args:?}");
@@ -367,17 +367,17 @@ fn a_setting_that_goes_over_a_limit_is_named() {
 
     // As it is written it is over already: no setting is named.
     limit(&folder, "[limits]\nparts = 5\n");
-    let found = validated(from, &["stool.luau"], 1);
+    let found = validated(from, &["stool.kasset"], 1);
     let all = over(&found["models"][0]);
     assert_eq!(all.len(), 1, "{found:#}");
     assert_eq!(all[0]["message"], "6 parts, 5 at most");
 
     // The one of its category, for a script too.
     fs::create_dir(from.join("seats")).unwrap();
-    fs::rename(from.join("stool.luau"), from.join("seats/stool.luau")).unwrap();
+    fs::rename(from.join("stool.kasset"), from.join("seats/stool.kasset")).unwrap();
     let limits = "[limits]\nparts = 5\n[limits.categories.Seats]\nparts = 14\n";
     limit(&folder, limits);
-    validated(from, &["seats/stool.luau"], 0);
+    validated(from, &["seats/stool.kasset"], 0);
     validated(from, &[".", "--trust"], 0);
 }
 
@@ -656,12 +656,12 @@ const CAR: &str = "return ka.model({ version = 1, make = function()\n\
 #[test]
 fn a_part_says_how_far_its_pieces_may_be() {
     let car = |offset: &str, wheel: &str| CAR.replace("OFFSET", offset).replace("WHEEL", wheel);
-    let folder = folder(&[("car.luau", &car("0.57", ""))]);
+    let folder = folder(&[("car.kasset", &car("0.57", ""))]);
     let from = folder.path();
     limit(&folder, "[limits]\napart = 0.002\n");
     let away = "a piece of the part \"car/wheel\" is";
     let judged = |car: String| {
-        fs::write(from.join("car.luau"), car).unwrap();
+        fs::write(from.join("car.kasset"), car).unwrap();
         let output = run(from, &["validate", "--json", ".", "--trust"]);
         let found = document(&output);
         let said: Vec<String> = over(&found["models"][0])

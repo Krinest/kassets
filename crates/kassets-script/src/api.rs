@@ -26,7 +26,7 @@ const MOST_WHOLE: f64 = 1e9;
 const MOST_SEED: f64 = 9_007_199_254_740_991.0;
 
 /// A small script that is right, for whoever starts from nothing.
-pub const START: &str = include_str!("api/examples/start.luau");
+pub const START: &str = include_str!("api/examples/start.kasset");
 
 /// One function.
 #[derive(Debug)]
@@ -467,10 +467,10 @@ const ROUND: Entry = or(
     "The radius of its edges",
 );
 
-const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.luau");
-const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.luau");
-const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.luau");
-const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.luau");
+const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.kasset");
+const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.kasset");
+const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.kasset");
+const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.kasset");
 
 pub const FUNCTIONS: &[Function] = &[
     Function {
@@ -593,7 +593,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "the movement \"open\" reaches 120, and \"open\" goes from 0 to 90",
             ),
         ],
-        example: include_str!("api/examples/motion.luau"),
+        example: include_str!("api/examples/motion.kasset"),
         does: library::motion,
     },
     Function {
@@ -623,7 +623,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "this model has no variant: only the one that a script gives back has some",
             ),
         ],
-        example: include_str!("api/examples/make.luau"),
+        example: include_str!("api/examples/make.kasset"),
         does: library::make,
     },
     Function {
@@ -639,10 +639,10 @@ pub const FUNCTIONS: &[Function] = &[
         gives: Gives::Model,
         says: "A model of no settings that is a file: its part, as many times as wanted, has the size that the project corrected, and its materials are named after the file.",
         errors: &[mistake(
-            "ka.file(\"./bench.luau\")",
+            "ka.file(\"./bench.kasset\")",
             "ka.file reads a .glb, .gltf or .fbx file: a script is asked for with require",
         )],
-        example: include_str!("api/examples/file.luau"),
+        example: include_str!("api/examples/file.kasset"),
         does: library::file,
     },
     Function {
@@ -989,7 +989,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.box has no option \"rond\": \"round\"?",
             ),
         ],
-        example: include_str!("api/examples/box.luau"),
+        example: include_str!("api/examples/box.kasset"),
         does: library::cuboid,
     },
     Function {
@@ -1017,7 +1017,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.turned({ { 0.1, 0 }, { 0.1, 0.2, 0.3 }, { 0, 0.2 } })",
             "ka.turned: the radius of point 2 is 0.3, and there is room for 0.2",
         )],
-        example: include_str!("api/examples/turned.luau"),
+        example: include_str!("api/examples/turned.kasset"),
         does: library::turned,
     },
     Function {
@@ -1051,7 +1051,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.swept({ { 0, 0, 0 }, { 0, 1, 0 } }, { side = { 0, 1, 0 }, width = 0.1, height = 0.1 })",
             "ka.swept: the line goes the way of its side: the side is the way the width goes, across the line",
         )],
-        example: include_str!("api/examples/swept.luau"),
+        example: include_str!("api/examples/swept.kasset"),
         does: library::swept,
     },
     Function {
@@ -1087,7 +1087,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.extruded: hole 1 crosses the outline",
             ),
         ],
-        example: include_str!("api/examples/extruded.luau"),
+        example: include_str!("api/examples/extruded.kasset"),
         does: library::extruded,
     },
     Function {
@@ -1208,7 +1208,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.random goes from 5 to 2: \"min\" is the smallest",
             ),
         ],
-        example: include_str!("api/examples/random.luau"),
+        example: include_str!("api/examples/random.kasset"),
         does: library::random,
     },
     Function {
@@ -1227,7 +1227,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1).move(0, 1, 0)",
             "move is called on a shape or a part, with \":\", as thing:move(…)",
         )],
-        example: include_str!("api/examples/box.luau"),
+        example: include_str!("api/examples/box.kasset"),
         does: library::moved,
     },
     Function {
@@ -1245,7 +1245,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):turn(\"up\", 90)",
             "the axis of :turn is \"up\": there are \"x\", \"y\", \"z\"",
         )],
-        example: include_str!("api/examples/turn.luau"),
+        example: include_str!("api/examples/turn.kasset"),
         does: library::turn,
     },
     Function {
@@ -1295,7 +1295,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):warp(function(x, y, z) return x, y end)",
             ":warp: the function gives back a number, a number, nothing: three numbers are asked for, x, y and z",
         )],
-        example: include_str!("api/examples/warp.luau"),
+        example: include_str!("api/examples/warp.kasset"),
         does: library::warp,
     },
     Function {
@@ -1321,7 +1321,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):cut({ 0, 0, 0 }, { 0, 0, 0 })",
             ":cut: the way goes nowhere: its three numbers are 0",
         )],
-        example: include_str!("api/examples/cut.luau"),
+        example: include_str!("api/examples/cut.kasset"),
         does: library::cut,
     },
     Function {
@@ -1354,7 +1354,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):sign(\"./door.gif\", { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
             ":sign: the image \"./door.gif\" is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for",
         )],
-        example: include_str!("api/examples/sign.luau"),
+        example: include_str!("api/examples/sign.kasset"),
         does: library::sign,
     },
     Function {
@@ -1373,7 +1373,7 @@ pub const FUNCTIONS: &[Function] = &[
             "ka.box(1, 1, 1):divided(0)",
             "the length of :divided is 0: from 0.00001 to 1000000 metres",
         )],
-        example: include_str!("api/examples/divided.luau"),
+        example: include_str!("api/examples/divided.kasset"),
         does: library::divided,
     },
     Function {

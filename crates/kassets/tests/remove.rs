@@ -246,7 +246,7 @@ fn remove_says_what_it_takes_and_what_stays() {
     home.put(CACHED, "a picture");
     home.put(".config/kassets/settings.toml", "channel = \"next\"\n");
     home.put("project/chair.glb", "a model");
-    home.put("project/stool.luau", "a script");
+    home.put("project/stool.kasset", "a script");
     let state = home.at(STATE).join("state.toml");
     let project = home.at("project");
     state::keep_last_folder(&state, &project).unwrap();
@@ -264,8 +264,8 @@ fn remove_says_what_it_takes_and_what_stays() {
     trial.give(changes);
     trial.write().unwrap();
     let stool = Text {
-        script: home.at("project/stool.luau"),
-        model: home.at("project/stool.luau"),
+        script: home.at("project/stool.kasset"),
+        model: home.at("project/stool.kasset"),
         base: String::new(),
         text: "typed".into(),
     };
@@ -301,7 +301,7 @@ fn remove_says_what_it_takes_and_what_stays() {
         STATE,
         "project",
         "project/chair.glb",
-        "project/stool.luau",
+        "project/stool.kasset",
     ] {
         assert!(at(&home.path(left)) > stays, "{left}");
         assert!(home.is_there(left), "{left}");
@@ -329,7 +329,7 @@ fn remove_says_what_it_takes_and_what_stays() {
     assert_eq!(found["projects"], json!([home.path("project")]));
     let trial = json!({"model": home.path("project/chair.glb"), "variant": null});
     assert_eq!(found["trials"], json!([trial]));
-    assert_eq!(found["texts"], json!([home.path("project/stool.luau")]));
+    assert_eq!(found["texts"], json!([home.path("project/stool.kasset")]));
     assert_eq!(found["failed"], json!([]));
     for gone in [".config", ".local", ".cache"] {
         assert!(!home.is_there(gone), "{gone}");

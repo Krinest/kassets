@@ -19,7 +19,7 @@ fn project(text: &str) -> Project {
     let dir = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(dir.path()).unwrap().join("project");
     fs::create_dir(&root).unwrap();
-    let script = root.join("chair.luau");
+    let script = root.join("chair.kasset");
     fs::write(&script, text).unwrap();
     Project {
         _dir: dir,
@@ -169,7 +169,7 @@ fn a_script_that_is_gone_is_made_again_and_taken_back() {
 
     // The folders that are missing come, and go, with it. One that was there stays.
     fs::create_dir(root.join("seats")).unwrap();
-    let deep = root.join("seats/old/tall/chair.luau");
+    let deep = root.join("seats/old/tall/chair.kasset");
     let saved = save_again(&project.folder, &deep, "a").unwrap();
     assert_eq!(fs::read_to_string(&deep).unwrap(), "a");
     saved.undo().unwrap();
@@ -210,10 +210,10 @@ fn a_script_is_not_made_again_over_something() {
         fs::remove_file(link).unwrap();
     }
     symlink(&outside, root.join("seats")).unwrap();
-    let below = root.join("seats/old/chair.luau");
+    let below = root.join("seats/old/chair.kasset");
     assert!(matches!(again(&below), NotSaved::Taken));
     // A file, where its folder was.
-    let below = root.join("chair.luau/arm.luau");
+    let below = root.join("chair.kasset/arm.luau");
     assert!(matches!(again(&below), NotSaved::Taken));
     // A folder of its name.
     let folder = root.join("arm.luau");
@@ -223,8 +223,8 @@ fn a_script_is_not_made_again_over_something() {
 
     // Out of the project, by its path.
     for script in [
-        outside.join("chair.luau"),
-        root.join("../outside/chair.luau"),
+        outside.join("chair.kasset"),
+        root.join("../outside/chair.kasset"),
     ] {
         let refused = again(&script);
         assert!(matches!(refused, NotSaved::File(_)), "{refused}");
@@ -238,7 +238,7 @@ fn a_script_that_cannot_be_made_again_leaves_no_folder() {
     let project = project("a");
     let root = project.folder.root();
     let large = "a".repeat((1 << 20) + 1);
-    let deep = root.join("seats/chair.luau");
+    let deep = root.join("seats/chair.kasset");
     let refused = save_again(&project.folder, &deep, &large).unwrap_err();
     assert!(matches!(refused, NotSaved::TooLarge), "{refused}");
     // Its name is too long for the disk, once its folder is made.

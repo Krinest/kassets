@@ -335,7 +335,7 @@ impl Made {
     fn new(script: &str) -> Self {
         let home = tempfile::tempdir().unwrap();
         std::fs::write(home.path().join("holes.png"), holes()).unwrap();
-        let path = home.path().join("model.luau");
+        let path = home.path().join("model.kasset");
         std::fs::write(&path, script).unwrap();
         let folder = Folder::open(home.path()).unwrap();
         let runnable = kassets_core::trust::Runnable::named(&folder, &path);

@@ -14,7 +14,7 @@ use crate::script;
 
 /// A model of a script with the settings that it was given.
 pub struct Source {
-    /// `seats/chair.luau`, or `street.luau:5` for a model that stays in its script.
+    /// `seats/chair.kasset`, or `street.kasset:5` for a model that stays in its script.
     pub name: SharedString,
     /// The same without its folders.
     pub short: SharedString,

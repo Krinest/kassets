@@ -37,7 +37,7 @@ end })
 ";
 
 const ROW: &str = "\
-local lamp = require('./lamp')
+local lamp = require('./lamp.kasset')
 
 return ka.model({
 	version = 1,
@@ -60,8 +60,8 @@ return ka.model({
 /// Two rows face to face, a third in a mirror, a lamp under a variant, a file that is placed and
 /// stretched, a part with the name of an occurrence beside it, and a point.
 const STREET: &str = "\
-local row = require('./row')
-local lamp = require('./lamp')
+local row = require('./row.kasset')
+local lamp = require('./lamp.kasset')
 local bench = ka.file('./bench.gltf')
 
 return ka.model({ version = 1, make = function()
@@ -88,7 +88,7 @@ fn ten(keys: &[(&str, f64)]) -> String {
         .map(|(key, x)| format!("\t\tone:move({x}, 0, 0):named('{key}'),\n"))
         .collect();
     format!(
-        "local lamp = require('./lamp')\n\n\
+        "local lamp = require('./lamp.kasset')\n\n\
          return ka.model({{ version = 1, make = function()\n\
          \tlocal one = lamp:make()\n\
          \treturn ka.part('line', {{\n{}\t}})\n\
@@ -116,9 +116,9 @@ impl Street {
             home: TempDir::new().unwrap(),
         };
         street.put("kassets.toml", "[scale]\n\"bench.gltf\" = 2\n");
-        street.put("lamp.luau", LAMP);
-        street.put("row.luau", ROW);
-        street.put("street.luau", STREET);
+        street.put("lamp.kasset", LAMP);
+        street.put("row.kasset", ROW);
+        street.put("street.kasset", STREET);
         let bench = gltf(
             serde_json::json!([
                 { "name": "bench", "children": [1], "scale": [1.0, 0.5, 1.5] },
@@ -130,12 +130,12 @@ impl Street {
         street.put("bench.gltf", bench);
         street.put(
             "kassets/variants/red-lamp.toml",
-            "version = 1\nname = \"Red lamp\"\nmodel = \"lamp.luau\"\n\n\
+            "version = 1\nname = \"Red lamp\"\nmodel = \"lamp.kasset\"\n\n\
              [[change]]\non = \"model\"\ntint = \"#aa0000\"\n",
         );
         street.put(
             "kassets/variants/one-green-1a2b.toml",
-            "version = 1\nname = \"One green\"\nmodel = \"street.luau\"\n\n\
+            "version = 1\nname = \"One green\"\nmodel = \"street.kasset\"\n\n\
              [[change]]\non = { object = \"street/south/lamp_2\" }\ntint = \"#00aa00\"\n",
         );
         street
@@ -420,9 +420,9 @@ fn ten_lamps_are_one_piece_placed_ten_times() {
     let street = Street::new();
     let keys = ten_keys();
     let keys: Vec<(&str, f64)> = keys.iter().map(|(key, x)| (key.as_str(), *x)).collect();
-    street.put("line.luau", ten(&keys));
+    street.put("line.kasset", ten(&keys));
     street
-        .cut("line.luau", None, Format::Glb, "line.json")
+        .cut("line.kasset", None, Format::Glb, "line.json")
         .unwrap();
 
     let description = street.description("line.json");
@@ -441,7 +441,7 @@ fn ten_lamps_are_one_piece_placed_ten_times() {
 
     // The same in FBX.
     street
-        .cut("line.luau", None, Format::Fbx, "in-fbx.json")
+        .cut("line.kasset", None, Format::Fbx, "in-fbx.json")
         .unwrap();
     let description = street.description("in-fbx.json");
     let all = pieces(&description);
@@ -461,11 +461,11 @@ fn the_pieces_put_together_are_the_model() {
     let green = Some("one-green-1a2b");
     let description = "street-one-green.json";
     street
-        .cut("street.luau", green, Format::Glb, description)
+        .cut("street.kasset", green, Format::Glb, description)
         .unwrap();
     let whole = [
         "export",
-        "street.luau",
+        "street.kasset",
         "--variant",
         "One green",
         "--to",
@@ -527,7 +527,7 @@ fn the_pieces_put_together_are_the_model() {
 fn an_assembly_inside_another_keeps_its_own_occurrences() {
     let street = Street::new();
     street
-        .cut("street.luau", None, Format::Glb, "street.json")
+        .cut("street.kasset", None, Format::Glb, "street.json")
         .unwrap();
     let description = street.description("street.json");
     for row in ["north", "south", "mirrored"] {
@@ -571,7 +571,7 @@ fn a_tinted_occurrence_is_another_piece() {
     let green = Some("one-green-1a2b");
     let description = "street-one-green.json";
     street
-        .cut("street.luau", green, Format::Glb, description)
+        .cut("street.kasset", green, Format::Glb, description)
         .unwrap();
     let description = street.description("street-one-green.json");
     let tinted = piece(&description, "street/south/lamp_2");
@@ -597,9 +597,9 @@ fn one_more_occurrence_renames_no_piece() {
         let keys: Vec<(&str, f64)> = keys.iter().map(|(key, x)| (key.as_str(), *x)).collect();
         ten(&keys)
     };
-    street.put("line.luau", as_given(&keys));
+    street.put("line.kasset", as_given(&keys));
     street
-        .cut("line.luau", None, Format::Glb, "line.json")
+        .cut("line.kasset", None, Format::Glb, "line.json")
         .unwrap();
     let before = pieces(&street.description("line.json"));
     let files = street.names_in("line_pieces");
@@ -608,9 +608,9 @@ fn one_more_occurrence_renames_no_piece() {
     keys.push(("lamp_11".to_owned(), 40.0));
     keys[0].0 = "lamp_first".to_owned();
     keys[1].1 = -2.0;
-    street.put("line.luau", as_given(&keys));
+    street.put("line.kasset", as_given(&keys));
     street
-        .cut("line.luau", None, Format::Glb, "line.json")
+        .cut("line.kasset", None, Format::Glb, "line.json")
         .unwrap();
     let after = street.description("line.json");
     assert_eq!(occurrences(&after).len(), 12);
@@ -623,7 +623,7 @@ fn the_description_tells_no_path_of_the_machine() {
     let [one, two] = [Street::new(), Street::new()];
     for street in [&one, &two] {
         street
-            .cut("street.luau", None, Format::Glb, "street.json")
+            .cut("street.kasset", None, Format::Glb, "street.json")
             .unwrap();
     }
     let bytes = fs::read(one.at("street.json")).unwrap();
@@ -637,7 +637,7 @@ fn the_description_tells_no_path_of_the_machine() {
         }
     }
     assert!(
-        !said.contains(".luau") && !said.contains("kassets/"),
+        !said.contains(".kasset") && !said.contains("kassets/"),
         "{said}"
     );
     for piece in pieces(&one.description("street.json")) {
@@ -649,7 +649,7 @@ fn the_description_tells_no_path_of_the_machine() {
         );
     }
     // Written again, it is the same.
-    one.cut("street.luau", None, Format::Glb, "street.json")
+    one.cut("street.kasset", None, Format::Glb, "street.json")
         .unwrap();
     assert_eq!(fs::read(one.at("street.json")).unwrap(), bytes);
 }
@@ -666,7 +666,7 @@ end })
 ";
 
 const STORE: &str = "\
-local shelf = require('./shelf')
+local shelf = require('./shelf.kasset')
 
 return ka.model({ version = 1, make = function()
 	local one = shelf:make()
@@ -682,10 +682,10 @@ end })
 fn the_description_says_the_volumes_of_each_piece() {
     for (format, extension) in [(Format::Glb, "glb"), (Format::Fbx, "fbx")] {
         let street = Street::new();
-        street.put("shelf.luau", SHELF);
-        street.put("store.luau", STORE);
+        street.put("shelf.kasset", SHELF);
+        street.put("store.kasset", STORE);
         street
-            .cut("store.luau", None, format, "store.json")
+            .cut("store.kasset", None, format, "store.json")
             .unwrap();
         let description = street.description("store.json");
         let shelf = piece(&description, "store/left");
@@ -724,22 +724,22 @@ fn the_description_says_the_volumes_of_each_piece() {
 fn a_source_that_draws_nothing_has_a_file_for_its_volumes() {
     let street = Street::new();
     street.put(
-        "marks.luau",
+        "marks.kasset",
         "return ka.model({ version = 1, make = function()
 	return ka.part('marks', { ka.volume('col_door', ka.box(0.9, 2.1, 0.1):move(0, 1.05, 0)) })
 end })
 ",
     );
     street.put(
-        "hall.luau",
-        "local marks = require('./marks')
+        "hall.kasset",
+        "local marks = require('./marks.kasset')
 return ka.model({ version = 1, make = function()
 	return ka.part('hall', { ka.box(4, 0.1, 4), marks:make():move(0, 0, 2) })
 end })
 ",
     );
     street
-        .cut("hall.luau", None, Format::Glb, "hall.json")
+        .cut("hall.kasset", None, Format::Glb, "hall.json")
         .unwrap();
     let description = street.description("hall.json");
     let marks = piece(&description, "hall/marks");
@@ -759,7 +759,7 @@ end })
 fn a_model_without_a_volume_says_none() {
     let street = Street::new();
     street
-        .cut("street.luau", None, Format::Glb, "street.json")
+        .cut("street.kasset", None, Format::Glb, "street.json")
         .unwrap();
     let description = street.description("street.json");
     assert_eq!(description["volumes"], serde_json::json!([]));
@@ -806,7 +806,7 @@ fn lamps(keys: &[(&str, bool)]) -> String {
         })
         .collect();
     format!(
-        "local lamp = require('./lamp')\n\n\
+        "local lamp = require('./lamp.kasset')\n\n\
          return ka.model({{ version = 1, make = function()\n\
          \tlocal one = lamp:make()\n\
          \treturn ka.part('line', {{\n{}\t}})\n\
@@ -819,9 +819,9 @@ fn lamps(keys: &[(&str, bool)]) -> String {
 fn a_mirrored_occurrence_put_first_renames_no_piece() {
     let street = Street::new();
     let plain = [("lamp_1", false), ("lamp_2", false), ("lamp_3", true)];
-    street.put("line.luau", lamps(&plain));
+    street.put("line.kasset", lamps(&plain));
     street
-        .cut("line.luau", None, Format::Glb, "line.json")
+        .cut("line.kasset", None, Format::Glb, "line.json")
         .unwrap();
     let before = street.description("line.json");
     let bytes = piece_bytes(&street, "line.json");
@@ -829,9 +829,9 @@ fn a_mirrored_occurrence_put_first_renames_no_piece() {
     assert_eq!(bytes.len(), 3);
 
     let first = [("lamp_3", true), ("lamp_1", false), ("lamp_2", false)];
-    street.put("line.luau", lamps(&first));
+    street.put("line.kasset", lamps(&first));
     street
-        .cut("line.luau", None, Format::Glb, "line.json")
+        .cut("line.kasset", None, Format::Glb, "line.json")
         .unwrap();
     let after = street.description("line.json");
     let mut paths = by_occurrence(&before);
@@ -846,17 +846,17 @@ fn a_mirrored_occurrence_put_first_renames_no_piece() {
 fn renamed_keys_rename_no_piece() {
     let street = Street::new();
     let keys = [("lamp_1", false), ("lamp_2", true), ("lamp_3", false)];
-    street.put("line.luau", lamps(&keys));
+    street.put("line.kasset", lamps(&keys));
     street
-        .cut("line.luau", None, Format::Glb, "line.json")
+        .cut("line.kasset", None, Format::Glb, "line.json")
         .unwrap();
     let before = by_occurrence(&street.description("line.json"));
     let bytes = piece_bytes(&street, "line.json");
 
     let renamed = [("zinc", false), ("amber", true), ("moss", false)];
-    street.put("line.luau", lamps(&renamed));
+    street.put("line.kasset", lamps(&renamed));
     street
-        .cut("line.luau", None, Format::Glb, "line.json")
+        .cut("line.kasset", None, Format::Glb, "line.json")
         .unwrap();
     let after = by_occurrence(&street.description("line.json"));
     for ((old, _), (new, _)) in keys.iter().zip(&renamed) {
@@ -910,10 +910,10 @@ impl Street {
     fn with_yard(&self, is_turned_first: bool) {
         self.put("wooden.gltf", wooden());
         self.put("oak.png", picture());
-        self.put("yard.luau", yard(is_turned_first));
+        self.put("yard.kasset", yard(is_turned_first));
         self.put(
             "kassets/variants/oak-yard.toml",
-            "version = 1\nname = \"Oak yard\"\nmodel = \"yard.luau\"\n\n\
+            "version = 1\nname = \"Oak yard\"\nmodel = \"yard.kasset\"\n\n\
              [[change]]\non = { material = \"wood (wooden)\" }\ntexture = { color = \"oak.png\" }\n\
              pattern = 1\n",
         );
@@ -926,7 +926,7 @@ fn a_turned_occurrence_put_first_renames_no_piece() {
     street.with_yard(false);
     let cut = || {
         street.cut(
-            "yard.luau",
+            "yard.kasset",
             Some("oak-yard"),
             Format::Glb,
             "yard-oak-yard.json",
@@ -938,7 +938,7 @@ fn a_turned_occurrence_put_first_renames_no_piece() {
     // The two benches are laid otherwise: they are two pieces.
     assert_eq!(bytes.len(), 3, "{before:?}");
 
-    street.put("yard.luau", yard(true));
+    street.put("yard.kasset", yard(true));
     cut().unwrap();
     let after = by_occurrence(&street.description("yard-oak-yard.json"));
     assert_eq!(after, before);
@@ -951,14 +951,14 @@ fn a_picture_is_in_its_pieces_in_glb_and_in_fbx() {
     street.with_yard(false);
     let oak = Some("oak-yard");
     street
-        .cut("yard.luau", oak, Format::Glb, "yard-oak-yard.json")
+        .cut("yard.kasset", oak, Format::Glb, "yard-oak-yard.json")
         .unwrap();
     let description = street.description("yard-oak-yard.json");
     let bench = street.read(&piece(&description, "yard/plain"));
     assert_eq!(bench.textures.len(), 1, "{:?}", bench.textures);
 
     street
-        .cut("yard.luau", oak, Format::Fbx, "fbx.json")
+        .cut("yard.kasset", oak, Format::Fbx, "fbx.json")
         .unwrap();
     let description = street.description("fbx.json");
     for path in ["yard/plain", "yard/turned"] {
@@ -976,19 +976,19 @@ fn a_variant_placed_on_an_assembly_reaches_its_lamps_wherever_it_is() {
     let street = Street::new();
     street.put(
         "kassets/variants/odd-row.toml",
-        "version = 1\nname = \"Odd row\"\nmodel = \"row.luau\"\n\n\
+        "version = 1\nname = \"Odd row\"\nmodel = \"row.kasset\"\n\n\
          [[change]]\non = { object = \"row/lamp_2\" }\ntint = \"#00aa00\"\n",
     );
     street.put(
-        "avenue.luau",
-        "local row = require('./row')\n\n\
+        "avenue.kasset",
+        "local row = require('./row.kasset')\n\n\
          return ka.model({ version = 1, make = function()\n\
          \tlocal one = row:make({}, { variant = 'odd-row' })\n\
          \treturn ka.part('avenue', { one:named('a'), one:move(0, 0, 6):named('b') })\n\
          end })\n",
     );
     street
-        .cut("avenue.luau", None, Format::Glb, "avenue.json")
+        .cut("avenue.kasset", None, Format::Glb, "avenue.json")
         .unwrap();
     let description = street.description("avenue.json");
     for lamp in ["lamp_1", "lamp_2", "lamp_3"] {
@@ -1006,10 +1006,15 @@ fn everything_hidden_is_refused() {
     let street = Street::new();
     street.put(
         "kassets/variants/gone-9f8e.toml",
-        "version = 1\nname = \"Gone\"\nmodel = \"street.luau\"\n\n\
+        "version = 1\nname = \"Gone\"\nmodel = \"street.kasset\"\n\n\
          [[change]]\non = { object = \"street\" }\nhidden = true\n",
     );
-    let cut = street.cut("street.luau", Some("gone-9f8e"), Format::Glb, "street.json");
+    let cut = street.cut(
+        "street.kasset",
+        Some("gone-9f8e"),
+        Format::Glb,
+        "street.json",
+    );
     let why = cut.unwrap_err();
     assert!(why.contains("hidden"), "{why}");
 }
@@ -1018,13 +1023,13 @@ fn everything_hidden_is_refused() {
 const IN_PIECES: &str = "\
 version = 1
 file = \"street.json\"
-script = \"street.luau\"
+script = \"street.kasset\"
 detail = \"fine\"
 made = \"0000000000000000000000000000000000000000000000000000000000000000\"
 content = \"0000000000000000000000000000000000000000000000000000000000000000\"
 size = 2
 sources = [
-  \"street.luau\",
+  \"street.kasset\",
 ]
 pieces = [
   { file = \"street_pieces/street-0b7e51c2.glb\", content = \"0000000000000000000000000000000000000000000000000000000000000000\" },
@@ -1052,7 +1057,7 @@ fn a_record_of_an_export_in_pieces_is_not_understood_and_its_files_are_left() {
         assert_eq!(street.files(), before);
     }
     // An export of the street goes beside it, and leaves them.
-    let output = street.run(&["export", "street.luau"]);
+    let output = street.run(&["export", "street.kasset"]);
     ended(&output, 0);
     let mut now = street.files();
     now.retain(|path, _| before.contains_key(path));

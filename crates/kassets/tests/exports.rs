@@ -21,7 +21,7 @@ use tempfile::TempDir;
 use common::{command, demo, document, text};
 
 const STOOL: &str = "\
-local feet = require('./feet')
+local feet = require('./feet.kasset')
 local wood = ka.material('wood', { texture = { color = 'textures/oak.png' } })
 
 return ka.model({
@@ -46,7 +46,7 @@ end })
 
 /// A stool that asks for a script above its folder.
 const HIGH_STOOL: &str = "\
-local feet = require('../parts/feet')
+local feet = require('../parts/feet.kasset')
 
 return ka.model({ version = 1, make = function()
 	return ka.part('stool', { feet:make({}) })
@@ -74,8 +74,8 @@ impl Workshop {
             project: TempDir::new().unwrap(),
             home: TempDir::new().unwrap(),
         };
-        workshop.put("furniture/stool.luau", STOOL);
-        workshop.put("furniture/feet.luau", FEET);
+        workshop.put("furniture/stool.kasset", STOOL);
+        workshop.put("furniture/feet.kasset", FEET);
         workshop.put("furniture/textures/oak.png", picture([150, 100, 50]));
         workshop
     }
@@ -83,7 +83,7 @@ impl Workshop {
     /// One whose stool is exported, and whose scripts may run.
     fn exported() -> Self {
         let workshop = Self::new();
-        ended(&workshop.run(&["export", "furniture/stool.luau"]), 0);
+        ended(&workshop.run(&["export", "furniture/stool.kasset"]), 0);
         ended(&workshop.run(&["trust"]), 0);
         workshop
     }
@@ -201,7 +201,7 @@ impl Workshop {
 
     fn variants(&self) -> (Variants, PathBuf) {
         let folder = Folder::open(self.project.path()).unwrap();
-        let stool = folder.root().join("furniture/stool.luau");
+        let stool = folder.root().join("furniture/stool.kasset");
         (Variants::of(&folder).unwrap(), stool)
     }
 
@@ -245,7 +245,7 @@ fn ended(output: &Output, code: i32) {
 #[test]
 fn an_export_has_its_record() {
     let workshop = Workshop::new();
-    let output = workshop.run(&["export", "furniture/stool.luau"]);
+    let output = workshop.run(&["export", "furniture/stool.kasset"]);
     ended(&output, 0);
     assert_eq!(text(&output.stderr), "");
     let (path, record) = workshop.record(FILE);
@@ -255,9 +255,9 @@ fn an_export_has_its_record() {
     for line in [
         "version = 1\n",
         "file = \"furniture/stool.glb\"\n",
-        "script = \"furniture/stool.luau\"\n",
+        "script = \"furniture/stool.kasset\"\n",
         "detail = \"fine\"\n",
-        "\n  \"furniture/feet.luau\",\n  \"furniture/stool.luau\",\n  \
+        "\n  \"furniture/feet.kasset\",\n  \"furniture/stool.kasset\",\n  \
          \"furniture/textures/oak.png\",\n",
     ] {
         assert!(record.contains(line), "{line}");
@@ -265,14 +265,14 @@ fn an_export_has_its_record() {
     assert!(!record.contains("variant") && !record.contains("[settings]"));
     assert_eq!(workshop.width(FILE), 0.4);
     let before = workshop.files();
-    let again = workshop.run(&["export", "furniture/stool.luau", "--json"]);
+    let again = workshop.run(&["export", "furniture/stool.kasset", "--json"]);
     ended(&again, 0);
     assert_eq!(document(&again)["written"], false);
     assert_eq!(workshop.files(), before);
 
     // With a variant and settings, elsewhere in the project.
     workshop.keep("Meeting room", &blue(0.5));
-    let args = ["export", "furniture/stool.luau", "--variant"];
+    let args = ["export", "furniture/stool.kasset", "--variant"];
     let output = workshop.run(&[&args[..], &["Meeting room", "--json"]].concat());
     ended(&output, 0);
     assert_eq!(text(&output.stderr), "");
@@ -323,7 +323,7 @@ fn an_inspection_of_a_variant_is_the_one_that_is_exported() {
     };
     // It gives a setting, puts a tint on a part and hides another one.
     workshop.keep("Meeting room", &without_feet(blue(0.5)));
-    let asked = ["furniture/stool.luau", "--variant", "Meeting room"];
+    let asked = ["furniture/stool.kasset", "--variant", "Meeting room"];
     let found = inspect(&asked);
     ended(&workshop.run(&[&["export"][..], &asked].concat()), 0);
     let exported = inspect(&["furniture/stool-meeting-room.glb"]);
@@ -361,7 +361,7 @@ fn an_inspection_of_a_variant_is_the_one_that_is_exported() {
     assert_eq!(wide["triangles"], 12);
 
     // A file has its variants too.
-    ended(&workshop.run(&["export", "furniture/stool.luau"]), 0);
+    ended(&workshop.run(&["export", "furniture/stool.kasset"]), 0);
     let (variants, stool) = workshop.variants();
     let glb = stool.with_extension("glb");
     let changes = without_feet(Changes::default());
@@ -378,7 +378,7 @@ fn an_inspection_of_a_variant_is_the_one_that_is_exported() {
 
 #[test]
 fn a_changed_script_makes_its_exports_out_of_date() {
-    for changed in ["furniture/stool.luau", "furniture/feet.luau"] {
+    for changed in ["furniture/stool.kasset", "furniture/feet.kasset"] {
         let workshop = Workshop::exported();
         workshop.assert_state("up_to_date", 0);
         let script = fs::read_to_string(workshop.at(changed)).unwrap();
@@ -397,7 +397,7 @@ fn a_changed_texture_or_variant_too() {
 
     let workshop = Workshop::new();
     workshop.keep("Blue", &blue(0.5));
-    let args = ["export", "furniture/stool.luau", "--variant", "Blue"];
+    let args = ["export", "furniture/stool.kasset", "--variant", "Blue"];
     ended(&workshop.run(&args), 0);
     workshop.assert_state("up_to_date", 0);
     let (variants, stool) = workshop.variants();
@@ -413,7 +413,7 @@ fn a_changed_texture_or_variant_too() {
 /// The variant of the feet that `ROOM` places.
 fn feet(colour: &str) -> String {
     format!(
-        "version = 1\nname = \"Feet\"\nmodel = \"furniture/feet.luau\"\n\n\
+        "version = 1\nname = \"Feet\"\nmodel = \"furniture/feet.kasset\"\n\n\
          [[change]]\non = \"model\"\ntint = \"{colour}\"\n"
     )
 }
@@ -422,14 +422,14 @@ fn feet(colour: &str) -> String {
 fn placed() -> Workshop {
     let workshop = Workshop::new();
     let room = "\
-local feet = require('./feet')
+local feet = require('./feet.kasset')
 return ka.model({ version = 1, make = function()
 	return ka.part('room', { feet:make({}, { variant = 'feet-1a2b' }) })
 end })
 ";
-    workshop.put("furniture/room.luau", room);
+    workshop.put("furniture/room.kasset", room);
     workshop.put("kassets/variants/feet-1a2b.toml", feet("#aa0000"));
-    ended(&workshop.run(&["export", "furniture/room.luau"]), 0);
+    ended(&workshop.run(&["export", "furniture/room.kasset"]), 0);
     ended(&workshop.run(&["trust"]), 0);
     workshop
 }
@@ -468,11 +468,11 @@ fn a_variant_that_is_placed_is_said_and_written() {
         ended(&output, 0);
         document(&output)
     };
-    let script = inspect("furniture/room.luau");
+    let script = inspect("furniture/room.kasset");
     let variants = script["sources"].as_array().unwrap().iter();
     let variants: Vec<&Value> = variants.map(|it| &it["variant"]).collect();
     assert_eq!(variants, [&Value::Null, &json!("feet-1a2b")]);
-    let output = workshop.run(&["inspect", "furniture/room.luau"]);
+    let output = workshop.run(&["inspect", "furniture/room.kasset"]);
     assert!(text(&output.stdout).contains("variant feet-1a2b"));
     // Both have the colour of the variant, and not the one of the script.
     let written = inspect("furniture/room.glb");
@@ -498,10 +498,10 @@ end }})
 #[test]
 fn an_export_of_a_script_is_refused() {
     let workshop = Workshop::exported();
-    workshop.put("furniture/room.luau", room_of("stool.glb"));
-    let output = workshop.run(&["inspect", "furniture/room.luau"]);
+    workshop.put("furniture/room.kasset", room_of("stool.glb"));
+    let output = workshop.run(&["inspect", "furniture/room.kasset"]);
     assert_ne!(output.status.code(), Some(0));
-    let what = "furniture/stool.glb is an export of furniture/stool.luau: ask for it with require(\"./stool\")";
+    let what = "furniture/stool.glb is an export of furniture/stool.kasset: ask for it with require(\"./stool.kasset\")";
     assert!(
         text(&output.stderr).contains(what),
         "{}",
@@ -514,12 +514,12 @@ fn an_export_is_late_when_its_placed_file_changes() {
     let workshop = Workshop::new();
     let bench = |name: &str| fs::read(demo().join(name)).unwrap();
     workshop.put("furniture/bench.glb", bench("chair_simple.glb"));
-    workshop.put("furniture/room.luau", room_of("bench.glb"));
-    ended(&workshop.run(&["export", "furniture/room.luau"]), 0);
+    workshop.put("furniture/room.kasset", room_of("bench.glb"));
+    ended(&workshop.run(&["export", "furniture/room.kasset"]), 0);
     ended(&workshop.run(&["trust"]), 0);
     let (_, record) = workshop.record("furniture/room.glb");
     assert!(record.contains("\"furniture/bench.glb\""), "{record}");
-    let output = workshop.run(&["inspect", "furniture/room.luau", "--json"]);
+    let output = workshop.run(&["inspect", "furniture/room.kasset", "--json"]);
     ended(&output, 0);
     let sources = document(&output)["sources"].clone();
     let files: Vec<&Value> = sources
@@ -539,8 +539,8 @@ fn an_export_is_late_when_the_size_of_its_placed_file_changes() {
     let workshop = Workshop::new();
     let bench = fs::read(demo().join("chair_simple.glb")).unwrap();
     workshop.put("furniture/bench.glb", bench);
-    workshop.put("furniture/room.luau", room_of("bench.glb"));
-    ended(&workshop.run(&["export", "furniture/room.luau"]), 0);
+    workshop.put("furniture/room.kasset", room_of("bench.glb"));
+    ended(&workshop.run(&["export", "furniture/room.kasset"]), 0);
     ended(&workshop.run(&["trust"]), 0);
     workshop.assert_state("up_to_date", 0);
     // Another line of the project changes nothing of it.
@@ -569,7 +569,7 @@ fn a_date_alone_changes_nothing() {
 fn check_only_says_and_ends_with_1() {
     let workshop = Workshop::exported();
     let wide = STOOL.replace("0.4,", "0.5,");
-    workshop.put("furniture/stool.luau", wide);
+    workshop.put("furniture/stool.kasset", wide);
     ended(&workshop.run(&["trust", "--remove"]), 0);
     let before = workshop.files();
     let output = workshop.run(&["export", "--all", "--check"]);
@@ -600,18 +600,18 @@ fn check_only_says_and_ends_with_1() {
 fn all_writes_again_what_is_out_of_date() {
     let workshop = Workshop::exported();
     workshop.keep("Blue", &blue(0.5));
-    let stool = ["export", "furniture/stool.luau"];
+    let stool = ["export", "furniture/stool.kasset"];
     ended(
         &workshop.run(&[&stool[..], &["--variant", "Blue"]].concat()),
         0,
     );
     let own = ["--set", "width=0.35", "--to", "narrow.glb"];
     ended(&workshop.run(&[&stool[..], &own].concat()), 0);
-    workshop.put("other.luau", FEET);
-    ended(&workshop.run(&["export", "other.luau"]), 0);
+    workshop.put("other.kasset", FEET);
+    ended(&workshop.run(&["export", "other.kasset"]), 0);
 
     let deeper = STOOL.replace("0.04, 0.3", "0.04, 0.32");
-    workshop.put("furniture/stool.luau", deeper);
+    workshop.put("furniture/stool.kasset", deeper);
     let before = workshop.files();
     let output = workshop.run(&["export", "--all"]);
     ended(&output, 0);
@@ -631,13 +631,16 @@ fn all_writes_again_what_is_out_of_date() {
     assert_eq!(workshop.files(), after);
 
     // One that cannot be made does not stop the others, and keeps its file.
-    workshop.put("other.luau", "error('no more')");
+    workshop.put("other.kasset", "error('no more')");
     let wider = STOOL.replace("0.04, 0.3", "0.04, 0.33");
-    workshop.put("furniture/stool.luau", wider);
+    workshop.put("furniture/stool.kasset", wider);
     let output = workshop.run(&["export", "--all"]);
     ended(&output, 1);
     let said = text(&output.stdout);
-    assert!(said.contains("error: other.glb: other.luau:1: "), "{said}");
+    assert!(
+        said.contains("error: other.glb: other.kasset:1: "),
+        "{said}"
+    );
     assert!(said.contains("4 exports: 3 up to date (3 written now), 1 out of date"));
     let now = workshop.files();
     assert_eq!(
@@ -649,7 +652,7 @@ fn all_writes_again_what_is_out_of_date() {
 #[test]
 fn a_file_that_is_no_export_is_not_written_over() {
     let workshop = Workshop::new();
-    let stool = ["export", "furniture/stool.luau"];
+    let stool = ["export", "furniture/stool.kasset"];
     // One that an artist made.
     let mine = fs::read(demo().join("chair.glb")).unwrap();
     workshop.put(FILE, &mine);
@@ -665,7 +668,7 @@ fn a_file_that_is_no_export_is_not_written_over() {
     workshop.keep("Blue", &blue(0.5));
     let before = workshop.files();
     for args in [
-        &["export", "furniture/feet.luau", "--to", FILE][..],
+        &["export", "furniture/feet.kasset", "--to", FILE][..],
         &[&stool[..], &["--variant", "Blue", "--to", FILE]].concat(),
         &[&stool[..], &["--set", "width=0.5"]].concat(),
     ] {
@@ -677,7 +680,7 @@ fn a_file_that_is_no_export_is_not_written_over() {
 
     // What somebody made of it since is left, by `--all` too.
     workshop.put(FILE, &mine);
-    workshop.put("furniture/feet.luau", format!("{FEET}\n-- more\n"));
+    workshop.put("furniture/feet.kasset", format!("{FEET}\n-- more\n"));
     let before = workshop.files();
     ended(&workshop.run(&stool), 2);
     let entry = workshop.all(&["--trust"], 1);
@@ -721,7 +724,7 @@ fn an_export_that_was_moved_is_found() {
     workshop.all(&[], 0);
     workshop.record(moved);
     fs::rename(workshop.at(moved), workshop.at(FILE)).unwrap();
-    workshop.put("furniture/feet.luau", format!("{FEET}\n-- more\n"));
+    workshop.put("furniture/feet.kasset", format!("{FEET}\n-- more\n"));
     let entry = workshop.all(&[], 0);
     assert_eq!(
         (&entry["file"], &entry["written"]),
@@ -741,7 +744,7 @@ fn an_export_that_was_moved_is_found() {
 fn a_project_that_is_not_trusted_writes_nothing() {
     let workshop = Workshop::exported();
     ended(&workshop.run(&["trust", "--remove"]), 0);
-    workshop.put("furniture/feet.luau", format!("{FEET}\n-- more\n"));
+    workshop.put("furniture/feet.kasset", format!("{FEET}\n-- more\n"));
     let before = workshop.files();
     let output = workshop.run(&["export", "--all"]);
     ended(&output, 1);
@@ -751,11 +754,11 @@ fn a_project_that_is_not_trusted_writes_nothing() {
     let output = workshop.run(&["export", "--all", "--json"]);
     ended(&output, 1);
     let not_run = &document(&output)["scripts_not_run"];
-    assert_eq!(not_run["scripts"], json!(["furniture/stool.luau"]));
+    assert_eq!(not_run["scripts"], json!(["furniture/stool.kasset"]));
     assert_eq!(workshop.files(), before);
     assert_eq!(workshop.all(&["--trust"], 0)["written"], true);
     // It was for that time only.
-    workshop.put("furniture/feet.luau", FEET);
+    workshop.put("furniture/feet.kasset", FEET);
     ended(&workshop.run(&["export", "--all"]), 1);
 }
 
@@ -766,7 +769,7 @@ fn an_export_out_of_the_project_has_no_record() {
     let to = outside.path().join("stool.glb");
     let args = [
         "export",
-        "furniture/stool.luau",
+        "furniture/stool.kasset",
         "--to",
         to.to_str().unwrap(),
     ];
@@ -793,21 +796,21 @@ fn an_export_out_of_the_project_has_no_record() {
 fn what_cannot_be_exported_is_said_before_the_script_runs() {
     let workshop = Workshop::new();
     // It would be an error of the script if it were run.
-    workshop.put("broken.luau", "error('it runs')\nreturn ka.model({})");
+    workshop.put("broken.kasset", "error('it runs')\nreturn ka.model({})");
     fs::copy(demo().join("chair.glb"), workshop.at("chair.glb")).unwrap();
     let before = workshop.files();
     for (args, code, what) in [
-        (&["broken.luau", "--to", "a.fbx"][..], 1, "it runs"),
-        (&["broken.luau", "--to", "a.obj"], 2, "only GLB and FBX"),
-        (&["broken.luau", "--to", "nowhere/a.glb"], 3, "nowhere"),
-        (&["broken.luau", "--variant", "None"], 2, "no variant"),
+        (&["broken.kasset", "--to", "a.fbx"][..], 1, "it runs"),
+        (&["broken.kasset", "--to", "a.obj"], 2, "only GLB and FBX"),
+        (&["broken.kasset", "--to", "nowhere/a.glb"], 3, "nowhere"),
+        (&["broken.kasset", "--variant", "None"], 2, "no variant"),
         (&["chair.glb"], 2, "only the model of a script"),
-        (&["broken.luau", "--all"], 2, "cannot be used with"),
-        (&["broken.luau", "--check"], 2, "cannot be used with"),
+        (&["broken.kasset", "--all"], 2, "cannot be used with"),
+        (&["broken.kasset", "--check"], 2, "cannot be used with"),
         (&["--check"], 2, "--all"),
         (&["--all", "--set", "a=1"], 2, "cannot be used with"),
         (&[], 2, "required"),
-        (&["broken.luau"], 1, "it runs"),
+        (&["broken.kasset"], 1, "it runs"),
     ] {
         let output = workshop.run(&[&["export"][..], args].concat());
         ended(&output, code);
@@ -820,7 +823,7 @@ fn what_cannot_be_exported_is_said_before_the_script_runs() {
 #[test]
 fn a_text_that_is_not_saved_is_in_no_export() {
     let workshop = Workshop::exported();
-    let script = fs::canonicalize(workshop.at("furniture/stool.luau")).unwrap();
+    let script = fs::canonicalize(workshop.at("furniture/stool.kasset")).unwrap();
     let state = workshop.home.path().join("kassets/state.toml");
     let text = Text {
         script: script.clone(),
@@ -834,7 +837,7 @@ fn a_text_that_is_not_saved_is_in_no_export() {
     workshop.assert_state("up_to_date", 0);
     let before = workshop.files();
     workshop.all(&[], 0);
-    ended(&workshop.run(&["export", "furniture/stool.luau"]), 0);
+    ended(&workshop.run(&["export", "furniture/stool.kasset"]), 0);
     assert_eq!(workshop.files(), before);
 }
 
@@ -842,7 +845,10 @@ fn a_text_that_is_not_saved_is_in_no_export() {
 fn the_first_export_of_a_repository_goes_to_its_root() {
     // The `.git` of a worktree, or of a submodule, is a file.
     for is_file in [false, true] {
-        for (from, script) in [("", "furniture/stool.luau"), ("furniture", "stool.luau")] {
+        for (from, script) in [
+            ("", "furniture/stool.kasset"),
+            ("furniture", "stool.kasset"),
+        ] {
             let workshop = Workshop::bare();
             if is_file {
                 workshop.put(".git", "gitdir: ../elsewhere\n");
@@ -865,25 +871,25 @@ fn the_first_export_of_a_repository_goes_to_its_root() {
     // It is so before anything is kept, and what the script may read follows.
     let workshop = Workshop::bare();
     workshop.put(".git", "gitdir: ../elsewhere\n");
-    workshop.put("furniture/high.luau", HIGH_STOOL);
-    workshop.put("parts/feet.luau", FEET);
+    workshop.put("furniture/high.kasset", HIGH_STOOL);
+    workshop.put("parts/feet.kasset", FEET);
     let before = workshop.files();
     assert_eq!(workshop.trusts_from("furniture"), workshop.real(""));
-    ended(&workshop.run(&["inspect", "furniture/high.luau"]), 0);
+    ended(&workshop.run(&["inspect", "furniture/high.kasset"]), 0);
     assert_eq!(workshop.files(), before);
 }
 
 #[test]
 fn a_script_without_a_repository_is_as_before() {
     let workshop = Workshop::bare();
-    workshop.put("furniture/high.luau", HIGH_STOOL);
-    workshop.put("parts/feet.luau", FEET);
+    workshop.put("furniture/high.kasset", HIGH_STOOL);
+    workshop.put("parts/feet.kasset", FEET);
     let furniture = workshop.real("furniture");
     assert_eq!(workshop.trusts_from("furniture"), furniture);
     // What is above its folder is not read.
-    ended(&workshop.run(&["export", "furniture/high.luau"]), 1);
+    ended(&workshop.run(&["export", "furniture/high.kasset"]), 1);
     assert_eq!(
-        workshop.exports_from("", &["furniture/stool.luau"]),
+        workshop.exports_from("", &["furniture/stool.kasset"]),
         (furniture, "stool.glb".to_owned())
     );
     assert!(workshop.at("furniture/kassets/exports").is_dir());
@@ -894,18 +900,18 @@ fn a_script_without_a_repository_is_as_before() {
 fn the_folder_that_is_given_is_the_project() {
     let workshop = Workshop::bare();
     fs::create_dir(workshop.at(".git")).unwrap();
-    workshop.put("furniture/high.luau", HIGH_STOOL);
-    workshop.put("parts/feet.luau", FEET);
+    workshop.put("furniture/high.kasset", HIGH_STOOL);
+    workshop.put("parts/feet.kasset", FEET);
     let given = ["--folder", "furniture"];
     let run = |args: &[&str]| workshop.run(&[args, &given].concat());
     // Nothing around it is read, by any of the commands that run a script.
     for verb in ["inspect", "validate", "export"] {
-        let output = run(&[verb, "furniture/high.luau"]);
+        let output = run(&[verb, "furniture/high.kasset"]);
         ended(&output, 1);
         assert!(!workshop.at("furniture/kassets").exists());
     }
     assert_eq!(
-        workshop.exports_from("", &["furniture/stool.luau", "--folder", "furniture"]),
+        workshop.exports_from("", &["furniture/stool.kasset", "--folder", "furniture"]),
         (workshop.real("furniture"), "stool.glb".to_owned())
     );
     assert!(workshop.at("furniture/kassets/exports").is_dir());
@@ -924,10 +930,13 @@ fn the_folder_that_is_given_is_the_project() {
 #[test]
 fn an_export_made_before_in_a_folder_of_a_repository_is_found_there() {
     let workshop = Workshop::bare();
-    let first = workshop.exports_from("", &["furniture/stool.luau"]);
+    let first = workshop.exports_from("", &["furniture/stool.kasset"]);
     fs::create_dir(workshop.at(".git")).unwrap();
     let before = workshop.files();
-    assert_eq!(workshop.exports_from("", &["furniture/stool.luau"]), first);
+    assert_eq!(
+        workshop.exports_from("", &["furniture/stool.kasset"]),
+        first
+    );
     assert_eq!(workshop.trusts_from("furniture"), first.0);
     assert_eq!(workshop.files(), before);
 }
@@ -937,7 +946,7 @@ fn an_fbx_is_exported_with_its_pictures_beside() {
     const FBX: &str = "furniture/stool.fbx";
     let workshop = Workshop::new();
     ended(&workshop.run(&["trust"]), 0);
-    let args = ["export", "furniture/stool.luau", "--to", FBX];
+    let args = ["export", "furniture/stool.kasset", "--to", FBX];
     let output = workshop.run(&[&args[..], &["--json"]].concat());
     ended(&output, 0);
     let said = document(&output);
@@ -971,7 +980,7 @@ fn an_fbx_is_exported_with_its_pictures_beside() {
     let to = outside.path().join("stool.fbx");
     let args = [
         "export",
-        "furniture/stool.luau",
+        "furniture/stool.kasset",
         "--to",
         to.to_str().unwrap(),
     ];
@@ -998,21 +1007,21 @@ fn an_fbx_is_exported_with_its_pictures_beside() {
 fn an_export_is_said_as_one() {
     let workshop = Workshop::exported();
     workshop.put("furniture/stool_of_another.glb", "");
-    let export = json!([{"file": FILE, "script": "furniture/stool.luau"}]);
+    let export = json!([{"file": FILE, "script": "furniture/stool.kasset"}]);
     let files = json!(["furniture/stool_of_another.glb"]);
     let found = document(&workshop.run(&["search", "stool", "--json"]));
-    assert_eq!(found["models"], json!(["furniture/stool.luau"]));
+    assert_eq!(found["models"], json!(["furniture/stool.kasset"]));
     assert_eq!((&found["files"], &found["exports"]), (&files, &export));
     let listed = document(&workshop.run(&["categories", "--json"]));
-    let models = json!(["furniture/feet.luau", "furniture/stool.luau"]);
+    let models = json!(["furniture/feet.kasset", "furniture/stool.kasset"]);
     assert_eq!(listed["categories"][0]["models"], models);
     assert_eq!((&listed["files"], &listed["exports"]), (&files, &export));
 
     // The paths are of what is worked on; the export is said beside them.
     let found = workshop.run(&["search", "stool"]);
-    let paths = "furniture/stool.luau\nfurniture/stool_of_another.glb\n";
+    let paths = "furniture/stool.kasset\nfurniture/stool_of_another.glb\n";
     assert_eq!(text(&found.stdout), paths);
-    let said = "note: furniture/stool.glb: an export of furniture/stool.luau\n";
+    let said = "note: furniture/stool.glb: an export of furniture/stool.kasset\n";
     assert_eq!(text(&found.stderr), said);
     let listed = text(&workshop.run(&["categories"]).stdout);
     let said = "2  Furniture\nbeside the models: 1 file, 1 export\n";
@@ -1039,8 +1048,8 @@ fn a_label_is_said_to_be_lost() {
     // Two labels, and one sentence.
     let seat = ":paint(wood) }):named('seat', { label = 'Where one sits' }),";
     let both = labelled_feet().replace(":paint(wood) }),", seat);
-    workshop.put("furniture/stool.luau", both);
-    let export = ["export", "furniture/stool.luau", "--json"];
+    workshop.put("furniture/stool.kasset", both);
+    let export = ["export", "furniture/stool.kasset", "--json"];
     for file in ["furniture/stool.glb", "furniture/stool.fbx"] {
         let output = workshop.run(&[&export[..], &["--to", file]].concat());
         ended(&output, 0);
@@ -1057,7 +1066,7 @@ fn a_label_is_said_to_be_lost() {
     }
 
     // A variant that hides the only part with a label loses none.
-    workshop.put("furniture/stool.luau", labelled_feet());
+    workshop.put("furniture/stool.kasset", labelled_feet());
     workshop.keep("Blue", &blue(0.5));
     let hidden = Settings {
         hidden: true,
@@ -1072,7 +1081,7 @@ fn a_label_is_said_to_be_lost() {
         ended(&output, 0);
         assert_eq!(document(&output)["lost"], lost, "{variant}");
         // An inspection says it before.
-        let inspect = ["inspect", "furniture/stool.luau", "--json"];
+        let inspect = ["inspect", "furniture/stool.kasset", "--json"];
         let output = workshop.run(&[&inspect[..], &asked].concat());
         ended(&output, 0);
         let said = text(&output.stderr).matches(NO_LABEL).count();
@@ -1085,7 +1094,7 @@ fn a_label_is_said_to_be_lost() {
 fn a_new_label_puts_an_export_out_of_date() {
     let workshop = Workshop::exported();
     let before = fs::read(workshop.at(FILE)).unwrap();
-    workshop.put("furniture/stool.luau", labelled_feet());
+    workshop.put("furniture/stool.kasset", labelled_feet());
     workshop.assert_state("out_of_date", 1);
     let output = workshop.run(&["export", "--all"]);
     ended(&output, 0);
@@ -1100,7 +1109,7 @@ fn a_new_label_puts_an_export_out_of_date() {
 fn what_a_part_allows_is_not_in_the_export() {
     let workshop = Workshop::new();
     let export = |file: &str| {
-        let asked = ["export", "furniture/stool.luau", "--json", "--to", file];
+        let asked = ["export", "furniture/stool.kasset", "--json", "--to", file];
         let output = workshop.run(&asked);
         ended(&output, 0);
         assert_eq!(document(&output)["lost"], json!([]), "{file}");
@@ -1110,9 +1119,9 @@ fn what_a_part_allows_is_not_in_the_export() {
     assert_ne!(allowing, STOOL);
     for file in ["furniture/stool.glb", "furniture/stool.fbx"] {
         let before = export(file);
-        workshop.put("furniture/stool.luau", &allowing);
+        workshop.put("furniture/stool.kasset", &allowing);
         let after = export(file);
-        workshop.put("furniture/stool.luau", STOOL);
+        workshop.put("furniture/stool.kasset", STOOL);
         assert!(after == before, "{file}");
     }
 }
@@ -1150,9 +1159,9 @@ fn repository(export: &str) -> Workshop {
     };
     fs::create_dir(workshop.at(".git")).unwrap();
     workshop.put("kit/kassets.toml", export);
-    workshop.put("kit/parts/tyre/Tyre.luau", TYRE);
+    workshop.put("kit/parts/tyre/Tyre.kasset", TYRE);
     workshop.put("kit/parts/tyre/textures/rubber.png", picture([30, 30, 30]));
-    workshop.put("kit/parts/Rim.luau", RIM);
+    workshop.put("kit/parts/Rim.kasset", RIM);
     workshop
 }
 
@@ -1200,7 +1209,7 @@ impl Workshop {
 #[test]
 fn a_model_goes_in_the_folder_of_the_project() {
     let workshop = repository(&in_models("fbx"));
-    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
     assert_eq!(said["file"], TYRE_FBX);
     let folder = workshop.at("Assets/Models/parts/Tyre");
     assert!(folder.join("Tyre.fbx").is_file());
@@ -1216,7 +1225,7 @@ fn a_model_goes_in_the_folder_of_the_project() {
         )
     );
     assert!(
-        text.contains("script = \"parts/tyre/Tyre.luau\"\n"),
+        text.contains("script = \"parts/tyre/Tyre.kasset\"\n"),
         "{text}"
     );
     assert!(!workshop.at("kit/parts/tyre/Tyre.fbx").exists());
@@ -1224,10 +1233,10 @@ fn a_model_goes_in_the_folder_of_the_project() {
     // A variant is in the folder of its model.
     workshop.put(
         "kit/kassets/variants/worn-1a2b.toml",
-        "version = 1\nname = \"Worn\"\nmodel = \"parts/tyre/Tyre.luau\"\n\n\
+        "version = 1\nname = \"Worn\"\nmodel = \"parts/tyre/Tyre.kasset\"\n\n\
          [[change]]\non = \"model\"\ntint = \"#555555\"\n",
     );
-    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.luau", "--variant", "Worn"], 0);
+    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.kasset", "--variant", "Worn"], 0);
     assert_eq!(said["file"], "../Assets/Models/parts/Tyre/Tyre-worn.fbx");
     assert!(folder.join("Tyre-worn.fbx").is_file());
     // Its tint makes another picture: the two share the folder, and none takes the place of another.
@@ -1240,7 +1249,7 @@ fn a_model_goes_in_the_folder_of_the_project() {
     assert_eq!(all["unread_records"], json!([]));
     assert_eq!(workshop.files(), before);
     // Written again the same, they are as they were.
-    let again = workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    let again = workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
     assert_eq!(again["written"], false);
     assert_eq!(workshop.files(), before);
 
@@ -1265,20 +1274,20 @@ fn a_model_goes_in_the_folder_of_the_project() {
 #[test]
 fn the_folder_of_a_script_is_not_repeated() {
     let workshop = repository(&format!("[export]\nmodels = \"{MODELS}\"\n"));
-    workshop.put("kit/Crate.luau", RIM);
-    workshop.put("kit/parts/wheels/Hub.luau", RIM);
+    workshop.put("kit/Crate.kasset", RIM);
+    workshop.put("kit/parts/wheels/Hub.kasset", RIM);
     for (script, file) in [
         // Its folder takes the spelling of the script.
         (
-            "parts/tyre/Tyre.luau",
+            "parts/tyre/Tyre.kasset",
             "../Assets/Models/parts/Tyre/Tyre.glb",
         ),
-        ("parts/Rim.luau", "../Assets/Models/parts/Rim/Rim.glb"),
+        ("parts/Rim.kasset", "../Assets/Models/parts/Rim/Rim.glb"),
         (
-            "parts/wheels/Hub.luau",
+            "parts/wheels/Hub.kasset",
             "../Assets/Models/parts/wheels/Hub/Hub.glb",
         ),
-        ("Crate.luau", "../Assets/Models/Crate/Crate.glb"),
+        ("Crate.kasset", "../Assets/Models/Crate/Crate.glb"),
     ] {
         let said = workshop.exports_in_kit(&[script], 0);
         assert_eq!(said["file"], file, "{script}");
@@ -1326,7 +1335,7 @@ fn a_folder_out_of_the_repository_is_refused() {
             workshop.files(),
             fs::read_dir(outside.path()).unwrap().count(),
         );
-        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        let output = workshop.run_from("kit", &["export", "parts/Rim.kasset"]);
         ended(&output, 3);
         assert!(text(&output.stderr).contains("models"), "{name}");
         let after = (
@@ -1340,21 +1349,27 @@ fn a_folder_out_of_the_repository_is_refused() {
     let workshop = repository(&in_models("glb"));
     fs::remove_dir(workshop.at(".git")).unwrap();
     let before = workshop.files();
-    ended(&workshop.run_from("kit", &["export", "parts/Rim.luau"]), 3);
+    ended(
+        &workshop.run_from("kit", &["export", "parts/Rim.kasset"]),
+        3,
+    );
     assert_eq!(workshop.files(), before);
 
     // A link that comes after the first export is not followed.
     let workshop = repository(&in_models("glb"));
-    workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    workshop.exports_in_kit(&["parts/Rim.kasset"], 0);
     let rim = workshop.at("Assets/Models/parts/Rim");
     fs::rename(&rim, outside.path().join("Rim")).unwrap();
     symlink(outside.path().join("Rim"), &rim).unwrap();
-    workshop.put("kit/parts/Rim.luau", RIM.replace("0.1)", "0.2)"));
+    workshop.put("kit/parts/Rim.kasset", RIM.replace("0.1)", "0.2)"));
     let before = (
         workshop.files(),
         fs::read(outside.path().join("Rim/Rim.glb")).unwrap(),
     );
-    ended(&workshop.run_from("kit", &["export", "parts/Rim.luau"]), 3);
+    ended(
+        &workshop.run_from("kit", &["export", "parts/Rim.kasset"]),
+        3,
+    );
     ended(&workshop.run_from("kit", &["trust"]), 0);
     workshop.all_in_kit(&[], 3);
     let after = (
@@ -1366,7 +1381,7 @@ fn a_folder_out_of_the_repository_is_refused() {
     // A record that says another place out of the folder of the models is not understood, and
     // nothing is written on its word.
     let workshop = repository(&in_models("glb"));
-    let said = workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    let said = workshop.exports_in_kit(&["parts/Rim.kasset"], 0);
     let file = said["file"].as_str().unwrap().to_owned();
     let (record, text) = workshop.record_in_kit(&file);
     fs::copy(
@@ -1383,7 +1398,7 @@ fn a_folder_out_of_the_repository_is_refused() {
     let elsewhere = format!("{away}/Rim.glb");
     for written in [above.as_str(), through.as_str(), elsewhere.as_str()] {
         fs::write(&record, text.replace(&file, written)).unwrap();
-        workshop.put("kit/parts/Rim.luau", RIM.replace("0.1)", "0.3)"));
+        workshop.put("kit/parts/Rim.kasset", RIM.replace("0.1)", "0.3)"));
         ended(&workshop.run_from("kit", &["trust"]), 0);
         let before = (
             workshop.files(),
@@ -1424,7 +1439,7 @@ fn a_folder_in_another_repository_is_refused() {
             }
         }
         let before = workshop.files();
-        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        let output = workshop.run_from("kit", &["export", "parts/Rim.kasset"]);
         ended(&output, 3);
         assert!(text(&output.stderr).contains("models"), "{line}");
         assert_eq!(workshop.files(), before, "{line}: nothing is written");
@@ -1438,13 +1453,13 @@ fn a_repository_at_the_home_folder_is_none() {
     fs::create_dir(home.path().join(".git")).unwrap();
     let kit = home.path().join("kit");
     fs::create_dir_all(kit.join("parts")).unwrap();
-    fs::write(kit.join("parts/Rim.luau"), RIM).unwrap();
+    fs::write(kit.join("parts/Rim.kasset"), RIM).unwrap();
     let export = |line: &str| {
         let toml = format!("[export]\nmodels = \"{line}\"\n");
         fs::write(kit.join("kassets.toml"), toml).unwrap();
         let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
         let output = command(binary, &kit, &home)
-            .args(["export", "parts/Rim.luau"])
+            .args(["export", "parts/Rim.kasset"])
             .output()
             .unwrap();
         println!("{}{}", text(&output.stdout), text(&output.stderr));
@@ -1466,7 +1481,7 @@ fn a_folder_that_holds_the_project_is_refused() {
     for line in [".", "./", "..", "../kit"] {
         let workshop = repository(&format!("[export]\nmodels = \"{line}\"\n"));
         let before = workshop.files();
-        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        let output = workshop.run_from("kit", &["export", "parts/Rim.kasset"]);
         ended(&output, 3);
         let said = text(&output.stderr);
         assert!(said.contains("a folder of its own"), "{line}: {said}");
@@ -1477,10 +1492,10 @@ fn a_folder_that_holds_the_project_is_refused() {
 #[test]
 fn a_folder_takes_the_spelling_of_its_script() {
     let workshop = repository(&format!("[export]\nmodels = \"{MODELS}\"\n"));
-    workshop.put("kit/parts/tyre/Rim.luau", RIM);
-    let said = workshop.exports_in_kit(&["parts/tyre/Rim.luau"], 0);
+    workshop.put("kit/parts/tyre/Rim.kasset", RIM);
+    let said = workshop.exports_in_kit(&["parts/tyre/Rim.kasset"], 0);
     assert_eq!(said["file"], "../Assets/Models/parts/Tyre/Rim/Rim.glb");
-    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
     assert_eq!(said["file"], "../Assets/Models/parts/Tyre/Tyre.glb");
     assert!(!workshop.at("Assets/Models/parts/tyre").exists());
 }
@@ -1488,12 +1503,12 @@ fn a_folder_takes_the_spelling_of_its_script() {
 #[test]
 fn an_export_of_before_is_said_once() {
     let workshop = repository("");
-    let said = workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    let said = workshop.exports_in_kit(&["parts/Rim.kasset"], 0);
     assert_eq!(said["file"], "parts/Rim.glb");
     workshop.put("kit/kassets.toml", in_models("glb"));
     let export = |width: &str| {
-        workshop.put("kit/parts/Rim.luau", RIM.replace("0.1)", width));
-        let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+        workshop.put("kit/parts/Rim.kasset", RIM.replace("0.1)", width));
+        let output = workshop.run_from("kit", &["export", "parts/Rim.kasset"]);
         ended(&output, 0);
         text(&output.stderr).contains("stays where it is")
     };
@@ -1512,7 +1527,7 @@ fn an_export_of_before_is_said_once() {
 #[test]
 fn a_model_moved_in_the_folder_of_the_models_is_found() {
     let workshop = repository(&in_models("glb"));
-    workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    workshop.exports_in_kit(&["parts/Rim.kasset"], 0);
     fs::create_dir_all(workshop.at("Assets/Models/Wheels")).unwrap();
     fs::rename(
         workshop.at("Assets/Models/parts/Rim/Rim.glb"),
@@ -1531,7 +1546,7 @@ fn a_model_moved_in_the_folder_of_the_models_is_found() {
 #[test]
 fn what_is_not_of_kassets_is_left() {
     let workshop = repository(&in_models("fbx"));
-    workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
     // What an engine puts beside.
     let theirs = [
         ("Assets/Models/parts/Tyre/Tyre.fbx.meta", "guid: 1"),
@@ -1543,12 +1558,12 @@ fn what_is_not_of_kassets_is_left() {
         workshop.put(file, text);
     }
     workshop.put(
-        "kit/parts/tyre/Tyre.luau",
+        "kit/parts/tyre/Tyre.kasset",
         TYRE.replace("0.6, 0.6, 0.2", "0.7, 0.7, 0.2"),
     );
-    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    let said = workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
     assert_eq!(said["written"], true);
-    workshop.put("kit/parts/tyre/Tyre.luau", TYRE);
+    workshop.put("kit/parts/tyre/Tyre.kasset", TYRE);
     ended(&workshop.run_from("kit", &["trust"]), 0);
     assert_eq!(workshop.all_in_kit(&[], 0)["counts"]["written"], 1);
     for (file, text) in theirs {
@@ -1562,7 +1577,7 @@ fn what_is_not_of_kassets_is_left() {
     // A model that is not of Kassets is left, and the export is refused.
     workshop.put("Assets/Models/parts/Rim/Rim.fbx", "theirs");
     let before = workshop.files();
-    let output = workshop.run_from("kit", &["export", "parts/Rim.luau"]);
+    let output = workshop.run_from("kit", &["export", "parts/Rim.kasset"]);
     ended(&output, 2);
     assert!(text(&output.stderr).contains("no export of this project"));
     assert_eq!(workshop.files(), before);
@@ -1571,15 +1586,15 @@ fn what_is_not_of_kassets_is_left() {
 #[test]
 fn all_writes_the_others_when_one_was_changed() {
     let workshop = repository(&in_models("fbx"));
-    workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
-    workshop.exports_in_kit(&["parts/Rim.luau"], 0);
+    workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
+    workshop.exports_in_kit(&["parts/Rim.kasset"], 0);
     ended(&workshop.run_from("kit", &["trust"]), 0);
-    workshop.put("kit/parts/tyre/Tyre.luau", format!("{TYRE}\n-- more\n"));
+    workshop.put("kit/parts/tyre/Tyre.kasset", format!("{TYRE}\n-- more\n"));
     let rim = workshop.at("Assets/Models/parts/Rim/Rim.fbx");
     let rim_before = fs::read(&rim).unwrap();
     workshop.put("Assets/Models/parts/Tyre/Tyre.fbx", "changed by somebody");
     // Made again, the tyre would be the same: its file is what tells.
-    workshop.put("kit/parts/Rim.luau", RIM.replace("0.1)", "0.15)"));
+    workshop.put("kit/parts/Rim.kasset", RIM.replace("0.1)", "0.15)"));
 
     let all = workshop.all_in_kit(&[], 1);
     let exports = all["exports"].as_array().unwrap();
@@ -1606,15 +1621,15 @@ fn all_writes_the_others_when_one_was_changed() {
 #[test]
 fn a_part_that_goes_is_said() {
     let workshop = repository(&in_models("glb"));
-    workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
     let file = "../Assets/Models/parts/Tyre/Tyre.glb";
     let (record, written) = workshop.record_in_kit(file);
     assert!(written.contains("\n  \"tread\",\n"), "{written}");
 
     let tread = "\t\tka.part('tread', { ka.box(0.6, 0.6, 0.2):paint(rubber) }),\n";
     assert!(TYRE.contains(tread));
-    workshop.put("kit/parts/tyre/Tyre.luau", TYRE.replace(tread, ""));
-    let output = workshop.run_from("kit", &["export", "parts/tyre/Tyre.luau", "--json"]);
+    workshop.put("kit/parts/tyre/Tyre.kasset", TYRE.replace(tread, ""));
+    let output = workshop.run_from("kit", &["export", "parts/tyre/Tyre.kasset", "--json"]);
     ended(&output, 0);
     assert_eq!(document(&output)["parts_gone"], json!(["tread"]));
     let said = text(&output.stderr);
@@ -1624,9 +1639,9 @@ fn a_part_that_goes_is_said() {
     );
 
     // It is said by `--all` too, once.
-    workshop.put("kit/parts/tyre/Tyre.luau", TYRE);
-    workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
-    workshop.put("kit/parts/tyre/Tyre.luau", TYRE.replace(tread, ""));
+    workshop.put("kit/parts/tyre/Tyre.kasset", TYRE);
+    workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
+    workshop.put("kit/parts/tyre/Tyre.kasset", TYRE.replace(tread, ""));
     ended(&workshop.run_from("kit", &["trust"]), 0);
     let output = workshop.run_from("kit", &["export", "--all"]);
     ended(&output, 0);
@@ -1635,14 +1650,14 @@ fn a_part_that_goes_is_said() {
     assert!(!text(&output.stderr).contains("tread"));
 
     // A record without the names says nothing.
-    workshop.put("kit/parts/tyre/Tyre.luau", TYRE);
-    workshop.exports_in_kit(&["parts/tyre/Tyre.luau"], 0);
+    workshop.put("kit/parts/tyre/Tyre.kasset", TYRE);
+    workshop.exports_in_kit(&["parts/tyre/Tyre.kasset"], 0);
     let written = fs::read_to_string(&record).unwrap();
     let start = written.find("parts = [").unwrap();
     let end = start + written[start..].find("]\n").unwrap() + 2;
     fs::write(&record, format!("{}{}", &written[..start], &written[end..])).unwrap();
-    workshop.put("kit/parts/tyre/Tyre.luau", TYRE.replace(tread, ""));
-    let output = workshop.run_from("kit", &["export", "parts/tyre/Tyre.luau", "--json"]);
+    workshop.put("kit/parts/tyre/Tyre.kasset", TYRE.replace(tread, ""));
+    let output = workshop.run_from("kit", &["export", "parts/tyre/Tyre.kasset", "--json"]);
     ended(&output, 0);
     assert_eq!(document(&output)["parts_gone"], json!([]));
 }
@@ -1651,9 +1666,9 @@ fn a_part_that_goes_is_said() {
 fn two_models_of_one_path_are_refused() {
     let workshop = repository(&in_models("glb"));
     for (one, other) in [
-        ("parts/rim.luau", "parts/Rim.luau"),
-        ("parts/tyre.luau", "parts/tyre/Tyre.luau"),
-        ("b\u{e9}ton.luau", "be\u{301}ton/be\u{301}ton.luau"),
+        ("parts/rim.kasset", "parts/Rim.kasset"),
+        ("parts/tyre.kasset", "parts/tyre/Tyre.kasset"),
+        ("b\u{e9}ton.kasset", "be\u{301}ton/be\u{301}ton.kasset"),
     ] {
         workshop.put(&format!("kit/{one}"), RIM);
         if !workshop.at(&format!("kit/{other}")).exists() {
@@ -1676,7 +1691,7 @@ fn without_the_line_nothing_changes() {
     let workshop = Workshop::new();
     fs::create_dir(workshop.at(".git")).unwrap();
     let before = workshop.files();
-    let output = workshop.run(&["export", "furniture/stool.luau", "--json"]);
+    let output = workshop.run(&["export", "furniture/stool.kasset", "--json"]);
     ended(&output, 0);
     assert_eq!(document(&output)["file"], FILE);
     let after = workshop.files();
@@ -1690,7 +1705,7 @@ fn without_the_line_nothing_changes() {
 
     // A table without the line says the format alone.
     workshop.put("kassets.toml", "[export]\nformat = \"fbx\"\n");
-    let output = workshop.run(&["export", "furniture/stool.luau", "--json"]);
+    let output = workshop.run(&["export", "furniture/stool.kasset", "--json"]);
     ended(&output, 0);
     assert_eq!(document(&output)["file"], "furniture/stool.fbx");
 }
@@ -1736,8 +1751,8 @@ fn nodes(json: &Value) -> BTreeMap<String, Value> {
 #[test]
 fn volumes_are_written_as_meshes_when_the_project_says_so() {
     let workshop = Workshop::new();
-    workshop.put("furniture/bench.luau", BENCH);
-    let export = ["export", "furniture/bench.luau", "--json"];
+    workshop.put("furniture/bench.kasset", BENCH);
+    let export = ["export", "furniture/bench.kasset", "--json"];
     ended(&workshop.run(&export), 0);
     let (_, record) = workshop.record("furniture/bench.glb");
     let before = fs::read(workshop.at("furniture/bench.glb")).unwrap();
@@ -1795,8 +1810,8 @@ fn without_the_line_nothing_more_is_drawn_by_another_tool() {
     const NAMED: &str = "a volume that is not a box is written as its name alone: \
                          `volumes = \"meshes\"` in `[export]` writes it as a mesh";
     let workshop = Workshop::new();
-    workshop.put("furniture/bench.luau", BENCH);
-    let export = ["export", "furniture/bench.luau", "--json"];
+    workshop.put("furniture/bench.kasset", BENCH);
+    let export = ["export", "furniture/bench.kasset", "--json"];
     let output = workshop.run(&export);
     ended(&output, 0);
     // Said once, however many there are.
@@ -1833,8 +1848,8 @@ fn without_the_line_nothing_more_is_drawn_by_another_tool() {
     let read = document(&output);
     assert_eq!(read["meshes"], json!(1), "{read}");
     // A model of boxes alone says nothing.
-    workshop.put("furniture/boxes.luau", BOXES);
-    let output = workshop.run(&["export", "furniture/boxes.luau", "--json"]);
+    workshop.put("furniture/boxes.kasset", BOXES);
+    let output = workshop.run(&["export", "furniture/boxes.kasset", "--json"]);
     ended(&output, 0);
     assert_eq!(document(&output)["lost"], json!([]));
 
@@ -1843,8 +1858,8 @@ fn without_the_line_nothing_more_is_drawn_by_another_tool() {
     let written = |toml: &str| {
         let workshop = Workshop::new();
         workshop.put("kassets.toml", toml);
-        workshop.put("furniture/boxes.luau", BOXES);
-        ended(&workshop.run(&["export", "furniture/boxes.luau"]), 0);
+        workshop.put("furniture/boxes.kasset", BOXES);
+        ended(&workshop.run(&["export", "furniture/boxes.kasset"]), 0);
         let file = fs::read(workshop.at("furniture/boxes.glb")).unwrap();
         (file, workshop.record("furniture/boxes.glb").1)
     };
@@ -1869,12 +1884,12 @@ fn without_the_line_nothing_more_is_drawn_by_another_tool() {
 fn two_volumes_of_one_name_are_refused() {
     let workshop = Workshop::new();
     let twice = BENCH.replace("'col_leg'", "'col_seat'");
-    workshop.put("furniture/bench.luau", &twice);
+    workshop.put("furniture/bench.kasset", &twice);
     // Without the line, a name is a name, as for the parts.
-    ended(&workshop.run(&["export", "furniture/bench.luau"]), 0);
+    ended(&workshop.run(&["export", "furniture/bench.kasset"]), 0);
     workshop.put("kassets.toml", MESHES);
     let before = workshop.files();
-    let output = workshop.run(&["export", "furniture/bench.luau", "--json"]);
+    let output = workshop.run(&["export", "furniture/bench.kasset", "--json"]);
     ended(&output, 1);
     let error = &document(&output)["error"];
     assert_eq!(error["kind"], "not_written", "{error}");
@@ -1892,15 +1907,15 @@ fn two_volumes_of_one_name_are_refused() {
         "ka.part('legs', { ka.volume('col_seat',",
     );
     let apart = apart.replace(":move(-0.45, 0, 0)),", ":move(-0.45, 0, 0)) }),");
-    workshop.put("furniture/bench.luau", apart);
-    ended(&workshop.run(&["export", "furniture/bench.luau"]), 0);
+    workshop.put("furniture/bench.kasset", apart);
+    ended(&workshop.run(&["export", "furniture/bench.kasset"]), 0);
 
     // With `--all`, the others are written.
     let workshop = Workshop::new();
-    workshop.put("furniture/bench.luau", &twice);
-    workshop.put("furniture/boxes.luau", BOXES);
-    ended(&workshop.run(&["export", "furniture/bench.luau"]), 0);
-    ended(&workshop.run(&["export", "furniture/boxes.luau"]), 0);
+    workshop.put("furniture/bench.kasset", &twice);
+    workshop.put("furniture/boxes.kasset", BOXES);
+    ended(&workshop.run(&["export", "furniture/bench.kasset"]), 0);
+    ended(&workshop.run(&["export", "furniture/boxes.kasset"]), 0);
     ended(&workshop.run(&["trust"]), 0);
     workshop.put("kassets.toml", MESHES);
     let bench = fs::read(workshop.at("furniture/bench.glb")).unwrap();
@@ -1923,8 +1938,8 @@ fn two_volumes_of_one_name_are_refused() {
 fn a_table_that_is_not_understood_writes_no_volume_again() {
     let workshop = Workshop::new();
     workshop.put("kassets.toml", MESHES);
-    workshop.put("furniture/bench.luau", BENCH);
-    ended(&workshop.run(&["export", "furniture/bench.luau"]), 0);
+    workshop.put("furniture/bench.kasset", BENCH);
+    ended(&workshop.run(&["export", "furniture/bench.kasset"]), 0);
     ended(&workshop.run(&["trust"]), 0);
     // A mistake in the table: the exports are not out of date for it, and none is written again.
     workshop.put("kassets.toml", "[export]\nvolumes = \"mesh\"\n");
@@ -1944,7 +1959,7 @@ fn a_table_that_is_not_understood_writes_no_volume_again() {
 
     // Asked for one file, a model with volumes is refused, as they would be points; one without is
     // written.
-    let output = workshop.run(&["export", "furniture/bench.luau", "--to", "elsewhere.glb"]);
+    let output = workshop.run(&["export", "furniture/bench.kasset", "--to", "elsewhere.glb"]);
     ended(&output, 3);
     let said = text(&output.stderr);
     assert!(
@@ -1952,7 +1967,7 @@ fn a_table_that_is_not_understood_writes_no_volume_again() {
         "{said}"
     );
     assert_eq!(workshop.files(), before, "nothing is written");
-    let output = workshop.run(&["export", "furniture/stool.luau", "--to", "stool.glb"]);
+    let output = workshop.run(&["export", "furniture/stool.kasset", "--to", "stool.glb"]);
     ended(&output, 0);
     assert!(workshop.at("stool.glb").is_file());
 }
@@ -1987,8 +2002,8 @@ fn an_export_speaks_of_a_sign_only_when_one_is_laid() {
     });
     let placed = common::gltf(json!([{"name": "thing", "mesh": 0}]), more);
     workshop.put("furniture/thing.gltf", placed);
-    workshop.put("furniture/room.luau", room_of("thing.gltf"));
-    let output = workshop.run(&["export", "furniture/room.luau", "--json"]);
+    workshop.put("furniture/room.kasset", room_of("thing.gltf"));
+    let output = workshop.run(&["export", "furniture/room.kasset", "--json"]);
     ended(&output, 0);
     assert_eq!(document(&output)["lost"], json!([]));
 
@@ -1996,8 +2011,8 @@ fn an_export_speaks_of_a_sign_only_when_one_is_laid() {
 	local plate = ka.box(0.4, 0.3, 0.02):sign('./glassy.png', { 0, 0, 0.01 }, { 0, 0, 1 }, 0.2)
 	return ka.part('plate', { plate })
 end })";
-    workshop.put("furniture/plate.luau", signed);
-    let output = workshop.run(&["export", "furniture/plate.luau", "--json"]);
+    workshop.put("furniture/plate.kasset", signed);
+    let output = workshop.run(&["export", "furniture/plate.kasset", "--json"]);
     ended(&output, 0);
     let lost = document(&output)["lost"].clone();
     let lost = lost.as_array().unwrap();

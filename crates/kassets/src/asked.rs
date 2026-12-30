@@ -17,7 +17,7 @@ use kassets_core::variants::Variant;
 use kassets_core::{Folder, Limits, Reading};
 use kassets_script::{Chosen, Lines, Sleeping};
 
-use crate::inspect::{open, read};
+use crate::inspect::{not_misnamed, open, read};
 use crate::output::{self, Failure};
 use crate::script::Script;
 use crate::variants;
@@ -233,6 +233,10 @@ impl Opened {
 impl Asked<'_> {
     /// What is not right in the changes is said on the error output, and is no failure.
     pub fn open(&self, limits: &Limits) -> Result<Opened, Failure> {
+        // Before what is asked: of a helper, it would be said as of a file.
+        if !is_script(self.model) {
+            not_misnamed(self.model)?;
+        }
         self.making.check(self.model)?;
         if is_script(self.model) {
             return self.open_script(&Script::named(self.model, self.folder)?);

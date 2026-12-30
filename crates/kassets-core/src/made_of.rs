@@ -91,7 +91,7 @@ pub struct Placed {
     /// script that places it, and for a script outside of the root.
     pub path: Option<PathBuf>,
     /// Its file without its folders and its extension, or `street:5` for a model that stays at line 5 of
-    /// `street.luau`.
+    /// `street.kasset`.
     pub name: String,
     /// How many times the model places it itself.
     pub times: u32,

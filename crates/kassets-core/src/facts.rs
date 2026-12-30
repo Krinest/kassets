@@ -131,7 +131,7 @@ pub struct SourceFacts {
 }
 
 impl SourceFacts {
-    /// `chair.luau`, or `street.luau:5` for a model that stays in its script, or `bench.glb` for a file.
+    /// `chair.kasset`, or `street.kasset:5` for a model that stays in its script, or `bench.glb` for a file.
     pub fn name(&self) -> String {
         if let Some(file) = &self.file {
             return file.clone();

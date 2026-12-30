@@ -95,11 +95,11 @@ fn variant(name: &str, model: &str) -> String {
 
 #[gpui_kit::test]
 fn the_window_and_the_command_find_the_same(cx: &mut TestAppContext) {
-    let (blue, old) = (variant("Blue", "a.luau"), variant("Old", "left.glb"));
+    let (blue, old) = (variant("Blue", "a.kasset"), variant("Old", "left.glb"));
     let files = [
-        ("a.luau", NARROW),
-        ("b.luau", STOOL),
-        ("c.luau", WRONG),
+        ("a.kasset", NARROW),
+        ("b.kasset", STOOL),
+        ("c.kasset", WRONG),
         // After the category of the scripts, for the window to open on one of them and ask.
         ("z/box.glb", "no model"),
         ("kassets.toml", "[limits]\ntriangles = 24\n"),
@@ -115,7 +115,7 @@ fn the_window_and_the_command_find_the_same(cx: &mut TestAppContext) {
     assert_eq!(copied["counts"], counts, "{copied}");
     assert_eq!(copied["models"][0]["broken"][0]["setting"], "width");
     assert_eq!(copied["models"][0]["findings"][0]["kind"], "part_gone");
-    assert_eq!(copied["variants_without_model"][0]["name"], "Old");
+    assert_eq!(copied["without_model"][0]["name"], "Old");
     assert_eq!(copied["models"][3]["error"]["file"], "z/box.glb");
 
     // But for the paths, which do not say where the folder is.
@@ -127,7 +127,7 @@ fn the_window_and_the_command_find_the_same(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_checks_lead_to_the_limits(cx: &mut TestAppContext) {
-    let (mut bench, _) = trusted(&[("a.luau", STOOL)], cx);
+    let (mut bench, _) = trusted(&[("a.kasset", STOOL)], cx);
     bench.wait("the model", |bench| bench.shown().is_some());
     bench.click("column-checks");
     bench.click("checks-limits");
@@ -136,7 +136,7 @@ fn the_checks_lead_to_the_limits(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_check_is_stopped_and_keeps_what_it_found(cx: &mut TestAppContext) {
-    let (mut bench, folder) = trusted(&[("a.luau", STOOL), ("b.luau", ENDLESS)], cx);
+    let (mut bench, folder) = trusted(&[("a.kasset", STOOL), ("b.kasset", ENDLESS)], cx);
     bench.wait("the model", |bench| bench.shown().is_some());
     bench.check();
     bench.until("the first model", |bench| {
@@ -146,7 +146,7 @@ fn a_check_is_stopped_and_keeps_what_it_found(cx: &mut TestAppContext) {
     bench.click(ACT);
     assert!(bench.words_of(SAID).starts_with("Stopped at 1 of 2"));
     assert!(
-        bench.sees("check-a.luau/SameName"),
+        bench.sees("check-a.kasset/SameName"),
         "what was found is lost"
     );
     let copied = bench.copied();
@@ -157,11 +157,16 @@ fn a_check_is_stopped_and_keeps_what_it_found(cx: &mut TestAppContext) {
     let runs = bench.read(|library| library.loader.scripts().clone());
     let opened = Folder::open(&folder).unwrap();
     let start = Instant::now();
-    let made = runs.make(&opened, &folder.join("a.luau"), &Asked::default(), &|| true);
+    let made = runs.make(
+        &opened,
+        &folder.join("a.kasset"),
+        &Asked::default(),
+        &|| true,
+    );
     assert!(matches!(made, Some(Ok(_))));
     assert!(start.elapsed() < Duration::from_secs(4));
 
-    bench.save(&folder.join("b.luau"), &a_box("1"));
+    bench.save(&folder.join("b.kasset"), &a_box("1"));
     assert_eq!(bench.label(ACT), "Go on");
     bench.click(ACT);
     bench.until("the end", |bench| bench.words_of(ACT) == "Check again");
@@ -172,20 +177,24 @@ fn a_check_is_stopped_and_keeps_what_it_found(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn only_what_changed_is_checked_again(cx: &mut TestAppContext) {
     let right = a_box("1");
-    let files = [("a.luau", STOOL), ("b.luau", &*right), ("c.luau", &*right)];
+    let files = [
+        ("a.kasset", STOOL),
+        ("b.kasset", &*right),
+        ("c.kasset", &*right),
+    ];
     let (mut bench, folder) = trusted(&files, cx);
     bench.check();
     bench.until_said("Each of them was read");
     bench.click(ACT);
     bench.until_said("Nothing changed");
-    assert!(bench.sees("check-a.luau/SameName"));
+    assert!(bench.sees("check-a.kasset/SameName"));
 
-    bench.save(&folder.join("b.luau"), STOOL);
+    bench.save(&folder.join("b.kasset"), STOOL);
     bench.until_said("1 changed since the check");
-    assert!(!bench.sees("check-b.luau/SameName"));
+    assert!(!bench.sees("check-b.kasset/SameName"));
     bench.click(ACT);
     bench.until_said("1 read again");
-    assert!(bench.sees("check-b.luau/SameName"));
+    assert!(bench.sees("check-b.kasset/SameName"));
 
     // Each model is judged by the limits. They are looked at again, watched or not.
     fs::write(folder.join("kassets.toml"), "[limits]\ntriangles = 1\n").unwrap();
@@ -198,7 +207,11 @@ fn only_what_changed_is_checked_again(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_finding_opens_its_model(cx: &mut TestAppContext) {
     let right = a_box("1");
-    let files = [("a.luau", &*right), ("b.luau", STOOL), ("c.luau", WRONG)];
+    let files = [
+        ("a.kasset", &*right),
+        ("b.kasset", STOOL),
+        ("c.kasset", WRONG),
+    ];
     let (mut bench, _) = trusted(&files, cx);
     bench.wait("the first model", |bench| {
         bench.shown().as_deref() == Some("a")
@@ -206,7 +219,7 @@ fn a_finding_opens_its_model(cx: &mut TestAppContext) {
     bench.check();
     bench.until_said("Each of them was read");
 
-    bench.click("check-b.luau/SameName");
+    bench.click("check-b.kasset/SameName");
     bench.until("its part", |bench| !bench.chosen_pieces().is_empty());
     assert_eq!(bench.shown().as_deref(), Some("b"));
     let pieces = bench.chosen_pieces();
@@ -214,12 +227,12 @@ fn a_finding_opens_its_model(cx: &mut TestAppContext) {
     assert_eq!(parts, [FIRST_LEG]);
     // The list stays beside it, with the keyboard.
     assert_eq!(bench.tabs().1, 0);
-    assert!(bench.sees("check-b.luau/SameName") && bench.is_in_list());
+    assert!(bench.sees("check-b.kasset/SameName") && bench.is_in_list());
 
     // What fails is the worst: it comes first. There is no room for a text beside the list.
-    let wrong = bench.label("check-c.luau/error");
+    let wrong = bench.label("check-c.kasset/error");
     assert!(wrong.contains("nil"), "{wrong}");
-    bench.click("check-c.luau/error");
+    bench.click("check-c.kasset/error");
     bench.until("its text", Bench::is_on_script);
     bench.until("its line", |bench| {
         let library = bench.library.clone();
@@ -236,8 +249,8 @@ fn a_finding_opens_its_model(cx: &mut TestAppContext) {
 fn scripts_that_are_not_trusted_are_not_run(cx: &mut TestAppContext) {
     let right = a_box("1");
     let files = [
-        ("a.luau", &*right),
-        ("b.luau", STOOL),
+        ("a.kasset", &*right),
+        ("b.kasset", STOOL),
         ("c.glb", "no model"),
     ];
     let (mut bench, folder) = scripts(&files, cx);
@@ -251,17 +264,17 @@ fn scripts_that_are_not_trusted_are_not_run(cx: &mut TestAppContext) {
             .words_of("checks-not-run")
             .starts_with("2 scripts not run")
     );
-    assert!(!bench.sees("check-b.luau/SameName"));
+    assert!(!bench.sees("check-b.kasset/SameName"));
     let copied = bench.copied();
     assert_eq!(copied["counts"]["models"], 1);
-    let not_run = json!({"scripts": ["a.luau", "b.luau"], "project": ".", "why": null});
+    let not_run = json!({"scripts": ["a.kasset", "b.kasset"], "project": ".", "why": null});
     assert_eq!(copied["scripts_not_run"], not_run);
     let list = bench.home.path().join("state/kassets/trusted.toml");
     assert!(!list.exists());
 
     // The yes is for all of them, and the check goes on by itself.
     bench.click("checks-run-scripts");
-    bench.until("the stool", |bench| bench.sees("check-b.luau/SameName"));
+    bench.until("the stool", |bench| bench.sees("check-b.kasset/SameName"));
     bench.until("the end", |bench| bench.words_of(ACT) == "Check again");
     assert!(list.exists() && !bench.sees("checks-not-run"));
     assert!(bench.words_of(SAID).starts_with("2 of 3 models"));
@@ -270,11 +283,11 @@ fn scripts_that_are_not_trusted_are_not_run(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_window_does_not_wait_for_a_check(cx: &mut TestAppContext) {
     let (first, last) = (a_box("1"), a_box("2"));
-    let mut files = vec![("a.luau", &*first)];
+    let mut files = vec![("a.kasset", &*first)];
     // Longer than all that is done meanwhile.
-    let names = ["b", "c", "d", "e", "f", "g"].map(|name| format!("{name}.luau"));
+    let names = ["b", "c", "d", "e", "f", "g"].map(|name| format!("{name}.kasset"));
     files.extend(names.iter().map(|name| (name.as_str(), ENDLESS)));
-    files.push(("h.luau", &*last));
+    files.push(("h.kasset", &*last));
     let (mut bench, folder) = trusted(&files, cx);
     bench.wait("the first model", |bench| bench.shown().is_some());
     bench.check();
@@ -284,7 +297,7 @@ fn the_window_does_not_wait_for_a_check(cx: &mut TestAppContext) {
 
     // Another model is looked at, whose script goes before those of the check.
     bench.click("column-all");
-    bench.click(&model(&folder.join("h.luau")));
+    bench.click(&model(&folder.join("h.kasset")));
     bench.wait_for_width(2.0);
     bench.click("column-checks");
     assert_eq!(bench.label(ACT), "Stop");
@@ -295,7 +308,12 @@ fn the_window_does_not_wait_for_a_check(cx: &mut TestAppContext) {
     let runs = bench.read(|library| library.loader.scripts().clone());
     let opened = Folder::open(&folder).unwrap();
     let start = Instant::now();
-    let made = runs.make(&opened, &folder.join("a.luau"), &Asked::default(), &|| true);
+    let made = runs.make(
+        &opened,
+        &folder.join("a.kasset"),
+        &Asked::default(),
+        &|| true,
+    );
     assert!(matches!(made, Some(Ok(_))));
     assert!(start.elapsed() < Duration::from_secs(4));
     bench.click("column-checks");

@@ -72,7 +72,11 @@ const ENDLESS: &str = "while true do end\nreturn ka.model({})";
 #[test]
 fn the_categories_count_the_scripts() {
     let folder = folder(&["lamps/brass.glb", "seats/old.fbx"]);
-    for script in ["seats/chair.luau", "seats/stool.luau", "tables/desk.luau"] {
+    for script in [
+        "seats/chair.kasset",
+        "seats/stool.kasset",
+        "tables/desk.kasset",
+    ] {
         let script = folder.path().join(script);
         fs::create_dir_all(script.parent().unwrap()).unwrap();
         fs::write(script, ENDLESS).unwrap();
@@ -84,15 +88,15 @@ fn the_categories_count_the_scripts() {
     );
     let listed = document(&run(folder.path(), &["categories", "--json"]));
     let categories = json!([
-        {"name": "Seats", "models": ["seats/chair.luau", "seats/stool.luau"]},
-        {"name": "Tables", "models": ["tables/desk.luau"]},
+        {"name": "Seats", "models": ["seats/chair.kasset", "seats/stool.kasset"]},
+        {"name": "Tables", "models": ["tables/desk.kasset"]},
     ]);
     assert_eq!(listed["categories"], categories);
     assert_eq!(listed["files"], json!(["lamps/brass.glb", "seats/old.fbx"]));
     assert_eq!(listed["exports"], json!([]));
 
     // They are moved as the files are, which still have a category.
-    let moved = ["categories", "move", "seats/stool.luau", "seats/old.fbx"];
+    let moved = ["categories", "move", "seats/stool.kasset", "seats/old.fbx"];
     assert_eq!(
         said(folder.path(), &[&moved[..], &["--to", "Tables"]].concat()),
         "now in Tables: 1 model, 1 file\nwritten: kassets.toml\n"
@@ -112,7 +116,7 @@ fn a_script_that_only_serves_others_is_no_model() {
     assert_eq!(found["models"], json!(["seats/chair.glb"]));
     assert_eq!(found["files"], json!([]));
 
-    fs::write(folder.path().join("seats/stool.luau"), ENDLESS).unwrap();
+    fs::write(folder.path().join("seats/stool.kasset"), ENDLESS).unwrap();
     let list = said(folder.path(), &["categories"]);
     assert_eq!(list, "1  Seats\nbeside the models: 1 file\n");
 }

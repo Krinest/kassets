@@ -23,7 +23,7 @@ use kassets_core::variants::Variants;
 use kassets_core::{Folder, Model, Role};
 use tempfile::TempDir;
 
-const SCRIPT: &str = "furniture/chair.luau";
+const SCRIPT: &str = "furniture/chair.kasset";
 const FILE: &str = "furniture/chair.glb";
 
 /// A triangle of this width.
@@ -96,7 +96,7 @@ impl Project {
     fn origin(&self, variant: Option<&str>, settings: &Choices, detail: Detail) -> Origin {
         let variants = Variants::of(&self.folder()).unwrap();
         let variant = variant.map(|file| variants.open(file).unwrap());
-        let files = ["chair.luau", "caster.luau", "fabric.png", "gone.png"]
+        let files = ["chair.kasset", "caster.luau", "fabric.png", "gone.png"]
             .map(|name| self.at("furniture").join(name));
         let inputs = Inputs {
             script: &files[0],
@@ -202,7 +202,7 @@ fn a_record_says_what_went_in() {
     assert_eq!(lines[4], "detail = \"light\"");
     assert!(lines[5].starts_with("made = \"") && lines[6].starts_with("content = \""));
     assert_eq!(lines[7], format!("size = {}", glb.len()));
-    let end = "sources = [\n  \"furniture/caster.luau\",\n  \"furniture/chair.luau\",\n  \
+    let end = "sources = [\n  \"furniture/caster.luau\",\n  \"furniture/chair.kasset\",\n  \
                \"furniture/fabric.png\",\n  \"furniture/gone.png\",\n]\nparts = [\n  \"chair\",\n]\n\n\
                [settings]\nwidth = 0.62\n";
     assert!(text.ends_with(end), "{text}");
@@ -271,7 +271,10 @@ fn each_thing_that_went_in_makes_it_out_of_date() {
     assert!(why.contains(&blue), "{why}");
     fs::remove_file(project.at(SCRIPT)).unwrap();
     let why = is_current().unwrap_err();
-    assert!(why.starts_with("the script furniture/chair.luau"), "{why}");
+    assert!(
+        why.starts_with("the script furniture/chair.kasset"),
+        "{why}"
+    );
 }
 
 #[test]
@@ -1095,7 +1098,7 @@ fn an_export_out_of_the_project_is_taken_back_with_its_folders() {
     fs::create_dir(&kit).unwrap();
     let export = "[export]\nmodels = \"../Assets/Models\"\nformat = \"fbx\"\n";
     fs::write(kit.join("kassets.toml"), export).unwrap();
-    let script = kit.join("chair.luau");
+    let script = kit.join("chair.kasset");
     fs::write(&script, "a chair").unwrap();
     let exports = Exports::of(&Folder::open(&kit).unwrap()).unwrap();
     let inputs = Inputs {

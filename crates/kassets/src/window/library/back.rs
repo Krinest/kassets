@@ -19,6 +19,7 @@ use gpui_design_system::{Toast, toast};
 use gpui_kit::{App, AppContext, Context, SharedString, Window, WindowBounds, px, size};
 use kassets_core::looks::Pictures;
 use kassets_core::refusal;
+use kassets_core::scripts::is_helper;
 use kassets_core::state::{self, FolderState, Tab, WindowState};
 use kassets_core::trials::Trials;
 use kassets_core::unsaved::Unsaved;
@@ -530,7 +531,9 @@ impl Library {
             }
         }
 
-        for Tab { path, look } in kept.tabs {
+        // A model of before 1.4 was a `.luau`, which is a helper now: it has no tab.
+        let tabs = kept.tabs.into_iter().filter(|tab| !is_helper(&tab.path));
+        for Tab { path, look } in tabs {
             let pose = Pose::of(&look, text(&path));
             let path = root.join(path);
             if self.tabs.of(&path).is_none() {
