@@ -104,6 +104,7 @@ namespace Kassets
                 found.Stops.Add(Journal.Folder + ": an export was stopped, and is not put back yet. Open the editor, or export: it is put back first");
                 return found;
             }
+            Refresh();
             try
             {
                 new Exporter(Build.Read(Path.GetFullPath(folders.Build)), folders, null).Check(found);
@@ -120,6 +121,7 @@ namespace Kassets
         public static List<string> Accept(Folders folders)
         {
             Recovery.PutBack();
+            Refresh();
             var build = Build.Read(Path.GetFullPath(folders.Build));
             var journal = new Journal(Recovery.Root);
             var disk = new Disk(journal);
@@ -129,7 +131,8 @@ namespace Kassets
             {
                 journal.Run(() =>
                 {
-                    foreach (var path in export.Own()) disk.Stamp(path);
+                    // A file that the package did not make stays as it is: it is to be moved out of the folder.
+                    foreach (var path in export.Own().Where(export.Made)) disk.Stamp(path);
                 });
             }
             catch
@@ -143,6 +146,10 @@ namespace Kassets
             }
             return disk.Written;
         }
+
+        // What changed on the disk, by Git or by another program, is read by Unity first: the fingerprints are
+        // compared with what it read.
+        static void Refresh() => AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
         // With a window, a dialog; without one, nobody answers.
         static bool Ask(string question) => !Application.isBatchMode && EditorUtility.DisplayDialog(Trial, question, "Export", "Cancel");
@@ -172,6 +179,7 @@ namespace Kassets
         public static Result Run(Folders folders, Func<string, bool> ask = null)
         {
             Recovery.PutBack();
+            Refresh();
             var build = Build.Read(Path.GetFullPath(folders.Build));
             var journal = new Journal(Recovery.Root);
             var disk = new Disk(journal);
@@ -179,7 +187,8 @@ namespace Kassets
             var found = new Findings();
             export.Check(found);
             if (found.Stops.Count > 0)
-                throw new Build.Error(Stopped(found) + (found.Said.Count > 0 ? "\n" + Lines("And this is said:", found.Said) : ""));
+                throw new Build.Error(Stopped(found) + (found.Said.Count > 0 ? "\n" + Lines("And this is said:", found.Said) : "")
+                    + (found.Asked.Count > 0 ? "\n" + Lines("And this would be asked:", found.Asked) : ""));
             if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
             if (found.Asked.Count > 0)
             {
@@ -253,6 +262,10 @@ namespace Kassets
                 throw new Build.Error("the project does not keep its assets as text (Edit › Project Settings › Editor › Asset Serialization: Force Text). The package writes the ids of its objects in the text of its files");
             if (!Names.InAssets(folders.Generated) || !Names.InAssets(folders.Variants))
                 throw new Build.Error("the generated folder and the folder of the variants are to be inside Assets/, with no empty, . or .. step: " + folders.Generated + ", " + folders.Variants);
+            // The variants are the project's, and what is in the generated folder is closed to it.
+            if (folders.Variants == folders.Generated || folders.Variants.StartsWith(folders.Generated + "/", StringComparison.Ordinal))
+                throw new Build.Error("the folder of the variants, " + folders.Variants + ", is in the generated folder, " + folders.Generated
+                    + ", where the project can change nothing. Give the variants a folder of their own in Edit › Project Settings › Kassets");
             Shader();
             var byOutput = new Dictionary<string, List<string>>();
             void Add(string path, Record record)
@@ -316,7 +329,14 @@ namespace Kassets
                     broken.Add(output.Id);
                     continue;
                 }
-                var source = PrefabUtility.GetCorrespondingObjectFromSource(AssetDatabase.LoadAssetAtPath<GameObject>(variantPath));
+                var read = AssetDatabase.LoadAssetAtPath<GameObject>(variantPath);
+                if (read == null)
+                {
+                    found.Stops.Add(variantPath + ", the variant of " + path + ", cannot be read by Unity: the Console says why. Mend it, or put it back from Git, then export again");
+                    broken.Add(output.Id);
+                    continue;
+                }
+                var source = PrefabUtility.GetCorrespondingObjectFromSource(read);
                 var sourcePath = source == null ? "" : AssetDatabase.GetAssetPath(source);
                 if (sourcePath != path)
                 {
@@ -338,6 +358,7 @@ namespace Kassets
 
         public void Write()
         {
+            ReadAgain();
             foreach (var folder in new[] { "Models", "Pictures", "Materials", "Bases" })
                 disk.Folder(folders.Generated + "/" + folder, Ids.Guid("folder", folders.Generated + "/" + folder));
             disk.Folder(folders.Variants, Ids.Guid("folder", folders.Variants));
@@ -886,19 +907,21 @@ namespace Kassets
                 if (!renderer.sharedMaterials.SequenceEqual(wanted)) { renderer.sharedMaterials = wanted; changed = true; }
             }
 
-            // The root node of the FBX is the root of the model that Unity makes of it, named after the file.
-            static Mesh MeshIn(string model, string node)
-            {
-                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(model);
-                var under = Names.UnderRoot(node);
-                var t = under.Length == 0 ? prefab.transform : prefab.transform.Find(under) ?? prefab.transform.Find(node);
-                // A component that is not there is no null of C# in the editor: neither ?. nor ?? see it.
-                Mesh mesh = null;
-                if (t != null && t.TryGetComponent<MeshFilter>(out var filter)) mesh = filter.sharedMesh;
-                else if (t != null && t.TryGetComponent<SkinnedMeshRenderer>(out var skinned)) mesh = skinned.sharedMesh;
-                if (mesh == null) throw new Build.Error(model + ": no mesh at " + node);
-                return mesh;
-            }
+            static Mesh MeshIn(string model, string node) =>
+                MeshAt(AssetDatabase.LoadAssetAtPath<GameObject>(model), node) ?? throw new Build.Error(model + ": no mesh at " + node);
+        }
+
+        // The root node of the FBX is the root of the model that Unity makes of it, named after the file.
+        static Mesh MeshAt(GameObject prefab, string node)
+        {
+            var under = Names.UnderRoot(node);
+            var t = under.Length == 0 ? prefab.transform : prefab.transform.Find(under) ?? prefab.transform.Find(node);
+            // A component that is not there is no null of C# in the editor: neither ?. nor ?? see it.
+            Mesh mesh = null;
+            if (t != null && t.TryGetComponent<MeshFilter>(out var filter)) mesh = filter.sharedMesh;
+            else if (t != null && t.TryGetComponent<SkinnedMeshRenderer>(out var skinned)) mesh = skinned.sharedMesh;
+            // A mesh that Unity lost is no null of C# either.
+            return mesh == null ? null : mesh;
         }
     }
 }

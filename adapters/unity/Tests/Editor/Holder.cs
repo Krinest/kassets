@@ -8,5 +8,6 @@ namespace Kassets.Tests
     {
         public Object target;
         public Object[] others;
+        public string data;
     }
 }

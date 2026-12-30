@@ -40,6 +40,9 @@ namespace Kassets
             return Of(Encoding.UTF8.GetBytes(string.Join("\n", kept)));
         }
 
+        // The userData is one that the package writes.
+        public static bool IsOfPackage(string userData) => Read(userData) != null;
+
         // A value of the userData, or null when it is not there or the userData is not one of the package.
         public static string Get(string userData, string key) =>
             Read(userData) is Dictionary<string, object> root && root.TryGetValue(key, out var value) ? value as string : null;

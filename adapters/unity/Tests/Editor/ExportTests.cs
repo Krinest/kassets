@@ -1170,5 +1170,275 @@ namespace Kassets.Tests
             Assert.That(stopped.Stops, Has.Some.Contain(Base("lamp")));
             NothingWritten(files);
         }
+
+        // A holder of the project that refers to an object, saved.
+        static Holder Hold(Object target)
+        {
+            var holder = ScriptableObject.CreateInstance<Holder>();
+            holder.target = target;
+            AssetDatabase.CreateAsset(holder, Root + "/holder.asset");
+            return holder;
+        }
+
+        void Steel(string metallic)
+        {
+            var steel = Root + "/Kassets/Materials/steel.mat";
+            File.WriteAllText(steel, Regex.Replace(File.ReadAllText(steel), "_Metallic: [0-9.]+", "_Metallic: " + metallic));
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        [Test]
+        public void a_part_that_loses_its_mesh_stops_what_refers_to_its_renderer()
+        {
+            Export.Run(folders);
+            var head = Load(Variant("lamp")).transform.Find("head");
+            var holder = Hold(head.GetComponent<MeshRenderer>());
+            Edit("outputs/lamp.json", t => t.Replace(",\n      \"mesh\": { \"node\": \"lamp/head\", \"materials\": [\"glass\"] }", ""));
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(Said(Root + "/holder.asset", "MeshRenderer", "head").IsMatch(e.Message), e.Message);
+            NothingWritten(files);
+            // What refers to the object itself loses nothing.
+            holder.target = head.gameObject;
+            EditorUtility.SetDirty(holder);
+            AssetDatabase.SaveAssetIfDirty(holder);
+            Export.Run(folders);
+            Assert.That(Load(Base("lamp")).transform.Find("head").GetComponent<MeshRenderer>(), Is.Null);
+        }
+
+        [Test]
+        public void an_asset_that_is_not_saved_stops_when_a_piece_goes()
+        {
+            Export.Run(folders);
+            var holder = Hold(null);
+            holder.target = Load(Variant("lamp")).transform.Find("light");
+            EditorUtility.SetDirty(holder);
+            RemoveNode("light");
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(Said(Root + "/holder.asset", "not saved").IsMatch(e.Message), e.Message);
+            NothingWritten(files);
+        }
+
+        [Test]
+        public void a_lost_base_keeps_what_its_variant_holds_of_a_piece_that_goes()
+        {
+            Export.Run(folders);
+            var clean = Bytes(Variant("lamp"));
+            OnVariant("lamp", v => v.transform.Find("light").gameObject.AddComponent<Light>());
+            // Unity says of each prefab that holds the lamp that it is not there.
+            LogAssert.ignoreFailingMessages = true;
+            Assert.That(AssetDatabase.DeleteAsset(Base("lamp")), "the base is taken away");
+            LogAssert.ignoreFailingMessages = false;
+            RemoveNode("light");
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(Variant("lamp")).And.Contain("parts/lamp"));
+            NothingWritten(files);
+            // Without what was added there, the base is made again without the piece.
+            File.WriteAllBytes(Variant("lamp"), clean);
+            LogAssert.ignoreFailingMessages = true;
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            Export.Run(folders);
+            LogAssert.ignoreFailingMessages = false;
+            Assert.That(Load(Base("lamp")).transform.Find("light"), Is.Null);
+            Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(Load(Variant("lamp"))), Is.EqualTo(Load(Base("lamp"))));
+        }
+
+        [Test]
+        public void a_mesh_that_the_model_no_longer_has_stops_what_refers_to_it()
+        {
+            Export.Run(folders);
+            var post = Load(Base("lamp")).transform.Find("post").GetComponent<MeshFilter>().sharedMesh;
+            var id = Local(post);
+            Hold(post);
+            Second();
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(Said(Root + "/holder.asset", "post", Root + "/Kassets/Models/lamp.fbx").IsMatch(e.Message), e.Message);
+            NothingWritten(files);
+            // Unity derives the id of a mesh from its name: the post that is named pole has another.
+            AssetDatabase.DeleteAsset(Root + "/holder.asset");
+            Export.Run(folders);
+            Assert.That(Local(Load(Base("lamp")).transform.Find("pole").GetComponent<MeshFilter>().sharedMesh), Is.Not.EqualTo(id));
+        }
+
+        [Test]
+        public void a_mesh_collider_follows_its_mesh()
+        {
+            Export.Run(folders);
+            OnVariant("lamp", v =>
+            {
+                var head = v.transform.Find("head").gameObject;
+                head.AddComponent<MeshCollider>().sharedMesh = head.GetComponent<MeshFilter>().sharedMesh;
+                head.AddComponent<BoxCollider>();
+            });
+            // The model changes, and its head keeps its name.
+            Second();
+
+            var found = Export.Check(folders);
+
+            Assert.That(found.Stops, Is.Empty);
+            Assert.That(found.Said, Has.Some.Contain("BoxCollider"));
+            Assert.That(found.Said, Has.None.Contain("MeshCollider"));
+        }
+
+        [Test]
+        public void a_long_line_is_read_at_once()
+        {
+            Export.Run(folders);
+            var holder = ScriptableObject.CreateInstance<Holder>();
+            holder.target = Load(Variant("lamp")).transform.Find("light");
+            // As a mesh kept in a scene: one line of 200,000 hexadecimal characters.
+            holder.data = string.Concat(Enumerable.Range(0, 200000).Select(i => "0123456789abcdef"[i % 16]));
+            AssetDatabase.CreateAsset(holder, Root + "/holder.asset");
+            Assert.That(File.ReadAllLines(Root + "/holder.asset").Max(l => l.Length), Is.GreaterThanOrEqualTo(200000));
+            RemoveNode("light");
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(Root + "/holder.asset"));
+            Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(10));
+        }
+
+        [Test]
+        public void a_folder_of_variants_in_the_generated_folder_is_refused()
+        {
+            foreach (var variants in new[] { Root + "/Kassets/Prefabs", Root + "/Kassets" })
+            {
+                folders.Variants = variants;
+
+                var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+                Assert.That(e.Message, Does.Contain(variants).And.Contain("Project Settings › Kassets"));
+                Assert.That(Export.Check(folders).Stops, Has.Some.Contain(variants));
+                Assert.That(Directory.Exists(Root), Is.False, "nothing is made");
+            }
+        }
+
+        [Test]
+        public void a_variant_that_unity_cannot_read_is_named()
+        {
+            Export.Run(folders);
+            var text = File.ReadAllText(Variant("gate"));
+            File.WriteAllText(Variant("gate"), "<<<<<<< ours\n" + text + "=======\n" + text + ">>>>>>> theirs\n");
+            LogAssert.ignoreFailingMessages = true;
+            Steel("0.25");
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+            LogAssert.ignoreFailingMessages = false;
+
+            Assert.That(e.Message, Does.Contain(Variant("gate")).And.Contain("cannot be read").And.Contain(Root + "/Kassets/Materials/steel.mat"));
+            NothingWritten(files);
+        }
+
+        [Test]
+        public void a_file_that_kassets_never_made_is_left_as_it_is()
+        {
+            Export.Run(folders);
+            var mine = Root + "/Kassets/Pictures/mine.png";
+            File.Copy(Path.Combine(build, "pictures/stone.png"), mine);
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            var meta = Bytes(mine + ".meta");
+
+            var found = Export.Check(folders);
+
+            Assert.That(found.Stops.Single(s => s.Contains(mine)), Does.Contain("Move it out of").And.Not.Contain("take it away"));
+            Assert.That(Export.Accept(folders), Does.Not.Contain(mine + ".meta"));
+            Assert.That(Bytes(mine + ".meta"), Is.EqualTo(meta), "left as it is");
+        }
+
+        [Test]
+        public void no_stop_hides_another()
+        {
+            Export.Run(folders);
+            OnVariant("yard", v => v.transform.Find("slab").gameObject.AddComponent<Light>());
+            Edit("outputs/yard.json", t => Regex.Replace(t, "\n    \\{ \"id\": \"slab\",[\\s\\S]*?\\} \\},", ""));
+            LogAssert.ignoreFailingMessages = true;
+            File.Delete(Variant("lamp"));
+            File.Delete(Variant("lamp") + ".meta");
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            LogAssert.ignoreFailingMessages = false;
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(Base("lamp")).And.Contain("not there"), "the variant that is not there");
+            Assert.That(Said(Variant("yard"), "slab").IsMatch(e.Message), "the piece of the yard that carries something, in the same go: " + e.Message);
+            NothingWritten(files);
+        }
+
+        [Test]
+        public void what_would_be_asked_is_said_with_the_stops()
+        {
+            Export.Run(folders);
+            Tall();
+            Edit("outputs/yard.json", t => t.Replace("\"name\": \"lamp_east\", \"label\": null, \"kind\": \"occurrence\",\n      \"output\": \"parts/lamp\"",
+                "\"name\": \"lamp_east\", \"label\": null, \"kind\": \"occurrence\",\n      \"output\": \"parts/lamp~tall\""));
+            Steel("0.25");
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders, question => throw new AssertionException("nothing is asked when it stops: " + question)));
+
+            Assert.That(e.Message, Does.Contain(Root + "/Kassets/Materials/steel.mat").And.Contain("lamp_east").And.Contain("lamp tall"));
+        }
+
+        [Test]
+        public void what_another_put_in_memory_of_a_generated_file_is_never_written()
+        {
+            Export.Run(folders);
+            var steel = Root + "/Kassets/Materials/steel.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(steel);
+            material.enableInstancing = true;
+            EditorUtility.SetDirty(material);
+            Edit("index.json", t => t.Replace("\"color\": [0.19, 0.22, 0.25, 1]", "\"color\": [0.3, 0.22, 0.25, 1]"));
+
+            Assert.That(Export.Run(folders).Written, Does.Contain(steel));
+
+            Assert.That(File.ReadAllText(steel), Does.Contain("m_EnableInstancingVariants: 0"));
+            Assert.That(AssetDatabase.LoadAssetAtPath<Material>(steel).enableInstancing, Is.False, "read again");
+        }
+
+        [Test]
+        public void files_changed_on_the_disk_are_read_first()
+        {
+            Export.Run(folders);
+            var steel = Root + "/Kassets/Materials/steel.mat";
+            var before = new[] { steel, steel + ".meta" }.ToDictionary(p => p, Bytes);
+            Edit("index.json", t => t.Replace("\"color\": [0.19, 0.22, 0.25, 1]", "\"color\": [0.3, 0.22, 0.25, 1]"));
+            Assert.That(Export.Run(folders).Written, Does.Contain(steel));
+            // As Git puts back the files of before, with no window to have Unity read them.
+            foreach (var pair in before) File.WriteAllBytes(pair.Key, pair.Value);
+            var stone = Root + "/Kassets/Pictures/stone.png";
+            File.Delete(stone + ".meta");
+
+            var found = Export.Check(folders);
+
+            Assert.That(found.Stops, Has.None.Contain(steel), "as Kassets wrote it");
+            Assert.That(found.Stops, Has.Some.Contain(stone), "a line, never an exception");
+        }
+
+        [Test]
+        public void a_piece_that_the_project_changed_then_took_away_goes()
+        {
+            Export.Run(folders);
+            OnVariant("lamp", v => v.transform.Find("light").localPosition = new Vector3(0, 5, 0));
+            OnVariant("lamp", v => Object.DestroyImmediate(v.transform.Find("light").gameObject));
+            Assert.That(File.ReadAllText(Variant("lamp")), Does.Match(@"m_RemovedGameObjects:\s+- \{fileID"), "it is taken away there");
+            RemoveNode("light");
+
+            Export.Run(folders);
+
+            Assert.That(Load(Base("lamp")).transform.Find("light"), Is.Null);
+        }
     }
 }
