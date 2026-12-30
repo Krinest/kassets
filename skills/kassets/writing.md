@@ -94,6 +94,50 @@ return ka.model({
 - `min` and `max` are what still looks right, not what still runs.
 - What is there or not is a switch, and an `if`.
 
+## Movements
+
+A movement is said, never guessed: one setting goes evenly from a value to another in so many seconds, and only parts
+move. It is `ka.motion(name, setting, from, to, { seconds })`, in `motions` of `ka.model`. `ka api motion` has its
+mistakes.
+
+```lua
+--!strict
+-- chest.kasset: a chest whose lid opens and closes, in two movements of one setting.
+
+local pine = ka.material("pine", { tint = "#b08a5c", roughness = 0.7 })
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.angle("open", 0, { min = 0, max = 100, note = "How far the lid is open" }),
+	},
+
+	motions = {
+		ka.motion("open", "open", 0, 100, { seconds = 1.5 }),
+		ka.motion("close", "open", 100, 0, { seconds = 1 }),
+	},
+
+	make = function(s)
+		local body = ka.box(0.80, 0.40, 0.45, { round = 0.004 }):move(0, 0.20, 0):paint(pine)
+		-- Made around its hinge, then turned by the setting and put at the back of the body, 2 mm into it.
+		local lid = ka.part("lid", { ka.box(0.82, 0.04, 0.47, { round = 0.004 }):move(0, 0.02, 0.235):paint(pine) })
+		return ka.part("chest", { ka.part("body", { body }), lid:turn("x", -s.open):move(0, 0.398, -0.235) })
+	end,
+})
+```
+
+- **What moves is a part, turned or moved by the setting.** A shape that changes with it, a material, a part that
+  comes or goes is refused, with the first value where it is seen.
+- An easing, or a leaf that starts later, is written from the setting: `math.max(s.open * 2 - 1, 0) * 90` starts at
+  the half. An assembly does not copy the movements of what it places: it declares its own.
+- `ka inspect chest.kasset --motions` lists them with the parts each one moves, and `ka validate` says why one is
+  refused. `ka render chest.kasset --motion open --at 0.7 --output /tmp/chest.png --force` draws the moment 0.7 s after
+  its start: look at it as at any picture.
+- **What an export holds is theirs to choose.** `clips = "file"` in `ka.model` writes the movements in the GLB or the
+  FBX, each under its name. Without it the file is the same as without movements, and the window and `ka render` play
+  them all the same: an engine often moves the object by its own code, so ask before writing it.
+
 ## A question to settle
 
 Some settings are there for a review: three densities, two handles, and one of them to choose. They are not what the

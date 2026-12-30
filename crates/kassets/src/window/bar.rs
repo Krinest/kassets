@@ -42,6 +42,8 @@ gpui_kit::assets::icon_assets!(
         EyeOff,
         ScanEye,
         FilePlus,
+        Hourglass,
+        Package,
         CornerLeftUp,
         Component,
         Star,
