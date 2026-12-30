@@ -428,7 +428,7 @@ namespace Kassets
                 {
                     Path = Existing(guid) ?? NewPath(folders.Generated + "/Pictures", picture.Id, Path.GetExtension(picture.File).ToLowerInvariant()),
                     Guid = guid,
-                    Bytes = File.ReadAllBytes(Path.Combine(build.Folder, picture.File)),
+                    From = Path.Combine(build.Folder, picture.File),
                     Wrong = i => ((TextureImporter)i).textureType != type || ((TextureImporter)i).sRGBTexture != srgb,
                     Set = i =>
                     {
@@ -570,7 +570,7 @@ namespace Kassets
                 {
                     Path = path,
                     Guid = guid,
-                    Bytes = File.ReadAllBytes(Path.Combine(build.Folder, output.Model)),
+                    From = Path.Combine(build.Folder, output.Model),
                     Wrong = i => made || !Imported((ModelImporter)i),
                     Set = i =>
                     {
@@ -626,8 +626,11 @@ namespace Kassets
             var path = Bases + "/" + name + ".base.prefab";
             var owner = "base\n" + output.Id;
             Dictionary<string, string> identities;
-            if (variants.ContainsKey(output.Id)) disk.Will(path);
-            else disk.Will(path, folders.Variants + "/" + name + ".prefab");
+            var made = variants.ContainsKey(output.Id) ? new[] { path } : new[] { path, folders.Variants + "/" + name + ".prefab" };
+            // The names were given before the models were imported.
+            var taken = made.FirstOrDefault(File.Exists);
+            if (taken != null) throw new Build.Error(taken + " was made by something else while the export ran, and is not written over. Export again: another name is then taken");
+            disk.Will(made);
             var root = new GameObject(name);
             try
             {

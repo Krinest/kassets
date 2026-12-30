@@ -26,6 +26,9 @@ namespace Kassets
         // A file that a step wrote is known as its own by its time, until a minute after the last line of the
         // journal (docs/unity.md): a step is ended well before.
         const double StepSeconds = 10;
+        // How many files are imported together, and how large they are in all.
+        const int Most = 100;
+        const long MostBytes = 64L << 20;
 
         public Disk(Journal journal) { this.journal = journal; }
 
@@ -131,51 +134,87 @@ namespace Kassets
         public sealed class Copied
         {
             public string Path, Guid;
-            public byte[] Bytes;
+            // The file of the build. It is read when it is its turn: all of them may not fit in the memory.
+            public string From;
             // Whether the importer is not as wanted, and what makes it so.
             public System.Func<AssetImporter, bool> Wrong;
             public System.Action<AssetImporter> Set;
         }
 
-        // Files of the project, as File does, all at once: an import of each, one at a time, costs more than
+        // Files of the project, as File does, many at once: an import of each, one at a time, costs more than
         // the import itself. Those whose bytes change are written, then imported together. Then each new one
         // gets the guid of its identity, and each importer what it is to be, in its .meta, and they are
         // imported together once more: a model is never imported a third time for its settings.
         public void Files(IReadOnlyList<Copied> files)
         {
-            var written = files.Where(f => !(System.IO.File.Exists(f.Path) && System.IO.File.ReadAllBytes(f.Path).SequenceEqual(f.Bytes))).ToList();
+            foreach (var some in Several(files, f => new System.IO.FileInfo(f.From).Length)) Copy(some);
+        }
+
+        void Copy(List<Copied> files)
+        {
+            var written = files.Where(f => !Same(f)).ToList();
             var made = new HashSet<string>(written.Where(f => !System.IO.File.Exists(f.Path)).Select(f => f.Path));
             foreach (var f in written.Where(f => made.Contains(f.Path))) CheckGuid(f.Path, f.Guid);
             Touched.AddRange(written.Select(f => f.Path));
             Tell(written.SelectMany(f => new[] { f.Path + ".meta", f.Path }).ToArray());
             foreach (var f in written)
             {
-                System.IO.File.WriteAllBytes(f.Path, f.Bytes);
+                System.IO.File.WriteAllBytes(f.Path, System.IO.File.ReadAllBytes(f.From));
                 Wrote(f.Path);
             }
             Import(written.Select(f => f.Path));
-            var again = new List<string>();
+            End();
+
+            var again = new List<(Copied file, AssetImporter importer, string guid, bool wrong)>();
             foreach (var f in files)
             {
                 var importer = AssetImporter.GetAtPath(f.Path);
-                var other = made.Contains(f.Path) ? AssetDatabase.AssetPathToGUID(f.Path) : f.Guid;
+                var guid = made.Contains(f.Path) ? AssetDatabase.AssetPathToGUID(f.Path) : f.Guid;
                 var wrong = f.Wrong(importer);
-                if (other == f.Guid && !wrong) continue;
-                BeforeMeta(f.Path);
+                if (guid != f.Guid || wrong) again.Add((f, importer, guid, wrong));
+            }
+            // All are told before the first is written: the import that follows may write each of them once more.
+            Touched.AddRange(again.Select(a => a.file.Path));
+            Tell(again.Select(a => a.file.Path + ".meta").ToArray());
+            foreach (var (f, importer, guid, wrong) in again)
+            {
                 if (wrong)
                 {
                     f.Set(importer);
                     AssetDatabase.WriteImportSettingsIfDirty(f.Path);
                 }
-                if (other != f.Guid) System.IO.File.WriteAllText(f.Path + ".meta", System.IO.File.ReadAllText(f.Path + ".meta").Replace("guid: " + other, "guid: " + f.Guid));
+                if (guid != f.Guid) System.IO.File.WriteAllText(f.Path + ".meta", System.IO.File.ReadAllText(f.Path + ".meta").Replace("guid: " + guid, "guid: " + f.Guid));
                 Wrote(f.Path + ".meta");
-                again.Add(f.Path);
             }
-            Import(again);
-            foreach (var path in made)
-                if (AssetDatabase.AssetPathToGUID(path) != files.First(f => f.Path == path).Guid)
-                    throw new Build.Error(path + ": Unity did not take the guid " + files.First(f => f.Path == path).Guid);
-            After();
+            Import(again.Select(a => a.file.Path));
+            foreach (var f in files.Where(f => made.Contains(f.Path)))
+                if (AssetDatabase.AssetPathToGUID(f.Path) != f.Guid) throw new Build.Error(f.Path + ": Unity did not take the guid " + f.Guid);
+            End();
+        }
+
+        static bool Same(Copied f) =>
+            System.IO.File.Exists(f.Path) && new System.IO.FileInfo(f.Path).Length == new System.IO.FileInfo(f.From).Length
+            && System.IO.File.ReadAllBytes(f.Path).SequenceEqual(System.IO.File.ReadAllBytes(f.From));
+
+        // Together, but never so many that their import takes a minute: the recovery would not know what Unity
+        // writes at its end as the export's.
+        static IEnumerable<List<T>> Several<T>(IEnumerable<T> all, System.Func<T, long> size)
+        {
+            var some = new List<T>();
+            long bytes = 0;
+            foreach (var one in all)
+            {
+                var more = size(one);
+                if (some.Count > 0 && (some.Count == Most || bytes + more > MostBytes))
+                {
+                    yield return some;
+                    some = new List<T>();
+                    bytes = 0;
+                }
+                some.Add(one);
+                bytes += more;
+            }
+            if (some.Count > 0) yield return some;
         }
 
         // Unity imports them once the last one is asked for.
@@ -254,26 +293,31 @@ namespace Kassets
         // again, as Stamp does, for what Unity wrote as it imported it.
         public void Stamps(IEnumerable<string> paths)
         {
-            var list = paths.ToList();
+            foreach (var some in Several(paths.ToList(), path => System.IO.File.Exists(path) ? new System.IO.FileInfo(path).Length : 0)) StampSome(some);
+        }
+
+        void StampSome(List<string> paths)
+        {
             var marks = new List<(AssetImporter importer, string text)>();
-            foreach (var path in list)
+            foreach (var path in paths)
             {
                 var importer = AssetImporter.GetAtPath(path);
                 if (importer == null) continue;
                 var text = Fingerprint.Mark(importer.userData, System.IO.File.ReadAllBytes(path), System.IO.File.ReadAllText(path + ".meta"));
                 if (importer.userData != text) marks.Add((importer, text));
             }
-            Touched.AddRange(marks.Select(m => m.importer.assetPath));
-            Tell(marks.Select(m => m.importer.assetPath + ".meta").ToArray());
+            var imported = marks.Select(m => m.importer.assetPath).Union(paths.Where(later.Remove)).ToList();
+            Touched.AddRange(imported);
+            Tell(imported.Select(path => path + ".meta").ToArray());
             foreach (var (importer, text) in marks)
             {
                 importer.userData = text;
                 AssetDatabase.WriteImportSettingsIfDirty(importer.assetPath);
                 Wrote(importer.assetPath + ".meta");
             }
-            Import(marks.Select(m => m.importer.assetPath).Union(list.Where(later.Remove)));
-            foreach (var path in list) Stamp(path);
-            After();
+            Import(imported);
+            foreach (var path in paths) Stamp(path);
+            End();
         }
 
         // The fingerprints of a file and of its .meta, in its userData. Unity may complete the .meta as it

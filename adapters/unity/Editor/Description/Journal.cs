@@ -392,6 +392,10 @@ namespace Kassets
             var entries = new List<Entry>();
             if (!File.Exists(At(root, Lines))) return entries;
             var bytes = File.ReadAllBytes(At(root, Lines));
+            // After a power cut, a disk may have the end of what was written and not what comes before, which is
+            // then full of zeros: nothing from there on was flushed, and nothing that it says was touched yet.
+            var lost = Array.IndexOf(bytes, (byte)0);
+            if (lost > 0) Array.Resize(ref bytes, lost);
             // What follows the last end of a line was cut.
             var whole = Array.LastIndexOf(bytes, (byte)'\n') + 1;
             if (whole == 0 && !First.StartsWith(Encoding.UTF8.GetString(bytes), StringComparison.Ordinal))
