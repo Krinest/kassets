@@ -181,7 +181,8 @@ width = 0.62
 | `size` | The bytes of that file: only those of this size are read to find it |
 | `sources` | The files that went in, by path: the scripts, their textures, those of the project that the variant puts on, the variants and the files that the scripts place. One that the script looked for and did not find is there too |
 | `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
-| `parts` | The names of the parts that were written, as an engine finds them in the file: the next export says those that are no longer there. A model without names has no such key, nor has a record of 1.1 |
+| `part_paths` | The paths of the parts that were written, those that have a name, as an engine finds them in the file: the next export says those that are no longer there. A model without names has no such key, nor has a record of before 1.5 |
+| `parts` | What a Kassets before 1.5 wrote: the names of the parts, each once. The next export compares those names, says the ones that are no longer there, and writes `part_paths` in their place. One of 1.1 has neither |
 
 What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
 later `version`, the one of [the changes](changes.md#how-it-is-written), is not read, and not touched: the file it
@@ -265,12 +266,12 @@ two. What is done is done in the order it is written.
 
 | Parts and materials | |
 |---|---|
-| `ka.model({ version, settings, kind, motions, clips, picture, make })` | The model. `make` takes the settings and gives one part. `motions` are [its movements](movements.md), in their order. `clips = "file"` writes them as [the clips of its GLB or its FBX](movements.md#the-clips-of-an-export) when it is exported: without it, none is written. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it, `ka validate` judges it, and a GLB or an FBX is written in it, with the picture of its distances beside. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
+| `ka.model({ version, id, settings, kind, motions, clips, picture, make })` | The model. `id = "parts/lamp"` is the path its script had, once it is moved or renamed: [its identity](assemblies.md#the-identity), which an engine holds it by. `make` takes the settings and gives one part. `motions` are [its movements](movements.md), in their order. `clips = "file"` writes them as [the clips of its GLB or its FBX](movements.md#the-clips-of-an-export) when it is exported: without it, none is written. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it, `ka validate` judges it, and a GLB or an FBX is written in it, with the picture of its distances beside. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
 | `ka.motion(name, setting, from, to, { seconds })` | [A movement](movements.md): the setting, a length, an angle or a number, goes evenly from one value to the other in so many seconds, and only the places of the parts change |
-| `ka.part(name, list, { apart })` | A part, and what it holds: shapes and parts. `apart = 0.03` is how far, in metres, a piece of it, or of what it holds, may be [from the nearest one](kassets-toml.md#pieces-that-touch-nothing), where the project has a limit `apart`: a wheel with its play. A copy says the same, and no export does |
-| `ka.point(name)` | A part that holds nothing: a place to attach something to |
-| `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it |
-| `ka.material(name, options)` | `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength`, `engine` |
+| `ka.part(name, list, { apart, id })` | A part, and what it holds: shapes and parts. `id` is the name it had, once it is renamed: [its identity](assemblies.md#the-identity). `apart = 0.03` is how far, in metres, a piece of it, or of what it holds, may be [from the nearest one](kassets-toml.md#pieces-that-touch-nothing), where the project has a limit `apart`: a wheel with its play. A copy says the same, and no export does |
+| `ka.point(name, { id })` | A part that holds nothing: a place to attach something to |
+| `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it. `id` as for a part |
+| `ka.material(name, options)` | `id`, `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength`, `engine` |
 
 | Shapes | |
 |---|---|
@@ -293,7 +294,7 @@ two. What is done is done in the order it is written.
 | `:cut(point, way, { inside })`, on a shape | What is on the side that `way` points to is taken off, by the plane through `point`: [a cut](#a-cut). `nil` when nothing is left |
 | `:sign(image, point, way, width, { turn })`, on a shape | The same shape, with [an image laid](#a-sign) at `point`, seen from `way`, `width` metres wide |
 | `:divided(length)`, on a shape | The same shape, with points enough for `:warp` to bend it: [no side of a triangle is longer](#a-shape-divided) than `length` |
-| `:named(name, { label })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it |
+| `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
   corner rounded by 4 mm. It is what makes a thing look made rather than drawn. That of the first and of

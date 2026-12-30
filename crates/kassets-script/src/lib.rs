@@ -182,6 +182,9 @@ pub struct Made {
     pub made_of: MadeOf,
     /// What the script says the model is. None when it says nothing.
     pub kind: Option<ModelKind>,
+    /// The path that the script says the model is held by, from the root of the project and without
+    /// its extension, when it is not that of the script.
+    pub id: Option<String>,
     /// What it asks of its one picture. None when it asks none.
     pub picture: Option<layout::Asked>,
     /// The settings that share that picture, as `picture.settings` writes them.
@@ -506,7 +509,8 @@ impl Ran<'_> {
         })?);
         let (part, values) = library::part_of_model(self.bench, &making, given, None, None)?;
         let assembling = Instant::now();
-        let (model, leads, noted, numbers, signs) = assemble::model(&part, self.bench)?;
+        let (model, leads, noted, numbers, signs, material_ids) =
+            assemble::model(&part, self.bench)?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
                 at: making.home.at,
@@ -526,7 +530,8 @@ impl Ran<'_> {
             is_read: valued.is_read.get(),
         });
         let ran = self.scripts.ran();
-        let made_of = sources::made_of(&noted, &ran, self.bench)?;
+        let mut made_of = sources::made_of(&noted, &ran, self.bench)?;
+        made_of.materials = material_ids;
         let root = self.folder.root();
         let unlike = making
             .kind
@@ -563,6 +568,7 @@ impl Ran<'_> {
             lines: Lines::new(ran, leads),
             made_of,
             kind: making.kind,
+            id: making.id.clone(),
             picture: making.picture,
             sharing: making.sharing.clone(),
             numbers,

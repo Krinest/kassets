@@ -1111,11 +1111,14 @@ fn beside(has: f64, limit: f64, digits: usize) -> String {
 mod tests {
     use super::*;
     use crate::facts::{PartFacts, Size, TextureFacts};
+    use crate::made_of::PartKind;
 
     /// Two parts that show one mesh of 6 triangles, and a picture of 16 pixels.
     fn stool() -> (Facts, Measures) {
         let part = |name: &str| PartFacts {
             path: name.to_owned(),
+            id: name.to_owned(),
+            kind: PartKind::Part,
             name: name.to_owned(),
             label: None,
             parent: None,

@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::changes::Given;
 use crate::folder::Folder;
-use crate::made_of::{MadeOf, MadeWith, Source, ValueFrom};
+use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom};
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::{Reading, checks, faces};
@@ -70,6 +70,9 @@ impl Size {
 pub struct PartFacts {
     /// See [`Model::part_path`].
     pub path: String,
+    /// What an engine holds it by: see [`MadeOf::identities`].
+    pub id: String,
+    pub kind: PartKind,
     pub name: String,
     /// What a script wrote beside the name, for whoever reads. It identifies nothing.
     pub label: Option<String>,
@@ -195,6 +198,8 @@ pub struct OwnBox {
 pub struct MaterialFacts {
     /// See [`Model::material_key`].
     pub key: String,
+    /// What an engine holds it by: see [`MadeOf::material_identity`].
+    pub id: String,
     pub name: String,
     pub base_color: [f32; 3],
     pub metallic: f32,
@@ -306,6 +311,17 @@ impl Facts {
         let mut left = MOST_NAMES;
         let parts = parts(model, &mut left);
         let mut parts = parts.ok_or_else(|| too_large("the paths of its parts"))?;
+        // A file says no identity: its parts are held by their names.
+        let none = MadeOf::default();
+        let of = made_of.unwrap_or(&none);
+        // They are about as long as the paths: with a room of their own, no model that was read is
+        // refused for them.
+        let ids = of.identities(model, &mut { MOST_NAMES });
+        let ids = ids.ok_or_else(|| too_large("the identities of its parts"))?;
+        for (at, (facts, id)) in parts.iter_mut().zip(ids).enumerate() {
+            facts.id = id;
+            facts.kind = of.kind_of(model, at);
+        }
         let sources = match made_of {
             Some(made_of) => {
                 let labelled = labels(made_of, &mut parts, &mut left);
@@ -353,7 +369,10 @@ impl Facts {
             parts,
             sources,
             materials: (0..model.materials.len())
-                .map(|index| material(model, index))
+                .map(|index| MaterialFacts {
+                    id: of.material_identity(model, index),
+                    ..material(model, index)
+                })
                 .collect(),
             textures: textures.collect(),
             findings: Vec::new(),
@@ -428,6 +447,9 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
         let parent = parent.map(str::to_owned);
         parts.push(PartFacts {
             path,
+            // Said after, of what the model is made of.
+            id: String::new(),
+            kind: PartKind::Part,
             name: part.name.clone(),
             label: None,
             parent,
@@ -546,6 +568,8 @@ fn material(model: &Model, index: usize) -> MaterialFacts {
     };
     MaterialFacts {
         key: model.material_key(index),
+        // Said after, of what the model is made of.
+        id: String::new(),
         name: material.name.clone(),
         base_color: material.base_color.to_array(),
         metallic: material.metallic,

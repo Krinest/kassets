@@ -34,6 +34,8 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
         bench.go_on()?;
         // The copies of a part share the text.
         made_of.labels.push(part.label.clone());
+        made_of.ids.push(part.id.clone());
+        made_of.points.push(part.is_point);
         made_of.mirrored.push(part.mirrored);
         made_of.apart.push(part.apart);
         let Some(given_by) = &part.given_by else {

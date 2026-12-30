@@ -216,7 +216,7 @@ fn api_writes_the_types_of_luau() {
         "declare ka: {",
         "export type Colour = string",
         "\tbox: (width: number, height: number, depth: number, options: { round: number?, [string]: nil }?) -> Shape,",
-        "\tfunction named(self, name: string, options: { label: string?, [string]: nil }?): Part",
+        "\tfunction named(self, name: string, options: { label: string?, id: string?, [string]: nil }?): Part",
     ] {
         assert!(types.lines().any(|it| it == line), "{line}\n{types}");
     }

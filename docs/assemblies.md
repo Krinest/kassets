@@ -13,7 +13,8 @@ bookcase that is made of books, a table and a lamp. `ka assets/demo` shows it wi
 |---|---|
 | What an assembly is | A script like another. No new kind of file, no new function to declare one. It [may say it](#what-a-script-says-it-is) |
 | Source, occurrence | The source is what is repeated: a model with its settings. An occurrence is a part that `:make` gave, wherever it is then put. Kassets notes what it came from |
-| Its identity | Its name, in the path of the names from the root. It is the key, and it is what a file holds. Two assemblies inside another one may each have a `box_1` |
+| Its key | Its name, in the path of the names from the root. It is what the changes and a file hold. Two assemblies inside another one may each have a `box_1` |
+| Its identity | What an engine holds it by: its name, unless the script [says the one it had](#the-identity) |
 | Its label | A text beside the name, that identifies nothing |
 | Its mesh | Written once, and shared by nodes. No extension |
 | Chance | `ka.random(seed, name, min, max)`: a number that depends on these four, and on no other call |
@@ -98,7 +99,7 @@ writes nothing for it, and existing scripts have occurrences at once.
 
 ### The key
 
-**The key is the name, and the identity is the whole path.** Two rows each have a `lamp_1`:
+**The key is the name, and the changes hold the whole path.** Two rows each have a `lamp_1`:
 
 ```lua
 --!strict
@@ -172,6 +173,46 @@ search of the parts.
 
 Left out: a hidden number for each occurrence, which the script would have to hold and nobody can read; and a
 label kept among the changes, which would differ from a variant to another.
+
+### The identity
+
+**When you rename a part that an engine already has, say the name it had**:
+
+```lua
+ka.part("mast", { ... }, { id = "post" })           -- it was named "post"
+lamp:make():named("lamp_west", { id = "lamp_left" })
+ka.point("socket", { id = "light" })
+ka.volume("around", 1, 2, 1, { id = "box" })
+ka.material("oak_dark", { id = "oak", tint = "#8a5a3c" })
+return ka.model({ id = "parts/lamp", version = 1, make = make })  -- the script was parts/lamp.kasset
+```
+
+What an engine holds on to is the identity, and not the name. **It is the name, unless `id` says another one.**
+Nobody writes one until something is renamed: the old name is then one line that a reader understands.
+
+- **That of a part is the path of the identities from the root of its model**, which is the empty text: `leaf/hinge`.
+  A holder that says the name it had keeps those of what it holds.
+- **What an occurrence holds is of the model that it places**, with the identities of there: the occurrence is a part
+  of the model that places it, `lamp_left`, and its bulb is `bulb`. The identity that the root of a model writes is
+  not carried: where it is placed, it goes by its name, or by `:named`.
+- `id` is written as a name, without `/`, `#` nor `~`. That of a model is a path from the root of the project, without
+  its extension: without one, it is that of its script.
+- **It goes with the name it was given with**, as [the label](#the-label) does. `:move`, `:turn`, `:mirror` and copies
+  keep it. A part that is named again has the identity that is given then, or else its new name: that of the first
+  would make two.
+- **Two parts of one identity under one holder are refused** when one of them wrote it, with both lines:
+  `in the part "gate", two parts have the identity "post", given at gate.kasset:2 and at gate.kasset:5`. Two that only
+  have one name are [a warning](#the-key), as before, and the second identity is `post#2`, as its path. Two
+  materials of one identity are refused, with the line of the other.
+- The materials of a file that a script places are named after it: that name is their identity.
+- **Nothing that is kept holds on to it yet.** The changes, the variants, the looks and the zones go by the paths of
+  the names, and no byte of a GLB or an FBX changes. `ka inspect --json` says it, as `id` beside `path`, with the
+  `kind` of each part: `part`, `point`, `volume` or `occurrence`. A point is told from an empty group.
+- An export says [the parts that are gone](cli.md#export) by their paths: a `peg` that goes from `right` while the one
+  of `left` stays is said.
+
+Out of it: guessing that a part was renamed; a part that goes under another holder, which is one that goes and one
+that comes.
 
 ### What is kept on an occurrence
 

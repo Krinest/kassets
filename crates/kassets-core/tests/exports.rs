@@ -203,7 +203,7 @@ fn a_record_says_what_went_in() {
     assert!(lines[5].starts_with("made = \"") && lines[6].starts_with("content = \""));
     assert_eq!(lines[7], format!("size = {}", glb.len()));
     let end = "sources = [\n  \"furniture/caster.luau\",\n  \"furniture/chair.kasset\",\n  \
-               \"furniture/fabric.png\",\n  \"furniture/gone.png\",\n]\nparts = [\n  \"chair\",\n]\n\n\
+               \"furniture/fabric.png\",\n  \"furniture/gone.png\",\n]\npart_paths = [\n  \"chair\",\n]\n\n\
                [settings]\nwidth = 0.62\n";
     assert!(text.ends_with(end), "{text}");
     // Nothing of the project is in the file.
@@ -1154,7 +1154,7 @@ fn the_names_of_the_parts_are_left_out_of_a_record_they_would_make_too_large() {
     // Nothing is said of them.
     assert!(written.parts_gone.is_empty());
     let record = project.record_of(&written);
-    assert!(!record.contains("parts"), "{} bytes", record.len());
+    assert!(!record.contains("part_paths"), "{} bytes", record.len());
     assert_eq!(project.one(), CURRENT);
 }
 
@@ -1170,15 +1170,89 @@ fn a_model_without_named_parts_leaves_an_empty_list() {
     let written = project.export_model(&unnamed(2.0));
     assert_eq!(written.parts_gone, ["chair"]);
     let record = project.record_of(&written);
-    assert!(record.contains("\nparts = []\n"), "{record}");
+    assert!(record.contains("\npart_paths = []\n"), "{record}");
     // It is said once.
     let written = project.export_model(&unnamed(3.0));
     assert!(written.parts_gone.is_empty());
-    assert!(project.record_of(&written).contains("\nparts = []\n"));
+    assert!(project.record_of(&written).contains("\npart_paths = []\n"));
 
     // Without names before and now, there is no list.
     let project = Project::new();
     project.export_model(&unnamed(1.0));
     let written = project.export_model(&unnamed(2.0));
-    assert!(!project.record_of(&written).contains("parts"));
+    assert!(!project.record_of(&written).contains("part_paths"));
+}
+
+/// A rack whose parts are these, by their names and the place of their holders.
+fn rack(parts: &[(&str, Option<usize>)]) -> Model {
+    let mut rack = model(1.0);
+    let part = |&(name, parent): &(&str, Option<usize>)| Part {
+        name: name.into(),
+        rank: 1,
+        parent,
+        local: Mat4::IDENTITY,
+        world: Mat4::IDENTITY,
+        mesh: Some(0),
+        volume: None,
+    };
+    rack.parts = parts.iter().map(part).collect();
+    rack
+}
+
+const PEGS: [(&str, Option<usize>); 5] = [
+    ("rack", None),
+    ("left", Some(0)),
+    ("peg", Some(1)),
+    ("right", Some(0)),
+    ("peg", Some(3)),
+];
+
+#[test]
+fn a_part_that_goes_under_one_holder_is_said() {
+    let project = Project::new();
+    project.export(&project.plain(), FILE, 1.0).unwrap();
+    project.export_model(&rack(&PEGS));
+    let written = project.export_model(&rack(&PEGS[..4]));
+    assert_eq!(written.parts_gone, ["rack/right/peg"]);
+}
+
+#[test]
+fn a_part_under_another_holder_is_one_that_goes_and_one_that_comes() {
+    let project = Project::new();
+    project.export(&project.plain(), FILE, 1.0).unwrap();
+    let on_the_left = [PEGS[0], PEGS[1], PEGS[2], PEGS[3]];
+    project.export_model(&rack(&on_the_left));
+    let on_the_right = [PEGS[0], PEGS[1], PEGS[3], ("peg", Some(2))];
+    let written = project.export_model(&rack(&on_the_right));
+    assert_eq!(written.parts_gone, ["rack/left/peg"]);
+    let record = project.record_of(&written);
+    assert!(record.contains("\n  \"rack/right/peg\",\n"), "{record}");
+    assert!(!record.contains("\"rack/left/peg\""), "{record}");
+}
+
+#[test]
+fn a_record_of_before_compares_the_names_that_it_holds() {
+    let project = Project::new();
+    project.export(&project.plain(), FILE, 1.0).unwrap();
+    let written = project.export_model(&rack(&PEGS));
+    // As a Kassets of before wrote it: the names, each once.
+    let path = project.at(&written.export.record_path());
+    let record = fs::read_to_string(&path).unwrap();
+    let start = record.find("part_paths = [").unwrap();
+    let end = start + record[start..].find("]\n").unwrap() + 2;
+    let names = "parts = [\n  \"left\",\n  \"peg\",\n  \"rack\",\n  \"right\",\n]\n";
+    fs::write(
+        &path,
+        format!("{}{names}{}", &record[..start], &record[end..]),
+    )
+    .unwrap();
+
+    // A peg is still there: nothing is said, and not everything is gone.
+    let written = project.export_model(&rack(&PEGS[..4]));
+    assert!(written.parts_gone.is_empty(), "{:?}", written.parts_gone);
+    let record = project.record_of(&written);
+    assert!(record.contains("part_paths = ["), "{record}");
+    assert!(!record.contains("\nparts = ["), "{record}");
+    let written = project.export_model(&rack(&PEGS[..2]));
+    assert_eq!(written.parts_gone, ["rack/left/peg", "rack/right"]);
 }
