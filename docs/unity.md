@@ -122,7 +122,7 @@ expected: `.json`, `.fbx`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP i
 | A size | `localScale`, the same |
 | `mesh.node`, `lamp/post` | The mesh of that node in the model that Unity makes of the FBX, whose root is the file: `lamp` alone is that root |
 | `mesh.materials` | The materials of the object, in the order of the FBX, one for each part of the mesh |
-| A material | URP `Lit` when the project has URP, `Standard` otherwise: the colour as written, `metallic`, a smoothness of `1 - roughness`, the emission, the maps of colour, normal and emission, `mask` and `blend` |
+| A material | URP `Lit` when the project has URP, `Standard` otherwise: the colour, which is linear in the build and sRGB in Unity, `metallic`, a smoothness of `1 - roughness`, the emission, the maps of colour, normal and emission, `mask` and `blend` |
 | A picture | Its `holds`: `color` in sRGB, `normal` as a normal map, `data` in linear |
 
 The FBX already holds the repeat of the pictures in its texture coordinates: the materials have none.

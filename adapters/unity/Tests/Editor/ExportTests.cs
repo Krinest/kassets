@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Kassets.Tests
 {
@@ -53,6 +55,13 @@ namespace Kassets.Tests
             Assert.That(record.Objects.Remove(identity), identity + " was in the record");
             importer.userData = record.Write();
             importer.SaveAndReimport();
+        }
+
+        // What Unity says of a prefab that asks for one that is not there, as it reads it.
+        static void ExpectMissing(params string[] readers)
+        {
+            foreach (var reader in readers)
+                LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(reader) + "(.|\n)*Missing Prefab with guid"));
         }
 
         // The second build: the post of the lamp is named pole, and the yard has a lamp before the others.
@@ -212,6 +221,7 @@ namespace Kassets.Tests
             PrefabUtility.UnloadPrefabContents(contents);
             var variant = Bytes(Variant("lamp"));
             var post = Local(Load(Base("lamp")).transform.Find("post").gameObject);
+            ExpectMissing(Variant("lamp"));
             Assert.That(AssetDatabase.DeleteAsset(Base("lamp")), "the base is taken away");
 
             var written = Export.Run(folders).Written;
@@ -386,6 +396,7 @@ namespace Kassets.Tests
             Export.Run(folders);
             var meta = File.ReadAllText(Base("lamp") + ".meta");
             File.WriteAllText(Base("lamp") + ".meta", meta.Replace(Ids.Guid("base", "parts/lamp"), "0123456789abcdef0123456789abcdef"));
+            ExpectMissing(Variant("lamp"), Base("yard"));
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
             var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
@@ -409,7 +420,10 @@ namespace Kassets.Tests
             Assert.That(e.Message, Does.Contain(".meta").And.Contain("Git"));
 
             // What the document says to do.
+            // Unity says of each prefab in turn, some of them twice, that its base is not there.
+            LogAssert.ignoreFailingMessages = true;
             Assert.That(AssetDatabase.DeleteAsset(Base("lamp")) && AssetDatabase.DeleteAsset(Variant("lamp")), "the other pair is taken away");
+            LogAssert.ignoreFailingMessages = false;
             File.WriteAllText(Base("lamp 2") + ".meta", baseMeta);
             File.WriteAllText(Variant("lamp 2") + ".meta", variantMeta);
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);

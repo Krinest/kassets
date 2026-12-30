@@ -6,8 +6,8 @@ using UnityEngine.Rendering;
 namespace Kassets
 {
     // A material of the description given to a URP Lit or a built-in Standard: only what changed is
-    // set, so that the same build writes nothing. The colour is taken as it is written, as a colour of
-    // the editor. The texture coordinates of the FBX already hold the repeat of the pictures.
+    // set, so that the same build writes nothing. The texture coordinates of the FBX already hold the repeat
+    // of the pictures.
     static class Look
     {
         // True when something changed.
@@ -85,7 +85,13 @@ namespace Kassets
 
             public void Color(string name, Color value)
             {
-                if (!material.HasProperty(name) || material.GetColor(name) == value) return;
+                if (!material.HasProperty(name)) return;
+                // A build has linear numbers, and Unity takes those of a colour as sRGB. A HDR one is left as it
+                // is in a linear project (_EmissionColor of URP, not that of Standard).
+                var flags = material.shader.GetPropertyFlags(material.shader.FindPropertyIndex(name));
+                var isLeft = (flags & ShaderPropertyFlags.HDR) != 0 && QualitySettings.activeColorSpace == ColorSpace.Linear;
+                if (!isLeft) value = value.gamma;
+                if (material.GetColor(name) == value) return;
                 material.SetColor(name, value);
                 Changed = true;
             }
