@@ -848,3 +848,33 @@ fn a_picture_that_few_engines_read_is_made_a_png() {
         assert!(made.pixels().all(|it| it.0 == [150, 100, 50]), "{file}");
     }
 }
+
+#[test]
+fn the_place_that_a_model_gives_its_own_root_is_said_to_be_lost() {
+    let shelf = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('shelf', { ka.box(1, 0.1, 0.3) }):move(0, 1, 0)
+end })
+";
+    let wall = "\
+local shelf = require('./shelf.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('wall', { shelf:make() })
+end })
+";
+    let workshop = Workshop::with(&[("shelf.kasset", shelf), ("wall.kasset", wall)]);
+    // Where it is placed, that place is the one of the occurrence.
+    let said = workshop.builds(&["wall.kasset"]);
+    assert_eq!(said["lost"], json!([]));
+    let place = json!([0, 1, 0]);
+    assert_eq!(node(&workshop.output("wall"), "shelf")["position"], place);
+    // By itself, nothing holds it, whatever was made before.
+    for scripts in [&["shelf.kasset"][..], &["wall.kasset", "shelf.kasset"]] {
+        let said = workshop.builds(scripts);
+        let [lost] = strings(&said["lost"])[..] else {
+            panic!("{said:#}");
+        };
+        assert!(lost.starts_with("shelf: "), "{lost}");
+        assert!(lost.contains("root"), "{lost}");
+    }
+}
