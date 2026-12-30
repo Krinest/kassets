@@ -126,7 +126,7 @@ namespace Kassets
                 {
                     if (End) throw Fail("a text is not closed");
                     var c = text[at++];
-                    if (c == '"') return sb.ToString();
+                    if (c == '"') return Whole(sb.ToString());
                     if (c < 0x20) throw Fail("a text holds a control character");
                     if (c != '\\') { sb.Append(c); continue; }
                     if (End) throw Fail("a text is not closed");
@@ -151,6 +151,18 @@ namespace Kassets
                         default: throw Fail("\\" + e + " means nothing in a text");
                     }
                 }
+            }
+
+            // Half of a letter in two halves is lost in bytes: two ids that differ by it would be one.
+            string Whole(string text)
+            {
+                for (var i = 0; i < text.Length; i++)
+                {
+                    if (!char.IsSurrogate(text[i])) continue;
+                    if (i + 1 >= text.Length || !char.IsSurrogatePair(text[i], text[i + 1])) throw Fail("a text holds half a letter");
+                    i++;
+                }
+                return text;
             }
 
             double Number()
