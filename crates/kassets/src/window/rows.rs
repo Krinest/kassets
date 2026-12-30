@@ -1,9 +1,9 @@
 //! The models of the list, sorted by name or searched, all of them or those of a category, and those
 //! that are chosen: plain values, which know nothing of a window. The variants of the models are rows
-//! too, beside them and not among them.
+//! too, beside them and not among them. A model has a row for each object it is folded under.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -15,7 +15,7 @@ use kassets_core::made_of::Placing;
 use kassets_core::scripts::is_script;
 use kassets_core::search::{Entry, Index, Query};
 
-use super::choice::{Choice, How};
+use super::choice::{At, Choice, How};
 use super::tabs::end;
 use super::variants::{Named, in_order};
 use crate::output::shown;
@@ -28,6 +28,9 @@ const NOWHERE: usize = usize::MAX;
 
 /// The numbers of the variants go from here: no folder has as many models.
 const VARIANTS: usize = 1 << 31;
+
+/// The keys of the rows that are folded under an object go from here.
+const PIECES: usize = 3 << 30;
 
 /// Where a model is in the list. It stays the same while others come before it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -216,13 +219,13 @@ pub enum Part {
     Models,
     /// Also those without a shape.
     Favourites,
-    /// Those that place other models.
-    Assemblies,
+    /// Those that no other one places, each with what it places folded under it.
+    Objects,
     /// Those whose size the project corrects, together by what corrects them.
     Corrected,
     /// The variants, and not the models.
     Variants,
-    /// By its place among the categories.
+    /// By its place among the categories: its objects, and its pieces whose objects are in others.
     Category(usize),
     /// Those that no script made, in a folder that has scripts.
     Files,
@@ -234,22 +237,46 @@ impl Part {
     fn has_models(self) -> bool {
         matches!(
             self,
-            Self::Models | Self::Favourites | Self::Assemblies | Self::Category(_)
+            Self::Models | Self::Favourites | Self::Objects | Self::Category(_)
         )
     }
 }
 
-/// How many there are of each part, of those that are found.
+/// How many there are of each part, of those that are found: the models of the first level.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub models: usize,
+    pub objects: usize,
     pub favourites: usize,
-    pub assemblies: usize,
     pub corrected: usize,
     pub variants: usize,
     pub categories: Vec<usize>,
     pub files: usize,
     pub shapeless: usize,
+}
+
+/// A row of the list, as it is drawn: one that is folded away is still drawn for a moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub at: At,
+    /// What tells it from every other row, wherever it goes.
+    pub key: usize,
+    /// Whether what it places is under it. None when it holds nothing.
+    pub unfolded: Option<bool>,
+    /// How many times its object places it.
+    pub times: u32,
+    /// Nothing more is under its object.
+    pub is_last: bool,
+}
+
+/// What the models of the list place of each other, by their numbers: a model that leaves keeps its
+/// own, and has them again when it comes back.
+#[derive(Default)]
+struct Links {
+    /// What each one places, in the order of its parts, and how many times.
+    pieces: HashMap<usize, Vec<(usize, u32)>>,
+    /// Those that place each one, by name.
+    users: HashMap<usize, Vec<usize>>,
 }
 
 /// The list is what is found while something is looked for, else every model, by category once they
@@ -268,6 +295,8 @@ pub struct Rows {
     query: Option<Query>,
     /// The numbers of those that are found, the best first.
     found: Option<Vec<usize>>,
+    /// Those of them that are only found by what they place.
+    found_by_piece: HashSet<usize>,
     part: Part,
     /// The place of the category of each model, by its number, and how many categories there are.
     /// None for one that left, or that has just come.
@@ -283,8 +312,16 @@ pub struct Rows {
     named: HashMap<PathBuf, Vec<Named>>,
     /// What each model places itself, and what it says it is, by its path, as far as it is known.
     placed: HashMap<PathBuf, Placing>,
-    /// The models that place each one, by its path, from what is known.
-    users: HashMap<PathBuf, Vec<PathBuf>>,
+    /// The folder that what is placed is named from.
+    root: PathBuf,
+    links: Links,
+    /// Whether a model places another one of the list.
+    has_pieces: bool,
+    /// How many scripts of the folder are not read yet, and how many of them are in the list for that.
+    unread: usize,
+    awaited: usize,
+    /// The objects that are unfolded, there or not.
+    unfolded: BTreeSet<PathBuf>,
     /// What is placed, as it is looked for, and the model that places each one of it.
     placed_index: Index,
     placing: Vec<PathBuf>,
@@ -301,8 +338,6 @@ pub struct Rows {
     numbered: HashMap<(usize, SharedString), usize>,
     /// The numbers of the variants that are found, or of all of them.
     found_variants: Vec<usize>,
-    /// Where each one is in `order`, by its number.
-    shown_variants: HashMap<usize, usize>,
     /// The files that are exports, each with its script.
     exports: Filed,
     /// Every model came: a script that is not there is not on its way.
@@ -316,11 +351,16 @@ pub struct Rows {
     /// out from under it.
     going: Vec<usize>,
     out: Vec<usize>,
-    /// The number of each model that is shown, in the order of the list. A model keeps its own
+    /// The number of each model of the first level, in the order of the list. A model keeps its own
     /// wherever it goes.
-    order: Rc<[usize]>,
-    /// Where each one is in `order`, by its number.
-    shown: Vec<Option<usize>>,
+    tops: Vec<usize>,
+    /// The rows that are shown: those, each followed by what is unfolded under it.
+    lines: Rc<[Line]>,
+    /// Where each one is in `lines`, and the first one of each model that is under an object.
+    shown: HashMap<At, usize>,
+    first_under: HashMap<usize, usize>,
+    /// The key of each row that was under an object.
+    keys: HashMap<At, usize>,
     /// The categories the list is cut in, the numbers of the models when it is of variants, or the ranks
     /// of what corrects them, each with how many rows it has.
     groups: Vec<(usize, usize)>,
@@ -409,7 +449,7 @@ impl Rows {
     pub fn fade_exports(&mut self, most: usize, now: Instant) -> bool {
         self.stay();
         let under = self.under().into_iter();
-        let going = under.filter(|number| self.shown.get(*number).is_some_and(Option::is_some));
+        let going = under.filter(|number| self.index_of_number(*number).is_some());
         let going: Vec<usize> = going.collect();
         if going.len() > most {
             return false;
@@ -536,6 +576,7 @@ impl Rows {
         for (at, row) in self.list.iter().enumerate() {
             self.places[row.number] = at;
         }
+        self.link();
         let is_other = self.sort_exports();
         self.tell_apart();
         self.list_variants(None);
@@ -586,7 +627,7 @@ impl Rows {
             let mut all = named.get(&row.place.path).into_iter().flatten();
             let is_there = all.any(|it| row.place.variant.as_ref() == Some(&it.file));
             row.leaving = (!is_there).then(|| row.leaving.unwrap_or(now));
-            is_one |= !is_there && self.shown_variants.contains_key(&row.number);
+            is_one |= !is_there && self.shown.contains_key(&At::top(row.number));
         }
         is_one
     }
@@ -599,28 +640,125 @@ impl Rows {
     /// What the models of the folder `root` place themselves, by their paths, as far as it is known. The
     /// list follows it, and so does what places each one. It is only made again when this changes.
     pub fn set_placed(&mut self, root: &Path, placed: HashMap<PathBuf, Placing>) {
-        let mut users: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
         let (mut searched, mut placing) = (Vec::new(), Vec::new());
         for (user, all) in &placed {
             for one in all.placed.iter() {
-                if let Some(path) = &one.path {
-                    users.entry(root.join(path)).or_default().push(user.clone());
-                }
                 // A model that stays in its script is found by its name.
                 searched.push(one.path.clone().unwrap_or_else(|| one.name.clone().into()));
                 placing.push(user.clone());
             }
         }
-        for users in users.values_mut() {
-            users.sort_by_cached_key(|path| Place::of(path.clone()));
-            users.dedup();
-        }
         self.placed = placed;
-        self.users = users;
+        root.clone_into(&mut self.root);
+        self.link();
         self.placed_index = Index::new(searched);
         self.placing = placing;
         self.seek();
         self.leave_hidden();
+    }
+
+    /// Finds again which models of the list place which: to call when they are others.
+    fn link(&mut self) {
+        let mut links = Links::default();
+        for (path, placing) in &self.placed {
+            let Some(user) = self.number_at(path) else {
+                continue;
+            };
+            let pieces = placing.placed.iter().filter_map(|one| {
+                // One that stays in the script that places it is no model of the list.
+                let piece = self.number_at(&self.root.join(one.path.as_ref()?))?;
+                Some((piece, one.times))
+            });
+            let pieces: Vec<(usize, u32)> = pieces.collect();
+            for (piece, _) in &pieces {
+                links.users.entry(*piece).or_default().push(user);
+            }
+            if !pieces.is_empty() {
+                links.pieces.insert(user, pieces);
+            }
+        }
+        for users in links.users.values_mut() {
+            users.sort_by_key(|user| self.places[*user]);
+        }
+        self.links = links;
+    }
+
+    /// The number of a model that is in the list, or that left it.
+    fn number_at(&self, path: &Path) -> Option<usize> {
+        let there = self.find(path).map(|row| row.number);
+        there.or_else(|| self.left.get(path).copied())
+    }
+
+    /// The models of the folder that place this one, by name, as far as it is known.
+    fn placers(&self, model: usize) -> impl Iterator<Item = usize> + '_ {
+        let users = self.links.users.get(&model).into_iter().flatten();
+        users.copied().filter(move |user| self.is_there(*user))
+    }
+
+    /// What is under a model once it is unfolded, and how many times it places each. An export has no row:
+    /// it is under its script.
+    fn pieces(&self, model: usize) -> impl Iterator<Item = (usize, u32)> + '_ {
+        let pieces = self.links.pieces.get(&model).into_iter().flatten();
+        let pieces = pieces.copied().filter(move |(piece, _)| {
+            let row = self.list.get(self.places[*piece]);
+            row.is_some_and(|row| !row.is_export)
+        });
+        pieces.filter(move |_| self.is_there(model))
+    }
+
+    /// How many models are under this one once it is unfolded.
+    pub fn count_pieces(&self, model: usize) -> usize {
+        self.pieces(model).count()
+    }
+
+    /// Whether a model is in the folder, and not under its script.
+    fn is_there(&self, model: usize) -> bool {
+        let row = self.of_number(model);
+        row.is_some_and(|row| !row.is_lost && !row.is_export)
+    }
+
+    /// Whether a model of the list places another one.
+    pub fn has_pieces(&self) -> bool {
+        self.has_pieces
+    }
+
+    /// Whether a model is a script that is not known to place something or nothing.
+    fn is_unread(&self, row: &Row) -> bool {
+        row.is_script() && !self.placed.contains_key(&row.place.path)
+    }
+
+    /// Whether a model is a whole object: no other one is known to place it, or its script says that it
+    /// is one. One that is not read yet is among them, in case it says so.
+    fn is_object(&self, model: usize) -> bool {
+        let Some(row) = self.of_number(model) else {
+            return false;
+        };
+        let placing = self.placed.get(&row.place.path);
+        placing.is_some_and(|it| it.standalone)
+            || self.is_unread(row)
+            || self.placers(model).next().is_none()
+    }
+
+    /// Whether a model of this category places the model: it is a piece there, even when that one is a
+    /// piece of something else.
+    fn is_held_in(&self, model: usize, category: usize) -> bool {
+        let is_in = |user: usize| self.categories.get(user) == Some(&Some(category));
+        self.placers(model).any(is_in)
+    }
+
+    /// The models that place the one of a row, when the row says it: under an object, the other ones. For
+    /// a piece that is found, or that is in a category without its objects, all of them.
+    pub fn placed_in(&self, line: Line) -> Vec<&Row> {
+        let At { number, under } = line.at;
+        let is_apart = match &self.found {
+            Some(_) => !self.found_by_piece.contains(&number),
+            None => self.is_tree(),
+        };
+        if under.is_none() && (!is_apart || self.is_object(number)) {
+            return Vec::new();
+        }
+        let others = self.placers(number).filter(|user| Some(*user) != under);
+        others.filter_map(|user| self.of_number(user)).collect()
     }
 
     /// What a model places itself, when it is known.
@@ -628,40 +766,26 @@ impl Rows {
         self.placed.get(path)
     }
 
-    /// Whether a model is an assembly, as far as it is known: as its script says, or else when it places
-    /// another one.
-    fn is_assembly(&self, number: usize) -> bool {
-        let row = self.of_number(number);
-        let placed = row.and_then(|row| self.placed.get(&row.place.path));
-        placed.is_some_and(Placing::is_assembly)
-    }
-
-    /// Whether a model of the list is an assembly, found or not.
-    pub fn has_assembly(&self) -> bool {
-        let mut there = self
-            .list
-            .iter()
-            .filter(|row| !row.is_export && !row.is_lost);
-        there.any(|row| self.is_assembly(row.number) && !self.is_aside(row))
-    }
-
     /// The models of the folder that place this one, by name, as far as it is known.
     pub fn users_of(&self, path: &Path) -> Vec<&Row> {
-        let users = self.users.get(path).into_iter().flatten();
-        let rows = users.filter_map(|user| self.find(user));
-        rows.filter(|row| !row.is_lost && !row.is_export).collect()
+        let users = self.number_at(path).into_iter();
+        let users = users.flat_map(|model| self.placers(model));
+        users.filter_map(|user| self.of_number(user)).collect()
     }
 
     /// How many scripts of the folder are not known to place something or nothing: they were not read.
     pub fn unknown(&self) -> usize {
-        let there = self
-            .list
-            .iter()
-            .filter(|row| !row.is_lost && !row.is_export);
-        let scripts = there.filter(|row| row.is_script());
-        scripts
-            .filter(|row| !self.placed.contains_key(&row.place.path))
-            .count()
+        self.unread
+    }
+
+    /// How many models are in the list of the objects as long as they are not read.
+    pub fn awaited(&self) -> usize {
+        self.awaited
+    }
+
+    /// Whether the folder was said to have a script before the models came.
+    pub fn expects_scripts(&self) -> bool {
+        self.expected == Some(true)
     }
 
     /// The models that place what is looked for and are not among `found`, the best first, by their
@@ -755,7 +879,7 @@ impl Rows {
         self.variants_at = places.collect();
         self.variants = all;
         if let Some(on) = self.choice.on().filter(|on| self.of_number(*on).is_none()) {
-            let model = self.model_of(on);
+            let model = At::top(self.model_of(on));
             self.choice.choose(model, How::Alone, Vec::new);
         }
     }
@@ -787,11 +911,11 @@ impl Rows {
             && !self.gone.contains_key(&on)
         {
             // Its variant goes with it, unless it is known to stay.
-            self.choice.choose(on, How::Alone, Vec::new);
+            self.choice.choose(self.row_of(on), How::Alone, Vec::new);
         }
         if self.choice.count() > 1 {
-            let sight = self.order.iter().copied();
-            let sight: Vec<usize> = sight.filter(|one| !out.contains(one)).collect();
+            let mut sight = self.sight();
+            sight.retain(|row| !out.contains(&row.number));
             self.choice.keep(&sight);
         }
         if let Some(on) = self.choice.on().filter(|on| out.contains(on)) {
@@ -1006,8 +1130,19 @@ impl Rows {
     /// What is out of sight is not chosen any more: nothing is changed there.
     fn leave_hidden(&mut self) {
         if self.choice.count() > 1 {
-            self.choice.keep(&self.order);
+            self.choice.keep(&self.sight());
         }
+    }
+
+    /// The rows of the list, in its order.
+    fn sight(&self) -> Vec<At> {
+        self.lines.iter().map(|line| line.at).collect()
+    }
+
+    /// The row of the keys when they are on this model, or the one it has alone.
+    fn row_of(&self, model: usize) -> At {
+        let on = self.choice.row().filter(|row| row.number == model);
+        on.unwrap_or(At::top(model))
     }
 
     /// Looks for the words.
@@ -1017,10 +1152,15 @@ impl Rows {
         if self.query.is_some() {
             self.searches += 1;
         }
-        self.found = self.query.as_ref().map(|query| {
-            // Then those that place what is looked for.
-            let mut found = self.index.numbers(query);
+        let found = self.query.as_ref().map(|query| {
+            let found = self.index.numbers(query);
             let placing = self.placing_found(query, &found);
+            (found, placing)
+        });
+        self.found_by_piece.clear();
+        self.found = found.map(|(mut found, placing)| {
+            // Then those that place what is looked for.
+            self.found_by_piece.extend(&placing);
             found.extend(placing);
             found
         });
@@ -1046,6 +1186,12 @@ impl Rows {
     /// Puts in the list what it is about, and counts the rest.
     fn fill(&mut self) {
         self.part_files();
+        let mut users = self.links.pieces.keys();
+        self.has_pieces = users.any(|user| self.pieces(*user).next().is_some());
+        let there = self.list.iter();
+        let there = there.filter(|row| !row.is_lost && !row.is_export);
+        self.unread = there.filter(|row| self.is_unread(row)).count();
+        let is_searched = self.found.is_some();
         let is_filed = self.kinds > 0;
         let mut counts = Counts {
             categories: vec![0; self.kinds],
@@ -1065,27 +1211,33 @@ impl Rows {
             let is_favourite = !is_aside && self.are_favourites(&[number]);
             counts.favourites += usize::from(is_favourite);
             let is_shapeless = self.shapeless.contains(&number);
-            let is_assembly = !is_aside && !is_shapeless && self.is_assembly(number);
-            counts.assemblies += usize::from(is_assembly);
             let is_corrected = !is_shapeless && self.corrected.contains_key(&number);
             counts.corrected += usize::from(is_corrected);
+            // What is found is flat, and is looked for everywhere.
+            let is_first = is_searched || self.is_object(number);
+            let is_object = !is_shapeless && !is_aside && is_first;
+            counts.objects += usize::from(is_object);
+            // One that a model of its category places is not whole there.
+            let is_in_its = !is_shapeless
+                && !is_aside
+                && category.is_some_and(|at| is_first || !self.is_held_in(number, at));
             if is_shapeless {
                 counts.shapeless += 1;
             } else if is_aside {
                 counts.files += usize::from(self.are_apart());
             } else {
                 counts.models += 1;
-                if let Some(category) = category {
+                if let Some(category) = category.filter(|_| is_in_its) {
                     counts.categories[category] += 1;
                 }
             }
             let is_in = match self.part {
                 Part::Models => !is_shapeless && !is_aside,
                 Part::Favourites => is_favourite,
-                Part::Assemblies => is_assembly,
+                Part::Objects => is_object,
                 Part::Corrected => is_corrected,
                 Part::Variants => false,
-                Part::Category(at) => !is_shapeless && !is_aside && category == Some(at),
+                Part::Category(at) => is_in_its && category == Some(at),
                 Part::Files => !is_shapeless && is_aside && self.are_apart(),
                 Part::Shapeless => is_shapeless,
             };
@@ -1093,7 +1245,6 @@ impl Rows {
                 order.push(number);
             }
         }
-        let is_searched = self.found.is_some();
         for number in &self.found_variants {
             let model = self.model_of(*number);
             let category = self.categories.get(model).copied().flatten();
@@ -1107,15 +1258,14 @@ impl Rows {
             let is_aside = self.of_number(model).is_some_and(|row| self.is_aside(row));
             let is_favourite = !is_aside && self.are_favourites(&[model]);
             let is_shapeless = self.shapeless.contains(&model);
-            let is_assembly = !is_aside && !is_shapeless && self.is_assembly(model);
             // Those that are found are with the models, after them.
             if is_searched {
                 counts.favourites += usize::from(is_favourite);
-                counts.assemblies += usize::from(is_assembly);
                 if is_aside {
                     counts.files += usize::from(!is_shapeless && self.are_apart());
                 } else if !is_shapeless {
                     counts.models += 1;
+                    counts.objects += 1;
                     if let Some(category) = category {
                         counts.categories[category] += 1;
                     }
@@ -1123,9 +1273,8 @@ impl Rows {
             }
             let is_in = match self.part {
                 Part::Variants => true,
-                Part::Models => !is_shapeless && !is_aside,
+                Part::Models | Part::Objects => !is_shapeless && !is_aside,
                 Part::Favourites => is_favourite,
-                Part::Assemblies => is_assembly,
                 Part::Category(at) => !is_shapeless && !is_aside && category == Some(at),
                 Part::Files => !is_shapeless && is_aside && self.are_apart(),
                 Part::Shapeless | Part::Corrected => false,
@@ -1135,10 +1284,7 @@ impl Rows {
             }
         }
         self.groups.clear();
-        let is_cut = matches!(
-            self.part,
-            Part::Models | Part::Favourites | Part::Assemblies
-        );
+        let is_cut = matches!(self.part, Part::Models | Part::Favourites);
         if is_filed && self.found.is_none() && is_cut {
             // By name in each.
             order.sort_by_key(|number| self.categories[*number]);
@@ -1162,17 +1308,125 @@ impl Rows {
                 .map(|group| (rank(&group[0]), group.len()));
             self.groups = groups.collect();
         }
-        self.shown = vec![None; self.places.len()];
-        self.shown_variants.clear();
-        for (index, number) in order.iter().enumerate() {
-            if *number < VARIANTS {
-                self.shown[*number] = Some(index);
-            } else {
-                self.shown_variants.insert(*number, index);
+        let is_awaited = |number: &&usize| {
+            let row = self.of_number(**number);
+            row.is_some_and(|row| self.is_unread(row))
+        };
+        self.awaited = match self.is_tree() {
+            true => order.iter().filter(is_awaited).count(),
+            false => 0,
+        };
+        self.tops = order;
+        self.counts = counts;
+        self.lay();
+    }
+
+    /// Whether the rows of the list hold others. What is found is flat.
+    pub fn is_tree(&self) -> bool {
+        let holds = match self.part {
+            Part::Objects => true,
+            Part::Category(_) => self.has_pieces,
+            _ => false,
+        };
+        holds && self.found.is_none()
+    }
+
+    /// Puts the rows of the list one after the other. What is chosen stays in view: the first object that
+    /// places it is unfolded when it has no row of its own.
+    fn lay(&mut self) {
+        self.lay_out();
+        if let Some(object) = self.folded_over_chosen() {
+            self.unfolded.insert(object);
+            self.lay_out();
+        }
+    }
+
+    fn folded_over_chosen(&self) -> Option<PathBuf> {
+        let on = self.choice.on().filter(|_| self.is_tree())?;
+        if self.index_of_number(on).is_some() {
+            return None;
+        }
+        let is_shown = |user: &usize| self.shown.contains_key(&At::top(*user));
+        let object = self.placers(on).find(is_shown)?;
+        self.of_number(object).map(|row| row.place.path.clone())
+    }
+
+    fn lay_out(&mut self) {
+        let is_tree = self.is_tree();
+        let tops = mem::take(&mut self.tops);
+        let mut lines = Vec::with_capacity(tops.len());
+        for object in &tops {
+            let pieces: Vec<(usize, u32)> = match is_tree {
+                true => self.pieces(*object).collect(),
+                false => Vec::new(),
+            };
+            let path = self.of_number(*object).map(|row| &row.place.path);
+            let is_unfolded =
+                !pieces.is_empty() && path.is_some_and(|path| self.unfolded.contains(path));
+            lines.push(Line {
+                at: At::top(*object),
+                key: *object,
+                unfolded: (!pieces.is_empty()).then_some(is_unfolded),
+                times: 1,
+                is_last: false,
+            });
+            if !is_unfolded {
+                continue;
+            }
+            let count = pieces.len();
+            for (rank, (piece, times)) in pieces.into_iter().enumerate() {
+                let at = At {
+                    number: piece,
+                    under: Some(*object),
+                };
+                let next = PIECES + self.keys.len();
+                lines.push(Line {
+                    at,
+                    key: *self.keys.entry(at).or_insert(next),
+                    unfolded: None,
+                    times,
+                    is_last: rank + 1 == count,
+                });
             }
         }
-        self.order = order.into();
-        self.counts = counts;
+        self.tops = tops;
+        self.shown.clear();
+        self.first_under.clear();
+        for (index, line) in lines.iter().enumerate() {
+            self.shown.insert(line.at, index);
+            if line.at.under.is_some() {
+                self.first_under.entry(line.at.number).or_insert(index);
+            }
+        }
+        self.lines = lines.into();
+    }
+
+    /// Unfolds an object, or folds it: when the keys are on one of its pieces, it is then chosen.
+    pub fn fold(&mut self, object: usize, is_unfolded: bool) {
+        let Some(path) = self.of_number(object).map(|row| row.place.path.clone()) else {
+            return;
+        };
+        if is_unfolded {
+            self.unfolded.insert(path);
+        } else {
+            let on = self.chosen_index().and_then(|index| self.lines.get(index));
+            if on.is_some_and(|line| line.at.under == Some(object)) {
+                self.choice.choose(At::top(object), How::Alone, Vec::new);
+            }
+            self.unfolded.remove(&path);
+        }
+        self.lay();
+        self.leave_hidden();
+    }
+
+    /// The objects that were unfolded, there or not.
+    pub fn set_unfolded(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        self.unfolded = paths.into_iter().collect();
+        self.lay();
+    }
+
+    pub fn unfolded(&self) -> &BTreeSet<PathBuf> {
+        &self.unfolded
     }
 
     pub fn text(&self) -> &str {
@@ -1213,9 +1467,15 @@ impl Rows {
         counted.collect()
     }
 
-    /// How many models are in the list.
+    /// How many rows are in the list.
     pub fn len(&self) -> usize {
-        self.order.len()
+        self.lines.len()
+    }
+
+    /// The numbers of the models of the first level, in the order of the list: what is unfolded under them
+    /// is not counted.
+    pub fn tops(&self) -> &[usize] {
+        &self.tops
     }
 
     /// How many there are, in the list or not, but for the exports.
@@ -1240,7 +1500,11 @@ impl Rows {
     }
 
     pub fn get(&self, index: usize) -> Option<&Row> {
-        self.of_number(*self.order.get(index)?)
+        self.of_number(self.lines.get(index)?.at.number)
+    }
+
+    pub fn line(&self, index: usize) -> Option<Line> {
+        self.lines.get(index).copied()
     }
 
     pub fn of_number(&self, number: usize) -> Option<&Row> {
@@ -1253,18 +1517,34 @@ impl Rows {
         }
     }
 
-    /// The number of each model of the list, in its order.
-    pub fn order(&self) -> Rc<[usize]> {
-        self.order.clone()
+    /// The rows of the list, in its order.
+    pub fn lines(&self) -> Rc<[Line]> {
+        self.lines.clone()
     }
 
-    /// None when it is not in the list.
+    /// None when it is not in the list. The first row of a model that is under objects only.
     pub fn index_of(&self, place: &Place) -> Option<usize> {
-        let number = self.number_of(place)?;
-        match number < VARIANTS {
-            true => self.shown[number],
-            false => self.shown_variants.get(&number).copied(),
-        }
+        self.index_of_number(self.number_of(place)?)
+    }
+
+    fn index_of_number(&self, number: usize) -> Option<usize> {
+        let top = self.shown.get(&At::top(number));
+        top.or_else(|| self.first_under.get(&number)).copied()
+    }
+
+    /// What tells the element of a row from the others. None when its model left.
+    pub fn id_of(&self, row: At) -> Option<String> {
+        let id = self.of_number(row.number)?.id();
+        let Some(object) = row.under.and_then(|object| self.of_number(object)) else {
+            return Some(id);
+        };
+        Some(format!("{id}-in-{}", object.place.path.to_string_lossy()))
+    }
+
+    /// Where a row is now, or else another one of its model.
+    pub fn index_at(&self, row: At) -> Option<usize> {
+        let same = self.shown.get(&row).copied();
+        same.or_else(|| self.index_of_number(row.number))
     }
 
     /// Where it is among all the models.
@@ -1355,7 +1635,7 @@ impl Rows {
     }
 
     pub fn chosen_index(&self) -> Option<usize> {
-        self.index_of(self.chosen()?)
+        self.index_at(self.choice.row()?)
     }
 
     pub fn mark(&self, place: &Place) -> Option<Mark> {
@@ -1373,18 +1653,23 @@ impl Rows {
 
     /// Whether the keys are on another one.
     pub fn choose(&mut self, index: usize, how: How) -> bool {
-        let Some(number) = self.get(index).map(|row| row.number) else {
+        let Some(row) = self.lines.get(index).map(|line| line.at) else {
             return false;
         };
-        self.change(|rows, choice| choice.choose(number, how, || rows.order.to_vec()))
+        self.change(|rows, choice| choice.choose(row, how, || rows.sight()))
     }
 
-    /// Chooses a model alone, also when it is not found. Whether there is one.
+    /// Chooses a model alone, also when it is not found. Whether there is one. Its object is unfolded when
+    /// it is folded under one.
     pub fn choose_path(&mut self, path: &Path) -> bool {
         let Some(number) = self.find(path).map(|row| row.number) else {
             return false;
         };
-        self.change(|_, choice| choice.choose(number, How::Alone, Vec::new));
+        let row = self.row_of(number);
+        self.change(|_, choice| choice.choose(row, How::Alone, Vec::new));
+        if self.is_tree() && self.chosen_index().is_none() {
+            self.lay();
+        }
         true
     }
 
@@ -1392,7 +1677,10 @@ impl Rows {
     /// when several are chosen.
     pub fn choose_place(&mut self, place: &Place) -> bool {
         match self.number_of(place).filter(|_| self.choice.count() < 2) {
-            Some(number) => self.change(|_, choice| choice.choose(number, How::Alone, Vec::new)),
+            Some(number) => {
+                let row = self.row_of(number);
+                self.change(|_, choice| choice.choose(row, How::Alone, Vec::new))
+            }
             None => false,
         }
     }
@@ -1410,7 +1698,7 @@ impl Rows {
             && self.change(|rows, choice| {
                 *choice = before.clone();
                 if choice.count() > 1 {
-                    choice.keep(&rows.order);
+                    choice.keep(&rows.sight());
                 }
             })
     }
@@ -1423,8 +1711,9 @@ impl Rows {
     /// Chooses all that is in the list. Whether the keys are on another one.
     pub fn choose_all(&mut self) -> bool {
         self.change(|rows, choice| {
-            let is_there = |one: &usize| rows.of_number(*one).is_some_and(|row| !row.is_lost);
-            let sight: Vec<usize> = rows.order.iter().copied().filter(is_there).collect();
+            let is_lost = |row: &At| rows.of_number(row.number).is_none_or(|row| row.is_lost);
+            let mut sight = rows.sight();
+            sight.retain(|row| !is_lost(row));
             choice.choose_all(&sight);
         })
     }
@@ -1442,3 +1731,6 @@ impl Rows {
         self.choice.on() != before
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,4 +1,4 @@
-//! The column at the left of the list: every model, the favourites, the assemblies, those whose size is
+//! The column at the left of the list: the objects, every model, the favourites, those whose size is
 //! corrected, the variants, the checks, the categories with their counts, then the files that are no
 //! models and those that have no shape. One of them is chosen, and the list is about it. The categories are
 //! changed here: they take the models that are dropped on them, go one into another, and are renamed in
@@ -38,8 +38,8 @@ const GAP: f32 = 12.0;
 const PLACE: f32 = 36.0;
 
 const NEW: &str = "New category";
+const OBJECTS: &str = "Objects";
 const FAVOURITES: &str = "Favourites";
-const ASSEMBLIES: &str = "Assemblies";
 const FILES: &str = "Files";
 const ANIMATIONS: &str = "Animations";
 const VARIANTS: &str = "Variants";
@@ -49,11 +49,11 @@ const CORRECTED: &str = "Corrected";
 /// What can be chosen in the column. Those that are no categories have their own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Entry {
+    /// The models that no other one places, with what they are made of under them.
+    Objects,
     #[default]
     All,
     Favourites,
-    /// The models that place others.
-    Assemblies,
     /// Those whose size the project corrects, by what corrects them.
     Corrected,
     /// Those of every model, together by model.
@@ -66,6 +66,20 @@ pub enum Entry {
     Files,
     /// The files without a shape. The same.
     Animations,
+}
+
+impl Entry {
+    /// Those that are no category, by the word that is kept of each. The checks are not: they are done
+    /// when they are asked for.
+    const WORDS: [(Self, &'static str); 7] = [
+        (Self::Objects, "objects"),
+        (Self::All, "all"),
+        (Self::Favourites, "favourites"),
+        (Self::Corrected, "corrected"),
+        (Self::Variants, "variants"),
+        (Self::Files, "files"),
+        (Self::Animations, "animations"),
+    ];
 }
 
 /// Models that are carried, by their numbers.
@@ -101,6 +115,9 @@ pub struct Column {
     chosen: Entry,
     /// The category to choose once they are known.
     awaited: Option<String>,
+    /// The entry to choose once it has something: the one the folder was left on, or the objects the
+    /// first time. None once one is chosen.
+    pub(super) coming: Option<Entry>,
     naming: Option<Naming>,
     lines: Listing<Line>,
     /// The one that was opened last: what it offers is of one category.
@@ -118,6 +135,7 @@ impl Column {
             scroll: ScrollHandle::new(),
             chosen: Entry::All,
             awaited: None,
+            coming: Some(Entry::Objects),
             naming: None,
             lines: Listing::default().at_rest(),
             menu: None,
@@ -130,6 +148,7 @@ impl Column {
     pub fn leave(&mut self) {
         self.chosen = Entry::All;
         self.awaited = None;
+        self.coming = Some(Entry::Objects);
         self.naming = None;
         self.left.clear();
     }
@@ -152,9 +171,9 @@ impl Library {
     pub fn chosen_category(&self) -> Option<&str> {
         match self.column.chosen {
             Entry::Category(id) => self.filing.shelf.get(id).map(|kind| kind.name.as_str()),
-            Entry::All
+            Entry::Objects
+            | Entry::All
             | Entry::Favourites
-            | Entry::Assemblies
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
@@ -174,11 +193,80 @@ impl Library {
         self.column.awaited = name.filter(|_| !self.filing.is_known());
     }
 
+    /// The entry of this word is chosen once it has something, or the objects when there is none: it is
+    /// the first time, or an earlier version kept nothing of it.
+    pub(super) fn await_entry(&mut self, word: Option<&str>) {
+        let mut entries = Entry::WORDS.into_iter();
+        let entry = entries.find(|(_, its)| Some(*its) == word);
+        self.column.coming = Some(entry.map_or(Entry::Objects, |(entry, _)| entry));
+    }
+
+    /// The word to keep of what the list is about. None for a category, and for every model as long as
+    /// there are no objects to choose instead.
+    pub(super) fn entry_word(&self) -> Option<&'static str> {
+        let entry = self.column.coming.unwrap_or(self.column.chosen);
+        if self.column.awaited.is_some() || entry == Entry::All && !self.has_objects() {
+            return None;
+        }
+        let mut entries = Entry::WORDS.into_iter();
+        entries.find(|(its, _)| *its == entry).map(|(_, word)| word)
+    }
+
+    /// Whether the objects are others than all the models, or may be: as long as a script is to be read.
+    pub(super) fn has_objects(&self) -> bool {
+        let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
+        let is_coming = !is_whole && self.rows.expects_scripts();
+        // Without pictures nothing says what a script places.
+        let may_read = self.pictures.is_some();
+        self.rows.has_pieces() || may_read && (is_coming || self.rows.unknown() > 0)
+    }
+
+    /// Goes to the entry that is awaited once it has something. Not when someone went elsewhere, or
+    /// scrolled, meanwhile.
+    fn follow_coming(&mut self, cx: &mut Context<Self>) {
+        let Some(entry) = self.column.coming else {
+            return;
+        };
+        let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
+        let is_there = match entry {
+            Entry::Objects => self.has_objects(),
+            Entry::Favourites => self.rows.has_favourite(),
+            Entry::Corrected => self.rows.has_corrected(),
+            Entry::Variants => self.rows.has_variant(),
+            Entry::Files => self.rows.files().next().is_some(),
+            Entry::Animations => self.rows.counts().shapeless > 0,
+            Entry::All | Entry::Category(_) | Entry::Checks => true,
+        };
+        if is_there && self.is_untouched() {
+            self.look_in_as_left(entry, cx);
+        } else if !self.is_untouched() || is_whole && entry == Entry::Objects {
+            self.column.coming = None;
+        }
+    }
+
+    /// What was looked at last among the files is the export of a script now, and that script is
+    /// chosen: the list is where it is, and not about the files that are left.
+    pub(super) fn leave_the_files(&mut self, cx: &mut Context<Self>) {
+        if self.column.chosen == Entry::Files {
+            self.look_in_as_left(Entry::All, cx);
+            self.column.coming = Some(Entry::Objects);
+        } else if self.column.coming == Some(Entry::Files) {
+            self.column.coming = Some(Entry::Objects);
+        }
+    }
+
+    /// The list is about this, and still goes where it was when the folder was left.
+    fn look_in_as_left(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        let (first, is_brought) = (self.back.first.take(), self.back.is_brought);
+        self.look_in(entry, cx);
+        self.back.first = first;
+        self.back.is_brought = is_brought;
+    }
+
     /// What the list is about, but for every model.
     pub(super) fn chosen_name(&self) -> Option<&str> {
         match self.column.chosen {
             Entry::Favourites => Some(FAVOURITES),
-            Entry::Assemblies => Some(ASSEMBLIES),
             Entry::Corrected => Some(CORRECTED),
             Entry::Variants => Some(VARIANTS),
             Entry::Checks => Some(CHECKS),
@@ -191,6 +279,7 @@ impl Library {
     /// The list is about this now. It comes back where it was left.
     pub(super) fn look_in(&mut self, entry: Entry, cx: &mut Context<Self>) {
         self.column.awaited = None;
+        self.column.coming = None;
         if self.column.chosen == entry {
             return;
         }
@@ -221,9 +310,9 @@ impl Library {
 
     fn part(&self) -> Part {
         match self.column.chosen {
+            Entry::Objects => Part::Objects,
             Entry::All | Entry::Checks => Part::Models,
             Entry::Favourites => Part::Favourites,
-            Entry::Assemblies => Part::Assemblies,
             Entry::Corrected => Part::Corrected,
             Entry::Variants => Part::Variants,
             Entry::Files => Part::Files,
@@ -264,20 +353,22 @@ impl Library {
             self.list.bring_chosen_back();
         }
         let is_on_a_file = self.rows.is_on_a_file();
+        // A file was the last one that was looked at, before the folder was opened again.
+        let is_free = self.column.awaited.is_none() && !self.is_used;
+        let is_back_on_a_file = is_free && self.back.is_brought && is_on_a_file;
         let shelf = &self.filing.shelf;
         let is_empty = match self.column.chosen {
             Entry::Files => self.rows.files().next().is_none(),
             Entry::Favourites => !self.rows.has_favourite(),
-            Entry::Assemblies => !self.rows.has_assembly(),
+            // A file that an object places is under it.
+            Entry::Objects => {
+                !self.has_objects() || is_back_on_a_file && self.rows.chosen_index().is_none()
+            }
             // A script that is started there is on its way.
             Entry::Category(id) if self.rows.are_apart() && self.starting.fresh.is_none() => shelf
                 .index_of(id)
                 .is_some_and(|at| !self.rows.has_model_in(at)),
-            // A file was the last one that was looked at, before the folder was opened again.
-            Entry::All => {
-                let is_free = self.column.awaited.is_none() && !self.is_used;
-                is_free && self.back.is_brought && is_on_a_file
-            }
+            Entry::All => is_back_on_a_file,
             Entry::Category(_)
             | Entry::Corrected
             | Entry::Variants
@@ -285,15 +376,14 @@ impl Library {
             | Entry::Animations => false,
         };
         if is_empty {
-            let first = self.back.first.take();
             let to = if is_on_a_file {
                 Entry::Files
             } else {
                 Entry::All
             };
-            self.look_in(to, cx);
-            self.back.first = first;
+            self.look_in_as_left(to, cx);
         }
+        self.follow_coming(cx);
     }
 
     /// The categories are others, or have other models.
@@ -314,11 +404,12 @@ impl Library {
         }
         let (of, kinds, part) = (shelf.of().to_vec(), shelf.list().len(), self.part());
         let entry = self.column.chosen;
-        let (order, is_first) = (self.rows.order(), self.rows.counts().categories.is_empty());
+        let is_first = self.rows.counts().categories.is_empty();
+        let before = self.rows.tops().to_vec();
         self.relist(cx, |rows| rows.file(&of, kinds, part));
         if is_gone {
             self.list.back_to_the_top();
-        } else if self.column.chosen == entry && !is_first && !is_kept(&order, &self.rows.order()) {
+        } else if self.column.chosen == entry && !is_first && !is_kept(&before, self.rows.tops()) {
             // A model that goes elsewhere does not take the list with it. When others only come
             // between, what is looked at stays in its place.
             self.list.stay();
@@ -366,13 +457,6 @@ impl Library {
     /// The list is about every model once there is no favourite any more.
     pub(super) fn leave_no_favourite(&mut self, cx: &mut Context<Self>) {
         if self.column.chosen == Entry::Favourites && !self.rows.has_favourite() {
-            self.look_in(Entry::All, cx);
-        }
-    }
-
-    /// The same once nothing that is known places another model any more.
-    pub(super) fn leave_no_assembly(&mut self, cx: &mut Context<Self>) {
-        if self.column.chosen == Entry::Assemblies && !self.rows.has_assembly() {
             self.look_in(Entry::All, cx);
         }
     }
@@ -460,7 +544,9 @@ impl Library {
             return false;
         }
         match pressed.key.as_str() {
-            "escape" if self.column.chosen != Entry::All => self.look_in(Entry::All, cx),
+            "escape" if !matches!(self.column.chosen, Entry::All | Entry::Objects) => {
+                self.look_in(Entry::All, cx);
+            }
             "enter" | "escape" => window.focus(&self.list.focus, cx),
             "menu" => self.open_menu_of_chosen(window, cx),
             "f10" if held.shift => self.open_menu_of_chosen(window, cx),
@@ -502,8 +588,8 @@ impl Library {
                 Some(menu) => menu,
                 None => return,
             },
-            Entry::Favourites
-            | Entry::Assemblies
+            Entry::Objects
+            | Entry::Favourites
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
@@ -565,14 +651,15 @@ impl Library {
             (key.to_owned(), gap)
         };
         // Other entries that are no categories come here.
-        let mut lines = vec![("all".to_owned(), line(Entry::All, "All", counts.models))];
+        let mut lines = Vec::new();
+        if self.has_objects() || self.column.chosen == Entry::Objects {
+            let objects = line(Entry::Objects, OBJECTS, counts.objects);
+            lines.push(("objects".to_owned(), objects));
+        }
+        lines.push(("all".to_owned(), line(Entry::All, "All", counts.models)));
         if counts.favourites > 0 || self.column.chosen == Entry::Favourites {
             let favourites = line(Entry::Favourites, FAVOURITES, counts.favourites);
             lines.push(("favourites".to_owned(), favourites));
-        }
-        if counts.assemblies > 0 || self.column.chosen == Entry::Assemblies {
-            let assemblies = line(Entry::Assemblies, ASSEMBLIES, counts.assemblies);
-            lines.push(("assemblies".to_owned(), assemblies));
         }
         if counts.corrected > 0 || self.column.chosen == Entry::Corrected {
             let corrected = line(Entry::Corrected, CORRECTED, counts.corrected);
@@ -731,15 +818,21 @@ impl Library {
             return div().h(px(GAP)).into_any_element();
         };
         let (id, glyph) = match entry {
-            Entry::All => ("column-all".to_owned(), Some("layout-grid")),
-            Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
-            Entry::Assemblies => ("column-assemblies".to_owned(), Some("component")),
-            Entry::Corrected => ("column-corrected".to_owned(), Some("scaling")),
-            Entry::Variants => ("column-variants".to_owned(), Some("bookmark")),
-            Entry::Checks => ("column-checks".to_owned(), Some("list-checks")),
+            Entry::Objects => ("column-objects".to_owned(), Some(Icon::Lucide("package"))),
+            Entry::All => ("column-all".to_owned(), Some(Icon::Lucide("layout-grid"))),
+            Entry::Favourites => ("column-favourites".to_owned(), Some(Icon::Lucide("star"))),
+            Entry::Corrected => ("column-corrected".to_owned(), Some(Icon::Lucide("scaling"))),
+            Entry::Variants => ("column-variants".to_owned(), Some(Icon::Lucide("bookmark"))),
+            Entry::Checks => (
+                "column-checks".to_owned(),
+                Some(Icon::Lucide("list-checks")),
+            ),
             Entry::Category(id) => (format!("column-{id}"), None),
-            Entry::Files => ("column-files".to_owned(), Some("box")),
-            Entry::Animations => ("column-animations".to_owned(), Some("clapperboard")),
+            Entry::Files => ("column-files".to_owned(), Some(Icon::Lucide("box"))),
+            Entry::Animations => (
+                "column-animations".to_owned(),
+                Some(Icon::Lucide("clapperboard")),
+            ),
         };
         let count = match entry {
             // Nothing is known before the first check.
@@ -752,7 +845,7 @@ impl Library {
             .trailing(div().opacity(counted).child(meta(count, cx)))
             .on_click(cx.listener(move |this, _, _, cx| this.look_in(entry, cx)));
         let row = match glyph {
-            Some(glyph) => row.leading(mark(Icon::Lucide(glyph), cx)),
+            Some(glyph) => row.leading(mark(glyph, cx)),
             None => row,
         };
         let kind = match entry {
@@ -764,7 +857,7 @@ impl Library {
                 let around = div().on_mouse_down(MouseButton::Right, open);
                 return around.child(row).into_any_element();
             }
-            Entry::Assemblies
+            Entry::Objects
             | Entry::Corrected
             | Entry::Variants
             | Entry::Checks

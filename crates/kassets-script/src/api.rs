@@ -512,6 +512,12 @@ pub const FUNCTIONS: &[Function] = &[
                 "An asset draws and places no other model, an assembly places others and draws nothing: what it is not is an error",
             ),
             or(
+                "standalone",
+                Kind::Switch,
+                Without::Says("false"),
+                "true says that the model is of use alone though others place it, as a chair that is also in a room: nothing that is made changes",
+            ),
+            or(
                 "motions",
                 Kind::Motions,
                 Without::Says("none"),
