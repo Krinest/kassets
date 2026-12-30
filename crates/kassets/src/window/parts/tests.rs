@@ -1,6 +1,7 @@
 use kassets_core::changes::Given;
+use kassets_core::declared::SettingKind;
 use kassets_core::facts::{MaterialFacts, PartFacts, Roles, SourceFacts};
-use kassets_core::made_of::PartKind;
+use kassets_core::made_of::{MadeValue, PartKind};
 use kassets_core::solids::Detail;
 
 use super::*;
@@ -487,6 +488,37 @@ fn the_label_of_the_single_root_has_no_row() {
     assert!(parts.tree.has_labels());
 }
 
+/// What a model was given over a script that says 1 and false, and that reads it.
+fn made_with(given: &[(String, Given)]) -> Arc<MadeWith> {
+    let settings = given.iter().map(|(name, value)| {
+        let (kind, written) = match value {
+            Given::Number(_) => {
+                let kind = SettingKind::Length { min: 0.0, max: 9.0 };
+                (kind, Given::Number(1.0))
+            }
+            _ => (SettingKind::Switch, Given::Switch(false)),
+        };
+        Setting {
+            name: name.clone(),
+            kind,
+            written,
+            group: None,
+            note: None,
+            colours: Default::default(),
+        }
+    });
+    let values = given.iter().map(|(_, value)| MadeValue {
+        value: value.clone(),
+        is_read: true,
+        from: ValueFrom::Given,
+        over: None,
+    });
+    Arc::new(MadeWith {
+        settings: settings.collect(),
+        values: values.collect(),
+    })
+}
+
 /// A row of so many lamps, which the street makes itself, and a stool of another script that has one too.
 fn street(lamps: usize) -> Arc<Tree> {
     street_and(lamps, &[])
@@ -533,10 +565,10 @@ fn street_and(lamps: usize, more: &[(&str, &[&str], Option<usize>)]) -> Arc<Tree
             line,
             variant: None,
             file: None,
+            made_with: made_with(&settings),
             settings,
             by: (at > 0).then_some(0),
             occurrences: count(at),
-            made_with: Arc::default(),
             detail: Detail::Fine,
         };
     let given = vec![

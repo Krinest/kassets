@@ -212,13 +212,14 @@ impl ModelView {
 
     /// Opens the script of the occurrence that is chosen, and tries on it the values it was placed with.
     pub(super) fn open_placed(&mut self, cx: &mut Context<Self>) {
-        let (Some(source), Some(folder)) = (self.parts.source(), &self.folder) else {
+        let (parts, folder) = (&self.parts, &self.folder);
+        let (Some(source), Some(with), Some(folder)) = (parts.source(), parts.made_with(), folder)
+        else {
             return;
         };
         if source.line.is_some() || source.is_file {
             return;
         }
-        let with = &source.made_with;
         let has_variant = source.variant.is_some();
         let values = with.settings.iter().zip(&with.values);
         let values = values.map(|(setting, made)| {

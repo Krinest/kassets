@@ -323,6 +323,20 @@ pub fn given(source: &SourceFacts) -> String {
     variant.chain(settings).collect::<Vec<_>>().join(", ")
 }
 
+/// What makes a model another one than its script, on one line: its variant, then the settings that
+/// differ, and the detail when it is `light`.
+pub fn differing(source: &SourceFacts) -> String {
+    let variant = source.variant.iter().map(|it| format!("variant {it}"));
+    let settings = source.made_with.differing();
+    let settings = settings.map(|(setting, value)| {
+        let value = setting.kind.on_grid(value);
+        format!("{} = {value}", setting.name)
+    });
+    let light = (source.detail == Detail::Light).then(|| "detail = light".to_owned());
+    let all = variant.chain(settings).chain(light);
+    all.collect::<Vec<_>>().join(", ")
+}
+
 /// What a model was not given, on one line: each other setting of its script with its value, `(variant)`
 /// after one that its variant gives. The first ones only: a script may have a thousand. Then the detail,
 /// when it is `light`.
