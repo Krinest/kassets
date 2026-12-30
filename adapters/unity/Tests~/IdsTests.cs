@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace Kassets.Tests
 {
@@ -63,6 +65,47 @@ namespace Kassets.Tests
             Check.Equal("lamp 3", Names.Free("lamp", taken.Contains), "the next free one");
             Check.Equal("gate", Names.Free("gate", taken.Contains), "a free one");
             Check.Equal("a_b", Names.File("a/b"), "a name that is a file name");
+        }
+
+        public static void a_name_is_taken_whatever_its_case()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "kassets-names-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                File.WriteAllText(Path.Combine(folder, "Steel.mat"), "");
+                Check.That(Names.Taken(folder, "steel.mat"), "the same name in another case");
+                Check.That(!Names.Taken(folder, "steel 2.mat"), "another name");
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        public static void a_name_is_one_that_every_system_takes()
+        {
+            Check.Equal("_CON", Names.File("CON"), "a device of Windows");
+            Check.Equal("_com1.old", Names.File("com1.old"), "a device of Windows, with an extension");
+            Check.Equal("console", Names.File("console"), "a name that begins as one");
+            Check.Equal("_lamp", Names.File(".lamp"), "a file that Unity does not see");
+            Check.Equal("_", Names.File(".."), "a name of points");
+            Check.Equal(new string('a', Names.MaxBytes), Names.File(new string('a', 1000)), "a long name");
+            Check.Equal(new string('\u00e9', Names.MaxBytes / 2), Names.File(new string('\u00e9', 1000)), "a long name, counted in bytes");
+        }
+
+        public static void a_mesh_is_found_from_the_root_of_the_model()
+        {
+            Check.Equal("", Names.UnderRoot("lamp"), "the root itself");
+            Check.Equal("post", Names.UnderRoot("lamp/post"), "a part of the root");
+            Check.Equal("arm/lamp", Names.UnderRoot("lamp/arm/lamp"), "a part further down");
+        }
+
+        public static void a_folder_that_leaves_assets_is_refused()
+        {
+            Check.That(Names.InAssets("Assets/Kassets") && Names.InAssets("Assets/Art/Kassets"), "folders of the project");
+            foreach (var folder in new[] { "", "Assets", "Assets/", "Library/Kassets", "Assets/../../Kassets", "Assets/./Kassets", "Assets//Kassets" })
+                Check.That(!Names.InAssets(folder), "\"" + folder + "\" is not one");
         }
     }
 }
