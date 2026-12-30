@@ -15,6 +15,8 @@ namespace Kassets
         // The path of its node in the FBX of the output, and its materials in the order of that file.
         public string MeshNode;
         public List<string> Materials;
+        // A volume that is a box or a mesh: its shape is not made yet (#584).
+        public bool Shaped;
     }
 
     public sealed class Output
@@ -43,7 +45,8 @@ namespace Kassets
         public double Metallic, Roughness;
         public double? Cutoff;
         public bool DoubleSided;
-        public string ColorMap, NormalMap, EmissiveMap;
+        // The occlusion in red, the roughness in green, the metal in blue.
+        public string ColorMap, NormalMap, OrmMap, EmissiveMap;
     }
 
     public sealed class Picture
@@ -78,6 +81,8 @@ namespace Kassets
             var build = new Build { Folder = folder };
             var root = Object(Parse(index), "index.json");
             CheckVersion(root, "index.json");
+            if (root.TryGetValue("unfinished", out var unfinished) && unfinished is bool u && u)
+                throw new Error(index + " says that the build is not finished: Kassets was stopped while it wrote it. Export again from Kassets");
             var outputs = new HashSet<string>();
             var materials = new HashSet<string>();
             var pictures = new HashSet<string>();
@@ -100,14 +105,15 @@ namespace Kassets
                     Id = Text(e, "id", where),
                     Name = Text(e, "name", where),
                     Color = Numbers(e, "color", 4, where),
-                    Metallic = Number(e, "metallic", where),
-                    Roughness = Number(e, "roughness", where),
+                    Metallic = Share(e, "metallic", where),
+                    Roughness = Share(e, "roughness", where),
                     Emissive = Numbers(e, "emissive", 3, where),
                     Transparency = Text(e, "transparency", where),
                     Cutoff = e.TryGetValue("cutoff", out var cutoff) && cutoff != null ? Number(e, "cutoff", where) : (double?)null,
                     DoubleSided = e.TryGetValue("double_sided", out var sided) && sided is bool b && b,
                     ColorMap = OptionalText(maps, "color", where),
                     NormalMap = OptionalText(maps, "normal", where),
+                    OrmMap = OptionalText(maps, "orm", where),
                     EmissiveMap = OptionalText(maps, "emissive", where),
                 });
             }
@@ -123,7 +129,7 @@ namespace Kassets
                 build.Pictures.Add(picture);
             }
             foreach (var m in build.Materials)
-                foreach (var map in new[] { m.ColorMap, m.NormalMap, m.EmissiveMap })
+                foreach (var map in new[] { m.ColorMap, m.NormalMap, m.OrmMap, m.EmissiveMap })
                     if (map != null && !pictures.Contains(map))
                         throw new Error("index.json: the material \"" + m.Id + "\" uses the picture \"" + map + "\", which is not in the build");
             var seen = new HashSet<string>();
@@ -189,7 +195,9 @@ namespace Kassets
                         node.Output = Text(e, "output", at);
                         break;
                     case "point":
+                        break;
                     case "volume":
+                        node.Shaped = e.TryGetValue("box", out var box) && box != null || e.TryGetValue("mesh", out var shape) && shape != null;
                         break;
                     default:
                         throw new Error(at + ": its kind \"" + node.Kind + "\" is none of part, point, volume and occurrence");
@@ -271,6 +279,12 @@ namespace Kassets
 
         static double Number(Dictionary<string, object> e, string name, string where) =>
             e.TryGetValue(name, out var v) && v is double d ? Single(d, name, where) : throw new Error(where + ": \"" + name + "\" is not a number");
+
+        static double Share(Dictionary<string, object> e, string name, string where)
+        {
+            var value = Number(e, name, where);
+            return value >= 0 && value <= 1 ? value : throw new Error(where + ": \"" + name + "\" is not from 0 to 1");
+        }
 
         // Unity keeps its numbers in single precision, where this one would be infinite.
         static double Single(double value, string name, string where) =>

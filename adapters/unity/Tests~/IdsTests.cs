@@ -74,8 +74,16 @@ namespace Kassets.Tests
             try
             {
                 File.WriteAllText(Path.Combine(folder, "Steel.mat"), "");
-                Check.That(Names.Taken(folder, "steel.mat"), "the same name in another case");
-                Check.That(!Names.Taken(folder, "steel 2.mat"), "another name");
+                var listed = new Names.Listed(folder);
+                Check.That(listed.Has("steel.mat"), "the same name in another case");
+                Check.That(!listed.Has("steel 2.mat"), "another name");
+                File.WriteAllText(Path.Combine(folder, "glass.mat"), "");
+                Check.That(!listed.Has("glass.mat"), "listed once");
+                listed.Add("Stone.mat");
+                Check.That(listed.Has("stone.mat"), "what the export makes");
+                // The same name on a Mac: the accent in its letter, or after it.
+                listed.Add("Cafe\u0301.prefab");
+                Check.That(listed.Has("Caf\u00e9.prefab"), "the same name, its accent written otherwise");
             }
             finally
             {

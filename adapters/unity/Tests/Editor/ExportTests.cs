@@ -290,6 +290,52 @@ namespace Kassets.Tests
             Assert.That(AssetDatabase.AssetPathToGUID(Root + "/Moved"), Is.EqualTo(Ids.Guid("folder", Root + "/Kassets")), "the folder that was moved keeps its guid");
         }
 
+        // Kassets writes the index first with that mark, and again without it at the end (#579).
+        [Test]
+        public void a_build_that_is_not_finished_is_refused()
+        {
+            var index = Path.Combine(build, "index.json");
+            File.WriteAllText(index, File.ReadAllText(index).Replace("\"version\": 1,", "\"version\": 1, \"unfinished\": true,"));
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain("index.json").And.Contain("not finished").And.Contain("Export again from Kassets"));
+            Assert.That(Directory.Exists(Root), Is.False, "nothing is written");
+        }
+
+        // The shapes of the volumes are #584: until then, each is an empty object, and that is said.
+        [Test]
+        public void a_volume_that_has_a_shape_is_told()
+        {
+            var lamp = Path.Combine(build, "outputs", "lamp.json");
+            string Volume(string id, string shape) =>
+                ",\n    { \"id\": \"" + id + "\", \"parent\": \"\", \"name\": \"" + id + "\", \"label\": null, \"kind\": \"volume\", \"role\": null,"
+                + " \"position\": [0, 1, 0], \"rotation\": [0, 0, 0, 1], \"scale\": [1, 1, 1], " + shape + " }";
+            File.WriteAllText(lamp, File.ReadAllText(lamp).Replace("\n  ],\n  \"movements\"",
+                Volume("reach", "\"box\": [1, 2, 1]") + Volume("hull", "\"mesh\": { \"node\": \"lamp/post\", \"materials\": [] }") + "\n  ],\n  \"movements\""));
+            LogAssert.Expect(LogType.Warning, new Regex("2 volumes have a shape"));
+
+            Export.Run(folders);
+
+            foreach (var name in new[] { "reach", "hull" })
+                Assert.That(Load(Base("lamp")).transform.Find(name).GetComponents<Component>().Length, Is.EqualTo(1), name + " is an empty object");
+        }
+
+        [Test]
+        public void two_new_outputs_of_one_name_have_their_own_files()
+        {
+            var gate = Path.Combine(build, "outputs", "gate.json");
+            File.WriteAllText(gate, File.ReadAllText(gate).Replace("\"name\": \"gate\",\n  \"source\"", "\"name\": \"lamp\",\n  \"source\""));
+
+            Export.Run(folders);
+
+            foreach (var (name, id) in new[] { ("lamp", "parts/lamp"), ("lamp 2", "gate") })
+            {
+                Assert.That(AssetDatabase.AssetPathToGUID(Base(name)), Is.EqualTo(Ids.Guid("base", id)), name);
+                Assert.That(AssetDatabase.AssetPathToGUID(Variant(name)), Is.EqualTo(Ids.Guid("variant", id)), name);
+            }
+        }
+
         [Test]
         public void a_guid_that_another_file_has_is_refused()
         {
@@ -318,6 +364,199 @@ namespace Kassets.Tests
             var glass = materials.Single(material => material.name == "glass").GetColor("_EmissionColor");
             var asIs = urp && QualitySettings.activeColorSpace == ColorSpace.Linear;
             Assert.That(glass.b, Is.EqualTo(asIs ? 0.6f : 0.7977f).Within(0.001f));
+        }
+
+        // Standard takes its metal as sRGB in a linear project, Lit never: measured on what each draws. In a
+        // gamma project both take it as it is, and this says nothing of the change.
+        [Test]
+        public void a_metal_of_the_build_is_drawn_as_it_is_there()
+        {
+            var index = Path.Combine(build, "index.json");
+            File.WriteAllText(index, File.ReadAllText(index).Replace("\"metallic\": 1, \"roughness\": 0.5", "\"metallic\": 0.6, \"roughness\": 0.5"));
+
+            Export.Run(folders);
+
+            var steel = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/steel.mat");
+            var urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+            var asIs = urp || QualitySettings.activeColorSpace != ColorSpace.Linear;
+            Assert.That(steel.GetFloat("_Metallic"), Is.EqualTo(asIs ? 0.6f : 0.7977f).Within(0.001f));
+            Assume.That(QualitySettings.activeColorSpace, Is.EqualTo(ColorSpace.Linear), "the project of the tests is linear");
+            AssetDatabase.SaveAssets();
+            Assert.That(Export.Run(folders).Written, Is.Empty, "the same build again");
+        }
+
+        // The picture that Standard and Lit read, made from the orm picture of the build: the metal in red,
+        // the occlusion in green and the smoothness in alpha, each value of the material in it.
+        string Metal(string material) => Root + "/Kassets/Pictures/" + material + " metal.png";
+
+        static Color32[] Pixels(string path)
+        {
+            var texture = new Texture2D(2, 2);
+            try
+            {
+                Assert.That(ImageConversion.LoadImage(texture, Bytes(path)), path);
+                return texture.GetPixels32();
+            }
+            finally
+            {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        void HasPixels(string material, float metallic, float roughness)
+        {
+            var made = Pixels(Metal(material));
+            Assert.That(made.Length, Is.EqualTo(64));
+            for (var i = 0; i < made.Length; i++)
+            {
+                // What make.sh draws, whose first row is the top one: Unity has it last.
+                int x = i % 8, y = 7 - i / 8;
+                Assert.That((float)made[i].r, Is.EqualTo((255 - 30 * x) * metallic).Within(0.51f), material + ", the metal of the pixel " + i);
+                Assert.That(made[i].g, Is.EqualTo(160 + 12 * x), material + ", the occlusion of the pixel " + i);
+                Assert.That((float)made[i].a, Is.EqualTo(255 - (20 + 30 * y) * roughness).Within(0.51f), material + ", the smoothness of the pixel " + i);
+            }
+        }
+
+        [Test]
+        public void a_material_has_the_metal_and_the_roughness_of_its_picture()
+        {
+            Export.Run(folders);
+
+            var brass = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/brass.mat");
+            var metal = AssetDatabase.LoadAssetAtPath<Texture>(Metal("brass"));
+            Assert.That(metal, Is.Not.Null, "the picture made for Unity");
+            Assert.That(brass.GetTexture("_MetallicGlossMap"), Is.EqualTo(metal));
+            Assert.That(brass.GetTexture("_OcclusionMap"), Is.EqualTo(metal));
+            Assert.That(brass.GetFloat("_OcclusionStrength"), Is.EqualTo(1));
+            var urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+            Assert.That(brass.IsKeywordEnabled(urp ? "_METALLICSPECGLOSSMAP" : "_METALLICGLOSSMAP"));
+            if (urp) Assert.That(brass.IsKeywordEnabled("_OCCLUSIONMAP"));
+            // What multiplies the alpha of the picture: the smoothness is in it.
+            Assert.That(brass.GetFloat(urp ? "_Smoothness" : "_GlossMapScale"), Is.EqualTo(1));
+            Assert.That(brass.GetFloat("_SmoothnessTextureChannel"), Is.EqualTo(0));
+            var importer = (TextureImporter)AssetImporter.GetAtPath(Metal("brass"));
+            Assert.That(importer.sRGBTexture, Is.False, "numbers, not a colour");
+            HasPixels("brass", 1, 1);
+            Assert.That(File.Exists(Root + "/Kassets/Pictures/brass~orm.png"), Is.False, "the orm picture is read by none");
+            var steel = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/steel.mat");
+            Assert.That(steel.GetTexture("_MetallicGlossMap"), Is.Null, "a material without a picture");
+        }
+
+        [Test]
+        public void a_value_multiplies_the_picture_of_a_material()
+        {
+            Export.Run(folders);
+            HasPixels("bronze", 0.5f, 0.5f);
+
+            var index = Path.Combine(build, "index.json");
+            File.WriteAllText(index, File.ReadAllText(index).Replace("\"metallic\": 0.5, \"roughness\": 0.5", "\"metallic\": 0.25, \"roughness\": 0.75"));
+            var written = Export.Run(folders).Written;
+
+            Assert.That(written, Does.Contain(Metal("bronze")));
+            Assert.That(written, Does.Not.Contain(Metal("brass")));
+            HasPixels("bronze", 0.25f, 0.75f);
+        }
+
+        // What a merge leaves when it keeps the picture of one branch and the .meta of the other.
+        [Test]
+        public void a_made_picture_that_is_another_is_made_again()
+        {
+            Export.Run(folders);
+            File.WriteAllBytes(Metal("brass"), Bytes(Metal("bronze")));
+            AssetDatabase.Refresh();
+
+            var written = Export.Run(folders).Written;
+
+            Assert.That(written, Is.EqualTo(new[] { Metal("brass") }));
+            HasPixels("brass", 1, 1);
+        }
+
+        // The build gives the picture of the user as it is, when one holds the three: of any size, in 16 bits
+        // or in grey.
+        [Test]
+        public void a_made_picture_follows_the_one_of_the_build()
+        {
+            Export.Run(folders);
+            foreach (var (format, colour, expected) in new[]
+            {
+                (TextureFormat.RGB48, new Color(0.8f, 0.2f, 0.4f), new Color32(102, 204, 0, 204)),
+                (TextureFormat.R16, new Color(0.6f, 0, 0), new Color32(153, 153, 0, 102)),
+                (TextureFormat.RGBA32, new Color(1, 0, 1, 0), new Color32(255, 255, 0, 255)),
+            })
+            {
+                var picture = new Texture2D(6, 3, format, false, true);
+                picture.SetPixels(Enumerable.Repeat(colour, 18).ToArray());
+                File.WriteAllBytes(Path.Combine(build, "pictures", "brass.orm.png"), picture.EncodeToPNG());
+                Object.DestroyImmediate(picture);
+
+                Export.Run(folders);
+
+                var made = Pixels(Metal("brass"));
+                Assert.That(made.Length, Is.EqualTo(18), format.ToString());
+                foreach (var pixel in made)
+                    Assert.That(Mathf.Max(Mathf.Abs(pixel.r - expected.r), Mathf.Abs(pixel.g - expected.g), Mathf.Abs(pixel.b - expected.b), Mathf.Abs(pixel.a - expected.a)),
+                        Is.LessThanOrEqualTo(1), format + ": " + pixel + ", not " + expected);
+            }
+        }
+
+        [Test]
+        public void a_material_that_loses_its_picture_has_its_values_again()
+        {
+            Export.Run(folders);
+            var index = Path.Combine(build, "index.json");
+            File.WriteAllText(index, File.ReadAllText(index).Replace("\"orm\": \"brass~orm\"", "\"orm\": null"));
+
+            Export.Run(folders);
+
+            var bronze = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/bronze.mat");
+            var urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+            Assert.That(bronze.GetTexture("_MetallicGlossMap"), Is.Null);
+            Assert.That(bronze.GetTexture("_OcclusionMap"), Is.Null);
+            Assert.That(bronze.IsKeywordEnabled(urp ? "_METALLICSPECGLOSSMAP" : "_METALLICGLOSSMAP"), Is.False);
+            Assert.That(bronze.GetFloat(urp ? "_Smoothness" : "_Glossiness"), Is.EqualTo(0.5f));
+        }
+
+        // What a merge leaves in a material, whose .meta is whole.
+        [Test]
+        public void a_material_that_unity_cannot_read_is_named()
+        {
+            Export.Run(folders);
+            var steel = Root + "/Kassets/Materials/steel.mat";
+            LogAssert.ignoreFailingMessages = true;
+            File.WriteAllText(steel, "<<<<<<< ours\n" + File.ReadAllText(steel) + ">>>>>>> theirs\n");
+            AssetDatabase.Refresh();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(steel + " cannot be read by Unity"));
+        }
+
+        // Made by Unity, decided by what it is made from: the bytes of the picture and the two values.
+        [Test]
+        public void a_picture_made_for_unity_is_the_same_in_two_clones()
+        {
+            Export.Run(folders);
+            Assert.That(AssetDatabase.AssetPathToGUID(Metal("brass")), Is.EqualTo(Ids.Guid("metal", "brass")));
+            var first = new[] { Metal("brass"), Metal("bronze") }.SelectMany(p => new[] { p, p + ".meta" }).ToDictionary(p => p, Bytes);
+
+            AssetDatabase.DeleteAsset(Root);
+            Export.Run(folders);
+
+            foreach (var pair in first) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), pair.Key + ", in another clone");
+            AssetDatabase.SaveAssets();
+            Assert.That(Export.Run(folders).Written, Is.Empty, "the same build again");
+            foreach (var pair in first) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), pair.Key + ", once saved");
+        }
+
+        [Test]
+        public void a_picture_that_cannot_be_read_is_said_with_its_material()
+        {
+            File.WriteAllText(Path.Combine(build, "pictures", "brass.orm.png"), "no picture");
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain("\"brass~orm\"").And.Contain("the material \"brass\""));
+            Assert.That(Files(), Is.Empty, "the export is put back");
         }
 
         [Test]

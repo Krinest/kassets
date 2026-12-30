@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using UnityEditor;
 using UnityEngine;
 
@@ -76,6 +78,9 @@ namespace Kassets
             var result = new Result { Written = disk.Written, Outputs = build.Outputs.Count };
             Debug.Log(Trial + ": " + result.Outputs + " outputs read in " + folders.Build + ". "
                 + (result.Written.Count == 0 ? "Nothing to write." : result.Written.Count + " files written:\n" + string.Join("\n", result.Written)));
+            var shaped = build.Outputs.Sum(o => o.Nodes.Count(n => n.Shaped));
+            if (shaped > 0)
+                Debug.LogWarning(Trial + ": " + (shaped == 1 ? "1 volume has a shape" : shaped + " volumes have a shape") + ", a box or a mesh, which the package does not make yet: each is an empty object");
             return result;
         }
     }
@@ -92,12 +97,16 @@ namespace Kassets
         readonly Dictionary<string, Record> records = new Dictionary<string, Record>();
         readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
         readonly Dictionary<string, Texture> pictures = new Dictionary<string, Texture>();
+        readonly Dictionary<string, Texture> metals = new Dictionary<string, Texture>();
+        readonly Dictionary<string, Picture> pictureOf;
+        readonly Dictionary<string, Names.Listed> listed = new Dictionary<string, Names.Listed>();
 
         public Exporter(Build build, Folders folders, Disk disk)
         {
             this.build = build;
             this.folders = folders;
             this.disk = disk;
+            pictureOf = build.Pictures.ToDictionary(p => p.Id);
         }
 
         string Bases => folders.Generated + "/Bases";
@@ -165,7 +174,9 @@ namespace Kassets
             foreach (var folder in new[] { "Models", "Pictures", "Materials", "Bases" })
                 disk.Folder(folders.Generated + "/" + folder, Ids.Guid("folder", folders.Generated + "/" + folder));
             disk.Folder(folders.Variants, Ids.Guid("folder", folders.Variants));
-            foreach (var picture in build.Pictures) MakePicture(picture);
+            // The orm picture is read by neither shader: one is made for each material that has it.
+            var read = new HashSet<string>(build.Materials.SelectMany(m => new[] { m.ColorMap, m.NormalMap, m.EmissiveMap }).Where(id => id != null));
+            foreach (var picture in build.Pictures.Where(p => read.Contains(p.Id))) MakePicture(picture);
             foreach (var material in build.Materials) MakeMaterial(material);
             foreach (var output in build.Outputs) MakeOutput(output);
         }
@@ -178,8 +189,32 @@ namespace Kassets
             return path.Length > 0 && File.Exists(path) ? path : null;
         }
 
-        string NewPath(string folder, string name, string extension) =>
-            folder + "/" + Names.Free(name, n => Names.Taken(folder, n + extension)) + extension;
+        Names.Listed Listed(string folder)
+        {
+            if (!listed.TryGetValue(folder, out var files)) listed[folder] = files = new Names.Listed(folder);
+            return files;
+        }
+
+        string NewPath(string folder, string name, string extension)
+        {
+            var files = Listed(folder);
+            var free = Names.Free(name, n => files.Has(n + extension) || File.Exists(folder + "/" + n + extension));
+            files.Add(free + extension);
+            return folder + "/" + free + extension;
+        }
+
+        // The name of the base of a new output, and of its variant when it has none yet.
+        string NewName(string name, bool hasVariant)
+        {
+            var bases = Listed(Bases);
+            var variants = Listed(folders.Variants);
+            // The disk has the last word: a script of the project may have made a file since the listing.
+            var free = Names.Free(name, n => bases.Has(n + ".base.prefab") || File.Exists(Bases + "/" + n + ".base.prefab")
+                || !hasVariant && (variants.Has(n + ".prefab") || File.Exists(folders.Variants + "/" + n + ".prefab")));
+            bases.Add(free + ".base.prefab");
+            if (!hasVariant) variants.Add(free + ".prefab");
+            return free;
+        }
 
         void MakePicture(Picture picture)
         {
@@ -213,9 +248,12 @@ namespace Kassets
             var guid = Ids.Guid("material", entry.Id);
             var path = Existing(guid);
             var material = path == null ? null : AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (path != null && material == null)
+                throw new Build.Error(path + " cannot be read by Unity. Take it away with its .meta: it is made again with the same guid");
             // On a copy: nothing changes in memory before the journal knows it.
             var wanted = material == null ? new Material(Shader()) { name = Names.File(entry.Name) } : new Material(material);
-            Look.Apply(wanted, entry, pictures, Urp);
+            if (entry.OrmMap != null) MakeMetal(entry);
+            Look.Apply(wanted, entry, pictures, metals.TryGetValue(entry.Id, out var metal) ? metal : null, Urp);
             if (path == null)
             {
                 path = NewPath(folders.Generated + "/Materials", entry.Name, ".mat");
@@ -227,13 +265,83 @@ namespace Kassets
             materials[entry.Id] = material;
         }
 
+        // What Standard and Lit read of a material: the metal in red and the smoothness in alpha, each with the
+        // value of the material in it, since neither shader multiplies the picture by them; the occlusion in
+        // green. Unity encodes it, and another version may give other bytes for the same pixels: it is made
+        // again only when what it is made from changes, or when it is not the one that was made then. Its
+        // importer keeps both (docs/unity.md).
+        void MakeMetal(MaterialEntry entry)
+        {
+            var guid = Ids.Guid("metal", entry.Id);
+            var picture = pictureOf[entry.OrmMap];
+            var orm = File.ReadAllBytes(Path.Combine(build.Folder, picture.File));
+            var from = "kassets metal 2\n" + Hash(orm) + "\n" + entry.Metallic.ToString("R", CultureInfo.InvariantCulture)
+                + "\n" + entry.Roughness.ToString("R", CultureInfo.InvariantCulture) + "\n";
+            var path = Existing(guid);
+            var importer = path == null ? null : AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer == null || importer.userData != from + Hash(File.ReadAllBytes(path)))
+            {
+                path ??= NewPath(folders.Generated + "/Pictures", entry.Name + " metal", ".png");
+                disk.File(path, Metal(entry, picture, orm), guid);
+                importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            }
+            var mark = from + Hash(File.ReadAllBytes(path));
+            // All that the numbers need: a project in 2D, or with a preset of its own, gives a new picture others.
+            if (importer.textureType != TextureImporterType.Default || importer.textureShape != TextureImporterShape.Texture2D || importer.sRGBTexture
+                || importer.alphaSource != TextureImporterAlphaSource.FromInput || importer.alphaIsTransparency || importer.userData != mark)
+                disk.Importer(importer, i =>
+                {
+                    i.textureType = TextureImporterType.Default;
+                    i.textureShape = TextureImporterShape.Texture2D;
+                    i.sRGBTexture = false;
+                    i.alphaSource = TextureImporterAlphaSource.FromInput;
+                    i.alphaIsTransparency = false;
+                    i.userData = mark;
+                });
+            var metal = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            if (metal == null) throw new Build.Error(path + " cannot be read by Unity as a picture");
+            metals[entry.Id] = metal;
+        }
+
+        static string Hash(byte[] bytes)
+        {
+            using (var sha = SHA256.Create()) return string.Concat(sha.ComputeHash(bytes).Select(b => b.ToString("x2")));
+        }
+
+        byte[] Metal(MaterialEntry entry, Picture picture, byte[] bytes)
+        {
+            var orm = new Texture2D(2, 2);
+            var made = (Texture2D)null;
+            try
+            {
+                if (!ImageConversion.LoadImage(orm, bytes))
+                    throw new Build.Error("the picture \"" + picture.Id + "\" (" + picture.File + ") of the material \"" + entry.Id + "\" cannot be read: it is no PNG nor JPEG that Unity reads");
+                // The halves are common, 0.5 of an odd number: each processor rounds them the same way so.
+                static byte Byte(double value) => (byte)Math.Round(value, MidpointRounding.AwayFromZero);
+                var pixels = orm.GetPixels32();
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    var p = pixels[i];
+                    pixels[i] = new Color32(Byte(p.b * entry.Metallic), p.r, 0, Byte(255 - p.g * entry.Roughness));
+                }
+                made = new Texture2D(orm.width, orm.height, TextureFormat.RGBA32, false, true);
+                made.SetPixels32(pixels);
+                return made.EncodeToPNG();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(orm);
+                if (made != null) UnityEngine.Object.DestroyImmediate(made);
+            }
+        }
+
         void MakeOutput(Output output)
         {
             string model = null;
             bases.TryGetValue(output.Id, out var basePath);
             var hasVariant = variants.ContainsKey(output.Id);
             var name = basePath != null ? Path.GetFileName(basePath).Replace(".base.prefab", "")
-                : Names.Free(output.Name, n => Names.Taken(Bases, n + ".base.prefab") || !hasVariant && Names.Taken(folders.Variants, n + ".prefab"));
+                : NewName(output.Name, hasVariant);
             if (output.Model != null) model = MakeModel(output, name);
             if (basePath == null) New(output, name, model);
             else Change(output, basePath, model);
