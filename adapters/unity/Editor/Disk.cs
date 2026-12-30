@@ -8,9 +8,9 @@ using UnityEngine;
 
 namespace Kassets
 {
-    // Every file that an export writes, and every .meta, goes through here, and only through here: the
-    // check before writing comes in at this one place. The journal is told of each file before it is
-    // touched, by the package or by Unity, and again when it was written. What was written is listed.
+    // Every file that an export writes, and every .meta, goes through here, and only through here. The
+    // journal is told of each file before it is touched, by the package or by Unity, and again when it was
+    // written. What was written is listed.
     public sealed class Disk
     {
         public readonly List<string> Written = new List<string>();
@@ -112,6 +112,21 @@ namespace Kassets
             Wrote(importer.assetPath + ".meta");
             importer.SaveAndReimport();
             journal.After();
+        }
+
+        // The fingerprints of a file and of its .meta, in its userData. Unity may complete the .meta as it
+        // imports it: it is read again until it holds.
+        public void Stamp(string path)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                var importer = AssetImporter.GetAtPath(path);
+                if (importer == null) return;
+                var text = Fingerprint.Mark(importer.userData, System.IO.File.ReadAllBytes(path), System.IO.File.ReadAllText(path + ".meta"));
+                if (importer.userData == text) return;
+                Importer(importer, x => x.userData = text);
+            }
+            throw new Build.Error(path + ": Unity writes its .meta again each time it reads it, and its fingerprint cannot be kept");
         }
 
         // A prefab, from objects in memory, or from contents opened with LoadPrefabContents.

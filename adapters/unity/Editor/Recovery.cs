@@ -76,12 +76,20 @@ namespace Kassets
         // and an import, even a forced one, leaves it so when the bytes did not change: it is let go of first.
         public static void ReadAgain(IEnumerable<string> paths)
         {
-            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-            foreach (var path in paths.Select(p => p.EndsWith(".meta", StringComparison.Ordinal) ? p.Substring(0, p.Length - 5) : p).Distinct().ToList())
+            Protection.Open++;
+            try
             {
-                if (!path.StartsWith("Assets/", StringComparison.Ordinal) || !File.Exists(path)) continue;
-                if (AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(Material)) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(path));
-                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                foreach (var path in paths.Select(p => p.EndsWith(".meta", StringComparison.Ordinal) ? p.Substring(0, p.Length - 5) : p).Distinct().ToList())
+                {
+                    if (!path.StartsWith("Assets/", StringComparison.Ordinal) || !File.Exists(path)) continue;
+                    if (AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(Material)) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(path));
+                    AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                }
+            }
+            finally
+            {
+                Protection.Open--;
             }
         }
     }

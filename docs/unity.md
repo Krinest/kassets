@@ -1,9 +1,10 @@
 # Unity
 
-**A trial.** The package for Unity reads a build of Kassets and makes native files of it. What makes it safe to use
-on a project is not there yet: the check before anything is written, and the protection of the generated folder
-(#582). Until they are, export on a project that Git holds, and look at the diff. An export that is stopped
-[is put back](#an-export-that-is-stopped), which was not run in Unity yet.
+**A trial.** The package for Unity reads a build of Kassets and makes native files of it. **Nothing is written when
+something would be lost**: [the check](#the-check-before-anything-is-written) comes first, and the generated folder
+[is closed](#the-generated-folder-is-closed) to the editor. An export that is stopped
+[is put back](#an-export-that-is-stopped). The movements, the roles of the points and the shapes of the volumes are not
+there yet (#584): until the whole is tried on real models, export on a project that Git holds, and look at the diff.
 
 It follows [the contract of #394](https://github.com/Krinest/kassets/issues/394): **Kassets computes the shapes and
 the places, the package makes the files of the engine, and what is built holds nothing of Kassets.**
@@ -20,15 +21,26 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
    default, when both projects are one folder), where the generated files go (`Assets/Kassets`) and where new variants
    go (`Assets/Prefabs`). The settings are in `ProjectSettings/KassetsSettings.asset`, in Git with the project.
 3. **Tools › Kassets › Export the build**. The Console says what was written, or why nothing was exported.
+   **Tools › Kassets › Check the build** says what the export would find, and writes nothing.
 4. Without a window, the same code:
 
    ```text
    Unity -batchmode -nographics -projectPath . -executeMethod Kassets.Export.FromCommandLine
+   Unity -batchmode -nographics -projectPath . -executeMethod Kassets.Export.CheckFromCommandLine
    ```
 
-   The code is 0 when all went well, 1 when the build, the project or an earlier export that is not
-   put back stops it, 2 for anything else. From a
-   script of the editor: `Kassets.Export.Run(Kassets.Settings.instance.Folders)`.
+   The code of the export is 0 when all went well, 1 when the build, the project, the check or an earlier export that
+   is not put back stops it, 2 for anything else. That of the check alone:
+
+   | Code | The check |
+   |---|---|
+   | 0 | Has nothing to say |
+   | 3 | Says something, and nothing stops the export |
+   | 1 | Stops the export |
+   | 2 | Could not run: the Console says why |
+
+   From a script of the editor: `Kassets.Export.Run(Kassets.Settings.instance.Folders)`, and
+   `Kassets.Export.Check(…)`, whose `Stops`, `Said` and `Asked` are the lines.
 
 **One build for each project of Unity.** The ids say nothing of the project of Kassets they come from: two builds that
 both have a `lamp` or a `steel` would change each other's files, even with two generated folders.
@@ -47,7 +59,11 @@ For each output of the build, one model, one base and one variant:
 | `<generated>/Pictures/<material> metal.png` | Kassets | [Made by Unity](#the-metal-the-roughness-and-the-occlusion) for a material that has an `orm` picture, again only when what it is made from changes |
 | `<generated>/Materials/<name>.mat` | Kassets | Made from the description, changed only where it changed |
 | `<generated>/Bases/<name>.base.prefab`, **the base** | Kassets | Opened with `PrefabUtility.LoadPrefabContents`, changed in place, saved only when something changed |
-| `<variants>/<name>.prefab`, **the variant** | The project | **Made once, right after the first base, empty. Never written again** |
+| `<variants>/<name>.prefab`, **the variant** | The project | **Made once, right after the first base, empty. Never written again, never made a second time, never taken away** |
+
+The base and all that is in the generated folder are Kassets's: nobody else changes them, [the editor
+neither](#the-generated-folder-is-closed). Each of these files holds [its fingerprint](#the-fingerprints), and that of
+its `.meta`.
 
 - **The base is a native prefab**, not a variant of the model: its objects refer to the meshes of the FBX and to the
   materials of the package. A part is an object with its mesh, a point or a volume an empty object, each with its name
@@ -99,12 +115,86 @@ to one of the variants, not always those of one pair. The export then **stops, n
 two places. Unity gives one of them another `guid`, and it is then a prefab of the project like any other. After a
 merge, look for a variant that is there twice, and settle it in the same way.
 
+**A file of the generated folder that Git merged from two branches** is not as Kassets wrote it: the export stops, and
+names it. Look at the diff, then [accept it](#the-fingerprints), or put one side back.
+
 A `.meta` of a base in conflict has two records: keep one whole. What it misses is found by its derived id, when the build
 still has it. **An object that one branch took away, and that the merge of the prefab kept, is not seen**: without a record
 nor a node of the build, it is taken for one that the project added. Look for it in the base, and take it away by hand.
 
 A variant that was made and is not there any more stops the export too: it is never made a second time. Put it back
 from Git, or take its base away with it to start that output again.
+
+## The check before anything is written
+
+**An export first looks at all it would change, and writes nothing, in any file, when something would be lost.** It
+reads the build, looks at the project, and gathers every finding before the first write: one stop does not hide another,
+and the Console has them all, one line each, with the asset, the path of the object in it, and what to do, then what
+would have been asked. An occurrence of an output that stops is not looked at; the other pieces of its assembly are.
+Unity first reads again what changed on the disk, by Git or by another program.
+
+| Found | The export |
+|---|---|
+| A variant that is not there any more, whose base is another, or that Unity cannot read | **Stops** |
+| The folder of the variants in the generated folder, or the same | **Refused**: give it a folder of its own in **Project Settings › Kassets** |
+| A piece that the build takes away, or makes again, and that carries something added, is changed on a variant or in a scene, or is referred to by any asset, a `ScriptableObject` too | **Stops**, and names where. A piece that the project took away there as well stops nothing, nor what is left there of the changes it made to it before |
+| A part that has no mesh any more | **Stops** what refers to its `MeshFilter` or its `MeshRenderer`, which go, as for a piece that goes. What refers to its object stays |
+| A mesh of a model that changes, that no node of the build reaches any more: renamed, or gone | **Stops** what refers to it, a `MeshCollider` too. Unity derives the id of a mesh from its name: one that keeps its name keeps its id, whatever its shape |
+| A base that is not there while its variant is | **Stops** what its variant, or any file, holds of an object that the build no longer has: the base is made again without it. Such an object is told by the `guid` of the base and a `fileID` that no identity of the build gives |
+| A file of the generated folder, or its `.meta`, that is [not as Kassets wrote it](#the-fingerprints) | **Stops** |
+| A file of the generated folder that Kassets did not make | **Stops**: move it out of the folder, with its `.meta`. Accept leaves it as it is |
+| A base without its record, with another `guid`, two bases of one output, an identity given twice in the build | **Stops**, as before |
+| A scene or a prefab open in the editor, or an asset of `Assets/`, whose changes are not saved, when a piece goes | **Stops**: what is in memory is not on the disk, where the check looks. Save it, or let the changes go. A scene that has no file yet is not looked at |
+| A place that a variant or a scene changes, when the script moves that piece | Said: that move is not seen there |
+| A collider added on the variant, on a piece whose model changes | Said: it keeps its size. Only the variant is looked at. A `MeshCollider` of a mesh of the model follows it, and is not said |
+| A base whose output nobody asks for any more | Said. It stays, with its variant: take them away by hand once nothing needs them |
+| A piece that places another output now, because two configurations parted or became one | **Asked, once**: both variants are named, with what the project added on the one of before, which is not on the new one. **The variant of before stays**, and is not written |
+
+- **A piece is known by its identity**, which is the path of its identities in the build: two pieces of one name under
+  two holders are two, and a piece put under another holder is one that goes and one that comes.
+- What is asked is a dialog with a window. Without one, nobody answers: the export stops, with the code 1. Export once
+  from the editor, which asks; the next export has nothing to ask.
+- What is only known once a model is imported, a mesh that is not in it, is said during the export, which is
+  [put back](#an-export-that-is-stopped).
+
+**What refers to a piece is looked for only when a piece goes or moves, or a base is not there**, in one reading of every
+file of `Assets/` that Unity keeps as text: the prefabs that hold the base, as deep as they go, then every scene, prefab
+and asset that names one of them. For a base that is not there, only the files that name it are read: what holds its
+variant is not seen. With a window, a bar says how far it is, and the search can be stopped: nothing is then written. It does
+not see:
+
+- an asset that Unity keeps as binary, or one outside `Assets/`, in a package;
+- a reference made by a path or a name in a string, by Addressables or by code, and what a scene that was never saved
+  holds.
+
+## The fingerprints
+
+The `userData` of the `.meta` of each file of the generated folder holds two SHA-256: that of the file, and that of its
+`.meta` without its `userData`, which cannot hold its own. The `\r\n` that Git may give on another system are taken as
+`\n`. They are written once the export has written the file, and Unity its `.meta`; a file that Unity only reads, or
+saves again as it was, keeps them, in two clones too. A file of the package found elsewhere by its `guid` has them too.
+A folder has none.
+
+**A file that Unity alone wrote again**, after an update of Unity, of URP or of the package, is told as changed: the
+export stops, and says to put it back from Git, or to take it away with its `.meta`, so that the export makes it again
+with the same `guid`. When the diff shows that only Unity changed it, **Tools › Kassets › Accept the generated files as
+they are** takes each file of the package as it is now, and writes its fingerprints again
+(`Kassets.Export.Accept(…)` from a script). It is the only way to take a changed file as it is. What was changed by hand
+in such a file may then be written over by the next export. A file that Kassets did not make, whose `guid` is none of the
+build and whose `.meta` holds nothing of the package, is left as it is: move it out of the folder.
+
+The export, the check and Accept first have Unity read again what changed on the disk: the fingerprints are compared with
+the files as they are. A file of the package that is changed in memory and not saved, by a script or by URP, is read
+again from the disk before the export uses it: what somebody else put in memory is never written.
+
+## The generated folder is closed
+
+The generated folder of the settings is closed in the editor: nothing in it is edited, saved, moved or taken away, by
+somebody or by Unity itself, such as URP that writes a material again. The Console says it, once for each file. An
+export and a recovery open it while they run; an editor that is killed in the middle of an export has it closed again
+as it starts. The folder may be moved or taken away whole, which is how it is moved: say its new place in
+**Project Settings › Kassets**. A file of the package moved out of it is no longer closed. The variants are the
+project's, and a scene that holds them is saved as any other.
 
 ## An export that is stopped
 
@@ -214,13 +304,11 @@ It has the size of the `orm` picture, which may be in 16 bits or in grey: it is 
 
 ## Not there yet
 
-- The check before writing, the protection of the generated folder, and the fingerprint of each file (#582). An object
-  that the build takes away is destroyed, with what the project had on it.
 - Movements, the role of a point, the collider of a volume (#584). A volume that has a shape, its `box` or its `mesh`,
   is an empty object, as a point: each export says in the Console how many there are.
 - Two sides in `Standard`, which draws one only.
 - A material that has no `orm` picture any more leaves the one that was made for it in the generated folder.
-- An object that changes its output, or goes from a part to an occurrence, is made again: what refers to it is lost.
+- An object that goes from a part to an occurrence is made again: the check stops when something refers to it.
 
 ## The measure: can the ids be derived?
 
@@ -255,7 +343,7 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
 - What a scene changes on a lamp is kept value by value: a lamp raised by 1 m in a scene, then moved by the build,
   is at its new place, 1 m up.
 - What is taken away is lost in silence: Unity says nothing of a component that was on it, and a reference to it is
-  empty. The check of #582 is there for that.
+  empty. [The check](#the-check-before-anything-is-written) is there for that.
 - URP writes a material again after it was made, on its own; a material whose emission is not a direct one loses
   `_EMISSION` there. The package gives it a direct emission.
 - URP also adds the version of its shaders to a new material, an object whose id is drawn by lot, and changes some
@@ -272,7 +360,7 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
 - **In CI, without Unity**: `tools/adapters.sh` reads the builds, derives the ids, rewrites a prefab, and stops an
   export made for the tests after each write to put it back, with the dotnet of the runner (`adapters/unity/Tests~`).
 - **In Unity, by hand**: the EditMode tests of the package (`adapters/unity/Tests/Editor`), one for each scenario of
-  #581, and those of #583 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
+  #581 and #582, and those of #583 that need the editor, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard,
   a place and a gate. Their models are made by `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and
   with URP 17.7. The start of an editor that
   was killed during an export was not run, nor anything on Windows or macOS. No test covers a root that draws, but for the choice of its path: the
