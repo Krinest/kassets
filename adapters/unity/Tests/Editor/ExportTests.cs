@@ -74,9 +74,9 @@ namespace Kassets.Tests
 
         static byte[] Bytes(string path) => File.ReadAllBytes(path);
 
-        // Every file of the tests in the project, with its bytes.
+        // Every file of the tests in the project, by its path as Unity writes it, with its bytes.
         static Dictionary<string, byte[]> Files() =>
-            !Directory.Exists(Root) ? new Dictionary<string, byte[]>() : Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(f => f, Bytes);
+            !Directory.Exists(Root) ? new Dictionary<string, byte[]>() : Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(f => f.Replace('\\', '/'), Bytes);
 
         [Test]
         public void a_first_export_makes_a_base_and_its_variant()
