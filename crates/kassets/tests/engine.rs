@@ -918,3 +918,52 @@ end })
     assert_eq!(node(&output, "leaf")["output"], "leaf");
     assert_eq!(node(&output, "other")["output"], "leaf~mirrored");
 }
+
+#[test]
+fn a_variant_that_is_placed_is_an_output_with_its_own_materials() {
+    let yard = "\
+local lamp = require('./parts/lamp.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		lamp:make(),
+		lamp:make({}, { variant = 'red' }):move(2, 0, 0):named('red'),
+		lamp:make():move(4, 0, 0):named('last'),
+	})
+end })
+";
+    let red = "version = 1\nname = \"Red\"\nmodel = \"parts/lamp.kasset\"\n\n\
+               [[change]]\non = \"model\"\ntint = \"#aa0000\"\n";
+    let workshop = Workshop::with(&[
+        ("parts/lamp.kasset", LAMP),
+        ("yard.kasset", yard),
+        ("kassets/variants/red.toml", red),
+    ]);
+    workshop.builds(&["parts/lamp.kasset"]);
+    let alone = (workshop.index(), workshop.files());
+    workshop.builds(&["yard.kasset"]);
+    let index = workshop.index();
+    let ids = ["parts/lamp", "parts/lamp~red", "yard"];
+    assert_eq!(each(&index["outputs"], "id"), ids);
+    let output = workshop.output("yard");
+    let placed = ["lamp", "red", "last"].map(|id| node(&output, id)["output"].as_str().unwrap());
+    assert_eq!(placed, ["parts/lamp", "parts/lamp~red", "parts/lamp"]);
+    let output = workshop.output("parts/lamp~red");
+    assert_eq!(output["source"]["variant"], "red");
+    assert_eq!(
+        node(&output, "post")["mesh"]["materials"],
+        json!(["steel~red"])
+    );
+
+    // The plain one is as without the other.
+    let materials = index["materials"].as_array().unwrap();
+    let of = |id: &str| materials.iter().find(|it| it["id"] == id).unwrap();
+    assert_eq!(
+        each(&index["materials"], "id"),
+        ["glass", "glass~red", "steel", "steel~red"]
+    );
+    let plain = alone.0["materials"].as_array().unwrap();
+    assert_eq!([of("glass"), of("steel")], [&plain[0], &plain[1]]);
+    assert_ne!(of("steel~red")["color"], of("steel")["color"]);
+    let name = "models/parts.lamp.fbx";
+    assert!(workshop.files()[name] == alone.1[name]);
+}
