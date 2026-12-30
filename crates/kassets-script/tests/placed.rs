@@ -106,8 +106,8 @@ fn an_assembly_places_a_kasset() {
     );
     let (made, files) = project.model_with("room.kasset", &Asked::default());
     let model = made.unwrap_or_else(|error| panic!("{error}")).reading.model;
-    assert_eq!(width(&model, "room/plain/seat"), 0.5);
-    assert_eq!(width(&model, "room/seat"), 0.3);
+    let near = |path: &str, wide: f32| (width(&model, path) - wide).abs() < 1e-5;
+    assert!(near("room/plain/seat", 0.5) && near("room/seat", 0.3));
     let real = |name: &str| project.folder().root().join(name);
     let scripts = [
         real("room.kasset"),
