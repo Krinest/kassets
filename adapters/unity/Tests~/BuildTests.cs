@@ -177,5 +177,42 @@ namespace Kassets.Tests
             message = Refused(folder);
             Check.That(message.Contains("models/lamp.fbx") && message.Contains("link"), message);
         }
+
+        public static void an_output_that_places_itself_is_refused()
+        {
+            var message = Refused(With("outputs/place.json", "\"output\": \"yard\"", "\"output\": \"place\""));
+            Check.That(message.Contains("outputs/place.json") && message.Contains("yard_south") && message.Contains("which is its own output"), message);
+        }
+
+        public static void a_root_that_has_an_id_is_refused()
+        {
+            var message = Refused(With("outputs/gate.json", "\"id\": \"\", \"parent\": null", "\"id\": \"gate\", \"parent\": null"));
+            Check.That(message.Contains("outputs/gate.json") && message.Contains("the id of the root is \"gate\""), message);
+        }
+
+        public static void a_number_too_large_for_unity_is_refused()
+        {
+            var material = Refused(With("index.json", "\"roughness\": 0.9", "\"roughness\": 1e39"));
+            Check.That(material.Contains("stone") && material.Contains("\"roughness\" is too large"), material);
+            var place = Refused(With("outputs/lamp.json", "[0, 3.1, 0]", "[0, -1e300, 0]"));
+            Check.That(place.Contains("head") && place.Contains("\"position\" is too large"), place);
+        }
+
+        public static void a_turn_whose_length_is_not_one_is_refused()
+        {
+            foreach (var turn in new[] { "[0, 1, 0, 1]", "[0, 0, 0, 0]" })
+            {
+                var message = Refused(With("outputs/place.json", "[0, 0.7071068, 0, 0.7071068]", turn));
+                Check.That(message.Contains("yard_north") && message.Contains("turn"), message);
+            }
+        }
+
+        public static void two_materials_or_two_pictures_of_one_id_are_refused()
+        {
+            var material = Refused(With("index.json", "\"id\": \"glass\"", "\"id\": \"steel\""));
+            Check.That(material.Contains("the material \"steel\"") && material.Contains("given twice"), material);
+            var picture = Refused(With("index.json", "\"pictures\": [ ", "\"pictures\": [ { \"id\": \"stone\", \"file\": \"pictures/stone.png\", \"content\": \"p0\", \"holds\": \"data\" }, "));
+            Check.That(picture.Contains("the picture \"stone\"") && picture.Contains("given twice"), picture);
+        }
     }
 }
