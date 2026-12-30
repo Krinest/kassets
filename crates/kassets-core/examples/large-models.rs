@@ -22,6 +22,6 @@ fn main() {
     large::write(&posts, &place("ten-thousand-parts").join("posts.glb"));
     let models = place("five-thousand-models");
     large::fill(&models, large::FIVE_THOUSAND_MODELS);
-    let stack = place("script-at-its-limits").join("stack.luau");
+    let stack = place("script-at-its-limits").join("stack.kasset");
     fs::write(stack, large::STACK).unwrap();
 }

@@ -30,7 +30,7 @@ use super::said::{headed, sentence};
 use crate::output::{self, Failure, shown};
 use crate::script::Script;
 use crate::tries;
-use crate::validate::{self, Checked, Counts, Found, Judges, NotRun, Validation};
+use crate::validate::{self, Checked, Counts, Found, Judges, Misnamed, NotRun, Validation};
 use crate::variants::{OfFolder, Unread, WithoutModel};
 
 /// The one of a main thread, where the command reads the same models.
@@ -109,8 +109,10 @@ pub struct Whole {
     unseen: Vec<String>,
     unread: Vec<Unread>,
     without_model: Vec<WithoutModel>,
-    /// The scripts that are not checked: their text gives no model. Nothing is wrong with them.
+    /// The helpers, which are not checked: a helper gives no model. Nothing is wrong with them.
     helpers: Vec<String>,
+    /// The files that are meant to be models, and are not named so.
+    misnamed: Vec<Misnamed>,
 }
 
 /// The scripts that are not run, as nobody said that their project is trusted.
@@ -271,14 +273,18 @@ impl Round {
         let (limits, not_judged) = apart(Judges::read(&folder, &found.files));
         let (left_out, not_left_out) = apart(project::left_out(&folder));
         let mut variants = OfFolder::list(&folder);
+        let mut without_model = mem::take(&mut variants.without_model);
+        without_model.extend(crate::variants::others_without_model(&folder));
+        let misnamed = validate::misnamed(&folder);
         let whole = Whole {
             not_corrected,
             not_judged,
             not_left_out,
             unseen: validate::unseen(&folder, &found),
-            helpers: validate::helpers(&folder, &found),
+            helpers: validate::helpers(&folder, &misnamed),
+            misnamed,
             unread: variants.unread(),
-            without_model: mem::take(&mut variants.without_model),
+            without_model,
         };
         let files = found.files;
         let of_scripts = files.iter().filter(|file| is_script(file));
@@ -635,11 +641,14 @@ impl Whole {
             );
         }
         for gone in &self.without_model {
-            let title = format!(
-                "The model of the variant {} is not there",
-                shown(&gone.name)
+            say(headed(&gone.what()), String::new(), false);
+        }
+        if !self.misnamed.is_empty() {
+            say(
+                headed(&validate::said_of_misnamed(&self.misnamed)),
+                String::new(),
+                false,
             );
-            say(title, shown(&gone.model), false);
         }
         notes
     }
@@ -674,13 +683,14 @@ pub fn document(
         not_judged: whole.not_judged.clone(),
         not_left_out: whole.not_left_out.clone(),
         unread_variants: whole.unread_with(records.iter()),
-        variants_without_model: whole.without_model.clone(),
+        without_model: whole.without_model.clone(),
         scripts_not_run: locked.map(|locked| NotRun {
             scripts: locked.scripts.clone(),
             project: up_to(&locked.project.root, root),
             why: locked.project.why.clone(),
         }),
         helpers: whole.helpers.clone(),
+        misnamed: whole.misnamed.clone(),
     })
 }
 

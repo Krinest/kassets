@@ -14,6 +14,7 @@ use kassets_core::limits::{Kind, Measures, ModelLimits, has};
 use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::model::{Mesh, Model, Part, Surface};
 use kassets_core::project;
+use kassets_core::solids::Detail;
 use kassets_core::{Finding, FindingKind, Folder, Reading};
 use tempfile::TempDir;
 
@@ -337,8 +338,8 @@ fn a_hundred_thousand_pieces_are_bounded() {
 /// A part of an assembly: its name, its parent, its shapes, and the source it is an occurrence of.
 type Placed<'a> = (&'a str, Option<usize>, Vec<Surface>, Option<usize>);
 
-/// A model of a script, `room.luau`, whose first part is the script itself. Source 1 is `shelf.luau`,
-/// source 2 `lamp.luau`, and source 3 `shelf.luau` with another width.
+/// A model of a script, `room.kasset`, whose first part is the script itself. Source 1 is `shelf.kasset`,
+/// source 2 `lamp.kasset`, and source 3 `shelf.kasset` with another width.
 fn room(parts: Vec<Placed>) -> (Model, MadeOf) {
     let mut model = Model::default();
     let mut made_of = MadeOf::default();
@@ -367,14 +368,17 @@ fn room(parts: Vec<Placed>) -> (Model, MadeOf) {
         settings,
         variant: None,
         file: None,
+        id: None,
+        part: None,
+        detail: Detail::Fine,
         motions: 0,
         made_with: Arc::default(),
     };
     made_of.sources = vec![
-        source("room.luau", Vec::new()),
-        source("shelf.luau", Vec::new()),
-        source("lamp.luau", Vec::new()),
-        source("shelf.luau", vec![("width".into(), Given::Number(1.2))]),
+        source("room.kasset", Vec::new()),
+        source("shelf.kasset", Vec::new()),
+        source("lamp.kasset", Vec::new()),
+        source("shelf.kasset", vec![("width".into(), Given::Number(1.2))]),
     ];
     (model, made_of)
 }
@@ -392,7 +396,7 @@ fn judged_and_has(model: Model, made_of: &MadeOf) -> (Vec<Finding>, f64) {
         model,
         findings: Vec::new(),
     };
-    let file = Path::new("room.luau");
+    let file = Path::new("room.kasset");
     let facts = Facts::of_script(file, &reading, &folder, made_of).unwrap();
     let over = limits.judge(
         file,

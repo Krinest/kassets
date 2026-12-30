@@ -348,7 +348,7 @@ fn a_script_started_among_the_variants_is_seen(cx: &mut TestAppContext) {
     assert_eq!(bench.label("new-script-name-hint"), "In opened");
     bench.write("box");
     bench.press("enter");
-    let file = files[0].with_file_name("box.luau");
+    let file = files[0].with_file_name("box.kasset");
     assert!(file.exists());
     assert_eq!(bench.names(), ["box"]);
     assert_eq!(bench.chosen(), Some(file.clone()));

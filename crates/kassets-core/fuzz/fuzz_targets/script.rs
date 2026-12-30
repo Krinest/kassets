@@ -1,5 +1,6 @@
 #![no_main]
-//! Runs the bytes as a script, that may ask for itself, and takes its model.
+//! Runs the bytes as a script, that may ask for itself, and takes its model. They are a helper
+//! beside it too: `require("./main")` reaches them as `require("./main.kasset")` does.
 
 use std::fs;
 use std::sync::OnceLock;
@@ -19,8 +20,9 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
         let folder = Folder::open(around.path()).unwrap();
         (around, folder)
     });
-    let path = folder.root().join("main.luau");
+    let path = folder.root().join("main.kasset");
     fs::write(&path, bytes).unwrap();
+    fs::write(path.with_extension("luau"), bytes).unwrap();
     // Little of both: what matters here is what a script does, not how long.
     let limits = Limits {
         memory: 32 << 20,

@@ -26,7 +26,7 @@ use crate::against::{Against, Way};
 use crate::asked::{Asked, Making, Opened};
 use crate::clips;
 use crate::export;
-use crate::inspect::counted;
+use crate::inspect::{counted, not_misnamed};
 use crate::named::Named;
 use crate::output::{self, Code, Failure, shown};
 use crate::references::Referred;
@@ -403,6 +403,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         .other(&options.making, options.motion.is_some())?;
     let destination = destination(options, json)?;
     let model = &options.model;
+    not_misnamed(model)?;
     if options.motion.is_some() && !is_script(model) {
         let what = "--motion goes with a script: a file declares no movement";
         return Err(Failure::usage_of(model, what));

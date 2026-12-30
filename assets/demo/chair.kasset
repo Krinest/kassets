@@ -1,7 +1,7 @@
 --!strict
 -- The demo chair. Metres, Y up, the front towards +Z. Left and right are those of who sits.
 
-local caster = require("./caster")
+local caster = require("./caster.kasset")
 
 local function covered(name: string, pattern: number, metallic: number?)
 	local file = "./textures/" .. name

@@ -230,7 +230,7 @@ def main(binary, folder, chosen):
     if os.environ.get("CI") != "true":
         fail("this opens a window: on CI only")
     folder.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(ASSETS, MODELS, ignore=shutil.ignore_patterns("*.luau"))
+    shutil.copytree(ASSETS, MODELS, ignore=shutil.ignore_patterns("*.luau", "*.kasset"))
     home = tempfile.mkdtemp()
     environment = {"PATH": os.environ["PATH"], "HOME": home, "XDG_RUNTIME_DIR": home}
     for name in ["CONFIG", "CACHE", "STATE", "DATA"]:
@@ -801,14 +801,14 @@ def occurrence_around_light(binary, folder, home, environment, mouse):
 
 
 @scene
-def assemblies_dark(binary, folder, home, environment, mouse):
-    assemblies(binary, folder, home, environment, mouse)
+def objects_dark(binary, folder, home, environment, mouse):
+    objects(binary, folder, home, environment, mouse)
 
 
 @scene
-def assemblies_light(binary, folder, home, environment, mouse):
+def objects_light(binary, folder, home, environment, mouse):
     with light(home):
-        assemblies(binary, folder, home, environment, mouse, "-light")
+        objects(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2503,9 +2503,9 @@ def settings(binary, folder, home, environment, mouse, theme=""):
     then opens a choice of another script."""
     opened = pathlib.Path(home, "settings")
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
-    for name in ["chair.luau", "caster.luau"]:
+    for name in ["chair.kasset", "caster.kasset"]:
         shutil.copy(ASSETS / "demo" / name, opened / name)
-    crate(opened / "crate.luau")
+    crate(opened / "crate.kasset")
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     before = {path: path.read_bytes() for path in opened.glob("*.*") if path.is_file()}
     # The lines of the chair, under the list, the name of the whole model and the title of the settings:
@@ -2610,8 +2610,8 @@ def play(binary, folder, home, environment, mouse, theme=""):
     then where it was once it is stopped."""
     opened = pathlib.Path(home, "play")
     opened.mkdir()
-    shutil.copy(ASSETS.parent / "docs/scripts/barrier.luau", opened / "barrier.luau")
-    before = (opened / "barrier.luau").read_bytes()
+    shutil.copy(ASSETS.parent / "docs/scripts/barrier.kasset", opened / "barrier.kasset")
+    before = (opened / "barrier.kasset").read_bytes()
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     trials = pathlib.Path(home, "kassets/trials")
     # Its only line, under a list of five rows, and the square that stops it: before the arrow that gives a
@@ -2666,7 +2666,7 @@ def play(binary, folder, home, environment, mouse, theme=""):
         # The exact light is made again: a few pixels of its shadows differ.
         if changed > 0.01:
             fail("the setting is not where it was once it is stopped")
-        if (opened / "barrier.luau").read_bytes() != before:
+        if (opened / "barrier.kasset").read_bytes() != before:
             fail("what is played is written in the script")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
@@ -2693,8 +2693,8 @@ def movements(binary, folder, home, environment, mouse, theme=""):
     stops it on a moment by the slider of its time, then gives it back to rest with Escape."""
     opened = pathlib.Path(home, "movements")
     opened.mkdir()
-    (opened / "gate.luau").write_text(GATE)
-    before = (opened / "gate.luau").read_bytes()
+    (opened / "gate.kasset").write_text(GATE)
+    before = (opened / "gate.kasset").read_bytes()
     subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
     trials = pathlib.Path(home, "kassets/trials")
     # Under a list of four rows, the line of its only setting, the title of `Animations` and the line of
@@ -2742,7 +2742,7 @@ def movements(binary, folder, home, environment, mouse, theme=""):
         print(f"once it is stopped: {changed:.2%} of the window is not as it was")
         if changed > 0.01:
             fail("the gate is not at rest once it is stopped")
-        if (opened / "gate.luau").read_bytes() != before:
+        if (opened / "gate.kasset").read_bytes() != before:
             fail("what is played is written in the script")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
@@ -2795,10 +2795,10 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
     """Keeps three shapes of a script as variants, sees them in their list, and is asked for a fourth."""
     opened = pathlib.Path(home, "shapes")
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
-    for name in ["chair.luau", "caster.luau"]:
+    for name in ["chair.kasset", "caster.kasset"]:
         shutil.copy(ASSETS / "demo" / name, opened / name)
     subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
-    before = {path: path.read_bytes() for path in opened.glob("*.luau")}
+    before = {path: path.read_bytes() for path in opened.glob("*.kasset")}
     files = opened / "kassets/variants"
     # The lines of the settings, as in `settings`: those of the armrests and the stand in a higher window.
     line, high = WIDTH - PANEL + 100, 1200
@@ -2893,7 +2893,7 @@ def compared(binary, folder, home, environment, mouse, theme=""):
     """Compares a chair with a bookcase, beside it then under a curtain, then with its variant and itself."""
     opened = pathlib.Path(home, "compared")
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
-    for name in ["chair.luau", "caster.luau"]:
+    for name in ["chair.kasset", "caster.kasset"]:
         shutil.copy(ASSETS / "demo" / name, opened / name)
     bookcase(opened / "bookcase.gltf", 5, 8)
     subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
@@ -3330,13 +3330,14 @@ def files(binary, folder, home, environment, mouse, theme=""):
         bookcase(place / "bookcase.gltf", 5, 8)
         box(place / "low_box.gltf", 0.9, 0.4, 0.5)
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
-    for name in ["chair.luau", "caster.luau", "chair.glb"]:
+    for name in ["chair.kasset", "caster.kasset", "chair.glb"]:
         shutil.copy(ASSETS / "demo" / name, opened / name)
     for place in [opened, alone]:
         subprocess.check_call([binary, "trust", place], env=environment, stdout=subprocess.DEVNULL)
-    # In the column: every model, the checks, one category, then the files. The rows of the files have no title.
+    # In the column: the objects, every model, the checks, one category, then the files. The rows of the files
+    # have no title.
     top = TABS + 46
-    every, apart, first = top + 14, top + 2 * 28 + 12 + 28 + 12 + 14, top + 23
+    every, apart, first = top + 28 + 14, top + 3 * 28 + 12 + 28 + 12 + 14, top + 23
 
     with Kassets(binary, folder, environment, opened) as window:
         window.model(f"files-models{theme}")
@@ -3366,7 +3367,7 @@ def files(binary, folder, home, environment, mouse, theme=""):
         before = window.model(f"files-alone{theme}")
         script = "return ka.model({ version = 1, make = function()\n\t"
         script += "return ka.part('stool', { ka.box(0.4, 0.45, 0.4) })\nend })\n"
-        (alone / "stool.luau").write_text(script)
+        (alone / "stool.kasset").write_text(script)
         time.sleep(5)
         after = window.shot(f"files-first-script{theme}")
         changed = difference(before, after, COLUMN + 1)
@@ -3469,11 +3470,11 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
     """The first model that a script makes, then what is wrong with some."""
     opened = pathlib.Path(home, "workshop")
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
-    for name in ["chair.luau", "caster.luau"]:
+    for name in ["chair.kasset", "caster.kasset"]:
         shutil.copy(ASSETS / "demo" / name, opened / name)
-    (opened / "endless.luau").write_text("while true do end\nreturn ka.model({})\n")
-    (opened / "stool.luau").write_text("local seat = nil\nlocal high = seat.high\nreturn ka.model({})\n")
-    chair = opened / "chair.luau"
+    (opened / "endless.kasset").write_text("while true do end\nreturn ka.model({})\n")
+    (opened / "stool.kasset").write_text("local seat = nil\nlocal high = seat.high\nreturn ka.model({})\n")
+    chair = opened / "chair.kasset"
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     middle = COLUMN + (WIDTH - COLUMN) // 2
 
@@ -3531,8 +3532,8 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
     # The first model of a folder, which takes its time: what is on its way is said over nothing.
     opened = pathlib.Path(home, "awaited")
     opened.mkdir()
-    (opened / "endless.luau").write_text("while true do end\nreturn ka.model({})\n")
-    crate(opened / "stool.luau")
+    (opened / "endless.kasset").write_text("while true do end\nreturn ka.model({})\n")
+    crate(opened / "stool.kasset")
     subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
     with Kassets(binary, folder, environment, opened) as window:
         # It is stopped after five seconds: it is looked at before.
@@ -3554,7 +3555,7 @@ def behind(binary, folder, home, environment, mouse, theme=""):
     """A script that fails in a window that Kassets was updated under: it says it there, and in a notice."""
     opened = pathlib.Path(home, "updated")
     opened.mkdir()
-    stool = opened / "stool.luau"
+    stool = opened / "stool.kasset"
     wrong = "local seat = nil\nlocal high = seat.high\nreturn ka.model({})\n"
     stool.write_text(wrong)
     subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
@@ -3586,9 +3587,9 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     """The exports of a chair, one that is kept for it and undone, then forty of one script."""
     opened = pathlib.Path(home, "workshop")
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
-    for name in ["chair.luau", "caster.luau"]:
+    for name in ["chair.kasset", "caster.kasset"]:
         shutil.copy(ASSETS / "demo" / name, opened / name)
-    chair, stool = opened / "chair.luau", opened / "stool.luau"
+    chair, stool = opened / "chair.kasset", opened / "stool.kasset"
     made = "ka.part('stool', {{ ka.box({}, 0.45, 0.4) }})"
     top = "return ka.model({{ version = 1, make = function()\n\treturn " + made + "\nend }})\n"
     stool.write_text(top.format(0.4))
@@ -3603,10 +3604,10 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     metal = HEIGHT - BAR - FOOT - 27
 
     with Kassets(binary, folder, environment, opened) as window:
-        # The row of the script, once the list is whole: a key is lost while the window is busy. The
-        # exports are not in it.
+        # The row of the script, the first of the objects once the list is whole: a key is lost while the
+        # window is busy. The exports are not in it.
         window.shot(f"export-opened{theme}")
-        click(mouse, CATEGORIES + 150, 182)
+        click(mouse, CATEGORIES + 150, TABS + HEAD + 23)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.model(f"export-none{theme}")
         window.is_idle()
@@ -3646,7 +3647,7 @@ def exports(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"export-undone{theme}")
         window.key("w", "ctrl")
         window.shot(f"export-closed{theme}")
-        click(mouse, CATEGORIES + 150, 182)
+        click(mouse, CATEGORIES + 150, TABS + HEAD + 23)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.key("End")
         time.sleep(2)
@@ -3675,9 +3676,9 @@ def script_side(binary, folder, home, environment, mouse, theme=""):
     """The text of a script, in the place of the parts of its model."""
     opened = pathlib.Path(home, "drawings")
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
-    for name in ["chair.luau", "caster.luau"]:
+    for name in ["chair.kasset", "caster.kasset"]:
         shutil.copy(ASSETS / "demo" / name, opened / name)
-    chair = opened / "chair.luau"
+    chair = opened / "chair.kasset"
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     beside = WIDTH - SCRIPT
 
@@ -3742,11 +3743,11 @@ def inscribed(binary, folder, home, environment, mouse, theme=""):
     looks at the same menu with a variant."""
     opened = pathlib.Path(home, "inscribed")
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
-    shutil.copy(ASSETS / "demo/caster.luau", opened)
-    text = (ASSETS / "demo/chair.luau").read_text()
+    shutil.copy(ASSETS / "demo/caster.kasset", opened)
+    text = (ASSETS / "demo/chair.kasset").read_text()
     text = text.replace("return ka.model({", "local LEAN = 9\n\nreturn ka.model({")
     text = text.replace('ka.angle("lean", 9,', 'ka.angle("lean", LEAN,')
-    chair = opened / "chair.luau"
+    chair = opened / "chair.kasset"
     chair.write_text(text)
     subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
     # The lines of the settings, as in `settings`, in a window high enough for all of them, and the menu of
@@ -3866,10 +3867,10 @@ def new_script(binary, folder, home, environment, mouse, theme=""):
         keyboard = ask("chair", "-k", "Return", "-s", "1500")
         time.sleep(3)
         window.glance(f"new-first{theme}")
-        if list(opened.glob("*.luau")):
+        if list(opened.glob("*.kasset")):
             fail("a script is written before it is asked for")
         keyboard.wait()
-        chair = opened / "chair.luau"
+        chair = opened / "chair.kasset"
         until("the first script", 20, chair.exists)
         window.glance(f"new-read{theme}")
         if window.drawn() or trusted.exists():
@@ -3895,12 +3896,12 @@ def new_script(binary, folder, home, environment, mouse, theme=""):
 
         keyboard = ask("seats/arm", "-k", "Return", "-s", "3000")
         keyboard.wait()
-        until("the second script", 20, (opened / "seats/arm.luau").exists)
+        until("the second script", 20, (opened / "seats/arm.kasset").exists)
         window.glance(f"new-beside{theme}")
         # The text has the keys of its own until it is left.
         window.key("Escape")
         window.key("z", "ctrl")
-        until("the script taken away", 20, lambda: not (opened / "seats/arm.luau").exists())
+        until("the script taken away", 20, lambda: not (opened / "seats/arm.kasset").exists())
         time.sleep(1)
         window.glance(f"new-undone{theme}")
         if not chair.exists():
@@ -3912,7 +3913,7 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
     opened = pathlib.Path(home, "lost")
     (opened / "seats").mkdir(parents=True)
     (opened / "leg.luau").write_text(LEG)
-    (opened / "stool.luau").write_text(STOOL)
+    (opened / "stool.kasset").write_text(STOOL)
     texts = pathlib.Path(home, "kassets/texts")
     texts.mkdir(parents=True, exist_ok=True, mode=0o700)
     texts.chmod(0o700)
@@ -3930,9 +3931,9 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
         with open(os.open(texts / f"{number:016x}.toml", os.O_CREAT | os.O_WRONLY, 0o600), "w") as file:
             file.write("version = 1\n" + said)
 
-    for script in ["arm.luau", "seats/chair.luau", "tables/desk.luau"]:
+    for script in ["arm.kasset", "seats/chair.kasset", "tables/desk.kasset"]:
         keep(script)
-    chair = opened / "seats/chair.luau"
+    chair = opened / "seats/chair.kasset"
     # The two buttons at the head of what is over the window, from its right side.
     give_up, save = (WIDTH - 200, 66), (WIDTH - 118, 66)
     # The button of a message.
@@ -3966,7 +3967,7 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
             fail("the text that was given up does not come back")
         window.key("Escape")
         window.shot(f"lost-left{theme}")
-        if (opened / "arm.luau").exists() or (opened / "tables").exists():
+        if (opened / "arm.kasset").exists() or (opened / "tables").exists():
             fail("a script is made that nobody saved")
 
 
@@ -3974,7 +3975,7 @@ def typing(binary, folder, home, environment, mouse, theme=""):
     """A script that is typed in, and what becomes of its text."""
     opened = pathlib.Path(home, "typed")
     opened.mkdir()
-    stool = opened / "stool.luau"
+    stool = opened / "stool.kasset"
     stool.write_text(STOOL)
     (opened / "leg.luau").write_text(LEG)
     trusted = pathlib.Path(home, "kassets/trusted.toml")
@@ -4051,7 +4052,7 @@ def wrong(binary, folder, home, environment, mouse, theme=""):
     """What is said of a script that is wrong, beside its text and over its model."""
     opened = pathlib.Path(home, "wrong")
     opened.mkdir()
-    stool, leg = opened / "stool.luau", opened / "leg.luau"
+    stool, leg = opened / "stool.kasset", opened / "leg.luau"
     stool.write_text(STOOL)
     leg.write_text(LEG)
     trusted = pathlib.Path(home, "kassets/trusted.toml")
@@ -4156,7 +4157,7 @@ def lines(binary, folder, home, environment, mouse, theme=""):
     """From a line of a script to the parts it makes, and from a part to its lines."""
     opened = pathlib.Path(home, "lines")
     opened.mkdir()
-    (opened / "dresser.luau").write_text(DRESSER)
+    (opened / "dresser.kasset").write_text(DRESSER)
     (opened / "plinth.luau").write_text(PLINTH)
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     beside = WIDTH - SCRIPT
@@ -4264,7 +4265,7 @@ def same(binary, folder, home, environment, mouse, theme=""):
 
 # A room with two rows of lamps, that it makes itself, and three stools of another script.
 ROOM = """\
-local stool = require("./stool_with_a_long_name")
+local stool = require("./stool_with_a_long_name.kasset")
 
 local lamp = ka.model({
 	version = 1,
@@ -4327,8 +4328,8 @@ def made_of(binary, folder, home, environment, mouse, theme=""):
     """A model made of others: its list, what it is made of, one of its occurrences, and a narrow window."""
     opened = pathlib.Path(home, "made")
     opened.mkdir()
-    (opened / "room.luau").write_text(ROOM)
-    (opened / "stool_with_a_long_name.luau").write_text(STOOL_OF_THE_ROOM)
+    (opened / "room.kasset").write_text(ROOM)
+    (opened / "stool_with_a_long_name.kasset").write_text(STOOL_OF_THE_ROOM)
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     with Kassets(binary, folder, environment, opened) as window:
         for y in range(420, 600, 12):
@@ -4395,8 +4396,8 @@ def occurrence_around(binary, folder, home, environment, mouse, theme=""):
     """The foot of a lamp of the room, which says the occurrence it is in."""
     opened = pathlib.Path(home, "made")
     opened.mkdir()
-    (opened / "room.luau").write_text(ROOM)
-    (opened / "stool_with_a_long_name.luau").write_text(STOOL_OF_THE_ROOM)
+    (opened / "room.kasset").write_text(ROOM)
+    (opened / "stool_with_a_long_name.kasset").write_text(STOOL_OF_THE_ROOM)
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     with Kassets(binary, folder, environment, opened) as window:
         for y in range(420, 600, 12):
@@ -4428,8 +4429,8 @@ def occurrence_around(binary, folder, home, environment, mouse, theme=""):
 
 # Four wheels, one of them wide, a handle that stays in its script, and a pallet.
 TROLLEY = """\
-local wheel = require("./parts/wheel")
-local pallet = require("./pallet")
+local wheel = require("./parts/wheel.kasset")
+local pallet = require("./pallet.kasset")
 local handle = ka.model({ version = 1, make = function()
 	return ka.part("handle", { ka.box(0.05, 0.6, 0.05) })
 end })
@@ -4450,7 +4451,7 @@ return ka.model({
 })
 """
 WHEEL = """\
-local hub = require("./hub")
+local hub = require("./hub.kasset")
 return ka.model({
 	version = 1,
 	settings = { ka.switch("wide", false) },
@@ -4472,18 +4473,18 @@ end })
 """
 
 
-def assemblies(binary, folder, home, environment, mouse, theme=""):
-    """Models that place others: their line in the list and in the grid, their entry in the column,
-    what uses a wheel in the panel, and the list at its narrowest."""
+def objects(binary, folder, home, environment, mouse, theme=""):
+    """The objects of a yard: a trolley with its pieces folded under it, then unfolded in the list and in
+    the grid, what uses a wheel in the panel, and the list at its narrowest."""
     opened = pathlib.Path(home, "yard")
     (opened / "carts/parts").mkdir(parents=True)
     (opened / "old").mkdir()
-    (opened / "carts/trolley.luau").write_text(TROLLEY)
-    (opened / "carts/parts/wheel.luau").write_text(WHEEL)
-    (opened / "carts/parts/hub.luau").write_text(HUB)
-    (opened / "carts/pallet.luau").write_text(PALLET)
+    (opened / "carts/trolley.kasset").write_text(TROLLEY)
+    (opened / "carts/parts/wheel.kasset").write_text(WHEEL)
+    (opened / "carts/parts/hub.kasset").write_text(HUB)
+    (opened / "carts/pallet.kasset").write_text(PALLET)
     # Another one of the same name: the folder of the first stays beside what it places.
-    (opened / "old/trolley.luau").write_text(PALLET)
+    (opened / "old/trolley.kasset").write_text(PALLET)
     trusted = pathlib.Path(home, "kassets/trusted.toml")
     with Kassets(binary, folder, environment, opened) as window:
         for y in range(420, 600, 12):
@@ -4497,22 +4498,37 @@ def assemblies(binary, folder, home, environment, mouse, theme=""):
         until("a model", 60, window.drawn)
         # The pictures of the list, and with them what the scripts place.
         time.sleep(5)
-        listed = window.shot(f"assemblies-list{theme}")
+        # The first row, for the list to have the keyboard: there are two objects, and no title over them.
+        click(mouse, CATEGORIES + 150, TABS + HEAD + 23)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        listed = window.shot(f"objects-list{theme}")
+        window.key("Right")
+        unfolded = window.shot(f"objects-unfolded{theme}")
+        changed = difference(listed, unfolded, CATEGORIES + 1)
+        print(f"the pieces of the trolley: {changed:.2%} of the list and the picture changed")
+        if changed < 0.005:
+            fail("the trolley does not unfold")
+        window.key("Right")
+        window.shot(f"objects-piece{theme}")
+        window.is_idle()
         window.key("g")
-        window.shot(f"assemblies-grid{theme}")
+        window.shot(f"objects-grid{theme}")
+        window.key("space")
+        window.shot(f"objects-grid-folded{theme}")
         window.key("g")
         window.is_idle()
 
-        # What uses the wheel, in the panel of its tab.
+        # What uses the wheel, in the panel of its tab. It is found before the trolley, which is chosen.
         window.find("wheel")
-        window.key("Down")
+        window.key("Up")
+        window.shot(f"objects-found{theme}")
         window.key("Return")
         # The panel comes with the keyboard on its list: the whole model is its first line.
         window.key("p")
         window.key("Down")
         # High enough for all that is said of it to be in sight.
         screen(environment, WIDTH, 1300, 1)
-        used = window.shot(f"assemblies-used-by{theme}")
+        used = window.shot(f"objects-used-by{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         changed = difference(listed, used, WIDTH - PANEL + 1)
         print(f"the panel of the wheel: {changed:.2%} of it changed")
@@ -4523,7 +4539,7 @@ def assemblies(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH - 1, HEIGHT - 1)
         screen(environment, 900, 420, 1)
         time.sleep(1)
-        window.shot(f"assemblies-narrow{theme}")
+        window.shot(f"objects-narrow{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -4531,8 +4547,8 @@ def assemblies(binary, folder, home, environment, mouse, theme=""):
 
 # A lamp and a table that have a point each, and a hook in the wall.
 CORNER = """\
-local lamp = require("./lamp")
-local side_table = require("./side_table")
+local lamp = require("./lamp.kasset")
+local side_table = require("./side_table.kasset")
 
 return ka.model({
 	version = 1,
@@ -4567,12 +4583,12 @@ def points(binary, folder, home, environment, mouse, theme=""):
     """The points of a model over its picture, the pivot of a part, and two hundred points."""
     opened = pathlib.Path(home, "points")
     opened.mkdir()
-    (opened / "a_corner.luau").write_text(CORNER)
-    for name in ["lamp.luau", "side_table.luau"]:
+    (opened / "a_corner.kasset").write_text(CORNER)
+    for name in ["lamp.kasset", "side_table.kasset"]:
         shutil.copy(ASSETS / "demo/corner" / name, opened / name)
     hooks = pathlib.Path(home, "hooks")
     hooks.mkdir()
-    (hooks / "hooks.luau").write_text(HOOKS)
+    (hooks / "hooks.kasset").write_text(HOOKS)
     for folder_of_scripts in [opened, hooks]:
         trust = [binary, "trust", folder_of_scripts]
         subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
@@ -4643,7 +4659,7 @@ def volumes(binary, folder, home, environment, mouse, theme=""):
         # Folders of the same name: what the window says of them is the same.
         opened = pathlib.Path(home, kind, "storage")
         opened.mkdir(parents=True)
-        (opened / "shelf.luau").write_text(text)
+        (opened / "shelf.kasset").write_text(text)
         trust = [binary, "trust", opened]
         subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
 
@@ -4664,7 +4680,7 @@ def volumes(binary, folder, home, environment, mouse, theme=""):
 
 # A desk with two lamps, which it makes wider than their script does.
 DESK = """\
-local lamp = require("./lamp")
+local lamp = require("./lamp.kasset")
 
 return ka.model({
 	version = 1,
@@ -4704,8 +4720,8 @@ def alone(binary, folder, home, environment, mouse, theme=""):
     # A folder of another name: its category is said beside the model.
     opened = pathlib.Path(home, "workshop")
     opened.mkdir()
-    (opened / "desk.luau").write_text(DESK)
-    (opened / "lamp.luau").write_text(LAMP)
+    (opened / "desk.kasset").write_text(DESK)
+    (opened / "lamp.kasset").write_text(LAMP)
     trust = [binary, "trust", opened]
     subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
 
@@ -4766,7 +4782,7 @@ def findings(binary, folder, home, environment, mouse, theme=""):
     inside_out(opened / "b_crates.gltf")
     made = pathlib.Path(home, "made")
     made.mkdir()
-    (made / "stool.luau").write_text(TWO_LEGS)
+    (made / "stool.kasset").write_text(TWO_LEGS)
     subprocess.check_call([binary, "trust", made], env=environment, stdout=subprocess.DEVNULL)
     place = WIDTH - PANEL + 1
 
@@ -4826,31 +4842,31 @@ def checks(binary, folder, home, environment, mouse, theme=""):
     mixed.mkdir()
     inside_out(mixed / "a_crates.gltf")
     (mixed / "b_chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
-    (mixed / "c_stool.luau").write_text(TWO_LEGS)
-    (mixed / "d_table.luau").write_text("local top = nil\nlocal high = top.high\nreturn ka.model({})\n")
+    (mixed / "c_stool.kasset").write_text(TWO_LEGS)
+    (mixed / "d_table.kasset").write_text("local top = nil\nlocal high = top.high\nreturn ka.model({})\n")
     (mixed / "kassets.toml").write_text("[limits]\ntriangles = 60\n")
-    endless = [mixed / f"z_endless_{at}.luau" for at in range(4)]
+    endless = [mixed / f"z_endless_{at}.kasset" for at in range(4)]
     for script in endless:
         script.write_text("while true do end\nreturn ka.model({})\n")
     subprocess.check_call([binary, "trust", mixed], env=environment, stdout=subprocess.DEVNULL)
     locked = pathlib.Path(home, "locked")
     locked.mkdir()
     (locked / "a_crates.gltf").write_bytes((mixed / "a_crates.gltf").read_bytes())
-    (locked / "b_stool.luau").write_text(TWO_LEGS)
-    (locked / "c_stool.luau").write_text(TWO_LEGS)
+    (locked / "b_stool.kasset").write_text(TWO_LEGS)
+    (locked / "c_stool.kasset").write_text(TWO_LEGS)
     right = pathlib.Path(home, "right")
     right.mkdir()
     (right / "chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
-    # The row under `All`, the button at the end of the first line of the list, and where the list starts
-    # under it, with the height of its lines.
-    entry = TABS + 46 + 28 + 14
+    # The row under `All`, with `Objects` over it as long as a script is not read, the button at the end of
+    # the first line of the list, and where the list starts under it, with the height of its lines.
+    entry = TABS + 46 + 2 * 28 + 14
     act = (COLUMN - 38, TABS + 46 + 26)
     top, line = TABS + 46 + 53, 46
 
     def away():
         mouse.move(WIDTH - 1, HEIGHT - 1)
 
-    def begin(window):
+    def begin(window, entry=entry):
         click(mouse, 80, entry)
         away()
         # From the column to the search, then to the only button.
@@ -4906,7 +4922,8 @@ def checks(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
     with Kassets(binary, folder, environment, right, has_panel=True) as window:
         window.model(f"checks-right-opened{theme}")
-        begin(window)
+        # No script, no `Objects`.
+        begin(window, entry - 28)
         time.sleep(3)
         window.shot(f"checks-nothing{theme}")
         # The lowest and narrowest one that the list is made for.
@@ -5706,7 +5723,7 @@ GROUPS = {
         same_dark,
         made_of_dark,
         occurrence_around_dark,
-        assemblies_dark,
+        objects_dark,
         points_dark,
         volumes_dark,
         alone_dark,
@@ -5722,7 +5739,7 @@ GROUPS = {
         same_light,
         made_of_light,
         occurrence_around_light,
-        assemblies_light,
+        objects_light,
         points_light,
         volumes_light,
         alone_light,

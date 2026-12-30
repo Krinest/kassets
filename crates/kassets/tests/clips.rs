@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::sync::Arc;
 
 use kassets_core::Folder;
 use kassets_core::changes::{Changes, Settings, Target};
@@ -17,6 +18,7 @@ use kassets_core::glb;
 use kassets_core::motions::{Clip, Noted};
 use kassets_core::trust::Runnable;
 use kassets_core::variants::Variants;
+use kassets_render::{COLOR_FORMAT, Driver, Gpu, Prepared, Renderer};
 use kassets_script::motions::note;
 use kassets_script::{Asked, Files, Limits, Made, Stop, model};
 use serde_json::Value;
@@ -73,7 +75,7 @@ return ka.model({
 /// Two leaves of one model: the left one opens in the first half of the movement, the right one in
 /// the second. Both boards have one name.
 const GATE: &str = "\
-local leaf = require('./leaf')
+local leaf = require('./leaf.kasset')
 return ka.model({
 	version = 1,
 	settings = { ka.number('open', 0, { min = 0, max = 1 }) },
@@ -429,8 +431,8 @@ fn turns_between(one: Quat, other: Quat) -> f32 {
 
 #[test]
 fn a_movement_is_a_clip_of_the_glb_under_its_name() {
-    let workshop = Workshop::new(&[("door.luau", &door(true, true))]);
-    let (glb, output) = workshop.export("door.luau", &[]);
+    let workshop = Workshop::new(&[("door.kasset", &door(true, true))]);
+    let (glb, output) = workshop.export("door.kasset", &[]);
     assert_eq!(text(&output.stderr), "");
     assert_eq!(glb.animation_names(), ["open", "close"]);
     let hinged = glb.node("frame/door");
@@ -458,8 +460,8 @@ fn a_movement_is_a_clip_of_the_glb_under_its_name() {
     assert!(closed.abs_diff_eq(glb.rest_local(hinged), 1e-5), "{closed}");
 
     // The same bytes from a run to the next.
-    let again = Workshop::new(&[("door.luau", &door(true, true))]);
-    again.export("door.luau", &[]);
+    let again = Workshop::new(&[("door.kasset", &door(true, true))]);
+    again.export("door.kasset", &[]);
     let file = |workshop: &Workshop| fs::read(workshop.at("door.glb")).unwrap();
     assert_eq!(file(&workshop), file(&again));
 }
@@ -536,8 +538,8 @@ impl Fbx {
 
 #[test]
 fn a_movement_is_a_stack_of_the_fbx_under_its_name() {
-    let workshop = Workshop::new(&[("door.luau", &door(true, true))]);
-    let output = workshop.run(&["export", "door.luau", "--to", "door.fbx"]);
+    let workshop = Workshop::new(&[("door.kasset", &door(true, true))]);
+    let output = workshop.run(&["export", "door.kasset", "--to", "door.fbx"]);
     ended(&output, 0);
     // Nothing is said of the movements: the file holds them.
     assert_eq!(text(&output.stderr), "");
@@ -570,9 +572,9 @@ fn a_movement_is_a_stack_of_the_fbx_under_its_name() {
     // The same bytes from a run to the next, and when the project says FBX.
     let again = Workshop::new(&[
         ("kassets.toml", "[export]\nformat = \"fbx\"\n"),
-        ("door.luau", &door(true, true)),
+        ("door.kasset", &door(true, true)),
     ]);
-    let output = again.run(&["export", "door.luau"]);
+    let output = again.run(&["export", "door.kasset"]);
     ended(&output, 0);
     assert_eq!(text(&output.stderr), "");
     let file = |workshop: &Workshop| fs::read(workshop.at("door.fbx")).unwrap();
@@ -585,21 +587,21 @@ fn an_fbx_without_clips_is_the_same_file() {
     let refused = GROWING.replace("\tclips = 'file',\n", "");
     let workshop = Workshop::new(&[
         ("kassets.toml", "[export]\nformat = \"fbx\"\n"),
-        ("door.luau", &door(true, false)),
-        ("still.luau", &door(false, false)),
-        ("frame.luau", &refused),
+        ("door.kasset", &door(true, false)),
+        ("still.kasset", &door(false, false)),
+        ("frame.kasset", &refused),
     ]);
-    let said = workshop.run(&["export", "door.luau"]);
+    let said = workshop.run(&["export", "door.kasset"]);
     ended(&said, 0);
     let line =
         "its movements are not written: clips = \"file\" in ka.model writes them in the file\n";
     assert!(text(&said.stdout).ends_with(line), "{}", text(&said.stdout));
     assert_eq!(text(&said.stderr), "");
-    ended(&workshop.run(&["export", "still.luau"]), 0);
+    ended(&workshop.run(&["export", "still.kasset"]), 0);
     let file = |name: &str| fs::read(workshop.at(name)).unwrap();
     assert_eq!(file("door.fbx"), file("still.fbx"));
     assert!(Fbx::read(&workshop.at("door.fbx")).stack_names().is_empty());
-    ended(&workshop.run(&["export", "frame.luau"]), 0);
+    ended(&workshop.run(&["export", "frame.kasset"]), 0);
     assert!(
         Fbx::read(&workshop.at("frame.fbx"))
             .stack_names()
@@ -609,8 +611,8 @@ fn an_fbx_without_clips_is_the_same_file() {
 
 #[test]
 fn a_movement_of_a_gate_moves_two_occurrences_at_two_times() {
-    let workshop = Workshop::new(&[("gate.luau", GATE), ("leaf.luau", LEAF)]);
-    let (glb, _) = workshop.export("gate.luau", &[]);
+    let workshop = Workshop::new(&[("gate.kasset", GATE), ("leaf.kasset", LEAF)]);
+    let (glb, _) = workshop.export("gate.kasset", &[]);
     let (left, right) = (glb.node("gate/left/board"), glb.node("gate/right/board"));
     // Two parts of one name, each moved by a channel of its own.
     assert_eq!(glb.name(left), glb.name(right));
@@ -634,8 +636,8 @@ fn a_movement_of_a_gate_moves_two_occurrences_at_two_times() {
 
 #[test]
 fn a_wheel_keeps_its_turns() {
-    let workshop = Workshop::new(&[("cart.luau", CART)]);
-    let (glb, _) = workshop.export("cart.luau", &[]);
+    let workshop = Workshop::new(&[("cart.kasset", CART)]);
+    let (glb, _) = workshop.export("cart.kasset", &[]);
     let wheel = glb.node("cart/wheel");
     for (name, turns) in [("one", 1.0), ("three", 3.0), ("half", 0.5)] {
         let (_, values) = glb.keys(name, wheel, "rotation").unwrap();
@@ -667,9 +669,9 @@ fn rest_of(folder: &Folder, name: &str) -> (Runnable, Made) {
 
 #[test]
 fn the_clip_read_again_is_what_is_noted() {
-    let workshop = Workshop::new(&[("machine.luau", MACHINE)]);
+    let workshop = Workshop::new(&[("machine.kasset", MACHINE)]);
     let folder = Folder::open(workshop.project.path()).unwrap();
-    let (script, rest) = rest_of(&folder, "machine.luau");
+    let (script, rest) = rest_of(&folder, "machine.kasset");
     let motion = rest.motions[0].clone();
     let run = |asked: &Asked| {
         let limits = Limits::default();
@@ -711,11 +713,121 @@ fn the_clip_read_again_is_what_is_noted() {
     }
 }
 
+/// The places of a moment that is no key of the movement, in the three ways to have them: the model put
+/// at them as `ka render --at` does, the scene of the window, and the file that is written. The
+/// command line is seen by what it uses, `note` and `put_places`: its own function is not reachable
+/// from here, and what it draws is looked at in `a_moment_is_drawn_on_the_command_line`.
+#[test]
+fn a_moment_is_the_same_in_the_window_on_the_command_line_and_in_the_file() {
+    // A handle on the door: what a part that moves holds follows it in each of the three.
+    let handled = door(true, true).replace(
+        "{ ka.box(0.8, 2, 0.04):move(0.4, 1, 0) }",
+        "{ ka.box(0.8, 2, 0.04):move(0.4, 1, 0), ka.part('handle', { ka.box(0.1, 0.05, 0.08):move(0.7, 1, 0.05) }) }",
+    );
+    let workshop = Workshop::new(&[("door.kasset", &handled)]);
+    let (glb, _) = workshop.export("door.kasset", &[]);
+    // The handle is there: the replacement found its place.
+    glb.node("frame/door/handle");
+    let folder = Folder::open(workshop.project.path()).unwrap();
+    let (script, rest) = rest_of(&folder, "door.kasset");
+    let run = |asked: &Asked| {
+        let limits = Limits::default();
+        model(
+            &script,
+            asked,
+            &limits,
+            &Stop::default(),
+            &mut Files::default(),
+        )
+    };
+    let motion = rest.motions[0].clone();
+    let noted = note(&motion, &rest, &Asked::default(), &Stop::default(), run).unwrap();
+    // 0.7 s of 2: between the keys at 0.5 and 1 s.
+    let seconds = 0.7_f32;
+    assert!(!noted.times.contains(&seconds), "{:?}", noted.times);
+    let noted = Arc::new(noted);
+
+    let at_rest = &rest.reading.model;
+    let mut line = at_rest.clone();
+    line.put_places(noted.at(seconds));
+
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let prepared = Prepared::new(&folder, at_rest, &kassets_core::Limits::default());
+    let mut scene = renderer.upload(&prepared).unwrap();
+    scene.pose(&noted, seconds);
+
+    let file = glb.worlds(Some(("open", seconds)));
+    let mut moved = Vec::new();
+    for (part, held) in line.parts.iter().enumerate() {
+        let path = line.part_path(part);
+        let (command, in_file) = (held.world, file[glb.node(&path)]);
+        assert!(
+            in_file.abs_diff_eq(command, 1e-5),
+            "{path}: {in_file} in the file, {command} on the command line"
+        );
+        match scene.moved(part) {
+            Some(shown) => {
+                assert!(
+                    shown.abs_diff_eq(command, 1e-5),
+                    "{path}: {shown} in the window, {command} on the command line"
+                );
+                moved.push(path);
+            }
+            // What the movement does not reach is where the model has it.
+            None => assert!(
+                command.abs_diff_eq(at_rest.parts[part].world, 1e-6),
+                "{path}"
+            ),
+        }
+    }
+    moved.sort();
+    assert_eq!(moved, ["frame/door", "frame/door/handle"]);
+    scene.free();
+}
+
+/// Without `clips = 'file'` the movements are in no file, and the command line draws them all the same.
+/// The window plays them too: `a_model_that_exports_no_movement_still_plays_it`, in its tests.
+#[test]
+fn a_model_that_exports_no_movement_still_plays_it() {
+    let workshop = Workshop::new(&[("door.kasset", &door(true, false))]);
+    let (glb, _) = workshop.export("door.kasset", &[]);
+    assert!(glb.json.get("animations").is_none());
+    ended(
+        &workshop.run(&["export", "door.kasset", "--to", "door.fbx"]),
+        0,
+    );
+    assert!(Fbx::read(&workshop.at("door.fbx")).stack_names().is_empty());
+
+    let small = ["--size", "96x96", "--driver", "software", "--json"];
+    let draw = |at: &str, file: &str| {
+        let moment = ["--motion", "open", "--at", at];
+        let args = [
+            &["render", "door.kasset", "--output", file][..],
+            &moment,
+            &small,
+        ]
+        .concat();
+        let output = workshop.run(&args);
+        ended(&output, 0);
+        document(&output)
+    };
+    let start = draw("0", "start.png");
+    let end = draw("2", "end.png");
+    assert_eq!(start["motion"]["name"], "open");
+    assert_eq!(end["motion"]["at"].as_f64(), Some(2.0));
+    let (start, end) = (
+        pixels(&workshop.at("start.png")),
+        pixels(&workshop.at("end.png")),
+    );
+    assert_ne!(start, end, "the door did not move");
+}
+
 #[test]
 fn the_model_is_at_rest_in_the_file_of_its_clips() {
     let workshop = Workshop::new(&[
-        ("door.luau", &door(true, true)),
-        ("still.luau", &door(false, false)),
+        ("door.kasset", &door(true, true)),
+        ("still.kasset", &door(false, false)),
     ]);
     for set in [None, Some("open=30")] {
         let to = |name: &str| format!("{name}-{}.glb", set.is_some());
@@ -729,8 +841,8 @@ fn the_model_is_at_rest_in_the_file_of_its_clips() {
             args
         };
         let (door_args, still_args) = (args(&door_file), args(&still_file));
-        let (moving, _) = workshop.export("door.luau", &strs(&door_args));
-        let (still, _) = workshop.export("still.luau", &strs(&still_args));
+        let (moving, _) = workshop.export("door.kasset", &strs(&door_args));
+        let (still, _) = workshop.export("still.kasset", &strs(&still_args));
         assert!(still.json.get("animations").is_none());
         assert_eq!(moving.json["meshes"], still.json["meshes"]);
         assert_eq!(moving.nodes().len(), still.nodes().len());
@@ -756,22 +868,22 @@ fn a_script_that_asks_for_no_clip_gives_the_same_bytes() {
     // A movement that would be refused, were it noted.
     let refused = GROWING.replace("\tclips = 'file',\n", "");
     let workshop = Workshop::new(&[
-        ("door.luau", &door(true, false)),
-        ("still.luau", &door(false, false)),
-        ("frame.luau", &refused),
+        ("door.kasset", &door(true, false)),
+        ("still.kasset", &door(false, false)),
+        ("frame.kasset", &refused),
     ]);
-    let said = workshop.run(&["export", "door.luau"]);
+    let said = workshop.run(&["export", "door.kasset"]);
     ended(&said, 0);
     let line =
         "its movements are not written: clips = \"file\" in ka.model writes them in the file\n";
     assert!(text(&said.stdout).ends_with(line), "{}", text(&said.stdout));
     assert_eq!(text(&said.stderr), "");
-    let still = workshop.run(&["export", "still.luau"]);
+    let still = workshop.run(&["export", "still.kasset"]);
     ended(&still, 0);
     assert!(!text(&still.stdout).contains("clips"));
     let file = |name: &str| fs::read(workshop.at(name)).unwrap();
     assert_eq!(file("door.glb"), file("still.glb"));
-    let frame = workshop.run(&["export", "frame.luau"]);
+    let frame = workshop.run(&["export", "frame.kasset"]);
     ended(&frame, 0);
     assert!(
         Glb::read(&workshop.at("frame.glb"))
@@ -783,9 +895,9 @@ fn a_script_that_asks_for_no_clip_gives_the_same_bytes() {
 
 #[test]
 fn a_movement_that_is_refused_writes_nothing() {
-    let workshop = Workshop::new(&[("frame.luau", GROWING)]);
+    let workshop = Workshop::new(&[("frame.kasset", GROWING)]);
     let before = workshop.files();
-    let said = workshop.run(&["export", "frame.luau"]);
+    let said = workshop.run(&["export", "frame.kasset"]);
     ended(&said, 1);
     let sentence = "the movement open changes the shape of frame/lock at open = 22.5";
     assert!(
@@ -795,12 +907,12 @@ fn a_movement_that_is_refused_writes_nothing() {
     );
     assert_eq!(workshop.files(), before, "nothing is written");
     // A file of before stays whole.
-    workshop.put("frame.luau", GROWING.replace("s.open / 1000", "0"));
-    ended(&workshop.run(&["export", "frame.luau"]), 0);
-    workshop.put("frame.luau", GROWING);
+    workshop.put("frame.kasset", GROWING.replace("s.open / 1000", "0"));
+    ended(&workshop.run(&["export", "frame.kasset"]), 0);
+    workshop.put("frame.kasset", GROWING);
     let before = workshop.files();
-    ended(&workshop.run(&["export", "frame.luau"]), 1);
-    let json = workshop.run(&["export", "frame.luau", "--json"]);
+    ended(&workshop.run(&["export", "frame.kasset"]), 1);
+    let json = workshop.run(&["export", "frame.kasset", "--json"]);
     ended(&json, 1);
     assert_eq!(document(&json)["error"]["kind"], "motion_refused");
     assert_eq!(workshop.files(), before, "nothing is written");
@@ -812,7 +924,10 @@ fn the_clips_of_one_picture_move_the_nodes_that_are_written() {
         "\tclips = 'file',\n",
         "\tclips = 'file',\n\tpicture = { density = 64 },\n",
     );
-    let workshop = Workshop::new(&[("door.luau", &door(true, true)), ("painted.luau", &painted)]);
+    let workshop = Workshop::new(&[
+        ("door.kasset", &door(true, true)),
+        ("painted.kasset", &painted),
+    ]);
     // The post comes before the door, and is not written.
     let mut changes = Changes::default();
     let hidden = Settings {
@@ -822,12 +937,12 @@ fn the_clips_of_one_picture_move_the_nodes_that_are_written() {
     changes.put(Target::Object("frame/post".into()), hidden);
     let folder = Folder::open(workshop.project.path()).unwrap();
     let variants = Variants::of(&folder).unwrap();
-    for name in ["door.luau", "painted.luau"] {
+    for name in ["door.kasset", "painted.kasset"] {
         variants
             .keep(&folder.root().join(name), "No post", &changes)
             .unwrap();
     }
-    for name in ["door.luau", "painted.luau"] {
+    for name in ["door.kasset", "painted.kasset"] {
         let (glb, _) = workshop.export(name, &["--variant", "No post"]);
         assert_eq!(glb.nodes().len(), 2, "{name}");
         let door = glb.node("frame/door");
@@ -851,12 +966,17 @@ fn pixels(path: &Path) -> Vec<u8> {
 #[test]
 fn a_moment_is_drawn_on_the_command_line() {
     let workshop = Workshop::new(&[
-        ("door.luau", &door(true, false)),
-        ("still.luau", &door(false, false)),
+        ("door.kasset", &door(true, false)),
+        ("still.kasset", &door(false, false)),
     ]);
     let small = ["--size", "96x96", "--driver", "software", "--json"];
     let draw = |more: &[&str], file: &str| {
-        let args = [&["render", "door.luau", "--output", file][..], &small, more].concat();
+        let args = [
+            &["render", "door.kasset", "--output", file][..],
+            &small,
+            more,
+        ]
+        .concat();
         let output = workshop.run(&args);
         ended(&output, 0);
         document(&output)
@@ -891,18 +1011,18 @@ fn a_moment_is_drawn_on_the_command_line() {
     assert_ne!(pixels(&workshop.at("later.png")), moment);
 
     // What is wrong is said.
-    ended(&workshop.run(&["export", "still.luau"]), 0);
+    ended(&workshop.run(&["export", "still.kasset"]), 0);
     for (args, why) in [
         (
-            &["render", "door.luau", "--motion", "opne"][..],
+            &["render", "door.kasset", "--motion", "opne"][..],
             "it has no movement \"opne\": \"open\"?",
         ),
         (
-            &["render", "door.luau", "--motion", "open", "--at", "3"][..],
+            &["render", "door.kasset", "--motion", "open", "--at", "3"][..],
             "the movement open lasts 2 s: --at goes from 0 to 2",
         ),
         (
-            &["render", "still.luau", "--motion", "open"][..],
+            &["render", "still.kasset", "--motion", "open"][..],
             "--motion goes with a script that declares movements: this one declares none",
         ),
         (
@@ -925,7 +1045,7 @@ fn a_moment_is_drawn_on_the_command_line() {
 #[test]
 fn an_assembly_leaves_out_the_movements_of_what_it_places() {
     let yard = "\
-local door = require('./door')
+local door = require('./door.kasset')
 return ka.model({
 	version = 1,
 	make = function(s)
@@ -936,12 +1056,12 @@ return ka.model({
 	end,
 })
 ";
-    let workshop = Workshop::new(&[("door.luau", &door(true, true)), ("yard.luau", yard)]);
-    let (glb, output) = workshop.export("yard.luau", &[]);
+    let workshop = Workshop::new(&[("door.kasset", &door(true, true)), ("yard.kasset", yard)]);
+    let (glb, output) = workshop.export("yard.kasset", &[]);
     assert!(glb.json.get("animations").is_none());
     let said = text(&output.stderr);
     let line =
-        "2 movements are left out, of door.luau: a model does not write those of what it places";
+        "2 movements are left out, of door.kasset: a model does not write those of what it places";
     assert_eq!(said.matches(line).count(), 1, "{said}");
 }
 
@@ -961,8 +1081,8 @@ return ka.model({
 	end,
 })
 ";
-    let workshop = Workshop::new(&[("lid.luau", script), ("away.luau", "return 0.01\n")]);
-    let (_, output) = workshop.export("lid.luau", &[]);
+    let workshop = Workshop::new(&[("lid.kasset", script), ("away.luau", "return 0.01\n")]);
+    let (_, output) = workshop.export("lid.kasset", &[]);
     let record = document(&output)["record"].as_str().unwrap().to_owned();
     let record = fs::read_to_string(workshop.at(&record)).unwrap();
     assert!(record.contains("away.luau"), "{record}");
@@ -971,10 +1091,10 @@ return ka.model({
 /// Typed, or said by the project.
 #[test]
 fn a_movement_that_is_refused_writes_no_fbx() {
-    let workshop = Workshop::new(&[("frame.luau", GROWING)]);
+    let workshop = Workshop::new(&[("frame.kasset", GROWING)]);
     let sentence = "the movement open changes the shape of frame/lock at open = 22.5";
     let before = workshop.files();
-    let said = workshop.run(&["export", "frame.luau", "--to", "frame.fbx", "--json"]);
+    let said = workshop.run(&["export", "frame.kasset", "--to", "frame.fbx", "--json"]);
     ended(&said, 1);
     assert_eq!(document(&said)["error"]["kind"], "motion_refused");
     let error = document(&said)["error"].to_string();
@@ -983,7 +1103,7 @@ fn a_movement_that_is_refused_writes_no_fbx() {
 
     workshop.put("kassets.toml", "[export]\nformat = \"fbx\"\n");
     let before = workshop.files();
-    let said = workshop.run(&["export", "frame.luau"]);
+    let said = workshop.run(&["export", "frame.kasset"]);
     ended(&said, 1);
     assert!(
         text(&said.stderr).contains(sentence),
@@ -992,11 +1112,11 @@ fn a_movement_that_is_refused_writes_no_fbx() {
     );
     assert_eq!(workshop.files(), before, "nothing is written");
     // A file of before stays whole.
-    workshop.put("frame.luau", GROWING.replace("s.open / 1000", "0"));
-    ended(&workshop.run(&["export", "frame.luau"]), 0);
-    workshop.put("frame.luau", GROWING);
+    workshop.put("frame.kasset", GROWING.replace("s.open / 1000", "0"));
+    ended(&workshop.run(&["export", "frame.kasset"]), 0);
+    workshop.put("frame.kasset", GROWING);
     let before = workshop.files();
-    ended(&workshop.run(&["export", "frame.luau"]), 1);
+    ended(&workshop.run(&["export", "frame.kasset"]), 1);
     assert_eq!(workshop.files(), before, "nothing is written");
 }
 
@@ -1006,7 +1126,10 @@ fn the_fbx_of_one_picture_moves_the_nodes_that_are_written() {
         "\tclips = 'file',\n",
         "\tclips = 'file',\n\tpicture = { density = 64 },\n",
     );
-    let workshop = Workshop::new(&[("door.luau", &door(true, true)), ("painted.luau", &painted)]);
+    let workshop = Workshop::new(&[
+        ("door.kasset", &door(true, true)),
+        ("painted.kasset", &painted),
+    ]);
     // The post comes before the door, and is not written.
     let mut changes = Changes::default();
     let hidden = Settings {
@@ -1016,13 +1139,13 @@ fn the_fbx_of_one_picture_moves_the_nodes_that_are_written() {
     changes.put(Target::Object("frame/post".into()), hidden);
     let folder = Folder::open(workshop.project.path()).unwrap();
     let variants = Variants::of(&folder).unwrap();
-    for name in ["door.luau", "painted.luau"] {
+    for name in ["door.kasset", "painted.kasset"] {
         variants
             .keep(&folder.root().join(name), "No post", &changes)
             .unwrap();
     }
     for name in ["door", "painted"] {
-        let (script, file) = (format!("{name}.luau"), format!("{name}.fbx"));
+        let (script, file) = (format!("{name}.kasset"), format!("{name}.fbx"));
         let args = ["export", &script, "--variant", "No post", "--to", &file];
         ended(&workshop.run(&args), 0);
         let fbx = Fbx::read(&workshop.at(&file));
@@ -1037,9 +1160,9 @@ fn the_fbx_of_one_picture_moves_the_nodes_that_are_written() {
 /// The model of another script is its own when it gives it back: its movements are written.
 #[test]
 fn the_model_of_another_script_that_is_given_back_keeps_its_clips() {
-    let front = "return require('./door')\n";
-    let workshop = Workshop::new(&[("front.luau", front), ("door.luau", &door(true, true))]);
-    let (glb, output) = workshop.export("front.luau", &[]);
+    let front = "return require('./door.kasset')\n";
+    let workshop = Workshop::new(&[("front.kasset", front), ("door.kasset", &door(true, true))]);
+    let (glb, output) = workshop.export("front.kasset", &[]);
     assert_eq!(glb.json["animations"].as_array().map(Vec::len), Some(2));
     let said = text(&output.stderr);
     assert!(!said.contains("left out"), "{said}");
@@ -1049,10 +1172,10 @@ fn the_model_of_another_script_that_is_given_back_keeps_its_clips() {
 #[test]
 fn the_end_of_any_movement_is_drawn() {
     let script = door(true, false).replace("seconds = 2", "seconds = 1.1");
-    let workshop = Workshop::new(&[("door.luau", &script)]);
+    let workshop = Workshop::new(&[("door.kasset", &script)]);
     let args = [
         "render",
-        "door.luau",
+        "door.kasset",
         "--motion",
         "open",
         "--at",

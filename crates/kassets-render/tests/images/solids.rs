@@ -1,5 +1,5 @@
 //! The shapes of a script, looked at: one of each, then the seat and the star of the demo chair with
-//! the numbers of `docs/scripts/chair.luau`.
+//! the numbers of `docs/scripts/chair.kasset`.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;

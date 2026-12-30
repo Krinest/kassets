@@ -9,7 +9,9 @@ use serde::Serialize;
 
 use crate::Model;
 use crate::changes::Given;
-use crate::declared::Setting;
+use crate::declared::{Setting, SettingKind};
+use crate::model::key;
+use crate::solids::Detail;
 
 /// A model of a script, with the settings that it was given.
 #[derive(Clone, Debug)]
@@ -26,11 +28,118 @@ pub struct Source {
     /// The real path of the file it is, for one that `ka.file` gives. `script` and `line`
     /// are then where it is asked for.
     pub file: Option<Arc<Path>>,
+    /// The identity that its script wrote with `id`, when it wrote one. For a model that stays in its
+    /// script and wrote none, that of the model that the script gives back.
+    pub id: Option<Arc<str>>,
+    /// The name of the part that it gives, for a model that stays in its script and wrote no `id`: nothing
+    /// else tells it from the others there, but a line, which any edit moves.
+    pub part: Option<Arc<str>>,
+    /// The one it was made with, whether it was given or is that of what places it. A file has none:
+    /// `Fine`.
+    pub detail: Detail,
     /// How many movements its model declares: a model that places it does not write them.
     pub motions: usize,
     /// Every setting of its script, with the value it was made with. Empty for a file. The parts
     /// are cloned with their source: it is shared.
     pub made_with: Arc<MadeWith>,
+}
+
+/// What a key writes in another way in a path: `~` and `#` come after it.
+const IN_A_PATH: &[char] = &['%', '#', '~'];
+
+/// The same in a word, between `,` and `=`.
+const IN_A_WORD: &[char] = &['%', '#', '~', ',', '='];
+
+impl Source {
+    /// What tells the model with its settings from any other in the project, and stays from a run or a
+    /// machine to another: `parts/slab~red#long=6,wide=4`. It says what is not as its script writes it, so
+    /// that it stays when the script says another value. Two models that stay in one script, whose parts
+    /// have one name, may have the same: they are still two. `root` is that of the project.
+    pub fn key(&self, root: &Path) -> String {
+        let mut key = encoded(&self.identity(root), IN_A_PATH);
+        if let Some(part) = &self.part {
+            key.push_str(&format!(":{}", encoded(part, IN_A_WORD)));
+        }
+        if let Some(variant) = &self.variant {
+            key.push_str(&format!("~{}", encoded(variant, IN_A_WORD)));
+        }
+        let differing = self.made_with.differing().map(|(setting, value)| {
+            let value = encoded(&setting.kind.on_grid(value), IN_A_WORD);
+            (setting.name.as_str(), value)
+        });
+        // No setting has its name.
+        let light = (self.detail == Detail::Light).then(|| ("detail", "light".to_owned()));
+        let mut differing: Vec<(&str, String)> = differing.chain(light).collect();
+        differing.sort();
+        for (at, (name, value)) in differing.into_iter().enumerate() {
+            let before = if at == 0 { '#' } else { ',' };
+            key.push_str(&format!("{before}{name}={value}"));
+        }
+        key
+    }
+
+    /// The same for whoever reads, with units: `slab 6.00 x 4.00 m, seed 3`. It identifies nothing.
+    pub fn label(&self, root: &Path) -> String {
+        let identity = self.identity(root);
+        let last = identity.rsplit('/').next().unwrap_or_default();
+        let mut label = self.part.as_deref().unwrap_or(last).to_owned();
+        let (mut lengths, mut others) = (Vec::new(), Vec::new());
+        for (setting, value) in self.made_with.differing() {
+            let (name, text) = (&setting.name, setting.kind.on_grid(value));
+            match (&setting.kind, value) {
+                (SettingKind::Length { .. }, _) => lengths.push(with_two_decimals(text)),
+                (SettingKind::Angle { .. }, _) => others.push(format!("{name} {text}°")),
+                (_, Given::Switch(true)) => others.push(format!("with {name}")),
+                (_, Given::Switch(false)) => others.push(format!("without {name}")),
+                _ => others.push(format!("{name} {text}")),
+            }
+        }
+        if !lengths.is_empty() {
+            label.push_str(&format!(" {} m", lengths.join(" x ")));
+        }
+        others.extend(self.variant.clone());
+        if self.detail == Detail::Light {
+            others.push("light".to_owned());
+        }
+        for other in others {
+            label.push_str(&format!(", {other}"));
+        }
+        label
+    }
+
+    /// That of its model, or of its script when it stays there without one.
+    fn identity(&self, root: &Path) -> String {
+        match (&self.file, &self.id) {
+            // Two files of one name are told by their extensions.
+            (Some(file), _) => path_from(root, file),
+            (None, Some(id)) => id.to_string(),
+            (None, None) => own_identity(root, &self.script),
+        }
+    }
+}
+
+/// A text whose letters that `meant` has a use for, and those that no line shows, are written as `%2C`.
+fn encoded(text: &str, meant: &[char]) -> String {
+    let mut written = String::with_capacity(text.len());
+    for letter in text.chars() {
+        if letter.is_control() || meant.contains(&letter) {
+            for byte in letter.encode_utf8(&mut [0; 4]).bytes() {
+                written.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            written.push(letter);
+        }
+    }
+    written
+}
+
+/// A length as it is read: more decimals only when two do not say it.
+fn with_two_decimals(length: String) -> String {
+    match length.split_once('.').map_or(0, |(_, after)| after.len()) {
+        0 => format!("{length}.00"),
+        1 => format!("{length}0"),
+        _ => length,
+    }
 }
 
 /// The settings that a script declares, with the values one model of it was made with: those of its
@@ -50,6 +159,25 @@ pub struct MadeValue {
     /// Whether its script asked for it: one that was not read changed nothing.
     pub is_read: bool,
     pub from: ValueFrom,
+    /// What its variant says of it, when another value was given over that.
+    pub over: Option<Given>,
+}
+
+impl MadeWith {
+    /// The settings that make a model another one than its script, or than its variant alone, with their
+    /// values, in the order of the script: those that were read, and that are not on the same step of the
+    /// grid. Whether they were given does not matter.
+    pub fn differing(&self) -> impl Iterator<Item = (&Setting, &Given)> {
+        let all = self.settings.iter().zip(&self.values);
+        let differing = all.filter(|(setting, made)| {
+            let alone = match made.from {
+                ValueFrom::Given => made.over.as_ref().unwrap_or(&setting.written),
+                ValueFrom::Variant | ValueFrom::Script => return false,
+            };
+            made.is_read && setting.kind.on_grid(&made.value) != setting.kind.on_grid(alone)
+        });
+        differing.map(|(setting, made)| (setting, &made.value))
+    }
 }
 
 /// Where the value of a setting comes from. That it was computed from a setting of the model that placed
@@ -82,6 +210,27 @@ pub struct MadeOf {
     /// For each part of the model, how far a piece that it draws, or that what it holds draws, may be
     /// from the nearest one, in metres, when its script says so. The model of a file has none.
     pub apart: Vec<Option<f64>>,
+    /// For each part of the model, the identity that its script wrote with `id`, when it wrote one: see
+    /// [`MadeOf::identities`].
+    pub ids: Vec<Option<Arc<str>>>,
+    /// For each part of the model, whether `ka.point` made it: an empty group is no point.
+    pub points: Vec<bool>,
+    /// For each material of the model, the identity that its script wrote with `id`, when it wrote one.
+    /// Without one, it is its key.
+    pub materials: Vec<Option<Arc<str>>>,
+}
+
+/// What a part is, for an engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PartKind {
+    Part,
+    /// A place to attach something to, which holds nothing.
+    Point,
+    /// It carries a shape that is not drawn.
+    Volume,
+    /// `:make` gave it: what it holds is of the model that it places.
+    Occurrence,
 }
 
 /// A model that another one places itself, as the list of the window says it.
@@ -91,7 +240,7 @@ pub struct Placed {
     /// script that places it, and for a script outside of the root.
     pub path: Option<PathBuf>,
     /// Its file without its folders and its extension, or `street:5` for a model that stays at line 5 of
-    /// `street.luau`.
+    /// `street.kasset`.
     pub name: String,
     /// How many times the model places it itself.
     pub times: u32,
@@ -103,6 +252,8 @@ pub struct Placed {
 pub struct Placing {
     pub placed: Arc<[Placed]>,
     pub kind: Option<ModelKind>,
+    /// Whether its script says that it is of use alone, though others place it.
+    pub standalone: bool,
 }
 
 impl Placing {
@@ -111,14 +262,7 @@ impl Placing {
         Self {
             placed: Arc::from([]),
             kind: None,
-        }
-    }
-
-    /// Whether the list has it among the assemblies: as it says, or else when it places another model.
-    pub fn is_assembly(&self) -> bool {
-        match self.kind {
-            Some(kind) => kind == ModelKind::Assembly,
-            None => !self.placed.is_empty(),
+            standalone: false,
         }
     }
 }
@@ -274,8 +418,91 @@ impl MadeOf {
             labels: left_of(self.labels, became),
             mirrored: left_of(self.mirrored, became),
             apart: left_of(self.apart, became),
+            ids: left_of(self.ids, became),
+            points: left_of(self.points, became),
+            materials: self.materials,
         }
     }
+
+    /// What a part is. One that `:make` gave is an occurrence where it is placed, and not in the
+    /// model that it is the root of.
+    pub fn kind_of(&self, model: &Model, part: usize) -> PartKind {
+        let Some(of_model) = model.parts.get(part) else {
+            return PartKind::Part;
+        };
+        let is_given = self.parts.get(part).is_some_and(Option::is_some);
+        if is_given && of_model.parent.is_some() {
+            PartKind::Occurrence
+        } else if of_model.volume.is_some() {
+            PartKind::Volume
+        } else if self.points.get(part) == Some(&true) {
+            PartKind::Point
+        } else {
+            PartKind::Part
+        }
+    }
+
+    /// What an engine holds each part by, in the order of the parts, with `/` between them: the
+    /// identities from the root of the model, which is the empty text. That of a part is the one its
+    /// script wrote, or else its name, with the rank that its path gives it among those that wrote
+    /// none. What an occurrence holds is of the model that it places: the identities start again from
+    /// it. None when they take more than `left` bytes, of which they take theirs.
+    pub fn identities(&self, model: &Model, left: &mut usize) -> Option<Vec<String>> {
+        let roots = model.parts.iter().filter(|it| it.parent.is_none()).count();
+        // Under each holder, those of a name that wrote another identity: they leave their rank.
+        let mut renamed: HashMap<(Option<usize>, &str), usize> = HashMap::new();
+        let mut identities: Vec<String> = Vec::with_capacity(model.parts.len());
+        for (at, part) in model.parts.iter().enumerate() {
+            let named = (part.parent, part.name.as_str());
+            let step = match self.ids.get(at).and_then(Option::as_deref) {
+                Some(written) => {
+                    *renamed.entry(named).or_default() += 1;
+                    written.to_owned()
+                }
+                None => {
+                    let before = renamed.get(&named).copied().unwrap_or(0);
+                    key(&part.name, part.rank.saturating_sub(before).max(1))
+                }
+            };
+            let identity = match part.parent {
+                None if roots == 1 => String::new(),
+                None => step,
+                Some(parent) => {
+                    let starts = self.parts.get(parent).is_some_and(Option::is_some);
+                    let above = identities.get(parent).map_or("", String::as_str);
+                    if starts || above.is_empty() {
+                        step
+                    } else {
+                        format!("{above}/{step}")
+                    }
+                }
+            };
+            *left = left.checked_sub(identity.len())?;
+            identities.push(identity);
+        }
+        Some(identities)
+    }
+
+    /// The identity of a material of the model: the one its script wrote, or else its key.
+    pub fn material_identity(&self, model: &Model, material: usize) -> String {
+        match self.materials.get(material).and_then(Option::as_deref) {
+            Some(written) => written.to_owned(),
+            None => model.material_key(material),
+        }
+    }
+}
+
+/// What an engine holds a model by when its script says nothing else: the path of its file from the root
+/// of the project, without its extension.
+pub fn own_identity(root: &Path, file: &Path) -> String {
+    path_from(root, &file.with_extension(""))
+}
+
+/// The path of a file from a folder that it is in, with `/`. What is not UTF-8 is replaced.
+pub(crate) fn path_from(root: &Path, file: &Path) -> String {
+    let inside = file.strip_prefix(root).unwrap_or(file);
+    let steps: Vec<_> = inside.iter().map(|step| step.to_string_lossy()).collect();
+    steps.join("/")
 }
 
 /// The path of a source from the root, when it has one, and its name in the list of the window.
@@ -297,4 +524,121 @@ fn left_of<T>(parts: Vec<T>, became: &[Option<usize>]) -> Vec<T> {
     let parts = parts.into_iter().zip(became);
     let left = parts.filter(|(_, became)| became.is_some());
     left.map(|(part, _)| part).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setting(name: &str, kind: SettingKind, written: Given) -> Setting {
+        Setting {
+            name: name.to_owned(),
+            kind,
+            written,
+            group: None,
+            note: None,
+            colours: Default::default(),
+        }
+    }
+
+    fn length(name: &str) -> Setting {
+        let kind = SettingKind::Length { min: 0.0, max: 9.0 };
+        setting(name, kind, Given::Number(1.0))
+    }
+
+    /// The slab of `parts/slab.kasset`, given a value for each of these settings.
+    fn slab(given: Vec<(Setting, Given)>) -> Source {
+        let (settings, values): (Vec<_>, Vec<_>) = given.into_iter().unzip();
+        let values = values.into_iter().map(|value| MadeValue {
+            value,
+            is_read: true,
+            from: ValueFrom::Given,
+            over: None,
+        });
+        Source {
+            script: Path::new("/project/parts/slab.kasset").into(),
+            line: None,
+            settings: Vec::new(),
+            variant: None,
+            file: None,
+            id: None,
+            part: None,
+            detail: Detail::Fine,
+            motions: 0,
+            made_with: Arc::new(MadeWith {
+                settings: settings.into(),
+                values: values.collect(),
+            }),
+        }
+    }
+
+    fn said(source: &Source) -> (String, String) {
+        let root = Path::new("/project");
+        (source.key(root), source.label(root))
+    }
+
+    fn pair(key: &str, label: &str) -> (String, String) {
+        (key.to_owned(), label.to_owned())
+    }
+
+    #[test]
+    fn a_key_is_sorted_and_a_label_has_the_order_of_the_script() {
+        let whole = SettingKind::Whole {
+            min: None,
+            max: None,
+        };
+        let angle = SettingKind::Angle {
+            min: 0.0,
+            max: 90.0,
+        };
+        let wood = SettingKind::Choice(vec!["oak".to_owned(), "a=b,c".to_owned()]);
+        let zero = Given::Number(0.0);
+        let mut slab = slab(vec![
+            (length("wide"), Given::Number(6.0)),
+            (setting("seed", whole, zero.clone()), Given::Number(3.0)),
+            (length("long"), Given::Number(4.125)),
+            (length("same"), Given::Number(1.000_001)),
+            (setting("turn", angle, zero), Given::Number(45.0)),
+            (
+                setting("arms", SettingKind::Switch, Given::Switch(true)),
+                Given::Switch(false),
+            ),
+            (
+                setting("wood", wood, Given::Word("oak".to_owned())),
+                Given::Word("a=b,c".to_owned()),
+            ),
+        ]);
+        slab.detail = Detail::Light;
+        slab.variant = Some("red#1".to_owned());
+        let key = "parts/slab~red%231#arms=false,detail=light,long=4.125,seed=3,turn=45,wide=6,wood=a%3Db%2Cc";
+        let label = "slab 6.00 x 4.125 m, seed 3, turn 45°, without arms, wood a=b,c, red#1, light";
+        assert_eq!(said(&slab), pair(key, label));
+    }
+
+    #[test]
+    fn a_value_over_a_variant_counts_against_that_of_the_variant() {
+        let mut slab = slab(vec![(length("long"), Given::Number(1.0))]);
+        assert_eq!(said(&slab), pair("parts/slab", "slab"));
+        slab.variant = Some("long".to_owned());
+        let mut with = MadeWith::clone(&slab.made_with);
+        with.values[0].over = Some(Given::Number(2.0));
+        slab.made_with = Arc::new(with);
+        let expected = pair("parts/slab~long#long=1", "slab 1.00 m, long");
+        assert_eq!(said(&slab), expected);
+    }
+
+    #[test]
+    fn a_key_begins_with_what_the_model_is() {
+        let mut slab = slab(Vec::new());
+        slab.script = Path::new("/project/parts/50%~new#1.kasset").into();
+        assert_eq!(said(&slab), pair("parts/50%25%7Enew%231", "50%~new#1"));
+        slab.part = Some("foot, left".into());
+        slab.id = Some("parts/slab".into());
+        assert_eq!(said(&slab), pair("parts/slab:foot%2C left", "foot, left"));
+        slab.part = None;
+        assert_eq!(said(&slab), pair("parts/slab", "slab"));
+        slab.id = None;
+        slab.file = Some(Path::new("/project/bench.glb").into());
+        assert_eq!(said(&slab), pair("bench.glb", "bench.glb"));
+    }
 }

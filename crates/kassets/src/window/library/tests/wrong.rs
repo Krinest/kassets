@@ -125,7 +125,7 @@ fn the_message_goes_to_the_line(cx: &mut TestAppContext) {
 fn an_error_in_a_script_it_uses_opens_its_tab(cx: &mut TestAppContext) {
     let model = wide("require('./wide')");
     let files = [
-        ("a.luau", &*model),
+        ("a.kasset", &*model),
         ("new.luau", "local a = = 1"),
         ("wide.luau", "return 1"),
     ];
@@ -151,7 +151,7 @@ fn an_error_in_a_script_it_uses_opens_its_tab(cx: &mut TestAppContext) {
     assert!(!bench.sees(MESSAGE));
 
     // Only the text that is typed names this one, which never gave anything.
-    bench.click("script-tabs-a.luau");
+    bench.click("script-tabs-a.kasset");
     bench.types(")\nrequire('./new')");
     bench.waits_for_wrong();
     let said = bench.label(MESSAGE);

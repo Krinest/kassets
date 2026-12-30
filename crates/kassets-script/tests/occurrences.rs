@@ -32,7 +32,7 @@ return ka.model({
 const NARROW: &str = "\
 version = 1
 name = \"Narrow\"
-model = \"tray.luau\"
+model = \"tray.kasset\"
 
 [settings]
 width = 0.5
@@ -41,7 +41,7 @@ length = 0.6
 
 /// A tray placed twice, with other values, and a file.
 const ROOM: &str = "\
-local tray = require('./tray')
+local tray = require('./tray.kasset')
 local stool = ka.file('./stool.glb')
 return ka.model({ version = 1, make = function()
 	return ka.part('room', {
@@ -58,12 +58,12 @@ const STOOL: &[u8] =
 
 fn made() -> Made {
     let project = Project::new(&[
-        ("room.luau", ROOM),
-        ("tray.luau", TRAY),
+        ("room.kasset", ROOM),
+        ("tray.kasset", TRAY),
         ("kassets/variants/narrow.toml", NARROW),
     ]);
     project.write("stool.glb", STOOL);
-    let made = project.model("room.luau");
+    let made = project.model("room.kasset");
     made.unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -111,7 +111,7 @@ fn made_with(source: &Source) -> Vec<(&str, Given, bool, ValueFrom)> {
 fn an_occurrence_says_the_settings_it_was_not_given() {
     let made = made();
     let width = |width: f64| [("width", Given::Number(width))];
-    let wide = source(&made, "tray.luau", None, None, &width(1.2));
+    let wide = source(&made, "tray.kasset", None, None, &width(1.2));
     // In the order and the groups of its script, as its own tab says them.
     let settings = &wide.made_with.settings;
     let groups: Vec<_> = settings.iter().map(|it| it.group.as_deref()).collect();
@@ -128,7 +128,7 @@ fn an_occurrence_says_the_settings_it_was_not_given() {
         ]
     );
     // Read again with other values, it says its own.
-    let wider = source(&made, "tray.luau", None, None, &width(1.5));
+    let wider = source(&made, "tray.kasset", None, None, &width(1.5));
     assert_eq!(
         made_with(wider)[0],
         ("width", Given::Number(1.5), true, ValueFrom::Given)
@@ -137,12 +137,12 @@ fn an_occurrence_says_the_settings_it_was_not_given() {
     assert!(std::sync::Arc::ptr_eq(settings, &wider.made_with.settings));
 
     // The cup is in the tray, and stays in its script: it was given nothing.
-    let cup = source(&made, "tray.luau", Some(1), None, &[]);
+    let cup = source(&made, "tray.kasset", Some(1), None, &[]);
     let high = ("high", Given::Number(0.1), true, ValueFrom::Script);
     assert_eq!(made_with(cup), [high]);
 
     // The room declares none, and a file has none.
-    assert_eq!(made_with(source(&made, "room.luau", None, None, &[])), []);
+    assert_eq!(made_with(source(&made, "room.kasset", None, None, &[])), []);
     let sources = made.made_of.sources.iter();
     let file = sources.filter(|it| it.file.is_some()).collect::<Vec<_>>();
     assert_eq!(file.len(), 1);
@@ -153,7 +153,7 @@ fn an_occurrence_says_the_settings_it_was_not_given() {
 fn a_value_says_where_it_comes_from() {
     let made = made();
     let given = [("width", Given::Number(1.2))];
-    let narrow = source(&made, "tray.luau", None, Some("narrow"), &given);
+    let narrow = source(&made, "tray.kasset", None, Some("narrow"), &given);
     // What is given beside the variant comes over it.
     assert_eq!(
         made_with(narrow),

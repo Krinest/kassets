@@ -184,7 +184,7 @@ fn a_window_without_vulkan_says_it_once(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_library_and_the_checks_work_without_vulkan(cx: &mut TestAppContext) {
-    let (mut bench, folder) = trusted(&[("stool.luau", STOOL)], cx);
+    let (mut bench, folder) = trusted(&[("stool.kasset", STOOL)], cx);
     bench.screen.draw_with_opengl(Some(LLVMPIPE));
     bench.wait("the stool", |bench| bench.shown().is_some());
     bench.draws_again();
@@ -197,7 +197,7 @@ fn the_library_and_the_checks_work_without_vulkan(cx: &mut TestAppContext) {
     assert!(folder.join("stool.glb").exists());
     bench.tries("stool/top", 0.5);
     bench.pass(250);
-    assert!(!on_disk(&bench.home, &folder.join("stool.luau")).is_empty());
+    assert!(!on_disk(&bench.home, &folder.join("stool.kasset")).is_empty());
     bench.check();
     bench.until_said("Each of them was read");
     assert_eq!(bench.draws(), draws, "nothing is drawn");

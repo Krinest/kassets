@@ -2,7 +2,7 @@
 -- A bookcase and its books. Each book has a room of its own, and what is found by chance belongs to
 -- its name: a shelf more, or a book less, moves no other.
 
-local book = require("./book")
+local book = require("./book.kasset")
 
 local oak = ka.material("oak", { tint = "#b08d5f", roughness = 0.55 })
 local THICK, LOW = 0.022, 0.07 -- the boards, and the height of the lowest one

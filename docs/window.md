@@ -63,8 +63,10 @@ looked at stays so: the list goes where it is. The rules of `kassets.toml` do no
 
 ## The categories
 
-They are a column at the left of the list, each with how many models it has. `All` is over them, then
-the [favourites](#the-favourites) when there are some, and the lists of both are cut by category, then
+They are a column at the left of the list, each with how many models it has, but for the pieces that are
+[under one of its objects](#the-objects-and-their-pieces). [`Objects`](#the-objects-and-their-pieces) is over them
+when a model places another one, then `All`, then
+the [favourites](#the-favourites) when there are some, and the lists of these two are cut by category, then
 [`Corrected`](#those-that-are-corrected) when the project corrects a size. What
 is chosen in the column is what the list is about. [`Checks`](#checking-the-project) is just over them: its list
 is of what is wrong.
@@ -139,12 +141,49 @@ of a variant are those of its model.
 
 What is done to them is told in [Renaming, duplicating and deleting](#renaming-duplicating-and-deleting).
 
+## The objects and their pieces
+
+| | Mouse | Keys |
+|---|---|---|
+| The objects | `Objects`, first in the column | In the column: ↑ ↓ |
+| Unfold one | Its chevron; in the grid, the count on its tile | →; Space, the only one in the grid |
+| Go in, and back to the object | Click | →, ← |
+| Fold it | Its chevron, or the count | ←; Space, also from a piece |
+| Open an object or a piece in its tab | Two clicks | Enter |
+
+In a project of scripts, most are pieces of others: the hub of a wheel, the wheel of a trolley. **`Objects`** lists
+the others, by name: the models that no other one places. What an object is made of is folded under it.
+
+- **A piece** is a row under its object, in the order of its parts, with how many times it is placed, `×4`. It is one
+  level: what a piece is made of is in its own panel. A model that stays in the script of the object has no row, nor
+  has the export of a script.
+- **A piece that several objects place** is under each of them, `also in cart`, or `also in 15 others` over two. It is
+  one model: chosen in all its rows, counted once, and opened in one tab.
+- **A script may say that it is an object** though others place it, `standalone = true` in its `ka.model`: it is in the
+  list and under those that place it.
+- **A category reads the same way**: what is whole in it, folded, with all that each one is made of. A trolley that is
+  placed in a yard has its row among the carts, and its wheels, carts too, have none. A model that only other categories
+  place says where it is, `in yard`.
+- **The search is flat** and looks in everything. A piece that is found is a row of its own, `in cart · trolley`, or
+  `in 5 models` over two.
+- **Nothing is out of reach.** `All` has every model, flat. A piece that nobody places any more is an object again. A
+  model that is not read yet may be one: it is in the list until it is, and a line at the foot says how many are,
+  `6 models not read yet: in the list until they are`. One whose script cannot be read stays there.
+- **What is chosen stays in view**: its object unfolds when the search is emptied, or when it is chosen from elsewhere.
+  An object that is folded over the piece that is chosen is chosen in its place.
+- **In the grid**, the tile of an object has the count of its pieces. Once it is unfolded they are in a band under its
+  line, as smaller tiles, under `trolley · made of`. The arrows go from tile to tile as they are seen, into the band
+  and out of it.
+
+`Objects` is what the list is about the first time a folder is opened, with all of them folded. What is unfolded is
+[there again the next time](#what-comes-back). When no model places another one, `Objects` is not there: it would be
+`All`. While the list has objects, ← and → are for it, and turn the camera only from the picture.
+
 ## The models that place others
 
 | | Mouse | Keys |
 |---|---|---|
-| Those that place others alone | `Assemblies`, over the categories | In the column: ↑ ↓ |
-| How many of each | Point at the sign of one | |
+| How many of each | Point at the sign of one, or at the count of its tile | |
 | What uses the model that is shown | `Used by`, in the panel, under `Made of` | Tab goes from one to the next |
 | Open one of them | Click on it | Enter |
 
@@ -153,7 +192,8 @@ first two, in the order of its parts, then how many others. The names are cut fr
 line takes the place of the folder, which its sign's tooltip says, unless another model has the same name: the folder
 then stays, before the line, and keeps half of the room when both have none. A tile says the same under its name, which
 then has one line. Its sign is beside the count of the variants, with no number: its tooltip says how many times each
-one is placed, `wheel ×4, handle`.
+one is placed, `wheel ×4, handle`. Among the [objects](#the-objects-and-their-pieces), the chevron is there instead, and
+a tile has the count of the pieces and no line.
 
 - **It is what the script places itself**: a wheel that places its hub says it, and the trolley that places the wheel
   does not say the hub. The same model placed with other settings or another variant is said once, with all its times.
@@ -164,11 +204,6 @@ one is placed, `wheel ×4, handle`.
   for it, a model whose picture is kept has its line at once at the next start, and one that is not read yet has none.
   A picture kept before has its script read again in the background, as for [its size](thumbnails.md#the-size-of-the-model).
   The line follows the script that is saved, once its picture is made again, and goes when it places nothing any more.
-
-`Assemblies` is only there when a model is an assembly, with how many are: one whose script [says
-it](assemblies.md#what-a-script-says-it-is), whatever its settings, or that places another model and says nothing. One
-that says it is an asset is not, though it places some: its line says them all the same. It behaves as `Favourites`
-and `Variants` do: with the search, the categories, several chosen and the keys, and it is not kept for the next start.
 
 **`Used by`**, in the panel of a whole model, under [`Made of`](#the-occurrences-of-an-assembly), names the models that
 place it, `trolley`, each a line that opens it in its tab. Under them, `2 models are not read yet` says that others may
@@ -206,8 +241,12 @@ beside it.
   looked at. All is kept in memory, as long as the folder is open.
 - **The scripts of a project that nobody allowed are not run**: one line says how many, and `Run them` is the yes
   for the [whole project](scripts.md#when-it-runs), after which they are checked.
-- A file that only holds an animation is not listed. It is in `Animations`. Neither is a script whose text gives no
-  model: only the copy has it.
+- A file that only holds an animation is not listed. It is in `Animations`. Neither is a helper, a `.luau` file: only
+  the copy has it.
+- **Over the list, the notes of the project** say once what is not a model: the `.luau` files that end with
+  `return ka.model(…)`, by their names, three of them and how many more, with `rename them to .kasset`, and what
+  names a model that is not there, a variant, a reference, the record of an export or a line of `[categories]`,
+  with the `.kasset` of the same name when there is one.
 
 `Copy as JSON` gives the [document](cli.md#validate-1) of `ka validate --json`, with the paths from the opened folder.
 `complete` is `false` as long as the check is not over. It holds no path that says where the folder is: the `project`
@@ -313,10 +352,9 @@ model.
 
 ## A model made by a script
 
-A `.luau` file that [gives a model](scripts.md#the-files) is a model as any other: in the list, in its tab, with its
-parts, its variants and the eye level. One that gives none is what another script uses, and is not listed. That is
-known from its text, and from those of the scripts it asks for: nothing is run for it. When one of them is saved,
-comes or goes away, the list follows.
+A `.kasset` file, [a model](scripts.md#the-files), is a model as any other: in the list, in its tab, with its
+parts, its variants and the eye level. A `.luau` file is a helper, which another script uses, and is not listed.
+The extension alone says it: nothing is read or run for it. When a `.kasset` comes or goes away, the list follows.
 
 **No script runs before one says so.** The first that is chosen asks it in the place of its picture, for the
 whole project: see [when it runs](scripts.md#when-it-runs). Until then a sign holds the place of the small
@@ -329,13 +367,12 @@ pictures.
   chosen part, what is compared and what is tried stay.
 - **An error takes nothing away.** The last model it gave stays, under the line of the script that is wrong and
   why. With none to show, they are in the place of the picture. These words can be selected and copied, and a
-  click on the place, `chair.luau:12`, opens the script there. With the text beside, the picture only says
+  click on the place, `chair.kasset:12`, opens the script there. With the text beside, the picture only says
   `This is the last model it gave`: [the rest is under the text](#where-it-is-wrong).
 - An error of a script is said at once, without the five seconds a file is given.
 - When Kassets was [updated under the window](#updated-under-the-window), the error says it under its
   sentence: what the script asks may be newer than the window.
-- A script that gives no model any more leaves the list. One that is looked at stays, until another model is looked
-  at and a script is saved again, or the folder opened again.
+- A `.kasset` that gives no model is an error, on the line where it ends: it stays in the list.
 
 ### Starting a script
 
@@ -345,7 +382,7 @@ window.
 
 - **What is under the name is where the file goes.** A name goes in the folder of the category that is looked at,
   when all its models are in the same one, else at the root of the opened folder. A path, `furniture/chair`, is from
-  that root: its folder has to be there. `.luau` is added.
+  that root: its folder has to be there. `.kasset` is added.
 - What cannot be is said as it is typed: a file that is there already, a name that is hidden, a folder that is not
   there. Nothing is ever written over, and a link leads nowhere out of the opened folder.
 - `Create`, or Enter, writes it. The script is chosen in the list, and its text is beside it with the keyboard. The
@@ -550,7 +587,7 @@ the lines that were not touched stay, and so do its rights. It is written whole 
 message, puts back the bytes of before, with the text still there to be saved. It does nothing when something else
 wrote the file since. A file that cannot be written is said, and the text stays.
 
-**When another tool wrote the file meanwhile**, nothing is chosen for you: `chair.luau changed on the disk`, with
+**When another tool wrote the file meanwhile**, nothing is chosen for you: `chair.kasset changed on the disk`, with
 `Take it`, which one undo of the text takes back, and `Keep mine`, which is then still to be saved. The file is
 read again just before each save, so this is asked too when nobody told the window.
 
@@ -728,10 +765,12 @@ A folder that is opened again is as it was left, at the next start of the window
 
 - its tabs in their order, the one that was shown, and the camera, the light, the sizes and the eye
   level of each;
-- the model and the category that were chosen, the words that were looked for, the place in the list,
+- the model that was chosen, the category or the other entry of the column, the
+  [objects](#the-objects-and-their-pieces) that were unfolded, the words that were looked for, the place in the list,
   and the widths of the list and of the grid.
 
-A category that is not there any more is `All`.
+A category that is not there any more is `All`. [`Checks`](#checking-the-project) is not kept: the list starts on the
+objects. An object that is gone is unfolded again if it comes back.
 
 It is written less than a second after the last gesture, for a window that is killed to come back as it
 was too.
@@ -1050,7 +1089,7 @@ unfolds.
 ### The occurrences of an assembly
 
 A script that makes its model of [others](assemblies.md) has their occurrences in the list: a sign, the key of each,
-and the name of its source in grey, `chair.luau`, or `street.luau:5` for a model that stays in its script. One that has [a
+and the name of its source in grey, `chair.kasset`, or `street.kasset:5` for a model that stays in its script. One that has [a
 label](#the-label-of-a-part) leaves that name out. Pointing at the sign reads the source with its folder.
 A file, and a script that is made of itself alone, have nothing of what follows.
 
@@ -1072,7 +1111,7 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 - **Where a value comes from is said when it is known**: `assembly` for one it was given, which goes to the line as
   [`<>`](#from-a-part-to-its-lines-and-back) does; the name of the [variant](assemblies.md#with-settings-a-variant-or-a-file)
   it was given; nothing for one as the script writes it, which is fainter. That a value is computed from a setting of the
-  assembly is not known: its line says it. A line over them sums it up: `1 given by room.luau, 1 from narrow, the others
+  assembly is not known: its line says it. A line over them sums it up: `1 given by room.kasset, 1 from narrow, the others
   as written.`
 - **Several occurrences of one script** have the section too: a number that is not alike has both its ends, `1.20–1.50 m`,
   a word `Mixed`, and what does not come from the same place says `not all alike`. Of several scripts, there is none.
@@ -1086,18 +1125,20 @@ A file, and a script that is made of itself alone, have nothing of what follows.
   occurrence was given, as the list does. What was tried in its tab is not lost: one step back gives it again, and so
   does `Undo` in the message that says it. A source that stays in a script, and a file, have only `Open`.
 - **A part inside an occurrence says it**, on a line under its name, as the row of that occurrence does: the sign, its
-  label or its key, and its source, `lamp_2 · lamp.luau`. The source is the last thing that is cut. That line chooses the
+  label or its key, and its source, `lamp_2 · lamp.kasset`. The source is the last thing that is cut. That line chooses the
   occurrence, which then has `Open` and `All 10 of them`. The nearest one around is said; the one around that one is said
   once it is chosen. Several parts, or a material, say one only when all of them are in it. A part that the script itself
   makes says none.
-- **`All 10 of them` are those of one line of `Made of`**: the same source, given the same variant and the same settings. The same
-  script with others is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
-  done to each, in one step. There is no button when there is only one.
+- **`All 10 of them` are those of one line of `Made of`**: the same source, in one
+  [configuration](assemblies.md#the-configuration). One that was given what its script says is with those that were given
+  nothing; the same script with other values is another one. They are chosen as if each was by hand: nothing is changed by
+  it, and what is done then is done to each, in one step. There is no button when there is only one.
 
-**`Made of`** has a line for each source with its settings, in the order of the parts, the script itself first: how many times
-it is there, the triangles of one and those of all. **A triangle is counted once, for the nearest source around it**: a shelf
-is without its books, which have their own line, and what is in all of each line makes the triangles that are drawn. No line
-says what is unique: parts of one source may share a mesh, and so may two sources.
+**`Made of`** has a line for each source, in the order of the parts, the script itself first: how many times
+it is there, the triangles of one and those of all, then its variant and its settings that are not as its script says.
+However it was asked for, one [configuration](assemblies.md#the-configuration) is one line.
+**A triangle is counted once, for the nearest source around it**: a shelf is without its books, which have their own line,
+and what is in all of each line makes the triangles that are drawn. No line says what is unique: parts of one source may share a mesh, and so may two sources.
 The triangles of one are those of the first: where a script draws by chance, the others may have more or less. One whose part
 another model gave back as it is has no occurrence of its own, and says which one. A part that is hidden is counted, as in the
 numbers over it. After twelve lines, the others are counted together with their triangles; `ka inspect --json` has them all.
@@ -1127,7 +1168,7 @@ turns around.
 
 `Alone`, or O, shows what is chosen with all it holds, and nothing else of the model: an occurrence as the assembly
 made it, with the settings it was given there, which [`Open`](#the-occurrences-of-an-assembly) does not. `lamp_2` placed
-with `height = 0.6` is seen with it, and the tab of `lamp.luau` with the 0.4 of its script. An occurrence has the button
+with `height = 0.6` is seen with it, and the tab of `lamp.kasset` with the 0.4 of its script. An occurrence has the button
 beside `Open`; any other part an eye in a frame beside its name, and several that are chosen are all shown.
 
 | | Mouse | Keys |
@@ -1840,7 +1881,7 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.
-- `pose: door.luau: script 1.9, shapes 0.6, meshes 0.8, pictures 0.0, facts 0.3, measures 0.1, gaps 0.4,
+- `pose: door.kasset: script 1.9, shapes 0.6, meshes 0.8, pictures 0.0, facts 0.3, measures 0.1, gaps 0.4,
   sent 1.2, in all 14.0 ms`: each model of a setting that is shown, by a hand or played, from the value to its
   first picture, and where that time went: the script and its shapes, what is prepared for the card, what is
   judged of the model, and the sending. One that was made before says 0 for what it did not make again. Only
@@ -1848,7 +1889,7 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
   checked of a model, its measures and its gaps are not on the way to its picture and wait for the hand to
   rest: they are not in the line. `facts` is only what is counted of it for the panel, and `measures` and
   `gaps` say 0.
-- `moment: door.luau: places 0.01, light 1.20, picture 0.40, in all 1.61 ms`: each image of a
+- `moment: door.kasset: places 0.01, light 1.20, picture 0.40, in all 1.61 ms`: each image of a
   [movement](movements.md#a-moment-without-the-script) that is played without its script, on the processor: the
   places of what moves written for the card, its light, and the rest of the picture: one for each image of a
   movement that is played or gone along, and of a hand on its setting.

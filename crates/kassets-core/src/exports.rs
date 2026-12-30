@@ -53,7 +53,9 @@ const CONTENT: &str = "content";
 const SIZE: &str = "size";
 const SOURCES: &str = "sources";
 const PICTURES: &str = "pictures";
+/// What a record of before 1.5 held: the names of the parts, each once.
 const PARTS: &str = "parts";
+const PART_PATHS: &str = "part_paths";
 /// What a beta of 1.2 wrote for an export in pieces, which is no longer made.
 const PIECES: &str = "pieces";
 
@@ -118,8 +120,10 @@ pub struct Export {
     sources: BTreeSet<String>,
     /// Those that are beside the file, from its folder. They are looked for where the file is now.
     pictures: BTreeSet<String>,
-    /// The names of the parts that were written, as an engine finds them. None in a record of 1.1.
+    /// The names of the parts that were written, in a record of before 1.5. None in one of 1.1.
     parts: Option<BTreeSet<String>>,
+    /// The paths of the parts that have a name, as an engine finds them. None in a record of before 1.5.
+    paths: Option<BTreeSet<String>>,
     bytes: Vec<u8>,
 }
 
@@ -236,8 +240,9 @@ pub struct Written {
     /// What the file does not hold as the model does, one sentence each.
     pub lost: Vec<String>,
     pub undo: Undo,
-    /// The names of the parts that the file of before had and this one has not: what an engine added to
-    /// them has nothing left to hold to. Empty when its record did not say them.
+    /// The paths of the parts that the file of before had and this one has not: what an engine added to
+    /// them has nothing left to hold to. Those of a record of before 1.5 are their names, each once.
+    /// Empty when its record did not say them.
     pub parts_gone: Vec<String>,
 }
 
@@ -432,7 +437,9 @@ struct Out {
     /// Their names hold a number of their content: they are never written over.
     pictures: Vec<(String, Vec<u8>)>,
     /// The names of its parts, as they are written.
-    parts: BTreeSet<String>,
+    names: BTreeSet<String>,
+    /// The paths of those that have a name.
+    paths: BTreeSet<String>,
     lost: Vec<String>,
 }
 
@@ -472,11 +479,13 @@ impl Out {
         let beside = beside.into_iter();
         let beside = beside.map(|(name, bytes)| (format!("{pictures}/{name}"), bytes));
         // The writers keep the names as they are, those that two parts share too.
-        let parts = model.parts.iter().map(|part| part.name.clone());
+        let named = model.parts.iter().enumerate();
+        let named = named.filter(|(_, part)| !part.name.is_empty());
         Ok(Self {
             bytes,
             pictures: beside.collect(),
-            parts: parts.filter(|name| !name.is_empty()).collect(),
+            names: named.clone().map(|(_, part)| part.name.clone()).collect(),
+            paths: named.map(|(at, _)| model.part_path(at)).collect(),
             lost,
         })
     }
@@ -1154,7 +1163,8 @@ impl Exports {
         let Out {
             bytes,
             pictures: beside,
-            parts,
+            names,
+            paths,
             lost,
         } = Out::of_model(
             Path::new(file),
@@ -1217,7 +1227,7 @@ impl Exports {
                 });
             }
 
-            let text = text_of(origin, file, before, &bytes, &pictures, &parts)?;
+            let text = text_of(origin, file, before, &bytes, &pictures, &paths)?;
             let record = match before {
                 Some(before) => before.record.clone(),
                 None => {
@@ -1244,10 +1254,19 @@ impl Exports {
                 .filter(|step| step.before != step.after)
                 .collect();
             rewrite::all_with(&steps, meanwhile)?;
-            // Nothing is said of them when the record cannot hold their names.
-            let was = before.and_then(|it| it.parts.as_ref());
-            let was = was.filter(|_| export.parts.is_some());
-            let gone = was.into_iter().flatten().filter(|it| !parts.contains(*it));
+            // Nothing is said of them when the record cannot hold their paths. One of before holds their
+            // names, which are compared as they are.
+            let was = match before {
+                Some(Export {
+                    paths: Some(was), ..
+                }) => Some((was, &paths)),
+                Some(Export {
+                    parts: Some(was), ..
+                }) => Some((was, &names)),
+                _ => None,
+            };
+            let was = was.filter(|_| export.paths.is_some());
+            let gone = was.into_iter().flat_map(|(was, now)| was.difference(now));
             Ok(Written {
                 export,
                 is_unchanged: steps.is_empty(),
@@ -1728,7 +1747,7 @@ fn text_of(
     before: Option<&Export>,
     written: &[u8],
     pictures: &BTreeSet<String>,
-    parts: &BTreeSet<String>,
+    paths: &BTreeSet<String>,
 ) -> Result<String, TextError> {
     let mut read = match before {
         Some(before) => text::read(utf8(&before.bytes)?)?,
@@ -1759,8 +1778,10 @@ fn text_of(
         (SIZE, i64::try_from(written.len()).ok().map(Value::from)),
         (SOURCES, Some(sources)),
         (PICTURES, listed),
-        (PARTS, parts_of(before, parts)),
+        (PART_PATHS, paths_of(before, paths)),
     ];
+    // They are compared once, and the paths take their place.
+    read.unknown.remove(PARTS);
     let own = own
         .into_iter()
         .filter_map(|(key, value)| Some((key, value?)));
@@ -1772,23 +1793,23 @@ fn text_of(
         Ok(text) => text.len() > MOST_BYTES,
         Err(error) => *error == TextError::TooLarge,
     };
-    // A record that would not be read back goes without the names of the parts: nothing is said of
+    // A record that would not be read back goes without the paths of the parts: nothing is said of
     // them then.
-    if is_large && own.iter().any(|(key, _)| *key == PARTS) {
-        own.retain(|(key, _)| *key != PARTS);
-        read.unknown.remove(PARTS);
+    if is_large && own.iter().any(|(key, _)| *key == PART_PATHS) {
+        own.retain(|(key, _)| *key != PART_PATHS);
+        read.unknown.remove(PART_PATHS);
         text = text::write_whole(&changes, &read.unknown, &own);
     }
     Ok(text::with_ends_of(before.map(|it| &*it.bytes), &text?))
 }
 
-/// The names of the parts in a record. When there are none any more, an empty list takes the place of
-/// those that the record said: they would be said gone again at each export.
-fn parts_of(before: Option<&Export>, parts: &BTreeSet<String>) -> Option<Value> {
-    if !parts.is_empty() {
-        return Some(one_by_line(parts));
+/// The paths of the parts in a record. When there are none any more, an empty list takes the place of
+/// those that the record said, or of their names: they would be said gone again at each export.
+fn paths_of(before: Option<&Export>, paths: &BTreeSet<String>) -> Option<Value> {
+    if !paths.is_empty() {
+        return Some(one_by_line(paths));
     }
-    let had = before.is_some_and(|it| it.parts.is_some());
+    let had = before.is_some_and(|it| it.paths.is_some() || it.parts.is_some());
     had.then(|| Array::new().into())
 }
 
@@ -1897,6 +1918,10 @@ fn understood(record: &str, bytes: Vec<u8>, out: Option<&str>) -> Result<Export,
             None => None,
             Some(_) => Some(names(PARTS)?),
         },
+        paths: match item(PART_PATHS) {
+            None => None,
+            Some(_) => Some(names(PART_PATHS)?),
+        },
         bytes,
     };
     Ok(export)
@@ -1928,7 +1953,7 @@ mod tests {
     fn a_cut_between_the_two_files_is_mended_by_the_next_export() {
         let home = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(home.path()).unwrap();
-        let script = root.join("chair.luau");
+        let script = root.join("chair.kasset");
         fs::write(&script, "one").unwrap();
         let exports = Exports::of(&Folder::open(&root).unwrap()).unwrap();
         let origin = || {
@@ -1999,7 +2024,7 @@ mod tests {
     fn what_somebody_writes_meanwhile_is_theirs() {
         let home = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(home.path()).unwrap();
-        let script = root.join("chair.luau");
+        let script = root.join("chair.kasset");
         fs::write(&script, "one").unwrap();
         let exports = Exports::of(&Folder::open(&root).unwrap()).unwrap();
         let inputs = Inputs {

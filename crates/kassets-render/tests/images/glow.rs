@@ -28,9 +28,9 @@ fn lamp(is_lit: bool, strength: f64) -> (TempDir, Folder, Model) {
             end }})"
     );
     let home = tempfile::tempdir().unwrap();
-    fs::write(home.path().join("lamp.luau"), script).unwrap();
+    fs::write(home.path().join("lamp.kasset"), script).unwrap();
     let folder = Folder::open(home.path()).unwrap();
-    let script = Runnable::named(&folder, &folder.root().join("lamp.luau")).unwrap();
+    let script = Runnable::named(&folder, &folder.root().join("lamp.kasset")).unwrap();
     let asked = Asked {
         settings: BTreeMap::from([("lit".to_owned(), Given::Switch(is_lit))]),
         ..Asked::default()

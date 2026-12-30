@@ -14,6 +14,7 @@ use kassets_core::{Folder, Limits, is_model, read_model};
 use serde::Serialize;
 
 use crate::categories::{action, by_folder, failed};
+use crate::inspect::not_misnamed;
 use crate::output::{self, Code, Failure, length, shown};
 use crate::validate::listable;
 
@@ -277,6 +278,9 @@ impl Given<'_> {
     }
 
     fn place(&self, sizes: &Sizes) -> Result<String, Failure> {
+        if !self.is_folder() {
+            not_misnamed(self.path)?;
+        }
         if !self.is_folder() && is_script(&self.real) {
             let what = "it is a script: its size is the one that its text says, in metres. \
                         Change it there";

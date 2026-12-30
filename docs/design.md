@@ -111,7 +111,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 |---|---|
 | Model | What a script makes. Without a script in the folder, a file that holds geometry |
 | File | An FBX, a GLB or a glTF. Beside scripts it is no model of the project: it is an export of one, or something that [lies there](window.md#the-files) |
-| Script | A `.luau` file that [makes a model](scripts.md) |
+| Script | A `.kasset` file, which [makes a model](scripts.md). A `.luau` file is a helper of scripts |
 | Setting | What a script lets one choose: a width, with or without armrests |
 | Export | A GLB or an FBX written from a script |
 | Part | A piece of the model that can be chosen: an object, a material, or a zone drawn by the user |
@@ -137,7 +137,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | The projects whose scripts may run | The user's state folder (XDG), never the project: [`kassets/trusted.toml`](scripts.md#the-list-of-the-trusted-projects) |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
 | The last folder, the size of the window, whether its panel is closed | The user's state folder (XDG): `kassets/state.toml` |
-| How each folder was left: its tabs, their cameras, its search, its list | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
+| How each folder was left: its tabs, their cameras, its search, its list and what is unfolded in it | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
 | The favourites of a folder | In the same file: they are personal |
 | The trials that are not finished | A file for each model, and for each variant, in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |
 | The texts of the scripts that are not saved | A file for each script, in the user's state folder (XDG): [`kassets/texts/`](scripts.md#a-text-that-is-not-saved) |

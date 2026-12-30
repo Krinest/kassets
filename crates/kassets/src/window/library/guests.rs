@@ -126,8 +126,9 @@ impl Library {
         }
         let all = (0..self.rows.len()).filter_map(|index| Some((index, self.rows.get(index)?)));
         let mut chosen = all.filter(|(_, row)| self.rows.is_chosen(row));
-        let (first, _) = chosen.next()?;
-        let (_, second) = chosen.next()?;
+        let (first, one) = chosen.next()?;
+        // The first one may have several rows.
+        let (_, second) = chosen.find(|(_, row)| row.number != one.number)?;
         Some((first, second.clone()))
     }
 

@@ -152,6 +152,8 @@ pub struct Measures {
     pub placed: Vec<Placed>,
     /// What its script says it is.
     pub kind: Option<ModelKind>,
+    /// Whether its script says that it is of use alone.
+    pub standalone: bool,
 }
 
 pub enum Made {
@@ -872,6 +874,7 @@ impl Shared {
             version.placed = Some(Placing {
                 placed: measures.placed.into(),
                 kind: measures.kind,
+                standalone: measures.standalone,
             });
             let cache = self.cache.as_ref();
             keeps = cache.map(|cache| cache.keep_measures(folder, path, job.textures, &version));
