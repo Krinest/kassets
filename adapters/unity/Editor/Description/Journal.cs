@@ -105,7 +105,7 @@ namespace Kassets
                     {
                         var copy = At(root, Copy(known.Count + 1));
                         File.Copy(full, copy, true);
-                        using (var stream = new FileStream(copy, FileMode.Open, FileAccess.ReadWrite)) stream.Flush(true);
+                        Flush(copy);
                         Hook?.Invoke("copy");
                         // Of the copy: it is what will be put back.
                         before = State(copy);
@@ -117,10 +117,20 @@ namespace Kassets
             }
         }
 
-        // The step is done: what it left.
+        // The step is done: what it left. It is flushed first: the journal may be taken away before the
+        // disk has the bytes, and nothing would tell that a power cut lost them.
         public void After()
         {
-            foreach (var path in open) Append(path, "after", "\"" + State(At(root, path)) + "\"");
+            foreach (var path in open)
+            {
+                var full = At(root, path);
+                if (File.Exists(full))
+                {
+                    Flush(full);
+                    Hook?.Invoke("flush");
+                }
+                Append(path, "after", "\"" + State(full) + "\"");
+            }
             open.Clear();
         }
 
@@ -392,6 +402,12 @@ namespace Kassets
         }
 
         static string At(string root, string path) => Path.Combine(root, path);
+
+        // Another program may read the file at this moment.
+        static void Flush(string full)
+        {
+            using (var stream = new FileStream(full, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete)) stream.Flush(true);
+        }
 
         static string State(string full)
         {
