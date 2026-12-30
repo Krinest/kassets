@@ -94,6 +94,13 @@ namespace Kassets.Tests
             Check.Equal(new string('\u00e9', Names.MaxBytes / 2), Names.File(new string('\u00e9', 1000)), "a long name, counted in bytes");
         }
 
+        // The journal takes no path that holds one: the export would stop.
+        public static void a_name_holds_no_control_character()
+        {
+            foreach (var c in new[] { '\t', '\u007f', '\u0085', '\u009f' })
+                Check.Equal("a_b", Names.File("a" + c + "b"), "U+" + ((int)c).ToString("X4"));
+        }
+
         public static void a_mesh_is_found_from_the_root_of_the_model()
         {
             Check.Equal("", Names.UnderRoot("lamp"), "the root itself");
