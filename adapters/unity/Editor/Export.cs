@@ -253,6 +253,9 @@ namespace Kassets
             pictureOf = build.Pictures.ToDictionary(p => p.Id);
         }
 
+        // A build may be of some scripts: what is not in it may only not be asked for this time.
+        const string BuildAll = "If the build was made of some scripts only, build all with ka export --all --engine. ";
+
         string Bases => folders.Generated + "/Bases";
 
         // What the build and the project can tell is found before the first write, all of it, then said at
@@ -351,9 +354,13 @@ namespace Kassets
             foreach (var pair in records.Where(p => !asked.Contains(p.Value.Output)).OrderBy(p => p.Key, StringComparer.Ordinal))
             {
                 var variantPath = pair.Value.Variant == null ? "" : AssetDatabase.GUIDToAssetPath(pair.Value.Variant);
-                found.Said.Add(pair.Key + ": nobody asks for the output \"" + pair.Value.Output + "\" any more. It stays" + (variantPath.Length == 0 ? "" : ", and so does its variant " + variantPath)
-                    + ": take them away by hand once nothing needs them");
+                found.Said.Add(pair.Key + ": the output \"" + pair.Value.Output + "\" is not in this build. It stays" + (variantPath.Length == 0 ? "" : ", and so does its variant " + variantPath)
+                    + ", and does not follow the script. " + BuildAll + "Otherwise nobody asks for it any more");
             }
+            foreach (var path in Own().Where(p => (p.StartsWith(folders.Generated + "/Materials/", StringComparison.Ordinal) || p.StartsWith(folders.Generated + "/Pictures/", StringComparison.Ordinal))
+                && Made(p) && !Derived().Contains(AssetDatabase.AssetPathToGUID(p))))
+                found.Said.Add(path + ": it is not in this build. It stays, and what refers to it does not follow the script. " + BuildAll
+                    + "Otherwise its script takes it away, or gives it another identity: put the new one where the project uses it");
             Fingerprints(found);
             Pieces(found);
         }
