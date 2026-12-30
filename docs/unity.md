@@ -108,19 +108,22 @@ from Git, or take its base away with it to start that output again.
 ## An export that is stopped
 
 An export that is stopped, by an error, by a disk that is full or with the editor, leaves the project as it was: at
-once after an error, which is then said, or when the editor starts again. Before anything else, it puts the files back,
-then Unity reads them again.
+once after an error, which is then said, or when the editor starts again. It puts the files back, then Unity reads
+them again. When `Library` was taken away, or when scripts are to be compiled, Unity first imports the files as the
+export left them: the package is not there before.
 
 **Before each file is touched**, `Kassets/Recovery`, at the root of the project of Unity, has a copy of it and a line in
-its journal: its path, and the SHA-256 of its bytes or that it was not there. After, another line says what the export
-left. The folder is beside `Assets` and not in `Library`, which may be taken away. It holds a `.gitignore`, so Git keeps
-nothing of it, and it is taken away when the export ends well.
+its journal: its path, the SHA-256 of its bytes or that it was not there, and the time. After, another line says what
+the export left. The folder is beside `Assets` and not in `Library`, which may be taken away. It holds a `.gitignore`,
+so Git keeps nothing of it, and it is taken away when the export ends well. Only what the package made in it is ever
+taken away: `journal`, the copies, `1.before` and those that follow, and that `.gitignore`. What somebody put there
+stays, and the folder with it.
 
 | The file is | The recovery |
 |---|---|
 | As it was before | Leaves it |
-| As the export left it | Puts it back, or takes it away when it was not there |
-| Another, and the export was stopped in the middle of it | Puts it back **when it was written less than a minute from the last line of the journal**. Later, somebody may have written it: as below. A new `.meta` goes with its new file, whatever its time: Unity makes it when it starts |
+| As the export left it | Puts it back, or takes it away when it was not there. **A file that Git put there since with the very bytes of the export is the same**: take `Kassets/Recovery` away before such a checkout |
+| Another, and the export was stopped in the middle of it | Puts it back **when it was written between its line of the journal and a minute after the last one**. At another time, somebody may have written it: as below. A new `.meta` goes with its new file, whatever its time: Unity makes it when it starts |
 | Another | **Does not touch it, names it, and stops there**: Git, or somebody, changed it since. A new folder that holds something else is the same |
 
 When it cannot put everything back, **no export starts**: the Console names the files, and without a window the code is
@@ -129,13 +132,13 @@ When it cannot put everything back, **no export starts**: the Console names the 
 - put the files back from Git, and take `Kassets/Recovery` away;
 - take `Kassets/Recovery` away, to keep what is there.
 
-A file that is put back by hand as it was before the export lets the recovery go on, at the next start or the next
-export. A recovery that is stopped starts again in the same way. A journal that a later version wrote is left as it is,
-and named.
+A file that is put back by hand as it was before the export lets the recovery go on, at the next start, at the next
+export, or as soon as Unity loads the scripts again, in the middle of the work too. A recovery that is stopped starts
+again in the same way. A journal that a later version wrote is left as it is, and named.
 
 **What it costs**: a copy of each file that is about to change with its `.meta`, once, never of the whole folder; each
-copy and each line is flushed to the disk, and each file that is written is read again. An export that changes nothing
-makes no journal.
+copy, each line and each file that is written is flushed to the disk, and each file that is written is read again. An
+export that changes nothing makes no journal.
 
 What it does not do:
 
@@ -143,8 +146,12 @@ What it does not do:
   the `.meta` that Unity gives to a file of somebody that had none.
 - Only what is under `Assets/` or `ProjectSettings/`, without a link on its way, is put back. The export stops before it
   writes anywhere else: a generated folder that is a link is refused, and so is a base that was moved to `Packages/`.
+- **A file that is read-only stops the export**, which names it, a `.meta` that would not change too: the package does
+  not take that mark away. With Perforce, check the files out first.
+- `Kassets` or `Kassets/Recovery` that is a link is refused, by the recovery and by the export.
 - What somebody writes in a file while the export is writing it is lost.
-- When the power is cut, what Unity wrote may not be whole on the disk: the recovery may then have to ask.
+- When the power is cut, the file that was being written may not be whole, nor have its time: the recovery may then have
+  to ask.
 
 ## What it reads
 
