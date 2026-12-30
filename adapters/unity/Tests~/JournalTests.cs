@@ -431,6 +431,36 @@ namespace Kassets.Tests
             });
         }
 
+        // As those of Perforce, before they are checked out.
+        public static void a_file_that_is_read_only_stops_the_export()
+        {
+            // One of the first step, which does not change in it, and one of a later step.
+            foreach (var file in new[] { Model + ".meta", Steel })
+                With(root =>
+                {
+                    var before = All(root);
+                    var full = Path.Combine(root, file);
+                    File.SetAttributes(full, FileAttributes.ReadOnly);
+                    var said = "";
+                    try
+                    {
+                        var journal = new Journal(root);
+                        journal.Run(() => Work(root, journal));
+                    }
+                    catch (Build.Error e)
+                    {
+                        said = e.Message;
+                    }
+                    var kept = (File.GetAttributes(full) & FileAttributes.ReadOnly) != 0;
+                    // Windows takes away no folder that holds a file that is read-only.
+                    File.SetAttributes(full, FileAttributes.Normal);
+
+                    Check.That(said.Contains(file + "\" is read-only"), "it is named: " + said);
+                    Check.That(kept, file + " is still read-only");
+                    Check.Equal(before, All(root), file + ": the project");
+                });
+        }
+
         // The file that a line is about is touched after the line is whole.
         public static void a_line_cut_in_two_was_not_written()
         {
