@@ -67,6 +67,8 @@ struct Inspection {
     detail: Option<&'static str>,
     /// What the script says the model is. None for a file, and for a script that says nothing.
     kind: Option<ModelKind>,
+    /// Whether the script says that the model is of use alone, though others place it.
+    standalone: bool,
     /// The one picture its script asks for. None for a file, and for a script that asks none.
     picture: Option<PictureFacts>,
     /// Those its script declares. None for a file.
@@ -463,6 +465,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
             Detail::Light => "light",
         }),
         kind: opened.kind,
+        standalone: opened.standalone,
         picture,
         motions,
         signs,
@@ -616,6 +619,9 @@ fn text(inspection: &Inspection) -> String {
     }
     if inspection.detail == Some("light") {
         lines.push("detail     light".to_owned());
+    }
+    if inspection.standalone {
+        lines.push("standalone as its script says".to_owned());
     }
     let size = match facts.size_m {
         Some(size) => format!(

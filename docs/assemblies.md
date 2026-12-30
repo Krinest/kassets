@@ -220,6 +220,19 @@ intention, so it is checked: a wheel whose shape was copied into the trolley ins
 - **It changes no export**: what is written follows the shapes and the occurrences alone. A wrong word never loses
   anything.
 
+**`standalone = true` says that a model is of use alone, though others place it**: a chair that is also in a room.
+
+```lua
+return ka.model({ version = 1, standalone = true, make = make })
+```
+
+- It is `true` or `false`, and `false` when nothing is said. Another value is an error, on the line of the `ka.model`.
+- It goes with either kind, or with none, and is not checked: only the author knows it. It is of the model that says
+  it, not of those that place it, and a variant says what its model says.
+- It changes nothing of what is made: not a byte of a file, not a picture.
+- It is known [with the thumbnail](thumbnails.md#what-a-script-places) too. `ka inspect` and
+  [`ka search`](cli.md#search) say it, in the text and in `standalone`, and `ka api` has it.
+
 Left out: a list of kinds for an engine, or that a project defines; a kind for a file that is no script; a limit by
 kind.
 
