@@ -17,7 +17,7 @@ use kassets_core::model::{
 };
 use kassets_core::motions::{Clip, Noted, Track};
 use kassets_core::{Folder, Limits, read_model};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 type Rgba16Image = ImageBuffer<Rgba<u16>, Vec<u16>>;
@@ -458,6 +458,53 @@ fn a_model_written_and_read_again_is_the_same() {
         let again = read(&path);
         same(&model, &again);
     }
+}
+
+/// An engine that reads a size below 0 gives it to what it puts under the part, as a collider.
+#[test]
+fn half_a_turn_is_written_as_a_turn_in_a_glb() {
+    let turns = [
+        (Vec3::X, [1.0, 0.0, 0.0, 0.0]),
+        (Vec3::Y, [0.0, 1.0, 0.0, 0.0]),
+        (Vec3::Z, [0.0, 0.0, 1.0, 0.0]),
+    ];
+    let sizes = [Vec3::ONE, Vec3::new(1.0, 2.0, 3.0)];
+    let mut tree = Tree(Vec::new(), HashMap::new());
+    for (axis, _) in turns {
+        for size in sizes {
+            // Exactly, as a script gives it: 0, 1 and -1 alone.
+            let half = Mat4::from_scale(axis * 2.0 - Vec3::ONE);
+            let local = Mat4::from_translation(Vec3::X) * half * Mat4::from_scale(size);
+            let name = format!("half_{}", tree.0.len());
+            tree.add(&name, None, local, Some(0));
+        }
+    }
+    let model = Model {
+        parts: tree.0,
+        meshes: vec![Mesh {
+            name: "square".into(),
+            surfaces: vec![square(None, 1.0)],
+        }],
+        ..Model::default()
+    };
+
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("half.glb");
+    write(&model, &path, &INSIDE);
+    let bytes = fs::read(&path).unwrap();
+    let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let file: Value = serde_json::from_slice(&bytes[20..20 + length]).unwrap();
+    let file = file["nodes"].as_array().unwrap();
+    for (rank, node) in file.iter().enumerate() {
+        let (axis, turn) = turns[rank / sizes.len()];
+        let size = sizes[rank % sizes.len()];
+        assert_eq!(node["rotation"], json!(turn), "{axis}: {node}");
+        let written = node.get("scale").cloned();
+        let written = written.unwrap_or(json!([1.0, 1.0, 1.0]));
+        assert_eq!(written, json!(size.to_array()), "{axis}: {node}");
+    }
+    assert_eq!(file.len(), model.parts.len());
+    same(&model, &read(&path));
 }
 
 #[test]

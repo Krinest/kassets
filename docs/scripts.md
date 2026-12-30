@@ -1068,7 +1068,7 @@ model. The corners at the same place are one, the normals and the places on the 
 bytes each time.
 
 - **A place is a move, a turn and a size** (`Lcl Translation` in centimetres, `Lcl Rotation` in degrees around
-  X, then Y, then Z, `Lcl Scaling`). A mirror is one negative size; half a turn is a turn, not two negative sizes.
+  X, then Y, then Z, `Lcl Scaling`). A mirror is one negative size; half a turn is a turn, not two negative sizes, as in a GLB.
   A part that is sheared by more than a tenth of a millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
 - **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
 - **The colours of the corners are in sRGB**, in one layer for the mesh: a surface that has none is white there.
