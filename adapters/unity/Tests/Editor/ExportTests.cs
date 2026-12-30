@@ -321,20 +321,19 @@ namespace Kassets.Tests
                 Assert.That(Load(Base("lamp")).transform.Find(name).GetComponents<Component>().Length, Is.EqualTo(1), name + " is an empty object");
         }
 
-        // A name is free or not after one listing of its folder, and what an export makes after it.
         [Test]
-        public void a_folder_is_listed_once_for_an_export()
+        public void two_new_outputs_of_one_name_have_their_own_files()
         {
-            var folder = Path.Combine(build, "listed");
-            Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, "Steel.mat"), "");
-            var listed = new Names.Listed(folder);
-            File.WriteAllText(Path.Combine(folder, "glass.mat"), "");
+            var gate = Path.Combine(build, "outputs", "gate.json");
+            File.WriteAllText(gate, File.ReadAllText(gate).Replace("\"name\": \"gate\",\n  \"source\"", "\"name\": \"lamp\",\n  \"source\""));
 
-            Assert.That(listed.Has("steel.mat"), "the same name in another case");
-            Assert.That(listed.Has("glass.mat"), Is.False, "listed once");
-            listed.Add("Stone.mat");
-            Assert.That(listed.Has("stone.mat"), "what the export makes");
+            Export.Run(folders);
+
+            foreach (var (name, id) in new[] { ("lamp", "parts/lamp"), ("lamp 2", "gate") })
+            {
+                Assert.That(AssetDatabase.AssetPathToGUID(Base(name)), Is.EqualTo(Ids.Guid("base", id)), name);
+                Assert.That(AssetDatabase.AssetPathToGUID(Variant(name)), Is.EqualTo(Ids.Guid("variant", id)), name);
+            }
         }
 
         [Test]
@@ -367,7 +366,8 @@ namespace Kassets.Tests
             Assert.That(glass.b, Is.EqualTo(asIs ? 0.6f : 0.7977f).Within(0.001f));
         }
 
-        // Standard takes its metal as sRGB in a linear project, Lit never: measured on what each draws.
+        // Standard takes its metal as sRGB in a linear project, Lit never: measured on what each draws. In a
+        // gamma project both take it as it is, and this says nothing of the change.
         [Test]
         public void a_metal_of_the_build_is_drawn_as_it_is_there()
         {
@@ -380,6 +380,7 @@ namespace Kassets.Tests
             var urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
             var asIs = urp || QualitySettings.activeColorSpace != ColorSpace.Linear;
             Assert.That(steel.GetFloat("_Metallic"), Is.EqualTo(asIs ? 0.6f : 0.7977f).Within(0.001f));
+            Assume.That(QualitySettings.activeColorSpace, Is.EqualTo(ColorSpace.Linear), "the project of the tests is linear");
             AssetDatabase.SaveAssets();
             Assert.That(Export.Run(folders).Written, Is.Empty, "the same build again");
         }
@@ -405,13 +406,14 @@ namespace Kassets.Tests
         void HasPixels(string material, float metallic, float roughness)
         {
             var made = Pixels(Metal(material));
-            var orm = Pixels(Path.Combine(build, "pictures", "brass.orm.png"));
-            Assert.That(made.Length, Is.EqualTo(orm.Length));
+            Assert.That(made.Length, Is.EqualTo(64));
             for (var i = 0; i < made.Length; i++)
             {
-                Assert.That((float)made[i].r, Is.EqualTo(orm[i].b * metallic).Within(1), material + ", the metal of the pixel " + i);
-                Assert.That(made[i].g, Is.EqualTo(orm[i].r), material + ", the occlusion of the pixel " + i);
-                Assert.That((float)made[i].a, Is.EqualTo(255 - orm[i].g * roughness).Within(1), material + ", the smoothness of the pixel " + i);
+                // What make.sh draws, whose first row is the top one: Unity has it last.
+                int x = i % 8, y = 7 - i / 8;
+                Assert.That((float)made[i].r, Is.EqualTo((255 - 30 * x) * metallic).Within(0.51f), material + ", the metal of the pixel " + i);
+                Assert.That(made[i].g, Is.EqualTo(160 + 12 * x), material + ", the occlusion of the pixel " + i);
+                Assert.That((float)made[i].a, Is.EqualTo(255 - (20 + 30 * y) * roughness).Within(0.51f), material + ", the smoothness of the pixel " + i);
             }
         }
 
@@ -455,7 +457,81 @@ namespace Kassets.Tests
             HasPixels("bronze", 0.25f, 0.75f);
         }
 
-        // Made by Unity, decided by what it is made from: the content of the picture and the two values.
+        // What a merge leaves when it keeps the picture of one branch and the .meta of the other.
+        [Test]
+        public void a_made_picture_that_is_another_is_made_again()
+        {
+            Export.Run(folders);
+            File.WriteAllBytes(Metal("brass"), Bytes(Metal("bronze")));
+            AssetDatabase.Refresh();
+
+            var written = Export.Run(folders).Written;
+
+            Assert.That(written, Is.EqualTo(new[] { Metal("brass") }));
+            HasPixels("brass", 1, 1);
+        }
+
+        // The build gives the picture of the user as it is, when one holds the three: of any size, in 16 bits
+        // or in grey.
+        [Test]
+        public void a_made_picture_follows_the_one_of_the_build()
+        {
+            Export.Run(folders);
+            foreach (var (format, colour, expected) in new[]
+            {
+                (TextureFormat.RGB48, new Color(0.8f, 0.2f, 0.4f), new Color32(102, 204, 0, 204)),
+                (TextureFormat.R16, new Color(0.6f, 0, 0), new Color32(153, 153, 0, 102)),
+                (TextureFormat.RGBA32, new Color(1, 0, 1, 0), new Color32(255, 255, 0, 255)),
+            })
+            {
+                var picture = new Texture2D(6, 3, format, false, true);
+                picture.SetPixels(Enumerable.Repeat(colour, 18).ToArray());
+                File.WriteAllBytes(Path.Combine(build, "pictures", "brass.orm.png"), picture.EncodeToPNG());
+                Object.DestroyImmediate(picture);
+
+                Export.Run(folders);
+
+                var made = Pixels(Metal("brass"));
+                Assert.That(made.Length, Is.EqualTo(18), format.ToString());
+                foreach (var pixel in made)
+                    Assert.That(Mathf.Max(Mathf.Abs(pixel.r - expected.r), Mathf.Abs(pixel.g - expected.g), Mathf.Abs(pixel.b - expected.b), Mathf.Abs(pixel.a - expected.a)),
+                        Is.LessThanOrEqualTo(1), format + ": " + pixel + ", not " + expected);
+            }
+        }
+
+        [Test]
+        public void a_material_that_loses_its_picture_has_its_values_again()
+        {
+            Export.Run(folders);
+            var index = Path.Combine(build, "index.json");
+            File.WriteAllText(index, File.ReadAllText(index).Replace("\"orm\": \"brass~orm\"", "\"orm\": null"));
+
+            Export.Run(folders);
+
+            var bronze = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/bronze.mat");
+            var urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+            Assert.That(bronze.GetTexture("_MetallicGlossMap"), Is.Null);
+            Assert.That(bronze.GetTexture("_OcclusionMap"), Is.Null);
+            Assert.That(bronze.IsKeywordEnabled(urp ? "_METALLICSPECGLOSSMAP" : "_METALLICGLOSSMAP"), Is.False);
+            Assert.That(bronze.GetFloat(urp ? "_Smoothness" : "_Glossiness"), Is.EqualTo(0.5f));
+        }
+
+        // What a merge leaves in a material, whose .meta is whole.
+        [Test]
+        public void a_material_that_unity_cannot_read_is_named()
+        {
+            Export.Run(folders);
+            var steel = Root + "/Kassets/Materials/steel.mat";
+            LogAssert.ignoreFailingMessages = true;
+            File.WriteAllText(steel, "<<<<<<< ours\n" + File.ReadAllText(steel) + ">>>>>>> theirs\n");
+            AssetDatabase.Refresh();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(steel + " cannot be read by Unity"));
+        }
+
+        // Made by Unity, decided by what it is made from: the bytes of the picture and the two values.
         [Test]
         public void a_picture_made_for_unity_is_the_same_in_two_clones()
         {

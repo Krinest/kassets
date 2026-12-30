@@ -203,10 +203,14 @@ both read as `_MetallicGlossMap` and `_OcclusionMap`, in linear:
 `_Metallic` nor `_Glossiness` changes anything, the scale multiplies the alpha, and the occlusion is read in green.
 
 It is decoded and encoded by Unity (`ImageConversion`, `EncodeToPNG`): another version of Unity may compress it
-otherwise, and give other bytes for the same pixels. So it is made again only when what it is made from changes: the
-`content` of the `orm` picture, as the build says it, and the two values, which the `userData` of its importer keeps.
-The same version of Unity makes the same bytes in two clones. A change of these bytes by hand is not seen, and the
-picture of the build is not compared with its `content`. Its `guid` is derived from the identity of the material.
+otherwise, and give other bytes for the same pixels. So it is not compared with what would be made now. The `userData`
+of its importer keeps the SHA-256 of the `orm` picture and the two values that it was made from, and that of the file
+that was made: it is made again when one of them is not so any more, after a change by hand, or a merge that kept the
+picture of one branch and the `.meta` of the other. Two clones with the same version of Unity make the same bytes: the
+values are rounded in one way on every processor. Its `guid` is derived from the identity of the material.
+
+It has the size of the `orm` picture, which may be in 16 bits or in grey: it is made in 8 bits. `metallic` and
+`roughness` are from 0 to 1: a build with others is refused.
 
 ## Not there yet
 
@@ -215,6 +219,7 @@ picture of the build is not compared with its `content`. Its `guid` is derived f
 - Movements, the role of a point, the collider of a volume (#584). A volume that has a shape, its `box` or its `mesh`,
   is an empty object, as a point: each export says in the Console how many there are.
 - Two sides in `Standard`, which draws one only.
+- A material that has no `orm` picture any more leaves the one that was made for it in the generated folder.
 - An object that changes its output, or goes from a part to an occurrence, is made again: what refers to it is lost.
 
 ## The measure: can the ids be derived?

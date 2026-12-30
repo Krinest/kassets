@@ -67,8 +67,38 @@ namespace Kassets.Tests
             Check.Equal("stone", build.Materials.Single(m => m.Id == "stone").ColorMap, "a picture of a material");
             Check.Equal("color", build.Pictures.Single(p => p.Id == "stone").Holds, "what a picture holds");
             Check.Equal("brass~orm", build.Materials.Single(m => m.Id == "brass").OrmMap, "the orm picture of a material");
-            Check.Equal("p2", build.Pictures.Single(p => p.Id == "brass~orm").Content, "the content of a picture");
             Check.Equal(null, build.Outputs[2].Model, "an output that draws nothing has no model");
+        }
+
+        // Kassets writes the index first with that mark, and again without it at the end.
+        public static void a_build_that_is_not_finished_is_refused()
+        {
+            var message = Refused(With("index.json", "\"version\": 1,", "\"version\": 1, \"unfinished\": true,"));
+            Check.That(message.Contains("not finished") && message.Contains("Export again from Kassets"), message);
+        }
+
+        public static void a_metal_or_a_roughness_out_of_its_range_is_refused()
+        {
+            var above = Refused(With("index.json", "\"roughness\": 0.9", "\"roughness\": 1.5"));
+            Check.That(above.Contains("the material \"stone\"") && above.Contains("\"roughness\" is not from 0 to 1"), above);
+            var below = Refused(With("index.json", "\"metallic\": 0, \"roughness\": 0.9", "\"metallic\": -1, \"roughness\": 0.9"));
+            Check.That(below.Contains("\"metallic\" is not from 0 to 1"), below);
+        }
+
+        public static void a_volume_that_has_a_shape_is_known()
+        {
+            var folder = With("outputs/lamp.json", "\n  ],\n  \"movements\"",
+                ",\n    { \"id\": \"reach\", \"parent\": \"\", \"name\": \"reach\", \"label\": null, \"kind\": \"volume\", \"role\": null,"
+                + " \"position\": [0, 1, 0], \"rotation\": [0, 0, 0, 1], \"scale\": [1, 1, 1], \"box\": [1, 2, 1] }\n  ],\n  \"movements\"");
+            try
+            {
+                var lamp = Build.Read(folder).Outputs[0];
+                Check.Equal("reach", string.Join(",", lamp.Nodes.Where(n => n.Shaped).Select(n => n.Id)), "the volumes that have a shape");
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
         }
 
         public static void a_version_that_is_not_known_is_refused()

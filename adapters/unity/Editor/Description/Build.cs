@@ -51,8 +51,7 @@ namespace Kassets
 
     public sealed class Picture
     {
-        // Content: the SHA-256 of its bytes, as the build says.
-        public string Id, File, Content, Holds;
+        public string Id, File, Holds;
     }
 
     // The neutral description of a build, as `ka export` writes it: index.json, then a file for each
@@ -106,8 +105,8 @@ namespace Kassets
                     Id = Text(e, "id", where),
                     Name = Text(e, "name", where),
                     Color = Numbers(e, "color", 4, where),
-                    Metallic = Number(e, "metallic", where),
-                    Roughness = Number(e, "roughness", where),
+                    Metallic = Share(e, "metallic", where),
+                    Roughness = Share(e, "roughness", where),
                     Emissive = Numbers(e, "emissive", 3, where),
                     Transparency = Text(e, "transparency", where),
                     Cutoff = e.TryGetValue("cutoff", out var cutoff) && cutoff != null ? Number(e, "cutoff", where) : (double?)null,
@@ -122,7 +121,7 @@ namespace Kassets
             {
                 var e = Object(p, "index.json: a picture");
                 var where = "index.json: the picture \"" + Text(e, "id", "index.json: a picture") + "\"";
-                var picture = new Picture { Id = Text(e, "id", where), File = Text(e, "file", where), Content = Text(e, "content", where), Holds = Text(e, "holds", where) };
+                var picture = new Picture { Id = Text(e, "id", where), File = Text(e, "file", where), Holds = Text(e, "holds", where) };
                 if (picture.Holds != "color" && picture.Holds != "normal" && picture.Holds != "data")
                     throw new Error(where + ": it holds \"" + picture.Holds + "\", which is none of color, normal and data");
                 if (!pictures.Add(picture.Id)) throw new Error(where + " is given twice");
@@ -280,6 +279,12 @@ namespace Kassets
 
         static double Number(Dictionary<string, object> e, string name, string where) =>
             e.TryGetValue(name, out var v) && v is double d ? Single(d, name, where) : throw new Error(where + ": \"" + name + "\" is not a number");
+
+        static double Share(Dictionary<string, object> e, string name, string where)
+        {
+            var value = Number(e, name, where);
+            return value >= 0 && value <= 1 ? value : throw new Error(where + ": \"" + name + "\" is not from 0 to 1");
+        }
 
         // Unity keeps its numbers in single precision, where this one would be infinite.
         static double Single(double value, string name, string where) =>

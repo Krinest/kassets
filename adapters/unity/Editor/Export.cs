@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using UnityEditor;
 using UnityEngine;
 
@@ -197,7 +198,7 @@ namespace Kassets
         string NewPath(string folder, string name, string extension)
         {
             var files = Listed(folder);
-            var free = Names.Free(name, n => files.Has(n + extension));
+            var free = Names.Free(name, n => files.Has(n + extension) || File.Exists(folder + "/" + n + extension));
             files.Add(free + extension);
             return folder + "/" + free + extension;
         }
@@ -207,7 +208,9 @@ namespace Kassets
         {
             var bases = Listed(Bases);
             var variants = Listed(folders.Variants);
-            var free = Names.Free(name, n => bases.Has(n + ".base.prefab") || !hasVariant && variants.Has(n + ".prefab"));
+            // The disk has the last word: a script of the project may have made a file since the listing.
+            var free = Names.Free(name, n => bases.Has(n + ".base.prefab") || File.Exists(Bases + "/" + n + ".base.prefab")
+                || !hasVariant && (variants.Has(n + ".prefab") || File.Exists(folders.Variants + "/" + n + ".prefab")));
             bases.Add(free + ".base.prefab");
             if (!hasVariant) variants.Add(free + ".prefab");
             return free;
@@ -245,6 +248,8 @@ namespace Kassets
             var guid = Ids.Guid("material", entry.Id);
             var path = Existing(guid);
             var material = path == null ? null : AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (path != null && material == null)
+                throw new Build.Error(path + " cannot be read by Unity. Take it away with its .meta: it is made again with the same guid");
             // On a copy: nothing changes in memory before the journal knows it.
             var wanted = material == null ? new Material(Shader()) { name = Names.File(entry.Name) } : new Material(material);
             if (entry.OrmMap != null) MakeMetal(entry);
@@ -263,49 +268,64 @@ namespace Kassets
         // What Standard and Lit read of a material: the metal in red and the smoothness in alpha, each with the
         // value of the material in it, since neither shader multiplies the picture by them; the occlusion in
         // green. Unity encodes it, and another version may give other bytes for the same pixels: it is made
-        // again only when what it is made from changes, which its importer keeps (docs/unity.md).
+        // again only when what it is made from changes, or when it is not the one that was made then. Its
+        // importer keeps both (docs/unity.md).
         void MakeMetal(MaterialEntry entry)
         {
             var guid = Ids.Guid("metal", entry.Id);
             var picture = pictureOf[entry.OrmMap];
-            var mark = "kassets metal 1\n" + picture.Content + "\n" + entry.Metallic.ToString("R", CultureInfo.InvariantCulture)
-                + "\n" + entry.Roughness.ToString("R", CultureInfo.InvariantCulture);
+            var orm = File.ReadAllBytes(Path.Combine(build.Folder, picture.File));
+            var from = "kassets metal 2\n" + Hash(orm) + "\n" + entry.Metallic.ToString("R", CultureInfo.InvariantCulture)
+                + "\n" + entry.Roughness.ToString("R", CultureInfo.InvariantCulture) + "\n";
             var path = Existing(guid);
             var importer = path == null ? null : AssetImporter.GetAtPath(path) as TextureImporter;
-            if (importer == null || importer.userData != mark)
+            if (importer == null || importer.userData != from + Hash(File.ReadAllBytes(path)))
             {
                 path ??= NewPath(folders.Generated + "/Pictures", entry.Name + " metal", ".png");
-                disk.File(path, Metal(entry, picture), guid);
+                disk.File(path, Metal(entry, picture, orm), guid);
                 importer = (TextureImporter)AssetImporter.GetAtPath(path);
             }
-            if (importer.textureType != TextureImporterType.Default || importer.sRGBTexture || importer.userData != mark)
+            var mark = from + Hash(File.ReadAllBytes(path));
+            // All that the numbers need: a project in 2D, or with a preset of its own, gives a new picture others.
+            if (importer.textureType != TextureImporterType.Default || importer.textureShape != TextureImporterShape.Texture2D || importer.sRGBTexture
+                || importer.alphaSource != TextureImporterAlphaSource.FromInput || importer.alphaIsTransparency || importer.userData != mark)
                 disk.Importer(importer, i =>
                 {
                     i.textureType = TextureImporterType.Default;
+                    i.textureShape = TextureImporterShape.Texture2D;
                     i.sRGBTexture = false;
+                    i.alphaSource = TextureImporterAlphaSource.FromInput;
+                    i.alphaIsTransparency = false;
                     i.userData = mark;
                 });
-            metals[entry.Id] = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            var metal = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            if (metal == null) throw new Build.Error(path + " cannot be read by Unity as a picture");
+            metals[entry.Id] = metal;
         }
 
-        byte[] Metal(MaterialEntry entry, Picture picture)
+        static string Hash(byte[] bytes)
+        {
+            using (var sha = SHA256.Create()) return string.Concat(sha.ComputeHash(bytes).Select(b => b.ToString("x2")));
+        }
+
+        byte[] Metal(MaterialEntry entry, Picture picture, byte[] bytes)
         {
             var orm = new Texture2D(2, 2);
             var made = (Texture2D)null;
             try
             {
-                if (!ImageConversion.LoadImage(orm, File.ReadAllBytes(Path.Combine(build.Folder, picture.File))))
+                if (!ImageConversion.LoadImage(orm, bytes))
                     throw new Build.Error("the picture \"" + picture.Id + "\" (" + picture.File + ") of the material \"" + entry.Id + "\" cannot be read: it is no PNG nor JPEG that Unity reads");
-                static byte Byte(float value) => (byte)Mathf.Clamp(Mathf.RoundToInt(value * 255), 0, 255);
-                var pixels = orm.GetPixels();
-                var metal = new Color32[pixels.Length];
+                // The halves are common, 0.5 of an odd number: each processor rounds them the same way so.
+                static byte Byte(double value) => (byte)Math.Round(value, MidpointRounding.AwayFromZero);
+                var pixels = orm.GetPixels32();
                 for (var i = 0; i < pixels.Length; i++)
                 {
                     var p = pixels[i];
-                    metal[i] = new Color32(Byte(p.b * (float)entry.Metallic), Byte(p.r), 0, Byte(1 - p.g * (float)entry.Roughness));
+                    pixels[i] = new Color32(Byte(p.b * entry.Metallic), p.r, 0, Byte(255 - p.g * entry.Roughness));
                 }
                 made = new Texture2D(orm.width, orm.height, TextureFormat.RGBA32, false, true);
-                made.SetPixels32(metal);
+                made.SetPixels32(pixels);
                 return made.EncodeToPNG();
             }
             finally
