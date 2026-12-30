@@ -240,7 +240,8 @@ again in the same way. A journal that a later version wrote is left as it is, an
 copy and each file that is written is flushed to the disk, once in each step, the lines of one call at once, and each
 file that is written is read again. An export that changes nothing makes no journal.
 
-The models and the pictures that are copied from the build are written together, then imported together: a new one
+The models and the pictures that are copied from the build are written together, then imported together, 100 or 64 MB at
+a time, so that none waits for a minute without a line in the journal: a new one
 first with the `.meta` that Unity makes, then once more with its `guid` and the settings of the package in it. The
 fingerprints are written in the `.meta` of every file, then imported together. The bases and the variants are saved
 one after the other: each save is read by the next, Unity's ids by the text that is rewritten, a base by its variant,

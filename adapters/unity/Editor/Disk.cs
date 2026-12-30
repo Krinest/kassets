@@ -21,8 +21,9 @@ namespace Kassets
         readonly HashSet<string> open = new HashSet<string>();
         bool grouped;
         System.DateTime told;
-        // The files whose .meta was written and not imported yet: Stamps imports them.
-        readonly HashSet<string> later = new HashSet<string>();
+        // The files whose .meta was written and not imported yet, with its userData: Stamps imports them. The
+        // importer that Unity gives may have lost it meanwhile, when what the file places was imported.
+        readonly Dictionary<string, string> later = new Dictionary<string, string>();
         // A file that a step wrote is known as its own by its time, until a minute after the last line of the
         // journal (docs/unity.md): a step is ended well before.
         const double StepSeconds = 10;
@@ -285,7 +286,7 @@ namespace Kassets
             change(importer);
             AssetDatabase.WriteImportSettingsIfDirty(importer.assetPath);
             Wrote(importer.assetPath + ".meta");
-            later.Add(importer.assetPath);
+            later[importer.assetPath] = importer.userData;
             After();
         }
 
@@ -293,20 +294,18 @@ namespace Kassets
         // again, as Stamp does, for what Unity wrote as it imported it.
         public void Stamps(IEnumerable<string> paths)
         {
-            foreach (var some in Several(paths.ToList(), path => System.IO.File.Exists(path) ? new System.IO.FileInfo(path).Length : 0)) StampSome(some);
-        }
-
-        void StampSome(List<string> paths)
-        {
+            // In one group: a file that waits for its fingerprints may place one of another group.
+            var list = paths.ToList();
             var marks = new List<(AssetImporter importer, string text)>();
-            foreach (var path in paths)
+            foreach (var path in list)
             {
                 var importer = AssetImporter.GetAtPath(path);
                 if (importer == null) continue;
+                if (later.TryGetValue(path, out var kept)) importer.userData = kept;
                 var text = Fingerprint.Mark(importer.userData, System.IO.File.ReadAllBytes(path), System.IO.File.ReadAllText(path + ".meta"));
                 if (importer.userData != text) marks.Add((importer, text));
             }
-            var imported = marks.Select(m => m.importer.assetPath).Union(paths.Where(later.Remove)).ToList();
+            var imported = marks.Select(m => m.importer.assetPath).Union(list.Where(later.Remove)).ToList();
             Touched.AddRange(imported);
             Tell(imported.Select(path => path + ".meta").ToArray());
             foreach (var (importer, text) in marks)
@@ -316,7 +315,7 @@ namespace Kassets
                 Wrote(importer.assetPath + ".meta");
             }
             Import(imported);
-            foreach (var path in paths) Stamp(path);
+            foreach (var path in list) Stamp(path);
             End();
         }
 
