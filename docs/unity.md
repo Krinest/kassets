@@ -162,7 +162,8 @@ What it does not do:
 
 The build of [#579](https://github.com/Krinest/kassets/issues/579), version 1: `index.json`, then a file for each
 output, in the order of `index.json`, each after what it places. A version that is not known is refused, a field that
-is not known is passed over, and a build without its `index.json` is said to have been stopped.
+is not known is passed over, and a build without its `index.json`, or whose index says `"unfinished": true`, is
+said to have been stopped: export it again from Kassets.
 
 What is wrong in it is told before anything is written, but for a mesh that is not in its model or that has other parts:
 only the import tells that. A file of the build is inside its folder, without a link on its way, and of the kind that is

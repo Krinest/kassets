@@ -78,6 +78,8 @@ namespace Kassets
             var build = new Build { Folder = folder };
             var root = Object(Parse(index), "index.json");
             CheckVersion(root, "index.json");
+            if (root.TryGetValue("unfinished", out var unfinished) && unfinished is bool u && u)
+                throw new Error(index + " says that the build is not finished: Kassets was stopped while it wrote it. Export again from Kassets");
             var outputs = new HashSet<string>();
             var materials = new HashSet<string>();
             var pictures = new HashSet<string>();

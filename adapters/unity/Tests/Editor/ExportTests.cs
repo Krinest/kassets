@@ -290,6 +290,19 @@ namespace Kassets.Tests
             Assert.That(AssetDatabase.AssetPathToGUID(Root + "/Moved"), Is.EqualTo(Ids.Guid("folder", Root + "/Kassets")), "the folder that was moved keeps its guid");
         }
 
+        // Kassets writes the index first with that mark, and again without it at the end (#579).
+        [Test]
+        public void a_build_that_is_not_finished_is_refused()
+        {
+            var index = Path.Combine(build, "index.json");
+            File.WriteAllText(index, File.ReadAllText(index).Replace("\"version\": 1,", "\"version\": 1, \"unfinished\": true,"));
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain("index.json").And.Contain("not finished").And.Contain("Export again from Kassets"));
+            Assert.That(Directory.Exists(Root), Is.False, "nothing is written");
+        }
+
         [Test]
         public void a_guid_that_another_file_has_is_refused()
         {
