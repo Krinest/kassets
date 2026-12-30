@@ -7,7 +7,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ka=$(realpath "$1")
-python3 - "$here/source/textures" <<'PY'
+python3 - "$here/source/textures" "$here/build/pictures" <<'PY'
 import struct, sys, zlib
 def png(path, colour):
     rows = b''.join(b'\0' + b''.join(bytes(colour(x, y)) for x in range(8)) for y in range(8))
@@ -17,6 +17,8 @@ def png(path, colour):
         f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 8, 8, 8, 2, 0, 0, 0))
                 + chunk(b'IDAT', zlib.compress(rows, 9)) + chunk(b'IEND', b''))
 png(sys.argv[1] + '/stone_color.png', lambda x, y: (120 + 8 * ((x + y) % 3), 118 + 4 * (y % 4), 110))
+# The occlusion in red, the roughness in green, the metal in blue: none is the same on two pixels of a row or a column.
+png(sys.argv[2] + '/brass.orm.png', lambda x, y: (160 + 12 * x, 20 + 30 * y, 255 - 30 * x))
 PY
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/user" "$tmp/project/out"

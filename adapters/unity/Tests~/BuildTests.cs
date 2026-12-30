@@ -65,7 +65,9 @@ namespace Kassets.Tests
             Check.Equal("yard/slab", yard.Nodes.Single(n => n.Id == "slab").MeshNode, "the node of a mesh");
             Check.Equal(",slab,lamp_left,lamp_right", string.Join(",", yard.Ordered().Select(n => n.Id)), "each node after its parent");
             Check.Equal("stone", build.Materials.Single(m => m.Id == "stone").ColorMap, "a picture of a material");
-            Check.Equal("color", build.Pictures.Single().Holds, "what a picture holds");
+            Check.Equal("color", build.Pictures.Single(p => p.Id == "stone").Holds, "what a picture holds");
+            Check.Equal("brass~orm", build.Materials.Single(m => m.Id == "brass").OrmMap, "the orm picture of a material");
+            Check.Equal("p2", build.Pictures.Single(p => p.Id == "brass~orm").Content, "the content of a picture");
             Check.Equal(null, build.Outputs[2].Model, "an output that draws nothing has no model");
         }
 

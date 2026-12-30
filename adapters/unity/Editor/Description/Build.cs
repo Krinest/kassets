@@ -45,12 +45,14 @@ namespace Kassets
         public double Metallic, Roughness;
         public double? Cutoff;
         public bool DoubleSided;
-        public string ColorMap, NormalMap, EmissiveMap;
+        // The occlusion in red, the roughness in green, the metal in blue.
+        public string ColorMap, NormalMap, OrmMap, EmissiveMap;
     }
 
     public sealed class Picture
     {
-        public string Id, File, Holds;
+        // Content: the SHA-256 of its bytes, as the build says.
+        public string Id, File, Content, Holds;
     }
 
     // The neutral description of a build, as `ka export` writes it: index.json, then a file for each
@@ -112,6 +114,7 @@ namespace Kassets
                     DoubleSided = e.TryGetValue("double_sided", out var sided) && sided is bool b && b,
                     ColorMap = OptionalText(maps, "color", where),
                     NormalMap = OptionalText(maps, "normal", where),
+                    OrmMap = OptionalText(maps, "orm", where),
                     EmissiveMap = OptionalText(maps, "emissive", where),
                 });
             }
@@ -119,7 +122,7 @@ namespace Kassets
             {
                 var e = Object(p, "index.json: a picture");
                 var where = "index.json: the picture \"" + Text(e, "id", "index.json: a picture") + "\"";
-                var picture = new Picture { Id = Text(e, "id", where), File = Text(e, "file", where), Holds = Text(e, "holds", where) };
+                var picture = new Picture { Id = Text(e, "id", where), File = Text(e, "file", where), Content = Text(e, "content", where), Holds = Text(e, "holds", where) };
                 if (picture.Holds != "color" && picture.Holds != "normal" && picture.Holds != "data")
                     throw new Error(where + ": it holds \"" + picture.Holds + "\", which is none of color, normal and data");
                 if (!pictures.Add(picture.Id)) throw new Error(where + " is given twice");
@@ -127,7 +130,7 @@ namespace Kassets
                 build.Pictures.Add(picture);
             }
             foreach (var m in build.Materials)
-                foreach (var map in new[] { m.ColorMap, m.NormalMap, m.EmissiveMap })
+                foreach (var map in new[] { m.ColorMap, m.NormalMap, m.OrmMap, m.EmissiveMap })
                     if (map != null && !pictures.Contains(map))
                         throw new Error("index.json: the material \"" + m.Id + "\" uses the picture \"" + map + "\", which is not in the build");
             var seen = new HashSet<string>();

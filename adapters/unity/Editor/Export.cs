@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -95,6 +96,8 @@ namespace Kassets
         readonly Dictionary<string, Record> records = new Dictionary<string, Record>();
         readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
         readonly Dictionary<string, Texture> pictures = new Dictionary<string, Texture>();
+        readonly Dictionary<string, Texture> metals = new Dictionary<string, Texture>();
+        readonly Dictionary<string, Picture> pictureOf;
         readonly Dictionary<string, Names.Listed> listed = new Dictionary<string, Names.Listed>();
 
         public Exporter(Build build, Folders folders, Disk disk)
@@ -102,6 +105,7 @@ namespace Kassets
             this.build = build;
             this.folders = folders;
             this.disk = disk;
+            pictureOf = build.Pictures.ToDictionary(p => p.Id);
         }
 
         string Bases => folders.Generated + "/Bases";
@@ -169,7 +173,9 @@ namespace Kassets
             foreach (var folder in new[] { "Models", "Pictures", "Materials", "Bases" })
                 disk.Folder(folders.Generated + "/" + folder, Ids.Guid("folder", folders.Generated + "/" + folder));
             disk.Folder(folders.Variants, Ids.Guid("folder", folders.Variants));
-            foreach (var picture in build.Pictures) MakePicture(picture);
+            // The orm picture is read by neither shader: one is made for each material that has it.
+            var read = new HashSet<string>(build.Materials.SelectMany(m => new[] { m.ColorMap, m.NormalMap, m.EmissiveMap }).Where(id => id != null));
+            foreach (var picture in build.Pictures.Where(p => read.Contains(p.Id))) MakePicture(picture);
             foreach (var material in build.Materials) MakeMaterial(material);
             foreach (var output in build.Outputs) MakeOutput(output);
         }
@@ -241,7 +247,8 @@ namespace Kassets
             var material = path == null ? null : AssetDatabase.LoadAssetAtPath<Material>(path);
             // On a copy: nothing changes in memory before the journal knows it.
             var wanted = material == null ? new Material(Shader()) { name = Names.File(entry.Name) } : new Material(material);
-            Look.Apply(wanted, entry, pictures, Urp);
+            if (entry.OrmMap != null) MakeMetal(entry);
+            Look.Apply(wanted, entry, pictures, metals.TryGetValue(entry.Id, out var metal) ? metal : null, Urp);
             if (path == null)
             {
                 path = NewPath(folders.Generated + "/Materials", entry.Name, ".mat");
@@ -251,6 +258,61 @@ namespace Kassets
             else disk.Asset(material, wanted);
             UnityEngine.Object.DestroyImmediate(wanted);
             materials[entry.Id] = material;
+        }
+
+        // What Standard and Lit read of a material: the metal in red and the smoothness in alpha, each with the
+        // value of the material in it, since neither shader multiplies the picture by them; the occlusion in
+        // green. Unity encodes it, and another version may give other bytes for the same pixels: it is made
+        // again only when what it is made from changes, which its importer keeps (docs/unity.md).
+        void MakeMetal(MaterialEntry entry)
+        {
+            var guid = Ids.Guid("metal", entry.Id);
+            var picture = pictureOf[entry.OrmMap];
+            var mark = "kassets metal 1\n" + picture.Content + "\n" + entry.Metallic.ToString("R", CultureInfo.InvariantCulture)
+                + "\n" + entry.Roughness.ToString("R", CultureInfo.InvariantCulture);
+            var path = Existing(guid);
+            var importer = path == null ? null : AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer == null || importer.userData != mark)
+            {
+                path ??= NewPath(folders.Generated + "/Pictures", entry.Name + " metal", ".png");
+                disk.File(path, Metal(entry, picture), guid);
+                importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            }
+            if (importer.textureType != TextureImporterType.Default || importer.sRGBTexture || importer.userData != mark)
+                disk.Importer(importer, i =>
+                {
+                    i.textureType = TextureImporterType.Default;
+                    i.sRGBTexture = false;
+                    i.userData = mark;
+                });
+            metals[entry.Id] = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        byte[] Metal(MaterialEntry entry, Picture picture)
+        {
+            var orm = new Texture2D(2, 2);
+            var made = (Texture2D)null;
+            try
+            {
+                if (!ImageConversion.LoadImage(orm, File.ReadAllBytes(Path.Combine(build.Folder, picture.File))))
+                    throw new Build.Error("the picture \"" + picture.Id + "\" (" + picture.File + ") of the material \"" + entry.Id + "\" cannot be read: it is no PNG nor JPEG that Unity reads");
+                static byte Byte(float value) => (byte)Mathf.Clamp(Mathf.RoundToInt(value * 255), 0, 255);
+                var pixels = orm.GetPixels();
+                var metal = new Color32[pixels.Length];
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    var p = pixels[i];
+                    metal[i] = new Color32(Byte(p.b * (float)entry.Metallic), Byte(p.r), 0, Byte(1 - p.g * (float)entry.Roughness));
+                }
+                made = new Texture2D(orm.width, orm.height, TextureFormat.RGBA32, false, true);
+                made.SetPixels32(metal);
+                return made.EncodeToPNG();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(orm);
+                if (made != null) UnityEngine.Object.DestroyImmediate(made);
+            }
         }
 
         void MakeOutput(Output output)

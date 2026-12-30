@@ -367,6 +367,105 @@ namespace Kassets.Tests
             Assert.That(glass.b, Is.EqualTo(asIs ? 0.6f : 0.7977f).Within(0.001f));
         }
 
+        // The picture that Standard and Lit read, made from the orm picture of the build: the metal in red,
+        // the occlusion in green and the smoothness in alpha, each value of the material in it.
+        string Metal(string material) => Root + "/Kassets/Pictures/" + material + " metal.png";
+
+        static Color32[] Pixels(string path)
+        {
+            var texture = new Texture2D(2, 2);
+            try
+            {
+                Assert.That(ImageConversion.LoadImage(texture, Bytes(path)), path);
+                return texture.GetPixels32();
+            }
+            finally
+            {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        void HasPixels(string material, float metallic, float roughness)
+        {
+            var made = Pixels(Metal(material));
+            var orm = Pixels(Path.Combine(build, "pictures", "brass.orm.png"));
+            Assert.That(made.Length, Is.EqualTo(orm.Length));
+            for (var i = 0; i < made.Length; i++)
+            {
+                Assert.That((float)made[i].r, Is.EqualTo(orm[i].b * metallic).Within(1), material + ", the metal of the pixel " + i);
+                Assert.That(made[i].g, Is.EqualTo(orm[i].r), material + ", the occlusion of the pixel " + i);
+                Assert.That((float)made[i].a, Is.EqualTo(255 - orm[i].g * roughness).Within(1), material + ", the smoothness of the pixel " + i);
+            }
+        }
+
+        [Test]
+        public void a_material_has_the_metal_and_the_roughness_of_its_picture()
+        {
+            Export.Run(folders);
+
+            var brass = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/brass.mat");
+            var metal = AssetDatabase.LoadAssetAtPath<Texture>(Metal("brass"));
+            Assert.That(metal, Is.Not.Null, "the picture made for Unity");
+            Assert.That(brass.GetTexture("_MetallicGlossMap"), Is.EqualTo(metal));
+            Assert.That(brass.GetTexture("_OcclusionMap"), Is.EqualTo(metal));
+            Assert.That(brass.GetFloat("_OcclusionStrength"), Is.EqualTo(1));
+            var urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+            Assert.That(brass.IsKeywordEnabled(urp ? "_METALLICSPECGLOSSMAP" : "_METALLICGLOSSMAP"));
+            if (urp) Assert.That(brass.IsKeywordEnabled("_OCCLUSIONMAP"));
+            // What multiplies the alpha of the picture: the smoothness is in it.
+            Assert.That(brass.GetFloat(urp ? "_Smoothness" : "_GlossMapScale"), Is.EqualTo(1));
+            Assert.That(brass.GetFloat("_SmoothnessTextureChannel"), Is.EqualTo(0));
+            var importer = (TextureImporter)AssetImporter.GetAtPath(Metal("brass"));
+            Assert.That(importer.sRGBTexture, Is.False, "numbers, not a colour");
+            HasPixels("brass", 1, 1);
+            Assert.That(File.Exists(Root + "/Kassets/Pictures/brass~orm.png"), Is.False, "the orm picture is read by none");
+            var steel = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/steel.mat");
+            Assert.That(steel.GetTexture("_MetallicGlossMap"), Is.Null, "a material without a picture");
+        }
+
+        [Test]
+        public void a_value_multiplies_the_picture_of_a_material()
+        {
+            Export.Run(folders);
+            HasPixels("bronze", 0.5f, 0.5f);
+
+            var index = Path.Combine(build, "index.json");
+            File.WriteAllText(index, File.ReadAllText(index).Replace("\"metallic\": 0.5, \"roughness\": 0.5", "\"metallic\": 0.25, \"roughness\": 0.75"));
+            var written = Export.Run(folders).Written;
+
+            Assert.That(written, Does.Contain(Metal("bronze")));
+            Assert.That(written, Does.Not.Contain(Metal("brass")));
+            HasPixels("bronze", 0.25f, 0.75f);
+        }
+
+        // Made by Unity, decided by what it is made from: the content of the picture and the two values.
+        [Test]
+        public void a_picture_made_for_unity_is_the_same_in_two_clones()
+        {
+            Export.Run(folders);
+            Assert.That(AssetDatabase.AssetPathToGUID(Metal("brass")), Is.EqualTo(Ids.Guid("metal", "brass")));
+            var first = new[] { Metal("brass"), Metal("bronze") }.SelectMany(p => new[] { p, p + ".meta" }).ToDictionary(p => p, Bytes);
+
+            AssetDatabase.DeleteAsset(Root);
+            Export.Run(folders);
+
+            foreach (var pair in first) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), pair.Key + ", in another clone");
+            AssetDatabase.SaveAssets();
+            Assert.That(Export.Run(folders).Written, Is.Empty, "the same build again");
+            foreach (var pair in first) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), pair.Key + ", once saved");
+        }
+
+        [Test]
+        public void a_picture_that_cannot_be_read_is_said_with_its_material()
+        {
+            File.WriteAllText(Path.Combine(build, "pictures", "brass.orm.png"), "no picture");
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain("\"brass~orm\"").And.Contain("the material \"brass\""));
+            Assert.That(Files(), Is.Empty, "the export is put back");
+        }
+
         [Test]
         public void the_same_build_writes_nothing()
         {

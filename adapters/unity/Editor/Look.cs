@@ -11,7 +11,8 @@ namespace Kassets
     // of the pictures.
     static class Look
     {
-        public static void Apply(Material material, MaterialEntry entry, Dictionary<string, Texture> pictures, bool urp)
+        // metal: the picture made of the orm picture of the material, or null (Exporter.MakeMetal).
+        public static void Apply(Material material, MaterialEntry entry, Dictionary<string, Texture> pictures, Texture metal, bool urp)
         {
             var look = new Setter(material);
             look.Shader(urp ? "Universal Render Pipeline/Lit" : "Standard");
@@ -22,8 +23,17 @@ namespace Kassets
 
             look.Color(urp ? "_BaseColor" : "_Color", color);
             look.Texture(urp ? "_BaseMap" : "_MainTex", Map(entry.ColorMap));
+            // With the picture, its values are in it: the metal of the material is not read, the smoothness of
+            // Lit and the scale of Standard multiply its alpha.
             look.Float("_Metallic", (float)entry.Metallic);
-            look.Float(urp ? "_Smoothness" : "_Glossiness", 1 - (float)entry.Roughness);
+            look.Float(urp ? "_Smoothness" : "_Glossiness", urp && metal != null ? 1 : 1 - (float)entry.Roughness);
+            look.Float("_GlossMapScale", 1);
+            look.Float("_SmoothnessTextureChannel", 0);
+            look.Texture("_MetallicGlossMap", metal);
+            look.Keyword(urp ? "_METALLICSPECGLOSSMAP" : "_METALLICGLOSSMAP", metal != null);
+            look.Texture("_OcclusionMap", metal);
+            look.Float("_OcclusionStrength", 1);
+            if (urp) look.Keyword("_OCCLUSIONMAP", metal != null);
             look.Texture("_BumpMap", Map(entry.NormalMap));
             look.Keyword("_NORMALMAP", entry.NormalMap != null);
             look.Color("_EmissionColor", lit ? emissive : Color.black);

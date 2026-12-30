@@ -43,7 +43,8 @@ For each output of the build, one model, one base and one variant:
 | File | Whose | At each export |
 |---|---|---|
 | `<generated>/Models/<name>.fbx` | Kassets | Copied when its bytes change. The importer makes no material of it |
-| `<generated>/Pictures/<id>.png` | Kassets | Copied when its bytes change: the same file, the same `guid` |
+| `<generated>/Pictures/<id>.png` | Kassets | Copied when its bytes change: the same file, the same `guid`. Only those that a material reads as its colour, normal or emission |
+| `<generated>/Pictures/<material> metal.png` | Kassets | [Made by Unity](#the-metal-the-roughness-and-the-occlusion) for a material that has an `orm` picture, again only when what it is made from changes |
 | `<generated>/Materials/<name>.mat` | Kassets | Made from the description, changed only where it changed |
 | `<generated>/Bases/<name>.base.prefab`, **the base** | Kassets | Opened with `PrefabUtility.LoadPrefabContents`, changed in place, saved only when something changed |
 | `<variants>/<name>.prefab`, **the variant** | The project | **Made once, right after the first base, empty. Never written again** |
@@ -166,7 +167,8 @@ is not known is passed over, and a build without its `index.json`, or whose inde
 said to have been stopped: export it again from Kassets.
 
 What is wrong in it is told before anything is written, but for a mesh that is not in its model or that has other parts:
-only the import tells that. A file of the build is inside its folder, without a link on its way, and of the kind that is
+only the import tells that, and an `orm` picture that Unity cannot read, which stops the export, names the picture and its
+material, and is put back. A file of the build is inside its folder, without a link on its way, and of the kind that is
 expected: `.json`, `.fbx`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP is refused, Unity does not import it. The
 `content` of a file is not compared with it.
 
@@ -177,10 +179,34 @@ expected: `.json`, `.fbx`, and `.png`, `.jpg` or `.jpeg` for a picture. A WebP i
 | A size | `localScale`, the same |
 | `mesh.node`, `lamp/post` | The mesh of that node in the model that Unity makes of the FBX, whose root is the file: `lamp` alone is that root |
 | `mesh.materials` | The materials of the object, in the order of the FBX, one for each part of the mesh |
-| A material | URP `Lit` when the project has URP, `Standard` otherwise: the colour, which is linear in the build and sRGB in Unity, `metallic`, a smoothness of `1 - roughness`, the emission, the maps of colour, normal and emission, `mask` and `blend` |
+| A material | URP `Lit` when the project has URP, `Standard` otherwise: the colour, which is linear in the build and sRGB in Unity, `metallic`, a smoothness of `1 - roughness`, or the picture made of its `orm` one, the emission, the maps of colour, normal and emission, `mask` and `blend` |
 | A picture | Its `holds`: `color` in sRGB, `normal` as a normal map, `data` in linear |
 
 The FBX already holds the repeat of the pictures in its texture coordinates: the materials have none.
+
+### The metal, the roughness and the occlusion
+
+A build gives a material an `orm` picture: the occlusion in red, the roughness in green, the metal in blue, the last two
+multiplied by `metallic` and `roughness`. Neither shader reads it, nor multiplies a picture of metal by a value: once
+the picture is there, `_Metallic` is not read. So the package makes, for each material that has one, the picture that
+both read as `_MetallicGlossMap` and `_OcclusionMap`, in linear:
+
+| Channel | Holds |
+|---|---|
+| Red | The metal: blue × `metallic` |
+| Green | The occlusion: red, whole. `Standard` and `Lit` read it there |
+| Blue | 0 |
+| Alpha | The smoothness: 1 − green × `roughness` |
+
+`_Smoothness` of `Lit` and `_GlossMapScale` of `Standard`, which multiply that alpha, are 1, and so is
+`_OcclusionStrength`. Measured on what both draw, in Unity 6000.7.1f1 and a linear project: with the picture, neither
+`_Metallic` nor `_Glossiness` changes anything, the scale multiplies the alpha, and the occlusion is read in green.
+
+It is decoded and encoded by Unity (`ImageConversion`, `EncodeToPNG`): another version of Unity may compress it
+otherwise, and give other bytes for the same pixels. So it is made again only when what it is made from changes: the
+`content` of the `orm` picture, as the build says it, and the two values, which the `userData` of its importer keeps.
+The same version of Unity makes the same bytes in two clones. A change of these bytes by hand is not seen, and the
+picture of the build is not compared with its `content`. Its `guid` is derived from the identity of the material.
 
 ## Not there yet
 
@@ -188,7 +214,9 @@ The FBX already holds the repeat of the pictures in its texture coordinates: the
   that the build takes away is destroyed, with what the project had on it.
 - Movements, the role of a point, the collider of a volume (#584). A volume that has a shape, its `box` or its `mesh`,
   is an empty object, as a point: each export says in the Console how many there are.
-- The `orm` map of a material; two sides in `Standard`, which draws one only.
+- Two sides in `Standard`, which draws one only.
+- In a linear project, `Standard` takes `_Metallic` as an sRGB value: the `metallic` of a material that has no `orm`
+  picture is drawn as its power 2.2, 0.6 as 0.33. URP draws it as it is, and so do both with the picture.
 - An object that changes its output, or goes from a part to an occurrence, is made again: what refers to it is lost.
 
 ## The measure: can the ids be derived?
