@@ -90,6 +90,7 @@ namespace Kassets
             {
                 var e = Object(m, "index.json: a material");
                 var where = "index.json: the material \"" + Text(e, "id", "index.json: a material") + "\"";
+                if (build.Materials.Any(x => x.Id == Text(e, "id", where))) throw new Error(where + " is given twice");
                 var maps = e.TryGetValue("maps", out var mapsValue) && mapsValue != null ? Object(mapsValue, where + ", its maps") : new Dictionary<string, object>();
                 build.Materials.Add(new MaterialEntry
                 {
@@ -114,6 +115,7 @@ namespace Kassets
                 var picture = new Picture { Id = Text(e, "id", where), File = Text(e, "file", where), Holds = Text(e, "holds", where) };
                 if (picture.Holds != "color" && picture.Holds != "normal" && picture.Holds != "data")
                     throw new Error(where + ": it holds \"" + picture.Holds + "\", which is none of color, normal and data");
+                if (build.Pictures.Any(x => x.Id == picture.Id)) throw new Error(where + " is given twice");
                 CheckFile(folder, picture.File, where, ".png", ".jpg", ".jpeg");
                 build.Pictures.Add(picture);
             }
@@ -125,11 +127,12 @@ namespace Kassets
             foreach (var output in build.Outputs)
             {
                 ReadOutput(build, output);
-                seen.Add(output.Id);
                 foreach (var node in output.Nodes.Where(n => n.Output != null))
                     if (!seen.Contains(node.Output))
                         throw new Error(output.File + ": \"" + node.Id + "\" places \"" + node.Output + "\", which "
-                            + (build.Outputs.Any(o => o.Id == node.Output) ? "comes after it in index.json" : "is not in the build"));
+                            + (node.Output == output.Id ? "is its own output"
+                                : build.Outputs.Any(o => o.Id == node.Output) ? "comes after it in index.json" : "is not in the build"));
+                seen.Add(output.Id);
             }
             return build;
         }
@@ -163,6 +166,7 @@ namespace Kassets
                     Scale = Numbers(e, "scale", 3, at),
                 };
                 if (node.Scale.Any(s => s < 0)) throw new Error(at + ": a size below 0");
+                if (Math.Abs(Math.Sqrt(node.Rotation.Sum(r => r * r)) - 1) > 0.01) throw new Error(at + ": its rotation is no turn, its length is not 1");
                 switch (node.Kind)
                 {
                     case "part":
@@ -192,6 +196,7 @@ namespace Kassets
             var roots = output.Nodes.Where(x => x.Parent == null).ToList();
             if (roots.Count != 1) throw new Error(where + ": " + roots.Count + " nodes have no parent, one is needed");
             if (roots[0].Kind != "part") throw new Error(where + ": the root is a " + roots[0].Kind + ", not a part");
+            if (roots[0].Id != "") throw new Error(where + ": the id of the root is \"" + roots[0].Id + "\", it is always empty");
             foreach (var node in output.Nodes.Where(x => x.Parent != null))
                 if (output.Nodes.All(x => x.Id != node.Parent))
                     throw new Error(where + ": the parent \"" + node.Parent + "\" of \"" + node.Id + "\" is not there");
@@ -260,13 +265,17 @@ namespace Kassets
         }
 
         static double Number(Dictionary<string, object> e, string name, string where) =>
-            e.TryGetValue(name, out var v) && v is double d ? d : throw new Error(where + ": \"" + name + "\" is not a number");
+            e.TryGetValue(name, out var v) && v is double d ? Single(d, name, where) : throw new Error(where + ": \"" + name + "\" is not a number");
+
+        // Unity keeps its numbers in single precision, where this one would be infinite.
+        static double Single(double value, string name, string where) =>
+            float.IsInfinity((float)value) ? throw new Error(where + ": \"" + name + "\" is too large") : value;
 
         static double[] Numbers(Dictionary<string, object> e, string name, int count, string where)
         {
             if (!e.TryGetValue(name, out var v) || !(v is List<object> l) || l.Count != count || !l.All(x => x is double))
                 throw new Error(where + ": \"" + name + "\" is not " + count + " numbers");
-            return l.Cast<double>().ToArray();
+            return l.Cast<double>().Select(x => Single(x, name, where)).ToArray();
         }
     }
 }
