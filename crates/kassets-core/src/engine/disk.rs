@@ -182,10 +182,18 @@ impl Place {
         (index.version == text::VERSION).then_some(index)
     }
 
+    /// Whether nothing is there, but for what a build that was killed left of its first file: see
+    /// [`project::beside`].
     fn is_empty(&self) -> Result<bool, EngineError> {
-        let entries = fs::read_dir(&self.whole);
-        let mut entries = entries.map_err(|error| EngineError::Io(self.whole.clone(), error))?;
-        Ok(entries.next().is_none())
+        let refused = |error| EngineError::Io(self.whole.clone(), error);
+        let left = format!(".{IGNORED}.");
+        for entry in fs::read_dir(&self.whole).map_err(refused)? {
+            let name = entry.map_err(refused)?.file_name();
+            if !name.as_encoded_bytes().starts_with(left.as_bytes()) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Refuses a link in the place of what a build writes: it leads to what is not of the build.
