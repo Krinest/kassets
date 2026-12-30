@@ -373,7 +373,8 @@ fn write_look(table: &mut dyn TableLike, look: &Look) {
 }
 
 /// A path that stays in the folder it goes from, to a model or to a script. A `.luau` that was a model
-/// before 1.4 stays too, for a version that goes back: the window opens no tab for it.
+/// before 1.4 is understood too: the window opens no tab for it, and leaves it out when it writes its
+/// tabs again.
 fn model(path: &str) -> Option<PathBuf> {
     let path = Path::new(path);
     let is_below = path

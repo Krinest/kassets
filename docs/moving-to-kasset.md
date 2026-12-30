@@ -5,8 +5,12 @@ A project of before has its models in `.luau` files: they are no longer models, 
 page says what to do by hand, in this order. The commands are run from the root of the project, in a repository of
 Git, after a commit: `git diff` then shows all that they changed.
 
-Save the texts that are being written in the window first, and close it: a text that is not saved stays with the
-name of before.
+In the window first, before anything is renamed:
+
+- save the texts that are being written;
+- end each [trial](changes.md#where-a-trial-is-kept), with `Keep` or by undoing it: a trial is kept by the path of
+  its model, so one that is not ended is no longer found;
+- close it. The tabs and the favourites of the models are to be chosen again after.
 
 The project of the examples, invented:
 
@@ -27,10 +31,10 @@ The models are the `.luau` files that end with `return ka.model(…)`. They are 
 read:
 
 ```sh
-git grep -l 'return ka.model(' -- '*.luau' >models.txt
+git grep -lE 'return[[:space:]]+ka\.model[[:space:]]*[({]' -- '*.luau' >models.txt
 ```
 
-Read that list before going on. A helper that makes models in one of its functions has the line too: take it out. A
+Read that list before going on. It has only the files that Git follows: `git add` the others first. A helper that makes models in one of its functions has the line too: take it out. A
 model that ends otherwise, with what a helper gives (`return common.model(…)`), is not found: add it.
 
 ```sh
@@ -45,8 +49,8 @@ A model is asked for with its extension: `require("./caster")` becomes `require(
 ```sh
 while read -r file; do
   name=$(basename "$file" .luau)
-  git grep -lE "require\(['\"][./[:alnum:]_-]*/$name(\.luau)?['\"]\)" -- '*.kasset' '*.luau' |
-    xargs -r sed -i -E "s#require\((['\"])([./[:alnum:]_-]*/)$name(\.luau)?(['\"])\)#require(\1\2$name.kasset\4)#g"
+  git grep -lE "require *\(? *['\"][./[:alnum:]_-]*/$name(\.luau)?['\"]" -- '*.kasset' '*.luau' |
+    xargs -r sed -i -E "s#(require *\(? *['\"][./[:alnum:]_-]*/$name)(\.luau)?(['\"])#\1.kasset\3#g"
 done <models.txt
 ```
 

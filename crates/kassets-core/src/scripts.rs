@@ -132,8 +132,11 @@ fn asked_for(text: &[u8]) -> Vec<String> {
 /// The path of another script, as `require` completes it: a script is asked for with its extension,
 /// and a helper may be without it, as in Luau.
 pub fn with_ending(written: &str) -> String {
-    let is_whole = written.ends_with(ENDING) || written.ends_with(&format!(".{SCRIPT}"));
-    let ending = if is_whole { "" } else { ENDING };
+    let ending = if is_luau(Path::new(written)) {
+        ""
+    } else {
+        ENDING
+    };
     format!("{written}{ending}")
 }
 
@@ -162,12 +165,14 @@ pub fn is_luau(path: &Path) -> bool {
 
 /// The name that a file of the folder should have to be the script that it was meant to be: a helper
 /// that ends with `return ka.model(…)`, as one of before that gave a model, or a file in `.kassets`.
-/// Nothing renames it, and nothing takes it for a model. A helper is read, so it is for the background.
+/// Nothing renames it, and nothing takes it for a model. None when a file has that name already: a
+/// script may take its model from the helper beside it. A helper is read, so it is for the background.
 pub fn misnamed(folder: &Folder, path: &Path) -> Option<PathBuf> {
     let is_meant = has_extension(path, "kassets")
         || (is_helper(path)
             && (folder.read(path, MOST_BYTES)).is_ok_and(|text| ends_with_model(&text)));
-    is_meant.then(|| path.with_extension(SCRIPT))
+    let right = is_meant.then(|| path.with_extension(SCRIPT))?;
+    (!right.exists()).then_some(right)
 }
 
 /// Whether a text ends with `return ka.model(…)`, out of its comments. It is the least that finds the
@@ -428,6 +433,41 @@ mod tests {
         assert_eq!(misnamed("kit.luau"), None);
         assert_eq!(misnamed("lamp.kasset"), None);
         assert_eq!(misnamed("absent.luau"), None);
+        // The script beside takes its model from it: its name is taken, and it is a helper.
+        fs::write(root.join("chair.kasset"), "return require('./chair')").unwrap();
+        assert_eq!(misnamed("chair.luau"), None);
+    }
+
+    #[test]
+    fn a_name_is_whole_with_its_extension_in_any_case() {
+        for (written, name) in [
+            ("./lamp", "./lamp.luau"),
+            ("./lamp.v2", "./lamp.v2.luau"),
+            ("./lamp.luau", "./lamp.luau"),
+            ("./lamp.kasset", "./lamp.kasset"),
+            ("./lamp.KASSET", "./lamp.KASSET"),
+        ] {
+            assert_eq!(with_ending(written), name);
+        }
+    }
+
+    #[test]
+    fn a_text_of_anything_is_no_model() {
+        for text in [
+            &b"\xff\x00[["[..],
+            b"--[[",
+            b"return",
+            b"return ka.model",
+            b"return ka.model({}) + 1",
+            b"[==[ return ka.model({})",
+            b";",
+            b"",
+        ] {
+            assert!(!ends_with_model(text), "{}", text.escape_ascii());
+        }
+        // One that is still being written is meant to be one.
+        assert!(ends_with_model(b"return ka.model({"));
+        assert!(ends_with_model(b"return ka.model(\""));
     }
 
     #[test]

@@ -288,7 +288,11 @@ impl Folder {
         let mut all = Vec::new();
         for step in self.steps(&self.root) {
             for file in &step.listing.files {
-                let right = scripts::misnamed(self, file).filter(|_| !self.leaves_out(file));
+                // What is left out is not read.
+                if self.leaves_out(file) {
+                    continue;
+                }
+                let right = scripts::misnamed(self, file);
                 all.extend(right.map(|right| (file.clone(), right)));
             }
         }
@@ -612,7 +616,7 @@ mod tests {
     }
 
     #[test]
-    fn a_script_that_gives_a_model_is_given_with_the_models() {
+    fn a_script_is_given_with_the_models_and_a_helper_is_not() {
         let (_home, folder) = a_folder();
         let write = |name: &str, text: &str| fs::write(folder.root().join(name), text).unwrap();
         write("seats/stool.kasset", "return 5");

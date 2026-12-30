@@ -1,5 +1,6 @@
 //! `ka validate`: whether a model, or every model of a folder, can be used.
 
+use std::collections::HashSet;
 use std::fs;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -356,9 +357,10 @@ pub fn unseen(folder: &Folder, found: &Models) -> Vec<String> {
 
 /// The helpers of a folder, which are not checked, but those that are meant to be models.
 pub fn helpers(folder: &Folder, misnamed: &[Misnamed]) -> Vec<String> {
+    let misnamed = HashSet::<&str>::from_iter(misnamed.iter().map(|it| &*it.file));
     let helpers = folder.helpers();
     let helpers = helpers.iter().map(|file| facts::relative(folder, file));
-    let helpers = helpers.filter(|file| !misnamed.iter().any(|it| it.file == *file));
+    let helpers = helpers.filter(|file| !misnamed.contains(&**file));
     helpers.collect()
 }
 
