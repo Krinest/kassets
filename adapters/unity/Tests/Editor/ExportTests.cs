@@ -559,6 +559,36 @@ namespace Kassets.Tests
         }
 
         [Test]
+        public void a_material_put_on_a_variant_whose_list_changes_is_said()
+        {
+            Export.Run(folders);
+            var mine = new Material(AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/steel.mat"));
+            AssetDatabase.CreateAsset(mine, Root + "/mine.mat");
+            OnVariant("lamp", v =>
+            {
+                v.transform.Find("post").GetComponent<MeshRenderer>().sharedMaterial = mine;
+                var head = v.transform.Find("head").GetComponent<MeshRenderer>();
+                head.sharedMaterials = new[] { head.sharedMaterial, mine };
+            });
+            Assert.That(Export.Check(folders).Said, Is.Empty, "the script changed nothing");
+
+            // One more at the end: the one of the post stays where it is, that of the head was at that rank.
+            Edit("outputs/lamp.json", t => t.Replace("\"materials\": [\"steel\"]", "\"materials\": [\"steel\", \"stone\"]").Replace("\"materials\": [\"glass\"]", "\"materials\": [\"glass\", \"stone\"]"));
+            var found = Export.Check(folders);
+
+            Assert.That(found.Stops, Is.Empty);
+            Assert.That(found.Said.Count, Is.EqualTo(1), string.Join("\n", found.Said));
+            Assert.That(found.Said[0], Does.Contain(Variant("lamp")).And.Contain("the MeshRenderer of head").And.Contain("m_Materials.Array.size").And.Contain("m_Materials.Array.data[1]").And.Not.Contain("data[0]"));
+
+            // The two of the post in the other order.
+            Edit("outputs/lamp.json", t => t.Replace("[\"steel\", \"stone\"]", "[\"stone\", \"steel\"]"));
+            found = Export.Check(folders);
+
+            Assert.That(found.Stops, Is.Empty);
+            Assert.That(found.Said.Count(s => Said(Variant("lamp"), "the MeshRenderer of post", "m_Materials.Array.data[0]", Base("lamp")).IsMatch(s)), Is.EqualTo(1), string.Join("\n", found.Said));
+        }
+
+        [Test]
         public void a_volume_that_gets_a_second_collider_is_said()
         {
             Edit("outputs/gate.json", t => t.Replace("\"kind\": \"volume\", \"role\": \"collision\"", "\"kind\": \"volume\", \"role\": null"));
@@ -1408,7 +1438,7 @@ namespace Kassets.Tests
             Tall();
             Edit("index.json", t => Regex.Replace(t, "    \\{ \"id\": \"parts/lamp\",[^\n]*\n", ""));
             Edit("outputs/yard.json", t => t.Replace("\"output\": \"parts/lamp\"", "\"output\": \"parts/lamp~tall\""));
-            LogAssert.Expect(LogType.Warning, Said(Base("lamp"), "nobody"));
+            LogAssert.Expect(LogType.Warning, Said(Base("lamp"), "is not in this build"));
 
             Export.Run(folders, question => true);
 
@@ -1501,6 +1531,42 @@ namespace Kassets.Tests
             Assert.That(stopped.Code, Is.EqualTo(1), "stopped");
             Assert.That(stopped.Stops, Has.Some.Contain(Base("lamp")));
             NothingWritten(files);
+        }
+
+        [Test]
+        public void a_material_that_leaves_the_build_is_said()
+        {
+            Export.Run(folders);
+            Assert.That(Export.Check(folders).Said, Is.Empty, "all is in the build");
+            // Both have another identity now, as when their script names them again without an id.
+            Edit("index.json", t => t.Replace("\"id\": \"pane\", \"name\": \"pane\"", "\"id\": \"pane_dark\", \"name\": \"pane_dark\"")
+                .Replace("\"color\": \"stone\"", "\"color\": \"slate\"").Replace("\"id\": \"stone\", \"file\"", "\"id\": \"slate\", \"file\""));
+            var left = new[] { Root + "/Kassets/Materials/pane.mat", Root + "/Kassets/Pictures/stone.png" };
+            var before = left.ToDictionary(p => p, Bytes);
+
+            var found = Export.Check(folders);
+
+            Assert.That(found.Stops, Is.Empty);
+            Assert.That(found.Said.Count, Is.EqualTo(2), string.Join("\n", found.Said));
+            foreach (var path in left)
+                Assert.That(found.Said, Has.Some.Contain(path + ": it is not in this build"));
+            Export.Run(folders);
+            Assert.That(File.Exists(Root + "/Kassets/Materials/pane_dark.mat"), "the new one");
+            foreach (var path in left) Assert.That(Bytes(path), Is.EqualTo(before[path]), path + " stays");
+        }
+
+        [Test]
+        public void an_output_of_another_build_is_not_said_to_be_taken_away()
+        {
+            Export.Run(folders);
+            // A build of the place alone, with all that it places.
+            Edit("index.json", t => Regex.Replace(t, ",\n    \\{ \"id\": \"gate\",[^\n]*", ""));
+
+            var found = Export.Check(folders);
+
+            Assert.That(found.Stops, Is.Empty);
+            Assert.That(found.Said.Count, Is.EqualTo(1), string.Join("\n", found.Said));
+            Assert.That(found.Said[0], Does.Contain(Base("gate")).And.Contain(Variant("gate")).And.Contain("is not in this build").And.Contain("ka export --all --engine").And.Not.Contain("take"));
         }
 
         // A holder of the project that refers to an object, saved.
@@ -1640,6 +1706,37 @@ namespace Kassets.Tests
             AssetDatabase.DeleteAsset(Root + "/holder.asset");
             Export.Run(folders);
             Assert.That(Local(Load(Base("lamp")).transform.Find("pole").GetComponent<MeshFilter>().sharedMesh), Is.Not.EqualTo(id));
+        }
+
+        [Test]
+        public void a_mesh_of_an_output_that_draws_nothing_any_more_is_looked_for()
+        {
+            Export.Run(folders);
+            var holder = Hold(Load(Base("yard")).transform.Find("slab").GetComponent<MeshFilter>().sharedMesh);
+            holder.others = new Object[] { Clip("open") };
+            EditorUtility.SetDirty(holder);
+            AssetDatabase.SaveAssetIfDirty(holder);
+            // As Kassets writes an output that draws nothing: no model, no mesh, no movement.
+            Edit("outputs/gate.json", t => t.Replace("\"mesh\": { \"node\": \"gate/sweep\", \"materials\": [] }", "\"box\": [1, 1, 1]"));
+            foreach (var name in new[] { "yard", "gate" })
+                Edit("outputs/" + name + ".json", t => Regex.Replace(Regex.Replace(t.Replace("\"model\": \"models/" + name + ".fbx\"", "\"model\": null"),
+                    ",\\s*\"mesh\": \\{[^{}]*\\}", ""), "\"movements\": \\[[\\s\\S]*\\]", "\"movements\": []"));
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(Said(Root + "/holder.asset", "the mesh slab", Root + "/Kassets/Models/yard.fbx").IsMatch(e.Message), e.Message);
+            Assert.That(Said(Root + "/holder.asset", "the clip open", Root + "/Kassets/Models/gate.fbx").IsMatch(e.Message), e.Message);
+            NothingWritten(files);
+            // Once nothing refers to them, the export goes on, and the models stay.
+            AssetDatabase.DeleteAsset(Root + "/holder.asset");
+            var found = Export.Check(folders);
+            Assert.That(found.Stops, Is.Empty);
+            foreach (var name in new[] { "yard", "gate" })
+                Assert.That(found.Said.Count(s => Said(Root + "/Kassets/Models/" + name + ".fbx", "draws nothing any more", "stays").IsMatch(s)), Is.EqualTo(1), string.Join("\n", found.Said));
+            Export.Run(folders);
+            Assert.That(File.Exists(Root + "/Kassets/Models/yard.fbx"), "the model stays");
+            Assert.That(Load(Base("yard")).transform.Find("slab").GetComponent<MeshFilter>(), Is.Null);
         }
 
         [Test]

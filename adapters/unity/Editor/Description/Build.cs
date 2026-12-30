@@ -85,7 +85,7 @@ namespace Kassets
         {
             var index = Path.Combine(folder, "index.json");
             if (!System.IO.File.Exists(index))
-                throw new Error(index + " is not there: no build was made there, or the last one was stopped before its end. Run ka export again");
+                throw new Error(index + " is not there: no build was made there, or not on this computer, since Git does not keep it. Run ka export --all --engine in the project of Kassets");
             var build = new Build { Folder = folder };
             var root = Object(Parse(index), "index.json");
             CheckVersion(root, "index.json");

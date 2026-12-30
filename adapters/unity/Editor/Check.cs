@@ -98,6 +98,8 @@ namespace Kassets
             // Again when the build still has it, and makes it another: what the project says of it is lost then,
             // that something of it was taken away too.
             public bool Goes, Again;
+            // Of a part that has other materials now: the properties of its renderer that change, as a variant names them.
+            public HashSet<string> Materials;
         }
 
         // The pieces that the build takes away or makes again, and those that it moves.
@@ -109,6 +111,9 @@ namespace Kassets
                 if (broken.Contains(output.Id)) continue;
                 var model = Changing(output);
                 if (model != null) Meshes(pieces, output, model);
+                if (model != null && output.Model == null)
+                    found.Said.Add(model + ": the output \"" + output.Id + "\" draws nothing any more, and has no model in the build. This one stays, and does not follow the script. "
+                        + "Once nothing needs it, take it away by hand with its .meta");
                 if (!bases.TryGetValue(output.Id, out var path)) continue;
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 var objects = Objects(output, path, asset);
@@ -140,6 +145,10 @@ namespace Kassets
                                 Base = path, Path = piece.Path, Object = pair.Value, Goes = true, Only = drawing,
                                 Name = "the " + string.Join(" and ", drawing.Select(c => c.GetType().Name)) + " of " + piece.Path,
                             });
+                        // The material that a variant gives is kept by its rank, whatever the script puts there.
+                        var changed = node.MeshNode != null && pair.Value.TryGetComponent<MeshRenderer>(out var renderer) ? Changed(renderer.sharedMaterials, node.Materials) : new HashSet<string>();
+                        if (changed.Count > 0)
+                            pieces.Add(new Piece { Base = path, Path = piece.Path, Object = pair.Value, Only = drawing.Where(c => c is MeshRenderer).ToArray(), Materials = changed, Name = "the MeshRenderer of " + piece.Path });
                         // A volume that is no longer for collisions, or whose shape is of another kind, loses its collider.
                         var colliders = node.Kind == "occurrence" ? new Collider[0] : pair.Value.GetComponents<Collider>().Where(c => !Collides(node, c)).ToArray();
                         if (colliders.Length > 0)
@@ -156,7 +165,7 @@ namespace Kassets
                         if (Shaped(node) && !pair.Value.GetComponents<Collider>().Any(c => Collides(node, c))) Doubled(found, path, pair.Value, node);
                     }
                 }
-                if (model != null) Colliders(found, path, objects, model);
+                if (model != null && output.Model != null) Colliders(found, path, objects, model);
             }
             Lost(found);
             if (pieces.Count == 0) return;
@@ -174,6 +183,25 @@ namespace Kassets
             foreach (var group in sizes.GroupBy(h => (h.File, h.Piece)))
                 found.Said.Add(group.Key.File + ": " + group.Key.Piece.Told + " has a shape of its own there (" + string.Join(", ", group.Select(h => h.Property).Distinct())
                     + "), and the script changes it in " + group.Key.Piece.Base + ": that change is not seen there. Look at it");
+            var worn = hits.Where(h => h.Piece.Materials != null && h.Property != null && h.Piece.Materials.Contains(h.Property));
+            foreach (var group in worn.GroupBy(h => (h.File, h.Piece)))
+                found.Said.Add(group.Key.File + ": " + group.Key.Piece.Told + " has materials of its own there (" + string.Join(", ", group.Select(h => h.Property).Distinct())
+                    + "), and the script changes the list of its materials in " + group.Key.Piece.Base + ": Unity keeps them by their rank, which may be another surface now, or none. Look at it, and put each on its surface again");
+        }
+
+        // What changes in the list of the materials of a renderer, as Unity names it in what a variant changes.
+        static HashSet<string> Changed(Material[] before, List<string> after)
+        {
+            var changed = new HashSet<string>();
+            if (before.Length != after.Count) changed.Add("m_Materials.Array.size");
+            for (var i = 0; i < Math.Max(before.Length, after.Count); i++)
+            {
+                // The file of this one was lost: which it was is not known, and it is often made again the same.
+                if (i < before.Length && before[i] == null) continue;
+                var was = i < before.Length ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(before[i])) : null;
+                if (was != (i < after.Count ? Ids.Guid("material", after[i]) : null)) changed.Add("m_Materials.Array.data[" + i + "]");
+            }
+            return changed;
         }
 
         // The variant that an occurrence of this output places once the export is done.
@@ -209,13 +237,12 @@ namespace Kassets
             (t.localPosition - PositionOf(node)).sqrMagnitude > 1e-10f || Quaternion.Angle(t.localRotation, RotationOf(node).normalized) > 1e-3f
             || (t.localScale - ScaleOf(node)).sqrMagnitude > 1e-10f;
 
-        // The model of an output, when the build gives it other bytes.
+        // The model of an output, when the build gives it other bytes, or none any more.
         string Changing(Output output)
         {
-            if (output.Model == null) return null;
             var model = Existing(Ids.Guid("model", output.Id));
             var importer = model == null ? null : AssetImporter.GetAtPath(model);
-            if (importer == null || Fingerprint.Get(importer.userData, Fingerprint.File) == Fingerprint.Of(File.ReadAllBytes(Path.Combine(build.Folder, output.Model)))) return null;
+            if (importer == null || output.Model != null && Fingerprint.Get(importer.userData, Fingerprint.File) == Fingerprint.Of(File.ReadAllBytes(Path.Combine(build.Folder, output.Model)))) return null;
             return model;
         }
 
@@ -442,7 +469,8 @@ namespace Kassets
                     // It was taken away there, and the build takes it away too: nothing is lost.
                     if ((isTaken || Gone(o)) && !of[o].Again) continue;
                     var key = m.Groups[1].Value;
-                    var property = key == "target" && m.Groups[4].Success ? m.Groups[4].Value.Trim() : null;
+                    // Unity puts a path that has brackets between quotes.
+                    var property = key == "target" && m.Groups[4].Success ? m.Groups[4].Value.Trim().Trim('\'') : null;
                     var hit = new Hit
                     {
                         File = file,
