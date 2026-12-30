@@ -21,7 +21,7 @@ use kassets_core::variants::Variants;
 use kassets_render::{COLOR_FORMAT, Driver, Gpu, Prepared, Renderer};
 use kassets_script::motions::note;
 use kassets_script::{Asked, Files, Limits, Made, Stop, model};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use common::{command, document, text};
