@@ -7,9 +7,9 @@ would run again for each pose. This page says how it is written, what is refused
 what waits.
 
 Of it are built: the declaration, the noting with its checks, [`ka inspect`](cli.md#inspect),
-[`ka validate`](cli.md#validate), [what plays a moment](#a-moment-without-the-script) on the card, and
-[the window](window.md#the-movements), which plays them and shows them under a hand on their setting. The clips of
-an export come after, on the same noted places.
+[`ka validate`](cli.md#validate), [what plays a moment](#a-moment-without-the-script) on the card, [the
+window](window.md#the-movements), which plays them and shows them under a hand on their setting, [the clips of a
+GLB](#the-clips-of-an-export) and [a moment drawn](#on-the-command-line) by `ka render`.
 
 | Question | Answer |
 |---|---|
@@ -19,6 +19,7 @@ an export come after, on the same noted places.
 | How it is noted | [The script is run](#how-the-places-are-noted) at even values, then where a straight line between two moments leaves the way of a part by more than 1 mm |
 | What is noted | The moments in seconds, and for each part that moves its place relative to what holds it: move, turn, size |
 | Who reads a moment | One function, `Noted::at`, for the window, the command line and the exports |
+| Where it is written | [In the GLB](#the-clips-of-an-export), an animation under its name, when the script says `clips = "file"`. Nowhere without it |
 | What it costs | Some twenty runs of the script for a hinge, more for a crank. Only when it is asked |
 
 ## How it is written
@@ -128,9 +129,47 @@ movements (2)
 [`ka validate`](cli.md#validate) notes each one of the script as written. One that is refused is an error of the model,
 `motion_refused`.
 
+[`ka render`](cli.md#a-moment-of-a-movement) draws a moment: `ka render door.luau --motion open --at 0.7`, in seconds
+from its start. The model is put at the places that are noted, by `Noted::at`, and drawn as one at rest is, with the
+same light: the picture is that of the script run at that value, within what the noting allows. A name that the script
+does not declare proposes the nearest, a time out of the movement says how long it is, and `--json` says the moment.
+
+## The clips of an export
+
+**An export writes the movements when the script asks for them**, with `clips = "file"` in `ka.model`, beside
+`motions`. Many models have movements only to be followed in the window, and an engine moves them by its own code:
+without the word, the file is the same, to the byte, as without movements, nothing is noted, and the text of
+[`ka export`](cli.md#export) says it in one line, with the word to write. `clips` without a movement, or another word,
+is a mistake of the table of the functions, as any other.
+
+```text
+$ ka export door.luau
+door.glb: written, kassets/exports/door-3f2a.toml says it
+its movements are not written: clips = "file" in ka.model writes them in a GLB
+```
+
+- **In a GLB**: one animation for each movement, under its name, in the order of the script. The keys are the noted
+  moments, `LINEAR`: a straight line between two of them, and a turn by the shortest way, as `Noted::at` reads them.
+  A channel is written only for what changes, by more than a millionth, a translation, a rotation, or a scale; the
+  channels of one movement share their list of times. The same script gives the same bytes.
+- **The model in the file is at rest**, as without clips: the nodes that move say their places as a move, a turn and a
+  size, which glTF asks of them, and give the same model. A clip starts where its movement starts.
+- **What is exported is what is played**: the clip read again and `Noted::at` give the same place at any time, to
+  1e-5 in each number of its matrix, a hundredth of a millimetre for a part a few metres away: what an `f32` and a
+  turn by the shortest way allow.
+- **A clip moves the node that is written**: a part that a variant hides is not there, and neither is its track; the
+  meshes of [one picture](one-picture.md) and two parts of one name move as the others.
+- The settings of the export count: `--set`, `--variant`, `--detail`, `--all`, and the model as it is asked is the rest
+  that each clip moves from. `clips` is in the text of the script: the record of the export says it already.
+- **A movement that is refused refuses the export**, with its sentence, `motion_refused`, and the code 1: nothing is
+  written, and a file of before stays whole.
+- **An FBX is written without them** for now, and it is said in one line.
+- **An assembly does not write the movements of what it places**, and says how many are left out, once for each
+  model.
+
 ## A moment without the script
 
-What the window will play is made of two things, without a control yet.
+What the window plays is made of two things.
 
 **The loader notes the movements of the model that is shown**, when it is asked to: once the model rests, at once
 in a tab and after a second in the list, or when one of them is asked to be played. It runs on a thread of its own, one
@@ -167,10 +206,9 @@ the byte.
 
 ## What waits
 
-- **The clips** of an export, from the same noted places: in a GLB first, then in an FBX. A picture of a moment on the
-  command line.
+- **The clips of an FBX**, from the same noted places.
 - A material that changes on the way, as a lamp that flashes while a gate opens: it is refused, and stays out of a
   movement, as the issue says.
 
-Left to settle, from the issue: where the movements of a model go, nowhere, in its file or beside it, and kept in the
-script; how the files beside it are named; and whether `ka validate` says which parts go through each other on the way.
+Left to settle, from the issue: the movements beside the model, in files of their own, and how they are named; and
+whether `ka validate` says which parts go through each other on the way.

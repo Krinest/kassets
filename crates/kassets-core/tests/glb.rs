@@ -15,6 +15,7 @@ use kassets_core::glb::{self, Options, Pictures, Volumes, WriteError, Written};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Model, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
+use kassets_core::motions::{Clip, Noted, Track};
 use kassets_core::{Folder, Limits, read_model};
 use serde_json::Value;
 use tempfile::TempDir;
@@ -537,6 +538,78 @@ fn the_validator_has_nothing_to_say() {
             assert_eq!(issues["numWarnings"], 0, "{name}");
         }
     }
+}
+
+/// A lid turned on its box, which a clip opens and slides: its node has a matrix at rest.
+fn lid() -> (Model, Clip) {
+    let mut tree = Tree(Vec::new(), HashMap::new());
+    let turned = Mat4::from_rotation_translation(Quat::from_rotation_z(0.3), Vec3::Y);
+    tree.add("box", None, Mat4::IDENTITY, Some(0));
+    tree.add("lid", Some(0), turned, Some(0));
+    let model = Model {
+        parts: tree.0,
+        meshes: vec![Mesh {
+            name: "square".into(),
+            surfaces: vec![square(None, 1.0)],
+        }],
+        materials: Vec::new(),
+        textures: Vec::new(),
+        animated: false,
+        zones: None,
+        dressed: Vec::new(),
+    };
+    let turn = |angle: f32| Quat::from_rotation_z(0.3) * Quat::from_rotation_x(angle);
+    let clip = Clip {
+        name: "open".into(),
+        noted: Noted {
+            times: vec![0.0, 0.5, 1.5],
+            values: vec![0.0, 45.0, 90.0],
+            tracks: vec![Track {
+                part: 1,
+                translations: vec![Vec3::Y, Vec3::Y, Vec3::new(0.0, 1.0, 0.2)],
+                rotations: vec![turn(0.0), turn(0.8), turn(1.6)],
+                scales: vec![Vec3::ONE],
+            }],
+        },
+    };
+    (model, clip)
+}
+
+#[test]
+fn a_clip_is_written_as_glb_says_it() {
+    let (model, clip) = lid();
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("lid.glb");
+    glb::write_beside(&model, &path, &INSIDE, &[], &[clip]).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let json: Value = serde_json::from_slice(&bytes[20..20 + length]).unwrap();
+    let lid = &json["nodes"][1];
+    assert!(
+        lid.get("matrix").is_none() && lid["rotation"].is_array(),
+        "{lid}"
+    );
+    let animation = &json["animations"][0];
+    assert_eq!(animation["name"], "open");
+    // What changes, and nothing else: the size stays.
+    let channels = animation["channels"].as_array().unwrap().iter();
+    let paths: Vec<&str> = channels
+        .map(|it| it["target"]["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["translation", "rotation"]);
+    let Some(validator) = env::var_os("KASSETS_GLTF_VALIDATOR") else {
+        assert!(env::var_os("CI").is_none(), "the validator is not there");
+        return;
+    };
+    let said = Command::new(&validator)
+        .arg("--stdout")
+        .arg(&path)
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&said.stdout).unwrap();
+    let issues = &report["issues"];
+    assert_eq!(issues["numErrors"], 0, "{issues:#}");
+    assert_eq!(issues["numWarnings"], 0, "{issues:#}");
 }
 
 #[test]

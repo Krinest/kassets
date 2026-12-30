@@ -36,7 +36,7 @@ ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
 ka references delete <name or file>
-ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]...
+ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]...
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka trust [<folder>] [--remove] [--json]
@@ -699,9 +699,10 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--detail fine\|light` | With a script, how round is what is round. `fine` without it |
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
 | `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
+| `--motion <name>` | With a script, the model at a moment of one of its movements: [see below](#a-moment-of-a-movement) |
 | `--beside <model or script>` | With another model at its right: [see below](#two-models) |
 | `--curtain <model or script>` | With another model at the same place, cut by a line |
-| `--at <0 to 1>` | With `--curtain`: where the line is, from the left. `0.5` without it |
+| `--at <0 to 1>` | With `--curtain`: where the line is, from the left. `0.5` without it. With `--motion`, the time in seconds |
 | `--other-variant <name or file>`, `--other-set <name>=<value>` | The variant and the settings of the other model |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close. Without it, what [the project says](kassets-toml.md#render), or else `smooth` |
@@ -813,6 +814,24 @@ ka render chair.glb --set zone.Seat='{ object = "chair", steps = [{ region = [0,
 - `ka export` does not take it: a zone is exported with the variant that holds it.
 - A step that finds nothing is a finding, and a zone too, as a part that is gone.
 
+### A moment of a movement
+
+`--motion` draws the model of a script at a moment of one of [its movements](movements.md), and `--at` says the time, in
+seconds from its start, `0` without it:
+
+```text
+ka render door.luau --motion open --at 0.7
+```
+
+- The movement is noted from the model as it is asked, with `--set`, `--variant` and `--detail`, and the parts are put
+  where the noted places say: the picture is that of the script run at that value, within what the noting allows, with
+  the same light and the same camera.
+- A name that the script does not declare is a wrong command, which proposes the nearest. So is a time out of the
+  movement, which says how long it is, and a file or a script without movement. A movement that is refused is an
+  error, `motion_refused`, with its sentence, and the code is 1.
+- `--json` says it: `motion` has its `name`, the time `at` and how long it is, `seconds`. It is null at rest.
+- Not with `--curtain`, whose `--at` is the line.
+
 ### A variant
 
 `--variant` draws the model as the window shows the variant: the same textures, tints and layers. It takes
@@ -907,6 +926,9 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
   part that the variant says and that the model does not have any more is one too.
 - A [zone](zones.md#how-it-is-written-in-a-file) is an object of its name inside the one it is on, with its own material. Its soft edge
   is lost, and it is said.
+- [The movements](movements.md#the-clips-of-an-export) of a script that says `clips = "file"` are the animations of a GLB,
+  each under its name: they are noted first, and one that is refused writes nothing. Without the word, the file is the
+  same as without movements, and a line of the text says it. An FBX is written without them, and it is said.
 
 **`--all` writes again the exports of the project that are out of date**, each with its variant, its settings and
 its detail. The project is the one that `--folder`, or the current folder, is in.

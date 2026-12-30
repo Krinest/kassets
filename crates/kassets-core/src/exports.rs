@@ -24,6 +24,7 @@ use crate::glb::disk::{Document, folder_of};
 use crate::glb::{self, WriteError};
 use crate::kept::{self, Files};
 use crate::model::Volumes;
+use crate::motions::Clip;
 use crate::own_file::refusal;
 use crate::project::Exported;
 use crate::rewrite::{self, Step, Stopped, Why};
@@ -217,6 +218,13 @@ pub struct Origin {
     made: String,
     /// The pictures of the variant that are not in the project. Nothing will tell that they changed.
     pub elsewhere: BTreeSet<String>,
+}
+
+impl Origin {
+    /// Whether what they are made of was the same when each was numbered.
+    pub fn is_as(&self, other: &Self) -> bool {
+        self.made == other.made
+    }
 }
 
 /// What was done of an export.
@@ -428,11 +436,15 @@ struct Out {
     lost: Vec<String>,
 }
 
+/// A model as an export writes it: the files beside it, by their names, and its clips.
+pub type ToWrite<'a> = (&'a Model, &'a [(String, Vec<u8>)], &'a [Clip]);
+
 impl Out {
     /// `pictures` is the folder of those of an FBX, beside it, where the files of `beside` go too.
+    /// `clips` are not written in an FBX.
     fn of_model(
         file: &Path,
-        (model, more): (&Model, &[(String, Vec<u8>)]),
+        (model, more, clips): ToWrite<'_>,
         pictures: &str,
         volumes: Volumes,
     ) -> Result<Self, ExportError> {
@@ -445,7 +457,7 @@ impl Out {
         let made = if is_fbx(file) {
             fbx::document(model, pictures, volumes)
         } else {
-            glb::document(model, volumes)
+            glb::document(model, volumes, clips)
         };
         let Document {
             bytes,
@@ -894,6 +906,11 @@ impl Exports {
         })
     }
 
+    /// Whether a script is exported in an FBX when nothing else is said: the project says it.
+    pub fn is_fbx(&self) -> bool {
+        self.is_fbx
+    }
+
     /// Where a script is exported when nothing else is said: beside it, `chair.glb`, or
     /// `chair-meeting-room-light.glb`. When the project says where its models go, in a folder of its
     /// own there, after the folders of the scripts: `<models>/parts/Tyre/Tyre.fbx`. The format is the one
@@ -1096,7 +1113,7 @@ impl Exports {
         before: Option<&Export>,
         model: &Model,
     ) -> Result<Written, ExportError> {
-        self.write_with(origin, file, before, model, &[], |_| {})
+        self.write_with(origin, file, before, (model, &[], &[]), |_| {})
     }
 
     /// The same, with these files among its pictures beside it, by their names: the distances of
@@ -1109,7 +1126,19 @@ impl Exports {
         model: &Model,
         beside: &[(String, Vec<u8>)],
     ) -> Result<Written, ExportError> {
-        self.write_with(origin, file, before, model, beside, |_| {})
+        self.write_with(origin, file, before, (model, beside, &[]), |_| {})
+    }
+
+    /// The same, with these movements too, each a clip of a GLB under its name, of the parts of this
+    /// model. An FBX holds none.
+    pub fn write_moving(
+        &self,
+        origin: &Origin,
+        file: &str,
+        before: Option<&Export>,
+        (model, beside, clips): ToWrite<'_>,
+    ) -> Result<Written, ExportError> {
+        self.write_with(origin, file, before, (model, beside, clips), |_| {})
     }
 
     /// `meanwhile` is what happens just before a file takes its place: nothing, but for a test.
@@ -1118,8 +1147,7 @@ impl Exports {
         origin: &Origin,
         file: &str,
         before: Option<&Export>,
-        model: &Model,
-        beside: &[(String, Vec<u8>)],
+        (model, beside, clips): ToWrite<'_>,
         meanwhile: impl FnMut(&Path),
     ) -> Result<Written, ExportError> {
         // Beside each model, in the folder of the models, the pictures of all of them are in one: their
@@ -1136,7 +1164,7 @@ impl Exports {
             lost,
         } = Out::of_model(
             Path::new(file),
-            (model, beside),
+            (model, beside, clips),
             &pictures,
             self.volumes_of(model)?,
         )?;
@@ -1932,10 +1960,16 @@ mod tests {
             let before = exports.before(origin, "chair.glb", true).unwrap();
             let mut placed = 0;
             let cut = catch_unwind(AssertUnwindSafe(|| {
-                exports.write_with(origin, "chair.glb", before.as_ref(), model, &[], |_| {
-                    placed += 1;
-                    assert!(placed <= rank, "cut");
-                })
+                exports.write_with(
+                    origin,
+                    "chair.glb",
+                    before.as_ref(),
+                    (model, &[], &[]),
+                    |_| {
+                        placed += 1;
+                        assert!(placed <= rank, "cut");
+                    },
+                )
             }));
             assert!(cut.is_err());
         };
@@ -1983,9 +2017,15 @@ mod tests {
         };
         let origin = exports.origin(&inputs).unwrap();
         let file = root.join("chair.glb");
-        let written = exports.write_with(&origin, "chair.glb", None, &named("one"), &[], |_| {
-            fs::write(&file, "mine").unwrap();
-        });
+        let written = exports.write_with(
+            &origin,
+            "chair.glb",
+            None,
+            (&named("one"), &[], &[]),
+            |_| {
+                fs::write(&file, "mine").unwrap();
+            },
+        );
         assert!(
             matches!(written, Err(ExportError::Stopped(_))),
             "{written:?}"
@@ -2002,11 +2042,12 @@ mod tests {
         let before = fs::read(&file).unwrap();
         let record = root.join(one.record_path());
         let two = named("two");
-        let written = exports.write_with(&origin, "chair.glb", Some(&one), &two, &[], |path| {
-            if path == record {
-                fs::write(path, "mine").unwrap();
-            }
-        });
+        let written =
+            exports.write_with(&origin, "chair.glb", Some(&one), (&two, &[], &[]), |path| {
+                if path == record {
+                    fs::write(path, "mine").unwrap();
+                }
+            });
         assert!(
             matches!(written, Err(ExportError::Stopped(_))),
             "{written:?}"

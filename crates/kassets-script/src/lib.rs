@@ -51,7 +51,7 @@ pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose};
 pub use shared::{InPicture, Shared, Shown};
 pub use sleeping::Sleeping;
 pub use value::Value;
-pub use words::plain;
+pub use words::{or_which, plain};
 pub use writing::{Inscribed, inscribe};
 
 use check::Bench;
@@ -192,6 +192,8 @@ pub struct Made {
     /// The movements it declares, in their order, checked against its settings: they are noted only
     /// when it is asked, by [`motions::note`].
     pub motions: Vec<Motion>,
+    /// Whether an export writes its movements as clips in the file of the model: `clips = "file"`.
+    pub clips: bool,
     /// The images that it lays with `:sign`, by the materials of their faces.
     pub signs: layout::Signs,
     pub took: Took,
@@ -565,6 +567,7 @@ impl Ran<'_> {
             sharing: making.sharing.clone(),
             numbers,
             motions: making.motions.clone(),
+            clips: making.clips,
             signs,
             took,
         })

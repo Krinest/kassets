@@ -215,6 +215,8 @@ pub struct Opened {
     pub numbers: BTreeMap<String, f32>,
     /// The movements that a script declares, in its order.
     pub motions: Vec<Motion>,
+    /// Whether the script asks for them as clips in the file of its model.
+    pub clips: bool,
     /// What a script was run with. None for a file.
     pub run_with: Option<kassets_script::Asked>,
     /// The images that a script lays with `:sign`, by the materials of their faces.
@@ -257,6 +259,7 @@ impl Asked<'_> {
             sharing: Vec::new(),
             numbers: BTreeMap::new(),
             motions: Vec::new(),
+            clips: false,
             run_with: None,
             signs: layout::Signs::new(),
         })
@@ -300,6 +303,7 @@ impl Asked<'_> {
             sharing: made.sharing,
             numbers: made.numbers,
             motions: made.motions,
+            clips: made.clips,
             run_with,
             signs: made.signs,
         })

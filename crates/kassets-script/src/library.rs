@@ -1065,6 +1065,12 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             Ok(())
         })?;
     }
+    // The word was checked: "file" is the only one.
+    let clips = call.text("clips").is_some();
+    if clips && motions.is_empty() {
+        let what = "\"clips\" of ka.model writes its movements, and \"motions\" names none";
+        return Err(Said::failed(what));
+    }
     let Value::Function(make) = call.value("make") else {
         return Err(lost());
     };
@@ -1090,6 +1096,7 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         picture,
         sharing,
         motions,
+        clips,
     };
     give(lua, Model(Rc::new(making)))
 }
@@ -1232,6 +1239,7 @@ pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         picture: None,
         sharing: Vec::new(),
         motions: Vec::new(),
+        clips: false,
     };
     give(lua, Model(Rc::new(making)))
 }
@@ -1331,6 +1339,7 @@ pub fn part_of_model(
         name: Rc::clone(&part.name),
         declared: Rc::clone(&making.settings),
         values: Rc::clone(&values),
+        motions: making.motions.len(),
     });
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());

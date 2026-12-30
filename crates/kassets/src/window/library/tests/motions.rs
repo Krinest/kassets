@@ -6,7 +6,7 @@ use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInp
 use kassets_core::glam::Vec3;
 use kassets_render::Noting;
 
-use super::exports::width_of;
+use super::exports::{records, width_of};
 use super::scripts::trusted;
 use super::*;
 use crate::window::trials::Way;
@@ -681,4 +681,52 @@ fn a_picture_that_is_saved_during_a_movement_is_of_the_model_at_rest(cx: &mut Te
     });
     assert!((rest.size().x - 1.0).abs() < 1e-4, "{rest:?}");
     assert!(open.is_some());
+}
+
+/// The animations of a GLB, by their names.
+fn clips_of(file: &Path) -> Vec<String> {
+    let bytes = fs::read(file).unwrap();
+    let size = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let gltf: serde_json::Value = serde_json::from_slice(&bytes[20..20 + size]).unwrap();
+    let clips = gltf["animations"].as_array().cloned().unwrap_or_default();
+    let names = clips.iter().map(|clip| clip["name"].as_str().unwrap());
+    names.map(str::to_owned).collect()
+}
+
+#[gpui_kit::test]
+fn the_window_exports_the_clips_that_a_script_asks_for(cx: &mut TestAppContext) {
+    let asking = DOOR.replace(
+        "    motions = {\n",
+        "    clips = 'file',\n    motions = {\n",
+    );
+    let (mut bench, folder) = opened("door.luau", &asking, cx);
+    bench.exports();
+    assert_eq!(bench.toasts(), ["door.glb exported | In opened"]);
+    let file = folder.join("door.glb");
+    assert_eq!(clips_of(&file), ["open", "close"]);
+    let made = records(&folder);
+    assert_eq!((made.len(), &made[0].1.is_current), (1, &Ok(true)));
+}
+
+#[gpui_kit::test]
+fn the_window_says_the_movements_that_a_file_does_not_hold(cx: &mut TestAppContext) {
+    let (mut bench, folder) = opened("door.luau", DOOR, cx);
+    bench.exports();
+    let said = bench.toasts().pop().unwrap();
+    assert!(said.contains("Its movements are not written"), "{said}");
+    assert!(clips_of(&folder.join("door.glb")).is_empty());
+}
+
+/// Nothing is written of a script whose movement is refused, and it is said why.
+#[gpui_kit::test]
+fn a_movement_that_is_refused_is_not_exported_by_the_window(cx: &mut TestAppContext) {
+    let asking = LID.replace("    motions = {", "    clips = 'file', motions = {");
+    let (mut bench, folder) = opened("lid.luau", &asking, cx);
+    bench.exports();
+    let said = bench.toasts().pop().unwrap();
+    assert!(
+        said.contains("movement open changes the shape of lid"),
+        "{said}"
+    );
+    assert!(!folder.join("lid.glb").exists());
 }

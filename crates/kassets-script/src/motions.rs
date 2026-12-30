@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::f64::consts::{E, FRAC_1_SQRT_2};
 use std::fmt;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use kassets_core::Model;
 use kassets_core::glam::{Mat4, Vec3};
@@ -97,7 +97,7 @@ pub fn note(
         asked,
         stop,
         run,
-        start: Instant::now(),
+        spent: Duration::ZERO,
         corners: corners.collect(),
         worst: None,
         kept: 0,
@@ -127,7 +127,8 @@ struct Noting<'a, F> {
     asked: Asked,
     stop: &'a Stop,
     run: F,
-    start: Instant,
+    /// The time of its runs, without what they wait for: the models that are looked at go first.
+    spent: Duration,
     /// What shows where each part is, in its own space.
     corners: Vec<Vec<Vec3>>,
     /// The part that last left its way, and the value of the setting there.
@@ -161,7 +162,7 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
         if self.stop.is_asked() {
             return Err(Unnoted::Stopped);
         }
-        if self.start.elapsed() > LONGEST {
+        if self.spent > LONGEST {
             let (name, seconds) = (&self.motion.name, LONGEST.as_secs());
             return Err(Unnoted::TooLong(format!(
                 "the movement {name} is not noted in {seconds} s: the script takes too long to be run at so many values of {}",
@@ -177,6 +178,7 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             ScriptErrorKind::Stopped => Unnoted::Stopped,
             _ => Unnoted::Run { with, error },
         })?;
+        self.spent += made.took.script + made.took.shapes;
         if let Some(what) = differs(self.rest, &made) {
             return Err(self.refused(&what, value));
         }

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use kassets_core::changes::{Looks, MOST_LAYERS, Places, TextureFile};
+use kassets_core::declared::quoted;
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::{Bounds, TextureSource};
@@ -18,15 +19,18 @@ use kassets_render::{
     Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, Guest, LONGEST_SIDE, Light,
     Prepared, Renderer, Request, SIDE, Scene, View, Viewpoint, Wardrobe, with_signs_shown,
 };
+use kassets_script::{or_which, plain};
 use serde::{Deserialize, Serialize};
 
 use crate::against::{Against, Way};
 use crate::asked::{Asked, Making, Opened};
+use crate::clips;
+use crate::export;
 use crate::inspect::counted;
 use crate::named::Named;
 use crate::output::{self, Code, Failure, shown};
 use crate::references::Referred;
-use crate::script::SettingFacts;
+use crate::script::{Script, SettingFacts};
 use crate::variants;
 use crate::views::{self, Eyes};
 
@@ -73,6 +77,10 @@ pub struct Options {
     /// With the changes tried in the window on the model, or on the variant
     #[arg(long)]
     trial: bool,
+    /// With a script, the model at a moment of one of its movements, by its name: `--at` says the
+    /// time in seconds [default: its start]
+    #[arg(long, value_name = "NAME", conflicts_with = "curtain")]
+    motion: Option<String>,
     #[command(flatten)]
     against: Against,
     /// [default: studio]
@@ -227,6 +235,8 @@ struct Report {
     variant: Option<Named>,
     /// Those of a script, with what it was drawn with. None for a file.
     settings: Option<Vec<SettingFacts>>,
+    /// The moment of a movement that was drawn. None for the model at rest.
+    motion: Option<Moment>,
     /// The other model of the picture.
     other: Option<OtherReport>,
     adapter: Adapter,
@@ -234,6 +244,16 @@ struct Report {
     findings: Vec<Finding>,
     /// What could not be drawn as the model says.
     drawing_findings: Vec<Finding>,
+}
+
+/// A moment of a movement of a script.
+#[derive(Serialize)]
+struct Moment {
+    name: String,
+    /// In seconds from its start.
+    at: f32,
+    /// How long it is.
+    seconds: f64,
 }
 
 /// The fields that it has in common with [`Report`] say the same of the other model.
@@ -378,10 +398,16 @@ impl<'a> Laid<'a> {
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     // All that is wrong in the command is said before any work.
     let sight = options.look.sight()?;
-    let other = options.against.other(&options.making)?;
+    let other = options
+        .against
+        .other(&options.making, options.motion.is_some())?;
     let destination = destination(options, json)?;
-
     let model = &options.model;
+    if options.motion.is_some() && !is_script(model) {
+        let what = "--motion goes with a script: a file declares no movement";
+        return Err(Failure::usage_of(model, what));
+    }
+
     let asked = Asked {
         model,
         folder: options.folder.as_deref(),
@@ -390,7 +416,16 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         trial: options.trial,
     };
     let limits = Limits::default();
-    let opened = asked.open(&limits)?;
+    let (opened, moment) = match &options.motion {
+        Some(name) => {
+            let script = Script::named(model, options.folder.as_deref())?;
+            let mut opened = asked.open_script(&script)?;
+            let at = options.against.seconds().unwrap_or(0.0);
+            let moment = pose(&asked, &script, &mut opened, (name, at))?;
+            (opened, Some(moment))
+        }
+        None => (asked.open(&limits)?, None),
+    };
     let reference = options.reference.as_deref();
     let reference = reference.map(|given| Referred::of(&opened, model, given));
     let reference = reference.transpose()?;
@@ -501,6 +536,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         model: laid.name(),
         variant: laid.variant(),
         settings: laid.settings(),
+        motion: moment,
         other,
         adapter: Adapter {
             driver,
@@ -541,6 +577,54 @@ impl OtherReport {
             drawing_findings,
         }
     }
+}
+
+/// Puts the model of a script at a moment of one of its movements, by the places that are noted along
+/// it, as the window and an export have them.
+fn pose(
+    asked: &Asked,
+    script: &Script,
+    opened: &mut Opened,
+    (name, at): (&str, f32),
+) -> Result<Moment, Failure> {
+    let Some(motion) = opened.motions.iter().find(|it| it.name == name) else {
+        let what = if opened.motions.is_empty() {
+            "--motion goes with a script that declares movements: this one declares none".to_owned()
+        } else {
+            let names = opened.motions.iter().map(|it| it.name.as_str());
+            format!(
+                "it has no movement {}{}",
+                quoted(name),
+                or_which(name, names)
+            )
+        };
+        return Err(Failure::usage_of(asked.model, what));
+    };
+    let seconds = motion.seconds;
+    // As it is typed: 1.1 is not the same number in both.
+    if !(0.0..=seconds as f32).contains(&at) {
+        let (name, seconds) = (&motion.name, plain(seconds));
+        let what = format!("the movement {name} lasts {seconds} s: --at goes from 0 to {seconds}");
+        return Err(Failure::usage_of(asked.model, what));
+    }
+    let Some(run_with) = &opened.run_with else {
+        let what = "--motion goes with a script: a file declares no movement";
+        return Err(Failure::usage_of(asked.model, what));
+    };
+    let (rest, _) = script
+        .run(run_with)
+        .map_err(|error| script.failure(error))?;
+    let run = |asked: &kassets_script::Asked| script.run(asked).map(|(made, _)| made);
+    let noted = clips::noted_of(motion, &rest, run_with, run);
+    let noted = noted.map_err(|why| export::not_noted(asked, &why))?;
+    let places: Vec<_> = noted.at(at).collect();
+    let moment = Moment {
+        name: motion.name.clone(),
+        at,
+        seconds,
+    };
+    opened.reading.model.put_places(places);
+    Ok(moment)
 }
 
 /// How the textures look: the option first, then what the project says. When that is not understood,

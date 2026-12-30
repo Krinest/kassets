@@ -487,6 +487,7 @@ fn sources(
                         settings,
                         variant,
                         file,
+                        motions: _,
                         made_with,
                     } = &made_of.sources[source];
                     let script = relative(folder, script);

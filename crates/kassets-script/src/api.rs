@@ -502,6 +502,12 @@ pub const FUNCTIONS: &[Function] = &[
                 Without::Says("none"),
                 "Its movements, as ka.motion gives them, in their order. A model that places it has none of them",
             ),
+            or(
+                "clips",
+                Kind::Word(&["file"]),
+                Without::Says("none"),
+                "Where an export writes its movements as clips: \"file\", in the GLB of the model, each under its name. Without it, the file is the same as without movements",
+            ),
             may(
                 "picture",
                 Kind::Picture,
@@ -523,6 +529,10 @@ pub const FUNCTIONS: &[Function] = &[
             mistake(
                 "ka.model({ version = 1, picture = { density = 8 }, make = function(s) return ka.point(\"a\") end })",
                 "\"density\" of \"picture\" of ka.model is 8: from 16 to 4096",
+            ),
+            mistake(
+                "ka.model({ version = 1, clips = \"file\", make = function(s) return ka.point(\"a\") end })",
+                "\"clips\" of ka.model writes its movements, and \"motions\" names none",
             ),
             mistake(
                 "ka.model({ version = 1, make = function(s) return ka.box(1, 1, 1) end }):make()",

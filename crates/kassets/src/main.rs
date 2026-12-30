@@ -3,6 +3,7 @@ mod apart;
 mod api;
 mod asked;
 mod categories;
+mod clips;
 mod desktop;
 mod export;
 mod giving;

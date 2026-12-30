@@ -367,6 +367,7 @@ fn room(parts: Vec<Placed>) -> (Model, MadeOf) {
         settings,
         variant: None,
         file: None,
+        motions: 0,
         made_with: Arc::default(),
     };
     made_of.sources = vec![

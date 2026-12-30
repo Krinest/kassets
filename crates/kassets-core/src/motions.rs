@@ -96,6 +96,14 @@ pub struct Noted {
     pub tracks: Vec<Track>,
 }
 
+/// A movement as a file holds it: its name, and its places, of the parts of the model that is
+/// written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    pub name: String,
+    pub noted: Noted,
+}
+
 /// Where one part is at each moment of a movement, relative to the part that holds it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Track {
@@ -122,6 +130,24 @@ impl Noted {
     /// How long it takes.
     pub fn seconds(&self) -> f32 {
         self.times.last().copied().unwrap_or_default()
+    }
+
+    /// The same, of the parts that those of its model became in another one: `became` has, for each
+    /// part, its index there, or None when it is not there. One that is not there moves nothing: what
+    /// it held is not there either.
+    pub fn of_parts(&self, became: &[Option<usize>]) -> Self {
+        let tracks = self.tracks.iter().filter_map(|track| {
+            let part = became.get(track.part).copied().flatten()?;
+            Some(Track {
+                part,
+                ..track.clone()
+            })
+        });
+        Self {
+            times: self.times.clone(),
+            values: self.values.clone(),
+            tracks: tracks.collect(),
+        }
     }
 
     /// The moment just before a time, and how far it is towards the next one.
