@@ -336,11 +336,9 @@ namespace Kassets
         // what somebody put in the folder stays, and the folder with it.
         static void Clear(string root)
         {
-            if (File.Exists(At(root, Lines)))
-            {
-                File.Delete(At(root, Lines));
-                Hook?.Invoke("clear");
-            }
+            var wasThere = File.Exists(At(root, Lines));
+            File.Delete(At(root, Lines));
+            if (wasThere) Hook?.Invoke("clear");
             try
             {
                 var folder = At(root, Folder);
