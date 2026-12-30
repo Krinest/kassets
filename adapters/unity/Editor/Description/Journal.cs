@@ -215,7 +215,7 @@ namespace Kassets
                     why = "cannot be written: " + e.Message;
                 }
                 if (why == null) continue;
-                var left = entries.Take(i).Where(e => State(At(root, e.Path)) is var now && now != e.Before && now != AFolder).Select(e => e.Path).ToList();
+                var left = entries.Take(i).Where(e => IsLeft(root, e)).Select(e => e.Path).ToList();
                 throw new Build.Error("an export was stopped, and the project cannot be put back as it was. " + entries[i].Path + " " + why + "; it is not touched"
                     + (left.Count == 0 ? "" : ", and these are not put back yet: " + string.Join(", ", left)) + ". " + WaysOut);
             }
@@ -228,6 +228,20 @@ namespace Kassets
                 throw new Build.Error("the project is as it was before the export that was stopped, and " + Lines + " cannot be taken away: " + e.Message + " Take " + Folder + " away, then export again");
             }
             return entries.Select(e => e.Path).ToList();
+        }
+
+        // Whether a file is still to be put back: one that cannot be read may be.
+        static bool IsLeft(string root, Entry entry)
+        {
+            try
+            {
+                var now = State(At(root, entry.Path));
+                return now != entry.Before && now != AFolder;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return true;
+            }
         }
 
         // Null when the file is as it was before the export, or why it is not.
