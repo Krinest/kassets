@@ -34,8 +34,8 @@ there. CI builds and tests; the binary to try is downloaded from it.
 
 - `verify` is the check to read: green when everything that had to run is. Its summary gives the
   time of each job and the step that failed.
-- `tools/ci-scope.sh` decides what is built: nothing for documents, everything for any other path,
-  `crates/kassets-core/` included.
+- `tools/ci-scope.sh` decides what is built: nothing for documents, the job `adapters` alone for
+  `adapters/`, everything for any other path, `crates/kassets-core/` included.
 - The long tests and the scenes of the window are shared out between jobs, `window (2-of-5)` and
   `scenes (3-of-9)`: a new one falls in a share by itself. For more shares, write the longer list in
   `ci.yml`: 16 jobs that build, at the most.
@@ -43,12 +43,13 @@ there. CI builds and tests; the binary to try is downloaded from it.
   (`tools/ci-tested.sh`): merge the base in before the last run.
 - A title corrected after a red run: `gh run rerun <id> --failed`. A title changed after a green one
   is judged by the check `title`.
-- One test, clippy on a crate, or one binary, from a branch:
+- One test, clippy on a crate, one binary, or the tests of the adapters, from a branch:
 
   ```
   gh workflow run try --ref <branch> -f action=test -f package=kassets-core -f test=<name>
   gh workflow run try --ref <branch> -f action=lint -f package=kassets-core
   gh workflow run try --ref <branch> -f action=build -f package=kassets
+  gh workflow run try --ref <branch> -f action=adapters
   ```
 - What fails now and then runs again and again with `-f times=20`: tests, or scenes of the window
   with `-f action=scene -f test=<scenes>`, a share as `3-of-9` too. A scene that fails leaves a

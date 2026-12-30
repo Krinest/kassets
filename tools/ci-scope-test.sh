@@ -14,7 +14,7 @@ git add -A; git commit -q -m start
 start=$(git rev-parse HEAD)
 
 failed=0
-expect() { # <none|all> <scenario> [base]
+expect() { # <none|adapters|all> <scenario> [base]
   local got
   got=$("$here/ci-scope.sh" "${3:-$start}" HEAD)
   if [ "$got" = "$1" ]; then echo "ok   $2"; else echo "FAIL $2: $got"; failed=1; fi
@@ -32,6 +32,10 @@ change docs/design.md crates/kassets-core/a.rs;    expect all  'the core and a d
 change crates/kassets-core/README.md;              expect all  'a document inside a crate, which a test may read'
 change docs/scripts/chair.luau;                    expect all  'a script of the documents, which the tests run'
 change skills/kassets/SKILL.md;                     expect all  'the skill, which the tests run'
+change adapters/unity/package.json;                expect adapters 'a file of an adapter'
+change adapters/unity/README.md docs/unity.md;     expect adapters 'an adapter and a document'
+change adapters/unity/a.cs crates/kassets/a.rs;    expect all  'an adapter and a crate'
+change adapters/unity/a.cs something/new.txt;      expect all  'an adapter and a path nobody thought of'
 change docs/scripts.md;                            expect none 'the document of the scripts'
 change Cargo.lock;                                 expect all  'the lock file'
 change rust-toolchain.toml;                        expect all  'the toolchain'
