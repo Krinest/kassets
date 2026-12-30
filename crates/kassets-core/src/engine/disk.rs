@@ -358,6 +358,33 @@ mod tests {
     }
 
     #[test]
+    fn a_gitignore_that_somebody_wrote_is_left() {
+        let (_home, place) = a_project();
+        let ignored = place.whole.join(IGNORED);
+        let read = || fs::read_to_string(&ignored).unwrap();
+        place.write(&build(&[("a", "1")])).unwrap();
+
+        // The folder is kept in Git: its first line still says what it is.
+        let kept = format!("{SIGN}\n!*\n");
+        fs::write(&ignored, &kept).unwrap();
+        let done = place.write(&build(&[("a", "2")])).unwrap();
+        assert_eq!(done.written, ["outputs/a.json", INDEX]);
+        assert_eq!(read(), kept);
+
+        // Without that line, the index says it alone.
+        fs::write(&ignored, "mine").unwrap();
+        let done = place.write(&build(&[("a", "3")])).unwrap();
+        assert_eq!(done.written, ["outputs/a.json", INDEX]);
+        assert_eq!(read(), "mine");
+        assert!(!is_build(&place.whole));
+
+        fs::remove_file(&ignored).unwrap();
+        let done = place.write(&build(&[("a", "3")])).unwrap();
+        assert_eq!(done.written, [IGNORED]);
+        assert!(is_build(&place.whole));
+    }
+
+    #[test]
     fn a_name_of_an_index_is_one_that_a_build_writes() {
         for name in ["outputs/a.json", "models/a.fbx", "pictures/a.png"] {
             assert_eq!(own_name(name).as_deref(), Some(name));
