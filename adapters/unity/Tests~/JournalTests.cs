@@ -234,6 +234,26 @@ namespace Kassets.Tests
             });
         }
 
+        // On Windows, a replacement that fails halfway can leave the copy only.
+        public static void the_copy_of_a_file_that_is_gone_is_named()
+        {
+            With(root =>
+            {
+                var before = All(root);
+                Leave(root);
+                File.Delete(Path.Combine(root, Model));
+
+                var message = Refused(root);
+
+                Check.That(message.Contains(Model + " is not there any more") && message.Contains("Kassets/Recovery/2.before"), message);
+
+                // What the message says to do.
+                File.Move(Path.Combine(root, "Kassets", "Recovery", "2.before"), Path.Combine(root, Model));
+                Journal.Recover(root);
+                Check.Equal(before, All(root), "the project");
+            });
+        }
+
         // Two files that another program holds: the names are said all the same.
         public static void a_file_that_cannot_be_read_is_named_as_not_put_back()
         {
