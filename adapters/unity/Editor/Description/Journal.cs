@@ -328,9 +328,17 @@ namespace Kassets
             foreach (var step in steps)
             {
                 at = Path.Combine(at, step);
-                var attributes = new FileInfo(at).Attributes;
+                FileAttributes attributes;
+                try
+                {
+                    // A link whose end is gone is there too, where File.Exists says that nothing is.
+                    attributes = File.GetAttributes(at);
+                }
                 // Nothing is there, and nothing below it.
-                if (attributes == (FileAttributes)(-1)) return null;
+                catch (Exception e) when (e is FileNotFoundException || e is DirectoryNotFoundException)
+                {
+                    return null;
+                }
                 if ((attributes & FileAttributes.ReparsePoint) != 0) return "goes through a link";
             }
             return null;
