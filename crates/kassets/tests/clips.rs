@@ -626,7 +626,7 @@ fn a_script_that_asks_for_no_clip_gives_the_same_bytes() {
     ]);
     let said = workshop.run(&["export", "door.luau"]);
     ended(&said, 0);
-    let line = "its movements are not written: clips = \"file\" in ka.model writes them\n";
+    let line = "its movements are not written: clips = \"file\" in ka.model writes them in a GLB\n";
     assert!(text(&said.stdout).ends_with(line), "{}", text(&said.stdout));
     assert_eq!(text(&said.stderr), "");
     let still = workshop.run(&["export", "still.luau"]);
@@ -829,4 +829,55 @@ return ka.model({
     let record = document(&output)["record"].as_str().unwrap().to_owned();
     let record = fs::read_to_string(workshop.at(&record)).unwrap();
     assert!(record.contains("away.luau"), "{record}");
+}
+
+/// The project says the format of its exports: nobody types it.
+#[test]
+fn an_fbx_of_the_project_says_that_it_holds_no_clip() {
+    let workshop = Workshop::new(&[
+        ("kassets.toml", "[export]\nformat = \"fbx\"\n"),
+        ("door.luau", &door(true, true)),
+        ("growing.luau", GROWING),
+    ]);
+    let output = workshop.run(&["export", "door.luau"]);
+    ended(&output, 0);
+    assert!(workshop.at("door.fbx").exists());
+    let line = "the movements are not written in an FBX yet";
+    let said = text(&output.stderr);
+    assert_eq!(said.matches(line).count(), 1, "{said}");
+    // A movement that it would not hold does not refuse it.
+    ended(&workshop.run(&["export", "growing.luau"]), 0);
+}
+
+/// The model of another script is its own when it gives it back: its movements are written.
+#[test]
+fn the_model_of_another_script_that_is_given_back_keeps_its_clips() {
+    let front = "return require('./door')\n";
+    let workshop = Workshop::new(&[("front.luau", front), ("door.luau", &door(true, true))]);
+    let (glb, output) = workshop.export("front.luau", &[]);
+    assert_eq!(glb.json["animations"].as_array().map(Vec::len), Some(2));
+    let said = text(&output.stderr);
+    assert!(!said.contains("left out"), "{said}");
+}
+
+/// 1.1 is not the same number in the two sizes of a float.
+#[test]
+fn the_end_of_any_movement_is_drawn() {
+    let script = door(true, false).replace("seconds = 2", "seconds = 1.1");
+    let workshop = Workshop::new(&[("door.luau", &script)]);
+    let args = [
+        "render",
+        "door.luau",
+        "--motion",
+        "open",
+        "--at",
+        "1.1",
+        "--size",
+        "64x64",
+        "--output",
+        "end.png",
+        "--driver",
+        "software",
+    ];
+    ended(&workshop.run(&args), 0);
 }

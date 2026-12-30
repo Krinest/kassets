@@ -116,7 +116,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         trial: false,
     };
     let opened = asked.open_script(&script)?;
-    let to_fbx = options.to.as_deref().is_some_and(is_fbx);
+    let to_fbx = options.to.as_deref().map_or(exports.is_fbx(), is_fbx);
     let made = Made::of(&exports, &asked, (&script, &opened), to_fbx)?;
     // With a table that is not understood, a model that has volumes is refused: as points, they would
     // be lost.
@@ -258,12 +258,6 @@ impl Made {
             Some(runs) => runs.files.after(files),
             None => files,
         };
-        // So are the movements that it writes.
-        let clips = match &opened.run_with {
-            Some(run_with) if opened.clips && !to_fbx => clips_of(asked, script, run_with)?,
-            _ => Clips::default(),
-        };
-        let files = clips.files.after(files);
         let inputs = Inputs {
             script: &opened.real,
             variant: opened.variant.as_ref(),
@@ -273,6 +267,14 @@ impl Made {
         };
         // First: what changes while the pictures are read is then seen.
         let origin = exports.origin(&inputs);
+        let origin = origin.map_err(|error| refused(asked.model, &error))?;
+        let clips = match &opened.run_with {
+            Some(run_with) if opened.clips && !to_fbx => {
+                clips_of(asked, script, (opened, run_with))?
+            }
+            _ => Clips::default(),
+        };
+        let origin = clips.origin(origin, exports, &inputs);
         let origin = origin.map_err(|error| refused(asked.model, &error))?;
         if !origin.elsewhere.is_empty() {
             let what = match origin.elsewhere.len() {
@@ -300,11 +302,7 @@ impl Made {
             }
         };
         let mut lost = seen.lost.clone();
-        lost.extend(clips::left_out(
-            &opened.made_of,
-            &opened.real,
-            &opened.folder,
-        ));
+        lost.extend(clips::left_out(&opened.made_of, &opened.folder));
         if opened.clips && to_fbx {
             lost.push(clips::NOT_IN_FBX.to_owned());
         }
@@ -328,10 +326,23 @@ impl Made {
 fn clips_of(
     asked: &Asked,
     script: &Script,
-    run_with: &kassets_script::Asked,
+    (opened, run_with): (&Opened, &kassets_script::Asked),
 ) -> Result<Clips, Failure> {
     let run = |asked: &kassets_script::Asked| script.run(asked);
     let (rest, _) = run(run_with).map_err(|error| script.failure(error))?;
+    // The clips are of the parts of this run, by their rank.
+    let (now, before) = (&rest.reading.model.parts, &opened.reading.model.parts);
+    let mut both = now.iter().zip(before);
+    if now.len() != before.len() || !both.all(|(a, b)| (&a.name, a.parent) == (&b.name, b.parent)) {
+        let what = "it changed while it was exported: export it again";
+        let model = Some(asked.model);
+        return Err(Failure::of_kind(
+            Code::ModelErrors,
+            "not_written",
+            model,
+            what,
+        ));
+    }
     Clips::of(&rest, run_with, run).map_err(|why| not_noted(asked, &why))
 }
 

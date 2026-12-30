@@ -318,12 +318,13 @@ pub enum Order {
 }
 
 impl Order {
-    fn is_fbx(&self) -> bool {
+    /// Whether it goes in an FBX, as the name that was typed says, or else the project.
+    fn is_fbx(&self, exports: &Exports) -> bool {
         match self {
-            Self::New(wanted) => wanted
-                .name
-                .as_deref()
-                .is_some_and(|it| is_fbx(Path::new(it))),
+            Self::New(wanted) => match &wanted.name {
+                Some(name) => is_fbx(Path::new(name)),
+                None => exports.is_fbx(),
+            },
             Self::Again { row, .. } => is_fbx(Path::new(&row.file)),
         }
     }
@@ -402,8 +403,16 @@ pub fn write(
             Some(runs) => runs.files.after(files),
             None => files,
         };
-        // So are the movements that it writes.
-        let clips = if made.made.clips && !order.is_fbx() {
+        let inputs = Inputs {
+            script: &made.script,
+            variant: variant.as_ref(),
+            settings,
+            detail,
+            files: &files,
+        };
+        // First: what changes while the pictures are read is then seen.
+        let origin: Origin = exports.origin(&inputs).map_err(said)?;
+        let clips = if made.made.clips && !order.is_fbx(&exports) {
             let not_run = |kind, what: String| ScriptError {
                 kind,
                 file: made.script.clone(),
@@ -427,16 +436,7 @@ pub fn write(
         } else {
             Clips::default()
         };
-        let files = clips.files.after(files);
-        let inputs = Inputs {
-            script: &made.script,
-            variant: variant.as_ref(),
-            settings,
-            detail,
-            files: &files,
-        };
-        // First: what changes while the pictures are read is then seen.
-        let origin: Origin = exports.origin(&inputs).map_err(said)?;
+        let origin = clips.origin(origin, &exports, &inputs).map_err(said)?;
         let (seen, not_there, beside) = match runs {
             Some(runs) => {
                 let name = made
@@ -490,11 +490,7 @@ pub fn write(
         let written = exports.write_moving(&origin, &file, before.as_ref(), model);
         let written = written.map_err(said)?;
         let mut lost = seen.lost;
-        lost.extend(not_moving(
-            &made.made,
-            (&made.script, &made.folder),
-            order.is_fbx(),
-        ));
+        lost.extend(not_moving(&made.made, &made.folder, order.is_fbx(&exports)));
         lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
         lost.extend(written.lost);
         for name in &written.parts_gone {
@@ -524,8 +520,8 @@ pub fn write(
 }
 
 /// The movements that a file does not hold, in a sentence each.
-fn not_moving(made: &Made, (script, folder): (&Path, &Folder), is_fbx: bool) -> Vec<String> {
-    let mut said = clips::left_out(&made.made_of, script, folder);
+fn not_moving(made: &Made, folder: &Folder, is_fbx: bool) -> Vec<String> {
+    let mut said = clips::left_out(&made.made_of, folder);
     if made.clips && is_fbx {
         said.push(clips::NOT_IN_FBX.to_owned());
     } else if !made.clips && !made.motions.is_empty() {

@@ -220,6 +220,13 @@ pub struct Origin {
     pub elsewhere: BTreeSet<String>,
 }
 
+impl Origin {
+    /// Whether what they are made of was the same when each was numbered.
+    pub fn is_as(&self, other: &Self) -> bool {
+        self.made == other.made
+    }
+}
+
 /// What was done of an export.
 #[derive(Debug)]
 pub struct Written {
@@ -897,6 +904,11 @@ impl Exports {
             sources,
             elsewhere,
         })
+    }
+
+    /// Whether a script is exported in an FBX when nothing else is said: the project says it.
+    pub fn is_fbx(&self) -> bool {
+        self.is_fbx
     }
 
     /// Where a script is exported when nothing else is said: beside it, `chair.glb`, or

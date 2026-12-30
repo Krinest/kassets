@@ -145,7 +145,7 @@ is a mistake of the table of the functions, as any other.
 ```text
 $ ka export door.luau
 door.glb: written, kassets/exports/door-3f2a.toml says it
-its movements are not written: clips = "file" in ka.model writes them
+its movements are not written: clips = "file" in ka.model writes them in a GLB
 ```
 
 - **In a GLB**: one animation for each movement, under its name, in the order of the script. The keys are the noted

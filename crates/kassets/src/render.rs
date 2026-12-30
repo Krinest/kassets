@@ -601,7 +601,8 @@ fn pose(
         return Err(Failure::usage_of(asked.model, what));
     };
     let seconds = motion.seconds;
-    if !(0.0..=seconds).contains(&f64::from(at)) {
+    // As it is typed: 1.1 is not the same number in both.
+    if !(0.0..=seconds as f32).contains(&at) {
         let (name, seconds) = (&motion.name, plain(seconds));
         let what = format!("the movement {name} lasts {seconds} s: --at goes from 0 to {seconds}");
         return Err(Failure::usage_of(asked.model, what));

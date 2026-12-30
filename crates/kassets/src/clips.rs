@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use kassets_core::Folder;
+use kassets_core::exports::{ExportError, Exports, Inputs, Origin};
 use kassets_core::facts;
 use kassets_core::made_of::MadeOf;
 use kassets_core::motions::{Clip, Motion, Noted};
@@ -12,7 +13,7 @@ use kassets_script::{Asked, Files, Made, ScriptError, Stop};
 
 /// Said of a script that declares movements and asks for no clip.
 pub const NONE_ASKED: &str =
-    "its movements are not written: clips = \"file\" in ka.model writes them";
+    "its movements are not written: clips = \"file\" in ka.model writes them in a GLB";
 
 /// Said of an FBX of a script that asks for clips.
 pub const NOT_IN_FBX: &str =
@@ -22,9 +23,8 @@ pub const NOT_IN_FBX: &str =
 #[derive(Default)]
 pub struct Clips {
     noted: Vec<(String, Noted)>,
-    /// What the script read at their moments, and what it did not find: the export is made from it
-    /// too.
-    pub files: Files,
+    /// What the script read at their moments, and what it did not find.
+    files: Files,
 }
 
 impl Clips {
@@ -47,6 +47,27 @@ impl Clips {
             noted.push((motion.name.clone(), noted_of(motion, rest, asked, run)?));
         }
         Ok(Self { noted, files })
+    }
+
+    /// What the export came from, with what the movements read too. `first` is that of the model,
+    /// numbered from `inputs` before they were noted: noting takes long enough for a script to be
+    /// written meanwhile. The clips are then of a mix, and `first` says that the export is out of date.
+    pub fn origin(
+        &self,
+        first: Origin,
+        exports: &Exports,
+        inputs: &Inputs,
+    ) -> Result<Origin, ExportError> {
+        let files = self.files.after(inputs.files.to_vec());
+        if files.len() == inputs.files.len() {
+            return Ok(first);
+        }
+        let all = exports.origin(&Inputs {
+            files: &files,
+            ..*inputs
+        })?;
+        let is_as_before = exports.origin(inputs)?.is_as(&first);
+        Ok(if is_as_before { all } else { first })
     }
 
     /// Of the parts that those of the model became in its file.
@@ -88,13 +109,13 @@ pub fn noted_of(
 }
 
 /// The movements of the models that a script places, which its file does not hold: how many, once
-/// for each model. `script` is the real path of the one that is exported, and `folder` what the
-/// others are named from.
-pub fn left_out(made_of: &MadeOf, script: &Path, folder: &Folder) -> Vec<String> {
+/// for each model, named from `folder`.
+pub fn left_out(made_of: &MadeOf, folder: &Folder) -> Vec<String> {
     let mut counted: Vec<(&Path, Option<u32>, usize)> = Vec::new();
     for source in &made_of.sources {
         let (of, line) = (&*source.script, source.line);
-        let is_own = line.is_none() && of == script;
+        // The model that the script gives back, its own or that of another one.
+        let is_own = line.is_none();
         let is_said = counted.iter().any(|it| (it.0, it.1) == (of, line));
         if source.motions > 0 && !is_own && !is_said {
             counted.push((of, line, source.motions));
@@ -116,4 +137,50 @@ pub fn left_out(made_of: &MadeOf, script: &Path, folder: &Folder) -> Vec<String>
         )
     });
     lines.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use kassets_core::changes::Choices;
+    use kassets_core::solids::Detail;
+
+    use super::*;
+
+    /// A script that is written while its movements are noted leaves an export that is out of date,
+    /// not one that says it is of the new text.
+    #[test]
+    fn a_script_written_while_its_movements_are_noted_is_seen() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |name: &str| root.path().canonicalize().unwrap().join(name);
+        fs::write(at("kassets.toml"), "").unwrap();
+        fs::write(at("door.luau"), "one").unwrap();
+        fs::write(at("away.luau"), "one").unwrap();
+        let exports = Exports::of(&Folder::open(root.path()).unwrap()).unwrap();
+        let script = at("door.luau");
+        let files = [script.clone()];
+        let inputs = Inputs {
+            script: &script,
+            variant: None,
+            settings: &Choices::default(),
+            detail: Detail::default(),
+            files: &files,
+        };
+        let first = exports.origin(&inputs).unwrap();
+        let clips = Clips {
+            files: Files {
+                scripts: vec![script.clone(), at("away.luau")],
+                ..Files::default()
+            },
+            ..Clips::default()
+        };
+        let all = clips.origin(first.clone(), &exports, &inputs).unwrap();
+        assert!(!all.is_as(&first), "what the movements read is not in it");
+
+        fs::write(&script, "two").unwrap();
+        let mixed = clips.origin(first.clone(), &exports, &inputs).unwrap();
+        assert!(mixed.is_as(&first));
+        assert!(!exports.origin(&inputs).unwrap().is_as(&mixed));
+    }
 }
