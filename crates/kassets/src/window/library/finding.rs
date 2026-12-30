@@ -139,6 +139,7 @@ impl Library {
         // The best are there, and stay in sight while others are found.
         self.list.back_to_the_top();
         self.is_used = false;
+        self.back.is_first_chosen = false;
         if self.rows.chosen().is_none() {
             self.show(0, How::Alone, cx);
         } else if self.rows.query().is_none() {
@@ -252,6 +253,10 @@ impl Library {
                 self.open_model_menu(row.bottom_left(), window, cx);
             }
             return;
+        }
+        // In a grid the list has taken it already, unless the keys are on what is out of sight.
+        if is_in_models && is_alone && pressed.key == "space" && self.turn_fold(cx) {
+            return cx.stop_propagation();
         }
         if is_in_models && pressed.key == "a" && held == Modifiers::control() {
             cx.stop_propagation();

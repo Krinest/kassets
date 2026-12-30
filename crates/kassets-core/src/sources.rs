@@ -21,4 +21,6 @@ pub struct Sources {
     pub placed: Vec<Placed>,
     /// What the script says the model is, when it was run and says it.
     pub kind: Option<ModelKind>,
+    /// Whether the script says that the model is of use alone, when it was run.
+    pub standalone: bool,
 }

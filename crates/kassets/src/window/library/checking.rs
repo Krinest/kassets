@@ -26,6 +26,7 @@ use crate::output::shown;
 use crate::window::checks::{
     Checker, Line, Lines, Locked, Record, Said, Told, Whole, count_changed, document,
 };
+use crate::window::choice::At;
 use crate::window::item::{Item, ROW, picture_width};
 use crate::window::said::sentence;
 use crate::window::view::Sought;
@@ -760,9 +761,12 @@ impl Library {
         let pictures = self.pictures.as_mut();
         let shelf = &self.filing.shelf;
         let category = shelf.of().get(row.number).copied().flatten();
-        let place = row.place.clone();
+        let model = At::top(row.number);
         let item = Item {
+            id: row.id(),
             row,
+            branch: None,
+            within: None,
             category: category.map(|at| shown(&shelf.list()[at].name).into()),
             query: self.rows.query(),
             mark: self.rows.mark(&row.place),
@@ -773,8 +777,9 @@ impl Library {
             placed: None,
             naming: None,
             on_count: Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.list_variants_of(&place, cx);
+                this.list_variants_of(model, cx);
             })),
+            on_fold: Box::new(|_, _, _| {}),
         };
         Some(item.draw(None, on_click, window, cx))
     }

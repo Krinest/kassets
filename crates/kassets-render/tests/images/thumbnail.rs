@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+use kassets_core::made_of::ModelKind;
 use kassets_core::trust::{Answer, Trust};
 use kassets_core::{Folder, Limits, facts, project, read_model};
 use kassets_render::thumbnails::{HEIGHT, VERSION, WIDTH};
@@ -85,10 +86,10 @@ fn kept(cache: &Path) -> Vec<u8> {
 }
 
 /// The width, the depth and the height that end a kept file, in metres, before how many models it
-/// places and what it says it is: none, and nothing, for a file.
+/// places, what it says it is and whether it is of use alone: none, nothing and no, for a file.
 fn kept_size(file: &[u8]) -> [f64; 3] {
-    let (file, placed) = file.split_at(file.len() - 5);
-    assert_eq!(placed, [0; 5], "a file places nothing, and says nothing");
+    let (file, placed) = file.split_at(file.len() - 6);
+    assert_eq!(placed, [0; 6], "a file places nothing, and says nothing");
     let sides = file[file.len() - 24..].as_chunks::<8>().0;
     [0, 1, 2].map(|side| f64::from_le_bytes(sides[side]))
 }
@@ -180,6 +181,40 @@ fn a_thumbnail_wears_the_variant_that_is_placed() {
     assert!(difference.is_tolerated(), "{difference}");
     let plain = picture("#808080", "");
     assert!(!Difference::between(&plain, &worn).unwrap().is_tolerated());
+}
+
+#[test]
+fn what_a_script_says_of_itself_is_known_without_running_it_again() {
+    let home = tempfile::tempdir().unwrap();
+    let [shop, cache, state] = ["shop", "cache", "state"].map(|name| home.path().join(name));
+    fs::create_dir(&shop).unwrap();
+    fs::write(
+        shop.join("chair.kasset"),
+        "return ka.model({ version = 1, kind = 'asset', standalone = true, make = function()
+            return ka.part('chair', { ka.box(1, 1, 1) })
+        end })",
+    )
+    .unwrap();
+    let trust = Trust::of(Some(state.as_os_str()), Some(home.path().as_os_str())).unwrap();
+    let Answer::Not(question) = trust.ask(&Folder::open(&shop).unwrap()) else {
+        panic!("it is not asked");
+    };
+    trust.trust(&question).unwrap();
+    let said = |window: &Window| {
+        window.picture();
+        let placed = window.thumbnails.placed(&mut None).unwrap();
+        let chair = &placed[&window.chair];
+        (chair.kind, chair.standalone)
+    };
+    let gpu = gpu();
+    let window = Window::of(&shop, "chair.kasset", &cache, Scripts::new(Some(trust)));
+    window.thumbnails.draw_with(Some((&gpu.device, &gpu.queue)));
+    assert_eq!(said(&window), (Some(ModelKind::Asset), true));
+    drop(window);
+
+    // Without a device nor the right to run a script, it can only be what was kept.
+    let window = Window::of(&shop, "chair.kasset", &cache, Scripts::default());
+    assert_eq!(said(&window), (Some(ModelKind::Asset), true));
 }
 
 #[test]

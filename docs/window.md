@@ -63,8 +63,10 @@ looked at stays so: the list goes where it is. The rules of `kassets.toml` do no
 
 ## The categories
 
-They are a column at the left of the list, each with how many models it has. `All` is over them, then
-the [favourites](#the-favourites) when there are some, and the lists of both are cut by category, then
+They are a column at the left of the list, each with how many models it has, but for the pieces that are
+[under one of its objects](#the-objects-and-their-pieces). [`Objects`](#the-objects-and-their-pieces) is over them
+when a model places another one, then `All`, then
+the [favourites](#the-favourites) when there are some, and the lists of these two are cut by category, then
 [`Corrected`](#those-that-are-corrected) when the project corrects a size. What
 is chosen in the column is what the list is about. [`Checks`](#checking-the-project) is just over them: its list
 is of what is wrong.
@@ -139,12 +141,49 @@ of a variant are those of its model.
 
 What is done to them is told in [Renaming, duplicating and deleting](#renaming-duplicating-and-deleting).
 
+## The objects and their pieces
+
+| | Mouse | Keys |
+|---|---|---|
+| The objects | `Objects`, first in the column | In the column: ↑ ↓ |
+| Unfold one | Its chevron; in the grid, the count on its tile | →; Space, the only one in the grid |
+| Go in, and back to the object | Click | →, ← |
+| Fold it | Its chevron, or the count | ←; Space, also from a piece |
+| Open an object or a piece in its tab | Two clicks | Enter |
+
+In a project of scripts, most are pieces of others: the hub of a wheel, the wheel of a trolley. **`Objects`** lists
+the others, by name: the models that no other one places. What an object is made of is folded under it.
+
+- **A piece** is a row under its object, in the order of its parts, with how many times it is placed, `×4`. It is one
+  level: what a piece is made of is in its own panel. A model that stays in the script of the object has no row, nor
+  has the export of a script.
+- **A piece that several objects place** is under each of them, `also in cart`, or `also in 15 others` over two. It is
+  one model: chosen in all its rows, counted once, and opened in one tab.
+- **A script may say that it is an object** though others place it, `standalone = true` in its `ka.model`: it is in the
+  list and under those that place it.
+- **A category reads the same way**: what is whole in it, folded, with all that each one is made of. A trolley that is
+  placed in a yard has its row among the carts, and its wheels, carts too, have none. A model that only other categories
+  place says where it is, `in yard`.
+- **The search is flat** and looks in everything. A piece that is found is a row of its own, `in cart · trolley`, or
+  `in 5 models` over two.
+- **Nothing is out of reach.** `All` has every model, flat. A piece that nobody places any more is an object again. A
+  model that is not read yet may be one: it is in the list until it is, and a line at the foot says how many are,
+  `6 models not read yet: in the list until they are`. One whose script cannot be read stays there.
+- **What is chosen stays in view**: its object unfolds when the search is emptied, or when it is chosen from elsewhere.
+  An object that is folded over the piece that is chosen is chosen in its place.
+- **In the grid**, the tile of an object has the count of its pieces. Once it is unfolded they are in a band under its
+  line, as smaller tiles, under `trolley · made of`. The arrows go from tile to tile as they are seen, into the band
+  and out of it.
+
+`Objects` is what the list is about the first time a folder is opened, with all of them folded. What is unfolded is
+[there again the next time](#what-comes-back). When no model places another one, `Objects` is not there: it would be
+`All`. While the list has objects, ← and → are for it, and turn the camera only from the picture.
+
 ## The models that place others
 
 | | Mouse | Keys |
 |---|---|---|
-| Those that place others alone | `Assemblies`, over the categories | In the column: ↑ ↓ |
-| How many of each | Point at the sign of one | |
+| How many of each | Point at the sign of one, or at the count of its tile | |
 | What uses the model that is shown | `Used by`, in the panel, under `Made of` | Tab goes from one to the next |
 | Open one of them | Click on it | Enter |
 
@@ -153,7 +192,8 @@ first two, in the order of its parts, then how many others. The names are cut fr
 line takes the place of the folder, which its sign's tooltip says, unless another model has the same name: the folder
 then stays, before the line, and keeps half of the room when both have none. A tile says the same under its name, which
 then has one line. Its sign is beside the count of the variants, with no number: its tooltip says how many times each
-one is placed, `wheel ×4, handle`.
+one is placed, `wheel ×4, handle`. Among the [objects](#the-objects-and-their-pieces), the chevron is there instead, and
+a tile has the count of the pieces and no line.
 
 - **It is what the script places itself**: a wheel that places its hub says it, and the trolley that places the wheel
   does not say the hub. The same model placed with other settings or another variant is said once, with all its times.
@@ -164,11 +204,6 @@ one is placed, `wheel ×4, handle`.
   for it, a model whose picture is kept has its line at once at the next start, and one that is not read yet has none.
   A picture kept before has its script read again in the background, as for [its size](thumbnails.md#the-size-of-the-model).
   The line follows the script that is saved, once its picture is made again, and goes when it places nothing any more.
-
-`Assemblies` is only there when a model is an assembly, with how many are: one whose script [says
-it](assemblies.md#what-a-script-says-it-is), whatever its settings, or that places another model and says nothing. One
-that says it is an asset is not, though it places some: its line says them all the same. It behaves as `Favourites`
-and `Variants` do: with the search, the categories, several chosen and the keys, and it is not kept for the next start.
 
 **`Used by`**, in the panel of a whole model, under [`Made of`](#the-occurrences-of-an-assembly), names the models that
 place it, `trolley`, each a line that opens it in its tab. Under them, `2 models are not read yet` says that others may
@@ -730,10 +765,12 @@ A folder that is opened again is as it was left, at the next start of the window
 
 - its tabs in their order, the one that was shown, and the camera, the light, the sizes and the eye
   level of each;
-- the model and the category that were chosen, the words that were looked for, the place in the list,
+- the model that was chosen, the category or the other entry of the column, the
+  [objects](#the-objects-and-their-pieces) that were unfolded, the words that were looked for, the place in the list,
   and the widths of the list and of the grid.
 
-A category that is not there any more is `All`.
+A category that is not there any more is `All`. [`Checks`](#checking-the-project) is not kept: the list starts on the
+objects. An object that is gone is unfolded again if it comes back.
 
 It is written less than a second after the last gesture, for a window that is killed to come back as it
 was too.
