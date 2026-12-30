@@ -460,6 +460,53 @@ mod tests {
     }
 
     #[test]
+    fn what_a_killed_write_left_beside_is_taken_away() {
+        let (_home, place) = a_project();
+        place.write(&build(&[("a", "1")])).unwrap();
+        // As a write that was killed leaves it, in each folder of the build and beside the index.
+        let mut left = Vec::new();
+        for name in [
+            INDEX,
+            IGNORED,
+            "outputs/a.json",
+            "models/a.fbx",
+            "pictures/a.png",
+            "pictures/b.jpg",
+        ] {
+            let path = place.whole.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let (_file, beside) = project::write_beside(&path, b"half")
+                .unwrap()
+                .keep()
+                .unwrap();
+            left.push(beside);
+        }
+        // What has not that very form is of somebody.
+        let mine = [
+            "outputs/.a.json.mine",
+            "outputs/.a.json.Ab12Cd.old",
+            "outputs/.a.fbx.Ab12Cd",
+            "outputs/..json.Ab12Cd",
+            "outputs/.mine",
+            "models/.A.fbx.Ab12Cd",
+            "pictures/.a.webp.Ab12Cd",
+            ".a.json.Ab12Cd",
+        ];
+        for name in mine {
+            fs::write(place.whole.join(name), "mine").unwrap();
+        }
+
+        let done = place.write(&build(&[("a", "1")])).unwrap();
+        assert_eq!(done, Written::default());
+        for path in &left {
+            assert!(!path.exists(), "{}", path.display());
+        }
+        for name in mine {
+            assert!(place.whole.join(name).exists(), "{name}");
+        }
+    }
+
+    #[test]
     fn a_gitignore_that_somebody_wrote_is_left() {
         let (_home, place) = a_project();
         let ignored = place.whole.join(IGNORED);
