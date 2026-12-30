@@ -427,5 +427,6 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   a place and a gate that opens, with its volumes, then the same gate with a leaf renamed. Their models are made by
   `Data~/make.sh`. Two are on `Data~/made/build`, which Kassets makes whole from `Data~/made/project`: a test of Kassets makes
   it again and compares, and `tools/adapters.sh` reads it. They ran in 6000.7.1f1, with the built-in pipeline and with URP 17.7; the player is built for the
-  system of the editor, Linux with Mono there, and the test is passed over without its build support. The start of an editor that
-  was killed during an export was not run, nor anything on Windows or macOS.
+  system of the editor, Linux with Mono there, and the test is passed over without its build support. The
+  editor was killed by hand on Linux at four moments of a first export of 520 outputs, and at four of a second one: each
+  time it started again, every file was as before, to the byte. Nothing was run on Windows or macOS, nor with a power cut.
