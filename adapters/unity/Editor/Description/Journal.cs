@@ -13,7 +13,7 @@ namespace Kassets
 {
     // What the files of the project were before an export touched them, so that one that is stopped is
     // put back (docs/unity.md). In Kassets/Recovery, beside Assets: a copy of each file that was there,
-    // named by its rank, and the journal, one line of JSON for each thing said:
+    // "<rank>.before", and the journal, one line of JSON for each thing said:
     //   {"kassets_recovery":1}                 the first line
     //   {"path":"Assets/a","before":STATE}     the file is about to change for the first time
     //   {"path":"Assets/a","again":true}       it is about to change once more
@@ -24,10 +24,13 @@ namespace Kassets
     {
         public const int Version = 1;
         public const string Folder = "Kassets/Recovery";
-        const string Lines = Folder + "/journal";
+        const string Lines = Folder + "/journal", Ignore = Folder + "/.gitignore";
+        const string Ignored = "*\n", BeforeEnd = ".before";
+        static readonly string First = "{\"kassets_recovery\":" + Version + "}";
         const string Nothing = "nothing", AFolder = "folder";
         const string WaysOut = "No export starts until this is settled: put the files back from Git and take " + Folder
             + " away, or take " + Folder + " away to keep what is there";
+        const string Linked = Folder + " goes through a link: what is elsewhere is neither read nor written. Put a folder in the place of the link, then export again";
         // How far from the last line of the journal the time of a file still says that the export wrote it.
         const double Seconds = 60;
 
@@ -94,7 +97,7 @@ namespace Kassets
                     var before = Directory.Exists(full) ? AFolder : Nothing;
                     if (File.Exists(full))
                     {
-                        var copy = At(root, Folder + "/" + (known.Count + 1));
+                        var copy = At(root, Copy(known.Count + 1));
                         File.Copy(full, copy, true);
                         using (var stream = new FileStream(copy, FileMode.Open, FileAccess.ReadWrite)) stream.Flush(true);
                         Hook?.Invoke("copy");
@@ -132,12 +135,18 @@ namespace Kassets
 
         void Begin()
         {
+            if (ThroughLink(root, Folder)) throw new Build.Error(Linked);
             Directory.CreateDirectory(At(root, Folder));
-            File.WriteAllText(At(root, Folder + "/.gitignore"), "*\n");
+            // In one move: a text that is cut would be taken for that of somebody, which stays.
+            if (!File.Exists(At(root, Ignore)))
+            {
+                File.WriteAllText(At(root, Copy(0)), Ignored);
+                File.Move(At(root, Copy(0)), At(root, Ignore));
+            }
             Hook?.Invoke("line");
             // Without a buffer: what the disk refused is not written again when the file is closed.
             lines = new FileStream(At(root, Lines), FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1);
-            Append("{\"kassets_recovery\":" + Version + "}");
+            Append(First);
         }
 
         void Append(string path, string what, string value)
@@ -161,6 +170,7 @@ namespace Kassets
         public static List<string> Recover(string root)
         {
             if (!Directory.Exists(At(root, Folder))) return new List<string>();
+            if (ThroughLink(root, Folder)) throw new Build.Error(Linked);
             List<Entry> entries;
             try
             {
@@ -216,7 +226,7 @@ namespace Kassets
             {
                 // The copy itself goes back, in one move: nothing is ever half written, and a disk that is
                 // full has room for it.
-                var copy = At(root, Folder + "/" + entry.Rank);
+                var copy = At(root, Copy(entry.Rank));
                 if (State(copy) != entry.Before) return "cannot be put back, its copy in " + Folder + " is not there or was changed";
                 if (now == Nothing) File.Move(copy, full);
                 else File.Replace(copy, full, null);
@@ -239,21 +249,33 @@ namespace Kassets
             return Math.Abs((File.GetLastWriteTimeUtc(full) - File.GetLastWriteTimeUtc(At(root, Lines))).TotalSeconds) <= Seconds;
         }
 
-        // The journal goes first: without it, nothing is to be put back.
+        // The journal goes first: without it, nothing is to be put back. Then only what the package made:
+        // what somebody put in the folder stays, and the folder with it.
         static void Clear(string root)
         {
             File.Delete(At(root, Lines));
             Hook?.Invoke("clear");
             try
             {
-                Directory.Delete(At(root, Folder), true);
-                var parent = Path.GetDirectoryName(At(root, Folder));
-                if (!Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent);
+                var folder = At(root, Folder);
+                foreach (var copy in Directory.GetFiles(folder).Where(IsCopy)) File.Delete(copy);
+                if (File.Exists(At(root, Ignore)) && File.ReadAllText(At(root, Ignore)) == Ignored) File.Delete(At(root, Ignore));
+                foreach (var made in new[] { folder, Path.GetDirectoryName(folder) })
+                    if (!Directory.EnumerateFileSystemEntries(made).Any()) Directory.Delete(made);
             }
             // What is left of the copies is taken away by the next recovery.
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             Hook?.Invoke("clear");
+        }
+
+        static string Copy(int rank) => Folder + "/" + rank + BeforeEnd;
+
+        static bool IsCopy(string full)
+        {
+            var name = Path.GetFileName(full);
+            return name.Length > BeforeEnd.Length && name.EndsWith(BeforeEnd, StringComparison.Ordinal)
+                && name.Take(name.Length - BeforeEnd.Length).All(c => c >= '0' && c <= '9');
         }
 
         // The journal is read as a file from elsewhere: it says what is written over and taken away.
@@ -263,7 +285,10 @@ namespace Kassets
             if (!File.Exists(At(root, Lines))) return entries;
             var bytes = File.ReadAllBytes(At(root, Lines));
             // What follows the last end of a line was cut.
-            var texts = Encoding.UTF8.GetString(bytes, 0, Array.LastIndexOf(bytes, (byte)'\n') + 1).Split('\n');
+            var whole = Array.LastIndexOf(bytes, (byte)'\n') + 1;
+            if (whole == 0 && !First.StartsWith(Encoding.UTF8.GetString(bytes), StringComparison.Ordinal))
+                throw new Build.Error(Lines + " is not what the package writes. It is left as it is. " + WaysOut);
+            var texts = Encoding.UTF8.GetString(bytes, 0, whole).Split('\n');
             var byPath = new Dictionary<string, Entry>(StringComparer.Ordinal);
             var opened = 0;
             var closing = false;
@@ -324,8 +349,13 @@ namespace Kassets
             if (steps.Length < 2 || steps[0] != "Assets" && steps[0] != "ProjectSettings" || steps.Any(s => s.Trim(' ', '.').Length == 0)
                 || path.Any(c => char.IsControl(c) || c == '\\' || c == ':'))
                 return "is no path under Assets/ or ProjectSettings/";
+            return ThroughLink(root, path) ? "goes through a link" : null;
+        }
+
+        static bool ThroughLink(string root, string path)
+        {
             var at = root;
-            foreach (var step in steps)
+            foreach (var step in path.Split('/'))
             {
                 at = Path.Combine(at, step);
                 FileAttributes attributes;
@@ -337,11 +367,11 @@ namespace Kassets
                 // Nothing is there, and nothing below it.
                 catch (Exception e) when (e is FileNotFoundException || e is DirectoryNotFoundException)
                 {
-                    return null;
+                    return false;
                 }
-                if ((attributes & FileAttributes.ReparsePoint) != 0) return "goes through a link";
+                if ((attributes & FileAttributes.ReparsePoint) != 0) return true;
             }
-            return null;
+            return false;
         }
 
         static string At(string root, string path) => Path.Combine(root, path);
