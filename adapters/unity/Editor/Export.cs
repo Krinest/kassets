@@ -546,8 +546,12 @@ namespace Kassets
                 var rotation = new Quaternion((float)node.Rotation[0], -(float)node.Rotation[1], -(float)node.Rotation[2], (float)node.Rotation[3]);
                 var scale = new Vector3((float)node.Scale[0], (float)node.Scale[1], (float)node.Scale[2]);
                 if (!Same(t.localPosition, position)) { t.localPosition = position; changed = true; }
-                var r = t.localRotation;
-                if (r.x != rotation.x || r.y != rotation.y || r.z != rotation.z || r.w != rotation.w) { t.localRotation = rotation; changed = true; }
+                // Unity makes the length of a turn 1 when it is set, which may change its last digit: what is
+                // read back is compared, never what was asked.
+                var before = t.localRotation;
+                t.localRotation = rotation;
+                var after = t.localRotation;
+                if (after.x != before.x || after.y != before.y || after.z != before.z || after.w != before.w) changed = true;
                 if (!Same(t.localScale, scale)) { t.localScale = scale; changed = true; }
             }
 
