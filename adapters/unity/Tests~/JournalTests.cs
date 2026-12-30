@@ -209,6 +209,8 @@ namespace Kassets.Tests
                 var message = Refused(root);
 
                 Check.That(message.Contains(Model + " was changed") && message.Contains("Git") && message.Contains("Kassets/Recovery"), message);
+                // Git may not have what was there before: the copy is named.
+                Check.That(message.Contains(".before is that of " + Model), message);
                 Check.Equal("the one of another branch", File.ReadAllText(Path.Combine(root, Model)), "the file");
                 Check.That(File.Exists(JournalOf(root)), "the journal stays");
                 Check.Equal(message, Refused(root), "asked again at the next start");
