@@ -362,6 +362,19 @@ namespace Kassets.Tests
         }
 
         [Test]
+        public void a_base_that_unity_gave_another_guid_is_named()
+        {
+            Export.Run(folders);
+            var meta = File.ReadAllText(Base("lamp") + ".meta");
+            File.WriteAllText(Base("lamp") + ".meta", meta.Replace(Ids.Guid("base", "parts/lamp"), "0123456789abcdef0123456789abcdef"));
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(Base("lamp")).And.Contain(".meta").And.Contain("Git"));
+        }
+
+        [Test]
         public void two_bases_are_one_again_with_the_meta_files_of_git()
         {
             Export.Run(folders);
