@@ -31,7 +31,7 @@ impl Home {
         let model = gltf(json!([{"name": "thing", "mesh": 0}]), json!({}));
         home.put("kassets.toml", "");
         home.put("chair.gltf", &model);
-        assert_eq!(home.run(&["new", "stool.luau"]).status.code(), Some(0));
+        assert_eq!(home.run(&["new", "stool.kasset"]).status.code(), Some(0));
         home
     }
 
@@ -140,7 +140,7 @@ fn a_command_on_a_file_of_a_later_version_says_to_update() {
             "shop.toml",
         ),
         (&["references", "delete", "shop.toml"], 3, "shop.toml"),
-        (&["export", "stool.luau"], 3, "stool.toml"),
+        (&["export", "stool.kasset"], 3, "stool.toml"),
         (&["trust"], 3, "trusted.toml"),
         (&["trust", "--remove"], 3, "trusted.toml"),
         // Those that list them: the rest is said.

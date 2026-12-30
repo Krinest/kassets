@@ -557,7 +557,6 @@ fn motions_of(script: &Script, opened: &Opened, noting: bool) -> Result<Vec<Moti
     Ok(facts.collect())
 }
 
-/// The folder to open for a model, and the real path of the model in it.
 /// Refuses a file that is meant to be a model and is not named so: nothing reads it as the model it was
 /// meant to be, and nothing renames it.
 pub(crate) fn not_misnamed(model: &Path) -> Result<(), Failure> {
@@ -574,6 +573,7 @@ pub(crate) fn not_misnamed(model: &Path) -> Result<(), Failure> {
     Err(Failure::usage_of(model, what))
 }
 
+/// The folder to open for a model, and the real path of the model in it.
 pub(crate) fn open(
     model: &Path,
     folder: Option<&Path>,
