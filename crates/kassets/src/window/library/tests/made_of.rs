@@ -131,6 +131,33 @@ fn made_of_lists_each_source(cx: &mut TestAppContext) {
     assert!(!bench.sees("made-of"));
 }
 
+/// One stool is as its script writes it, and another asks for the height that this script says.
+#[gpui_kit::test]
+fn two_ways_to_ask_for_one_model_are_one_source(cx: &mut TestAppContext) {
+    let more = "stool:make({ height = 0.5 }):move(3, 0, 1):named('stool_4'),\nka.part('shelf', {";
+    let (mut bench, _) = room_of(&ROOM.replace("ka.part('shelf', {", more), cx);
+    bench.click_row(0);
+    let said = bench.label("made-of-3");
+    assert_eq!(said, "stool.kasset, 2 times, 24 triangles, 48 in all");
+    assert!(!bench.sees("made-of-4"));
+
+    let [_, _, plain] = STOOLS;
+    let asking = SHELF;
+    bench.click_row(plain);
+    assert!(
+        bench.sees("part-source-all"),
+        "nothing chooses the occurrences of one source"
+    );
+    bench.click("part-source-all");
+    assert_eq!(bench.chosen_rows(), [asking, plain]);
+    // Each still says where its values come from.
+    bench.click_row(plain);
+    assert_eq!(bench.label("placed-height"), "Height, 0.50 m, as written");
+    bench.click_row(asking);
+    let given = "Height, 0.50 m, given by room.kasset";
+    assert_eq!(bench.label("placed-height"), given);
+}
+
 /// Each of its twenty boxes has a width of its own.
 const BOXES: &str = "\
 local one = ka.model({ version = 1,
