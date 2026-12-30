@@ -38,8 +38,12 @@ kassets/build/
 - **It can be lost**: it is made again from the project. Nothing is to be put in it, and it is no model of the project:
   the lists, the searches and the checks of Kassets pass over it.
 - **Nothing of others is written over or taken away.** The folder is taken when it is not there, when it is empty, or when
-  it is a build: its `.gitignore` begins as that of a build, or its `index.json` is understood. Otherwise nothing is
+  it is a build: its `.gitignore` begins with the line of a build, or its `index.json` is understood. Otherwise nothing is
   written, and the command is wrong. No link is followed, neither to the folder nor in it.
+- **The `.gitignore` is written when there is none, and never over one**: change it to keep the build in Git. Its first
+  line is to stay. Without it, the index alone says that the folder is a build: the lists, the searches and the checks
+  then show its models as others of the project, and the window sees them come. A build that is stopped has no index: such a
+  folder is then refused, until it is removed or emptied.
 - **What the build of before had and this one has not is taken away**, when its `index.json` names it: a file directly in
   `outputs/`, `models/` or `pictures/`, and nothing else, whatever the index says. A file that somebody put there stays.
 - **What is the same already is not written.** When all is, nothing is, and `index.json` keeps its date.
@@ -55,7 +59,13 @@ and those that they place, however deep. Its `id` is the key of the configuratio
 
 - **An assembly holds nothing of what it places.** It has a node there, of the kind `occurrence`, that names another
   output. Neither the parts, the shapes nor the materials of that one are in it.
+- **The values of the settings are those that the key says**: each is put on
+  [its grid](assemblies.md#the-configuration), those that a script writes too, or on the limit that is just before it.
+  Two models of one key have then one shape. An export of one model has the exact values, so its corners may be elsewhere
+  by less than a step.
 - **An output is the same wherever it is placed.** Its root is at the origin: its place is for what places it to say.
+  When the script of a model moves or turns its own root, that place is in the place of each occurrence. For one that is
+  asked for by itself, nothing holds it, and it is said: hold what is moved in a part.
 - **Two models of one key that are not the same are refused**, with where both are from: an engine would hold one for the
   other. They are two that stay in one script and whose parts have one name, or one that something else than its
   settings changes, as a value that a function around it holds. An `id` in one of them tells them apart. Two that are the
@@ -69,7 +79,8 @@ No size is below 0. Kassets puts a mirror in the shapes, always across X, and th
 place of the occurrence.
 
 - **A model that is placed in a mirror is an output of its own**: that of its shapes in the mirror, whose `id` ends with
-  `~mirrored`. What it places is in a mirror too, or no more when it was already in one.
+  `~mirrored`. What it places is in a mirror too, or no more when it was already in one. A model whose script gives its
+  own root in a mirror has its key as it gives it, and the end once it is placed in one more.
 - **When nothing tells the two apart, there is one**, without that end: each face is its own mirror, or that of another
   one, each part in it is on the middle, and no picture is worn, as a picture has a left and a right. A model with
   movements has always two.
@@ -124,7 +135,7 @@ does not make another version.
 | `outputs[].asked` | `always` for one that was asked for, `needed` for one that is there because another one places it |
 | `outputs[].needed_by` | Those that place it themselves, sorted |
 | `materials` | Those of the outputs, each once for the project, by `id` |
-| `materials[].id` | [Its identity](assemblies.md#the-identity). One that a variant changes has the name of that variant after it, `oak~worn`; when only some parts look so, that of the first of them too. That of [a sign](scripts.md#a-sign) is what is under it, and the path of its image. `~neutral` is that of what has no material, and `~coloured` that of what has only the colours of its corners |
+| `materials[].id` | [Its identity](assemblies.md#the-identity). That of a file that is placed is the path of the file from the root of the project, `~~`, and its key in that file: `parts/bench.glb~~wood`. One that a variant changes has the name of that variant after it, `oak~worn`; when only some parts look so, that of the first of them too. That of [a sign](scripts.md#a-sign) is what is under it, and the path of its image. `~neutral` is that of what has no material, and `~coloured` that of what has only the colours of its corners |
 | `materials[].color` | Red, green, blue and opacity. Each value multiplies the picture of the same role |
 | `materials[].transparency` | `opaque`, `mask` (a point is there when its opacity is at least `cutoff`) or `blend` |
 | `materials[].maps` | The pictures, by `id`, or `null`. `color` has the opacity in its alpha. `orm` has the occlusion in red, the roughness in green and the metal in blue |
@@ -132,6 +143,7 @@ does not make another version.
 | `pictures[].content` | The SHA-256 of its bytes |
 | `pictures[].holds` | `color`, `normal` (towards +Y, as in glTF) or `data`: only a colour is read as one |
 
+- **A picture is a PNG or a JPEG**, as its extension says. Any other, as a TGA or a WebP, is made a PNG.
 - **A picture keeps its name when what it holds changes.** One that a script names, and that is used as it is, goes by its
   path from the root of the project, with `~as_normal` or `~as_data` when it holds that. One that is made of others, or
   that a file holds, goes by the material that wears it and what it is there: `oak~orm`. When two of these are the same,
@@ -194,6 +206,6 @@ before. No file has a date, nor a path of the machine.
 
 ## What is lost
 
-It is said, a sentence each: the [layers](changes.md), the light that goes through a material, a strength of bumps or of
+It is said, a sentence each: the place of a root that is asked for by itself, the [layers](changes.md), the light that goes through a material, a strength of bumps or of
 occlusion that is not whole, a picture that is not repeated past its edges, [the one picture](one-picture.md) of a
 script and its numbers for the engine.
