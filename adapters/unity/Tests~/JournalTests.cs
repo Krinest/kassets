@@ -391,6 +391,95 @@ namespace Kassets.Tests
             });
         }
 
+        // The folder may be there before the package: what somebody put in it stays, and stops no export.
+        public static void what_somebody_put_in_the_folder_of_the_recovery_stays()
+        {
+            With(root =>
+            {
+                foreach (var file in new[] { ".gitignore", "notes.txt", "1", "one.before", "old/1.before" })
+                {
+                    var full = Path.Combine(root, "Kassets", "Recovery", file);
+                    Directory.CreateDirectory(Path.GetDirectoryName(full));
+                    File.WriteAllText(full, "somebody's " + file);
+                }
+                var before = All(root);
+                var somebodys = All(Path.Combine(root, "Kassets"));
+
+                Journal.Recover(root);
+                Check.Equal(before, All(root), "a recovery without a journal");
+
+                Leave(root);
+                Journal.Recover(root);
+                Check.Equal(before, All(root), "an export that is put back");
+
+                var journal = new Journal(root);
+                journal.Run(() => Work(root, journal));
+                Check.That(All(root).Contains("the second model"), "the export goes to its end");
+                Check.Equal(somebodys, All(Path.Combine(root, "Kassets")), "an export that ends well");
+            });
+        }
+
+        // The recovery was stopped after it took the journal away.
+        public static void what_is_left_without_its_journal_is_taken_away()
+        {
+            With(root =>
+            {
+                var before = All(root);
+                var folder = Path.Combine(root, "Kassets", "Recovery");
+                Directory.CreateDirectory(folder);
+                foreach (var copy in new[] { "0.before", "1.before", "12.before" }) File.WriteAllText(Path.Combine(folder, copy), "a copy");
+                File.WriteAllText(Path.Combine(folder, ".gitignore"), "*\n");
+
+                Journal.Recover(root);
+
+                Check.Equal(before, All(root), "the project");
+            });
+        }
+
+        public static void a_folder_of_the_recovery_that_is_a_link_is_refused()
+        {
+            foreach (var link in new[] { "Kassets", "Kassets/Recovery" })
+                With(root =>
+                {
+                    var elsewhere = Path.Combine(root, "elsewhere");
+                    Write(elsewhere, "{\"kassets_recovery\":1}\n");
+                    File.WriteAllText(Path.Combine(elsewhere, "Kassets", "Recovery", "1.before"), "somebody's");
+                    if (link != "Kassets") Directory.CreateDirectory(Path.Combine(root, "Kassets"));
+                    Directory.CreateSymbolicLink(Path.Combine(root, link), Path.Combine(elsewhere, link));
+                    var before = All(root);
+
+                    Check.That(Refused(root).Contains("goes through a link"), link + ": the recovery");
+                    Check.Equal(before, All(root), link + ": nothing is taken away");
+
+                    File.Delete(JournalOf(elsewhere));
+                    before = All(root);
+                    try
+                    {
+                        using (var journal = new Journal(root)) journal.Before(Model);
+                    }
+                    catch (Build.Error e)
+                    {
+                        Check.That(e.Message.Contains("goes through a link"), e.Message);
+                        Check.Equal(before, All(root), link + ": nothing is written");
+                        return;
+                    }
+                    throw new Exception(link + ": a journal was made through the link");
+                });
+        }
+
+        // A first line that is cut is the start of the one that the package writes.
+        public static void a_file_of_somebody_named_as_the_journal_is_left()
+        {
+            With(root =>
+            {
+                Write(root, "notes without the end of a line");
+                var before = All(root);
+
+                Check.That(Refused(root).Contains("Kassets/Recovery/journal"), "it is named");
+                Check.Equal(before, All(root), "the file");
+            });
+        }
+
         static void Write(string root, string text)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(JournalOf(root)));
