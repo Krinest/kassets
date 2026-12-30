@@ -234,6 +234,23 @@ namespace Kassets.Tests
             });
         }
 
+        // Two files that another program holds: the names are said all the same.
+        public static void a_file_that_cannot_be_read_is_named_as_not_put_back()
+        {
+            With(root =>
+            {
+                Leave(root);
+                using (new FileStream(Path.Combine(root, Base), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                using (new FileStream(Path.Combine(root, Model), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    var message = Refused(root);
+
+                    Check.That(message.Contains(Base + " cannot be"), message);
+                    Check.That(message.Contains("not put back yet: " + Model + ".meta, " + Model + ", "), message);
+                }
+            });
+        }
+
         public static void a_folder_that_holds_something_else_is_not_taken_away()
         {
             With(root =>
