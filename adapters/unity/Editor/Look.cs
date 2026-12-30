@@ -43,6 +43,10 @@ namespace Kassets
             {
                 look.Float("_Surface", blend ? 1 : 0);
                 look.Float("_Blend", 0);
+                // With it, URP writes _SrcBlend and _ALPHAPREMULTIPLY_ON again in its own way each time it
+                // reads a transparent material (BaseShaderGUI.SetupMaterialBlendModeInternal).
+                look.Float("_BlendModePreserveSpecular", 0);
+                look.Keyword("_ALPHAPREMULTIPLY_ON", false);
                 look.Float("_AlphaClip", mask ? 1 : 0);
                 look.Float("_SrcBlend", blend ? (float)BlendMode.SrcAlpha : (float)BlendMode.One);
                 look.Float("_DstBlend", blend ? (float)BlendMode.OneMinusSrcAlpha : (float)BlendMode.Zero);
