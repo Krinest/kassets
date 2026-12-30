@@ -244,6 +244,8 @@ pub struct Making {
     pub settings: Rc<[Rc<Setting>]>,
     /// What its script says it is. None for a file, and for a script that says nothing.
     pub kind: Option<ModelKind>,
+    /// Whether its script says that it is of use alone, though others place it.
+    pub standalone: bool,
     /// None for a file, whose part Kassets makes.
     pub make: Option<Function>,
     pub home: Rc<Home>,
