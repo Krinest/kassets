@@ -110,7 +110,7 @@ pub(crate) fn document(
 ) -> Result<Document, WriteError> {
     let mut tree = Tree::of(model, folder, volumes)?;
     // After all the others: they are numbered as without them.
-    let animations = clips::animations(&clips[..0], model, &tree.numbers, &mut tree.last)?;
+    let animations = clips::animations(clips, model, &tree.numbers, &mut tree.last)?;
     let beside = tree.beside();
     let mut lost = tree.images.lost;
     let mut surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);

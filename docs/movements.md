@@ -9,7 +9,7 @@ what waits.
 Of it are built: the declaration, the noting with its checks, [`ka inspect`](cli.md#inspect),
 [`ka validate`](cli.md#validate), [what plays a moment](#a-moment-without-the-script) on the card, [the
 window](window.md#the-movements), which plays them and shows them under a hand on their setting, [the clips of a
-GLB](#the-clips-of-an-export) and [a moment drawn](#on-the-command-line) by `ka render`.
+GLB and of an FBX](#the-clips-of-an-export) and [a moment drawn](#on-the-command-line) by `ka render`.
 
 | Question | Answer |
 |---|---|
@@ -19,7 +19,7 @@ GLB](#the-clips-of-an-export) and [a moment drawn](#on-the-command-line) by `ka 
 | How it is noted | [The script is run](#how-the-places-are-noted) at even values, then where a straight line between two moments leaves the way of a part by more than 1 mm |
 | What is noted | The moments in seconds, and for each part that moves its place relative to what holds it: move, turn, size |
 | Who reads a moment | One function, `Noted::at`, for the window, the command line and the exports |
-| Where it is written | [In the GLB](#the-clips-of-an-export), an animation under its name, when the script says `clips = "file"`. Nowhere without it |
+| Where it is written | [In the GLB or the FBX](#the-clips-of-an-export), an animation under its name, when the script says `clips = "file"`. Nowhere without it |
 | What it costs | Some twenty runs of the script for a hinge, more for a crank. Only when it is asked |
 
 ## How it is written
@@ -145,25 +145,39 @@ is a mistake of the table of the functions, as any other.
 ```text
 $ ka export door.luau
 door.glb: written, kassets/exports/door-3f2a.toml says it
-its movements are not written: clips = "file" in ka.model writes them in a GLB
+its movements are not written: clips = "file" in ka.model writes them in the file
 ```
 
 - **In a GLB**: one animation for each movement, under its name, in the order of the script. The keys are the noted
   moments, `LINEAR`: a straight line between two of them, and a turn by the shortest way, as `Noted::at` reads them.
   A channel is written only for what changes, by more than a millionth, a translation, a rotation, or a scale; the
   channels of one movement share their list of times. The same script gives the same bytes.
-- **The model in the file is at rest**, as without clips: the nodes that move say their places as a move, a turn and a
-  size, which glTF asks of them, and give the same model. A clip starts where its movement starts.
-- **What is exported is what is played**: the clip read again and `Noted::at` give the same place at any time, to
-  1e-5 in each number of its matrix, a hundredth of a millimetre for a part a few metres away: what an `f32` and a
-  turn by the shortest way allow.
+- **In an FBX**: one animation stack for each movement, under its name, in the order of the script, with one layer.
+  Its start is 0 and its end the length of the movement, exact in the ticks of an FBX, as each key is. A part has a
+  curve node for its move, its turn or its size when one of them is anywhere other than where the file has it at rest,
+  and three curves in it, along X, Y and Z, of straight lines between their keys. All the curves of a movement share
+  their keys. The other objects of the file, and their numbers, are those of a file without clips.
+- **A turn in an FBX is three angles**, around X, then Y, then Z, in degrees, and a straight line between two keys of
+  angles is not the shortest way of a turn. The keys are the noted moments, and more between two of them where a
+  corner of the box of a part, or its pivot for one that shows nothing, would be more than **0.1 mm** away from where
+  `Noted::at` puts it, in the space of the model, held parts too: a tenth of what the noting allows, looked at in eight
+  even steps between two keys. A part that turns around X, Y or Z alone, as most hinges and wheels do, needs no more
+  than the moments; a turn on three axes some more. The angles of a key go on from those of the key before, by whole turns too: a wheel that turns three times goes to
+  1080 degrees, and nothing flips by half a turn near a quarter turn around Y, where only the angle around Z is kept
+  from the key before. More than 100,000 keys refuse the movement, with a sentence: it is never written with turns that
+  are not its own.
+- **The model in the file is at rest**, as without clips. In a GLB, the nodes that move say their places as a move, a
+  turn and a size, which glTF asks of them, and give the same model; in an FBX, nothing of the model changes, to the
+  byte. A clip starts where its movement starts.
+- **What is exported is what is played**: the clip of a GLB read again and `Noted::at` give the same place at any
+  time, to 1e-5 in each number of its matrix, a hundredth of a millimetre for a part a few metres away: what an `f32`
+  and a turn by the shortest way allow. In an FBX, to the 0.1 mm above.
 - **A clip moves the node that is written**: a part that a variant hides is not there, and neither is its track; the
   meshes of [one picture](one-picture.md) and two parts of one name move as the others.
 - The settings of the export count: `--set`, `--variant`, `--detail`, `--all`, and the model as it is asked is the rest
   that each clip moves from. `clips` is in the text of the script: the record of the export says it already.
 - **A movement that is refused refuses the export**, with its sentence, `motion_refused`, and the code 1: nothing is
   written, and a file of before stays whole.
-- **An FBX is written without them** for now, and it is said in one line.
 - **An assembly does not write the movements of what it places**, and says how many are left out, once for each
   model.
 
@@ -206,7 +220,6 @@ the byte.
 
 ## What waits
 
-- **The clips of an FBX**, from the same noted places.
 - A material that changes on the way, as a lamp that flashes while a gate opens: it is refused, and stays out of a
   movement, as the issue says.
 

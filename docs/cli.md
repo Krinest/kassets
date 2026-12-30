@@ -926,9 +926,9 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
   part that the variant says and that the model does not have any more is one too.
 - A [zone](zones.md#how-it-is-written-in-a-file) is an object of its name inside the one it is on, with its own material. Its soft edge
   is lost, and it is said.
-- [The movements](movements.md#the-clips-of-an-export) of a script that says `clips = "file"` are the animations of a GLB,
-  each under its name: they are noted first, and one that is refused writes nothing. Without the word, the file is the
-  same as without movements, and a line of the text says it. An FBX is written without them, and it is said.
+- [The movements](movements.md#the-clips-of-an-export) of a script that says `clips = "file"` are the animations of a GLB
+  or of an FBX, each under its name: they are noted first, and one that is refused writes nothing. Without the word, the
+  file is the same as without movements, and a line of the text says it.
 
 **`--all` writes again the exports of the project that are out of date**, each with its variant, its settings and
 its detail. The project is the one that `--folder`, or the current folder, is in.
