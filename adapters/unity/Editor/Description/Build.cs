@@ -78,11 +78,14 @@ namespace Kassets
             var build = new Build { Folder = folder };
             var root = Object(Parse(index), "index.json");
             CheckVersion(root, "index.json");
+            var outputs = new HashSet<string>();
+            var materials = new HashSet<string>();
+            var pictures = new HashSet<string>();
             foreach (var o in List(root, "outputs", "index.json"))
             {
                 var entry = Object(o, "index.json: an output");
                 var output = new Output { Id = Text(entry, "id", "index.json: an output"), File = Text(entry, "file", "index.json: an output") };
-                if (build.Outputs.Any(x => x.Id == output.Id)) throw new Error("index.json: the output \"" + output.Id + "\" is given twice");
+                if (!outputs.Add(output.Id)) throw new Error("index.json: the output \"" + output.Id + "\" is given twice");
                 CheckFile(folder, output.File, "index.json: the output \"" + output.Id + "\"", ".json");
                 build.Outputs.Add(output);
             }
@@ -90,7 +93,7 @@ namespace Kassets
             {
                 var e = Object(m, "index.json: a material");
                 var where = "index.json: the material \"" + Text(e, "id", "index.json: a material") + "\"";
-                if (build.Materials.Any(x => x.Id == Text(e, "id", where))) throw new Error(where + " is given twice");
+                if (!materials.Add(Text(e, "id", where))) throw new Error(where + " is given twice");
                 var maps = e.TryGetValue("maps", out var mapsValue) && mapsValue != null ? Object(mapsValue, where + ", its maps") : new Dictionary<string, object>();
                 build.Materials.Add(new MaterialEntry
                 {
@@ -115,29 +118,29 @@ namespace Kassets
                 var picture = new Picture { Id = Text(e, "id", where), File = Text(e, "file", where), Holds = Text(e, "holds", where) };
                 if (picture.Holds != "color" && picture.Holds != "normal" && picture.Holds != "data")
                     throw new Error(where + ": it holds \"" + picture.Holds + "\", which is none of color, normal and data");
-                if (build.Pictures.Any(x => x.Id == picture.Id)) throw new Error(where + " is given twice");
+                if (!pictures.Add(picture.Id)) throw new Error(where + " is given twice");
                 CheckFile(folder, picture.File, where, ".png", ".jpg", ".jpeg");
                 build.Pictures.Add(picture);
             }
             foreach (var m in build.Materials)
                 foreach (var map in new[] { m.ColorMap, m.NormalMap, m.EmissiveMap })
-                    if (map != null && build.Pictures.All(p => p.Id != map))
+                    if (map != null && !pictures.Contains(map))
                         throw new Error("index.json: the material \"" + m.Id + "\" uses the picture \"" + map + "\", which is not in the build");
             var seen = new HashSet<string>();
             foreach (var output in build.Outputs)
             {
-                ReadOutput(build, output);
+                ReadOutput(build, output, materials);
                 foreach (var node in output.Nodes.Where(n => n.Output != null))
                     if (!seen.Contains(node.Output))
                         throw new Error(output.File + ": \"" + node.Id + "\" places \"" + node.Output + "\", which "
                             + (node.Output == output.Id ? "is its own output"
-                                : build.Outputs.Any(o => o.Id == node.Output) ? "comes after it in index.json" : "is not in the build"));
+                                : outputs.Contains(node.Output) ? "comes after it in index.json" : "is not in the build"));
                 seen.Add(output.Id);
             }
             return build;
         }
 
-        static void ReadOutput(Build build, Output output)
+        static void ReadOutput(Build build, Output output, HashSet<string> materials)
         {
             var where = output.File;
             var root = Object(Parse(Path.Combine(build.Folder, output.File)), where);
@@ -149,6 +152,7 @@ namespace Kassets
             if (output.Model != null) CheckFile(build.Folder, output.Model, where + ": the model", ".fbx");
             var nodes = List(root, "nodes", where);
             if (nodes.Count > MaxNodes) throw new Error(where + ": more than " + MaxNodes + " nodes");
+            var byId = new Dictionary<string, Node>();
             foreach (var n in nodes)
             {
                 var e = Object(n, where + ": a node");
@@ -176,7 +180,7 @@ namespace Kassets
                             node.MeshNode = Text(m, "node", at + ", its mesh");
                             node.Materials = List(m, "materials", at + ", its mesh").Select(x => x as string ?? throw new Error(at + ": a material of its mesh is not a text")).ToList();
                             foreach (var material in node.Materials)
-                                if (build.Materials.All(x => x.Id != material))
+                                if (!materials.Contains(material))
                                     throw new Error(at + ": the material \"" + material + "\" is not in index.json");
                             if (output.Model == null) throw new Error(at + ": it has a mesh, and the output has no model");
                         }
@@ -190,7 +194,8 @@ namespace Kassets
                     default:
                         throw new Error(at + ": its kind \"" + node.Kind + "\" is none of part, point, volume and occurrence");
                 }
-                if (output.Nodes.Any(x => x.Id == node.Id)) throw new Error(at + ": the id is given twice");
+                if (byId.ContainsKey(node.Id)) throw new Error(at + ": the id is given twice");
+                byId[node.Id] = node;
                 output.Nodes.Add(node);
             }
             var roots = output.Nodes.Where(x => x.Parent == null).ToList();
@@ -198,12 +203,12 @@ namespace Kassets
             if (roots[0].Kind != "part") throw new Error(where + ": the root is a " + roots[0].Kind + ", not a part");
             if (roots[0].Id != "") throw new Error(where + ": the id of the root is \"" + roots[0].Id + "\", it is always empty");
             foreach (var node in output.Nodes.Where(x => x.Parent != null))
-                if (output.Nodes.All(x => x.Id != node.Parent))
+                if (!byId.ContainsKey(node.Parent))
                     throw new Error(where + ": the parent \"" + node.Parent + "\" of \"" + node.Id + "\" is not there");
             if (output.Ordered().Count() != output.Nodes.Count)
                 throw new Error(where + ": some nodes are not under the root");
             foreach (var node in output.Nodes.Where(x => x.Parent != null))
-                if (output.Nodes.Single(x => x.Id == node.Parent).Kind == "occurrence")
+                if (byId[node.Parent].Kind == "occurrence")
                     throw new Error(where + ": \"" + node.Id + "\" is under an occurrence, which holds nothing of this output");
         }
 

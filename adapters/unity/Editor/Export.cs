@@ -469,10 +469,10 @@ namespace Kassets
                     changed = true;
                 }
                 // The children in the order of the description, after what the project added.
-                foreach (var parent in output.Nodes)
+                foreach (var siblings in output.Nodes.Where(n => n.Parent != null).GroupBy(n => n.Parent))
                 {
-                    var children = output.Nodes.Where(n => n.Parent == parent.Id).Select(n => found[n.Id].transform).ToList();
-                    var first = children.Count == 0 ? 0 : children.Min(c => c.GetSiblingIndex());
+                    var children = siblings.Select(n => found[n.Id].transform).ToList();
+                    var first = children.Min(c => c.GetSiblingIndex());
                     for (var i = 0; i < children.Count; i++)
                         if (children[i].GetSiblingIndex() != first + i) { children[i].SetSiblingIndex(first + i); changed = true; }
                 }
