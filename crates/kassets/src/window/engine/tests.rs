@@ -435,6 +435,15 @@ fn a_word_that_cannot_be_said_says_why() {
 }
 
 #[test]
+fn a_file_that_is_missing_from_the_build_is_said() {
+    let mut plan = written(yards());
+    plan.damaged = vec!["pictures/oak.png".into()];
+    let said = "8 the same, 1 file of the build missing or damaged";
+    assert_eq!((summary(&plan).as_str(), plan.is_same()), (said, false));
+    assert!(written(plan).is_same());
+}
+
+#[test]
 fn what_changed_or_is_lost_beside_the_outputs_is_said() {
     let mut plan = written(yards());
     plan.worn = vec!["oak".into()];

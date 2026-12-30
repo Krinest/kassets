@@ -1536,11 +1536,12 @@ With `--all --plan`, what the text says, and more. Nothing in it is cut:
 | `outputs[].asked` | Why it is there: `always`, or `needed` when it is because others place it |
 | `outputs[].placed_by` | The names of these, when it is `needed` |
 | `outputs[].needed_by` | The identities of all that places it, sorted |
-| `outputs[].state` | `new`, `changed` or `same` |
+| `outputs[].state` | `new`, `changed` or `same`. One whose file is in `damaged` is `changed` |
 | `stopped` | Those that are never made and are needed, by what is made or by another one that is stopped: when there is one, nothing would be written. `id`, `name`, `source`, `variant`, `needed_by` (`id`, `name` and `source` of each) and `settle`, the command that lets it be made, as it is typed in a shell from the current folder |
 | `shared` | Outputs that part, or that become one: `before` and `now`, their identities, and `who`, pairs of what places one and of the output that it now gets |
 | `gone` | The identities of the outputs of the last build that nobody asks for any more. Empty when no model is asked for: that build stays |
 | `worn` | The identities of its materials and of its pictures that are not the same any more |
+| `damaged` | Its files that would be the same, and that are missing or have another size, from `folder` |
 | `left` | The models and the variants that are not made: `id`, `name`, `source`, `variant`, `wanted` and `needed_by` (`id`, `name` and `source` of what places it and is not made because of what is stopped; empty when nothing does) |
 | `settle` | When no model is asked for, a command that asks for one. `null` otherwise, and when no script may be |
 

@@ -869,6 +869,158 @@ end }})
 }
 
 #[test]
+fn a_model_in_the_place_of_another_one_of_its_script_does_not_part() {
+    // A script and the helper that has its name: both models have the path `yard`, and the second its part.
+    let helper = "\
+local M = {}
+M.post = ka.model({ version = 1, make = function()
+	return ka.part('post', { ka.box(1, 2, 1) })
+end })
+return M
+";
+    let red = "version = 1\nname = \"Red\"\nmodel = \"yard.kasset\"\n\n\
+               [[change]]\non = \"model\"\ntint = \"#aa0000\"\n";
+    let whole = |name: &str, given: &str| placing(name, &[("bar", "yard.kasset", given)]);
+    let post = |name: &str| {
+        let placed = placing(name, &[("bar", "yard", "")]);
+        placed.replace("require(\"./yard\")", "require(\"./yard\").post")
+    };
+    let workshop = Workshop::with(&[
+        ("yard.kasset", &part("yard", "long", "4")),
+        ("yard.luau", helper),
+        ("kassets/variants/red.toml", red),
+        ("gate.kasset", &post("gate")),
+        ("hut.kasset", &post("hut")),
+    ]);
+    workshop.says("gate.kasset", "always");
+    workshop.says("hut.kasset", "always");
+    workshop.builds();
+
+    // The post stays in the hut, and the gate has the model of the script in its place.
+    workshop.put("gate.kasset", whole("gate", ""));
+    let plan = workshop.plan(0);
+    assert_eq!(of(&plan["outputs"], "yard")["state"], "new");
+    assert_eq!(of(&plan["outputs"], "yard:post")["state"], "same");
+    assert_eq!(plan["shared"], json!([]));
+
+    // The other way round.
+    workshop.put("hut.kasset", whole("hut", ""));
+    workshop.builds();
+    workshop.put("gate.kasset", post("gate"));
+    let plan = workshop.plan(0);
+    assert_eq!(of(&plan["outputs"], "yard:post")["state"], "new");
+    assert_eq!(plan["shared"], json!([]));
+
+    // The same model with another look does part.
+    workshop.put("gate.kasset", whole("gate", "{}, { variant = 'red' }"));
+    let parted = json!([{
+        "before": ["yard"],
+        "now": ["yard", "yard~red"],
+        "who": [["gate", "yard~red"], ["hut", "yard"]],
+    }]);
+    assert_eq!(workshop.plan(0)["shared"], parted);
+}
+
+/// A yard that places a lamp and a crate that wears a picture, with its build.
+fn a_built_yard() -> Workshop {
+    let crated = "\
+local oak = ka.material('oak', { texture = { color = './oak.png' }, pattern = 0.5 })
+return ka.model({ version = 1, make = function()
+	return ka.part('crate', { ka.box(1, 1, 1):paint(oak) })
+end })
+";
+    let yard = placing(
+        "yard",
+        &[
+            ("lamp", "parts/lamp.kasset", ""),
+            ("crate", "parts/crate.kasset", ""),
+        ],
+    );
+    let workshop = Workshop::with(&[
+        ("yard.kasset", &yard),
+        ("parts/lamp.kasset", &part("lamp", "high", "3")),
+        ("parts/crate.kasset", crated),
+    ]);
+    let mut oak = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(4, 4, image::Rgb([150, 100, 50]))
+        .write_to(&mut oak, image::ImageFormat::Png)
+        .unwrap();
+    workshop.put("parts/oak.png", oak.into_inner());
+    workshop.says("yard.kasset", "always");
+    workshop.builds();
+    assert_eq!(workshop.plan(0)["is_same"], true);
+    workshop
+}
+
+/// The plan says that these files are written again, and these outputs alone with them. The build writes
+/// them as they were, and `written` in all.
+#[track_caller]
+fn is_written_again(workshop: &Workshop, damaged: &[&str], outputs: &[&str], written: &[&str]) {
+    let plan = workshop.plan(0);
+    assert_eq!(plan["damaged"], json!(damaged));
+    let states = plan["outputs"].as_array().unwrap().iter();
+    let changed = states.filter(|it| it["state"] != "same");
+    let changed: Vec<&str> = changed.map(|it| it["id"].as_str().unwrap()).collect();
+    assert_eq!(changed, outputs);
+    assert_eq!(plan["is_same"], false);
+    assert_eq!(plan["is_to_write"], true);
+    let said = text(&workshop.run(&["export", "--all", "--plan"]).stdout);
+    let why = format!(
+        "missing from the build, or of another size: {}\n",
+        damaged.join(", ")
+    );
+    assert!(said.contains(&why), "{said}");
+    assert!(!said.contains("only what the index says"), "{said}");
+    assert_eq!(workshop.builds()["written"], json!(written));
+    let plan = workshop.plan(0);
+    assert_eq!(plan["damaged"], json!([]));
+    assert_eq!(plan["is_same"], true);
+}
+
+#[test]
+fn a_file_that_is_missing_from_the_build_is_written_again() {
+    let workshop = a_built_yard();
+    let file = |name: &str| workshop.at(BUILD).join(name);
+    let model = "models/parts.lamp.fbx";
+    let before = fs::read(file(model)).unwrap();
+    fs::remove_file(file(model)).unwrap();
+    is_written_again(&workshop, &[model], &["parts/lamp"], &[model, "index.json"]);
+    assert!(fs::read(file(model)).unwrap() == before);
+
+    let described = "outputs/yard.json";
+    fs::remove_file(file(described)).unwrap();
+    is_written_again(
+        &workshop,
+        &[described],
+        &["yard"],
+        &[described, "index.json"],
+    );
+}
+
+#[test]
+fn a_file_of_the_build_that_has_another_size_is_written_again() {
+    let workshop = a_built_yard();
+    let model = "models/parts.lamp.fbx";
+    let path = workshop.at(BUILD).join(model);
+    let before = fs::read(&path).unwrap();
+    fs::write(&path, &before[..before.len() / 2]).unwrap();
+    is_written_again(&workshop, &[model], &["parts/lamp"], &[model, "index.json"]);
+    assert!(fs::read(&path).unwrap() == before);
+}
+
+#[test]
+fn a_file_of_no_output_that_is_missing_from_the_build_is_written_again() {
+    let workshop = a_built_yard();
+    // The crate that wears the picture holds nothing of it: it is the same.
+    let picture = "pictures/parts.oak.png";
+    fs::remove_file(workshop.at(BUILD).join(picture)).unwrap();
+    is_written_again(&workshop, &[picture], &[], &[picture, "index.json"]);
+    let ignored = ".gitignore";
+    fs::remove_file(workshop.at(BUILD).join(ignored)).unwrap();
+    is_written_again(&workshop, &[ignored], &[], &[ignored]);
+}
+
+#[test]
 fn a_path_that_is_written_in_another_form_is_refused_with_the_right_one() {
     let workshop = Workshop::with(&[("lamp.kasset", &part("lamp", "high", "3"))]);
     for (line, right) in [

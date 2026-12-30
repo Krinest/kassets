@@ -69,14 +69,17 @@ kassets/build: 1 new, 1 changed, 2 the same, 1 not asked for any more
 - **New, changed or the same** is told by `content`, in the `index.json` of the last build. It is so of what the
   output holds itself: a yard is the same when the lamp that it places has changed. After a build that was stopped, what
   it names is changed, as its files may be of two builds. With no index, or one of another version, all is new.
+- **A file that is missing from the build, or that has another size, is said**, and is written again: its output is
+  changed then. A picture and the `.gitignore` are of no output, and are said alone. The plan reads none of them: one
+  that was changed and kept its size is not known there, and the build, which compares them all, writes it again.
 - **The materials and the pictures that changed are said apart**: an output that wears a picture is the same when
   that picture is painted again, and the build still writes it.
 - **When only what the index says of the outputs changed, it is said too**: a lamp that a yard places, and that is now
   always made, is the same, and the build still writes `index.json`. So it is after another version of Kassets.
 - **Two that shared an output and part, or two that become one, are said, with who goes where.** What places them is
-  followed by its nodes, which keep their identities, against the descriptions of the last build. Another model in the
-  place of the first is none of these, even when one script holds the two. After a build that was stopped, nothing is
-  said of it.
+  followed by its nodes, which keep their identities, against the descriptions of the last build. Two are of one model
+  when their `id` is the same before `~` and `#`: another model in the place of the first is none of these, even when one
+  script holds the two. After a build that was stopped, nothing is said of it.
 - **What nobody asks for any more is said**: it leaves the build. An adapter never takes its files away by itself. When
   no model at all is asked for, nothing leaves: the build is refused.
 - What is not made is at the end, by the identity that its path gives: its script may write another one. Its reason is

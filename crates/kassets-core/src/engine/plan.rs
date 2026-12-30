@@ -8,7 +8,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::disk::{Before, looks_of};
+use super::disk::{Before, IGNORED, LooksOf, looks_of};
 use super::{Build, EngineError, Output, Place};
 use crate::changes::text::TextError;
 use crate::folder::FolderError;
@@ -62,6 +62,7 @@ pub enum Why {
 #[serde(rename_all = "snake_case")]
 pub enum State {
     New,
+    /// What it holds is another one, or a file of it is among the [damaged](Plan::damaged).
     Changed,
     Same,
 }
@@ -146,6 +147,9 @@ pub struct Plan {
     /// The materials and the pictures of the last build that are not the same any more. An output that
     /// wears one may be the same.
     pub worn: Vec<String>,
+    /// The files that the last build wrote, that would be the same, and that are not there any more or have
+    /// another size, from its folder. One that was changed and kept its size is not known: none is read.
+    pub damaged: Vec<String>,
     /// What the build does not say as the models do, one sentence each.
     pub lost: Vec<String>,
     /// Whether the index of the last build is the one that this build would write, to the byte.
@@ -155,7 +159,7 @@ pub struct Plan {
 impl Plan {
     /// Whether the last build is already what is asked for.
     pub fn is_same(&self) -> bool {
-        self.stopped.is_empty() && self.is_index_same
+        self.stopped.is_empty() && self.is_index_same && self.damaged.is_empty()
     }
 
     /// Whether no model is asked for. The build of before stays then.
@@ -174,6 +178,7 @@ impl Plan {
         self.is_to_write()
             && self.gone.is_empty()
             && self.worn.is_empty()
+            && self.damaged.is_empty()
             && self.outputs.iter().all(is_same)
     }
 }
@@ -491,7 +496,17 @@ impl Plan {
             };
             let state = match before.outputs.get(&output.id) {
                 None => State::New,
-                Some(was) if before.is_whole && was.content == output.content => State::Same,
+                Some(was) if before.is_whole && was.content == output.content => {
+                    let files = [Some(&output.file), output.model.as_ref()];
+                    let files = files.into_iter().flatten();
+                    let damaged = files.filter(|it| !place.has_size_of(build, it));
+                    let known = plan.damaged.len();
+                    plan.damaged.extend(damaged.cloned());
+                    match plan.damaged.len() == known {
+                        true => State::Same,
+                        false => State::Changed,
+                    }
+                }
                 Some(_) => State::Changed,
             };
             plan.outputs.push(Planned {
@@ -517,8 +532,22 @@ impl Plan {
             .iter()
             .filter(|id| !ranks.contains_key(id.as_str()));
         plan.gone = gone.cloned().collect();
-        plan.worn = worn(&before, build);
-        plan.shared = shared(place, &before, outputs, &ranks);
+        // After one that was stopped, nobody can tell.
+        if before.is_whole {
+            let looks = looks_in(build);
+            plan.worn = worn(&before, &looks);
+            let pictures = looks.iter().filter(|(look, said)| {
+                look.0 == "pictures" && before.looks.get(*look) == Some(*said)
+            });
+            let pictures = pictures.filter_map(|(_, said)| said["file"].as_str());
+            let damaged = pictures.filter(|it| !place.has_size_of(build, it));
+            plan.damaged.extend(damaged.map(str::to_owned));
+            if !place.has_ignored() {
+                plan.damaged.push(IGNORED.to_owned());
+            }
+            plan.damaged.sort();
+        }
+        plan.shared = shared(place, &before, outputs);
         Ok(plan)
     }
 }
@@ -533,16 +562,16 @@ impl Needer {
     }
 }
 
-/// The materials and the pictures that were in the last build, and that are others now. After one that was
-/// stopped, nobody can tell.
-fn worn(before: &Before, build: &Build) -> Vec<String> {
-    if !before.is_whole || before.looks.is_empty() {
-        return Vec::new();
+/// The materials and the pictures of a build.
+fn looks_in(build: &Build) -> LooksOf {
+    match serde_json::from_slice(&build.index) {
+        Ok(Value::Object(index)) => looks_of(&index),
+        _ => LooksOf::new(),
     }
-    let Ok(Value::Object(index)) = serde_json::from_slice(&build.index) else {
-        return Vec::new();
-    };
-    let now = looks_of(&index);
+}
+
+/// The materials and the pictures that were in the last build, and that are others now.
+fn worn(before: &Before, now: &LooksOf) -> Vec<String> {
     let changed = now.iter().filter(|(look, said)| {
         let was = before.looks.get(*look);
         was.is_some_and(|was| was != *said)
@@ -557,18 +586,12 @@ type Goes<'a> = BTreeMap<&'a str, BTreeMap<&'a str, BTreeSet<&'a str>>>;
 /// The outputs of the last build that are now several, or that are now one. What places them is followed by
 /// its nodes, which keep their identities. After a build that was stopped, its descriptions may be of two
 /// builds: nothing is said.
-fn shared(
-    place: &Place,
-    before: &Before,
-    outputs: &[Output],
-    ranks: &HashMap<&str, usize>,
-) -> Vec<Shared> {
+fn shared(place: &Place, before: &Before, outputs: &[Output]) -> Vec<Shared> {
     if !before.is_whole {
         return Vec::new();
     }
     // From an output of before to those of now, and back.
     let (mut parted, mut joined): (Goes, Goes) = (Goes::new(), Goes::new());
-    let mut sources: HashMap<&str, Option<Value>> = HashMap::new();
     for output in outputs {
         let id = output.id.as_str();
         let Some(was) = before.outputs.get(id) else {
@@ -597,21 +620,11 @@ fn shared(
                 Some(_) => nodes.get(node.as_str()).copied(),
             };
             let old = old.and_then(|old| before.outputs.get_key_value(old));
-            let Some((old, was)) = old else {
+            let Some((old, _)) = old else {
                 continue;
             };
             // Another model in the place of the first is no part of it.
-            let is_of_one = old == now
-                || ranks.get(now.as_str()).is_some_and(|&now| {
-                    let source = sources.entry(old).or_insert_with(|| {
-                        let described = place.description(&was.file)?;
-                        described.get("source").cloned()
-                    });
-                    source
-                        .as_ref()
-                        .is_some_and(|it| is_from(it, old, &outputs[now]))
-                });
-            if is_of_one {
+            if model_of(old) == model_of(now) {
                 let (old, now) = (old.as_str(), now.as_str());
                 parted
                     .entry(old)
@@ -657,21 +670,8 @@ fn shared(
     shared
 }
 
-/// Whether an output of before is of the model of this one, by the source of its description and by its
-/// identity.
-fn is_from(described: &Value, old: &str, now: &Output) -> bool {
-    match described["file"].as_str() {
-        Some(file) => file == now.source,
-        None => {
-            let script = Path::new(&now.source).with_extension("");
-            // A script holds as many models as it wants: those that stay there are told by their names.
-            described["script"].as_str() == script.to_str()
-                && (now.is_whole || model_of(old) == model_of(&now.id))
-        }
-    }
-}
-
-/// The identity of an output without its variant, its settings nor its mirror: see `Source::key`.
+/// The identity of the model of an output, without its variant, its settings nor its mirror: two outputs are
+/// parts of one model when it is the same, and two models that one script holds have two. See `Source::key`.
 fn model_of(id: &str) -> &str {
     id.split(['~', '#']).next().unwrap_or(id)
 }

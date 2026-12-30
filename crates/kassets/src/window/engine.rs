@@ -385,6 +385,14 @@ pub fn summary(plan: &Plan) -> String {
             1 => Some("1 material or picture changed".to_owned()),
             worn => Some(format!("{} materials or pictures changed", many(worn))),
         },
+        match plan.damaged.len() {
+            0 => None,
+            1 => Some("1 file of the build missing or damaged".to_owned()),
+            damaged => Some(format!(
+                "{} files of the build missing or damaged",
+                many(damaged)
+            )),
+        },
         plan.is_index_alone()
             .then(|| "what is said of them changed".to_owned()),
     ];
@@ -670,6 +678,7 @@ pub fn written(mut plan: Plan) -> Plan {
     plan.shared.clear();
     plan.gone.clear();
     plan.worn.clear();
+    plan.damaged.clear();
     plan.is_index_same = true;
     plan
 }

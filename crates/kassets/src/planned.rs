@@ -36,6 +36,8 @@ struct Report<'a> {
     gone: &'a [String],
     /// Those of the materials and the pictures that changed.
     worn: &'a [String],
+    /// The files of the last build that are missing or have another size, from its folder.
+    damaged: &'a [String],
     /// The models and the variants that are not made.
     left: Vec<Left<'a>>,
     lost: &'a [String],
@@ -173,6 +175,7 @@ impl<'a> Report<'a> {
             shared: &plan.shared,
             gone: &plan.gone,
             worn: &plan.worn,
+            damaged: &plan.damaged,
             left: left.collect(),
             lost: &plan.lost,
             settle: match plan.is_unasked() {
@@ -243,6 +246,12 @@ fn text(root: &Path, plan: &Plan) -> String {
         said.push(format!(
             "changed in the materials and the pictures: {}",
             plan.worn.join(", ")
+        ));
+    }
+    if !plan.damaged.is_empty() {
+        said.push(format!(
+            "missing from the build, or of another size: {}",
+            plan.damaged.join(", ")
         ));
     }
     if !plan.gone.is_empty() {

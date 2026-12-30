@@ -286,7 +286,8 @@ and of the picture. The window shows it and adds nothing to it.
   gets with what places it, and any word of a model that stays in the script of another one.
 - What the build does not say as the models do is said over the lines, as the command says it. A material or a picture
   that changed is in the first line of the page: the outputs that wear it may be the same, and there is something to
-  export. So it is when only what is said of the outputs changed, as why one is there.
+  export. So it is when only what is said of the outputs changed, as why one is there, and when a file of the build is
+  missing or has another size.
 - With no model asked for, the first line says that nothing will be written, and `Export` is off even when there was a
   build: it stays as it was, and nothing is said to leave it.
 

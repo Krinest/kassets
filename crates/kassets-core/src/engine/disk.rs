@@ -26,7 +26,7 @@ pub(super) const PICTURES: &str = "pictures";
 const INDEX: &str = "index.json";
 /// What the index of a build that is being written has more: no reader takes it.
 const UNFINISHED: &str = "unfinished";
-const IGNORED: &str = ".gitignore";
+pub(super) const IGNORED: &str = ".gitignore";
 
 /// The first line of the `.gitignore` of a build, which says that the folder is one.
 const SIGN: &str = "# A build of Kassets: this folder is made again from the project.";
@@ -65,8 +65,11 @@ pub(super) struct Before {
     /// By their identities.
     pub outputs: HashMap<String, WasMade>,
     /// Its materials and its pictures: see [`looks_of`].
-    pub looks: HashMap<(&'static str, String), Value>,
+    pub looks: LooksOf,
 }
+
+/// The materials and the pictures of an index, by their list and their identity.
+pub(super) type LooksOf = HashMap<(&'static str, String), Value>;
 
 /// An output of the last build.
 pub(super) struct WasMade {
@@ -194,6 +197,20 @@ impl Place {
         self.holds(INDEX, &build.index)
     }
 
+    /// Whether a `.gitignore` is there. One that somebody wrote or changed is theirs: the index says then
+    /// that the folder is a build.
+    pub(super) fn has_ignored(&self) -> bool {
+        fs::symlink_metadata(self.whole.join(IGNORED)).is_ok()
+    }
+
+    /// Whether a file of this build is there, with its size. It is not read: a build has thousands of files,
+    /// and a plan is made each time a script is saved.
+    pub(super) fn has_size_of(&self, build: &Build, name: &str) -> bool {
+        let there = fs::symlink_metadata(self.whole.join(name));
+        let size = there.ok().filter(|it| it.is_file()).map(|it| it.len());
+        size.is_some() && size == build.files.get(name).map(|bytes| bytes.len() as u64)
+    }
+
     /// Refuses a folder that cannot be made, or that a link leads to.
     fn may_be_there(&self) -> Result<(), EngineError> {
         let refused = |error| EngineError::Io(self.whole.clone(), error);
@@ -224,8 +241,6 @@ impl Place {
         self.check(build)?;
         let before = self.index();
         self.sweep()?;
-        // One that somebody wrote or changed is theirs. The index says then that the folder is a build.
-        let has_ignored = fs::symlink_metadata(self.whole.join(IGNORED)).is_ok();
         let mut changed: Vec<(&str, &[u8])> = Vec::new();
         for (name, bytes) in &build.files {
             if !self.holds(name, bytes)? {
@@ -243,7 +258,7 @@ impl Place {
             written.push(name.to_owned());
             Ok(())
         };
-        if !has_ignored {
+        if !self.has_ignored() {
             let ignored = format!("{SIGN}\n# Git keeps nothing of it.\n*\n");
             put(IGNORED, ignored.as_bytes())?;
         }
@@ -410,8 +425,8 @@ fn unfinished(before: Option<Map<String, Value>>, build: &Build) -> Vec<u8> {
     Value::Object(index).to_string().into_bytes()
 }
 
-/// The materials and the pictures of an index, by their list and their identity.
-pub(super) fn looks_of(index: &Map<String, Value>) -> HashMap<(&'static str, String), Value> {
+/// Those that an index says.
+pub(super) fn looks_of(index: &Map<String, Value>) -> LooksOf {
     let mut looks = HashMap::new();
     for list in ["materials", "pictures"] {
         let all = index.get(list).and_then(Value::as_array);
