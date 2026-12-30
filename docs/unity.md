@@ -97,7 +97,9 @@ to one of the variants, not always those of one pair. The export then **stops, n
 two places. Unity gives one of them another `guid`, and it is then a prefab of the project like any other. After a
 merge, look for a variant that is there twice, and settle it in the same way.
 
-A `.meta` of a base in conflict has two records: keep one whole. What it misses is found by its derived id.
+A `.meta` of a base in conflict has two records: keep one whole. What it misses is found by its derived id, when the build
+still has it. **An object that one branch took away, and that the merge of the prefab kept, is not seen**: without a record
+nor a node of the build, it is taken for one that the project added. Look for it in the base, and take it away by hand.
 
 A variant that was made and is not there any more stops the export too: it is never made a second time. Put it back
 from Git, or take its base away with it to start that output again.
@@ -182,4 +184,5 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   #581, on builds written by hand in `Tests/Editor/Data~` from a lamp, a yard, a place and a gate. Their models are
   made by `Data~/make.sh`. They ran in 6000.7.1f1, with the built-in pipeline and with URP 17.7. **Since then, tests
   were added and the package was changed without Unity**: a base that is lost or moved, an object that the record misses, the
-  repair after a merge, a turn, a transparent material and a root that draws are still to be run.
+  repair after a merge, a turn and a transparent material are still to be run. No
+  test covers a root that draws, but for the choice of its path: the models of `Data~` have none yet.

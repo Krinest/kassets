@@ -312,7 +312,11 @@ namespace Kassets
             // its identity, says which one it is. Made again, it would have the id of the one that is there.
             var derived = new Dictionary<long, string>();
             foreach (var node in output.Nodes.Where(n => !places.ContainsKey(n.Id)))
-                derived[node.Kind == "occurrence" ? Ids.FileId(owner, node.Id, "PrefabInstance") : Ids.FileId(owner, node.Id, typeof(GameObject).FullName)] = node.Id;
+            {
+                // It may be there as the other kind: it is then made again, as when the record has it.
+                derived[Ids.FileId(owner, node.Id, "PrefabInstance")] = node.Id;
+                derived[Ids.FileId(owner, node.Id, typeof(GameObject).FullName)] = node.Id;
+            }
             foreach (var t in unknown)
             {
                 var go = t.gameObject;
@@ -587,8 +591,12 @@ namespace Kassets
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(model);
                 var under = Names.UnderRoot(node);
                 var t = under.Length == 0 ? prefab.transform : prefab.transform.Find(under) ?? prefab.transform.Find(node);
-                var mesh = t == null ? null : t.GetComponent<MeshFilter>()?.sharedMesh ?? t.GetComponent<SkinnedMeshRenderer>()?.sharedMesh;
-                return mesh ?? throw new Build.Error(model + ": no mesh at " + node);
+                // A component that is not there is no null of C# in the editor: neither ?. nor ?? see it.
+                Mesh mesh = null;
+                if (t != null && t.TryGetComponent<MeshFilter>(out var filter)) mesh = filter.sharedMesh;
+                else if (t != null && t.TryGetComponent<SkinnedMeshRenderer>(out var skinned)) mesh = skinned.sharedMesh;
+                if (mesh == null) throw new Build.Error(model + ": no mesh at " + node);
+                return mesh;
             }
         }
     }
