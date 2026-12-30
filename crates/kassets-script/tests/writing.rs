@@ -12,7 +12,7 @@ use kassets_core::changes::{Choices, Trial};
 use kassets_core::typed::Typed;
 use kassets_script::{Asked, Given, Inscribed, Stop, choose, inscribe};
 
-const MAIN: &str = "bench.luau";
+const MAIN: &str = "bench.kasset";
 
 /// A bench whose settings are those written there, over what is written before it.
 fn bench(before: &str, settings: &str) -> String {
@@ -213,8 +213,8 @@ fn a_text_that_does_not_run_is_an_error() {
 fn the_demo_chair_says_what_was_tried() {
     let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/demo");
     let read = |name: &str| fs::read_to_string(demo.join(name)).unwrap();
-    let (chair, caster) = (read("chair.luau"), read("caster.luau"));
-    let project = Project::new(&[(MAIN, &chair), ("caster.luau", &caster)]);
+    let (chair, caster) = (read("chair.kasset"), read("caster.kasset"));
+    let project = Project::new(&[(MAIN, &chair), ("caster.kasset", &caster)]);
     project.copy_folder(&demo.join("textures"), "textures");
     let all = [
         ("width", number(0.62)),

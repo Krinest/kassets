@@ -30,6 +30,8 @@ pub struct RanScript {
     /// What tells its text from any other, as it is shown: that of
     /// [`number_of`](kassets_core::unsaved::number_of). Empty when it is not a text.
     pub number: String,
+    /// The identity that it wrote for the model it gives back, when it wrote one.
+    pub id: Option<Arc<str>>,
 }
 
 /// The lines that led to each part of a model. Nothing for a file.

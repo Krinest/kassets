@@ -50,14 +50,14 @@ use async_channel::Receiver;
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
     Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type, fade,
-    icon, keys_held, look, palette, presence, toast,
+    icon, keys_held, look, palette, presence, presence_of, toast,
 };
 use gpui_kit::base::input::{Redo, Undo};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, FocusHandle, InteractiveElement,
-    IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render, SharedString, Styled,
-    Subscription, Window, actions, div, px,
+    IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, actions, div, px,
 };
 use kassets_core::Folder;
 use kassets_core::exports::Filed;
@@ -726,7 +726,7 @@ impl Library {
     fn say_count(&self, cx: &mut Context<Self>) {
         let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
         let said = match self.rows.total() {
-            _ if is_whole => self.rows.len().to_string(),
+            _ if is_whole => self.rows.tops().len().to_string(),
             0 => "Reading".to_owned(),
             total => format!("Reading {total}"),
         };
@@ -802,6 +802,8 @@ impl Library {
         if let Some(before) = before {
             self.restore(*before, cx);
         }
+        // Whether there are scripts is known before the first model.
+        self.follow_files(cx);
         if !found.is_empty() {
             self.add(found, cx);
         }
@@ -1286,8 +1288,44 @@ impl Library {
                     .child(list)
                     .children(nothing),
             )
+            .child(self.awaited_line(cx))
             .child(presence("foot-shown", is_said, foot))
             .child(div().absolute().children(self.varying.menu.clone()))
+    }
+
+    /// How many models are among the objects as long as nobody knows what they are.
+    fn awaited_line(&self, cx: &App) -> impl IntoElement + use<> {
+        let colors = palette(cx);
+        let said: Option<SharedString> = match self.rows.awaited() {
+            _ if self.pictures.is_none() => None,
+            0 => None,
+            1 => Some("1 model not read yet: in the list until it is".into()),
+            many => Some(format!("{many} models not read yet: in the list until they are").into()),
+        };
+        presence_of("awaited-there", said, move |words: SharedString| {
+            let line = div().id("awaited").role(Role::Label);
+            line.aria_label(words.clone())
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(18.0))
+                .py(px(8.0))
+                .border_t_1()
+                .border_color(colors.line)
+                .ui_text()
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(colors.wait)
+                .child(
+                    icon(Icon::Lucide("hourglass"))
+                        .flex_none()
+                        .size(px(12.0))
+                        .text_color(colors.wait),
+                )
+                .child(div().flex_1().min_w_0().child(words))
+                .test_support()
+                .into_any_element()
+        })
     }
 
     /// The categories, the list and the picture, and the line between these two that is dragged.

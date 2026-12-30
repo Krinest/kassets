@@ -99,7 +99,7 @@ impl Project {
 /// A model of one script, whose `make` gives what is written.
 pub fn made(make: &str) -> Result<Made, ScriptError> {
     let script = format!("return ka.model({{ version = 1, make = function(s)\n{make}\nend }})");
-    Project::new(&[("main.luau", &script)]).model("main.luau")
+    Project::new(&[("main.kasset", &script)]).model("main.kasset")
 }
 
 /// A part that holds what is written.

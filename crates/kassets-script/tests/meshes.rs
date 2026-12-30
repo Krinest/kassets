@@ -26,11 +26,11 @@ fn with_box(make: &str) -> Model {
             {make}
         end }})"
     );
-    model(&Project::new(&[("main.luau", &script)]))
+    model(&Project::new(&[("main.kasset", &script)]))
 }
 
 fn model(project: &Project) -> Model {
-    let made = project.model("main.luau");
+    let made = project.model("main.kasset");
     made.unwrap_or_else(|error| panic!("{error}")).reading.model
 }
 
@@ -107,7 +107,7 @@ fn the_mirrored_ones_share_another_mesh() {
 #[test]
 fn a_make_that_draws_numbers_is_not_shared() {
     let project = Project::new(&[(
-        "main.luau",
+        "main.kasset",
         "local post = ka.model({ version = 1, make = function()
             return ka.part('post', { ka.box(0.1, 1 + math.random(), 0.1) })
         end })
@@ -172,7 +172,7 @@ fn apart(model: &Model) -> Model {
 
 #[test]
 fn an_export_with_shared_meshes_reads_the_same() {
-    let project = Project::new(&[("main.luau", ROW)]);
+    let project = Project::new(&[("main.kasset", ROW)]);
     let shared = model(&project);
     let apart = apart(&shared);
     let folder = project.folder();
@@ -207,7 +207,7 @@ fn an_export_with_shared_meshes_reads_the_same() {
 
 #[test]
 fn a_tint_on_one_of_those_that_share_changes_it_alone() {
-    let project = Project::new(&[("main.luau", ROW)]);
+    let project = Project::new(&[("main.kasset", ROW)]);
     let model = model(&project);
     let mut changes = Changes::default();
     let settings = Settings {
@@ -244,7 +244,7 @@ fn fence(boxes: usize, posts: usize) -> Project {
             return ka.part('fence', posts)
         end }})"
     );
-    Project::new(&[("main.luau", &script)])
+    Project::new(&[("main.kasset", &script)])
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn many_occurrences_show_more_than_is_made() {
 /// More than a file may show, so whatever the limit of a script is: it is counted, and never made.
 #[test]
 fn too_many_shown_is_still_refused() {
-    let error = fence(1_000, 5_000).model("main.luau").unwrap_err();
+    let error = fence(1_000, 5_000).model("main.kasset").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
     let wanted = "the part \"fence\" shows 60000000 triangles: ";
     assert!(error.what.contains(wanted), "{error}");
@@ -287,7 +287,7 @@ fn the_most_that_is_shown_is_a_limit_of_its_own() {
     project.limits.shown = 12_000;
     assert_eq!(model(&project).triangle_count(), 12_000);
     project.limits.shown = 11_999;
-    let error = project.model("main.luau").unwrap_err();
+    let error = project.model("main.kasset").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
     let wanted = "the part \"fence\" shows 12000 triangles: 11999 at most";
     assert!(error.what.contains(wanted), "{error}");

@@ -58,7 +58,7 @@ fn opened(name: &str, text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
 
 /// The door, once its movements are noted.
 fn door(cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let (mut bench, folder) = opened("door.luau", DOOR, cx);
+    let (mut bench, folder) = opened("door.kasset", DOOR, cx);
     bench.noted();
     (bench, folder)
 }
@@ -447,7 +447,7 @@ fn a_movement_that_is_played_is_not_kept(cx: &mut TestAppContext) {
     // No trial: nothing to undo, no dot on the tab, nothing to keep.
     assert!(bench.choices().is_empty());
     assert!(!bench.can_undo());
-    assert!(!bench.is_dotted(&folder.join("door.luau")));
+    assert!(!bench.is_dotted(&folder.join("door.kasset")));
     assert!(!bench.sees("part-unkept") && !bench.sees("part-keep"));
     assert_eq!(content(&folder), before);
     // The export is of the model at rest: the leaf is along the frame.
@@ -459,7 +459,7 @@ fn a_movement_that_is_played_is_not_kept(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_movement_that_is_refused_says_why_in_the_panel(cx: &mut TestAppContext) {
-    let (mut bench, _) = opened("lid.luau", LID, cx);
+    let (mut bench, _) = opened("lid.kasset", LID, cx);
     bench.noted();
     let why = "the movement open changes the shape of lid at open = 22.5";
     assert_eq!(bench.noting("open"), Some(Noting::Refused(why.to_owned())));
@@ -478,7 +478,7 @@ fn a_play_waits_for_its_movement_to_be_noted(cx: &mut TestAppContext) {
     let work =
         "make = function(s)\n        local sum = 0\n        for i = 1, 20000000 do sum += i end\n";
     let text = DOOR.replace("make = function(s)\n", work);
-    let (mut bench, _) = trusted(&[("door.luau", &text)], cx);
+    let (mut bench, _) = trusted(&[("door.kasset", &text)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     // Less than a second goes by: the panel is open, and has room for all of it.
     bench.press("p");
@@ -570,7 +570,7 @@ fn a_door_let_go_stays_where_it_is_on_the_screen(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_value_refused_at_the_release_shows_the_model_as_for_any_setting(cx: &mut TestAppContext) {
-    let (mut bench, _) = opened("door.luau", &refusing_door(), cx);
+    let (mut bench, _) = opened("door.kasset", &refusing_door(), cx);
     bench.noted();
     assert!(matches!(bench.noting("open"), Some(Noting::Noted(_))));
     let model = bench.reading();
@@ -699,7 +699,7 @@ fn the_window_exports_the_clips_that_a_script_asks_for(cx: &mut TestAppContext) 
         "    motions = {\n",
         "    clips = 'file',\n    motions = {\n",
     );
-    let (mut bench, folder) = opened("door.luau", &asking, cx);
+    let (mut bench, folder) = opened("door.kasset", &asking, cx);
     bench.exports();
     assert_eq!(bench.toasts(), ["door.glb exported | In opened"]);
     let file = folder.join("door.glb");
@@ -722,7 +722,7 @@ fn the_window_exports_the_clips_of_an_fbx(cx: &mut TestAppContext) {
         "    motions = {\n",
         "    clips = 'file',\n    motions = {\n",
     );
-    let (mut bench, folder) = opened("door.luau", &asking, cx);
+    let (mut bench, folder) = opened("door.kasset", &asking, cx);
     bench.click("export-pill");
     bench.click("export-file");
     bench.press("ctrl-a");
@@ -735,18 +735,39 @@ fn the_window_exports_the_clips_of_an_fbx(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_window_says_the_movements_that_a_file_does_not_hold(cx: &mut TestAppContext) {
-    let (mut bench, folder) = opened("door.luau", DOOR, cx);
+    let (mut bench, folder) = opened("door.kasset", DOOR, cx);
     bench.exports();
     let said = bench.toasts().pop().unwrap();
     assert!(said.contains("Its movements are not written"), "{said}");
     assert!(clips_of(&folder.join("door.glb")).is_empty());
 }
 
+/// A script that does not say `clips = 'file'` has its movements in no file, and in the window all the
+/// same. The command line draws them too: the test of this name in `tests/clips.rs`.
+#[gpui_kit::test]
+fn a_model_that_exports_no_movement_still_plays_it(cx: &mut TestAppContext) {
+    let (mut bench, folder) = door(cx);
+    bench.presses("motion-open-play");
+    bench.pass(500);
+    assert!(is_near(bench.moment(), 0.5, 0.05), "{:?}", bench.moment());
+    bench.presses("motion-open-play");
+    bench.pass(16);
+    assert_eq!(bench.moment(), None);
+    bench.exports();
+    let said = bench.toasts().pop().unwrap();
+    assert!(said.contains("Its movements are not written"), "{said}");
+    assert!(clips_of(&folder.join("door.glb")).is_empty());
+    // The export took nothing from them: both are noted for the window.
+    for motion in ["open", "close"] {
+        assert!(matches!(bench.noting(motion), Some(Noting::Noted(_))));
+    }
+}
+
 /// Nothing is written of a script whose movement is refused, and it is said why.
 #[gpui_kit::test]
 fn a_movement_that_is_refused_is_not_exported_by_the_window(cx: &mut TestAppContext) {
     let asking = LID.replace("    motions = {", "    clips = 'file', motions = {");
-    let (mut bench, folder) = opened("lid.luau", &asking, cx);
+    let (mut bench, folder) = opened("lid.kasset", &asking, cx);
     bench.exports();
     let said = bench.toasts().pop().unwrap();
     assert!(

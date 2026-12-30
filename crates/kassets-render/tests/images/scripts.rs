@@ -26,7 +26,7 @@ fn chair_with(settings: &[(&str, Given)]) -> Picture {
     copy("docs/scripts", "");
     copy("assets/demo/textures", "textures");
 
-    let prepared = prepared(project.path(), "chair.luau", settings);
+    let prepared = prepared(project.path(), "chair.kasset", settings);
     draw(&prepared, &three_quarters(chair().bounds, 384, 384))
 }
 
@@ -66,7 +66,7 @@ fn the_chair_of_a_script_on_four_legs_looks_like_the_kept_picture() {
 #[test]
 fn the_picture_of_the_demo_assembly() {
     let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
-    let corner = prepared(&demo, "corner/corner.luau", &[]);
+    let corner = prepared(&demo, "corner/corner.kasset", &[]);
     let picture = draw(&corner, &three_quarters(corner.bounds, 384, 384));
     compare::assert_looks_like_the_kept("corner", &picture);
 }

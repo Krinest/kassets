@@ -43,7 +43,8 @@ case "$action" in
     again "${3:-1}" scenes "${names[@]}" ;;
   test)
     package=$2 name=${3:-} times=${4:-1}
-    [ -n "$name" ] || { again "$times" tools/crash.sh cargo test --locked -p "$package"; exit; }
+    # Every file of tests that fails is said, not the first alone.
+    [ -n "$name" ] || { again "$times" tools/crash.sh cargo test --locked --no-fail-fast -p "$package"; exit; }
     all=$(cargo test --locked -p "$package" -- --list --format terse | sed -n 's/: test$//p')
     # A test that has exactly this name runs alone, even when the name of another contains it, and also
     # when it is one that is only run when it is asked for.

@@ -48,7 +48,7 @@ impl Desk {
         fs::create_dir_all(root.join("project")).unwrap();
         if !root.join("project/box.glb").exists() {
             fs::write(root.join("project/box.glb"), "content").unwrap();
-            fs::write(root.join("project/post.luau"), BEFORE).unwrap();
+            fs::write(root.join("project/post.kasset"), BEFORE).unwrap();
         }
         Self { root }
     }
@@ -67,8 +67,8 @@ impl Desk {
 
     fn text(&self, text: String) -> Text {
         Text {
-            script: self.root.join("project/post.luau"),
-            model: self.root.join("project/post.luau"),
+            script: self.root.join("project/post.kasset"),
+            model: self.root.join("project/post.kasset"),
             base: number_of(BEFORE),
             text: text.into(),
         }
@@ -175,7 +175,7 @@ fn all_is_written_without_room() {
         project::read(&folder).unwrap(),
     );
     let filed = categories.move_to(&[0], "Boxes").unwrap();
-    let script = folder.root().join("post.luau");
+    let script = folder.root().join("post.kasset");
 
     // Given once: the second write has nothing else than what the first one could not write.
     trial.give(hidden(2));

@@ -49,7 +49,7 @@ impl Project {
             home: TempDir::new().unwrap(),
         };
         project.put("kassets.toml", "");
-        project.put("crate.luau", CRATE);
+        project.put("crate.kasset", CRATE);
         project.put("oak.png", gradient([150, 100, 50]));
         project.put("pine.png", gradient([200, 180, 120]));
         project
@@ -219,10 +219,10 @@ fn ended(output: &Output, code: i32) {
 #[test]
 fn each_setting_of_the_picture_writes_the_same_pictures() {
     let project = Project::new();
-    ended(&project.run(&["export", "crate.luau"]), 0);
+    ended(&project.run(&["export", "crate.kasset"]), 0);
     let output = project.run(&[
         "export",
-        "crate.luau",
+        "crate.kasset",
         "--set",
         "lid=true",
         "--to",
@@ -253,7 +253,7 @@ fn each_setting_of_the_picture_writes_the_same_pictures() {
     // Another setting has a picture of its own, and it is said.
     let output = project.run(&[
         "export",
-        "crate.luau",
+        "crate.kasset",
         "--set",
         "width=0.7",
         "--to",
@@ -272,7 +272,7 @@ fn each_setting_of_the_picture_writes_the_same_pictures() {
 #[test]
 fn a_picture_that_only_another_setting_reads_makes_the_export_late() {
     let project = Project::new();
-    ended(&project.run(&["export", "crate.luau"]), 0);
+    ended(&project.run(&["export", "crate.kasset"]), 0);
     let check = || {
         let output = project.run(&["export", "--all", "--check", "--json"]);
         let state = document(&output)["exports"][0]["state"].clone();
@@ -339,8 +339,8 @@ fn read_by(json: &Value) -> Vec<[Value; 3]> {
 #[test]
 fn a_material_seen_through_keeps_its_own() {
     let project = Project::new();
-    project.put("window.luau", WINDOW);
-    let output = project.run(&["export", "window.luau"]);
+    project.put("window.kasset", WINDOW);
+    let output = project.run(&["export", "window.kasset"]);
     ended(&output, 0);
     let (names, meshes) = project.materials("window.glb");
     assert_eq!(names, ["window", "window - seen through"]);
@@ -367,7 +367,7 @@ fn a_material_seen_through_keeps_its_own() {
     // A setting without the glass wears the same pictures, with the same materials.
     let output = project.run(&[
         "export",
-        "window.luau",
+        "window.kasset",
         "--set",
         "glazed=false",
         "--to",
@@ -381,7 +381,7 @@ fn a_material_seen_through_keeps_its_own() {
 
     // An FBX has a slot for each, and the same files beside it in every setting.
     for (setting, file) in [("glazed=true", "window.fbx"), ("glazed=false", "bare.fbx")] {
-        let output = project.run(&["export", "window.luau", "--set", setting, "--to", file]);
+        let output = project.run(&["export", "window.kasset", "--set", setting, "--to", file]);
         ended(&output, 0);
     }
     assert!(project.files("window_textures") == project.files("bare_textures"));
@@ -412,9 +412,9 @@ return ka.model({
 #[test]
 fn a_material_cut_out_keeps_its_own() {
     let project = Project::new();
-    project.put("board.luau", LEAF);
+    project.put("board.kasset", LEAF);
     project.put("leaf.png", see_through([40, 160, 40], 77));
-    let output = project.run(&["export", "board.luau"]);
+    let output = project.run(&["export", "board.kasset"]);
     ended(&output, 0);
     let (names, meshes) = project.materials("board.glb");
     assert_eq!(names, ["board", "board - cut out 0.5"]);
@@ -435,7 +435,7 @@ fn a_material_cut_out_keeps_its_own() {
     }
 
     // Kassets reads the threshold again in an FBX. The board wears the colour without its alpha.
-    let output = project.run(&["export", "board.luau", "--to", "board.fbx"]);
+    let output = project.run(&["export", "board.kasset", "--to", "board.fbx"]);
     ended(&output, 0);
     let fbx = project.read("board.fbx");
     let drawn: Vec<Transparency> = fbx.materials.iter().map(|it| it.transparency).collect();
@@ -467,10 +467,10 @@ return ka.model({
 #[test]
 fn two_thresholds_are_two_materials() {
     let project = Project::new();
-    project.put("board.luau", LEAVES);
+    project.put("board.kasset", LEAVES);
     project.put("leaf.png", see_through([40, 160, 40], 200));
     project.put("pine.png", see_through([200, 180, 120], 120));
-    let output = project.run(&["export", "board.luau"]);
+    let output = project.run(&["export", "board.kasset"]);
     ended(&output, 0);
     let (names, meshes) = project.materials("board.glb");
     let wanted = ["board", "board - cut out 0.3", "board - cut out 0.6"];
@@ -558,11 +558,11 @@ impl Project {
 fn an_fbx_has_the_three_sets() {
     let project = Project::new();
     ended(
-        &project.run(&["export", "crate.luau", "--to", "crate.glb"]),
+        &project.run(&["export", "crate.kasset", "--to", "crate.glb"]),
         0,
     );
     ended(
-        &project.run(&["export", "crate.luau", "--to", "crate.fbx"]),
+        &project.run(&["export", "crate.kasset", "--to", "crate.fbx"]),
         0,
     );
     let (glb, fbx) = (project.read("crate.glb"), project.read("crate.fbx"));
@@ -594,10 +594,10 @@ fn an_fbx_has_the_three_sets() {
 fn an_fbx_of_one_picture_is_read_as_its_glb() {
     let project = Project::new();
     ended(
-        &project.run(&["export", "crate.luau", "--to", "crate.glb"]),
+        &project.run(&["export", "crate.kasset", "--to", "crate.glb"]),
         0,
     );
-    let output = project.run(&["export", "crate.luau", "--to", "other.fbx"]);
+    let output = project.run(&["export", "crate.kasset", "--to", "other.fbx"]);
     ended(&output, 0);
     let said = "the material \"crate\" has its occlusion, roughness and metal in the red, green and \
                 blue of one picture";
@@ -692,7 +692,7 @@ fn an_fbx_of_one_picture_is_read_as_its_glb() {
     // Every setting that shares the picture writes the same files.
     let output = project.run(&[
         "export",
-        "crate.luau",
+        "crate.kasset",
         "--set",
         "lid=true",
         "--to",
@@ -709,14 +709,14 @@ fn without_a_picture_a_number_for_the_engine_is_said_and_not_written() {
         "\tpicture = { density = 100, settings = { { lid = true } } },\n",
         "",
     );
-    project.put("plain.luau", &plain);
+    project.put("plain.kasset", &plain);
     let numbered = plain.replace("\"./oak.png\" }", "\"./oak.png\" }, engine = 0.5");
     assert_ne!(numbered, plain);
-    project.put("numbered.luau", numbered);
-    let output = project.run(&["export", "plain.luau"]);
+    project.put("numbered.kasset", numbered);
+    let output = project.run(&["export", "plain.kasset"]);
     ended(&output, 0);
     assert_eq!(text(&output.stderr), "");
-    let output = project.run(&["export", "numbered.luau"]);
+    let output = project.run(&["export", "numbered.kasset"]);
     ended(&output, 0);
     let said = "a number for the engine is written in one picture only";
     assert!(
@@ -735,16 +735,16 @@ fn inspect_and_export_say_that_the_density_is_halved() {
                  return ka.model({ version = 1, picture = { density = 512 }, make = function()\n\
                  \treturn ka.part('board', { ka.box(20, 0.02, 0.5):paint(oak) })\n\
                  end })\n";
-    project.put("board.luau", board);
+    project.put("board.kasset", board);
     let said = "board: painted at 256 texels by metre, not 512: 8192 is the most on a side";
-    let output = project.run(&["inspect", "board.luau"]);
+    let output = project.run(&["inspect", "board.kasset"]);
     ended(&output, 0);
     assert!(
         text(&output.stdout).contains(said),
         "{}",
         text(&output.stdout)
     );
-    let output = project.run(&["export", "board.luau"]);
+    let output = project.run(&["export", "board.kasset"]);
     ended(&output, 0);
     assert!(
         text(&output.stderr).contains(said),
@@ -756,7 +756,7 @@ fn inspect_and_export_say_that_the_density_is_halved() {
 #[test]
 fn the_distances_are_a_picture_beside_the_glb() {
     let project = Project::new();
-    let output = project.run(&["export", "crate.luau", "--json"]);
+    let output = project.run(&["export", "crate.kasset", "--json"]);
     ended(&output, 0);
     let record = document(&output)["record"].as_str().unwrap().to_owned();
     let beside = |folder: &str| {
@@ -782,7 +782,7 @@ fn the_distances_are_a_picture_beside_the_glb() {
     // Every setting that shares the picture has the same distances.
     let output = project.run(&[
         "export",
-        "crate.luau",
+        "crate.kasset",
         "--set",
         "lid=true",
         "--to",
@@ -813,14 +813,14 @@ return ka.model({
 #[test]
 fn a_setting_that_changes_a_material_has_texels_of_its_own() {
     let project = Project::new();
-    project.put("stool.luau", PAINTED);
+    project.put("stool.kasset", PAINTED);
     ended(
-        &project.run(&["export", "stool.luau", "--to", "red.glb"]),
+        &project.run(&["export", "stool.kasset", "--to", "red.glb"]),
         0,
     );
     let output = project.run(&[
         "export",
-        "stool.luau",
+        "stool.kasset",
         "--set",
         "colour=blue",
         "--to",
@@ -847,16 +847,16 @@ fn a_variant_with_a_texture_and_a_pattern_moves_no_set() {
     fs::create_dir_all(project.at("kassets/variants")).unwrap();
     project.put(
         "kassets/variants/striped-1a2b.toml",
-        "version = 1\nname = \"Striped\"\nmodel = \"crate.luau\"\n\n[[change]]\n\
+        "version = 1\nname = \"Striped\"\nmodel = \"crate.kasset\"\n\n[[change]]\n\
          on = { object = \"crate\" }\ntexture = { color = \"pine.png\" }\npattern = 0.25\n",
     );
     ended(
-        &project.run(&["export", "crate.luau", "--to", "plain.glb"]),
+        &project.run(&["export", "crate.kasset", "--to", "plain.glb"]),
         0,
     );
     let output = project.run(&[
         "export",
-        "crate.luau",
+        "crate.kasset",
         "--variant",
         "Striped",
         "--to",
@@ -914,26 +914,26 @@ fn a_sign_of_too_few_texels_is_said() {
     project.put("large.png", sign_image(64, 48, 255));
     project.put("kassets.toml", "[limits]\nsign_texels = 32\n");
     for picture in ["", "picture = { density = 100 }, "] {
-        project.put("small.luau", signed_board("number.png", picture));
-        project.put("large.luau", signed_board("large.png", picture));
-        let found = over(&project, "small.luau", "sign_texels");
+        project.put("small.kasset", signed_board("number.png", picture));
+        project.put("large.kasset", signed_board("large.png", picture));
+        let found = over(&project, "small.kasset", "sign_texels");
         assert_eq!(found.len(), 1, "{picture}: {found:#?}");
         assert_eq!(found[0]["limit"]["has"], 12, "{picture}");
         let said = found[0]["message"].as_str().unwrap();
         let words = "the sign \"number\" on the part \"board\" has 12 texels on its smaller side, 32 at least";
         assert!(said.contains(words), "{picture}: {said}");
         assert!(
-            over(&project, "large.luau", "sign_texels").is_empty(),
+            over(&project, "large.kasset", "sign_texels").is_empty(),
             "{picture}"
         );
     }
     // `density` does not look at a sign, which has the texels of its image.
     project.put("kassets.toml", "[limits]\ndensity = [90, 110]\n");
     project.put(
-        "small.luau",
+        "small.kasset",
         signed_board("number.png", "picture = { density = 100 }, "),
     );
-    assert!(over(&project, "small.luau", "density").is_empty());
+    assert!(over(&project, "small.kasset", "density").is_empty());
 }
 
 #[test]
@@ -941,8 +941,8 @@ fn inspect_says_each_sign() {
     let project = Project::new();
     project.put("number.png", sign_image(24, 12, 255));
     for picture in ["", "picture = { density = 100 }, "] {
-        project.put("board.luau", signed_board("number.png", picture));
-        let output = project.run(&["inspect", "board.luau", "--json"]);
+        project.put("board.kasset", signed_board("number.png", picture));
+        let output = project.run(&["inspect", "board.kasset", "--json"]);
         ended(&output, 0);
         let signs = document(&output)["signs"].clone();
         let signs = signs.as_array().cloned().unwrap_or_default();
@@ -960,7 +960,7 @@ fn inspect_says_each_sign() {
             "{size:?}"
         );
         assert_eq!(sign["texels"], serde_json::json!([24, 12]), "{picture}");
-        let output = project.run(&["inspect", "board.luau"]);
+        let output = project.run(&["inspect", "board.kasset"]);
         let said = text(&output.stdout);
         assert!(
             said.contains("number.png") && said.contains("24 × 12"),
@@ -976,8 +976,8 @@ fn the_alpha_of_a_sign_is_said_only_without_one_picture() {
     project.put("glassy.png", sign_image(24, 12, 128));
     let said = "its alpha is not looked at";
     for (picture, is_said) in [("", true), ("picture = { density = 100 }, ", false)] {
-        project.put("board.luau", signed_board("glassy.png", picture));
-        let output = project.run(&["export", "board.luau"]);
+        project.put("board.kasset", signed_board("glassy.png", picture));
+        let output = project.run(&["export", "board.kasset"]);
         ended(&output, 0);
         let stderr = text(&output.stderr);
         assert_eq!(stderr.contains(said), is_said, "{picture}: {stderr}");
@@ -1005,9 +1005,9 @@ fn planks(sharing: &str) -> String {
 #[test]
 fn a_picture_of_its_own_does_not_need_the_script_as_written() {
     let project = Project::new();
-    project.put("planks.luau", planks(""));
+    project.put("planks.kasset", planks(""));
     let export = |set: &str, to: &str| {
-        let args = ["export", "planks.luau", "--set", set, "--to", to];
+        let args = ["export", "planks.kasset", "--set", set, "--to", to];
         project.run(&args)
     };
     let output = export("planks=3", "three.glb");
@@ -1019,7 +1019,7 @@ fn a_picture_of_its_own_does_not_need_the_script_as_written() {
     assert_eq!(project.images("three.glb").len(), 3);
 
     // The settings that share the picture still need each of its runs.
-    project.put("planks.luau", planks(", settings = { { planks = 2 } }"));
+    project.put("planks.kasset", planks(", settings = { { planks = 2 } }"));
     let output = export("planks=2", "two.glb");
     ended(&output, 1);
     let said = "the script as written: no model";
@@ -1049,8 +1049,8 @@ fn on_card(mut width: u64, mut height: u64) -> u64 {
 #[test]
 fn the_memory_of_one_picture_is_said_before_the_export() {
     let project = Project::new();
-    project.put("gate.luau", GATE);
-    let output = project.run(&["inspect", "gate.luau", "--json"]);
+    project.put("gate.kasset", GATE);
+    let output = project.run(&["inspect", "gate.kasset", "--json"]);
     ended(&output, 0);
     let found = document(&output);
     let side = |of: &str| found["picture"][of].as_u64().unwrap();
@@ -1058,7 +1058,7 @@ fn the_memory_of_one_picture_is_said_before_the_export() {
     // The colour, the normals, and the occlusion, roughness and metal.
     let textures = 3 * on_card(width, height);
     assert_eq!(found["memory_bytes"]["textures"], textures, "{found:#}");
-    let output = project.run(&["inspect", "gate.luau"]);
+    let output = project.run(&["inspect", "gate.kasset"]);
     let said = text(&output.stdout);
     assert!(said.contains("on the card in one picture"), "{said}");
 }
@@ -1066,28 +1066,28 @@ fn the_memory_of_one_picture_is_said_before_the_export() {
 #[test]
 fn a_script_whose_picture_takes_too_much_memory_is_refused() {
     let project = Project::new();
-    project.put("gate.luau", GATE);
+    project.put("gate.kasset", GATE);
     project.put("kassets.toml", "[limits]\nmemory_mb = 2\n");
-    let found = over(&project, "gate.luau", "memory_mb");
+    let found = over(&project, "gate.kasset", "memory_mb");
     assert_eq!(found.len(), 1, "{found:#?}");
     let has = found[0]["limit"]["has"].as_f64().unwrap();
     assert!(has > 2.0, "{found:#?}");
-    ended(&project.run(&["validate", "gate.luau"]), 1);
+    ended(&project.run(&["validate", "gate.kasset"]), 1);
 }
 
 #[test]
 fn the_memory_said_for_a_script_is_the_one_of_its_export() {
     let project = Project::new();
-    project.put("gate.luau", GATE);
-    ended(&project.run(&["export", "gate.luau"]), 0);
+    project.put("gate.kasset", GATE);
+    ended(&project.run(&["export", "gate.kasset"]), 0);
     let memory = |model: &str| {
         let output = project.run(&["inspect", model, "--json"]);
         ended(&output, 0);
         document(&output)["memory_bytes"].clone()
     };
     let exported = memory("gate.glb");
-    assert_eq!(memory("gate.luau"), exported);
-    let output = project.run(&["validate", "gate.luau", "--json"]);
+    assert_eq!(memory("gate.kasset"), exported);
+    let output = project.run(&["validate", "gate.kasset", "--json"]);
     ended(&output, 0);
     assert_eq!(document(&output)["models"][0]["memory_bytes"], exported);
 }

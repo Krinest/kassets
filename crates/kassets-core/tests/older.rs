@@ -357,7 +357,7 @@ fn going_back_a_version_loses_nothing() {
         }
 
         // Another model is exported in place of the one that is there: its record says so, and
-        // nothing that was not in the one of before, but the names of its parts.
+        // nothing that was not in the one of before, but the paths of its parts.
         let exports = Exports::of(&folder).unwrap();
         let export = exports.list().unwrap().exports.remove(0);
         let low = variants.open(older.said("low_file")).unwrap();
@@ -376,7 +376,7 @@ fn going_back_a_version_loses_nothing() {
             let numbers = ["made = ", "content = ", "size = "];
             let is_own = |line: &&str| !numbers.iter().any(|number| line.starts_with(number));
             let text = text(bytes);
-            let text = match text.split_once("parts = [\n") {
+            let text = match text.split_once("part_paths = [\n") {
                 Some((before, after)) => {
                     let after = after.split_once("]\n").map_or("", |(_, rest)| rest);
                     format!("{before}{after}")
@@ -387,7 +387,7 @@ fn going_back_a_version_loses_nothing() {
         };
         let after = fs::read(&record).unwrap();
         assert_eq!(own(&after), own(&before[&record]));
-        let parts = "\nparts = [\n  \"stool\",\n]\n";
+        let parts = "\npart_paths = [\n  \"stool\",\n]\n";
         assert!(text(&after).contains(parts), "{}", text(&after));
         assert!(!text(&before[&record]).contains("parts"));
     }

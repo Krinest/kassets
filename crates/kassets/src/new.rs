@@ -6,7 +6,7 @@ use std::{fmt, fs, io};
 
 use clap::Args;
 use kassets_core::Folder;
-use kassets_core::scripts::{is_script, write_new};
+use kassets_core::scripts::{SCRIPT, is_script, write_new};
 use kassets_script::api::START;
 use serde::Serialize;
 
@@ -18,7 +18,7 @@ const HIDDEN: &str = "a name that begins with a dot is hidden: Kassets passes ov
 
 #[derive(Args)]
 pub struct Options {
-    /// The script to write. `.luau` is added to a name without an ending
+    /// The script to write. `.kasset` is added to a name without an ending
     file: PathBuf,
 }
 
@@ -137,7 +137,7 @@ fn script_at(given: &Path) -> Result<PathBuf, Refused> {
     let name = given.file_name().and_then(OsStr::to_str);
     let Some(name) = name.filter(|name| text.ends_with(name)) else {
         let what = "this is no name of a file";
-        return Err(Refused::Name(what, Some("chair.luau".into())));
+        return Err(Refused::Name(what, Some("chair.kasset".into())));
     };
     if name.starts_with('.') {
         return wrong(HIDDEN);
@@ -150,11 +150,11 @@ fn script_at(given: &Path) -> Result<PathBuf, Refused> {
         return wrong("the name holds a \\, which parts folders where a script names a file");
     }
     if given.extension().is_none() {
-        return Ok(given.with_extension("luau"));
+        return Ok(given.with_extension(SCRIPT));
     }
     if !is_script(given) {
-        let right = given.with_extension("luau").to_string_lossy().into_owned();
-        return Err(Refused::Name("a script ends in .luau", Some(right)));
+        let right = given.with_extension(SCRIPT).to_string_lossy().into_owned();
+        return Err(Refused::Name("a script ends in .kasset", Some(right)));
     }
     Ok(given.to_owned())
 }
@@ -249,11 +249,14 @@ mod tests {
     #[test]
     fn a_name_goes_in_its_folder_and_a_path_is_from_the_root() {
         let (_home, folder) = opened();
-        assert_eq!(placed(&folder, "", "chair"), "chair.luau");
-        assert_eq!(placed(&folder, "seats", "chair"), "seats/chair.luau");
-        assert_eq!(placed(&folder, "seats", "./chair"), "chair.luau");
-        assert_eq!(placed(&folder, "", "seats/../chair"), "chair.luau");
-        assert_eq!(placed(&folder, "seats", "seats/arm.luau"), "seats/arm.luau");
+        assert_eq!(placed(&folder, "", "chair"), "chair.kasset");
+        assert_eq!(placed(&folder, "seats", "chair"), "seats/chair.kasset");
+        assert_eq!(placed(&folder, "seats", "./chair"), "chair.kasset");
+        assert_eq!(placed(&folder, "", "seats/../chair"), "chair.kasset");
+        assert_eq!(
+            placed(&folder, "seats", "seats/arm.kasset"),
+            "seats/arm.kasset"
+        );
     }
 
     #[test]
@@ -276,24 +279,24 @@ mod tests {
     #[test]
     fn what_is_there_is_taken_a_link_that_leads_nowhere_too() {
         let (home, folder) = opened();
-        fs::write(folder.root().join("file.luau"), "mine").unwrap();
-        let gone = home.path().join("elsewhere/gone.luau");
-        symlink(&gone, folder.root().join("link.luau")).unwrap();
-        for name in ["file", "link", "link.luau"] {
+        fs::write(folder.root().join("file.kasset"), "mine").unwrap();
+        let gone = home.path().join("elsewhere/gone.kasset");
+        symlink(&gone, folder.root().join("link.kasset")).unwrap();
+        for name in ["file", "link", "link.kasset"] {
             let why = placed(&folder, "", name);
             assert!(why.starts_with("it is there already"), "{name}: {why}");
         }
         // It comes between the look and the writing.
-        for name in ["file.luau", "link.luau"] {
+        for name in ["file.kasset", "link.kasset"] {
             let written = write(&folder.root().join(name));
             assert!(matches!(written, Err(Refused::Taken(_))), "{name}");
         }
         assert!(!gone.exists());
-        let file = fs::read_to_string(folder.root().join("file.luau"));
+        let file = fs::read_to_string(folder.root().join("file.kasset"));
         assert_eq!(file.unwrap(), "mine");
         let absent = "there is no folder \"gone\": make it first";
         assert_eq!(placed(&folder, "", "gone/chair"), absent);
-        let absent = "there is no folder \"file.luau\": make it first";
-        assert_eq!(placed(&folder, "", "file.luau/chair"), absent);
+        let absent = "there is no folder \"file.kasset\": make it first";
+        assert_eq!(placed(&folder, "", "file.kasset/chair"), absent);
     }
 }

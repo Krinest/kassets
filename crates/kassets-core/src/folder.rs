@@ -246,11 +246,9 @@ impl Folder {
 
     /// Whether one of its files would be given by [`Self::models_and_scripts`].
     fn holds_a_model(&self, listing: &Listing) -> bool {
-        let mut reader = scripts::Reader::default();
-        let mut models = listing.files.iter().filter(|file| is_model(file));
-        // The scripts last: each has to be read.
+        let mut models =
+            (listing.files.iter()).filter(|file| is_model(file) || scripts::is_script(file));
         models.any(|file| !self.leaves_out(file))
-            || (listing.files.iter()).any(|file| reader.gives_model(self, file))
     }
 
     /// Every model under the folder. A linked folder is not followed, a hidden one is not entered,
@@ -259,38 +257,47 @@ impl Folder {
         Files::all_of(self.models_as_read())
     }
 
-    /// The same, with the [scripts that give a model](scripts::gives_model).
+    /// The same, with the [scripts](scripts::is_script), which give a model.
     pub fn models_and_scripts(&self) -> Models {
         Files::all_of(self.models_and_scripts_as_read())
     }
 
     /// Whether one of them is a script. It stops at the first one it finds.
     pub fn has_script(&self) -> bool {
-        let mut reader = scripts::Reader::default();
         self.steps(&self.root).any(|step| {
             let mut files = step.listing.files.iter();
-            files.any(|file| reader.gives_model(self, file) && !self.leaves_out(file))
+            files.any(|file| scripts::is_script(file) && !self.leaves_out(file))
         })
     }
 
-    /// Every file under the folder that is a script by its name, sorted, whether it gives a model or
-    /// not. None is read, nor looked at: a link may lead out of the folder.
-    pub fn scripts(&self) -> Vec<PathBuf> {
+    /// Every [helper](scripts::is_helper) under the folder, sorted. None is read.
+    pub fn helpers(&self) -> Vec<PathBuf> {
         let mut all = Vec::new();
         for step in self.steps(&self.root) {
             let files = step.listing.files.iter();
-            all.extend(files.filter(|file| scripts::is_script(file)).cloned());
+            let helpers = files.filter(|file| scripts::is_helper(file) && !self.leaves_out(file));
+            all.extend(helpers.cloned());
         }
         all.sort();
         all
     }
 
-    /// The scripts of the folder that are not among these, which are those that give a model.
-    pub fn helpers(&self, models: &Models) -> Vec<PathBuf> {
-        let mut helpers = self.scripts();
-        // The models are sorted.
-        helpers.retain(|file| models.files.binary_search(file).is_err() && !self.leaves_out(file));
-        helpers
+    /// The files under the folder that should be named as scripts, with that name, sorted: see
+    /// [`scripts::misnamed`]. Each helper is read, so it is for the background.
+    pub fn misnamed(&self) -> Vec<(PathBuf, PathBuf)> {
+        let mut all = Vec::new();
+        for step in self.steps(&self.root) {
+            for file in &step.listing.files {
+                // What is left out is not read.
+                if self.leaves_out(file) {
+                    continue;
+                }
+                let right = scripts::misnamed(self, file);
+                all.extend(right.map(|right| (file.clone(), right)));
+            }
+        }
+        all.sort();
+        all
     }
 
     /// Every texture under the folder, in the same way, without the pictures of the references. No
@@ -305,16 +312,9 @@ impl Folder {
         self.files_as_read(is_model)
     }
 
-    /// The same models, and every script, whether it gives a model or not: none is read.
-    pub(crate) fn models_and_scripts_listed(&self) -> impl Iterator<Item = Models> {
-        self.files_as_read(|path| is_model(path) || scripts::is_script(path))
-    }
-
-    /// The same models, and the [scripts that give one](scripts::gives_model): each script is read,
-    /// and none is run.
+    /// The same models, and the [scripts](scripts::is_script): none is read.
     pub fn models_and_scripts_as_read(&self) -> impl Iterator<Item = Models> {
-        let mut reader = scripts::Reader::default();
-        self.files_as_read(move |file| is_model(file) || reader.gives_model(self, file))
+        self.files_as_read(|file| is_model(file) || scripts::is_script(file))
     }
 
     /// The textures, given as the models are. Both are listed from the disk once.
@@ -616,14 +616,14 @@ mod tests {
     }
 
     #[test]
-    fn a_script_that_gives_a_model_is_given_with_the_models() {
+    fn a_script_is_given_with_the_models_and_a_helper_is_not() {
         let (_home, folder) = a_folder();
         let write = |name: &str, text: &str| fs::write(folder.root().join(name), text).unwrap();
-        write("seats/stool.luau", "return ka.model({})");
-        write("seats/feet.luau", "return 5");
+        write("seats/stool.kasset", "return 5");
+        write("seats/feet.luau", "return ka.model({})");
         let all = folder.models_and_scripts().files;
         let all = names(&folder, &all);
-        assert!(all.contains(&"seats/stool.luau".to_owned()), "{all:?}");
+        assert!(all.contains(&"seats/stool.kasset".to_owned()), "{all:?}");
         // The commands only know files of models.
         assert_eq!(all.len(), folder.models().files.len() + 1);
     }

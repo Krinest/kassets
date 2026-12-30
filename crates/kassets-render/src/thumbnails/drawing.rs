@@ -175,6 +175,7 @@ impl Maker for Drawing {
             textures: files,
             made_of,
             kind,
+            standalone,
             signs,
             picture,
             ..
@@ -215,6 +216,7 @@ impl Maker for Drawing {
         };
         sources.placed = made_of.placed(&reading.model, folder.root());
         sources.kind = kind;
+        sources.standalone = standalone;
         if !go_on() {
             return Made::GivenUp;
         }
@@ -283,6 +285,7 @@ impl Maker for Drawing {
             size: size(&given.reading),
             placed: given.made_of.placed(&given.reading.model, folder.root()),
             kind: given.kind,
+            standalone: given.standalone,
         }))
     }
 

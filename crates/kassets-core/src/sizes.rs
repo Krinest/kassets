@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(proposed(&[], &pack[..7]), of("./", 100.0));
 
         // Neither what is not in the project, nor a script, which is in metres, says anything.
-        let others = [("/far/table.glb", 1.0), ("kit/seats/made.luau", 1.0)];
+        let others = [("/far/table.glb", 1.0), ("kit/seats/made.kasset", 1.0)];
         let more = [&pack[..], &others].concat();
         assert_eq!(proposed(&[], &more), of("kit/", 100.0));
 
@@ -345,7 +345,7 @@ mod tests {
 
         // Nothing for one that is not strange, for a script, nor for one whose size is not known.
         assert_eq!(proposed(&[], &[("kit/bolt.glb", 0.01)]), None);
-        assert_eq!(proposed(&[], &[("kit/made.luau", 0.001)]), None);
+        assert_eq!(proposed(&[], &[("kit/made.kasset", 0.001)]), None);
         assert_eq!(proposed(&[], &[("kit/flat.glb", 0.0)]), None);
         assert_eq!(proposed(&[], &[("kit/odd.glb", f64::INFINITY)]), None);
         // Nor for one that the project corrects, or says to be right.

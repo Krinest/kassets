@@ -65,7 +65,7 @@ fn the_panel_is_there_with_the_first_model(cx: &mut TestAppContext) {
     bench.wait("why not", |bench| bench.told().is_some());
     bench.settle();
     assert!(!bench.sees("parts-panel"));
-    let script = folder.join("z.luau");
+    let script = folder.join("z.kasset");
     fs::write(&script, a_box("3")).unwrap();
     bench.changed(&came(&script));
     bench.settle();

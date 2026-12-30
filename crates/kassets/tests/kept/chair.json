@@ -2,10 +2,12 @@
   "version": 1,
   "error": null,
   "model": "chair.glb",
+  "id": "chair",
   "correction": null,
   "settings": null,
   "detail": null,
   "kind": null,
+  "standalone": false,
   "picture": null,
   "motions": null,
   "signs": null,
@@ -63,6 +65,8 @@
   "parts": [
     {
       "path": "chair",
+      "id": "",
+      "kind": "part",
       "name": "chair",
       "label": null,
       "parent": null,
@@ -77,6 +81,8 @@
     },
     {
       "path": "chair/frame",
+      "id": "frame",
+      "kind": "part",
       "name": "frame",
       "label": null,
       "parent": "chair",
@@ -95,6 +101,8 @@
     },
     {
       "path": "chair/frame/armrest_left",
+      "id": "frame/armrest_left",
+      "kind": "part",
       "name": "armrest_left",
       "label": null,
       "parent": "chair/frame",
@@ -113,6 +121,8 @@
     },
     {
       "path": "chair/frame/armrest_right",
+      "id": "frame/armrest_right",
+      "kind": "part",
       "name": "armrest_right",
       "label": null,
       "parent": "chair/frame",
@@ -131,6 +141,8 @@
     },
     {
       "path": "chair/frame/back",
+      "id": "frame/back",
+      "kind": "part",
       "name": "back",
       "label": null,
       "parent": "chair/frame",
@@ -148,6 +160,8 @@
     },
     {
       "path": "chair/frame/caster_1",
+      "id": "frame/caster_1",
+      "kind": "part",
       "name": "caster_1",
       "label": null,
       "parent": "chair/frame",
@@ -166,6 +180,8 @@
     },
     {
       "path": "chair/frame/caster_2",
+      "id": "frame/caster_2",
+      "kind": "part",
       "name": "caster_2",
       "label": null,
       "parent": "chair/frame",
@@ -184,6 +200,8 @@
     },
     {
       "path": "chair/frame/caster_3",
+      "id": "frame/caster_3",
+      "kind": "part",
       "name": "caster_3",
       "label": null,
       "parent": "chair/frame",
@@ -202,6 +220,8 @@
     },
     {
       "path": "chair/frame/caster_4",
+      "id": "frame/caster_4",
+      "kind": "part",
       "name": "caster_4",
       "label": null,
       "parent": "chair/frame",
@@ -220,6 +240,8 @@
     },
     {
       "path": "chair/frame/caster_5",
+      "id": "frame/caster_5",
+      "kind": "part",
       "name": "caster_5",
       "label": null,
       "parent": "chair/frame",
@@ -238,6 +260,8 @@
     },
     {
       "path": "chair/frame/gas_lift",
+      "id": "frame/gas_lift",
+      "kind": "part",
       "name": "gas_lift",
       "label": null,
       "parent": "chair/frame",
@@ -255,6 +279,8 @@
     },
     {
       "path": "chair/frame/seat",
+      "id": "frame/seat",
+      "kind": "part",
       "name": "seat",
       "label": null,
       "parent": "chair/frame",
@@ -275,6 +301,7 @@
   "materials": [
     {
       "key": "plastic",
+      "id": "plastic",
       "name": "plastic",
       "base_color": [
         1.0,
@@ -305,6 +332,7 @@
     },
     {
       "key": "painted_metal",
+      "id": "painted_metal",
       "name": "painted_metal",
       "base_color": [
         1.0,
@@ -335,6 +363,7 @@
     },
     {
       "key": "rubber",
+      "id": "rubber",
       "name": "rubber",
       "base_color": [
         0.03,
@@ -365,6 +394,7 @@
     },
     {
       "key": "fabric",
+      "id": "fabric",
       "name": "fabric",
       "base_color": [
         1.0,
@@ -395,6 +425,7 @@
     },
     {
       "key": "brushed_metal",
+      "id": "brushed_metal",
       "name": "brushed_metal",
       "base_color": [
         1.0,

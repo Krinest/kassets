@@ -4,7 +4,7 @@
 
 ```lua
 --!strict
--- bench.luau: a garden bench. Metres, Y up, the front towards +Z.
+-- bench.kasset: a garden bench. Metres, Y up, the front towards +Z.
 
 local wood = ka.material("wood", { tint = "#a47c50", roughness = 0.6 })
 local iron = ka.material("iron", { tint = "#3a3d40", roughness = 0.5, metallic = 1 })
@@ -94,6 +94,50 @@ return ka.model({
 - `min` and `max` are what still looks right, not what still runs.
 - What is there or not is a switch, and an `if`.
 
+## Movements
+
+A movement is said, never guessed: one setting goes evenly from a value to another in so many seconds, and only parts
+move. It is `ka.motion(name, setting, from, to, { seconds })`, in `motions` of `ka.model`. `ka api motion` has its
+mistakes.
+
+```lua
+--!strict
+-- chest.kasset: a chest whose lid opens and closes, in two movements of one setting.
+
+local pine = ka.material("pine", { tint = "#b08a5c", roughness = 0.7 })
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.angle("open", 0, { min = 0, max = 100, note = "How far the lid is open" }),
+	},
+
+	motions = {
+		ka.motion("open", "open", 0, 100, { seconds = 1.5 }),
+		ka.motion("close", "open", 100, 0, { seconds = 1 }),
+	},
+
+	make = function(s)
+		local body = ka.box(0.80, 0.40, 0.45, { round = 0.004 }):move(0, 0.20, 0):paint(pine)
+		-- Made around its hinge, then turned by the setting and put at the back of the body, 2 mm into it.
+		local lid = ka.part("lid", { ka.box(0.82, 0.04, 0.47, { round = 0.004 }):move(0, 0.02, 0.235):paint(pine) })
+		return ka.part("chest", { ka.part("body", { body }), lid:turn("x", -s.open):move(0, 0.398, -0.235) })
+	end,
+})
+```
+
+- **What moves is a part, turned or moved by the setting.** A shape that changes with it, a material, a part that
+  comes or goes is refused, with the first value where it is seen.
+- An easing, or a leaf that starts later, is written from the setting: `math.max(s.open * 2 - 1, 0) * 90` starts at
+  the half. An assembly does not copy the movements of what it places: it declares its own.
+- `ka inspect chest.kasset --motions` lists them with the parts each one moves, and `ka validate` says why one is
+  refused. `ka render chest.kasset --motion open --at 0.7 --output /tmp/chest.png --force` draws the moment 0.7 s after
+  its start: look at it as at any picture.
+- **What an export holds is theirs to choose.** `clips = "file"` in `ka.model` writes the movements in the GLB or the
+  FBX, each under its name. Without it the file is the same as without movements, and the window and `ka render` play
+  them all the same: an engine often moves the object by its own code, so ask before writing it.
+
 ## A question to settle
 
 Some settings are there for a review: three densities, two handles, and one of them to choose. They are not what the
@@ -101,8 +145,8 @@ person will want to change later.
 
 1. Write it in a group that says so, `group = "To settle"`. When several scripts share the answer, write it in the
    module they share, and say which scripts those are.
-2. The person tries them in the window. Read what they chose: `ka inspect bench.luau --trial --json` has the values, and
-   `ka render bench.luau --trial --output /tmp/bench-trial.png --force` the picture.
+2. The person tries them in the window. Read what they chose: `ka inspect bench.kasset --trial --json` has the values, and
+   `ka render bench.kasset --trial --output /tmp/bench-trial.png --force` the picture.
 3. Ask which one it is: what is being tried may not be an answer yet.
 4. Write the answer in the script or the module, and take the setting away with what the others needed. `ka validate`
    each script that uses it. Draw one again.
@@ -111,13 +155,13 @@ person will want to change later.
 
 ## What costs
 
-`ka inspect bench.luau` says the triangles of each part.
+`ka inspect bench.kasset` says the triangles of each part.
 
 - What is round costs most: a long tube with a small radius, a skin with many rings. `s.detail` is `"light"` when few
   triangles are wanted: leave out then what is only seen from close. `--detail light` shows it:
 
 ```sh
-ka render bench.luau --detail light --output /tmp/bench-light.png --force
+ka render bench.kasset --detail light --output /tmp/bench-light.png --force
 ```
 
 - **What is there ten times is a part that is made once**, kept in a name, then copied with `:move` and `:named`: the file
