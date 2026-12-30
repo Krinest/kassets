@@ -225,6 +225,9 @@ pub struct MadeOf {
     /// For each part that `:make` gave, the name that its model gave it: `:named` may have given it
     /// another one since, where it is placed.
     pub made_as: Vec<Option<Arc<str>>>,
+    /// For each part that `:make` gave, whether its model gave it in a mirror. What it holds is as its
+    /// script makes it when `mirrored` says the same, and in one more mirror otherwise.
+    pub made_mirrored: Vec<bool>,
     /// For each material of the model, the identity that its script wrote with `id`, when it wrote one.
     /// Without one, it is its key.
     pub materials: Vec<Option<Arc<str>>>,
@@ -443,10 +446,16 @@ impl MadeOf {
             points: left_of(self.points, became),
             roles: left_of(self.roles, became),
             made_as: left_of(self.made_as, became),
+            made_mirrored: left_of(self.made_mirrored, became),
             materials: self.materials,
             material_lines: self.material_lines,
             material_files: self.material_files,
         }
+    }
+
+    /// Whether a part that `:make` gave is in another mirror than its model alone.
+    pub fn is_in_a_mirror(&self, part: usize) -> bool {
+        self.mirrored.get(part) != self.made_mirrored.get(part)
     }
 
     /// What a part is. One that `:make` gave is an occurrence where it is placed, and not in the

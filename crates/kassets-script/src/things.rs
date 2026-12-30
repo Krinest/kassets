@@ -107,6 +107,8 @@ pub struct Occurrence {
     pub values: Rc<Vec<Valued>>,
     /// How many movements its model declares.
     pub motions: usize,
+    /// Whether `make` gave the part in a mirror.
+    pub is_mirrored: bool,
 }
 
 /// A variant that a call was given.

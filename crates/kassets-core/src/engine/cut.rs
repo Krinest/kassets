@@ -155,7 +155,7 @@ pub(super) fn number_of(whole: &Model, made_of: &MadeOf, at: usize) -> String {
         let ranks = made_of.parts.get(index).cloned().flatten();
         let made = (part.mesh, volume, ranks, text(&made_of.made_as));
         let said = if index == at {
-            format!("{made:?} {:?}", made_of.mirrored.get(index))
+            format!("{made:?} {}", made_of.is_in_a_mirror(index))
         } else {
             let place = (
                 part.parent.map(|parent| parent - at),

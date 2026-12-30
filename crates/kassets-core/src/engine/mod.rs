@@ -293,7 +293,7 @@ impl<'a> Building<'a> {
             return Ok(known.clone());
         }
         let key = source.key(&self.root);
-        let is_mirrored = made_of.mirrored.get(at) == Some(&true);
+        let is_mirrored = made_of.is_in_a_mirror(at);
         let asked_as = match is_mirrored {
             true => format!("{key}{MIRRORED}"),
             false => key.clone(),

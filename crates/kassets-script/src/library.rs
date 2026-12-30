@@ -1446,6 +1446,7 @@ pub fn part_of_model(
         declared: Rc::clone(&making.settings),
         values: Rc::clone(&values),
         motions: making.motions.len(),
+        is_mirrored: part.place.is_mirrored(),
     });
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());
