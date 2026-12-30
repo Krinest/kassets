@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::sync::Arc;
 
 use kassets_core::Folder;
 use kassets_core::changes::{Changes, Settings, Target};
@@ -17,6 +18,7 @@ use kassets_core::glb;
 use kassets_core::motions::{Clip, Noted};
 use kassets_core::trust::Runnable;
 use kassets_core::variants::Variants;
+use kassets_render::{COLOR_FORMAT, Driver, Gpu, Prepared, Renderer};
 use kassets_script::motions::note;
 use kassets_script::{Asked, Files, Limits, Made, Stop, model};
 use serde_json::Value;
@@ -709,6 +711,116 @@ fn the_clip_read_again_is_what_is_noted() {
             );
         }
     }
+}
+
+/// The places of a moment that is no key of the movement, in the three ways to have them: the model put
+/// at them as `ka render --at` does, the scene of the window, and the file that is written. The
+/// command line is seen by what it uses, `note` and `put_places`: its own function is not reachable
+/// from here, and what it draws is looked at in `a_moment_is_drawn_on_the_command_line`.
+#[test]
+fn a_moment_is_the_same_in_the_window_on_the_command_line_and_in_the_file() {
+    // A handle on the door: what a part that moves holds follows it in each of the three.
+    let handled = door(true, true).replace(
+        "{ ka.box(0.8, 2, 0.04):move(0.4, 1, 0) }",
+        "{ ka.box(0.8, 2, 0.04):move(0.4, 1, 0), ka.part('handle', { ka.box(0.1, 0.05, 0.08):move(0.7, 1, 0.05) }) }",
+    );
+    let workshop = Workshop::new(&[("door.kasset", &handled)]);
+    let (glb, _) = workshop.export("door.kasset", &[]);
+    // The handle is there: the replacement found its place.
+    glb.node("frame/door/handle");
+    let folder = Folder::open(workshop.project.path()).unwrap();
+    let (script, rest) = rest_of(&folder, "door.kasset");
+    let run = |asked: &Asked| {
+        let limits = Limits::default();
+        model(
+            &script,
+            asked,
+            &limits,
+            &Stop::default(),
+            &mut Files::default(),
+        )
+    };
+    let motion = rest.motions[0].clone();
+    let noted = note(&motion, &rest, &Asked::default(), &Stop::default(), run).unwrap();
+    // 0.7 s of 2: between the keys at 0.5 and 1 s.
+    let seconds = 0.7_f32;
+    assert!(!noted.times.contains(&seconds), "{:?}", noted.times);
+    let noted = Arc::new(noted);
+
+    let at_rest = &rest.reading.model;
+    let mut line = at_rest.clone();
+    line.put_places(noted.at(seconds));
+
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let prepared = Prepared::new(&folder, at_rest, &kassets_core::Limits::default());
+    let mut scene = renderer.upload(&prepared).unwrap();
+    scene.pose(&noted, seconds);
+
+    let file = glb.worlds(Some(("open", seconds)));
+    let mut moved = Vec::new();
+    for (part, held) in line.parts.iter().enumerate() {
+        let path = line.part_path(part);
+        let (command, in_file) = (held.world, file[glb.node(&path)]);
+        assert!(
+            in_file.abs_diff_eq(command, 1e-5),
+            "{path}: {in_file} in the file, {command} on the command line"
+        );
+        match scene.moved(part) {
+            Some(shown) => {
+                assert!(
+                    shown.abs_diff_eq(command, 1e-5),
+                    "{path}: {shown} in the window, {command} on the command line"
+                );
+                moved.push(path);
+            }
+            // What the movement does not reach is where the model has it.
+            None => assert!(
+                command.abs_diff_eq(at_rest.parts[part].world, 1e-6),
+                "{path}"
+            ),
+        }
+    }
+    moved.sort();
+    assert_eq!(moved, ["frame/door", "frame/door/handle"]);
+    scene.free();
+}
+
+/// Without `clips = 'file'` the movements are in no file, and the command line draws them all the same.
+/// The window plays them too: `a_model_that_exports_no_movement_still_plays_it`, in its tests.
+#[test]
+fn a_model_that_exports_no_movement_still_plays_it() {
+    let workshop = Workshop::new(&[("door.kasset", &door(true, false))]);
+    let (glb, _) = workshop.export("door.kasset", &[]);
+    assert!(glb.json.get("animations").is_none());
+    ended(
+        &workshop.run(&["export", "door.kasset", "--to", "door.fbx"]),
+        0,
+    );
+    assert!(Fbx::read(&workshop.at("door.fbx")).stack_names().is_empty());
+
+    let small = ["--size", "96x96", "--driver", "software", "--json"];
+    let draw = |at: &str, file: &str| {
+        let moment = ["--motion", "open", "--at", at];
+        let args = [
+            &["render", "door.kasset", "--output", file][..],
+            &moment,
+            &small,
+        ]
+        .concat();
+        let output = workshop.run(&args);
+        ended(&output, 0);
+        document(&output)
+    };
+    let start = draw("0", "start.png");
+    let end = draw("2", "end.png");
+    assert_eq!(start["motion"]["name"], "open");
+    assert_eq!(end["motion"]["at"].as_f64(), Some(2.0));
+    let (start, end) = (
+        pixels(&workshop.at("start.png")),
+        pixels(&workshop.at("end.png")),
+    );
+    assert_ne!(start, end, "the door did not move");
 }
 
 #[test]
