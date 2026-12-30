@@ -106,6 +106,8 @@ impl ModelView {
         if wrong.is_some() {
             self.stale.of = wrong;
             self.stale.is_folded = false;
+            // The model of a value that is refused never comes: the last good one is seen.
+            self.forget_held_moment();
         }
         cx.notify();
     }

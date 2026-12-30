@@ -86,7 +86,7 @@ impl Bench {
         self.cx.run_until_parked();
     }
 
-    fn moves(&mut self, setting: &str, share: f32) {
+    pub(super) fn moves(&mut self, setting: &str, share: f32) {
         let at = self.along(&format!("setting-{setting}-track"), share);
         self.cx
             .simulate_mouse_move(at, MouseButton::Left, Modifiers::none());

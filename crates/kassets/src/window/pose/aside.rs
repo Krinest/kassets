@@ -43,6 +43,9 @@ pub(super) struct Aside {
     pub(super) place: Place,
     /// How far to the right the picture is when nothing covers it.
     pub(super) home: f32,
+    /// How far it is when a hand gives the model other shapes, while it is out of what would cut it:
+    /// it goes further from there only, and does not come back for a narrower shape.
+    kept: Option<f32>,
     across: Motion,
     /// The distance of the camera is multiplied by it.
     back: Motion,
@@ -55,6 +58,7 @@ impl Default for Aside {
             aspect: 1.0,
             place: Place::Home,
             home: 0.0,
+            kept: None,
             across: Motion::settled(0.0),
             back: Motion::settled(1.0),
         }
@@ -76,6 +80,13 @@ impl Aside {
         self.across = Motion::settled(self.home);
         self.back = Motion::settled(1.0);
         self.place = Place::Held;
+    }
+
+    /// The model has another shape: it stays where it is, if it is out of what would cut it.
+    pub(super) fn keep(&mut self) {
+        if self.place == Place::Clear {
+            self.kept = Some(self.across.target());
+        }
     }
 
     /// Goes where it has to be from where another one is.
@@ -120,6 +131,11 @@ impl Pose {
     pub fn leave_room(&mut self, taken: f32, at: Moment) {
         let comes = (taken > 0.0) != (self.aside.taken > 0.0);
         let is_sized = (taken, self.aspect) != (self.aside.taken, self.aside.aspect);
+        if comes || is_sized {
+            self.aside.kept = None;
+        } else if self.is_held() {
+            return;
+        }
         let mut over = if comes { PANEL } else { Duration::ZERO };
         if self.cover(taken, comes || is_sized && self.aside.place == Place::Home) {
             over = PANEL;
@@ -129,6 +145,7 @@ impl Pose {
 
     /// The same, when what covers it slides to another width: the model glides with it.
     pub fn slide_room(&mut self, taken: f32, at: Moment) {
+        self.aside.kept = None;
         self.cover(taken, true);
         self.glide(PANEL, at);
     }
@@ -221,7 +238,7 @@ impl Pose {
         }
         let is_cut = decides && !self.aside.is_moved() && self.is_cut();
         if is_cut {
-            self.aside.place = Place::Clear;
+            (self.aside.place, self.aside.kept) = (Place::Clear, None);
         }
         is_cut
     }
@@ -338,7 +355,8 @@ impl Pose {
             return home;
         };
         if last - first <= end - start {
-            let across = self.aside.home.min(end - last).max(start - first);
+            let from = self.aside.kept.unwrap_or(self.aside.home);
+            let across = from.min(end - last).max(start - first);
             return (across, 1.0);
         }
         let mut back = 1.0;
@@ -524,6 +542,43 @@ mod tests {
         let back = after(end, PANEL);
         assert_eq!(pose.seen(back.now), beside);
         assert_eq!(pose.camera(back.now), camera);
+    }
+
+    #[test]
+    fn a_narrower_shape_stays_where_the_panel_pushed_the_model() {
+        let at = at();
+        let mut pose = pose(1.7, at);
+        let mut aspect = 1.7;
+        while pose.aside.place == Place::Home {
+            aspect -= 0.01;
+            pose.shape(aspect);
+            pose.leave_room(PANEL_WIDTH, at);
+        }
+        let at = after(at, PANEL);
+        let pushed = pose.seen(at.now);
+        assert!(pushed.1 < 0.0);
+        let narrow = Bounds {
+            max: Vec3::new(0.8, 0.9, 0.8),
+            ..sofa()
+        };
+        let goes = |pose: &mut Pose, bounds| {
+            pose.hold(bounds);
+            pose.leave_room(PANEL_WIDTH, at);
+            assert_eq!(pose.seen(at.now), pushed, "under the hand");
+            pose.step_back(at);
+            for time in [Duration::ZERO, PANEL / 2, PANEL * 2] {
+                let at = after(at, time);
+                pose.leave_room(PANEL_WIDTH, at);
+                assert_eq!(pose.across(at.now), pushed.1, "{time:?} after");
+            }
+        };
+        goes(&mut pose, narrow);
+        // As wide as before, it is where it was.
+        goes(&mut pose, sofa());
+        goes(&mut pose, narrow);
+        // Without the panel, it comes back.
+        pose.leave_room(0.0, at);
+        assert_eq!(pose.across(after(at, PANEL).now), 0.0);
     }
 
     #[test]

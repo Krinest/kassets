@@ -16,6 +16,7 @@ mod losing;
 mod luau;
 mod made_of;
 mod marking;
+mod motions;
 mod numbers;
 mod panel;
 mod pixels;
@@ -90,6 +91,8 @@ pub use made_of::{OpenSource, UsedBy};
 #[cfg(test)]
 pub use marking::{ARROW, Drawn, DrawnPoint, Face};
 use marking::{Marking, Marks};
+use motions::Motions;
+pub use motions::NoteMotions;
 use panel::Panel;
 pub use pixels::KeepPixels;
 use pixels::Pixels as Seeing;
@@ -207,6 +210,7 @@ pub struct ModelView {
     used_by: UsedBy,
     deciding: Deciding,
     playing: Playing,
+    motions: Motions,
     scripting: Scripting,
     changing: Changing,
     stacking: Stacking,
@@ -330,6 +334,7 @@ impl ModelView {
             used_by: UsedBy::default(),
             deciding: Deciding::new(cx),
             playing: Playing::default(),
+            motions: Motions::default(),
             scripting: Scripting::default(),
             changing: Changing::new(cx),
             stacking: Stacking::new(cx),
@@ -459,6 +464,7 @@ impl ModelView {
         self.choosing.leave();
         self.deciding.leave();
         self.stop_playing(cx);
+        self.leave_motions(cx);
         self.measure(&name, cx);
         self.name = name;
         self.is_gone = false;
@@ -786,6 +792,8 @@ impl ModelView {
         // Another one was chosen since: it has its own time before it is late.
         let waiting = self.waiting.take().filter(|_| !is_last);
         self.waiting = waiting.map(|_| Self::wait(cx));
+        // A movement is of the model it was noted with: another value of a setting stops it.
+        self.stop_motion(cx);
         // What was pointed at was given back with the model before.
         match is_same {
             true => {
@@ -798,6 +806,7 @@ impl ModelView {
                 self.deciding.let_go();
                 self.sections.let_go();
                 self.stop_playing(cx);
+                self.leave_motions(cx);
                 self.giving.leave();
                 self.keeping = Keeping::default();
             }
@@ -944,6 +953,9 @@ impl ModelView {
     }
 
     pub fn act(&mut self, act: Act, cx: &mut Context<Self>) {
+        if matches!(act, Act::Centre | Act::Look(_)) {
+            self.frame_alone_now();
+        }
         self.pose.act(act, act.duration(), moment(cx));
         cx.notify();
     }
@@ -978,6 +990,10 @@ impl ModelView {
         let is_escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
         if is_escape && self.giving.is_taking() && !self.is_typed(window, cx) {
             self.take_nothing(cx);
+            return cx.stop_propagation();
+        }
+        if is_escape && self.moved_by().is_some() && !self.is_typed(window, cx) {
+            self.stop_motion(cx);
             return cx.stop_propagation();
         }
         if self.shown.is_none() {
@@ -1205,7 +1221,8 @@ impl ModelView {
         let seen = self.pose.seen(self.now);
         let part = self.guest_part(cut, seen.1);
         let growth = self.growth(self.now);
-        let is_moved = self.is_setting_moved();
+        let is_moved = self.is_setting_moved() || self.is_motion_played();
+        self.pose_card();
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;
         };
@@ -1354,6 +1371,7 @@ impl Render for ModelView {
         self.settle_guest(cx);
         self.settle_reference(window, cx);
         self.settle_playing(cx);
+        self.settle_motions(cx);
         let now = moment(cx).now;
         if self.pose.is_moving(now) || self.guesting.is_moving(now) {
             window.request_animation_frame();

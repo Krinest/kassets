@@ -172,9 +172,22 @@ impl ModelView {
         pieces.into_iter().chain(under).collect()
     }
 
+    /// Where the picture shows it: a movement may have moved it.
     fn alone_bounds(&self) -> Option<kassets_core::model::Bounds> {
         let shown = self.shown.as_ref()?;
-        (*shown.ready).as_ref().bounds_of(&self.alone_pieces())
+        let moved =
+            |part: usize| (self.card.as_ref()).and_then(|card| card.moved(shown.id(), part));
+        (*shown.ready)
+            .as_ref()
+            .bounds_moved(&self.alone_pieces(), moved)
+    }
+
+    /// What is alone is framed where the picture shows it now, which a movement may change.
+    pub(super) fn frame_alone_now(&mut self) {
+        if self.lonely.is_on() {
+            let bounds = self.alone_bounds();
+            self.pose.alone_in(bounds);
+        }
     }
 
     /// What is drawn of these looks: all of them, or what is alone. The same ones while nothing
