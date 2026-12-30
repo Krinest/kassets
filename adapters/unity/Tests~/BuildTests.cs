@@ -178,6 +178,17 @@ namespace Kassets.Tests
             Check.That(message.Contains("models/lamp.fbx") && message.Contains("link"), message);
         }
 
+        public static void half_a_letter_is_refused()
+        {
+            // Two of them are two texts, and one id once written in bytes.
+            foreach (var half in new[] { "\\ud800", "\\udc00", "\\ud800a", "\\udc00\\ud800" })
+            {
+                var message = Refused(With("index.json", "\"name\": \"stone\"", "\"name\": \"" + half + "\""));
+                Check.That(message.Contains("half a letter"), message);
+            }
+            Check.Equal("\ud83d\ude00", (string)Json.Parse("\"\\ud83d\\ude00\""), "a letter in two halves");
+        }
+
         public static void an_output_that_places_itself_is_refused()
         {
             var message = Refused(With("outputs/place.json", "\"output\": \"yard\"", "\"output\": \"place\""));
