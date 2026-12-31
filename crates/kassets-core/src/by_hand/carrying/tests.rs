@@ -211,6 +211,7 @@ fn a_turn_stays_the_shorter_way_around() {
             turn: 270.0,
             was: None,
         }),
+        meant: Arc::default(),
     });
     let placer = yard.placer();
     let puts = placer.put(&pieces).unwrap();
@@ -321,6 +322,7 @@ fn what_is_in_another_group_goes_the_same_way() {
                 line: 1,
                 key,
                 does: Does::Moves(Moved { at, turn, was }),
+                meant: Arc::default(),
             }
         });
         let pieces: Vec<Piece> = pieces.collect();

@@ -488,8 +488,8 @@ impl Work {
 
 /// A box around some faces, or some pieces, in a tree.
 pub(crate) struct Node {
-    min: Vec3,
-    max: Vec3,
+    pub min: Vec3,
+    pub max: Vec3,
     /// Where they are in the order.
     pub items: [u32; 2],
     /// The two boxes inside, unless it is one of the last.
@@ -888,7 +888,7 @@ impl Space<'_> {
 
 /// How far two triangles are: the nearest place is on a side of one of them, which may go through the
 /// other.
-fn between(one: &Triangle, other: &Triangle) -> f64 {
+pub(crate) fn between(one: &Triangle, other: &Triangle) -> f64 {
     let sides = (0..3).map(|side| other.to_segment(one.side(side)));
     let other_sides = (0..3).map(|side| one.to_segment(other.side(side)));
     sides.chain(other_sides).fold(f64::INFINITY, f64::min)

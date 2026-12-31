@@ -181,6 +181,7 @@ fn with_piece(mut pieces: Vec<Piece>, key: &str, (at, turn): Stood) -> Vec<Piece
                     line: 0,
                     key: key.to_owned(),
                     does,
+                    meant: Arc::default(),
                 }),
             }
         }

@@ -13,6 +13,7 @@
 //! is let through, does not hold what stands on them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use glam::{DMat3, DMat4, DVec3, Mat4};
 
@@ -255,7 +256,12 @@ impl Load {
             let Some(rank) = ranks.get(&*key) else {
                 let turn = turn.unwrap_or_default();
                 let does = Does::Moves(Moved { at, turn, was });
-                all.push(Piece { line: 0, key, does });
+                all.push(Piece {
+                    line: 0,
+                    key,
+                    does,
+                    meant: Arc::default(),
+                });
                 continue;
             };
             match &mut all[*rank].does {

@@ -22,10 +22,11 @@ use std::{fmt, fs, io};
 
 use glam::{Mat4, Quat, Vec3};
 
+pub(crate) use self::cut::{end_of, flipped};
 pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
-use self::cut::{Cut, cut, end_of, flipped, is_occurrence};
+use self::cut::{Cut, cut, is_occurrence};
 use self::same::{Worn, is_own_mirror, number_of};
 use self::text::{Field, Holds, Number, document, line, numbers};
 use self::worn::{Described, Laid, Picture, described};
@@ -1330,7 +1331,7 @@ fn with_neutral(model: &mut Model) -> Vec<&'static str> {
 
 /// Whether the parts of a model that was made alone are those from `at` on in the whole one, at the same
 /// places. Its root is wherever it is placed.
-fn is_at_rest(whole: &Model, at: usize, is_mirrored: bool, rest: &[Part]) -> bool {
+pub fn is_at_rest(whole: &Model, at: usize, is_mirrored: bool, rest: &[Part]) -> bool {
     let end = end_of(whole, at);
     let here = &whole.parts[at..end];
     here.len() == rest.len()
