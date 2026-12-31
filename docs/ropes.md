@@ -354,6 +354,7 @@ where it bends the most on its way its radius is 12.7 m.
 | `a_rope_is_said_where_the_module_is_off` | And where nothing is said of it: the others are counted alone |
 | `a_place_on_two_bits_of_a_rope_is_said_in_the_window` | Under `Fixings`, then under `Rope` |
 | `the_mark_of_a_fixing_on_a_rope_is_on_its_line` | One on the skin of a thick rope is where one on its line is |
+| `with_points_the_dot_of_a_fixing_beside_its_rope_takes_a_click` | 15 cm over the line, it chooses the fixing, and not the rope |
 | `the_ties_of_a_rope_are_there_without_the_module` | `destruction = false`: `ropes` and `ties` are there, `fixings` is not; with it, `fixings` is as it was |
 | `a_place_on_two_bits_of_a_rope_is_said` | A line that comes back on itself: the warning, and the first place. A corner of the line is one place |
 | `a_rope_that_is_cut_twice_keeps_its_metres` | 10 m, cut at 3 then at 7, by the numbers of a build: 3, 4 and 3, and the tie at 5 m on the middle one |

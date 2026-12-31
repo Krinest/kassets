@@ -650,9 +650,10 @@ those that it is in, and for a point its own.
 - **The line under the pointer lights both its parts**, with the outline of what is pointed at. The one that is chosen
   stays lit, and no part is chosen by it.
 - **As long as the section is open, each of them has a mark at its point**: a square frame, with its name. It needs no
-  [`Points`](#points-and-pivots); with them, the dot of the point is in its frame. That of the line that is lit has the
-  colour of what is chosen, and is over the others. With more than 12, only the name of the one under the pointer and of
-  the one that is lit are read. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
+  [`Points`](#points-and-pivots); with them, the dot of the point is in its frame, or beside it on [a
+  rope](#what-only-pulls), where it takes a click as the frame does. That of the line that is lit has the colour of what is
+  chosen, and is over the others. With more than 12, only the name of the one under the pointer and of the one that is lit
+  are read. A mark goes as that of a point does: with a part that is hidden, and while the pieces are
   apart.
 - **Once [the parts are broken](#what-a-model-breaks-into), the piece that carries each end is lit** in the place of its
   part, and the line has its number, as `ka inspect --pieces` says it. Until the pieces are made, it has the parts alone.

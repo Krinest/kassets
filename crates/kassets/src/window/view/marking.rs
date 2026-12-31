@@ -465,10 +465,13 @@ impl ModelView {
         let is_taken = !self.giving.is_taking();
         let (mut names, mut of_names, mut of_marks) = (Vec::new(), Vec::new(), Vec::new());
         for one in &points {
-            let (_, row, named, at) = one;
-            if at.x <= free && is_taken {
+            let (mark, row, named, at) = one;
+            // With the points, the dot of what holds a rope takes a click too, where it is beside the line.
+            let dot = Some(mark.at).filter(|dot| shown > 0.0 && dot != at);
+            let spots = [Some(*at), dot].into_iter().flatten();
+            for spot in spots.filter(|spot| spot.x <= free && is_taken) {
                 let around = size(px(REACH * 2.0), px(REACH * 2.0));
-                of_marks.push((Bounds::centered_at(in_window(*at), around), *row));
+                of_marks.push((Bounds::centered_at(in_window(spot), around), *row));
             }
             let part = tree.get(*row).filter(|_| *named > 0.0);
             #[cfg(test)]
