@@ -30,6 +30,7 @@ use laid::Laid;
 use mesh::{Cut, ON};
 
 use crate::model::Surface;
+pub(crate) use broken::seed_of;
 pub use broken::{Broken, Contact, Piece};
 pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
 pub use place::{Axis, Place};

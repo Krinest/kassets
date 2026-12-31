@@ -9,13 +9,13 @@ use kassets_core::Model;
 use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::layout::{Signed, Signs};
-use kassets_core::matters::{Matter, NotBroken};
+use kassets_core::matters::{Breakable, Faces, Matter, NotBroken, cover};
 use kassets_core::model::{
     BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
     Wrap, convex,
 };
-use kassets_core::solids::{Axis, Budget, Place, sign_of};
+use kassets_core::solids::{Axis, Budget, Place, Solid, sign_of};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
@@ -32,8 +32,9 @@ const MOST_DRESSED: u64 = 2_000_000;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
 /// it. With what led to each part and what is noted of it, in the same order, and the numbers that its
-/// materials give the engine, by their keys.
-pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
+/// materials give the engine, by their keys. `breaks` keeps the shapes of what is broken: see
+/// [`Asked::breaks`](crate::Asked::breaks).
+pub fn model(root: &Part, bench: &Bench, breaks: bool) -> Result<Assembled, Said> {
     let mut assembly = Assembly {
         bench,
         // Those of the shapes were counted as they were made, and what a model shows is counted with
@@ -66,10 +67,13 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
         looks: Vec::new(),
         matters: Vec::new(),
         matter_at: HashMap::new(),
+        insides: Vec::new(),
+        to_break: breaks.then(Vec::new),
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
     assembly.key_files()?;
+    assembly.keep_breakable()?;
     // Those inside were given first, and what holds them was given with them.
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
@@ -154,6 +158,10 @@ struct Assembly<'a> {
     /// Those that a part has, in the order they are met, and the place of each.
     matters: Vec<Matter>,
     matter_at: HashMap<*const Substance, usize>,
+    /// For each of them, the material that it has inside.
+    insides: Vec<Option<Rc<Look>>>,
+    /// The parts that are broken, each with what it holds and whether it is mirrored. None when nobody asks.
+    to_break: Option<Vec<(usize, Rc<Content>, bool)>>,
 }
 
 impl Assembly<'_> {
@@ -208,6 +216,12 @@ impl Assembly<'_> {
         self.leads.push(lead);
         let matter = self.matter(part, parent);
         let not_broken = self.not_broken(part, parent, matter);
+        let is_broken = mesh.is_some()
+            && not_broken.is_none()
+            && matter.is_some_and(|at| self.matters[at].pieces.is_some());
+        if let Some(all) = self.to_break.as_mut().filter(|_| is_broken) {
+            all.push((index, Rc::clone(&part.content), mirrored));
+        }
         self.noted.push(Noted {
             label: part.label.clone(),
             id: part.id.clone(),
@@ -216,6 +230,7 @@ impl Assembly<'_> {
             apart: part.apart,
             matter,
             not_broken,
+            breakable: None,
             given_by: part.given_by.clone(),
             mirrored,
         });
@@ -243,6 +258,7 @@ impl Assembly<'_> {
         let at = *self.matter_at.entry(Rc::as_ptr(said)).or_insert(next);
         if at == next {
             self.matters.push(said.matter.clone());
+            self.insides.push(said.inside.clone());
         }
         Some(at)
     }
@@ -276,6 +292,44 @@ impl Assembly<'_> {
             [shape] => shape.solid.is_open().then_some(NotBroken::Open),
             _ => Some(NotBroken::Shapes(shapes.len())),
         }
+    }
+
+    /// Keeps the shapes of the parts that are broken. It comes after all the parts: a material that is only
+    /// inside changes the rank of no other one.
+    fn keep_breakable(&mut self) -> Result<(), Said> {
+        for (index, content, mirrored) in self.to_break.take().into_iter().flatten() {
+            self.bench.go_on()?;
+            let shape = content.things.iter().find_map(|thing| match thing {
+                Held::Shape(shape) => Some(shape),
+                Held::Part(_) | Held::Mesh(_) => None,
+            });
+            let Some(shape) = shape else {
+                continue;
+            };
+            let marks = shape.solid.marks();
+            self.bench.keep(marks.len() * size_of::<Faces>())?;
+            let faces = marks.into_iter().map(|mark| Faces {
+                mark,
+                material: self.material_of(shape, mark),
+                pattern: pattern_on(shape, shape.solid.under(mark)),
+                cover: match sign_on(shape, mark) {
+                    Some(Sign::Material(look)) => Some(covering(look)),
+                    Some(Sign::Image(_)) | None => None,
+                },
+            });
+            let faces = faces.collect();
+            let paint = shape.paint.as_ref().map(|look| self.material(look));
+            let matter = self.noted[index].matter;
+            let inside = matter.and_then(|at| self.insides[at].clone());
+            let breakable = Breakable {
+                shape: placed(shape, mirrored),
+                faces,
+                paint,
+                inside: inside.map(|look| self.material(&look)),
+            };
+            self.noted[index].breakable = Some(Arc::new(breakable));
+        }
+        Ok(())
     }
 
     /// Notes the variants that a part was given with.
@@ -438,12 +492,7 @@ impl Assembly<'_> {
                 mesh
             }
             Carried::Shape { shape, is_convex } => {
-                let solid = if mirrored {
-                    shape.solid.mirrored(Axis::X)
-                } else {
-                    shape.solid.clone()
-                };
-                let made = solid.surfaces(|_| None, &mut self.budget);
+                let made = placed(shape, mirrored).surfaces(|_| None, &mut self.budget);
                 let made = made.map_err(|refusal| {
                     let said = Said::from(refusal);
                     Said {
@@ -516,18 +565,8 @@ impl Assembly<'_> {
                 continue;
             };
             self.bench.go_on()?;
-            // Without a picture its coordinates are metres, as they are.
-            let pattern = |mark| {
-                let look = look_of(shape, mark);
-                let pattern = look.filter(|look| !look.said.textures.is_empty());
-                pattern.map(pattern_of)
-            };
-            let solid = if mirrored {
-                shape.solid.mirrored(Axis::X)
-            } else {
-                shape.solid.clone()
-            };
-            let made = solid.surfaces(pattern, &mut self.budget);
+            let pattern = |mark| pattern_on(shape, mark);
+            let made = placed(shape, mirrored).surfaces(pattern, &mut self.budget);
             let made = made.map_err(|refusal| {
                 let said = Said::from(refusal);
                 let name = quoted(&content.name);
@@ -539,7 +578,7 @@ impl Assembly<'_> {
             for (mark, mut surface) in made {
                 let material = self.material_of(shape, mark);
                 if let Some(Sign::Material(look)) = sign_on(shape, mark) {
-                    cover(&mut surface, look);
+                    cover(&mut surface, covering(look));
                 }
                 let key = (material, surface.uv_sets.len());
                 match by_material.get(&key) {
@@ -895,15 +934,27 @@ fn sign_on(shape: &Shape, mark: u32) -> Option<&Sign> {
     sign_of(mark).and_then(|sign| shape.signs.get(sign))
 }
 
-/// Lays the whole of the picture of a material on the faces of its sign: from 0 to 1 in the first set of
-/// coordinates, the one that an engine reads, before their metres. The material is that of the script
-/// wherever it is worn: the pattern that its pictures have in metres is taken off here.
-fn cover(surface: &mut Surface, look: &Look) {
-    surface.uv_sets.swap(0, 1);
-    if !look.said.textures.is_empty() {
-        for spot in &mut surface.uv_sets[0] {
-            *spot *= pattern_of(look) as f32;
-        }
+/// How long the pattern is that the faces of a mark wear. None without a picture: their coordinates are
+/// metres, as they are.
+fn pattern_on(shape: &Shape, mark: u32) -> Option<f64> {
+    let look = look_of(shape, mark);
+    let look = look.filter(|look| !look.said.textures.is_empty());
+    look.map(pattern_of)
+}
+
+/// The shape as the mesh of its part has it, in a mirror or not.
+fn placed(shape: &Shape, mirrored: bool) -> Solid {
+    match mirrored {
+        true => shape.solid.mirrored(Axis::X),
+        false => shape.solid.clone(),
+    }
+}
+
+/// What [`cover`] takes off for a material: nothing without a picture.
+fn covering(look: &Look) -> f32 {
+    match look.said.textures.is_empty() {
+        true => 1.0,
+        false => pattern_of(look) as f32,
     }
 }
 

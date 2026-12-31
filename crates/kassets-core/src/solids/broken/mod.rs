@@ -16,6 +16,7 @@ use std::iter;
 use std::sync::Arc;
 
 use glam::{DVec2, DVec3, Vec3};
+use sha2::{Digest, Sha256};
 
 use self::cells::{Cells, Corner, Grid, Name, common, is_box, sorted};
 use self::flats::{FLAT, Flats};
@@ -32,6 +33,16 @@ const LEAST: f64 = 0.001;
 const TRIALS: u32 = 8;
 /// Under this, in cubic metres, a bit is nothing: points that are one hold it.
 const NOTHING: f64 = 1e-15;
+
+/// How shapes are broken. It goes up when the same shape, size and number give other pieces, so that what
+/// noted some of them is not matched with others: see [`Solid::broken_from`].
+const WAY: u32 = 1;
+
+/// The number of chance of a shape among all those that one number was given for, by its name: that of
+/// `ka.random`, as a whole number.
+pub(crate) fn seed_of(seed: u64, name: &str) -> u64 {
+    cells::whole(seed, name)
+}
 
 /// A shape in pieces. The same shape, size and number give the same ones, in the same order.
 #[derive(Clone, Debug)]
@@ -138,6 +149,28 @@ impl Solid {
             }
         }
         Err(why)
+    }
+
+    /// What the pieces of [`Self::broken`] are made from, in a number: two that have one have the same pieces,
+    /// at the same places and in the same order. It says nothing of what the faces look like, and breaks
+    /// nothing.
+    pub fn broken_from(&self, size: f64, seed: u64) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(WAY.to_le_bytes());
+        hash.update(size.to_le_bytes());
+        hash.update(seed.to_le_bytes());
+        hash.update((self.geometry.vertices.len() as u64).to_le_bytes());
+        for vertex in &self.geometry.vertices {
+            for number in self.seen(vertex.place).to_array() {
+                hash.update(number.to_le_bytes());
+            }
+        }
+        for corner in self.geometry.triangles.iter().flatten() {
+            hash.update(corner.to_le_bytes());
+        }
+        let mut number = [0; 32];
+        number.copy_from_slice(&hash.finalize());
+        number
     }
 
     /// The pieces, once their faces are known.

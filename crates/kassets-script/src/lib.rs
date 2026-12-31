@@ -160,6 +160,10 @@ pub struct Asked {
     /// The variant that the model is made with, by the name of its file without `.toml`, as when another
     /// script places it: its changes are then in the model, and its settings come under all those above.
     pub placed_with: Option<String>,
+    /// For a build of a project that turns `destruction` on: the shapes of the parts that are broken are kept
+    /// in [`MadeOf::breakable`], and the materials that their matters have inside are in the model, after
+    /// the others.
+    pub breaks: bool,
 }
 
 impl Default for Asked {
@@ -172,6 +176,7 @@ impl Default for Asked {
             detail: Detail::Fine,
             on_grid: false,
             placed_with: None,
+            breaks: false,
         }
     }
 }
@@ -530,7 +535,7 @@ impl Ran<'_> {
             library::part_of_model(self.bench, &making, given, None, variant.transpose()?)?;
         let assembling = Instant::now();
         let (model, leads, noted, numbers, signs, looks, matters) =
-            assemble::model(&part, self.bench)?;
+            assemble::model(&part, self.bench, asked.breaks)?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
                 at: making.home.at,

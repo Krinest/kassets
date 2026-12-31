@@ -1,0 +1,864 @@
+//! `ka export --engine` of what is broken before the game runs. The file of the pieces is read by the reader
+//! below, which is written from `docs/pieces.md` alone.
+
+#[allow(dead_code)]
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use kassets_core::glam::{DVec3, Vec2, Vec3};
+use kassets_core::{Folder, Limits, read_model};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use common::{command, document, text};
+
+const BUILD: &str = "kassets/build";
+const ON: &str = "[modules]\ndestruction = true\n";
+const OFF: &str = "[modules]\ndestruction = false\n";
+
+/// What a contact is not, in a run.
+const OUTSIDE: u32 = 0xFFFF_FFFF;
+const THIN: u32 = 0xFFFF_FFFE;
+
+/// The bytes of a row of each table.
+const ROWS: [usize; 13] = [56, 8, 40, 24, 44, 24, 12, 12, 8, 12, 12, 12, 1];
+
+// ---------------------------------------------------------------- the reader
+
+struct File {
+    parts: Vec<Part>,
+    pieces: Vec<Piece>,
+    contacts: Vec<Contact>,
+}
+
+struct Part {
+    id: String,
+    pieces: Range<usize>,
+    contacts: Range<usize>,
+    made_from: [u8; 32],
+}
+
+struct Piece {
+    volume: f32,
+    centre: Vec3,
+    runs: Vec<Run>,
+    envelope: Vec<[Vec3; 3]>,
+}
+
+struct Run {
+    points: Vec<Vec3>,
+    normals: Vec<Vec3>,
+    uvs: Vec<Vec2>,
+    triangles: Vec<[u32; 3]>,
+    material: String,
+    contact: u32,
+}
+
+struct Contact {
+    pieces: [usize; 2],
+    area: f32,
+    centre: Vec3,
+    way: Vec3,
+    cracks: Vec<[Vec3; 2]>,
+}
+
+struct Bytes<'a>(&'a [u8]);
+
+impl Bytes<'_> {
+    fn whole(&self, at: usize) -> u32 {
+        assert_eq!(at % 4, 0);
+        u32::from_le_bytes(self.0[at..at + 4].try_into().unwrap())
+    }
+
+    fn real(&self, at: usize) -> f32 {
+        f32::from_bits(self.whole(at))
+    }
+
+    fn point(&self, at: usize) -> Vec3 {
+        Vec3::new(self.real(at), self.real(at + 4), self.real(at + 8))
+    }
+
+    fn corners(&self, at: usize) -> [u32; 3] {
+        [0, 4, 8].map(|more| self.whole(at + more))
+    }
+
+    /// Where a row of a table is.
+    fn row(&self, table: usize, row: usize) -> usize {
+        assert!(row < self.whole(16 + 8 * table) as usize);
+        self.whole(12 + 8 * table) as usize + row * ROWS[table]
+    }
+
+    fn rows(&self, table: usize) -> usize {
+        self.whole(16 + 8 * table) as usize
+    }
+
+    fn range(&self, at: usize) -> Range<usize> {
+        let first = self.whole(at) as usize;
+        first..first + self.whole(at + 4) as usize
+    }
+
+    fn text(&self, at: usize) -> String {
+        let start = self.whole(12 + 8 * 12) as usize;
+        let Range { start: from, end } = self.range(at);
+        text(&self.0[start + from..start + end])
+    }
+}
+
+impl File {
+    fn read(bytes: &[u8]) -> Self {
+        assert_eq!(&bytes[..4], b"KAPC");
+        let file = Bytes(bytes);
+        assert_eq!(file.whole(4), 1);
+        assert_eq!(file.whole(8) as usize, bytes.len());
+        // One after the other, with nothing between them.
+        let mut start = 116;
+        for (table, size) in ROWS.iter().enumerate() {
+            assert_eq!(file.whole(12 + 8 * table), start as u32, "{table}");
+            start += file.rows(table) * size;
+        }
+        assert_eq!(start.next_multiple_of(4), bytes.len());
+        assert_eq!((file.rows(7), file.rows(8)), (file.rows(6), file.rows(6)));
+
+        let run = |row| {
+            let at = file.row(3, row);
+            let (points, triangles) = (file.range(at), file.range(at + 8));
+            Run {
+                points: points
+                    .clone()
+                    .map(|it| file.point(file.row(6, it)))
+                    .collect(),
+                normals: points
+                    .clone()
+                    .map(|it| file.point(file.row(7, it)))
+                    .collect(),
+                uvs: points
+                    .map(|it| file.row(8, it))
+                    .map(|at| Vec2::new(file.real(at), file.real(at + 4)))
+                    .collect(),
+                triangles: triangles.map(|it| file.corners(file.row(9, it))).collect(),
+                material: file.text(file.row(1, file.whole(at + 16) as usize)),
+                contact: file.whole(at + 20),
+            }
+        };
+        let piece = |row| {
+            let at = file.row(2, row);
+            let points = file.range(at + 24);
+            let points: Vec<Vec3> = points.map(|it| file.point(file.row(10, it))).collect();
+            assert!(points.len() <= 255);
+            let corner = |corner: u32| points[corner as usize];
+            let triangles = file.range(at + 32);
+            let triangles = triangles.map(|it| file.corners(file.row(11, it)).map(corner));
+            Piece {
+                volume: file.real(at),
+                centre: file.point(at + 4),
+                runs: file.range(at + 16).map(run).collect(),
+                envelope: triangles.collect(),
+            }
+        };
+        let contact = |row| {
+            let at = file.row(4, row);
+            let cracks = file.range(at + 36).map(|it| file.row(5, it));
+            Contact {
+                pieces: [0, 4].map(|more| file.whole(at + more) as usize),
+                area: file.real(at + 8),
+                centre: file.point(at + 12),
+                way: file.point(at + 24),
+                cracks: cracks
+                    .map(|at| [file.point(at), file.point(at + 12)])
+                    .collect(),
+            }
+        };
+        let part = |row| {
+            let at = file.row(0, row);
+            Part {
+                id: file.text(at),
+                pieces: file.range(at + 8),
+                contacts: file.range(at + 16),
+                made_from: bytes[at + 24..at + 56].try_into().unwrap(),
+            }
+        };
+        Self {
+            parts: (0..file.rows(0)).map(part).collect(),
+            pieces: (0..file.rows(2)).map(piece).collect(),
+            contacts: (0..file.rows(4)).map(contact).collect(),
+        }
+    }
+
+    fn part(&self, id: &str) -> &Part {
+        let part = self.parts.iter().find(|part| part.id == id);
+        part.unwrap_or_else(|| panic!("no part {id}"))
+    }
+
+    /// The runs of the mesh of some pieces, without the faces between them.
+    fn runs_of(&self, together: &BTreeSet<usize>) -> Vec<&Run> {
+        let runs = together.iter().flat_map(|&piece| &self.pieces[piece].runs);
+        let is_between = |run: &&Run| {
+            run.contact < THIN && {
+                let pieces = self.contacts[run.contact as usize].pieces;
+                pieces.iter().all(|piece| together.contains(piece))
+            }
+        };
+        runs.filter(|run| !is_between(run)).collect()
+    }
+
+    /// The mesh of some pieces.
+    fn mesh_of(&self, together: &BTreeSet<usize>) -> Vec<[Vec3; 3]> {
+        let runs = self.runs_of(together).into_iter();
+        runs.flat_map(Run::faces).collect()
+    }
+}
+
+impl Run {
+    fn faces(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        let triangles = self.triangles.iter();
+        triangles.map(|corners| corners.map(|corner| self.points[corner as usize]))
+    }
+}
+
+// --------------------------------------------------- what triangles say
+
+fn area(triangles: &[[Vec3; 3]]) -> f64 {
+    let of_one = |triangle: &[Vec3; 3]| {
+        let [a, b, c] = triangle.map(|point| point.as_dvec3());
+        (b - a).cross(c - a).length() / 2.0
+    };
+    triangles.iter().map(of_one).sum()
+}
+
+/// The volume and its middle.
+fn volume(triangles: &[[Vec3; 3]]) -> (f64, DVec3) {
+    let (mut volume, mut middle) = (0.0, DVec3::ZERO);
+    for triangle in triangles {
+        let [a, b, c] = triangle.map(|point| point.as_dvec3());
+        let one = a.dot(b.cross(c)) / 6.0;
+        volume += one;
+        middle += (a + b + c) / 4.0 * one;
+    }
+    (volume, middle / volume)
+}
+
+/// The sides that no triangle goes along the other way.
+fn open_sides(triangles: &[[Vec3; 3]]) -> usize {
+    type Place = [u32; 3];
+    let mut ways: HashMap<(Place, Place), i32> = HashMap::new();
+    for triangle in triangles {
+        let [a, b, c] = triangle.map(|point| point.to_array().map(f32::to_bits));
+        for (p, q) in [(a, b), (b, c), (c, a)] {
+            *ways.entry((p, q)).or_default() += 1;
+            *ways.entry((q, p)).or_default() -= 1;
+        }
+    }
+    ways.into_values().filter(|&more| more > 0).count()
+}
+
+#[track_caller]
+fn near(found: f64, wanted: f64, by: f64) {
+    assert!((found - wanted).abs() <= by, "{found}, not {wanted}");
+}
+
+// ---------------------------------------------------------- the projects
+
+/// What the walls are made of, in a file that they share.
+const CONCRETE: &str = "\
+local raw = ka.material('raw', { tint = '#8c8379', roughness = 1 })
+return ka.matter('concrete', { pieces = 0.3, inside = raw })
+";
+
+/// A shed whose wall is broken, 2 m wide, 1.5 m high and 0.2 m thick, and whose shelf is not. `matter` is what
+/// its wall says of it.
+fn shed(matter: &str) -> String {
+    format!(
+        "local concrete = require('./concrete.luau')\n\
+         local plaster = ka.material('plaster', {{ texture = {{ color = './textures/plaster.png' }}, pattern = 0.5 }})\n\
+         local oak = ka.material('oak', {{ tint = '#806040' }})\n\
+         return ka.model({{ version = 1, make = function()\n\
+         \treturn ka.part('shed', {{\n\
+         \t\tka.part('wall', {{ ka.box(2, 1.5, 0.2):move(0, 0.75, 0):paint(plaster) }}, {{ {matter} }}):turn('y', 30):move(1, 0, 0),\n\
+         \t\tka.part('shelf', {{ ka.box(1, 0.05, 0.3):paint(oak) }}):move(0, 1, 2),\n\
+         \t}})\n\
+         end }})\n"
+    )
+}
+
+const BROKEN: &str = "matter = concrete";
+
+struct Workshop {
+    project: TempDir,
+    home: TempDir,
+}
+
+impl Workshop {
+    /// A project that says this, with the shed.
+    fn new(says: &str) -> Self {
+        let workshop = Self {
+            project: TempDir::new().unwrap(),
+            home: TempDir::new().unwrap(),
+        };
+        workshop.put("kassets.toml", says);
+        workshop.put("textures/plaster.png", picture());
+        workshop.put("concrete.luau", CONCRETE);
+        workshop.put("shed.kasset", shed(BROKEN));
+        workshop
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.project.path().join(name)
+    }
+
+    fn put(&self, name: &str, content: impl AsRef<[u8]>) {
+        let path = self.at(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let output = command(binary, self.project.path(), &self.home)
+            .args(args)
+            .output()
+            .unwrap();
+        println!("$ ka {}", args.join(" "));
+        println!("{}{}", text(&output.stdout), text(&output.stderr));
+        output
+    }
+
+    /// What a command that ends well says, as JSON.
+    #[track_caller]
+    fn says(&self, args: &[&str]) -> Value {
+        let output = self.run(args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        document(&output)
+    }
+
+    #[track_caller]
+    fn builds(&self, script: &str) -> Value {
+        self.says(&["export", script, "--engine", "--json"])
+    }
+
+    fn json(&self, name: &str) -> Value {
+        let text = fs::read_to_string(self.at(BUILD).join(name)).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// The pieces of an output, as its description names them.
+    #[track_caller]
+    fn pieces(&self, output: &str) -> File {
+        let described = self.json(output);
+        let said = &described["pieces"];
+        let path = self.at(BUILD).join(said["file"].as_str().unwrap());
+        assert_eq!(said["content"], sha256_of(&path));
+        File::read(&fs::read(path).unwrap())
+    }
+
+    /// The files of the build, by their paths, with what they hold.
+    fn files(&self) -> BTreeMap<String, Vec<u8>> {
+        let whole = self.at(BUILD);
+        let mut found = BTreeMap::new();
+        let mut next = vec![whole.clone()];
+        while let Some(folder) = next.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    next.push(path);
+                } else {
+                    let name = path.strip_prefix(&whole).unwrap().to_str().unwrap();
+                    found.insert(name.to_owned(), fs::read(&path).unwrap());
+                }
+            }
+        }
+        found
+    }
+}
+
+fn sha256_of(file: &Path) -> String {
+    let output = Command::new("sha256sum").arg(file).output().unwrap();
+    text(&output.stdout[..64])
+}
+
+fn picture() -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(4, 4, image::Rgb([200, 190, 180]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    png.into_inner()
+}
+
+fn node<'a>(output: &'a Value, id: &str) -> &'a Value {
+    let nodes = output["nodes"].as_array().unwrap();
+    let found = nodes.iter().find(|it| it["id"] == id);
+    found.unwrap_or_else(|| panic!("no node {id}: {output:#}"))
+}
+
+/// This text of each thing of a list.
+fn each<'a>(list: &'a Value, what: &str) -> Vec<&'a str> {
+    let list = list.as_array().unwrap().iter();
+    list.map(|it| it[what].as_str().unwrap()).collect()
+}
+
+fn sentences(list: &Value) -> Vec<&str> {
+    let list = list.as_array().unwrap().iter();
+    list.map(|it| it.as_str().unwrap()).collect()
+}
+
+/// A plan or a build of all that the project asks for: the shed, always.
+const ALL: &str = "\n[engine.models]\n\"shed.kasset\" = \"always\"\n";
+
+// ------------------------------------------------------------- the tests
+
+#[test]
+fn a_wall_of_concrete_has_its_pieces_in_the_build() {
+    let workshop = Workshop::new(ON);
+    let said = workshop.builds("shed.kasset");
+    assert_eq!(said["outputs"][0]["pieces"], "pieces/shed.pieces");
+    assert_eq!(said["lost"], json!([]));
+    let described = workshop.json("outputs/shed.json");
+    assert_eq!(described["pieces"]["file"], "pieces/shed.pieces");
+    assert_eq!(node(&described, "wall")["matter"], "concrete");
+    assert_eq!(node(&described, "shelf")["matter"], Value::Null);
+    let index = workshop.json("index.json");
+    let matters = json!([{ "id": "concrete", "name": "concrete" }]);
+    assert_eq!(index["matters"], matters);
+    assert_eq!(index["left_out"], Value::Null);
+    // The one that is only inside is there, and is not on the intact wall.
+    assert_eq!(each(&index["materials"], "id"), ["oak", "plaster", "raw"]);
+    let worn = &node(&described, "wall")["mesh"]["materials"];
+    assert_eq!(*worn, json!(["plaster"]));
+
+    let file = workshop.pieces("outputs/shed.json");
+    let ids: Vec<&str> = file.parts.iter().map(|part| part.id.as_str()).collect();
+    assert_eq!(ids, ["wall"]);
+    // 7 across, 5 up and 1 deep, at least: a cell may be in several bits.
+    let wall = file.part("wall");
+    assert!(wall.pieces.len() >= 35, "{}", wall.pieces.len());
+    assert_eq!(wall.pieces, 0..file.pieces.len());
+    assert_eq!(wall.contacts, 0..file.contacts.len());
+    for run in file.pieces.iter().flat_map(|piece| &piece.runs) {
+        let wanted = if run.contact == OUTSIDE {
+            "plaster"
+        } else {
+            "raw"
+        };
+        assert_eq!(run.material, wanted);
+    }
+}
+
+/// A wall alone, which is its own root.
+const WALL: &str = "\
+local concrete = require('../concrete.luau')
+return ka.model({ version = 1, make = function()
+	return ka.part('wall', { ka.box(1, 1, 0.2):move(0, 0.5, 0) }, { matter = concrete })
+end })
+";
+
+#[test]
+fn a_wall_placed_ten_times_has_its_pieces_once() {
+    let workshop = Workshop::new(ON);
+    workshop.put("parts/wall.kasset", WALL);
+    let yard = "\
+local wall = require('./parts/wall.kasset')
+return ka.model({ version = 1, make = function()
+	local walls = {}
+	for at = 1, 10 do
+		local one = wall:make():move(at * 2, 0, 0):named('wall_' .. at)
+		-- Its mirror is itself, and so are its pieces.
+		walls[at] = if at % 2 == 0 then one:mirror('x') else one
+	end
+	return ka.part('yard', walls)
+end })
+";
+    workshop.put("yard.kasset", yard);
+    workshop.builds("yard.kasset");
+    let files = workshop.files();
+    let pieces: Vec<&String> = files
+        .keys()
+        .filter(|it| it.starts_with("pieces/"))
+        .collect();
+    assert_eq!(pieces, ["pieces/parts.wall.pieces"]);
+    let index = workshop.json("index.json");
+    assert_eq!(each(&index["outputs"], "id"), ["parts/wall", "yard"]);
+    assert_eq!(workshop.json("outputs/yard.json")["pieces"], Value::Null);
+    let file = workshop.pieces("outputs/parts.wall.json");
+    assert_eq!(file.parts.len(), 1);
+    assert_eq!(file.parts[0].id, "");
+}
+
+#[test]
+fn the_intact_model_does_not_change() {
+    let built = |says: &str, matter: &str| {
+        let workshop = Workshop::new(says);
+        workshop.put("shed.kasset", shed(matter));
+        workshop.builds("shed.kasset");
+        workshop.files()
+    };
+    let plain = built("", "");
+    assert!(!plain.keys().any(|name| name.starts_with("pieces/")));
+    // A project without matters has the same build, whatever it says of the module.
+    assert!(built(ON, "") == plain);
+    assert!(built(OFF, "") == plain);
+    let parsed = |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).unwrap();
+
+    // Turned off, one thing says that it was a choice.
+    let off = built(OFF, BROKEN);
+    assert_eq!(
+        off.keys().collect::<Vec<_>>(),
+        plain.keys().collect::<Vec<_>>()
+    );
+    for (name, bytes) in off.iter().filter(|(name, _)| *name != "index.json") {
+        assert!(*bytes == plain[name], "{name}");
+    }
+    let mut index = parsed(&off["index.json"]);
+    let left_out = index.as_object_mut().unwrap().remove("left_out");
+    assert_eq!(left_out, Some(json!({ "destruction": ["shed"] })));
+    assert_eq!(index, parsed(&plain["index.json"]));
+
+    // Turned on, the model is the same, and its description but for what names the pieces and the matter.
+    let on = built(ON, BROKEN);
+    assert!(on["models/shed.fbx"] == plain["models/shed.fbx"]);
+    let mut described = parsed(&on["outputs/shed.json"]);
+    assert!(
+        described
+            .as_object_mut()
+            .unwrap()
+            .remove("pieces")
+            .is_some()
+    );
+    for node in described["nodes"].as_array_mut().unwrap() {
+        node.as_object_mut().unwrap().remove("matter");
+    }
+    assert_eq!(described, parsed(&plain["outputs/shed.json"]));
+}
+
+#[test]
+fn the_file_is_read_back_as_it_was_made() {
+    let workshop = Workshop::new(ON);
+    workshop.builds("shed.kasset");
+    let file = workshop.pieces("outputs/shed.json");
+    let folder = Folder::open(workshop.project.path()).unwrap();
+    let fbx = workshop.at(BUILD).join("models/shed.fbx");
+    let model = read_model(&folder, &fbx, &Limits::default()).unwrap().model;
+    let wall = model.part_at("shed/wall").unwrap();
+    let mesh = &model.meshes[model.parts[wall].mesh.unwrap()];
+    let surface = &mesh.surfaces[0];
+
+    // Side by side, the pieces are the wall: its volume, its outside, and nothing out of it.
+    let whole: f64 = file.pieces.iter().map(|it| f64::from(it.volume)).sum();
+    near(whole, 2.0 * 1.5 * 0.2, 1e-4);
+    let runs = file.pieces.iter().flat_map(|piece| &piece.runs);
+    let outside: Vec<&Run> = runs.filter(|run| run.contact == OUTSIDE).collect();
+    let faces: Vec<[Vec3; 3]> = outside.iter().flat_map(|run| run.faces()).collect();
+    let corner = |corner: u32| surface.positions[corner as usize];
+    let intact = surface.triangles.iter().map(|it| it.map(corner));
+    let intact: Vec<[Vec3; 3]> = intact.collect();
+    near(area(&faces), area(&intact), 1e-3);
+    let (low, high) = (Vec3::new(-1.0, 0.0, -0.1), Vec3::new(1.0, 1.5, 0.1));
+    for point in faces.iter().flatten() {
+        assert!(
+            point.cmpge(low - 1e-4).all() && point.cmple(high + 1e-4).all(),
+            "{point}"
+        );
+    }
+
+    // A corner of the wall is there with its light and its place on the picture.
+    for (at, position) in surface.positions.iter().enumerate() {
+        let is_it = |run: &&Run| {
+            (0..run.points.len()).any(|it| {
+                run.points[it].distance(*position) < 1e-4
+                    && run.normals[it].distance(surface.normals[at]) < 1e-3
+                    && run.uvs[it].distance(surface.uv_sets[0][at]) < 1e-3
+            })
+        };
+        assert!(outside.iter().any(is_it), "{position}");
+    }
+
+    for piece in &file.pieces {
+        // Alone, each is closed, with its volume and its centre, in its envelope.
+        let faces: Vec<[Vec3; 3]> = piece.runs.iter().flat_map(Run::faces).collect();
+        assert_eq!(open_sides(&faces), 0);
+        let (its, centre) = volume(&faces);
+        near(its, piece.volume.into(), 1e-5);
+        assert!(centre.distance(piece.centre.as_dvec3()) < 1e-3);
+        assert_eq!(open_sides(&piece.envelope), 0);
+        for triangle in &piece.envelope {
+            let [a, b, c] = triangle.map(|point| point.as_dvec3());
+            let out = (b - a).cross(c - a);
+            // The plane of a thin one is no better than the last bits of its corners: a piece is within 1 m.
+            let most = 2e-5 + 2e-6 / out.length();
+            for point in faces.iter().flatten() {
+                let off = (point.as_dvec3() - a).dot(out.normalize_or_zero());
+                assert!(off < most, "{point} is {off} out");
+            }
+        }
+    }
+}
+
+#[test]
+fn several_pieces_are_drawn_as_one_mesh() {
+    let workshop = Workshop::new(ON);
+    workshop.builds("shed.kasset");
+    let file = workshop.pieces("outputs/shed.json");
+    let count = file.pieces.len();
+    for together in [0..count / 2, count / 3..count, 0..count] {
+        let together: BTreeSet<usize> = together.collect();
+        let mesh = file.mesh_of(&together);
+        assert_eq!(open_sides(&mesh), 0);
+        let volumes = together.iter().map(|&it| f64::from(file.pieces[it].volume));
+        near(volume(&mesh).0, volumes.sum(), 1e-4);
+        let apart = together.iter().flat_map(|&it| &file.pieces[it].runs);
+        let apart: usize = apart.map(|run| run.triangles.len()).sum();
+        assert!(mesh.len() < apart, "{} of {apart}", mesh.len());
+        // No face between two of them is left.
+        let runs = file.runs_of(&together).into_iter();
+        for run in runs.filter(|run| run.contact < THIN) {
+            let [one, other] = file.contacts[run.contact as usize].pieces;
+            assert!(together.contains(&one) != together.contains(&other));
+        }
+    }
+}
+
+#[test]
+fn a_crack_is_known_before_a_piece_comes_off() {
+    let workshop = Workshop::new(ON);
+    workshop.builds("shed.kasset");
+    let file = workshop.pieces("outputs/shed.json");
+    let is_on_the_wall = |point: Vec3| {
+        let out = [
+            point.x.abs() - 1.0,
+            (point.y - 0.75).abs() - 0.75,
+            point.z.abs() - 0.1,
+        ];
+        out.iter().any(|by| by.abs() < 1e-4)
+    };
+    let mut on_the_front = 0;
+    for (at, contact) in file.contacts.iter().enumerate() {
+        let [one, other] = contact.pieces;
+        assert!(one < other);
+        // Both pieces have its face, and see it from their own side.
+        let faces = contact.pieces.map(|piece| {
+            let runs = file.pieces[piece].runs.iter();
+            let runs = runs.filter(|run| run.contact == at as u32);
+            runs.flat_map(Run::faces).collect::<Vec<_>>()
+        });
+        for (faces, side) in faces.iter().zip([1.0, -1.0]) {
+            near(area(faces), contact.area.into(), 1e-5);
+            for [a, b, c] in faces {
+                let across = (b - a).cross(c - a);
+                assert!(across.dot(contact.way) * side >= -1e-6);
+                assert!((a - contact.centre).dot(contact.way).abs() < 1e-3);
+            }
+        }
+        for crack in &contact.cracks {
+            for point in crack {
+                assert!(is_on_the_wall(*point), "{point}");
+                // Drawn before, it is where they part after.
+                for faces in &faces {
+                    assert!(faces.iter().flatten().any(|it| it == point), "{point}");
+                }
+            }
+            on_the_front += usize::from(crack.iter().all(|it| (it.z - 0.1).abs() < 1e-4));
+        }
+    }
+    assert!(on_the_front >= file.pieces.len(), "{on_the_front}");
+}
+
+#[test]
+fn a_script_that_asks_for_a_module_without_a_line_stops_the_build() {
+    let workshop = Workshop::new(ALL);
+    for args in [
+        &["export", "shed.kasset", "--engine"][..],
+        &["export", "--all", "--engine", "--trust"],
+        &["export", "--all", "--plan", "--trust"],
+    ] {
+        let output = workshop.run(args);
+        assert_eq!(output.status.code(), Some(1));
+        let said = text(&output.stderr);
+        for wanted in ["destruction = true", "[modules]", "kassets.toml"] {
+            assert!(said.contains(wanted), "{wanted}: {said}");
+        }
+        assert!(!workshop.at("kassets").exists());
+    }
+    // A matter that is only a name asks for nothing.
+    workshop.put("concrete.luau", "return ka.matter('concrete')\n");
+    workshop.builds("shed.kasset");
+    let described = workshop.json("outputs/shed.json");
+    assert_eq!(node(&described, "wall")["matter"], Value::Null);
+}
+
+#[test]
+fn a_module_that_is_off_lists_what_is_left_out() {
+    let says = format!("{OFF}{ALL}");
+    let workshop = Workshop::new(&says);
+    let planned = workshop.says(&["export", "--all", "--plan", "--trust", "--json"]);
+    let said = workshop.says(&["export", "--all", "--engine", "--trust", "--json"]);
+    assert_eq!(planned["lost"], said["lost"]);
+    let lost = sentences(&said["lost"]);
+    let wanted = "shed: the part \"shed/wall\" is not broken into pieces, as kassets.toml says destruction = false";
+    assert_eq!(lost, [wanted]);
+    let index = workshop.json("index.json");
+    assert_eq!(index["left_out"], json!({ "destruction": ["shed"] }));
+    assert!(!workshop.at(BUILD).join("pieces").exists());
+}
+
+#[test]
+fn what_an_engine_has_is_not_taken_away_in_silence() {
+    let plan = ["export", "--all", "--plan", "--trust", "--json"];
+    let build = ["export", "--all", "--engine", "--trust", "--json"];
+    let workshop = Workshop::new(&format!("{ON}{ALL}"));
+    let planned = workshop.says(&plan);
+    assert_eq!(planned["outputs"][0]["pieces"], "pieces/shed.pieces");
+    assert_eq!(planned["pieces_gone"], json!([]));
+    workshop.says(&build);
+    let planned = workshop.says(&plan);
+    assert_eq!(planned["is_same"], true);
+
+    // Without its file, the output is written again.
+    let file = workshop.at(BUILD).join("pieces/shed.pieces");
+    fs::remove_file(&file).unwrap();
+    let planned = workshop.says(&plan);
+    assert_eq!(planned["damaged"], json!(["pieces/shed.pieces"]));
+    workshop.says(&build);
+    assert!(file.exists());
+
+    workshop.put("kassets.toml", format!("{OFF}{ALL}"));
+    let planned = workshop.says(&plan);
+    assert_eq!(planned["pieces_gone"], json!(["pieces/shed.pieces"]));
+    assert_eq!(planned["outputs"][0]["state"], "changed");
+    let output = workshop.run(&plan[..4]);
+    let said = text(&output.stdout);
+    assert!(
+        said.contains("pieces that leave the build: pieces/shed.pieces"),
+        "{said}"
+    );
+    assert!(file.exists());
+    let said = workshop.says(&build);
+    assert_eq!(said["removed"], json!(["pieces/shed.pieces"]));
+    assert!(!file.exists());
+}
+
+#[test]
+fn a_change_of_the_wall_changes_the_fingerprint() {
+    let workshop = Workshop::new(ON);
+    let made_from = || {
+        workshop.builds("shed.kasset");
+        workshop.pieces("outputs/shed.json").part("wall").made_from
+    };
+    let first = made_from();
+    assert_eq!(made_from(), first);
+    // The colours change nothing of the pieces.
+    workshop.put("concrete.luau", CONCRETE.replace("#8c8379", "#406080"));
+    assert_eq!(made_from(), first);
+    workshop.put("concrete.luau", CONCRETE.replace("0.3", "0.4"));
+    let coarser = made_from();
+    workshop.put("concrete.luau", CONCRETE.replace("0.3,", "0.3, seed = 2,"));
+    let otherwise = made_from();
+    workshop.put("concrete.luau", CONCRETE);
+    workshop.put(
+        "shed.kasset",
+        shed(BROKEN).replace("ka.box(2,", "ka.box(2.5,"),
+    );
+    let wider = made_from();
+    let all = BTreeSet::from([first, coarser, otherwise, wider]);
+    assert_eq!(all.len(), 4);
+}
+
+#[test]
+fn a_wall_in_a_mirror_has_its_pieces_in_the_mirror() {
+    let workshop = Workshop::new(ON);
+    // Its foot goes to one side: its mirror is another one.
+    let wall = "\
+local concrete = require('./concrete.luau')
+local wall = ka.model({ id = 'wall', version = 1, make = function()
+	local ring = { { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, 0.3 }, { 0.3, 0, 0.3 }, { 0.3, 0, 1 }, { 0, 0, 1 } }
+	return ka.part('wall', { ka.extruded(ring, 0.4) }, { matter = concrete })
+end })
+return ka.model({ version = 1, make = function()
+	return ka.part('pair', {
+		wall:make():named('one'),
+		wall:make():mirror('x'):named('other'),
+	})
+end })
+";
+    workshop.put("pair.kasset", wall);
+    workshop.builds("pair.kasset");
+    let index = workshop.json("index.json");
+    let outputs = index["outputs"].as_array().unwrap();
+    let pieces = |id: &str| {
+        let output = outputs.iter().find(|it| it["id"] == id);
+        let output = output.unwrap_or_else(|| panic!("no {id}: {index:#}"));
+        workshop.pieces(output["file"].as_str().unwrap())
+    };
+    let (one, other) = (pieces("wall"), pieces("wall~mirrored"));
+    assert_eq!(one.pieces.len(), other.pieces.len());
+    for (one, other) in one.pieces.iter().zip(&other.pieces) {
+        near(one.volume.into(), other.volume.into(), 1e-6);
+        let flipped = Vec3::new(-other.centre.x, other.centre.y, other.centre.z);
+        assert!(one.centre.distance(flipped) < 1e-5);
+        // The outside is still outside.
+        let faces: Vec<[Vec3; 3]> = other.runs.iter().flat_map(Run::faces).collect();
+        assert_eq!(open_sides(&faces), 0);
+        near(volume(&faces).0, other.volume.into(), 1e-5);
+    }
+}
+
+#[test]
+fn two_walls_of_one_model_do_not_break_alike() {
+    let workshop = Workshop::new(ON);
+    let pair = "\
+local concrete = require('./concrete.luau')
+return ka.model({ version = 1, make = function()
+	return ka.part('pair', {
+		ka.part('east', { ka.box(1, 1, 0.2) }),
+		ka.part('west', { ka.box(1, 1, 0.2) }),
+	}, { matter = concrete })
+end })
+";
+    workshop.put("pair.kasset", pair);
+    workshop.builds("pair.kasset");
+    let file = workshop.pieces("outputs/pair.json");
+    let (east, west) = (file.part("east"), file.part("west"));
+    assert_ne!(east.made_from, west.made_from);
+    assert_eq!(east.pieces.end, west.pieces.start);
+    // Each names its own pieces.
+    for part in [east, west] {
+        for contact in &file.contacts[part.contacts.clone()] {
+            assert!(contact.pieces.iter().all(|it| part.pieces.contains(it)));
+        }
+    }
+    let centre = |part: &Part| file.pieces[part.pieces.start].centre;
+    assert_ne!(centre(east), centre(west));
+}
+
+#[test]
+fn what_cannot_be_broken_is_said_and_the_build_is_made() {
+    let workshop = Workshop::new(ON);
+    let yard = "\
+local concrete = require('./concrete.luau')
+local dust = ka.matter('dust', { pieces = 0.01 })
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		ka.part('steps', { ka.box(1, 0.2, 1), ka.box(1, 0.2, 0.5):move(0, 0.2, 0) }),
+		ka.part('slab', { ka.box(4, 0.2, 4) }, { matter = dust }),
+		ka.part('wall', { ka.box(1, 1, 0.2) }),
+	}, { matter = concrete })
+end })
+";
+    workshop.put("yard.kasset", yard);
+    let said = workshop.builds("yard.kasset");
+    let lost = sentences(&said["lost"]);
+    assert_eq!(lost.len(), 2, "{lost:?}");
+    for (part, why) in [("steps", "2 shapes"), ("slab", "a larger size makes fewer")] {
+        let is_it = |it: &&str| it.contains(&format!("\"yard/{part}\"")) && it.contains(why);
+        assert!(lost.iter().any(is_it), "{part}: {lost:?}");
+    }
+    let file = workshop.pieces("outputs/yard.json");
+    assert_eq!(file.parts.len(), 1);
+    assert_eq!(file.parts[0].id, "wall");
+    // A game still knows what they are made of.
+    let described = workshop.json("outputs/yard.json");
+    assert_eq!(node(&described, "steps")["matter"], "concrete");
+    assert_eq!(node(&described, "slab")["matter"], "dust");
+}

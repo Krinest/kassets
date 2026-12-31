@@ -9,7 +9,7 @@ use std::sync::Arc;
 use kassets_core::changes::{Changes, Tint};
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
-use kassets_core::matters::{Matter, NotBroken};
+use kassets_core::matters::{Breakable, Matter, NotBroken};
 use kassets_core::model::Volume;
 use kassets_core::motions::Motion;
 use kassets_core::solids::{Detail, Place, Solid};
@@ -101,6 +101,8 @@ pub struct Noted {
     /// The place of its matter among those of the model, its own or that of what holds it.
     pub matter: Option<usize>,
     pub not_broken: Option<NotBroken>,
+    /// Only when it is asked, and once all the parts are there.
+    pub breakable: Option<Arc<Breakable>>,
     pub given_by: GivenBy,
     /// Its shapes are those of a mirror.
     pub mirrored: bool,
@@ -281,6 +283,8 @@ pub struct Paint(pub Rc<Look>);
 /// A matter, as it is said.
 pub struct Substance {
     pub matter: Matter,
+    /// The material that it calls `inside`.
+    pub inside: Option<Rc<Look>>,
     /// The script and the line that said it first.
     pub at: Option<(usize, u32)>,
 }

@@ -119,6 +119,109 @@ fn a_file_that_a_script_reads_makes_it_again() {
     assert_eq!(after, from_nothing(&folder).build.outputs);
 }
 
+/// The same yard and a wall that a matter breaks, in a project that says this of the modules.
+fn broken_project(modules: &str) -> (TempDir, Folder) {
+    let (project, folder) = project();
+    let put = |name: &str, text: &str| fs::write(project.path().join(name), text).unwrap();
+    put("kassets.toml", &with_the_wall(modules));
+    put("concrete.luau", CONCRETE);
+    put(
+        "wall.kasset",
+        "local concrete = require(\"./concrete.luau\")\n\
+         return ka.model({ version = 1, make = function()\n\
+         \treturn ka.part('wall', { ka.box(1, 1, 0.2) }, { matter = concrete })\n\
+         end })\n",
+    );
+    settled();
+    (project, folder)
+}
+
+const CONCRETE: &str = "return ka.matter('concrete', { pieces = 0.4 })\n";
+
+fn with_the_wall(modules: &str) -> String {
+    format!(
+        "[modules]\n{modules}\n\n[engine.models]\n\"yard.kasset\" = \"always\"\n\"wall.kasset\" = \"always\"\n"
+    )
+}
+
+/// The file of the pieces of the wall, and what tells its output from what it was.
+fn wall_of(made: &Made) -> (Option<String>, String) {
+    let mut outputs = made.build.outputs.iter();
+    let wall = outputs.find(|it| it.id == "wall").unwrap();
+    (wall.pieces.clone(), wall.content.clone())
+}
+
+/// Asserts that what is kept is what a build made from nothing gives, to the byte.
+fn is_as_from_nothing(made: &Made, folder: &Folder) {
+    let other = from_nothing(folder);
+    assert_eq!(made.plan, other.plan);
+    made.write().unwrap();
+    assert_eq!(other.write().unwrap(), Written::default());
+}
+
+#[test]
+fn a_module_that_is_turned_on_or_off_keeps_nothing_of_before() {
+    let (project, folder) = broken_project("destruction = true");
+    let memory = Mutex::new(Memory::default());
+    let on = kept(&folder, &memory);
+    assert_eq!(wall_of(&on).0.as_deref(), Some("pieces/wall.pieces"));
+    // Nothing changed: the pieces are not made again.
+    assert_eq!(wall_of(&kept(&folder, &memory)), wall_of(&on));
+    assert_eq!(ran(&memory), 0);
+
+    let says = |modules: &str| {
+        fs::write(project.path().join("kassets.toml"), with_the_wall(modules)).unwrap();
+    };
+    says("destruction = false");
+    let off = kept(&folder, &memory);
+    assert_eq!(ran(&memory), 2);
+    assert_eq!(wall_of(&off).0, None);
+    assert_ne!(wall_of(&off).1, wall_of(&on).1);
+    is_as_from_nothing(&off, &folder);
+
+    says("destruction = true");
+    let again = kept(&folder, &memory);
+    assert_eq!(wall_of(&again), wall_of(&on));
+    is_as_from_nothing(&again, &folder);
+
+    // With no line, what was kept does not hide that nobody chose.
+    says("");
+    let how = How {
+        for_this_run: true,
+        memory: Some(&memory),
+        stop: Stop::default(),
+    };
+    assert!(Made::of(&folder, &how).is_err());
+}
+
+#[test]
+fn a_matter_that_changes_makes_its_pieces_again() {
+    let (project, folder) = broken_project("destruction = true");
+    let memory = Mutex::new(Memory::default());
+    let before = wall_of(&kept(&folder, &memory));
+    // Neither the script of the wall nor its shape changes.
+    let concrete = project.path().join("concrete.luau");
+    fs::write(&concrete, CONCRETE.replace("0.4", "0.3")).unwrap();
+    settled();
+    let after = kept(&folder, &memory);
+    assert_eq!(ran(&memory), 1);
+    assert_ne!(wall_of(&after).1, before.1);
+    is_as_from_nothing(&after, &folder);
+}
+
+#[test]
+fn a_project_that_says_something_else_keeps_no_pieces() {
+    let (project, folder) = broken_project("destruction = true");
+    let memory = Mutex::new(Memory::default());
+    let before = wall_of(&kept(&folder, &memory));
+    let says = with_the_wall("destruction = true") + "\n[render]\ntextures = \"sharp\"\n";
+    fs::write(project.path().join("kassets.toml"), says).unwrap();
+    let after = kept(&folder, &memory);
+    assert_eq!(ran(&memory), 2);
+    assert_eq!(wall_of(&after), before);
+    is_as_from_nothing(&after, &folder);
+}
+
 #[test]
 fn a_plan_that_is_stopped_keeps_nothing() {
     let (_project, folder) = project();

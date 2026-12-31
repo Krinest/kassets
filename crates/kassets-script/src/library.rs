@@ -843,7 +843,7 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         name: name.to_owned(),
         id: call.text("id").unwrap_or(name).to_owned(),
         pieces,
-        inside: inside.map(|Paint(look)| {
+        inside: inside.as_ref().map(|Paint(look)| {
             let id = look.said.id.as_ref();
             id.unwrap_or(&look.name).clone()
         }),
@@ -881,7 +881,11 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         )));
     }
     let at = place_in(lua);
-    let substance = Rc::new(Substance { matter, at });
+    let substance = Rc::new(Substance {
+        matter,
+        inside: inside.map(|Paint(look)| look),
+        at,
+    });
     matters.insert(name.to_owned(), Rc::clone(&substance));
     identities.insert(substance.matter.id.clone(), Rc::clone(&substance));
     give(lua, Stuff(substance))

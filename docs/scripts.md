@@ -641,12 +641,12 @@ return ka.part("wall", { body, sign }, { matter = concrete })
 - It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. Two matters of one
   name say the same, or it is an error with the line of the first. `id` is the name it had, once it is renamed, as for a
   material.
-- **It changes nothing else**: neither a shape, a picture, [a key](assemblies.md#the-key), nor an export. A
+- **It changes nothing else**: neither a shape, a picture, [a key](assemblies.md#the-key), nor an export of one model. A
   [movement](movements.md) does not change it.
 - `ka inspect` says the matter of each part.
 
 **The pieces are for a project that turns `destruction` on**, in [`kassets.toml`](kassets-toml.md#modules). A script is
-understood either way. Where it is on, `ka validate` says which parts cannot be broken: a part that is broken is one closed
+understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken: a part that is broken is one closed
 shape that a script makes. Two boxes in one part are two shapes: give each its own part. A [sign](#a-sign) is no shape
 more, as it is cut in the faces of the one it lies on.
 

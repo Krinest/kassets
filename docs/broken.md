@@ -1,6 +1,7 @@
 # A shape broken into pieces
 
-No script gives it yet: it is a function of `kassets-core`, `Solid::broken`, that a program in Rust calls.
+A script asks for it with [a matter](scripts.md#what-a-part-is-made-of), and [the build for an engine](engine.md) makes
+the pieces: how they are written there is in [`pieces.md`](pieces.md). In Rust, it is `Solid::broken`, in `kassets-core`.
 
 A closed shape is broken into pieces before a game runs: a wall, a size for the pieces, a number of chance. The same
 three give the same pieces, to the last bit, in the same order.

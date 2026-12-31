@@ -1008,7 +1008,8 @@ $ ka export yard.kasset --engine
 kassets/build: 2 outputs, 7 files written
 ```
 
-The code is 1 when a model cannot be described, or two of them together, 2 when the folder holds something else than a
+The code is 1 when a model cannot be described, or two of them together, or when a script asks for
+[a module](kassets-toml.md#modules) that the project has no line for, 2 when the folder holds something else than a
 build, and 3 when it cannot be the one that `kassets.toml` names, or cannot be written. With `--all`, it is 1 too when
 the project is not trusted, or when a model that is never made is needed, and 2 when no model is asked for, or when one
 that is always made is not there.
@@ -1173,7 +1174,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `export --all` with `--plan` or `--engine`: `not_trusted` and `never_made` (code 1); of `engine`: `not_understood` or `unwritable`, about `kassets.toml` or the file of a variant (code 3); of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, or be in a build, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `remove`: `running` (code 1); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `export --all` with `--plan` or `--engine`: `not_trusted` and `never_made` (code 1), and of a build or its plan: `module_not_said`, when a script asks for a module that [`kassets.toml`](kassets-toml.md#modules) has no line for (code 1); of `engine`: `not_understood` or `unwritable`, about `kassets.toml` or the file of a variant (code 3); of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, or be in a build, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `remove`: `running` (code 1); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -1540,7 +1541,7 @@ With `--engine`:
 |---|---|
 | `folder` | That of [the build](engine.md), from the root of the project |
 | `project` | The same |
-| `outputs` | All that the build has, each after those it places: `id`, `name`, `file` and `model` (from `folder`; `model` is `null` for one that draws nothing itself), `asked` (`always` or `needed`) and `needed_by` |
+| `outputs` | All that the build has, each after those it places: `id`, `name`, `file`, `model` and `pieces` (from `folder`; `model` is `null` for one that draws nothing itself, and `pieces` for one that has [nothing broken](pieces.md)), `asked` (`always` or `needed`) and `needed_by` |
 | `written`, `removed` | The files that were written now, in that order, and those of the build of before that were taken away, from `folder`. Both are empty when all was the same already |
 | `lost` | What the build does not say as the models do: sentences |
 
@@ -1561,11 +1562,13 @@ With `--all --plan`, what the text says, and more. Nothing in it is cut:
 | `outputs[].placed_by` | The names of these, when it is `needed` |
 | `outputs[].needed_by` | The identities of all that places it, sorted |
 | `outputs[].state` | `new`, `changed` or `same`. One whose file is in `damaged` is `changed` |
+| `outputs[].pieces` | The file of [its pieces](pieces.md), from `folder`, or `null` |
 | `stopped` | Those that are never made and are needed, by what is made or by another one that is stopped: when there is one, nothing would be written. `id`, `name`, `source`, `variant`, `needed_by` (`id`, `name` and `source` of each) and `settle`, the command that lets it be made, as it is typed in a shell from the current folder |
 | `shared` | Outputs that part, or that become one: `before` and `now`, their identities, and `who`, pairs of what places one and of the output that it now gets |
 | `gone` | The identities of the outputs of the last build that nobody asks for any more. Empty when no model is asked for: that build stays |
 | `worn` | The identities of its materials and of its pictures that are not the same any more |
 | `damaged` | Its files that would be the same, and that are missing or have another size, from `folder` |
+| `pieces_gone` | Its files of [pieces](pieces.md) that go, though their outputs stay, from `folder` |
 | `left` | The models and the variants that are not made: `id`, `name`, `source`, `variant`, `wanted` and `needed_by` (`id`, `name` and `source` of what places it and is not made because of what is stopped; empty when nothing does) |
 | `settle` | When no model is asked for, a command that asks for one. `null` otherwise, and when no script may be |
 

@@ -83,6 +83,27 @@ pub(super) struct PictureLine<'a> {
     pub holds: Holds,
 }
 
+/// What parts are made of. A game finds its own numbers by it.
+#[derive(Serialize)]
+pub(super) struct MatterLine<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+}
+
+/// What the models have and the project does not want, by the module that would have made it: the identities
+/// of the outputs.
+#[derive(Serialize)]
+pub(super) struct LeftOutLine<'a> {
+    pub destruction: &'a [String],
+}
+
+/// The file of the pieces of an output.
+#[derive(Serialize)]
+pub(super) struct PiecesLine<'a> {
+    pub file: &'a str,
+    pub content: &'a str,
+}
+
 #[derive(Serialize)]
 pub(super) struct OutputLine<'a> {
     pub id: &'a str,
@@ -121,6 +142,9 @@ pub(super) struct Node<'a> {
     /// Only there for an occurrence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<&'a str>,
+    /// Only there for a part that is made of one, in a project that turns `destruction` on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matter: Option<&'a str>,
     pub position: [Number; 3],
     pub rotation: [Number; 4],
     pub scale: [Number; 3],

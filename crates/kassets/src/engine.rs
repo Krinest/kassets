@@ -14,6 +14,8 @@ use kassets_core::engine::{
 };
 use kassets_core::facts::{self, Facts};
 use kassets_core::made_of::Source;
+use kassets_core::matters;
+use kassets_core::project::Modules;
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
 use kassets_core::{Finding, Folder, project, refusal};
@@ -51,6 +53,7 @@ struct OutputFacts<'a> {
     name: &'a str,
     file: &'a str,
     model: Option<&'a str>,
+    pieces: Option<&'a str>,
     asked: &'static str,
     needed_by: &'a [String],
 }
@@ -62,6 +65,7 @@ impl<'a> OutputFacts<'a> {
             name: &output.name,
             file: &output.file,
             model: output.model.as_deref(),
+            pieces: output.pieces.as_deref(),
             asked: output.asked(),
             needed_by: &output.needed_by,
         }
@@ -95,7 +99,7 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
         return Err(Failure::usage_of(other.given(), what));
     }
     let place = Place::of(project).map_err(|error| refused(None, &error))?;
-    let mut making = Making::new(project, &place);
+    let mut making = Making::new(project, &place)?;
     for script in &scripts {
         making.add(script, None)?;
     }
@@ -109,6 +113,8 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
 struct Making<'a> {
     project: &'a Folder,
     building: Building<'a>,
+    /// What the project says of the modules.
+    modules: Modules,
     /// What it does not say of the scripts, a sentence each.
     lost: Vec<String>,
     /// The same, to say each once.
@@ -116,13 +122,18 @@ struct Making<'a> {
 }
 
 impl<'a> Making<'a> {
-    fn new(project: &'a Folder, place: &Place) -> Self {
-        Self {
+    fn new(project: &'a Folder, place: &Place) -> Result<Self, Failure> {
+        let modules = project::modules(project).map_err(|error| {
+            let what = format!("{}: {error}", project::FILE);
+            refused(None, &EngineError::Folder(what))
+        })?;
+        Ok(Self {
+            modules,
             project,
             building: Building::new(place.root(), move |source| moves(project, source)),
             lost: Vec::new(),
             said: BTreeSet::new(),
-        }
+        })
     }
 
     /// Runs a script as its file writes it, or with one of its variants, and adds all that it places.
@@ -136,7 +147,8 @@ impl<'a> Making<'a> {
     /// once. `is_kept` is for a window, which keeps it and says nothing of what is not right in it.
     fn made(&self, script: &Script, variant: Option<&str>, is_kept: bool) -> Result<Done, Failure> {
         let model = script.given();
-        let making = asked::Making::of_build(variant);
+        let destruction = self.modules.destruction == Some(true);
+        let making = asked::Making::of_build(variant, destruction);
         let asked = Asked {
             model,
             folder: None,
@@ -146,6 +158,14 @@ impl<'a> Making<'a> {
         };
         let began = SystemTime::now();
         let (opened, unmet) = asked.open_script_unsaid(script)?;
+        // Off by choice, it is said of each output. With no line, nobody chose.
+        if self.modules.destruction.is_none()
+            && let Some(unsaid) = matters::not_said(&opened.made_of)
+        {
+            let kind = "module_not_said";
+            let failure = Failure::of_kind(Code::ModelErrors, kind, Some(model), unsaid.what);
+            return Err(failure);
+        }
         let findings = match is_kept {
             true => Vec::new(),
             false => Facts::of(model, &opened.reading, &opened.folder)?.findings,
@@ -154,6 +174,7 @@ impl<'a> Making<'a> {
             folder: &opened.folder,
             model: &opened.reading.model,
             made_of: &opened.made_of,
+            destruction,
             signs: &opened.signs,
             line_of: &|part| line_of(&opened, part),
         };
@@ -458,7 +479,7 @@ impl Made {
         let choices = Choices::of(project);
         let choices = choices.map_err(|error| wanted::not_planned(project.root(), &error))?;
         let place = Place::of(project).map_err(|error| refused(None, &error))?;
-        let mut making = Making::new(project, &place);
+        let mut making = Making::new(project, &place)?;
         let asked: Vec<_> = choices.asked().collect();
         if !asked.is_empty() {
             let trusted = trust::of_folder(project, how.for_this_run).map_err(|why| {
@@ -469,7 +490,9 @@ impl Made {
             // A file that the rules cannot be read from keeps nothing.
             let rules = how
                 .memory
-                .and_then(|_| project::rules_of_build(project).ok());
+                .and_then(|_| project::rules_of_build(project).ok())
+                // Those that the models are made with, even when the file changes in between.
+                .map(|rules| format!("{:?}\n{rules}", making.modules));
             let memory = how.memory.zip(rules.as_ref());
             let taken = memory.map(|(memory, rules)| {
                 let memory = memory.lock().unwrap_or_else(PoisonError::into_inner);

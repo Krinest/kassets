@@ -374,10 +374,15 @@ pub(super) fn sorted<const N: usize>(mut of: [u32; N]) -> [u32; N] {
 
 /// From 0 up to 1, which is never reached: the share of `ka.random`, as `docs/scripts.md` says it.
 fn chance(seed: u64, key: &str) -> f64 {
+    whole(seed, key) as f64 / (1_u64 << 53) as f64
+}
+
+/// The same share, before it is one: how many times the least of them it is, as many as 53 bits say.
+pub(super) fn whole(seed: u64, key: &str) -> u64 {
     let digest = Sha256::digest(format!("{seed}\n{key}"));
     let first = digest.iter().take(8);
     let bits = first.fold(0_u64, |bits, &byte| (bits << 8) | u64::from(byte));
-    (bits >> 11) as f64 / (1_u64 << 53) as f64
+    bits >> 11
 }
 
 #[cfg(test)]

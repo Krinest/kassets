@@ -38,6 +38,8 @@ struct Report<'a> {
     worn: &'a [String],
     /// The files of the last build that are missing or have another size, from its folder.
     damaged: &'a [String],
+    /// Its files of pieces that go, though their outputs stay.
+    pieces_gone: &'a [String],
     /// The models and the variants that are not made.
     left: Vec<Left<'a>>,
     lost: &'a [String],
@@ -68,6 +70,8 @@ struct Output<'a> {
     /// The identities of all that places it.
     needed_by: &'a [String],
     state: State,
+    /// The file of its pieces, from the folder of the build.
+    pieces: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -146,6 +150,7 @@ impl<'a> Report<'a> {
                 placed_by,
                 needed_by: &it.needed_by,
                 state: it.state,
+                pieces: it.pieces.as_deref(),
             }
         });
         let stopped = plan.stopped.iter().map(|it| Stopped {
@@ -176,6 +181,7 @@ impl<'a> Report<'a> {
             gone: &plan.gone,
             worn: &plan.worn,
             damaged: &plan.damaged,
+            pieces_gone: &plan.pieces_gone,
             left: left.collect(),
             lost: &plan.lost,
             settle: match plan.is_unasked() {
@@ -252,6 +258,17 @@ fn text(root: &Path, plan: &Plan) -> String {
         said.push(format!(
             "missing from the build, or of another size: {}",
             plan.damaged.join(", ")
+        ));
+    }
+    let broken = plan.outputs.iter().filter(|it| it.pieces.is_some());
+    let broken: Vec<&str> = broken.map(|it| it.id.as_str()).collect();
+    if !broken.is_empty() {
+        said.push(format!("with their pieces: {}", broken.join(", ")));
+    }
+    if !plan.pieces_gone.is_empty() {
+        said.push(format!(
+            "pieces that leave the build: {}",
+            plan.pieces_gone.join(", ")
         ));
     }
     if !plan.gone.is_empty() {

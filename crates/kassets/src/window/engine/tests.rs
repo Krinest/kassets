@@ -32,6 +32,7 @@ fn output(id: &str, name: &str, source: &str, why: &[&str], state: State) -> Pla
             .collect(),
         has_choice: true,
         state,
+        pieces: None,
     }
 }
 

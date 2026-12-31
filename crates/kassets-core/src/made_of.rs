@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::Model;
 use crate::changes::Given;
 use crate::declared::{Setting, SettingKind};
-use crate::matters::{Matter, NotBroken};
+use crate::matters::{Breakable, Matter, NotBroken};
 use crate::model::key;
 use crate::solids::Detail;
 
@@ -231,6 +231,9 @@ pub struct MadeOf {
     /// For each part of the model, why it is not broken as a matter asks. None for one that is, and for one
     /// of which it is not asked.
     pub not_broken: Vec<Option<NotBroken>>,
+    /// For each part of the model, its shape when it is one that is broken. All None unless it was asked:
+    /// only a build for an engine breaks them.
+    pub breakable: Vec<Option<Arc<Breakable>>>,
     /// For each part that `:make` gave, the name that its model gave it: `:named` may have given it
     /// another one since, where it is placed.
     pub made_as: Vec<Option<Arc<str>>>,
@@ -452,6 +455,7 @@ impl MadeOf {
             matters: self.matters,
             matter_of: left_of(self.matter_of, became),
             not_broken: left_of(self.not_broken, became),
+            breakable: left_of(self.breakable, became),
             made_as: left_of(self.made_as, became),
             made_mirrored: left_of(self.made_mirrored, became),
             materials: self.materials,

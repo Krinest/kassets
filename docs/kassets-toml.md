@@ -383,14 +383,14 @@ ask for. The table is written by hand: no command writes it.
 
 | `destruction` | |
 |---|---|
-| `true` | On. `ka validate` says [which parts cannot be broken](cli.md#validate) |
-| `false` | Off: the matters are read, and nothing is made of them. `ka inspect` says that it is off, and `ka validate` says nothing: it was chosen |
-| No line | The same as off, and `ka inspect` and `ka validate` say once, for a model that asks for pieces, the line to write |
+| `true` | On. [The build for an engine](engine.md#what-is-broken) has the pieces, and `ka validate` says [which parts cannot be broken](cli.md#validate) |
+| `false` | Off: the matters are read, and nothing is made of them. `ka inspect` says that it is off, and `ka validate` says nothing: it was chosen. A build is made, and says what it leaves out |
+| No line | The same as off, and `ka inspect` and `ka validate` say once, for a model that asks for pieces, the line to write. A build stops there: nobody chose |
 
-- **A script is understood either way**: no line of the project breaks one.
+- **A script is understood either way**: no line of the project breaks one. Only a build for an engine asks for the line.
 - A matter without `pieces` asks for nothing.
 - **Another name is an error**, and so is a value that is neither `true` nor `false`: `ka validate` says it once, with its
-  line, and its code is 3. No module is on then.
+  line, and its code is 3. No module is on then, and no build is made.
 
 ## How it is written
 

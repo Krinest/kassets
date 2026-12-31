@@ -576,6 +576,22 @@ pub fn notes(plan: &Plan) -> Vec<Note> {
             stop: None,
         }
     });
+    let pieces = (!plan.pieces_gone.is_empty()).then(|| {
+        let mut said: Vec<String> = (plan.pieces_gone.iter())
+            .take(MOST)
+            .map(|it| shown(it))
+            .collect();
+        let more = plan.pieces_gone.len().checked_sub(MOST);
+        if let Some(more) = more.filter(|more| *more > 0) {
+            said.push(format!("And {} more.", many(more)));
+        }
+        Note {
+            title: "Pieces leave the build".into(),
+            text: Some(said.join("\n").into()),
+            rows: Vec::new(),
+            stop: None,
+        }
+    });
     let lost = (!plan.lost.is_empty()).then(|| {
         let mut said: Vec<String> = plan
             .lost
@@ -593,7 +609,7 @@ pub fn notes(plan: &Plan) -> Vec<Note> {
             stop: None,
         }
     });
-    stops.chain(shared).chain(lost).collect()
+    stops.chain(shared).chain(pieces).chain(lost).collect()
 }
 
 /// Whether something is said of this identity.
@@ -710,6 +726,7 @@ pub fn written(mut plan: Plan) -> Plan {
     plan.gone.clear();
     plan.worn.clear();
     plan.damaged.clear();
+    plan.pieces_gone.clear();
     plan.is_index_same = true;
     plan
 }
