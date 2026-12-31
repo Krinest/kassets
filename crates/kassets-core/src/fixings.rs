@@ -1216,7 +1216,7 @@ mod tests {
         assert_eq!(found[0].left_out, Some(Reason::TooFar));
         assert_eq!(found[0].what.as_deref(), Some(what));
         assert_eq!(found[0].ends[0].distance, None);
-        let found = findings(&yard.0, &yard.1);
+        let found = findings(&yard.0, &yard.1, true);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, FindingKind::HoldsNothing);
         assert_eq!(found[0].what, what);
@@ -1455,7 +1455,7 @@ mod tests {
     #[test]
     fn a_model_that_is_refused_silences_no_other() {
         let (model, made_of) = crowded(4_000, 1);
-        let found = findings(&model, &made_of);
+        let found = findings(&model, &made_of, true);
         let said = |found: &[Finding]| -> Vec<(FindingKind, Option<String>)> {
             let all = found.iter();
             all.map(|it| (it.kind, it.object.clone())).collect()
@@ -1499,7 +1499,7 @@ mod tests {
             about(FindingKind::NotRead, "street/east"),
             about(FindingKind::HoldsNothing, "street/pin"),
         ];
-        assert_eq!(said(&findings(&model, &made_of)), wanted);
+        assert_eq!(said(&findings(&model, &made_of, true)), wanted);
     }
 
     #[test]
@@ -1569,7 +1569,7 @@ mod tests {
         // A sentence cuts the name of a part: only that of a point is whole.
         let (mut model, made_of) = self::yard("post", true, 17, 3.0);
         model.parts[0].name = long;
-        let found = findings(&model, &made_of);
+        let found = findings(&model, &made_of, true);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, FindingKind::NotRead);
         assert_eq!((&*found[0].place, &*found[0].what), ("fixings", what));
