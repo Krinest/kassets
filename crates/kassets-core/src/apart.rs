@@ -450,10 +450,7 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
         roots: Vec::with_capacity(count),
         touch,
     };
-    let mut work = Work {
-        looks: 0,
-        end: LOOKS + LOOKS_BY_TRIANGLE * space.order.len(),
-    };
+    let mut work = Work::over(space.order.len());
     let of_piece: Vec<u32> = pieces.iter().map(|piece| piece.object).collect();
     match space.join(&starts, &of_piece, &mut work) {
         Ok((ways, own)) => {
@@ -473,23 +470,31 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
 }
 
 /// The work is over: the model is not looked at.
-pub(crate) struct Cut;
+#[derive(Debug)]
+pub struct Cut;
 
-pub(crate) struct Work {
+/// The looks that were taken, and how many may be: a count, the same on any machine.
+pub struct Work {
     looks: usize,
     end: usize,
 }
 
 impl Work {
-    /// For what is looked at whatever it takes.
-    pub(crate) fn endless() -> Self {
-        Self {
-            looks: 0,
-            end: usize::MAX,
-        }
+    /// For what has so many triangles.
+    pub(crate) fn over(triangles: usize) -> Self {
+        Self::of_most(LOOKS + LOOKS_BY_TRIANGLE * triangles)
     }
 
-    fn look(&mut self) -> Result<(), Cut> {
+    pub(crate) fn of_most(end: usize) -> Self {
+        Self { looks: 0, end }
+    }
+
+    /// For what is looked at whatever it takes.
+    pub(crate) fn endless() -> Self {
+        Self::of_most(usize::MAX)
+    }
+
+    pub(crate) fn look(&mut self) -> Result<(), Cut> {
         self.looks += 1;
         if self.looks > self.end {
             return Err(Cut);

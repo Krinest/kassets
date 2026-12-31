@@ -23,6 +23,8 @@ const SHOWN: usize = 3;
 /// wherever they are, as a script may ask for a point ten thousand times.
 #[derive(Default)]
 pub struct Points {
+    /// Whether the part itself draws: many points of one part may ask.
+    draws: bool,
     /// In the order of the script, each one after what holds it.
     under: Vec<Under>,
     /// By what holds it, None for the part itself, and its step in a path.
@@ -88,7 +90,7 @@ pub fn ends(
         Other::Outside => None,
     };
     let is_around = one == 0 || other == Some(0);
-    if is_around && !draws(content) {
+    if is_around && !points.draws {
         return Err(failed(match &holding.one {
             Some(one) => format!(
                 "{who} holds {} to the part that it is in, {around}, which draws nothing itself: name two parts",
@@ -133,7 +135,10 @@ impl Points {
             return Ok(known);
         }
         bench.keep((content.parts as usize).saturating_mul(FOR_A_PART))?;
-        let mut points = Self::default();
+        let mut points = Self {
+            draws: draws(content),
+            ..Self::default()
+        };
         points.add(content, None, bench)?;
         Ok(content.points.get_or_init(|| points))
     }

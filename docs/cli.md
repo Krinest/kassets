@@ -230,7 +230,8 @@ modules    destruction is off in kassets.toml: no part is broken into pieces
 
 When a point of a script [holds something](fixings.md), a list says it after that of the parts: its path, its `role`, and
 its parts, each with how far it is when the point is not in it. `outside` is what an anchor holds to, and `holds nothing`
-is said of one that is too far, or whose part a variant hides. It asks for `destruction` as the pieces do.
+is said of one that is too far, or whose part a variant hides. It asks for `destruction` as the pieces do. When they take
+[too long to look at](hostile-files.md#what-bounds-a-reading), there is no list, and a warning, `not_read`, says it.
 
 ```text
 fixings (3)
@@ -503,6 +504,7 @@ error: chair.kasset
 - A [fixing](fixings.md#how-far-a-part-may-be) whose point is more than 0.01 m from one of its parts has an error,
   `holds_nothing`, in a project that turns `destruction` on: how far it is, and from which. The code is 1, and a build
   is made all the same, without it. A script that says a fixing asks for the module as one that asks for pieces does.
+  Fixings that take [too long to look at](hostile-files.md#what-bounds-a-reading) have one warning, `not_read`.
 - Each [movement](movements.md) of the script as written is noted. One that cannot be, as one that changes the
   shape of a part on its way, is an error, `motion_refused`, that says the first part and the value. The code is 1.
   One that moves no part is a warning, `moves_nothing`, and so is one that takes many moments because a part turns
@@ -1333,8 +1335,8 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
 | `destruction` | Whether the project turns on [the module](kassets-toml.md#modules) that breaks its parts into pieces: `false` with a line that says so, and without one. `null` when no part asks for pieces and no point holds anything |
-| `fixings` | What [the points of a script hold](fixings.md), in their order, whether the module is on or not: `path` and `id` of the point, `role`, `ends`, `outside` (`true` for an anchor, which has one end) and `left_out` (`too_far`, `hidden`, or `null` for one that holds). Empty for a file |
-| `fixings[].ends` | Its parts, in the order of the script: `path`, `distance` (in metres, to the micrometre, 0 when the point is in it, `null` for a part that is hidden), and with `--pieces`, `piece` (the number, in its part, of the piece that carries it) and `beside` (another piece less than 1 mm farther), or `null` |
+| `fixings` | What [the points of a script hold](fixings.md), in their order, whether the module is on or not: `path` and `id` of the point, `role`, `ends`, `outside` (`true` for an anchor, which has one end) and `left_out` (`too_far`, `hidden`, or `null` for one that holds). Empty for a file, and when `not_read` says that they are not looked at |
+| `fixings[].ends` | Its parts, in the order of the script: `path`, `distance` (in metres, to the micrometre, 0 when the point is in it, `null` for a part that is hidden, or that has no triangle), and with `--pieces`, `piece` (the number, in its part, of the piece that carries it) and `beside` (another piece less than 1 mm farther), or `null` |
 | `pieces_stopped` | With `--pieces`, when all the parts together are more than [the limit](pieces.md#what-is-not-broken): `at` (the `path` of the part where it stopped) and `why`. The counts are then not all there. `null` otherwise |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown: a mesh counts for each part that shows it |
