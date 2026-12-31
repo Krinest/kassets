@@ -186,6 +186,8 @@ pub enum FindingKind {
     BetweenPieces,
     /// A fixing is left out, as a variant hides what it holds.
     FixingLeftOut,
+    /// A fixing is as near to two bits of a rope that comes back on itself: the first is taken.
+    TwoPlaces,
     /// A script asks for a module, and the project does not say whether it is on, or what it says is not
     /// understood.
     ModuleNotSaid,
@@ -236,6 +238,7 @@ impl FindingKind {
             | Self::CannotBreak
             | Self::BetweenPieces
             | Self::FixingLeftOut
+            | Self::TwoPlaces
             | Self::ModuleNotSaid
             | Self::MovesNothing
             | Self::FarPivot => false,
@@ -285,6 +288,7 @@ impl FindingKind {
             | Self::CutsNothing
             | Self::BetweenPieces
             | Self::FixingLeftOut
+            | Self::TwoPlaces
             | Self::ModuleNotSaid
             | Self::OverLimit
             | Self::WrongKind

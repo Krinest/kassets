@@ -20,6 +20,7 @@ use kassets_core::made_of::{MadeOf, ModelKind, own_identity};
 use kassets_core::matters;
 use kassets_core::model::Material;
 use kassets_core::project;
+use kassets_core::ropes::{self, RopeFacts};
 use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
@@ -95,6 +96,9 @@ struct Inspection {
     destruction: Option<bool>,
     /// What its points hold, in their order.
     fixings: Vec<FixingFacts>,
+    /// Its ropes, in the order of their parts, with what they are tied to.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ropes: Vec<RopeFacts>,
     /// Where the pieces stopped being counted. None when they all were, or when it was not asked.
     pieces_stopped: Option<PiecesStopped>,
     #[serde(flatten)]
@@ -459,6 +463,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
     });
     // Before a variant takes parts away: what it hides is said.
     let mut fixings = fixings_of(&opened.reading.model, &opened.made_of, &opened.changes);
+    let ropes = ropes_of(&opened.reading.model, &opened.made_of, &opened.changes);
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
         asked.trial || opened.variant.is_some() || asked.making.has_zones() || is_dressed;
@@ -488,6 +493,9 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         None => Facts::of(model, &reading, &opened.folder)?,
     };
     facts.findings.extend(long);
+    facts
+        .findings
+        .extend(ropes.iter().flat_map(RopeFacts::findings));
     let asks = made_of.asks_for_destruction() || !fixings.is_empty();
     let destruction = asks.then(|| {
         let (is_on, found) = destruction(&opened.folder, &made_of);
@@ -536,6 +544,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         same: Groups::of(&same, became.as_deref(), &facts.parts),
         destruction,
         fixings,
+        ropes,
         pieces_stopped,
         facts,
         memory_bytes,
@@ -671,6 +680,16 @@ fn fixings_of(model: &Model, made_of: &MadeOf, changes: &Changes) -> Vec<FixingF
     let (with_zones, _) = zones::on(model, changes);
     let looks = Places::of(&with_zones).looks(changes);
     fixings::facts(model, made_of, &looks)
+}
+
+/// The ropes of a model, once the changes are put on it, as [`fixings_of`] finds its fixings.
+fn ropes_of(model: &Model, made_of: &MadeOf, changes: &Changes) -> Vec<RopeFacts> {
+    if made_of.ropes.iter().all(Option::is_none) {
+        return Vec::new();
+    }
+    let (with_zones, _) = zones::on(model, changes);
+    let looks = Places::of(&with_zones).looks(changes);
+    ropes::facts(model, made_of, &looks)
 }
 
 /// Breaks the parts of a script, and says of each what it gives. The script is run again with the shapes of
@@ -967,6 +986,7 @@ fn text(inspection: &Inspection) -> String {
     let rows = tree(&facts.parts, &inspection.same);
     section(&mut lines, "parts", facts.parts.len(), rows);
     fixings_listed(&mut lines, &inspection.fixings);
+    ropes_listed(&mut lines, &inspection.ropes);
     // Every material of an FBX is double sided: it is only worth a word when some are not.
     let materials = &facts.materials;
     let sides_differ = materials
@@ -1248,6 +1268,45 @@ fn fixings_listed(lines: &mut Vec<String>, fixings: &[FixingFacts]) {
     let mut rows: Vec<_> = rows.collect();
     let more = cut(&mut rows);
     section(lines, "fixings", fixings.len(), table(rows));
+    lines.extend(more);
+}
+
+/// The ropes: each with its width, its length, and the fixings on it at so many metres.
+fn ropes_listed(lines: &mut Vec<String>, ropes: &[RopeFacts]) {
+    if ropes.is_empty() {
+        return;
+    }
+    let rows = ropes.iter().map(|rope| {
+        let mut row = vec![
+            shown(&rope.path),
+            format!("{} wide", length(rope.width)),
+            format!("{} long", length(rope.length)),
+        ];
+        row.extend(rope.ties.iter().map(|tie| {
+            let mut said = format!("{} at {}", shown(&tie.fixing), length(tie.along));
+            if let Some(also) = tie.also {
+                said.push_str(&format!(" or {}", length(also)));
+            }
+            said
+        }));
+        // An end that nothing holds hangs free, which is right: it is said, and is no warning.
+        let is_held = |metres: f64| {
+            rope.ties
+                .iter()
+                .any(|tie| (tie.along - metres).abs() < 1e-3)
+        };
+        let free = match (is_held(0.0), is_held(rope.length)) {
+            (false, false) => Some("free"),
+            (false, true) => Some("its start is free"),
+            (true, false) => Some("its end is free"),
+            (true, true) => None,
+        };
+        row.extend(free.map(str::to_owned));
+        row
+    });
+    let mut rows: Vec<_> = rows.collect();
+    let more = cut(&mut rows);
+    section(lines, "ropes", ropes.len(), table(rows));
     lines.extend(more);
 }
 

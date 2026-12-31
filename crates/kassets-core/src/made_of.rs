@@ -13,7 +13,7 @@ use crate::changes::Given;
 use crate::declared::{Setting, SettingKind};
 use crate::matters::{Breakable, Matter, NotBroken};
 use crate::model::key;
-use crate::solids::{Detail, Place};
+use crate::solids::{Detail, Place, Rope};
 
 /// A model of a script, with the settings that it was given.
 #[derive(Clone, Debug)]
@@ -254,6 +254,8 @@ pub struct MadeOf {
     pub material_files: Vec<Option<(Arc<Path>, String)>>,
     /// What its points hold, in the order of those points: `docs/fixings.md` says it.
     pub fixings: Vec<Fixing>,
+    /// For each part of the model, the line of the rope that it draws, in its space: `docs/ropes.md`.
+    pub ropes: Vec<Option<Arc<Rope>>>,
 }
 
 /// That a point holds two parts together, or one to something that is not in the model.
@@ -555,6 +557,7 @@ impl MadeOf {
                 let all = self.fixings.iter();
                 all.filter_map(|fixing| fixing.moved(now)).collect()
             },
+            ropes: left_of(self.ropes, became),
         }
     }
 

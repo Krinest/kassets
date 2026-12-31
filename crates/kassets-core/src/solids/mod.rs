@@ -18,6 +18,7 @@ mod laid;
 mod lines;
 mod mesh;
 mod place;
+mod rope;
 mod sign;
 mod skin;
 
@@ -36,6 +37,7 @@ pub(crate) use broken::seed_of;
 pub use broken::{Broken, Contact, Piece};
 pub use forms::{Bar, Open, Outline, cuboid, extruded, flipped_skin, ring, skin, swept, turned};
 pub use place::{Axis, Place};
+pub use rope::{Asked as RopeAsked, Rope, rope};
 use sign::Frame;
 use skin::{Geometry, Source};
 
@@ -178,6 +180,8 @@ struct Made {
     signs: Arc<[Frame]>,
     /// Where the pattern starts and how it is turned, once that was asked.
     laid: Option<Arc<Laid>>,
+    /// The line of the rope that it is.
+    rope: Option<Arc<rope::Line>>,
 }
 
 /// What [`Solid::sign`] is asked, where the shape is now.

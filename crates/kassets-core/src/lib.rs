@@ -40,6 +40,7 @@ pub mod references;
 pub mod report;
 mod rewrite;
 mod roles;
+pub mod ropes;
 pub mod same;
 pub mod scripts;
 pub mod search;

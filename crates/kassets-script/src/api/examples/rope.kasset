@@ -1,0 +1,23 @@
+--!strict
+-- A mast and its stay, which goes down to the ground and only pulls.
+
+local grey = ka.material("grey", { tint = "#8d9096", roughness = 0.4, metallic = 1 })
+
+return ka.model({
+	version = 1,
+
+	make = function()
+		local pole = ka.turned({ { 0, 0 }, { 0.06, 0 }, { 0.06, 6 }, { 0, 6 } })
+		local top = ka.point("stay_top", { role = "shackle" }):move(0.06, 5.8, 0)
+		local foot = ka.point("stay_foot", { role = "stake" }):move(3, 0, 0)
+		-- Taut without a length. With one, longer than its way, it hangs.
+		local stay = ka.rope({ top:xyz(), foot:xyz() }, { width = 0.012 })
+		return ka.part("mast", {
+			ka.part("pole", { pole:paint(grey) }),
+			ka.part("stay", { stay:paint(grey) }),
+			top:holds("pole", "stay"),
+			-- Its other end is outside: the ground is of the game.
+			foot:anchors("stay"),
+		})
+	end,
+})

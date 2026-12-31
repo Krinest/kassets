@@ -471,6 +471,7 @@ fn in_words(why: NotBroken) -> SharedString {
         NotBroken::Open => "open".into(),
         NotBroken::File => "a file".into(),
         NotBroken::Placed => "no shape".into(),
+        NotBroken::Rope => "a rope".into(),
         NotBroken::Whole(_) | NotBroken::Joined(_) => "one piece".into(),
     }
 }

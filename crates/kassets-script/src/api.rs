@@ -1196,6 +1196,37 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::swept,
     },
     Function {
+        name: "rope",
+        on: On::Ka,
+        group: Group::Shapes,
+        takes: &[needed(
+            "points",
+            Kind::Points {
+                numbers: &["x", "y", "z"],
+                least: 2,
+                unit: Unit::Metres,
+            },
+            "It goes through each of them, and hangs between two along -Y",
+        )],
+        options: &[
+            needed("width", SIZE, "Across it"),
+            or(
+                "length",
+                SIZES,
+                Without::Says("taut, straight from each point to the next"),
+                "At rest, never shorter than its way. One for the whole, or a list, one from each point to the next",
+            ),
+        ],
+        gives: Gives::Shape,
+        says: "A round tube along a line that hangs, which only pulls: a cable, a stay, a cord. Its ends are the fixings that hold it.",
+        errors: &[mistake(
+            "ka.rope({ { 0, 0, 0 }, { 3, 0, 0 } }, { width = 0.01, length = 2.9 })",
+            "ka.rope: it is 2.9 m long, and its points are 3 m apart: a rope only pulls, and is never shorter than its way",
+        )],
+        example: include_str!("api/examples/rope.kasset"),
+        does: library::rope,
+    },
+    Function {
         name: "extruded",
         on: On::Ka,
         group: Group::Shapes,

@@ -14,6 +14,7 @@ mod pieces;
 pub mod plan;
 mod same;
 mod text;
+mod tied;
 mod worn;
 
 use std::collections::btree_map::Entry;
@@ -35,6 +36,7 @@ use self::held::Held;
 use self::pieces::{Breaking, Pieces};
 use self::same::{Worn, number_of};
 use self::text::{Field, Holds, Number, document, line, numbers};
+use self::tied::Tied;
 use self::worn::{Described, Laid, Picture, described};
 use crate::changes::{Changes, Given, Looks, Piece, Places};
 use crate::content;
@@ -585,7 +587,10 @@ impl<'a> Building<'a> {
         }
         cutting.around.pop();
 
-        let is_symmetric = source.motions == 0 && self.is_symmetric(&shown, &placed);
+        // A mirror may exchange the ends of a line whose shape is the same.
+        let has_rope = (shown.whole.iter())
+            .any(|&whole| made_of.ropes.get(whole).is_some_and(Option::is_some));
+        let is_symmetric = source.motions == 0 && !has_rope && self.is_symmetric(&shown, &placed);
         let is_folded = is_mirrored && is_symmetric;
         let id = if is_folded { key.clone() } else { asked_as };
         let identities = &cutting.identities;
@@ -611,6 +616,9 @@ impl<'a> Building<'a> {
         };
         let leaves_fixings = left_out.is_some();
         shown.lost.extend(left_out);
+        let mut said = Vec::new();
+        let tied = Tied::of(cutting, (&cut, at), (&shown, &placed[..]), &mut said)?;
+        shown.lost.extend(said);
         let is_said = |part: usize| ran.destruction && placed[part].is_none();
         let matters = shown.whole.iter().enumerate();
         let matters = matters.filter(|(part, _)| is_said(*part));
@@ -629,6 +637,7 @@ impl<'a> Building<'a> {
             ("movements", Field::List(movements)),
         ];
         held.say(&mut fields)?;
+        tied.say(&mut fields);
         let described = |fields: &[(&str, Field)]| {
             let text = document(fields);
             if text.len() > MOST_TEXT {
@@ -688,6 +697,7 @@ impl<'a> Building<'a> {
             let own = pieces.as_deref();
             held.carry(self, cutting, own, &of_nodes, &mut shown.lost)?;
             held.say(&mut fields)?;
+            tied.say(&mut fields);
         }
         if !not_broken.is_empty() {
             fields.push(("not_broken", Field::One(line(&not_broken)?)));
@@ -1529,6 +1539,8 @@ fn to_break<'a>(
                         let first = whole_ones.entry(size.to_bits());
                         first.or_insert((not_broken(&path, &said), 0)).1 += 1;
                     }
+                    // A game cuts it where it chooses: nothing is lost.
+                    Some(NotBroken::Rope) => {}
                     _ => shown.lost.push(not_broken(&path, &said)),
                 }
                 continue;
