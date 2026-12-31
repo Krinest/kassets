@@ -375,6 +375,8 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   identity](#the-identity): one more piece that would have it is refused, as an engine would take it for the first.
 - **A piece that is moved is the same one**: its key, its source, its label, the changes that a variant has on it and what
   an engine attached to it.
+- **What [holds two parts](fixings.md#the-place-from-each-side) stays where the script put it**: a fixing holds a piece that
+  was moved as long as its point is on it. It goes with a piece that is taken away, and it is said.
 - **Those that are added come after those of the script**, in the order of the file. Give each a name that nothing had, and
   that no loop will give: four letters or digits of chance, as `crate_k7m2`, and not `crate_13`.
 - **Those of one model, with the same settings, variant and detail, are made once** and are the same. Two calls of `:make`

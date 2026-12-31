@@ -1409,6 +1409,8 @@ fn fixings_listed(lines: &mut Vec<String>, fixings: &[FixingFacts]) {
         if fixing.outside {
             row.push("outside".to_owned());
         }
+        let away = fixing.taken_away.iter();
+        row.extend(away.map(|path| format!("{}, taken away", shown(path))));
         match fixing.left_out {
             None => {}
             Some(fixings::Reason::NotLookedAt) => row.push("not looked at".to_owned()),

@@ -25,6 +25,7 @@ use kassets_core::by_hand::writing::Gesture;
 use kassets_core::by_hand::{Does, Piece};
 use kassets_core::changes::{Looks, Tint};
 use kassets_core::engine::{Moves, Moving};
+use kassets_core::fixings::too_far_once_put;
 use kassets_core::meets::{Looked, Moved, OnTheWay, Put, once_put};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::{Finding, FindingKind};
@@ -286,7 +287,8 @@ fn rank(kind: FindingKind) -> u8 {
         FindingKind::GoesThrough => 0,
         FindingKind::InTheWay => 1,
         FindingKind::TouchesNothing => 2,
-        _ => 3,
+        FindingKind::HoldsNothing => 3,
+        _ => 4,
     }
 }
 
@@ -349,6 +351,12 @@ fn judged(
     found.extend(left_out.map(|what| Finding::new(FindingKind::NotTried, "", what.as_str())));
     let of_text = (&*read.facts, &put[..]);
     found.extend(looked.look(puts, of_text, &moves.all(&puts.gone), wanted)?);
+    let parts = put.iter().filter_map(|it| Some(placer.at(it.key, &[])?.0));
+    let parts: Vec<usize> = parts.collect();
+    let modules = read.modules().as_ref();
+    let is_on = modules.is_ok_and(|it| it.destruction == Some(true));
+    let made_of = &read.script.made_of;
+    found.extend(too_far_once_put(&read.model, made_of, puts, &parts, is_on));
     Some(found)
 }
 

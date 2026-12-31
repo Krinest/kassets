@@ -35,9 +35,16 @@ pub struct Points {
     /// The same of the parts that draw something themselves.
     drawing: HashMap<Rc<str>, Vec<usize>>,
     drawing_names: Vec<Rc<str>>,
+    /// How many of those under it are in the model.
+    there: usize,
 }
 
 struct Under {
+    /// Its rank among those that are in the model. None for one that a hand took away: it keeps its name, for no other
+    /// one to be taken for it.
+    rank: Option<usize>,
+    /// A hand put it down in this very model, whose script never names it.
+    is_added: bool,
     holder: Option<usize>,
     step: Rc<str>,
     place: Place,
@@ -60,15 +67,24 @@ pub fn what(holding: &Holding) -> &'static str {
     }
 }
 
-/// The parts that a point holds, once it is in the part of this content: 0 for that part, else one more than their
-/// ranks among all that is under it, each after what holds it. The second is None for an anchor. `name` is that of
-/// the point.
+/// Where a part that a point holds is.
+#[derive(Debug)]
+pub enum Side {
+    /// 0 for the part that the point is in, else one more than its rank among all that is under that one in the model,
+    /// each after what holds it.
+    There(usize),
+    /// A hand took it away: its path from the part that the point is in.
+    Gone(String),
+}
+
+/// The parts that a point holds, once it is in the part of this content. The second is None for an anchor. `name` is
+/// that of the point.
 pub fn ends(
     content: &Content,
     holding: &Holding,
     name: &str,
     bench: &Bench,
-) -> Result<(usize, Option<usize>), Said> {
+) -> Result<(Side, Option<Side>), Said> {
     let points = Points::of(content, bench)?;
     let who = format!("the {} {}", what(holding), quoted(name));
     let around = quoted(&content.name);
@@ -108,7 +124,30 @@ pub fn ends(
             quoted(one)
         )));
     }
-    Ok((one, other))
+    let side = |at: usize| points.side(at);
+    Ok((side(one), other.map(side)))
+}
+
+/// Why the parts that a point holds are not found in a part that holds something else than it was `given`: the paths of
+/// those that have a name that it wrote in only one of the two.
+pub fn changed(
+    (given, now): (&Content, &Content),
+    holding: &Holding,
+    bench: &Bench,
+) -> Result<Vec<String>, Said> {
+    let (given, now) = (Points::of(given, bench)?, Points::of(now, bench)?);
+    let other = match &holding.other {
+        Other::Named(written) => Some(written),
+        Other::Around | Other::Outside => None,
+    };
+    let mut names = holding.one.iter().chain(other);
+    let Some(lost) = names.find(|it| now.part(it, "", "").is_err()) else {
+        return Ok(Vec::new());
+    };
+    let [was, is] = [given, now].map(|points| points.meant(lost));
+    let gone = was.iter().filter(|path| !is.contains(path));
+    let new = is.iter().filter(|path| !was.contains(path));
+    Ok(gone.chain(new).cloned().collect())
 }
 
 /// The point that is written so in a part, with its place where the part is: its path from the part,
@@ -141,7 +180,7 @@ impl Points {
             draws: draws(content),
             ..Self::default()
         };
-        points.add(content, None, bench)?;
+        points.add(content, None, (false, false), bench)?;
         Ok(content.points.get_or_init(|| points))
     }
 
@@ -149,19 +188,21 @@ impl Points {
         &mut self,
         content: &Content,
         holder: Option<(usize, Place)>,
+        (is_away, is_placed): (bool, bool),
         bench: &Bench,
     ) -> Result<(), Said> {
         let mut ranks = Ranks::default();
         for thing in &content.things {
-            let part = match thing {
-                Held::Part(part) => part,
-                Held::Gone(gone) => {
-                    ranks.next(None, &gone.name);
-                    continue;
-                }
+            let (part, is_gone) = match thing {
+                Held::Part(part) => (part, false),
+                Held::Gone(part) => (part, true),
                 Held::Shape(_) | Held::Mesh(_) => continue,
             };
             bench.go_on()?;
+            if is_gone {
+                // It is in no count of the parts.
+                bench.keep((part.content.parts as usize).saturating_mul(FOR_A_PART))?;
+            }
             // A name of a file has no end.
             bench.keep(part.name.len().saturating_mul(4))?;
             // As in the paths of the model.
@@ -174,9 +215,15 @@ impl Points {
                 Some((_, holder)) => part.place.inside(&holder),
                 None => part.place,
             };
-            let holder = holder.map(|(at, _)| at);
+            let above = holder.map(|(at, _)| at);
             let at = self.under.len();
-            let is_point = part.holds_nothing();
+            let is_away = is_away || is_gone;
+            let rank = (!is_away).then_some(self.there);
+            self.there += usize::from(!is_away);
+            // One in a model that is placed is of that model, as all that its script draws.
+            let is_put = !is_placed && part.before.as_ref().is_some_and(|it| it.is_added);
+            let is_added = is_put || above.is_some_and(|above| self.under[above].is_added);
+            let is_point = !is_away && part.holds_nothing();
             if is_point {
                 let name: Rc<str> = key(&part.name, 1).into();
                 let all = self.named.entry(Rc::clone(&name)).or_default();
@@ -186,7 +233,7 @@ impl Points {
                 all.push(at);
             }
             let draws = draws(&part.content);
-            if draws {
+            if draws && !is_added {
                 let name: Rc<str> = key(&part.name, 1).into();
                 let all = self.drawing.entry(Rc::clone(&name)).or_default();
                 if all.is_empty() {
@@ -194,15 +241,23 @@ impl Points {
                 }
                 all.push(at);
             }
-            self.steps.insert((holder, Rc::clone(&step)), at);
+            self.steps.insert((above, Rc::clone(&step)), at);
             self.under.push(Under {
-                holder,
+                rank,
+                is_added,
+                holder: above,
                 step,
                 place,
                 point: is_point.then(|| part.clone()),
                 draws,
             });
-            self.add(&part.content, Some((at, place)), bench)?;
+            let is_placed = is_placed || part.given_by.is_some();
+            self.add(
+                &part.content,
+                Some((at, place)),
+                (is_away, is_placed),
+                bench,
+            )?;
         }
         Ok(())
     }
@@ -212,7 +267,7 @@ impl Points {
     fn part(&self, written: &str, who: &str, around: &str) -> Result<usize, String> {
         let all = self.drawing.get(written);
         let said = quoted(written);
-        match (self.any_at(written), all.map(Vec::as_slice)) {
+        match (self.script_at(written), all.map(Vec::as_slice)) {
             (Some(at), _) if self.under[at].draws => Ok(at),
             (Some(_), _) => Err(format!(
                 "{who} holds {said}, which draws nothing itself: name a part that it holds"
@@ -226,16 +281,42 @@ impl Points {
             }
             (None, None) => {
                 // A group, a point or a volume farther under it.
-                if self.under.iter().any(|it| *it.step == *written) {
+                let mut own = self.under.iter().filter(|it| !it.is_added);
+                if own.any(|it| *it.step == *written) {
                     return Err(format!(
                         "{who} holds {said}, which draws nothing itself: name a part that it holds"
                     ));
                 }
-                let which = self.which(written, &self.drawing_names, |it| it.draws);
+                let is_one = |it: &Under| it.draws && !it.is_added;
+                let which = self.which(written, &self.drawing_names, is_one);
                 Err(format!(
                     "{who} holds {said}, and the part {around} has no part {said}{which}"
                 ))
             }
+        }
+    }
+
+    /// What has that path, but for what a hand put down since the script was written.
+    fn script_at(&self, path: &str) -> Option<usize> {
+        self.any_at(path).filter(|&at| !self.under[at].is_added)
+    }
+
+    /// The paths of the parts that draw and that a name, or a path, may mean.
+    fn meant(&self, written: &str) -> Vec<String> {
+        let named = self.drawing.get(written).into_iter().flatten().copied();
+        let by_path = self.script_at(written);
+        let by_path = by_path.filter(|&at| self.under[at].draws);
+        named.chain(by_path).map(|at| self.path_of(at)).collect()
+    }
+
+    /// Where a part is: 0 is the one that holds all of them.
+    fn side(&self, at: usize) -> Side {
+        let Some(under) = at.checked_sub(1) else {
+            return Side::There(0);
+        };
+        match self.under[under].rank {
+            Some(rank) => Side::There(rank + 1),
+            None => Side::Gone(self.path_of(under)),
         }
     }
 
@@ -368,7 +449,7 @@ mod tests {
         // It holds nothing: only what was noted says that it draws.
         let known = wall(Some(true));
         for _ in 0..3 {
-            assert!(matches!(ends(&known), Ok((0, None))));
+            assert!(matches!(ends(&known), Ok((Side::There(0), None))));
         }
         // The first one that asks notes it.
         let fresh = wall(None);

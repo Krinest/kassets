@@ -281,6 +281,23 @@ impl Tries {
         }
     }
 
+    /// The names of a fixing are not found in the part `holder` with what is tried in it. The error is about the
+    /// occurrence that one of these paths is in, or else about the last one that was made again there.
+    pub fn blame_for(&self, paths: &[String], holder: usize, bench: &Bench) {
+        let is_in = |path: &String, key: &str| {
+            let under = path.strip_prefix(key);
+            under.is_some_and(|under| under.is_empty() || under.starts_with('/'))
+        };
+        // What the part holds comes after it, and it is the last one that is known.
+        let there = self.made.iter().rev().filter(|it| it.part > holder);
+        let there: Vec<&Swapped> = there.collect();
+        let mut all = there.iter().copied();
+        let found = all.find(|it| paths.iter().any(|path| is_in(path, &it.key)));
+        if let (Some(it), Some(trying)) = (found.or(there.first().copied()), &bench.trying) {
+            *trying.now.borrow_mut() = Some(it.key.clone());
+        }
+    }
+
     /// What came of each key, once the model is there.
     pub fn end(
         self,
@@ -424,6 +441,7 @@ fn made(
     let part = Part {
         name: Rc::clone(&part.name),
         place,
+        before: part.before.clone(),
         named: part.named.clone(),
         label: part.label.clone(),
         id: part.id.clone(),

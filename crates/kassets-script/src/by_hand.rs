@@ -2,7 +2,7 @@
 //! anything is laid out, and each time the model is made, wherever it is placed. The script knows nothing
 //! of it. See `docs/assemblies.md`.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -672,23 +672,9 @@ fn edited(part: &Part, edits: Edits, bench: &Bench) -> Result<Part, Said> {
     }
     things.extend(edits.added.into_iter().map(Held::Part));
     one_identity_each(&part.name, &things)?;
-    let (parts, triangles, deep) = weighed(&part.name, &things, bench)?;
-    let content = Content {
-        name: Rc::clone(&content.name),
-        things,
-        calls: Arc::clone(&content.calls),
-        parts,
-        triangles,
-        deep,
-        rank: content.rank,
-        // Neither holds anything.
-        volume: None,
-        is_point: false,
-        role: content.role.clone(),
-        points: OnceCell::new(),
-    };
+    let weight = weighed(&part.name, &things, bench)?;
     Ok(Part {
-        content: Rc::new(content),
+        content: Rc::new(content.with(things, weight)),
         ..part.clone()
     })
 }

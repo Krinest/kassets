@@ -223,6 +223,26 @@ pub struct Content {
     pub points: OnceCell<Points>,
 }
 
+impl Content {
+    /// The same part once it holds these things, with what [`weighed`](crate::library::weighed) says of them. Neither a
+    /// point nor a volume holds any.
+    pub fn with(&self, things: Vec<Held>, (parts, triangles, deep): (u64, u64, usize)) -> Self {
+        Self {
+            name: Rc::clone(&self.name),
+            things,
+            calls: Arc::clone(&self.calls),
+            parts,
+            triangles,
+            deep,
+            rank: self.rank,
+            volume: None,
+            is_point: false,
+            role: self.role.clone(),
+            points: OnceCell::new(),
+        }
+    }
+}
+
 /// What a point carries.
 pub enum Carried {
     /// A box, or what a file that is placed gives.

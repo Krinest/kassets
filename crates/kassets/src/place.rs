@@ -18,10 +18,12 @@ use kassets_core::by_hand::writing::{
 use kassets_core::by_hand::{self, AIR, Does, Piece};
 use kassets_core::changes::Choices;
 use kassets_core::facts::relative;
+use kassets_core::fixings;
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::made_of::Source;
 use kassets_core::model::Bounds;
+use kassets_core::project;
 use kassets_core::scripts::asking::asking;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::typed::{self, Typed};
@@ -156,6 +158,17 @@ struct Report {
     /// What is meant and not known to be met: some of what moves was not looked at.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     not_known: Vec<String>,
+    /// The fixings of what moves that held, and are now too far from a part.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    undone: Vec<Undone>,
+}
+
+/// A fixing that a gesture undoes.
+#[derive(Serialize)]
+struct Undone {
+    /// The path of its point.
+    fixing: String,
+    what: String,
 }
 
 fn is_false(it: &bool) -> bool {
@@ -284,10 +297,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 
     let mut others = 0;
     let mut not_known = Vec::new();
+    let mut undone = Vec::new();
     if !is_unchanged {
         let changes = assembly.changes(&after, line.as_ref());
         let (now, script) = assembly.checked(&planned, &changes)?;
         not_known = assembly.met(&script, &now, &planned.key, &options.meant)?;
+        undone = assembly.undone(&planned, &now);
         if line.is_some() {
             // One that is only meant has its table written by the gesture too.
             let is_own = |it: &Planned| it.gesture.is_some() || it.name == "meant";
@@ -338,6 +353,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             is_load_unknown: planned.beside.is_load_unknown,
             meant,
             not_known,
+            undone,
         };
         return Ok(output::print_document(&report, Code::Done));
     }
@@ -358,6 +374,9 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             "{name}: {word} is written, and {key} is not known to meet it: some of what moves was not \
              looked at\n"
         ));
+    }
+    for it in &undone {
+        said.push_str(&format!("{name}: {}\n", shown(&it.what)));
     }
     for key in &planned.beside.over_nothing {
         let key = shown(key);
@@ -847,6 +866,23 @@ impl<'a> Assembly<'a> {
         };
         let what = format!("{not}: --meant takes {words} for it. Nothing is written");
         Err(self.refused(what))
+    }
+
+    /// The fixings of the pieces that the gesture moves, which held before it and are too far from a part `now`.
+    fn undone(&self, planned: &Planned, now: &Made) -> Vec<Undone> {
+        let moved = planned.all().filter(|it| it.at.is_some());
+        let moved: Vec<&str> = moved.map(|it| it.key.as_str()).collect();
+        // As `ka validate` goes by it, which says when it is not understood.
+        let modules = project::modules(self.script.folder());
+        let is_on = modules.is_ok_and(|it| it.destruction == Some(true));
+        let was = (self.model(), &self.made.made_of);
+        let now = (&now.reading.model, &now.made_of);
+        let found = fixings::undone(was, now, &moved, is_on).into_iter();
+        let undone = found.map(|finding| Undone {
+            fixing: finding.object.unwrap_or_default(),
+            what: finding.what,
+        });
+        undone.collect()
     }
 
     /// As many more of a piece, each farther than the one before.

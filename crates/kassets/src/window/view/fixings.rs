@@ -105,7 +105,7 @@ struct Listed {
     /// By their places among those of the model. Those of which something is said come first.
     rows: Rc<[usize]>,
     said: usize,
-    /// How many hold nothing, and how many are left out as something is hidden.
+    /// How many hold nothing, and how many are left out as something is hidden, or was taken away.
     wrong: usize,
     left_out: usize,
 }
@@ -338,7 +338,8 @@ impl ModelView {
             own.filter(|at| judged(**at).is_some_and(|it| it.left_out == Some(why)))
                 .count()
         };
-        let (wrong, left_out) = (count(Reason::TooFar), count(Reason::Hidden));
+        let left_out = count(Reason::Hidden) + count(Reason::TakenAway);
+        let wrong = count(Reason::TooFar);
         let said = rows.partition_point(|at| is_said(*at));
         // What is not listed any more is neither pointed at nor chosen.
         let is_there = |path: &str| rows.iter().any(|at| path_of(read, *at) == path);
@@ -481,6 +482,9 @@ impl ModelView {
         let mut ends: Vec<String> = ends.collect();
         if matches!(fixing.ends, Ends::Anchored(_)) {
             ends.push("outside".to_owned());
+        }
+        if let Ends::Undone { gone, .. } = &fixing.ends {
+            ends.push(format!("{}, taken away", shown(gone)));
         }
         let are_broken = self.fixings_carried().is_some();
         let judged = self.judged(&path);

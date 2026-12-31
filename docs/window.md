@@ -654,7 +654,7 @@ those that it is in, and for a point its own.
 | Let go of it | Choose something else | Escape |
 
 - **One that holds nothing comes first, with why**, in the words of [`ka validate`](fixings.md#what-is-checked): it is too
-  far from a part. So does one that is left out as its part is hidden, by hand or by a variant: the title counts it apart. So
+  far from a part. So does one that is left out as its part is hidden, by hand or by a variant, or as a hand took it away: the title counts it apart. So
   does one that [a hair ties to a piece](fixings.md#which-piece-carries-it) and not to its neighbour, once the pieces are
   seen.
 - **The line under the pointer lights both its parts**, with the outline of what is pointed at. The one that is chosen
@@ -1492,7 +1492,8 @@ What does not move says why, where the hand is:
 #### What a placed piece meets
 
 Once the hand lets go, the window says [what `ka validate` would](assemblies.md#what-a-piece-put-by-hand-meets), in the same
-words: that a piece goes through another one, touches nothing, or is in the way of a door. **Nothing is refused**: the piece
+words: that a piece goes through another one, touches nothing, is in the way of a door, or is too far from [what holds
+it](fixings.md#how-far-a-part-may-be). **Nothing is refused**: the piece
 stays where it was put.
 
 | | Mouse | Keys |
@@ -1501,14 +1502,14 @@ stays where it was put.
 | Back at rest | `Back at rest`, in its place | Escape, before it leaves the mode |
 | It is right, and is not said again | `It is right so`, or `crate_4 is right so` when several pieces are chosen | Tab to it, Enter |
 
-- **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, then what
-  could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
+- **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, what
+  its fixing does not hold any more, then what could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
   whatever the others have. `2 more to know.` says that there are others.
 - **Of several that are chosen, those that hang over nothing are counted**: `2 of the 4 that are chosen hang over nothing.`
   `It is right so` is for the one piece that the line names.
 - **It is said of the model that is seen**, with its settings, its variant and what is tried on it. `ka validate` looks at the
   script as it is written, and may say something else: a gate that is tried open has another way to go.
-- **The piece has a colour**: red when it goes through another one, amber for the rest. It is a way of looking, and not a
+- **The piece has a colour**: red when it goes through another one, amber for the rest, and none for a fixing. It is a way of looking, and not a
   change: nothing is to be kept, and the model as it was opened is seen without it.
 - **It is said soon after a gesture**, a drag, a key, a number or a step of the history, and never while a piece is held: a
   hand that takes one again stops what was looked at. What was said of a piece goes as soon as it moves, and all of it once

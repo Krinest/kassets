@@ -277,6 +277,13 @@ pub enum Ends {
     Between([End; 2]),
     /// The other end is outside of the model.
     Anchored(End),
+    /// A hand took the part at the other end away: it does not hold.
+    Undone {
+        /// The one that is still there.
+        end: End,
+        /// The path of the other part from the one that the point is in.
+        gone: Arc<str>,
+    },
 }
 
 /// One end of a fixing.
@@ -303,24 +310,33 @@ impl End {
 }
 
 impl Ends {
+    /// Those that are in the model.
     pub fn all(&self) -> &[End] {
         match self {
             Self::Between(ends) => ends,
-            Self::Anchored(end) => std::slice::from_ref(end),
+            Self::Anchored(end) | Self::Undone { end, .. } => std::slice::from_ref(end),
         }
     }
 
     /// With each part as `now` says it. None when one is not there.
     fn moved(&self, now: impl Fn(usize) -> Option<usize>) -> Option<Self> {
-        let moved = |end: &End| {
+        self.put(|end| {
             Some(End {
                 part: now(end.part)?,
                 ..end.clone()
             })
-        };
+        })
+    }
+
+    /// With each end as `now` says it. None when it says none for one.
+    pub(crate) fn put(&self, now: impl Fn(&End) -> Option<End>) -> Option<Self> {
         Some(match self {
-            Self::Between([one, other]) => Self::Between([moved(one)?, moved(other)?]),
-            Self::Anchored(end) => Self::Anchored(moved(end)?),
+            Self::Between([one, other]) => Self::Between([now(one)?, now(other)?]),
+            Self::Anchored(end) => Self::Anchored(now(end)?),
+            Self::Undone { end, gone } => Self::Undone {
+                end: now(end)?,
+                gone: Arc::clone(gone),
+            },
         })
     }
 }
@@ -329,7 +345,7 @@ impl Fixing {
     /// What it is called.
     pub fn what(&self) -> &'static str {
         match self.ends {
-            Ends::Between(_) => "fixing",
+            Ends::Between(_) | Ends::Undone { .. } => "fixing",
             Ends::Anchored(_) => "anchor",
         }
     }

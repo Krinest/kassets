@@ -261,7 +261,7 @@ modules    destruction is off in kassets.toml: no part is broken into pieces
 
 When a point of a script [holds something](fixings.md), a list says it after that of the parts: its path, its `role`, and
 its parts, each with how far it is when the point is not in it. `outside` is what an anchor holds to, and `holds nothing`
-is said of one that is too far, or whose part is hidden. It asks for `destruction` as the pieces do, but for one that holds
+is said of one that is too far, or whose part is hidden. One that a hand took away is named, `yard/crate_7, taken away`. It asks for `destruction` as the pieces do, but for one that holds
 [a rope](ropes.md). When those of a model take [too long to look at](hostile-files.md#what-bounds-a-reading), `not looked at`
 is said of each, and a warning, `not_read` at `fixings`, says it: a build that has them is refused. When it is all the models
 together that take too long, there is no list, and a build may be refused.
@@ -276,7 +276,7 @@ fixings (3)
 When the script has [a rope](ropes.md), a list says it after the fixings: its path, its width, its length, and each fixing
 that holds it at so many metres of its line. An end that nothing holds is said `free`, and is no warning. A fixing that is
 as near to two bits of the line has both, and a warning, `two_places`. One that is left out is said without `--pieces` too:
-an error, `holds_nothing`, when it is too far, or a warning, `fixing_left_out`, when a variant hides what it holds.
+an error, `holds_nothing`, when it is too far, or a warning, `fixing_left_out`, when a variant hides what it holds or a hand took it away.
 
 ```text
 ropes (1)
@@ -563,6 +563,7 @@ error: chair.kasset
   `holds_nothing`, in a project that turns `destruction` on: how far it is, and from which. The code is 1, and a build
   is made all the same, without it. A script that says a fixing asks for the module as one that asks for pieces does.
   What holds [a rope](ropes.md#what-is-checked) asks for nothing, and is said whatever the module says.
+  One whose part [a hand took away](fixings.md#the-place-from-each-side) is a warning in its place, `fixing_left_out`.
   Fixings that take [too long to look at](hostile-files.md#what-bounds-a-reading) have one warning for each model that says
   them, `not_read` at `fixings`, whose `object` is that model when it is placed. By itself it leaves the code at 0, and **a
   build that has them is refused**, or may be when it is all the models together that take too long. What is known of the
@@ -922,6 +923,9 @@ yard.placed.toml: yard/crate_7 may meet "yard/shed"
   Nothing of the gesture is written then. When some of what moves could not be looked at, a path that is not known to
   be met is written all the same, and it is said. A piece of the script that has no table gets one that moves nothing,
   `turn = 0`, beside its `meant`.
+- **A [fixing](fixings.md) of what moves that held, and is now too far from a part, is said**, in the words of `ka validate`,
+  and nothing is refused: `the fixing "strap" is 1 m from the part "crate_7": 0.01 m at most`. It goes by the module, as
+  there: without `destruction`, only what holds a rope is said.
 - The model is run with its settings as written. A piece that only another setting brings cannot be moved from here.
 
 ## `render`
@@ -1521,9 +1525,10 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
 | `destruction` | Whether the project turns on [the module](kassets-toml.md#modules) that breaks its parts into pieces: `false` with a line that says so, and without one. `null` when no part asks for pieces and no point holds anything but a rope |
-| `fixings` | What [the points of a script hold](fixings.md), in their order, whether the module is on or not: `path` and `id` of the point, `role`, `ends`, `outside` (`true` for an anchor, which has one end) and `left_out` (`too_far`, `hidden`, `not_looked_at` when those of its model take too long, or `null` for one that holds). Empty for a file, and when `not_read` says that none is looked at |
+| `fixings` | What [the points of a script hold](fixings.md), in their order, whether the module is on or not: `path` and `id` of the point, `role`, `ends`, `outside` (`true` for an anchor, which has one end) and `left_out` (`too_far`, `hidden`, `taken_away`, `not_looked_at` when those of its model take too long, or `null` for one that holds). Empty for a file, and when `not_read` says that none is looked at |
 | `ropes` | [Its ropes](ropes.md), in the order of their parts, whether the module is on or not: `path`, `width`, `length` and `line`, as in [the build](ropes.md#in-the-build), and `ties`, the fixings that hold it: `fixing`, the path of the point, `along`, in metres, `also`, another place as near or `null`, and `other`, the part at the other end or `null` for an anchor. Only there when there is one |
-| `fixings[].ends` | Its parts, in the order of the script: `path`, `distance` (in metres, to the micrometre, 0 when the point is in it, `null` for a part that is hidden, that has no triangle, or that is not looked at), and with `--pieces`, `piece` (the number, in its part, of the piece that carries it) and `beside` (another piece less than 1 mm farther), or `null` |
+| `fixings[].taken_away` | The path of the part that a hand took away, which is not among `ends`. Only there with that `left_out` |
+| `fixings[].ends` | Its parts, in the order of the script: `path`, `distance` (in metres, to the micrometre, 0 when the point is in it, `null` for a part that is hidden, that has no triangle, or that is not looked at, as when the other one was taken away), and with `--pieces`, `piece` (the number, in its part, of the piece that carries it) and `beside` (another piece less than 1 mm farther), or `null` |
 | `pieces_stopped` | With `--pieces`, when all the parts together are more than [the limit](pieces.md#what-is-not-broken): `at` (the `path` of the part where it stopped) and `why`. The counts are then not all there. `null` otherwise |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown: a mesh counts for each part that shows it |
@@ -1572,7 +1577,7 @@ or for `inspect` its modules are not understood), and, of the [places given by h
 
 With `--pieces`, `inspect` says of [the fixings](fixings.md#what-is-checked) `holds_nothing`, which is an error there too,
 `between_pieces` (a hair decides which piece carries one) and
-`fixing_left_out` (what it holds is hidden, or its point): the `object` is the point. Without it, the first and the last of these for what holds a rope, and `two_places`: a fixing is as near
+`fixing_left_out` (what it holds is hidden, or its point, or a hand took a part away): the `object` is the point. Without it, the first and the last of these for what holds a rope, and `two_places`: a fixing is as near
 to two bits of [a rope](ropes.md#what-a-rope-is-tied-to) that comes back on itself, and takes the first.
 
 `inspect` also has:
@@ -1814,6 +1819,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away` nothing is named. Not there otherwise |
 | `meant` | What it is right that the piece meets then, as its table says it. `[]` when it says nothing |
 | `not_known` | The paths of `--meant` that are written though the piece is not known to meet them: some of what moves was not looked at. Not there otherwise |
+| `undone` | The fixings of what moves that held, and are now too far from a part: `fixing`, the path of the point, and `what`, the sentence. Not there when there is none |
 
 ### `render`
 

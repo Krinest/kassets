@@ -22,8 +22,9 @@ use kassets_core::solids::{Axis, Budget, Place, Rope, Solid, sign_of};
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::instead::Tries;
+use crate::library::weighed;
 use crate::lines::{Lead, Shaped};
-use crate::points;
+use crate::points::{self, Side};
 use crate::remembered::{LaidFrom, MeshKey, Numbered};
 use crate::things::{
     Carried, Content, FileModel, Grafted, Held, Image, Look, Noted, Part, Placed, Shape, Sign,
@@ -179,6 +180,9 @@ struct Holds {
     shape: bool,
     /// Another model, that a script makes.
     model: bool,
+    /// It as it stands in the model, when it is not the one that was given: something is tried on it, or on what it
+    /// holds.
+    instead: Option<Part>,
 }
 
 struct Assembly<'a> {
@@ -334,9 +338,11 @@ impl Assembly<'_> {
         let mut holds = Holds {
             shape: mesh.is_some(),
             model: false,
+            instead: None,
         };
         let mut holding: Vec<(usize, &Part)> = Vec::new();
-        for thing in &part.content.things {
+        let mut tried: Vec<(usize, Part)> = Vec::new();
+        for (at, thing) in part.content.things.iter().enumerate() {
             match thing {
                 Held::Part(part) => {
                     let next = self.model.parts.len();
@@ -352,6 +358,7 @@ impl Assembly<'_> {
                             holds.model |= its.model;
                         }
                     }
+                    tried.extend(its.instead.map(|now| (at, now)));
                 }
                 Held::Gone(gone) => {
                     let rank = self.ranks.next(Some(index), &gone.name);
@@ -370,22 +377,41 @@ impl Assembly<'_> {
         if is_asked && holds.model && !holds.shape {
             self.noted[index].not_broken = Some(NotBroken::Placed);
         }
+        let now = match tried.is_empty() {
+            true => None,
+            false => Some(self.with(part, tried)?),
+        };
+        let around = now.as_ref().map_or(&part.content, |now| &now.content);
         for (at, point) in holding {
-            self.fix(point, at, &part.content, index)?;
+            self.fix((point, at), (&part.content, around), index)?;
         }
+        holds.instead = now.or_else(|| again.map(|again| again.part));
         Ok(holds)
     }
 
+    /// A part with these in the place of what it was given at the same ranks.
+    fn with(&self, part: &Part, tried: Vec<(usize, Part)>) -> Result<Part, Said> {
+        let mut things = part.content.things.clone();
+        self.bench.keep(things.len() * size_of::<Held>())?;
+        for (at, now) in tried {
+            things[at] = Held::Part(now);
+        }
+        let weight = weighed(&part.name, &things, self.bench)?;
+        Ok(Part {
+            content: Rc::new(part.content.with(things, weight)),
+            ..part.clone()
+        })
+    }
+
     /// Notes what a point holds, once all that is in the part around it is there: the parts are in the model in the
-    /// order that they are found in.
+    /// order that they are found in. That part was `given`, and is `around` with what is tried.
     ///
     /// The places go from one to the other through what is between them, and never through the model: each occurrence
     /// has then the same to the last bit, wherever it is.
     fn fix(
         &mut self,
-        point: &Part,
-        at: usize,
-        around: &Content,
+        (point, at): (&Part, usize),
+        (given, around): (&Rc<Content>, &Rc<Content>),
         holder: usize,
     ) -> Result<(), Said> {
         let Some(holding) = &point.holds else {
@@ -393,7 +419,14 @@ impl Assembly<'_> {
         };
         self.bench.go_on()?;
         self.bench.keep(1_024)?;
-        let (one, other) = points::ends(around, holding, &point.name, self.bench)?;
+        let found = points::ends(around, holding, &point.name, self.bench);
+        if let (Err(_), Some(tries), false) = (&found, &self.tries, Rc::ptr_eq(given, around)) {
+            let paths = points::changed((given, around), holding, self.bench)?;
+            let holder_path = self.model.part_path(holder);
+            let paths = paths.iter().map(|path| format!("{holder_path}/{path}"));
+            tries.blame_for(&paths.collect::<Vec<_>>(), holder, self.bench);
+        }
+        let (one, other) = found?;
         let place = self.stands[at].local;
         let end = |under: usize| {
             let part = holder + under;
@@ -409,9 +442,19 @@ impl Assembly<'_> {
                 ))
             })
         };
-        let ends = match other {
-            Some(other) => Ends::Between([end(one)?, end(other)?]),
-            None => Ends::Anchored(end(one)?),
+        let ends = match (one, other) {
+            (Side::There(one), Some(Side::There(other))) => Ends::Between([end(one)?, end(other)?]),
+            (Side::There(one), None) => Ends::Anchored(end(one)?),
+            (Side::There(left), Some(Side::Gone(gone)))
+            | (Side::Gone(gone), Some(Side::There(left))) => {
+                self.bench.keep(gone.len())?;
+                Ends::Undone {
+                    end: end(left)?,
+                    gone: gone.into(),
+                }
+            }
+            // Nothing is left to hold.
+            (Side::Gone(_), None | Some(Side::Gone(_))) => return Ok(()),
         };
         self.fixings.push(Fixed {
             point: at,

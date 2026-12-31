@@ -9,23 +9,25 @@ use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::iter;
 use std::mem;
 use std::rc::Rc;
 
-use glam::{DMat3, DVec3, Vec3};
+use glam::{DMat3, DVec3, Mat4, Vec3};
 use serde::Serialize;
 
 use crate::Model;
 pub use crate::apart::{Cut, Work};
 use crate::apart::{Node, RAYS, build, crosses, meets};
+use crate::by_hand::standing::Puts;
 use crate::changes::{Changes, Looks, Piece, Places};
 use crate::engine::breaks::is_gone;
-use crate::made_of::{End, Fixing, MadeOf};
+use crate::made_of::{End, Ends, Fixing, MadeOf};
 use crate::masks::space::{Triangle, to_segment};
 use crate::project;
 use crate::report::{Finding, FindingKind, LONGEST_NAME, quoted};
 use crate::shape::Groups;
-use crate::solids::{BrokenPart, Budget, Refusal, grouped};
+use crate::solids::{BrokenPart, Budget, Place, Refusal, grouped};
 
 /// How far a point may be from the surface of a part that it holds, in metres.
 pub const REACH: f64 = 0.01;
@@ -357,6 +359,8 @@ fn closed(triangles: &[Face]) -> Vec<bool> {
 pub enum Reason {
     TooFar,
     Hidden,
+    /// A hand took one of its parts away.
+    TakenAway,
     /// Those of its model take too long to look at. Never in a build, which is refused then.
     NotLookedAt,
 }
@@ -542,6 +546,16 @@ impl<'a> Judge<'a> {
 
     pub fn of(&mut self, fixing: &Fixing) -> Result<Judged, Cut> {
         let ends = fixing.ends.all();
+        if let Ends::Undone { gone, .. } = &fixing.ends {
+            // Nothing is measured: it does not hold, wherever its point is.
+            return Ok(Judged {
+                far: vec![None; ends.len()],
+                left_out: Some(LeftOut {
+                    reason: Reason::TakenAway,
+                    what: self.taken_away(fixing, gone),
+                }),
+            });
+        }
         let said_by = said_by(self.model, self.made_of, fixing);
         let far = ends.iter().map(|end| self.far(end, said_by));
         let far = far.collect::<Result<Vec<Option<f64>>, Cut>>()?;
@@ -601,6 +615,24 @@ impl<'a> Judge<'a> {
             far,
             left_out: left_out.map(|(reason, what)| LeftOut { reason, what }),
         })
+    }
+
+    /// That a hand took away what is at the other end of a fixing, at this path from the part that the point is in.
+    fn taken_away(&self, fixing: &Fixing, gone: &str) -> String {
+        let of = (self.model, self.made_of);
+        let root = root_of(self.model, self.made_of, fixing.point);
+        let name = |part: usize| called(of, self.identities, root, part);
+        let around = self.model.parts[fixing.point].parent;
+        let gone = match around.filter(|around| *around != root) {
+            Some(around) => format!("{}/{gone}", name(around)),
+            None => gone.to_owned(),
+        };
+        format!(
+            "the {} {} is left out: a hand took {} away",
+            fixing.what(),
+            quoted(&name(fixing.point)),
+            quoted(&gone)
+        )
     }
 
     /// How far a part is from its end, for the model of this root. None when nothing of it is seen.
@@ -796,14 +828,126 @@ fn identities_of(model: &Model, made_of: &MadeOf) -> Vec<String> {
 pub fn findings(model: &Model, made_of: &MadeOf, all: bool) -> Vec<Finding> {
     let fixings = made_of.fixings.iter();
     let fixings: Vec<&Fixing> = fixings.filter(|it| all || made_of.is_on_rope(it)).collect();
+    said_of(model, made_of, &fixings)
+}
+
+/// What is said of these fixings of a script, with what the variants that it places hide.
+fn said_of(model: &Model, made_of: &MadeOf, fixings: &[&Fixing]) -> Vec<Finding> {
     if fixings.is_empty() {
         return Vec::new();
     }
     // What a variant that is placed hides.
     let is_dressed = !model.dressed.is_empty();
     let looks = is_dressed.then(|| Places::of(model).looks(&Changes::default()));
-    let found = hold_nothing((model, made_of), looks.as_ref(), &fixings);
+    let found = hold_nothing((model, made_of), looks.as_ref(), fixings);
     found.unwrap_or_else(|why| vec![not_looked_at(&why)])
+}
+
+/// The fixings that go from one of these pieces to something out of it, each with that piece: what a hand that moves
+/// it may undo. What a piece holds inside goes with it.
+fn across<'a>(
+    (model, made_of): (&Model, &'a MadeOf),
+    pieces: &[usize],
+    all: bool,
+) -> Vec<(&'a Fixing, usize)> {
+    let pieces: HashSet<usize> = pieces.iter().copied().collect();
+    let around = |part: usize| {
+        let mut holders = iter::successors(Some(part), |&part| model.parts[part].parent);
+        holders.find(|part| pieces.contains(part))
+    };
+    let fixings = made_of.fixings.iter();
+    let fixings = fixings.filter(|it| all || made_of.is_on_rope(it));
+    let of_piece = fixings.filter_map(|fixing| {
+        let ends = fixing.ends.all().iter().map(|end| around(end.part));
+        let sides: Vec<Option<usize>> = ends.chain([around(fixing.point)]).collect();
+        let piece = sides.iter().copied().flatten().next()?;
+        let is_across = sides.iter().any(|side| *side != Some(piece));
+        is_across.then_some((fixing, piece))
+    });
+    of_piece.collect()
+}
+
+/// What a hand undid as it moved the pieces of these paths: the fixings on them that are too far from a part in the
+/// model as it is `now`, and that held in the one that `was` there. In a project that does not turn `destruction` on,
+/// only those of its ropes: not `all`.
+pub fn undone(
+    was: (&Model, &MadeOf),
+    now: (&Model, &MadeOf),
+    pieces: &[&str],
+    all: bool,
+) -> Vec<Finding> {
+    let too_far = |(model, made_of): (&Model, &MadeOf)| -> Vec<Finding> {
+        let parts = pieces.iter().filter_map(|key| model.part_at(key));
+        let fixings = across((model, made_of), &parts.collect::<Vec<_>>(), all);
+        let fixings: Vec<&Fixing> = fixings.into_iter().map(|(fixing, _)| fixing).collect();
+        let mut found = said_of(model, made_of, &fixings);
+        found.retain(|finding| finding.kind == FindingKind::HoldsNothing);
+        found
+    };
+    let mut found = too_far(now);
+    if !found.is_empty() {
+        let before = too_far(was);
+        found.retain(|finding| !before.iter().any(|it| it.object == finding.object));
+    }
+    found
+}
+
+/// The fixings of these pieces that are too far from a part once `puts` are on the model, which no run knows of yet:
+/// each is said of its piece.
+pub fn too_far_once_put(
+    model: &Model,
+    made_of: &MadeOf,
+    puts: &Puts,
+    pieces: &[usize],
+    all: bool,
+) -> Vec<Finding> {
+    let fixings = across((model, made_of), pieces, all);
+    if fixings.is_empty() {
+        return Vec::new();
+    }
+    let moved = puts.moved.iter().map(|put| (put.part, put.world));
+    let moved: HashMap<usize, Mat4> = moved.collect();
+    let gone: HashSet<usize> = puts.gone.iter().copied().collect();
+    let is_there = |part: usize| !gone.contains(&part);
+    // As the last run has it when nothing of it moved, to the last bit.
+    let put = |fixing: &Fixing| -> Option<Fixing> {
+        let world = |part: usize| moved.get(&part).copied();
+        let ends = fixing.ends.all();
+        if !is_there(fixing.point) || !ends.iter().all(|end| is_there(end.part)) {
+            return None;
+        }
+        let mut parts = ends.iter().map(|end| end.part).chain([fixing.point]);
+        if parts.all(|part| world(part).is_none()) {
+            return Some(fixing.clone());
+        }
+        let place = |part: usize| Place::of_matrix(world(part).unwrap_or(model.parts[part].world));
+        let point = place(fixing.point)?;
+        let ends = fixing.ends.put(|end| {
+            let place = point.within(&place(end.part)?)?.as_point()?;
+            Some(End {
+                place,
+                ..end.clone()
+            })
+        });
+        Some(Fixing {
+            ends: ends?,
+            ..fixing.clone()
+        })
+    };
+    let there = fixings.iter();
+    let there = there.filter_map(|(fixing, piece)| Some((put(fixing)?, *piece)));
+    let there: Vec<(Fixing, usize)> = there.collect();
+    let now: Vec<&Fixing> = there.iter().map(|(fixing, _)| fixing).collect();
+    let mut found = said_of(model, made_of, &now);
+    found.retain(|finding| finding.kind == FindingKind::HoldsNothing);
+    for finding in &mut found {
+        let of = there.iter().find(|(fixing, _)| {
+            let path = model.part_path(fixing.point);
+            finding.object.as_ref() == Some(&path)
+        });
+        finding.object = of.map(|(_, piece)| model.part_path(*piece));
+    }
+    found
 }
 
 /// With what is said of the models that are refused, first. An error is the sentence that says that none is looked at.
@@ -842,11 +986,12 @@ fn kept(text: String, left: &mut usize) -> Result<String, String> {
     Ok(text)
 }
 
-/// What is said of one that is left out. Only of one that is too far, unless `all`: a variant that hides a part is
+/// What is said of one that is left out. Unless `all`, not of one that is hidden: a variant that hides a part is
 /// right.
 fn finding_of(left_out: &LeftOut, path: String, all: bool) -> Option<Finding> {
     let kind = match left_out.reason {
         Reason::TooFar => FindingKind::HoldsNothing,
+        Reason::TakenAway => FindingKind::FixingLeftOut,
         Reason::Hidden if all => FindingKind::FixingLeftOut,
         // Its model says it, once for all of them.
         Reason::Hidden | Reason::NotLookedAt => return None,
@@ -868,6 +1013,9 @@ pub struct FixingFacts {
     pub(crate) who: String,
     /// Its parts, in the order of the script: one for an anchor.
     pub ends: Vec<EndFacts>,
+    /// The path of the part that a hand took away, which is not among them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken_away: Option<String>,
     /// Whether what is at the other end is not in the model.
     pub outside: bool,
     /// Why it is not said to hold. None when it does.
@@ -886,7 +1034,7 @@ pub struct EndFacts {
     #[serde(skip)]
     pub(crate) name: String,
     /// In metres, to the micrometre: nothing inside. None for a part that is hidden, that has no triangle, or that is
-    /// not looked at.
+    /// not looked at, as when a hand took the other one away.
     pub distance: Option<f64>,
     /// The number, in its part, of the piece that carries it. None when it was not asked, and when the part is not
     /// broken.
@@ -939,6 +1087,14 @@ pub fn facts(
                 beside: None,
             });
         }
+        let taken_away = match &fixing.ends {
+            Ends::Undone { gone, .. } => {
+                let around = model.parts[fixing.point].parent;
+                let around = around.map(|around| model.part_path(around) + "/");
+                Some(format!("{}{gone}", around.unwrap_or_default()))
+            }
+            Ends::Between(_) | Ends::Anchored(_) => None,
+        };
         let reason = left_out.as_ref().map(|it| it.reason);
         let what = left_out.map(|it| kept(it.what, left)).transpose()?;
         facts.push(FixingFacts {
@@ -947,7 +1103,8 @@ pub fn facts(
             role: made_of.roles[fixing.point].as_deref().map(str::to_owned),
             who: kept(who, left)?,
             ends,
-            outside: fixing.ends.all().len() == 1,
+            taken_away: taken_away.map(|path| kept(path, left)).transpose()?,
+            outside: matches!(fixing.ends, Ends::Anchored(_)),
             left_out: reason,
             what,
             on_rope: made_of.is_on_rope(fixing),
@@ -988,12 +1145,9 @@ mod tests {
     use std::cell::Cell;
     use std::sync::Arc;
 
-    use glam::Mat4;
-
     use super::*;
-    use crate::made_of::Ends;
     use crate::model::{Mesh, Part, Surface};
-    use crate::solids::{Detail, Place, cuboid};
+    use crate::solids::{Detail, cuboid};
 
     /// A box, of so many metres and around this place, whose triangles are of this piece.
     fn block(piece: u32, sides: [f64; 3], at: [f64; 3]) -> Vec<Face> {

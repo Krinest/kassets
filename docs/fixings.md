@@ -128,6 +128,10 @@ other one is still right.
 | A variant that hides one of the two parts | The fixing [is left out](#what-is-left-out), and it is said. The point stays, as a point, when it is seen |
 | A setting that opens the door | Another configuration, with its places. For a point on the axis of the hinge, only its turn on the leaf is another one |
 | [A movement](movements.md) | Nothing is noted along it: the two places are those of the model at rest, and they part when a leaf slides |
+| A piece that [a hand moved](assemblies.md#places-given-by-hand), in the window or with `ka place` | The point stays where the script put it: its place on the piece is another one. Too far, the fixing is left out as above. `ka place` and the window say it at once |
+| A piece that a hand took away | Its fixings [are left out](#what-is-left-out), and it is said once for each. When both ends went, or the only one, or the point with its piece, nothing is said: there is nothing left to hold |
+| A piece that a hand put down | Changes nothing: a name of the script never means it, whatever name it has |
+| [Other settings tried](assemblies.md#other-settings-tried-on-one) on a piece | The names are followed in the piece as it is then. When it has no such part any more, that trial is refused, with the sentence of the script |
 | A hand that moves a part in the scene of the engine | Kassets does not see it. The game has the two places, and how far they now are |
 
 The turn is kept with the place. **Kassets reads no meaning in it.** The project says which axis is that of a hinge: +Y,
@@ -213,6 +217,7 @@ The numbers of the pieces are only an example. The bolt of the trolley has `["de
 |---|---|
 | `too_far` | The point is [too far](#how-far-a-part-may-be) from one of its parts, or from both, or one of them has no triangle, as a mesh of a file that is made of lines |
 | `hidden` | A variant hides one of its parts, or the point itself, whose `id` is then no node of the output |
+| `taken_away` | A hand took one of its two parts away, and the other is there |
 
 - **It never holds, whether its part is broken or not**: it would look like a good one in the game, and nobody would know.
 - The build is made without it. `what` is the sentence that the command says too, to be read and not taken apart.
@@ -311,10 +316,11 @@ broken for it:
 | Too far from one part | Error, `holds_nothing` | `the fixing "hinge_top" is 0.034 m from the part "leaf": 0.01 m at most. Move the point, or name the part that it is on` |
 | From both | Error, `holds_nothing` | `the fixing "hinge_top" is on neither of its parts: 0.034 m from "post" and 0.41 m from "leaf", 0.01 m at most` |
 | A part of a file that has none | Error, `holds_nothing` | `the fixing "hinge_top" holds the part "leaf", which has no triangle` |
+| A hand took a part away | Warning, `fixing_left_out` | `the fixing "strap" is left out: a hand took "crate_7" away` |
 | [Too much to look at](hostile-files.md#what-bounds-a-reading) | Warning, `not_read` | `its 5,000 fixings are not looked at, as that takes too long, and a build that has them is refused: hold parts of fewer triangles, or say fewer fixings on them. The heaviest is "wall", of 1,000,000 triangles` |
 | The same, for all the models together | Warning, `not_read` | `the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one, or run ka export --all --plan` |
 
-They are errors, as a script that [is not what it says](assemblies.md#what-a-script-says-it-is): the author wrote that it
+The first three are errors, as a script that [is not what it says](assemblies.md#what-a-script-says-it-is): the author wrote that it
 holds. They do not stop a build, which [leaves the fixing out](#what-is-left-out) and says it. Without a line for the
 module, `ka validate` says `module_not_said`, and a build stops, as for [pieces](kassets-toml.md#modules). With `false`,
 `ka validate` says nothing. **What holds [a rope](ropes.md#what-is-checked) asks for no line**, and one that is too far is said
@@ -328,6 +334,7 @@ whatever the module says.
 | Between two pieces | `between_pieces`: `the fixing "hinge_top" is between the pieces 4 and 9 of the part "leaf", and goes with 4: move the point, or give the matter another seed` |
 | A part is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: the part "leaf" is hidden` |
 | The point is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: its point is hidden` |
+| A hand took a part away | `fixing_left_out`: `the fixing "strap" is left out: a hand took "crate_7" away` |
 | `destruction = false`, for a build | `2 fixings, "hinge_top" first, are left out, as kassets.toml says destruction = false` |
 
 **Fixings that take too long to look at stop a build and its plan**: `its 5,000 fixings take too long to look at`, with what
