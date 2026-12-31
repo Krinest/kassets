@@ -9,6 +9,7 @@ use std::sync::Arc;
 use kassets_core::changes::{Changes, Tint};
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
+use kassets_core::matters::{Matter, NotBroken};
 use kassets_core::model::Volume;
 use kassets_core::motions::Motion;
 use kassets_core::solids::{Detail, Place, Solid};
@@ -75,6 +76,8 @@ pub struct Part {
     /// How far a piece that it draws, or that what it holds draws, may be from the nearest one, in
     /// metres. A copy says the same.
     pub apart: Option<f64>,
+    /// What it is made of, and what it holds that says no other. A copy says the same.
+    pub matter: Option<Rc<Substance>>,
     pub given_by: GivenBy,
 }
 
@@ -95,6 +98,9 @@ pub struct Noted {
     /// What its script says that a point or a volume is for.
     pub role: Option<Arc<str>>,
     pub apart: Option<f64>,
+    /// The place of its matter among those of the model, its own or that of what holds it.
+    pub matter: Option<usize>,
+    pub not_broken: Option<NotBroken>,
     pub given_by: GivenBy,
     /// Its shapes are those of a mirror.
     pub mirrored: bool,
@@ -272,6 +278,31 @@ impl LookSaid {
 #[derive(Clone)]
 pub struct Paint(pub Rc<Look>);
 
+/// A matter, as it is said.
+pub struct Substance {
+    pub matter: Matter,
+    /// The script and the line that said it first.
+    pub at: Option<(usize, u32)>,
+}
+
+impl Substance {
+    /// The first thing that another one of its name does not say alike.
+    pub fn differs(&self, other: &Matter) -> Option<&'static str> {
+        let own = &self.matter;
+        [
+            ("id", own.id == other.id),
+            ("pieces", own.pieces == other.pieces),
+            ("inside", own.inside == other.inside),
+            ("seed", own.seed == other.seed),
+        ]
+        .into_iter()
+        .find_map(|(name, is_same)| (!is_same).then_some(name))
+    }
+}
+
+#[derive(Clone)]
+pub struct Stuff(pub Rc<Substance>);
+
 #[derive(Clone)]
 pub struct Set(pub Rc<Setting>);
 
@@ -362,6 +393,17 @@ impl UserData for Paint {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         holds_nothing(methods, "a material");
         never_written(methods, "a material");
+    }
+}
+
+impl UserData for Stuff {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_meta_field(MetaMethod::Type, "Matter");
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        holds_nothing(methods, "a matter");
+        never_written(methods, "a matter");
     }
 }
 

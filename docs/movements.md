@@ -58,8 +58,8 @@ the movement "on" goes along "lit", a switch: a movement goes along a length, an
 ```
 
 **When it is noted, only places change.** The parts, their names, their order and who holds whom, their meshes, their
-materials and what they carry are the same at each value as at rest, to the last bit. The first that is not stops it,
-with the value where it is seen, to three decimals, or to a thousandth of a movement shorter than 1, and an end as it
+materials, their matters and what they carry are the same at each value as at rest, to the last bit. The first that is
+not stops it, with the value where it is seen, to three decimals, or to a thousandth of a movement shorter than 1, and an end as it
 was typed:
 
 ```text

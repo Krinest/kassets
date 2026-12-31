@@ -1120,6 +1120,7 @@ mod tests {
             id: name.to_owned(),
             kind: PartKind::Part,
             role: None,
+            matter: None,
             name: name.to_owned(),
             label: None,
             parent: None,

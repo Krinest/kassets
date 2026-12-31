@@ -33,6 +33,7 @@ export type Values = {{ [string]: any }}
     );
     for (name, on) in [
         ("Material", None),
+        ("Matter", None),
         ("Setting", None),
         ("Motion", None),
         ("Shape", Some(On::Shape)),
@@ -82,6 +83,7 @@ fn type_of(gives: Gives) -> &'static str {
         Gives::Motion => "Motion",
         Gives::Part => "Part",
         Gives::Material => "Material",
+        Gives::Matter => "Matter",
         Gives::Shape => "Shape",
         Gives::ShapeOrNil => "Shape?",
         Gives::Points => "Ring",
@@ -141,6 +143,7 @@ fn named(entry: &Entry) -> String {
             only(&files.collect::<Vec<_>>())
         }
         Kind::Material => "Material".to_owned(),
+        Kind::Matter => "Matter".to_owned(),
         Kind::ImageOrMaterial => "Path | Material".to_owned(),
         Kind::Point => "Part".to_owned(),
         Kind::ShapeOrSize { .. } => "Shape | number".to_owned(),

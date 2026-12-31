@@ -489,7 +489,8 @@ fn a_script_that_calls_each_function() {
             }
             if s.foot then table.insert(things, ka.point('foot')) end
             table.insert(things, ka.volume('reach', 0.3, s.high, 0.3):move(0, s.high / 2, 0))
-            return ka.part(s.form, things)
+            local iron = ka.matter('iron', { pieces = 0.2, inside = ka.material('raw'), seed = 3 })
+            return ka.part(s.form, things, { matter = iron })
         end,
     })
     return ka.model({
