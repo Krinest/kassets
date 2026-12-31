@@ -6,9 +6,11 @@ use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
 use kassets_core::distances;
+use kassets_core::engine::plan;
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
+use kassets_core::made_of::PartKind;
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
@@ -113,6 +115,7 @@ pub fn check(
     sleeping.saw(&Choices::default(), &places);
     let mut left = 0;
     for (summary, variant) in &variants {
+        tries.tried.findings.extend(variants::unknown_keys(variant));
         let name = variants::called(summary, variant);
         let kept = variant.changes.choices();
         if !kept.is_empty() {
@@ -195,6 +198,7 @@ fn of_motions(script: &Script, made: &Made) -> Vec<Finding> {
                 let model = &made.reading.model;
                 found.extend(moves_nothing(motion, model, &noted));
                 found.extend(far_pivot(motion, model, &noted));
+                found.extend(left_out(script, motion, made, &noted));
                 continue;
             }
             Err(Unnoted::Stopped) => continue,
@@ -230,6 +234,41 @@ pub fn far_pivot(motion: &Motion, model: &Model, noted: &Noted) -> Option<Findin
          part around it, whose origin is on the axis, that turns in its place"
     );
     Some(Finding::new(FindingKind::FarPivot, "", what).about(Some(path), None))
+}
+
+/// What a build for an engine leaves out of a movement, in a project that asks for one: each model that is
+/// placed is an output of its own, and a movement goes with the model that declares it. `ka inspect
+/// --motions` says it too.
+pub fn left_out(script: &Script, motion: &Motion, made: &Made, noted: &Noted) -> Option<Finding> {
+    let model = &made.reading.model;
+    // The place of one that is placed is of what places it: only what is in it is of another output.
+    let is_in_placed = |part: usize| {
+        let mut above = model.parts[part].parent;
+        while let Some(at) = above {
+            if at > 0 && made.made_of.kind_of(model, at) == PartKind::Occurrence {
+                return true;
+            }
+            above = model.parts[at].parent;
+        }
+        false
+    };
+    let moved = noted.tracks.iter().map(|track| track.part);
+    let moved: Vec<usize> = moved.filter(|&part| is_in_placed(part)).collect();
+    let first = *moved.first()?;
+    // The project is walked: last.
+    if !plan::Choices::of(script.folder()).is_ok_and(|choices| choices.asked().next().is_some()) {
+        return None;
+    }
+    let (name, path) = (&motion.name, model.part_path(first));
+    let more = match moved.len() - 1 {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    let what = format!(
+        "the movement {name} moves {path}{more}, in a model that is placed: a build for an engine leaves \
+         that out, as such a model is another output"
+    );
+    Some(Finding::new(FindingKind::MotionLeftOut, "", what).about(Some(path), None))
 }
 
 impl Tries<'_> {

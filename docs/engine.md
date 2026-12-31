@@ -139,7 +139,8 @@ and those that they place, however deep. Its `id` is the key of the configuratio
   settings changes, as a value that a function around it holds. An `id` in one of them tells them apart. Two that are the
   same are one: by all that the description says, and by the faces of their shapes.
 - **A variant is in what it was given to.** One that changes something inside of a model that is placed there is refused:
-  that model would be another one there only. Place it with a variant of its own.
+  that model would be another one there only. Place it with a variant of its own. The variant is named, with three of
+  the pieces that it changes and how many more there are.
 
 ### In a mirror
 

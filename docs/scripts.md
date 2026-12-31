@@ -297,7 +297,7 @@ two. What is done is done in the order it is written.
 | `:lay({ at, turn })`, on a shape | The same shape, with the pattern of its material [starting](#where-the-pattern-starts) at a point, and turned |
 | `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
 | `:point(path)`, on a part | [The point](#a-piece-on-a-point) of that name that the part holds, where the part is as it is placed |
-| `:onto(name, point, { facing })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other |
+| `:onto(name, point, { facing, turn })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other, and `turn` by as many degrees, [as a hinge](#a-hinge) |
 | `:xyz()`, on a point | Its place, `{ x, y, z }`, to count with. Of another part, that of its pivot |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
@@ -600,11 +600,16 @@ return ka.model({
   part it is a point of that part. It keeps the name, the label, the `id` and the `role` of the one it was read from.
 - `path` is the names from the part down to the point, as the script gave them: `"rack/tap/in"`. A name alone finds the
   point wherever it is under the part. When several have it, the one that the part holds itself is meant, or else it is
-  an error that says their paths. Two of one name in one part are `in` and `in#2`, as in any path.
+  an error that says their paths. Two of one name in one part are an error too, `the part "rail" has 2 points "end": only
+  their order tells them apart, give each a name of its own`: the first of them is not taken for the other. In what is
+  not yours to name, the second is `end#2`, as in any path.
 - **A point that is not there with these settings is an error** that says the nearest name:
   `the part "pipe" has no point "outt": "out"?`.
 - **`part:onto(name, point)`** gives the two points one place, one +Z and one +Y. Where the part was before does not
   matter. It stays the occurrence it was, with [its key](assemblies.md#the-key).
+- **`{ facing = true }` turns the part by half a circle around the +Y of the point it goes to**, for two faces that look
+  at each other, and **`{ turn = degrees }` by that many around the same +Y**, by the right hand, as `:turn("y", degrees)`
+  does. With both, it is turned by their sum.
 - **In a mirror, a point is where the mirror puts it**, with its +Z and its +Y mirrored. The third axis follows from
   these two, so nothing that is placed on a point is mirrored by it. A part that is mirrored, then placed with `:onto`,
   stays mirrored.
@@ -616,6 +621,48 @@ return ka.model({
 - A turn that is undone leaves nothing: a piece with no turn between it and the point is not turned at all.
 - Pieces are placed in the order of the script, once. Nothing holds them together afterwards, and nothing says whether
   they go together: that is a rule of the project.
+
+#### A hinge
+
+A door hangs from its post by a point of each, and `turn` opens it. [`gate.kasset`](scripts/gate.kasset), whole:
+
+```lua
+--!strict
+-- A gate: a door that hangs from a post by a point of each, wherever the post stands.
+
+local steel = ka.material("steel", { tint = "#8d9096", roughness = 0.35, metallic = 1 })
+local oak = ka.material("oak", { tint = "#b98f5d", roughness = 0.6 })
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.angle("open", 0, { min = 0, max = 90, note = "How far the door is open" }),
+	},
+
+	motions = { ka.motion("open", "open", 0, 90, { seconds = 2 }) },
+
+	make = function(s)
+		local post = ka.part("post", {
+			ka.box(0.1, 2, 0.1, { round = 0.004 }):move(0, 1, 0):paint(steel),
+			ka.point("hinge"):move(0.06, 0, 0),
+		}):move(-0.5, 0, 0)
+		local door = ka.part("door", {
+			ka.box(0.8, 1.9, 0.04, { round = 0.004 }):move(0.4, 1, 0):paint(oak),
+			ka.point("hinge"),
+		})
+		return ka.part("gate", { post, door:onto("hinge", post:point("hinge"), { turn = -s.open }) })
+	end,
+})
+```
+
+- **`:turn` on a point goes around the origin of the model**, as on all that is placed, and not around the point:
+  `post:point("hinge"):turn("y", -s.open)` carries the hinge around that origin, and the door with it, away from its
+  post. Write `{ turn = -s.open }` in `:onto`.
+- **A turn of the door before `:onto` does nothing**: `:onto` gives it that of the point.
+- `turn` goes around the +Y of the point. A hinge that lies along another way is a point whose +Y is along it: that of a
+  lid that opens upwards is `ka.point("hinge"):turn("z", 90)`, in the box and in the lid.
+- [The movement](movements.md) is declared as any other: only the door moves along it.
 
 ### A number of chance
 

@@ -17,7 +17,7 @@ use kassets_core::scripts::{SCRIPT, is_helper, is_luau};
 use kassets_core::trials::{self, Trials};
 use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants};
 use kassets_core::zones::{self, Unfound};
-use kassets_core::{Folder, Model, facts, state};
+use kassets_core::{Finding, FindingKind, Folder, Model, facts, state};
 use kassets_render::thumbnails::Stamp;
 use serde::Serialize;
 
@@ -188,6 +188,16 @@ pub fn gone(model: &Model, places: &Places, known: &Known, changes: &Changes) ->
     };
     let lost = lost_but(places, known, &[changes]);
     lost.into_iter().map(gone).collect()
+}
+
+/// The keys of the changes of a variant that are not known, each at its line.
+pub fn unknown_keys(variant: &Variant) -> impl Iterator<Item = Finding> {
+    let file = variant.path();
+    let keys = variant.not_known().into_iter();
+    keys.map(move |(line, what)| {
+        let place = line.map_or_else(|| file.clone(), |line| format!("{file}:{line}"));
+        Finding::new(FindingKind::UnknownKey, place, what)
+    })
 }
 
 /// What was not found of a zone, in words.

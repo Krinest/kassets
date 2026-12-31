@@ -1529,6 +1529,10 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.part(\"rack\", { ka.part(\"left\", { ka.point(\"in\") }), ka.part(\"right\", { ka.point(\"in\") }) }):point(\"in\")",
                 "the part \"rack\" has 2 points \"in\": the path tells which, as \"left/in\" or \"right/in\"",
             ),
+            mistake(
+                "ka.part(\"rail\", { ka.point(\"end\"), ka.point(\"end\"):move(1, 0, 0) }):point(\"end\")",
+                "the part \"rail\" has 2 points \"end\": only their order tells them apart, give each a name of its own",
+            ),
         ],
         example: POINTS_EXAMPLE,
         does: library::point_of,
@@ -1541,11 +1545,19 @@ pub const FUNCTIONS: &[Function] = &[
             needed("name", Kind::Text, "Its own point, as :point finds it"),
             needed("point", Kind::Point, "Where it goes, as :point gives it"),
         ],
-        options: &[may(
-            "facing",
-            Kind::Switch,
-            "true turns it by half a circle around the +Y of the point, for two faces that look at each other",
-        )],
+        options: &[
+            may(
+                "facing",
+                Kind::Switch,
+                "true turns it by half a circle around the +Y of the point, for two faces that look at each other",
+            ),
+            or(
+                "turn",
+                ANGLE,
+                Without::Says("0"),
+                "Degrees, around the +Y of the point, as a door on its hinge",
+            ),
+        ],
         gives: Gives::Part,
         says: "Placed so that its own point is on the other: same place, same +Z, same +Y.",
         errors: &[mistake(

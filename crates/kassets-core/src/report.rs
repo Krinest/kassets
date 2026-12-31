@@ -170,6 +170,8 @@ pub enum FindingKind {
     SameName,
     /// A variant says something of the settings that the script does not take as it is.
     SettingUnmet,
+    /// A change of a variant has a key that is not known: it changes nothing.
+    UnknownKey,
     /// Not all the settings of a script were tried.
     NotTried,
     /// An open skin of a script goes through the flat piece that closes it: its outside may be its
@@ -186,6 +188,9 @@ pub enum FindingKind {
     MotionRefused,
     /// A movement that a script declares moves no part: it has no clip.
     MovesNothing,
+    /// A movement that a script declares moves what a model that is placed holds: a build for an engine, which
+    /// the project asks for, leaves that out.
+    MotionLeftOut,
     /// A part turns around an axis that is far from its own origin, and its movement takes many moments
     /// for it.
     FarPivot,
@@ -218,10 +223,12 @@ impl FindingKind {
             | Self::PartGone
             | Self::SameName
             | Self::SettingUnmet
+            | Self::UnknownKey
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing
             | Self::MovesNothing
+            | Self::MotionLeftOut
             | Self::FarPivot => false,
             Self::OverLimit | Self::WrongKind | Self::MotionRefused => true,
         }
@@ -258,6 +265,7 @@ impl FindingKind {
             | Self::AnimationOnly
             | Self::NothingShown
             | Self::SettingUnmet
+            | Self::UnknownKey
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing
@@ -265,6 +273,7 @@ impl FindingKind {
             | Self::WrongKind
             | Self::MotionRefused
             | Self::MovesNothing
+            | Self::MotionLeftOut
             | Self::FarPivot => return None,
         };
         Some(format!("{count} {what}"))

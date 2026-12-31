@@ -603,6 +603,7 @@ fn nothing_is_said_of_the_demo_and_of_the_scripts_of_the_documents() {
                 "caster.kasset",
                 "shelf.kasset",
                 "barrier.kasset",
+                "gate.kasset",
             ][..],
         ),
         (
@@ -2077,6 +2078,85 @@ end })
     assert!(said.contains("labels"), "{said}");
 }
 
+const CRATE: &str = "return ka.model({ version = 1, make = function()
+	return ka.part('crate', { ka.box(1, 1, 1) })
+end })
+";
+
+#[test]
+fn a_key_that_is_not_known_in_a_variant_of_a_script_is_said() {
+    let green = "version = 1\nname = \"Green\"\nmodel = \"crate.kasset\"\n\n\
+                 [[change]]\non = \"model\"\ntinte = \"#00ff00\"\n";
+    let project = project(&[
+        ("kassets.toml", ""),
+        ("crate.kasset", CRATE),
+        ("kassets/variants/green.toml", green),
+    ]);
+    let output = run(project.path(), &["validate", "crate.kasset"]);
+    ended(&output, 0);
+    let said = text(&output.stdout);
+    let wanted = "kassets/variants/green.toml:7: \"tinte\" is not a setting of a change";
+    assert!(said.contains(wanted), "{said}");
+}
+
+#[test]
+fn a_file_above_the_opened_folder_is_refused_with_the_option_to_give() {
+    let script = format!("local _ = require('../mats')\n{CRATE}");
+    let project = project(&[("mats.luau", "return {}"), ("parts/crate.kasset", &script)]);
+    let output = run(project.path(), &["validate", "parts/crate.kasset"]);
+    ended(&output, 1);
+    let said = text(&output.stdout) + &text(&output.stderr);
+    let wanted = "\"../mats.luau\": it is outside the opened folder: open a folder that holds both, with --folder";
+    assert!(said.contains(wanted), "{said}");
+    let asked = ["validate", "parts/crate.kasset", "--folder", "."];
+    ended(&run(project.path(), &asked), 0);
+}
+
+#[test]
+fn inspect_says_where_each_part_is_in_the_model() {
+    let script = "return ka.model({ version = 1, make = function()
+	local pipe = ka.part('pipe', { ka.box(0.1, 0.1, 0.1), ka.point('out'):move(0, 0, 1) }):turn('y', 90):move(0.5, 2, 0)
+	local tap = ka.part('tap', { ka.box(0.2, 0.1, 0.1), ka.point('in'):move(0, -0.1, 0) })
+	return ka.part('yard', {
+		pipe,
+		tap:onto('in', pipe:point('out')),
+		ka.part('post', { ka.box(0.1, 1, 0.1) }):mirror('x'):move(-1, 0, 0),
+	})
+end })";
+    let project = project(&[("yard.kasset", script)]);
+    let found = inspected(project.path(), &["yard.kasset"]);
+    let parts = found["parts"].as_array().unwrap();
+    let quarter = json!([0.0, 0.707107, 0.0, 0.707107]);
+    let none = json!([0.0, 0.0, 0.0, 1.0]);
+    for (path, position, rotation, across) in [
+        ("yard", json!([0.0, 0.0, 0.0]), &none, 1.0),
+        ("yard/pipe", json!([0.5, 2.0, 0.0]), &quarter, 1.0),
+        ("yard/pipe/out", json!([1.5, 2.0, 0.0]), &quarter, 1.0),
+        ("yard/tap", json!([1.5, 2.1, 0.0]), &quarter, 1.0),
+        ("yard/tap/in", json!([1.5, 2.0, 0.0]), &quarter, 1.0),
+        ("yard/post", json!([-1.0, 0.0, 0.0]), &none, -1.0),
+    ] {
+        let part = parts.iter().find(|it| it["path"] == path).unwrap();
+        assert_eq!(part["position"], position, "{path}");
+        assert_eq!(&part["rotation"], rotation, "{path}");
+        assert_eq!(part["scale"], json!([across, 1.0, 1.0]), "{path}");
+    }
+
+    // In text, those of the points alone.
+    let output = run(project.path(), &["inspect", "yard.kasset"]);
+    ended(&output, 0);
+    let said = text(&output.stdout);
+    let row = |name: &str| {
+        let mut lines = said.lines();
+        let row = lines.find(|line| line.trim_start().starts_with(name));
+        row.unwrap_or_else(|| panic!("{name}: {said}"))
+    };
+    assert!(row("part ").ends_with("position"), "{said}");
+    assert!(row("out ").ends_with("  1.5, 2, 0 m"), "{said}");
+    assert!(row("in ").ends_with("  1.5, 2, 0 m"), "{said}");
+    assert!(!row("tap ").contains(" m"), "{said}");
+}
+
 #[test]
 fn inspect_lists_a_volume() {
     let script = "return ka.model({ version = 1, make = function()
@@ -2272,6 +2352,64 @@ fn inspect_lists_the_movements_and_notes_them_when_asked() {
         "{report}"
     );
     ended(&run(folder.path(), &["validate", "barrier.kasset"]), 0);
+}
+
+#[test]
+fn a_movement_that_a_build_leaves_out_is_said_where_one_is_asked_for() {
+    let door = "return ka.model({ version = 1, settings = { ka.angle('open', 0, { min = 0, max = 90 }) }, make = function(s)
+	local leaf = ka.part('leaf', { ka.box(0.8, 2, 0.04):move(0.4, 1, 0) })
+	return ka.part('door', { ka.part('frame', { ka.box(0.1, 2, 0.1) }), leaf:turn('y', -s.open) })
+end })
+";
+    let yard = |door: &str| {
+        format!(
+            "local door = require('./door.kasset')
+return ka.model({{
+	version = 1,
+	settings = {{ ka.angle('open', 0, {{ min = 0, max = 90 }}) }},
+	motions = {{ ka.motion('open', 'open', 0, 90, {{ seconds = 1 }}) }},
+	make = function(s) return ka.part('yard', {{ {door} }}) end,
+}})
+"
+        )
+    };
+    let inside = yard("door:make({ open = s.open }), door:make({ open = s.open }):move(2, 0, 0)");
+    let project = project(&[("door.kasset", door), ("yard.kasset", &inside)]);
+    let put = |name: &str, content: &str| fs::write(project.path().join(name), content).unwrap();
+    let left_out = || {
+        let validated = run(project.path(), &["validate", "yard.kasset", "--json"]);
+        ended(&validated, 0);
+        let validated = document(&validated)["models"][0]["findings"].clone();
+        let noted = ["inspect", "yard.kasset", "--motions", "--json"];
+        let noted = document(&run(project.path(), &noted))["findings"].clone();
+        [validated, noted].map(|findings| {
+            let findings = findings.as_array().unwrap().iter();
+            let of_it = findings.filter(|it| it["kind"] == "motion_left_out");
+            of_it.cloned().collect::<Vec<Value>>()
+        })
+    };
+    for no_build in ["", "[engine.models]\n\"door.kasset\" = \"never\"\n"] {
+        put("kassets.toml", no_build);
+        assert_eq!(left_out(), [vec![], vec![]], "{no_build}");
+    }
+    put(
+        "kassets.toml",
+        "[engine.models]\n\"yard.kasset\" = \"always\"\n",
+    );
+    for said in left_out() {
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(said[0]["object"], "yard/door/leaf");
+        let message = said[0]["message"].as_str().unwrap();
+        let wanted = "the movement open moves yard/door/leaf and 1 more, in a model that is placed";
+        assert!(message.starts_with(wanted), "{message}");
+    }
+
+    // A door that turns whole is moved by the yard, and is in the build.
+    put(
+        "yard.kasset",
+        &yard("door:make():turn('y', -s.open):move(1, 0, 0)"),
+    );
+    assert_eq!(left_out(), [vec![], vec![]]);
 }
 
 #[test]

@@ -796,11 +796,12 @@ pub fn onto(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     let (_, own) = point_in(desk, &part, call.text("name").unwrap_or_default())?;
     let failed = |refusal: solids::Refusal| call.failed(refusal.into());
-    let mut on = faced(&point.place, &point.name)?;
+    let mut degrees = call.number("turn");
     if call.value("facing").as_boolean() == Some(true) {
-        let half = Place::HERE.turned(Axis::Y, 180.0).map_err(failed)?;
-        on = half.inside(&on);
+        degrees += 180.0;
     }
+    let turn = Place::HERE.turned(Axis::Y, degrees).map_err(failed)?;
+    let on = turn.inside(&faced(&point.place, &point.name)?);
     let place = part.place.onto(&own, &on).map_err(failed)?;
     give(lua, Part { place, ..part })
 }
@@ -997,6 +998,14 @@ pub fn why_not(
     refused: &FolderError,
 ) -> String {
     let why = refused.to_string();
+    // By its name alone: the disk is not asked what is there, and a link that leads out is another matter.
+    let is_from_here = !written.starts_with(['/', '\\']);
+    if matches!(refused, FolderError::Outside)
+        && is_from_here
+        && folder.whole(from, written).is_none()
+    {
+        return format!("{why}: open a folder that holds both, with --folder on the command line");
+    }
     if !matches!(refused, FolderError::NotFound) {
         return why;
     }

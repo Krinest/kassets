@@ -434,6 +434,52 @@ fn validate_says_the_parts_a_variant_lost() {
 }
 
 #[test]
+fn a_key_that_is_not_known_in_a_variant_is_a_warning_with_its_line() {
+    let blue = "\
+version = 1
+name = \"Blue\"
+model = \"chair.gltf\"
+
+[[change]]
+on = \"model\"
+tinte = \"#00ff00\"
+texture = { colour = \"blue.png\" }
+
+[[change.layer]]
+id = 1
+name = \"Dust\"
+strengh = 0.5
+";
+    let folder = folder(&[("chair.gltf", right())]);
+    let root = fs::canonicalize(folder.path()).unwrap();
+    variants_of(&root);
+    fs::write(root.join("kassets/variants/blue.toml"), blue).unwrap();
+    let output = run(&root, &["validate", ".", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    let said: Vec<[&str; 3]> = findings
+        .map(|it| ["kind", "place", "message"].map(|key| it[key].as_str().unwrap()))
+        .collect();
+    let expected = [
+        (7, "\"tinte\" is not a setting of a change"),
+        (8, "\"colour\" is not a picture of a texture"),
+        (13, "\"strengh\" is not a setting of a layer"),
+    ]
+    .map(|(line, what)| {
+        (
+            format!("kassets/variants/blue.toml:{line}"),
+            format!("{what}, so it is kept and changes nothing"),
+        )
+    });
+    let expected: Vec<[&str; 3]> = expected
+        .iter()
+        .map(|(place, what)| ["unknown_key", place.as_str(), what.as_str()])
+        .collect();
+    assert_eq!(said, expected);
+}
+
+#[test]
 fn a_variant_that_is_not_understood_is_said_once() {
     let folder = folder(&[("a.gltf", right()), ("b.gltf", right())]);
     let root = fs::canonicalize(folder.path()).unwrap();

@@ -333,7 +333,8 @@ one](window.md#a-part-that-is-gone) only when no other is there for as good a re
 - One table for each place, from the widest to the most precise, then by name, and the zones of an object in
   their order. The same changes always give the same text.
 - **What is not known is kept**: a setting, a table, a key of a layer, a key beside the changes. Comments stay with what
-  they are about, and go away with it.
+  they are about, and go away with it. A key that is not known in a change changes nothing: `ka validate`
+  [says it](cli.md#validate), with its line.
 - **A change whose `on` holds something not known is kept, and changes nothing**: put on a wider place
   than the one it was made for, it would be wrong.
 - **The settings of a script are not touched where they say the same**, to the byte: a value that is

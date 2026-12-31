@@ -1091,6 +1091,55 @@ end })
 }
 
 #[test]
+fn a_piece_that_a_variant_around_it_changes_is_refused_with_its_name() {
+    let block = "\
+local wood = ka.material('wood', { tint = '#8a5a3c' })
+return ka.model({ version = 1, make = function()
+	return ka.part('block', { ka.box(1, 1, 1):paint(wood) })
+end })
+";
+    let yard = "\
+local block = require('./block.kasset')
+return ka.model({ version = 1, make = function()
+	local all = {}
+	for i = 1, 5 do all[i] = block:make():move(2 * i, 0, 0):named('block_' .. i) end
+	return ka.part('yard', all)
+end })
+";
+    let town = "\
+local yard = require('./yard.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('town', { yard:make({}, { variant = 'night' }) })
+end })
+";
+    let night = |on: &str| {
+        format!(
+            "version = 1\nname = \"Night\"\nmodel = \"yard.kasset\"\n\n\
+             [[change]]\non = {on}\ntint = \"#101020\"\n"
+        )
+    };
+    let workshop = Workshop::with(&[
+        ("block.kasset", block),
+        ("yard.kasset", yard),
+        ("town.kasset", town),
+        (
+            "kassets/variants/night.toml",
+            &night("{ material = \"wood\" }"),
+        ),
+    ]);
+    let said = workshop.refuses(&["town.kasset"], 1);
+    let wanted = "\"town/yard/block_1\", \"town/yard/block_2\", \"town/yard/block_3\" and 2 more \
+                  are changed by the variant \"night\" of what places them";
+    assert!(said.contains(wanted), "{said}");
+
+    let one = night("{ object = \"yard/block_4\" }");
+    workshop.put("kassets/variants/night.toml", &one);
+    let said = workshop.refuses(&["town.kasset"], 1);
+    let wanted = "\"town/yard/block_4\" is changed by the variant \"night\" of what places it";
+    assert!(said.contains(wanted), "{said}");
+}
+
+#[test]
 fn a_variant_on_the_root_alone_is_the_same_wherever_it_is_placed() {
     let bench = "\
 local wood = ka.material('wood', { tint = '#8a5a3c' })

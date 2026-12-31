@@ -399,6 +399,7 @@ pub fn check(
     if !of_model.is_empty() {
         let places = Places::of(&reading.model);
         for (summary, variant) in of_model {
+            findings.extend(variants::unknown_keys(&variant));
             let name = variants::called(&summary, &variant);
             let known = Known::default();
             let gone = variants::gone(&reading.model, &places, &known, &variant.changes);
