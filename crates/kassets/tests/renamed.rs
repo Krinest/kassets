@@ -594,6 +594,34 @@ fn a_path_that_leads_out_or_that_is_no_text_is_refused() {
     project.refused(&[OsStr::new(OLD_LAMP), odd], 3);
 }
 
+/// Names with a space, a quote or a dash first are typed as a shell takes them, and another folder is given again.
+#[test]
+fn the_command_for_a_model_that_is_gone_is_typed_as_a_shell_takes_it() {
+    let project = Project::new();
+    let high = settings(&[("high", Given::Number(4.0))]);
+    for (old, new, command) in [
+        (
+            "it's lamp.luau",
+            "it's lamp.kasset",
+            r"ka variants give 'it'\''s lamp.luau' 'it'\''s lamp.kasset",
+        ),
+        (
+            "-lamp.luau",
+            "-lamp.kasset",
+            "ka variants give ./-lamp.luau ./-lamp.kasset",
+        ),
+    ] {
+        fs::write(project.path(new), LAMP).unwrap();
+        project.tries(old, &high);
+        let asked = format!("./{new}");
+        let why = project.refused(&[asked.as_str()], 2);
+        assert!(why.lines().any(|it| it.ends_with(command)), "{why}");
+        let why = project.refused(&[asked.as_str(), "--folder", "."], 2);
+        let is_given = |it: &str| it.contains("ka variants give") && it.ends_with(" --folder .");
+        assert!(why.lines().any(is_given), "{why}");
+    }
+}
+
 /// The lamp was renamed, and the new name alone is asked for: what the project keeps for each model that is gone is
 /// said, with the command that gives it. Nothing is written.
 #[test]
@@ -607,11 +635,39 @@ fn the_new_name_alone_says_what_is_kept_for_models_that_are_gone() {
     let lines: Vec<&str> = why.lines().collect();
     for wanted in [
         "a trial is for lamp.luau, which is not there: ka variants give lamp.luau lamp.kasset",
-        "Blue and a trial are for old.kasset, which is not there: ka variants give old.kasset lamp.kasset",
+        "Blue and a trial are for old.kasset, which is not there",
+        "to give what is kept for one of them: ka variants give <the old name> lamp.kasset",
     ] {
         assert!(lines.iter().any(|it| it.ends_with(wanted)), "{why}");
     }
     let first = lines.iter().position(|it| it.contains("lamp.luau, which"));
     let second = lines.iter().position(|it| it.contains("old.kasset, which"));
     assert!(first < second, "{why}");
+}
+
+/// Of many models that are gone, the one whose name is near the new one is said first, with the command, whatever its
+/// place among the others: they are named, five in all, and how to give theirs is said once.
+#[test]
+fn the_new_name_alone_says_first_the_model_that_was_likely_renamed() {
+    let project = Project::new();
+    let high = settings(&[("high", Given::Number(4.0))]);
+    for old in ["a1", "a2", "a3", "a4", "a5", "a6", "lamps"] {
+        project.tries(&format!("{old}.luau"), &high);
+    }
+    let why = project.refused(&["lamp.kasset"], 2);
+    let lines: Vec<&str> = why.lines().collect();
+    let renamed =
+        "a trial is for lamps.luau, which is not there: ka variants give lamps.luau lamp.kasset";
+    let first = lines.iter().position(|it| it.ends_with(renamed));
+    let other = lines
+        .iter()
+        .position(|it| it.ends_with("for a1.luau, which is not there"));
+    assert!(first.is_some() && first < other, "{why}");
+    assert!(lines.iter().any(|it| it.ends_with("and 2 more")), "{why}");
+    let how = "ka variants give <the old name> lamp.kasset";
+    assert!(lines.iter().any(|it| it.ends_with(how)), "{why}");
+    assert!(
+        !why.contains("a5.luau") && !why.contains("give a1"),
+        "{why}"
+    );
 }

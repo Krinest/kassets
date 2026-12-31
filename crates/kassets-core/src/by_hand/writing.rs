@@ -61,7 +61,12 @@ pub enum Gesture {
     TakesBack(String),
     /// The setting of this name is as the script says, whether its model has it or not: it leaves `settings`.
     /// A table that then puts its piece where its script does, made as it says, goes as with [`Gesture::Returns`].
-    GivesBack(String),
+    GivesBack {
+        name: String,
+        /// Where the script itself puts it: a `was` that the table keeps says that, as what was kept may
+        /// have raised it.
+        was: Option<[f64; 3]>,
+    },
     /// A gesture brought it back where its script puts it, and as turned: its table goes, unless it says
     /// something else than a place. That stays, in a table that moves nothing.
     Returns {
@@ -135,14 +140,17 @@ fn write(
             Gesture::Leaves
             | Gesture::Returns { .. }
             | Gesture::TakesBack(_)
-            | Gesture::GivesBack(_),
+            | Gesture::GivesBack { .. },
             None,
         ) => return false,
         (Gesture::Means(word), Some(at)) => return means(&mut tables[at], word),
         (Gesture::TakesBack(word), Some(at)) => return takes_back(&mut tables[at], word),
-        (Gesture::GivesBack(name), Some(at)) => {
+        (Gesture::GivesBack { name, was }, Some(at)) => {
             if !gives_back(&mut tables[at], name) {
                 return false;
+            }
+            if tables[at].contains_key(WAS) {
+                put_place(&mut tables[at], WAS, *was);
             }
             if is_home(&tables[at]) {
                 write(document, tables, key, &Gesture::Returns { was: None });
@@ -293,7 +301,7 @@ fn change(table: &mut Table, gesture: &Gesture) {
             return;
         }
         // None is of a place.
-        Gesture::Leaves | Gesture::TakesBack(_) | Gesture::GivesBack(_) => return,
+        Gesture::Leaves | Gesture::TakesBack(_) | Gesture::GivesBack { .. } => return,
     };
     table.remove(GONE);
     put_place(table, AT, at);
@@ -355,17 +363,39 @@ fn keeps(table: &mut Table, with: &PieceTried) {
     }
 }
 
-/// Takes a setting out of a table. Whether it was there. Settings that say nothing more go.
+/// Takes a setting out of a table. Whether it was there. Settings that say nothing more go, and a comment on
+/// their line goes to the line of the key, where it keeps the table.
 fn gives_back(table: &mut Table, name: &str) -> bool {
+    let is_inline = table.get(SETTINGS).is_some_and(Item::is_inline_table);
     let settings = table.get_mut(SETTINGS).and_then(Item::as_table_like_mut);
     let Some(settings) = settings else {
         return false;
     };
-    if settings.remove(name).is_none() {
+    let is_last = settings.iter().last().is_some_and(|(last, _)| last == name);
+    let Some(gone) = settings.remove(name) else {
         return false;
+    };
+    // What parts the last one from the end of the line is of the last value: the one that is last now takes it.
+    if is_inline
+        && is_last
+        && let Some(gone) = gone.as_value()
+        && let Some((_, last)) = settings.iter_mut().last()
+        && let Some(last) = last.as_value_mut()
+        && said(last.decor().suffix()).trim().is_empty()
+    {
+        last.decor_mut().set_suffix(said(gone.decor().suffix()));
     }
-    if settings.is_empty() {
-        table.remove(SETTINGS);
+    if !settings.is_empty() {
+        return true;
+    }
+    let settings = table.remove(SETTINGS);
+    let line = settings.as_ref().and_then(Item::as_value);
+    let comment = line.map_or("", |it| said(it.decor().suffix()));
+    if comment.contains('#')
+        && let Some(key) = table.get_mut(KEY).and_then(Item::as_value_mut)
+    {
+        let beside = format!("{}{comment}", said(key.decor().suffix()).trim_end());
+        key.decor_mut().set_suffix(beside);
     }
     true
 }
@@ -842,7 +872,9 @@ turn = 1.50e1
         let table = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\n";
         let both = format!("{table}settings = {{ high = 4, wide = 0.5 }}\nwas = [2, 0, 0]\n");
         let back = |text: &str, name: &str| {
-            done(text, "yard/lamp_2", &Gesture::GivesBack(name.to_owned()))
+            let was = Some([2.0, 0.0, 0.0]);
+            let name = name.to_owned();
+            done(text, "yard/lamp_2", &Gesture::GivesBack { name, was })
         };
         let wide = back(&both, "high");
         assert_eq!(
@@ -861,6 +893,39 @@ turn = 1.50e1
             back(&at, "wide"),
             format!("{table}was = [2, 0, 0]\nat = [1, 0, 0]\n")
         );
+        // Where the setting raised it is not where the script puts it any more.
+        let raised = at.replace("was = [2, 0, 0]", "was = [2, 1, 0]");
+        assert_eq!(back(&raised, "wide"), back(&at, "wide"));
+    }
+
+    #[test]
+    fn the_last_setting_given_back_leaves_the_space_before_the_brace() {
+        let table = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\n";
+        let both = format!("{table}settings = {{ high = 4, wide = 0.5, deep = 1 }}\n");
+        let back = |name: &str| {
+            let (name, was) = (name.to_owned(), None);
+            done(&both, "yard/lamp_2", &Gesture::GivesBack { name, was })
+        };
+        let high = format!("{table}settings = {{ high = 4, wide = 0.5 }}\n");
+        assert_eq!(back("deep"), high);
+        let deep = format!("{table}settings = {{ high = 4, deep = 1 }}\n");
+        assert_eq!(back("wide"), deep);
+    }
+
+    #[test]
+    fn a_comment_on_the_line_of_the_settings_keeps_its_table() {
+        let table = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\n";
+        let text = format!("{table}settings = {{ high = 4 }} # the tall one\nwas = [2, 0, 0]\n");
+        let (name, was) = ("high".to_owned(), None);
+        let back = done(&text, "yard/lamp_2", &Gesture::GivesBack { name, was });
+        // Read still, and moving nothing.
+        assert!(
+            back.contains("# the tall one")
+                && back.contains("turn = 0\n")
+                && !back.contains("high"),
+            "{back}"
+        );
+        assert_eq!(super::super::read(&back).map(|it| it.pieces.len()), Ok(1));
     }
 
     #[test]

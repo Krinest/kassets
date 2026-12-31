@@ -16,12 +16,12 @@ use kassets_core::solids::grouped;
 use kassets_core::trials::Trials;
 use kassets_core::variants::{GiveError, Given, Holder, Summary, VARIANTS, VariantError};
 use kassets_core::{Limits, Model, is_model};
-use kassets_script::{Instead, Made, Setting, Sleeping, Unmet, Untried};
+use kassets_script::{Instead, Made, Setting, Sleeping, Unmet, Untried, nearest};
 use serde::Serialize;
 
 use crate::asked::{Asked, Making};
 use crate::inspect;
-use crate::named::ENDING;
+use crate::named::{ENDING, typed_path};
 use crate::output::{self, Code, Failure, shown};
 use crate::script::{Script, typed};
 use crate::size::gone;
@@ -535,8 +535,9 @@ const MOST_TOLD: usize = 4;
 /// The models that are not there any more that are said, at most.
 const MOST_LOST: usize = 5;
 
-/// What the project keeps for models that are not there any more, a line for each, with the command that gives it to
-/// `to`: whoever renamed a model may ask for the new one alone. Nothing is guessed.
+/// What the project keeps for models that are not there any more, a line for each: whoever renamed a model may ask
+/// for the new one alone. The one whose name is near that of `to` comes first, with the command that gives it to `to`;
+/// one line says how to give the others. Nothing else is guessed.
 fn lost(project: &Project, trials: &Trials, variants: &[Summary], to: &Path) -> Vec<String> {
     let tried = trials.list(&project.folder).map(|it| it.models);
     let tried = tried.unwrap_or_default();
@@ -549,12 +550,32 @@ fn lost(project: &Project, trials: &Trials, variants: &[Summary], to: &Path) -> 
     for trial in tried.iter().filter(|it| !it.is_there) {
         lost.entry(&trial.path).or_default().1 += 1;
     }
+    let mut lost: Vec<_> = lost.into_iter().collect();
+    let stem = |path: &Path| {
+        path.file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let stems: Vec<String> = lost.iter().map(|(model, _)| stem(model)).collect();
+    let near = nearest(&stem(to), stems.iter().map(String::as_str));
+    let near = near.and_then(|near| stems.iter().position(|it| it == near));
+    if let Some(at) = near {
+        let first = lost.remove(at);
+        lost.insert(0, first);
+    }
     let to = match to.is_file() {
-        true => project.by_folder(to.to_owned()),
+        true => typed_path(Path::new(&project.by_folder(to.to_owned()))),
         false => "<other model>".to_owned(),
     };
-    let lost = lost.into_iter().take(MOST_LOST);
-    let lines = lost.map(|(model, (names, count))| {
+    // Without it, the command reads the variants of the project of the current folder.
+    let folder = project
+        .given
+        .map(|it| format!(" --folder {}", typed_path(it)));
+    let folder = folder.unwrap_or_default();
+    let (all, more) = (lost.len(), lost.len().saturating_sub(MOST_LOST));
+    let lost = lost.into_iter().take(MOST_LOST).enumerate();
+    let lines = lost.map(|(rank, (model, (names, count)))| {
         let mut kept: Vec<String> = names.into_iter().map(str::to_owned).collect();
         match count {
             0 => {}
@@ -571,9 +592,26 @@ fn lost(project: &Project, trials: &Trials, variants: &[Summary], to: &Path) -> 
             None => String::new(),
         };
         let model = project.by_folder(model.to_owned());
-        format!("{kept} {is} for {model}, which is not there: ka variants give {model} {to}")
+        let line = format!("{kept} {is} for {model}, which is not there");
+        match rank == 0 && near.is_some() {
+            true => {
+                let old = typed_path(Path::new(&model));
+                format!("{line}: ka variants give {old} {to}{folder}")
+            }
+            false => line,
+        }
     });
-    lines.collect()
+    let mut lines: Vec<String> = lines.collect();
+    if more > 0 {
+        lines.push(format!("and {} more", grouped(more as u64)));
+    }
+    if all > usize::from(near.is_some()) {
+        let how = format!(
+            "to give what is kept for one of them: ka variants give <the old name> {to}{folder}"
+        );
+        lines.push(how);
+    }
+    lines
 }
 
 /// The real path of a model, there or not.

@@ -1291,7 +1291,7 @@ fn a_piece_stays_where_it_is_as_its_settings_are_kept() {
     assert!(is_on_the_ground("yard/crate_3"));
     let text = placed(&project).unwrap();
     assert!(
-        text.contains("at = [6, 1, 1]\n") && text.contains("was = [6, 1, 0]\n"),
+        text.contains("at = [6, 1, 1]\n") && text.contains("was = [6, 0.35, 0]\n"),
         "{text}"
     );
     // So it does with a way that it goes, and not with a place that is asked.
@@ -1364,6 +1364,45 @@ fn a_table_of_settings_alone_says_where_the_script_itself_puts_its_piece() {
     let before = typed.replace("was = [6, 0.35, 0]", "was = [6, 0.75, 0]");
     write(&project, "yard.placed.toml", &before);
     assert!(validated_moved_since(&project).is_empty());
+}
+
+#[test]
+fn a_piece_moved_as_its_last_setting_goes_is_not_said_moved_by_its_script() {
+    for gesture in [["--at", "6,0,1"], ["--by", "0,0,1"], ["--turn", "15"]] {
+        let project = project();
+        with_roots_at_half(&project);
+        done(&project, &["yard/crate_3", "--setting", "high=2"]);
+        let back = [&["yard/crate_3"][..], &gesture, &["--setting", "high="]].concat();
+        done(&project, &back);
+        let text = placed(&project).unwrap();
+        assert!(
+            text.contains("was = [6, 0.35, 0]\n") && !text.contains("high"),
+            "{gesture:?}: {text}"
+        );
+        assert!(validated_moved_since(&project).is_empty(), "{gesture:?}");
+    }
+}
+
+#[test]
+fn a_table_with_a_place_or_a_turn_that_loses_its_last_setting_is_not_said_moved_by_its_script() {
+    for place in ["at = [6, 1, 1]\n", "turn = 15\n"] {
+        let project = project();
+        with_roots_at_half(&project);
+        let script = YARD.replace(
+            "version = 1, -- of ka\n",
+            &format!("version = 1, -- of ka\n{LINE}"),
+        );
+        write(&project, "yard.kasset", &script);
+        // As a version before wrote it: where the setting raised it.
+        let table = format!("version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\n{place}");
+        let before = format!("{table}settings = {{ high = 2 }}\nwas = [6, 1, 0]\n");
+        write(&project, "yard.placed.toml", &before);
+        assert!(validated_moved_since(&project).is_empty(), "{place}");
+        done(&project, &["yard/crate_3", "--setting", "high="]);
+        let after = format!("{table}was = [6, 0.35, 0]\n");
+        assert_eq!(placed(&project), Some(after), "{place}");
+        assert!(validated_moved_since(&project).is_empty(), "{place}");
+    }
 }
 
 #[test]
@@ -1552,7 +1591,7 @@ fn a_setting_without_a_value_leaves_the_table() {
     let said: Value = serde_json::from_str(&said).unwrap();
     assert_eq!(
         (&said["gesture"], &said["action"]),
-        (&json!("kept"), &json!("written"))
+        (&json!("given_back"), &json!("written"))
     );
     assert_eq!(placed(&project).as_deref(), Some("version = 1\n"));
     assert_eq!(height(&project, "yard/crate_3"), 0.7);
@@ -1560,6 +1599,64 @@ fn a_setting_without_a_value_leaves_the_table() {
     assert_eq!(
         said,
         "yard.placed.toml: yard/crate_3 is so already, nothing to change\n"
+    );
+}
+
+#[test]
+fn a_setting_that_is_not_there_says_a_command_that_a_shell_takes() {
+    let project = project();
+    with_heights(&project);
+    let script = YARD.replace(
+        "version = 1, -- of ka\n",
+        &format!("version = 1, -- of ka\n{LINE}"),
+    );
+    write(&project, "yard.kasset", &script);
+    let text = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\n\
+                settings = { \"a b\" = 1, \"it's\" = 2, \"-x\" = 3, \"x=y\" = 4 }\n";
+    write(&project, "yard.placed.toml", text);
+    let said = unmet(&project);
+    let start = ". ka place yard.kasset yard/crate_3 ";
+    for (name, end) in [
+        ("\"a b\"", format!("{start}--setting 'a b'= takes it out")),
+        (
+            "\"it's\"",
+            format!(r"{start}--setting 'it'\''s'= takes it out"),
+        ),
+        ("\"-x\"", format!("{start}--setting=-x= takes it out")),
+        // `--setting` would take `x` for its name.
+        ("\"x=y\"", ". Take it out of the text".to_owned()),
+    ] {
+        let of_it = format!("crate_3: there is no setting {name}");
+        let is_it = |it: &String| it.starts_with(&of_it) && it.ends_with(&end);
+        assert!(said.iter().any(is_it), "{said:?}");
+    }
+}
+
+#[test]
+fn a_setting_near_another_one_is_asked_about_then_given_its_command() {
+    let project = project();
+    with_heights(&project);
+    let script = YARD.replace(
+        "version = 1, -- of ka\n",
+        &format!("version = 1, -- of ka\n{LINE}"),
+    );
+    write(&project, "yard.kasset", &script);
+    let text = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { hig = 1 }\n";
+    write(&project, "yard.placed.toml", text);
+    let said = unmet(&project);
+    let end = "\"high\"? ka place yard.kasset yard/crate_3 --setting hig= takes it out";
+    assert!(said.len() == 1 && said[0].ends_with(end), "{said:?}");
+}
+
+#[test]
+fn a_setting_given_a_value_and_none_is_refused() {
+    let project = project();
+    with_heights(&project);
+    let both = ["yard/crate_3", "--setting", "high=2", "--setting", "high="];
+    let said = refused(&project, 2, &both);
+    assert!(
+        said.contains("high is given a value and none: one of them"),
+        "{said}"
     );
 }
 

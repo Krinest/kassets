@@ -873,9 +873,10 @@ waits: object `lamp/shade`: tint #d8d2c4: it is not there with these settings
   [the folder that was opened](changes.md#where-a-trial-is-kept), which may have another name too.
 - One model is given at a time. A window that has the new one open says that its trial was changed.
 - **The new path alone, of a model that nothing is kept for, is a wrong command** that says, a line each, the variants
-  and the trials of the models that are not there any more, five at most, with the command that gives them:
-  `worn-2k4p is for lamp.kasset, which is not there: ka variants give lamp.kasset light.kasset`. Nothing is guessed nor
-  written.
+  and the trials of the models that are not there any more, five at most, then how many more. The one whose name is near
+  the new one comes first, with the command that gives them:
+  `worn-2k4p is for lamp.kasset, which is not there: ka variants give lamp.kasset lamps.kasset`. One line says how to
+  give those of another one: `ka variants give <the old name> lamps.kasset`. Nothing is written.
 
 ## `references`
 
@@ -1907,7 +1908,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | Field | |
 |---|---|
 | `action` | `written`, `unchanged` (it is so already) or `tried` |
-| `gesture` | `moved`, `put_down`, `taken_away`, `as_script`, `repeated`, or, when the piece does not move, `kept` with `--setting` or `--variant`, and `meant` |
+| `gesture` | `moved`, `put_down`, `taken_away`, `as_script`, `repeated`, or, when the piece does not move, `kept` with `--setting` or `--variant`, `given_back` with `--setting` and no value alone, and `meant` |
 | `file` | The text of the places |
 | `part` | The `path` of the piece, that of a new one too. With `--try`, a new one gets another when it is written |
 | `at`, `turn`, `given` | Where it is then, as `placed[]` of [`inspect`](#inspect-1) says it. `null` for what has none |

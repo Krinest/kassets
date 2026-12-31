@@ -332,6 +332,14 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         .iter()
         .filter(|(_, value)| value.is_empty());
     let given_back: Vec<&String> = given_back.map(|(name, _)| name).collect();
+    let is_given = |name: &&String| {
+        let mut all = options.settings.iter();
+        all.any(|(other, value)| other == *name && !value.is_empty())
+    };
+    if let Some(name) = given_back.iter().copied().find(is_given) {
+        let what = format!("{name} is given a value and none: one of them");
+        return Err(Failure::usage(what));
+    }
     let keeps = options.settings.len() > given_back.len() || options.variant.is_some();
     let stays = means || keeps || !given_back.is_empty();
     if options.model.is_none() && !(moves || stays || options.away || options.as_script) {
@@ -368,8 +376,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             match (options.repeat, options.by) {
                 (Some(count), Some(way)) => assembly.repeated(key, count, way)?,
                 _ if stays && !moves => {
-                    let is_kept = keeps || !given_back.is_empty();
-                    assembly.only_said(key, if is_kept { "kept" } else { "meant" })?
+                    let name = match (keeps, given_back.is_empty()) {
+                        (true, _) => "kept",
+                        (false, false) => "given_back",
+                        (false, true) => "meant",
+                    };
+                    assembly.only_said(key, name)?
                 }
                 _ => assembly.with_its_load(assembly.piece(key, options)?, options),
             }
@@ -385,21 +397,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             if options.at.is_none() {
                 assembly.hold(&mut planned, &tried)?;
             }
-            let placer = Placer::new(&tried.reading.model, Arc::clone(&tried.stands));
-            let was = placer.given_with(&planned.key);
-            Some((kept, was))
+            Some(kept)
         }
         false => None,
     };
-    let (kept, kept_was) = kept.unzip();
-    let kept_was = kept_was.flatten();
-    // With a place that is asked, `hold` did not run: nothing else says where the script puts it with what is kept now.
-    if options.at.is_some()
-        && kept_was.is_some()
-        && let Some(Gesture::Moves { was, .. }) = &mut planned.gesture
-    {
-        *was = kept_was;
-    }
     // The place that is asked with settings is written as it is: they may move its root.
     planned.goes_home(!keeps || options.at.is_none(), |key| {
         assembly.by_script(key)
@@ -437,9 +438,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         (key.clone(), Gesture::Keeps { with: kept, was })
     });
     let mut gestures: Vec<(String, Gesture)> = keeping.into_iter().collect();
-    let giving_back = given_back
-        .iter()
-        .map(|name| Gesture::GivesBack((*name).clone()));
+    let giving_back = given_back.iter().map(|name| Gesture::GivesBack {
+        name: (*name).clone(),
+        was: assembly.by_script(key),
+    });
     gestures.extend(giving_back.map(|it| (key.clone(), it)));
     let placing = planned.all();
     gestures.extend(placing.filter_map(|it| Some((it.key.clone(), it.gesture.clone()?))));
@@ -1514,10 +1516,12 @@ impl<'a> Assembly<'a> {
         };
         let (at, was) = (at.or(own_at), was.or(own));
         planned.gesture = Some(Gesture::Moves { at, turn, was });
-        // Without a place in the text, it is where the script puts it.
-        planned.at = at.or(was).or(planned.at);
-        // Where the script puts it once that is kept: it may be back there.
-        planned.given = planned.given.and(was);
+        // Where the script puts it once that is kept, which a `was` where the script itself puts it does not say.
+        let given = placer.given_with(&planned.key).or(was);
+        // Without a place in the text, it is there.
+        planned.at = at.or(given).or(planned.at);
+        // It may be back there.
+        planned.given = planned.given.and(given);
         Ok(())
     }
 
@@ -1943,7 +1947,8 @@ impl Planned {
 
     /// Nothing is said any more of the place of those that go back where the script puts them, as turned: the
     /// same as under a hand. Of the piece itself, only when where that is `is_known`. `by_script` is where the
-    /// script itself puts a piece, by its key.
+    /// script itself puts a piece, by its key: the `was` of each one that moves says that too, as what its table
+    /// keeps may have raised it, and the next run compares with both.
     fn goes_home(&mut self, is_known: bool, by_script: impl Fn(&str) -> Option<[f64; 3]>) {
         let is_home = |it: &Self| {
             let is_moved = matches!(it.gesture, Some(Gesture::Moves { .. }));
@@ -1952,15 +1957,20 @@ impl Planned {
                 && it.turn == 0.0
                 && both.is_some_and(|(at, given)| to_millimetre(at) == to_millimetre(given))
         };
-        if is_known && is_home(self) {
-            let was = by_script(&self.key);
-            self.gesture = Some(Gesture::Returns { was });
-        }
-        for it in &mut self.beside.also {
-            if is_home(it) {
-                let was = by_script(&it.key);
-                it.gesture = Some(Gesture::Returns { was });
+        let goes = |it: &mut Self, is_home: bool| {
+            let own = by_script(&it.key);
+            if is_home {
+                it.gesture = Some(Gesture::Returns { was: own });
+            } else if let Some(Gesture::Moves { was, .. }) = &mut it.gesture {
+                // None leaves what the text says: the script may have moved it since.
+                *was = was.and(own);
             }
+        };
+        let is_known = is_known && is_home(self);
+        goes(self, is_known);
+        for it in &mut self.beside.also {
+            let is_home = is_home(it);
+            goes(it, is_home);
         }
     }
 
@@ -1990,7 +2000,7 @@ impl Planned {
             Gesture::Means(word) => put.is_some_and(|it| it.meant.contains(word)),
             Gesture::TakesBack(word) => put.is_none_or(|it| !it.meant.contains(word)),
             // Its table may go with it, or stay for what else it says.
-            Gesture::GivesBack(_) => true,
+            Gesture::GivesBack { .. } => true,
             Gesture::TakesAway { .. } => put.is_some_and(|it| it.at.is_none()),
             Gesture::Moves { at, turn, .. } => is_at(*at, *turn),
             Gesture::Adds {

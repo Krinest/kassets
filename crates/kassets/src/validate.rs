@@ -22,7 +22,7 @@ use kassets_render::memory;
 use serde::Serialize;
 
 use crate::inspect::{counted, open, triangles};
-use crate::named::{giving_back, leads_to, typed};
+use crate::named::{giving_back, leads_to, typed, typed_path};
 use crate::output::{self, Code, Failure, shown};
 use crate::script::Script;
 use crate::tries::{self, Broken, Tried};
@@ -178,21 +178,35 @@ fn with_commands(mut found: Found, (model, given): (&str, &Path), folder: Option
             finding.what.push_str(&format!(": {command}"));
         }
     }
-    let script = typed(&given.to_string_lossy());
-    let folder = folder.map(|it| format!(" --folder {}", typed(&it.to_string_lossy())));
+    let script = typed_path(given);
+    let folder = folder.map(|it| format!(" --folder {}", typed_path(it)));
     let folder = folder.unwrap_or_default();
     for finding in &mut found.findings {
         let Some(dead) = finding.dead.as_deref().filter(|it| it.script == model) else {
             continue;
         };
-        // A name is letters, digits and `_`, which no shell changes. What begins with a dash would be taken for an
-        // option.
-        let setting = format!("--setting {}={folder}", dead.name);
+        // A question ends the sentence already.
+        let after = match finding.what.ends_with(['?', '…']) {
+            true => " ",
+            false => ". ",
+        };
+        // The name is as the text has it, which nothing checks. `--setting` parts it from its value at the first
+        // `=`: such a name is never given back.
+        let name = &dead.name;
+        if name.contains('=') {
+            finding
+                .what
+                .push_str(&format!("{after}Take it out of the text"));
+            continue;
+        }
+        // What begins with a dash would be taken for an option.
+        let sign = if name.starts_with('-') { '=' } else { ' ' };
+        let setting = format!("--setting{sign}{}={folder}", typed(name));
         let what = match dead.key.starts_with('-') {
             true => format!("{setting} -- {}", typed(&dead.key)),
             false => format!("{} {setting}", typed(&dead.key)),
         };
-        let command = format!(". ka place {script} {what} takes it out");
+        let command = format!("{after}ka place {script} {what} takes it out");
         finding.what.push_str(&command);
     }
     for finding in &mut found.findings {

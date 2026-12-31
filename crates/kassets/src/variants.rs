@@ -25,7 +25,9 @@ use serde::Serialize;
 use crate::categories::by_folder;
 use crate::giving::{self, Give};
 use crate::inspect::table;
-use crate::named::{ENDING, is_file, leads_to, listing, matching, some_of, typed, word};
+use crate::named::{
+    ENDING, is_file, leads_to, listing, matching, some_of, typed, typed_path, word,
+};
 use crate::output::{self, Code, Failure, shown};
 use crate::validate::listable;
 
@@ -564,7 +566,7 @@ pub fn named(
 /// The command that says what is wrong with the files of a model, as it is typed from the current folder.
 fn inspecting(folder: &Folder, model: &Path, real: &Path) -> String {
     let root = project::root_of(folder);
-    let mut said = format!("ka inspect {}", typed(&model.to_string_lossy()));
+    let mut said = format!("ka inspect {}", typed_path(model));
     if !real.parent().is_some_and(|beside| leads_to(beside, root)) {
         said.push_str(&format!(" --folder {}", typed(&root.to_string_lossy())));
     }
@@ -736,7 +738,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 pub(crate) struct Project<'a> {
     pub variants: Variants,
     pub folder: Folder,
-    given: Option<&'a Path>,
+    pub given: Option<&'a Path>,
 }
 
 impl Project<'_> {

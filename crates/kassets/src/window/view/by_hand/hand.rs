@@ -186,7 +186,8 @@ pub struct Going {
 }
 
 /// What the text is to say once a piece goes from `start` to `now`: of itself, then of what goes with it.
-/// `pieces` are those of the start, and `by_script` where the script itself puts a piece, by its key.
+/// `pieces` are those of the start, and `by_script` where the script itself puts a piece, by its key: the
+/// `was` of each one, as `ka place` writes it.
 fn gestures(
     placer: &Placer,
     (part, key): (usize, &str),
@@ -211,7 +212,7 @@ fn gestures(
         false => Gesture::Moves {
             at,
             turn,
-            was: given,
+            was: by_script(key),
         },
     };
     let others = load.map(|load| load.follow(now.0, now.1));
@@ -225,6 +226,11 @@ fn gestures(
                     was: by_script(&key),
                 }
             }
+            Gesture::Moves { at, turn, was } => Gesture::Moves {
+                at,
+                turn,
+                was: was.and(by_script(&key)),
+            },
             other => other,
         };
         (key, gesture)
@@ -1226,11 +1232,23 @@ impl ModelView {
         }
         let there = self.by_hand.there.clone();
         let placer = self.placer();
-        let was = placer
+        let by_script = placer
             .as_ref()
             .and_then(|placer| self.by_script_at(placer, key));
         let stays = there.and_then(|there| placer.as_ref()?.stays(key, &there));
-        let keeps = Gesture::Keeps { with: tried, was };
+        // What is kept may raise it: its `was` is still where the script itself puts it.
+        let stays = stays.map(|stays| match stays {
+            Gesture::Moves { at, turn, was } => Gesture::Moves {
+                at,
+                turn,
+                was: was.and(by_script),
+            },
+            other => other,
+        });
+        let keeps = Gesture::Keeps {
+            with: tried,
+            was: by_script,
+        };
         let gestures = [Some(keeps), stays].into_iter().flatten();
         let gestures: Vec<_> = gestures.map(|it| (key.to_owned(), it)).collect();
         let Some((was, text)) = self.text_once_done(&gestures, None, cx) else {
