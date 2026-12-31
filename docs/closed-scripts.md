@@ -34,6 +34,7 @@ until it is written there. Each line has its test, in `tests/doors.rs`, `tests/r
 | `require` | Through the same `Folder` as the files of a model: not by `..`, an absolute path, an address or a link. Each script is read once, and a circle is an error |
 | The textures of a material | Through the same `Folder` too. Their names are looked for, and nothing in them is read but whether Git LFS brought them |
 | `ka.file`, in `tests/placed_file.rs` | Through the same `Folder` too, a `.glb`, `.gltf` or `.fbx` alone. Read by the readers of the files, with their limits and what is left of the time, the memory and the triangles of the run, once, 100 files at most. Its pictures are those that the reader finds in the project. An error says no path out of the project |
+| `placed` of `ka.model`, in `tests/by_hand.rs` | Through the same `Folder` too, a `.placed.toml` alone, 1 MiB at most. What it puts down goes by the doors of `require` and of `ka.file`, with their limits |
 | `ka`, and what it gives | Read-only. The metatables are not shown |
 | Options and lists given to `ka` | Plain ones: a metatable is refused, and nothing of the script runs while they are read |
 | The function given to `:warp` | The stop is looked for at each point. It cannot yield, nor make anything |
@@ -60,8 +61,8 @@ until it is written there. Each line has its test, in `tests/doors.rs`, `tests/r
 
 ## How far a script reads
 
-It reads scripts, textures, [the variants and the files it places](assemblies.md#with-settings-a-variant-or-a-file) of
-its project, and nothing else: `Folder` refuses what leaves it. So what the project
+It reads scripts, textures, [the variants and the files it places](assemblies.md#with-settings-a-variant-or-a-file) and the
+[places given by hand](assemblies.md#places-given-by-hand) of its project, and nothing else: `Folder` refuses what leaves it. So what the project
 is says how far that goes. It is [the same for the window and the commands](variants.md#the-root-of-the-project).
 
 **In a Git repository where Kassets keeps nothing yet, the project is the whole repository**, not the folder of the

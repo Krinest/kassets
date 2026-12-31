@@ -170,6 +170,11 @@ pub enum FindingKind {
     SameName,
     /// A variant says something of the settings that the script does not take as it is.
     SettingUnmet,
+    /// A place that a hand gave to a piece is not put on: the piece is not there, or is not one that the
+    /// script places, or the place makes no sense.
+    NotPlaced,
+    /// The script puts a piece elsewhere since a hand moved it.
+    MovedSince,
     /// Not all the settings of a script were tried.
     NotTried,
     /// An open skin of a script goes through the flat piece that closes it: its outside may be its
@@ -218,6 +223,8 @@ impl FindingKind {
             | Self::PartGone
             | Self::SameName
             | Self::SettingUnmet
+            | Self::NotPlaced
+            | Self::MovedSince
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing
@@ -258,6 +265,8 @@ impl FindingKind {
             | Self::AnimationOnly
             | Self::NothingShown
             | Self::SettingUnmet
+            | Self::NotPlaced
+            | Self::MovedSince
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing

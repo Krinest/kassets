@@ -4,6 +4,7 @@
 
 pub mod api;
 mod assemble;
+mod by_hand;
 mod check;
 mod error;
 mod files;
@@ -46,6 +47,7 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use mlua::InterruptHandle;
 
+pub use by_hand::PutByHand;
 pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
 pub use instead::{Again, Instead, Untried};
@@ -57,6 +59,7 @@ pub use value::Value;
 pub use words::{or_which, plain};
 pub use writing::{Inscribed, inscribe};
 
+use by_hand::ByHand;
 use check::Bench;
 use error::Said;
 use files::Used;
@@ -220,6 +223,9 @@ pub struct Made {
     pub signs: layout::Signs,
     /// What came of each key of [`Asked::placed`].
     pub tried: BTreeMap<String, Result<Again, Untried>>,
+    /// What a hand placed in it, in the order of its text. What is in a model that it places is of that
+    /// one, and is not there.
+    pub placed: Vec<PutByHand>,
     pub took: Took,
 }
 
@@ -550,6 +556,8 @@ impl Ran<'_> {
         let variant = variant.map(|file| self.scripts.variant(self.bench, &making, file));
         let (part, values) =
             library::part_of_model(self.bench, &making, given, None, variant.transpose()?, None)?;
+        let by_hand = making.by_hand.as_ref();
+        let placed = by_hand.map(ByHand::put).unwrap_or_default();
         // Those of an occurrence that is made again are in the time of what follows.
         let shapes = self.bench.shaping.get();
         let assembling = Instant::now();
@@ -635,6 +643,7 @@ impl Ran<'_> {
             clips: making.clips,
             signs,
             tried,
+            placed,
             took,
         })
     }

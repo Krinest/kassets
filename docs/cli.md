@@ -219,6 +219,17 @@ tried (1)
   only there: yard.kasset does not follow
 ```
 
+The pieces that [a hand placed](assemblies.md#places-given-by-hand) come after what is tried: where each is in what holds it,
+how much it is turned over what the script gave, and where the script puts it.
+
+```text
+placed by hand (3)
+  part             at             turn  in place of
+  yard/crate_7     1, 0.05, 0.3   15    0.6, 0.05, 0
+  yard/crate_9     taken away           3, 0.05, 0
+  yard/crate_k7m2  -5.4, 0.85, 0        nothing: it is ./crate.kasset
+```
+
 The [movements](movements.md) that a script declares come after its settings: the setting of each, both ends and how
 long it takes. With `--motions` they are noted, which runs the script again along each: the parts that each moves and
 in how many moments, or why it is refused. One that is long because a part turns around an axis
@@ -450,6 +461,8 @@ error: chair.kasset
 - What a variant says of the settings and that the script does not take is one too, `setting_unmet`.
 - An open skin that goes through the flat piece that closes it is one, `side_not_sure`, on the line of
   `ka.skin`: [its outside](scripts.md#the-outside-of-an-open-skin) may be its inside, and `flip` says it.
+- A [place given by hand](assemblies.md#places-given-by-hand) that is not put on is one, `not_placed`, on its line, and so
+  is one whose piece the script moved since, `moved_since`. Both are said of the script as it is written.
 - A script that [says what it is](assemblies.md#what-a-script-says-it-is) and is not has an error, `wrong_kind`,
   on the line of its `ka.model`: an assembly that draws, an asset that places another model. It names the first
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
@@ -1301,7 +1314,10 @@ none, as a JPEG: only the beginning of the picture is read), `too_small` (the lo
 is too large for the model), `not_left_out` (the table `[checks]` of `kassets.toml` is not understood, and
 something is said of the pictures of the model), `animation_only` (the file holds an animation and no mesh) and
 `nothing_shown` (no triangle, for another reason). Of a script, also `far_pivot` (a movement is long for the pivot of
-the part that is its `object`), which `inspect` says with `--motions` only.
+the part that is its `object`), which `inspect` says with `--motions` only, and, of the [places given by
+hand](assemblies.md#places-given-by-hand), `not_placed` (one is not put on), `moved_since` (the script moved the piece since),
+`setting_unmet` and `not_read` (something of the text is not taken), whose `place` is the line of the text,
+`yard.placed.toml:3`.
 
 `inspect` also has:
 
@@ -1332,6 +1348,13 @@ the part that is its `object`), which `inspect` says with `--motions` only.
 | `tried[].script`, `line` | Where that call is, from the opened folder, or `null` when it is not known |
 | `tried[].variant` | The variant, when it is not the one that the assembly gave: `value`, the name of its file, and `given`, that of the assembly, each `null` without any. Else `null` |
 | `tried[].settings` | Those that have not the value that the assembly made it with: `name`, `value`, and `given`, the one of the assembly |
+| `placed` | The pieces that [a hand placed](assemblies.md#places-given-by-hand), in the order of their text. Those that are in a model that is placed are of that model, and one that a setting takes away is not there. Empty without any, `null` for a file |
+| `placed[].part` | The `path` of the part, also of one that was taken away |
+| `placed[].line` | The line of its table in the text |
+| `placed[].at` | Where its pivot is, `[x, y, z]` in metres, in what holds it. `null` for one that was taken away |
+| `placed[].turn` | In degrees, over the turn that the script gave it. 0 without any |
+| `placed[].given` | Where the script puts its pivot, in the same way. `null` for one that the script does not place |
+| `placed[].model` | The model of one that the script does not place, by its path as it is written in the text. `null` for the others |
 | `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
 | `variants[].lost[].zone` | The name of a [zone](zones.md) of that object. Only there for one |

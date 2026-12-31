@@ -19,6 +19,7 @@ use mlua::{
 };
 
 use crate::api::{DETAILS, FUNCTIONS, On};
+use crate::by_hand::ByHand;
 use crate::error::Said;
 use crate::lines::Calls;
 use crate::points::Points;
@@ -197,14 +198,19 @@ pub enum Carried {
     Shape { shape: Shape, is_convex: bool },
 }
 
+#[derive(Clone)]
 pub enum Held {
     Shape(Shape),
     Part(Part),
+    /// Nothing: a part of this name was here, and a hand took it away. It keeps its rank, for those of its
+    /// name that come after it to keep theirs.
+    Gone(Rc<str>),
     /// One of a file that is placed: nothing else is in the part.
     Mesh(Grafted),
 }
 
 /// A mesh of a file that a script placed, as the reader gave it.
+#[derive(Clone)]
 pub struct Grafted {
     pub file: Rc<FileModel>,
     pub mesh: usize,
@@ -313,6 +319,8 @@ pub struct Making {
     pub motions: Vec<Motion>,
     /// Whether an export writes them as clips in the file of the model.
     pub clips: bool,
+    /// The places that a hand gave to its pieces, when its script asks for them.
+    pub by_hand: Option<ByHand>,
 }
 
 /// What `make` reads.
@@ -321,6 +329,16 @@ pub struct Settings {
     /// In the order of the settings.
     pub values: Rc<Vec<Valued>>,
     pub detail: Detail,
+}
+
+impl Settings {
+    /// Whether it makes the model as its script writes it: with others, a part may not be there, or be
+    /// elsewhere.
+    pub fn are_as_written(&self) -> bool {
+        let mut all = self.of.settings.iter().zip(self.values.iter());
+        let written = all.all(|(setting, valued)| setting.is_as_written(&valued.value));
+        written && self.detail == Detail::Fine
+    }
 }
 
 /// The value of a setting for one call of `make`.

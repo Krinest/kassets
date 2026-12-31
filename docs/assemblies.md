@@ -306,6 +306,105 @@ window](window.md#trying-other-settings-on-one). It is a look at one piece in it
 **A change for all the occurrences of a source** is not a new place in `on`. A material wherever it is does
 most of it, and the window [chooses them together](#in-the-window).
 
+## Places given by hand
+
+**New in this version, and not frozen**: what the file says may still change before a version says that it will not.
+
+A loop places twelve crates, and one of them is to be 40 cm further. The script asks for a text beside it, in one line:
+
+```lua
+local crate = require("./crate.kasset")
+return ka.model({
+	version = 1,
+	placed = "./yard.placed.toml",
+	settings = { ka.whole("crates", 12, { min = 0, max = 40 }) },
+	make = function(s)
+		local things = { ka.part("slab", { ka.box(16, 0.1, 4) }) }
+		for i = 1, s.crates do
+			table.insert(things, crate:make():move(1.2 * i - 7.8, 0.05, 0):named("crate_" .. i))
+		end
+		return ka.part("yard", things)
+	end,
+})
+```
+
+and `yard.placed.toml` says what a hand did, a table for each piece:
+
+```toml
+version = 1
+
+# Moved, and turned by 15 degrees.
+[[placed]]
+key = "yard/crate_7"
+at = [1.0, 0.05, 0.3]
+turn = 15
+was = [0.6, 0.05, 0]
+
+# Taken away.
+[[placed]]
+key = "yard/crate_9"
+gone = true
+
+# One more, on the second one.
+[[placed]]
+key = "yard/crate_k7m2"
+model = "./crate.kasset"
+at = [-5.4, 0.85, 0]
+```
+
+**The places are put on once `make` has given its part**, by the [key](#the-key) of each piece. The script runs as
+before and knows nothing of them: a cable that it hung on a lamp stays where it was. Then comes what is
+[tried](#other-settings-tried-on-one) on a piece, over both: it stays where the hand put it.
+
+| Key | |
+|---|---|
+| `version` | Of the file, once, at its top: 1. A later one is an error |
+| `key` | The path of the piece from the root of the model, as `ka inspect` says it: `yard/crate_7`. Of one more, the path of what holds it, `/`, and a name of its own |
+| `at` | Where its pivot is, in metres, in what holds it: `[x, y, z]`, as `:xyz` says it. Without it, a piece stays where the script puts it, and one more is where its model leaves it |
+| `turn` | Degrees around the vertical of what holds it, the same way as `:turn("y", …)`, over the turn that the script gave: a crate that lies on its side stays on its side. Its pivot does not move |
+| `was` | Where the script put it when it was moved. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards |
+| `gone` | `true`: the piece is not there. It goes with neither `at`, `turn` nor `model` |
+| `model` | One more piece: the path of its model from the folder of the script, with its extension. A `.kasset`, as `require` takes it, or a `.glb`, a `.gltf` or a `.fbx`, as `ka.file` does |
+| `settings`, `variant` | With `model` only: those of that model, as `:make` takes them: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"` |
+| `label`, `id` | With `model` only: those of `:named` |
+
+**What a hand can move is an occurrence**: a piece that `:make` gave and that the script placed, from `require` or from
+`ka.file`, in a loop or not, in a group or not.
+
+- **The others keep all they have**: their places, their keys and their identities. Of three pieces called `crate`, when the
+  first is taken away the two others are still `crate#2` and `crate#3`.
+- **A piece that is moved is the same one**: its key, its source, its label, the changes that a variant has on it and what
+  an engine attached to it.
+- **Those that are added come after those of the script**, in the order of the file. Give each a name that nothing had, and
+  that no loop will give: four letters or digits of chance, as `crate_k7m2`, and not `crate_13`.
+- **A model that is placed brings its own places.** A town that places the yard has its crates where the hand put them. The
+  file of the town cannot move them: they are of the yard, and are moved in the file of the yard.
+- **All the variants of a model have the same places**, and so have all its settings. A piece that a setting takes away takes
+  its place with it, in silence, and both come back together.
+- **It is a file of the script**: any name that ends with `.placed.toml`, in the project, 1 MiB and 10,000 pieces at most. It
+  is watched, it is among the `sources` of [an export](scripts.md#an-export-and-what-it-was-made-from), which is out of date
+  when it changes, and it moves with its script.
+- Nothing writes this file but whoever types it.
+
+**What does not go is a warning**, one for each, with its line, `yard.placed.toml:3`, and the rest is put on:
+
+| Said | When |
+|---|---|
+| `"yard/crate_13" is not there with the settings that yard.kasset writes: this place waits for it` | Every setting is as the script writes it, in the fine detail, and there is no such piece. With another setting, nothing is said: it may be the setting that takes it away |
+| `slab is drawn by yard.kasset, not placed` | `ka.part` made it. The lines of the script say where it is |
+| `door is in shed.kasset: open it to move it there` | It is inside another model |
+| `"shed" is a model that is placed: a piece is added beside it, or in its own places` | One more piece whose key says that a placed model holds it |
+| `yard.kasset moved crate_7 since: it stays where it was put by hand` | `was` is a millimetre or more from where the script puts it now, with every setting as it writes it |
+| `` `at` holds what is not a number, so this table changes nothing `` | So it is for a number farther than 1,000 km, for `gone` with a place, and for a second table of one key |
+| `"onto" is not known here, so it is kept and changes nothing` | A key that this version does not know. The rest of the table is put on |
+| `` `variant` goes with `model`: on a piece that the script places, it changes nothing `` | So it is for `settings`, `label` and `id`. The rest of the table is put on |
+
+**It is an error**, as with `require`, when the file is not there or is not TOML, when a model or a variant that it puts
+down is not there, when a model would hold itself, and when one more piece has the key of a piece of the script:
+`yard.placed.toml:14: "yard/crate_2" is given at yard.kasset:9 too: one of them needs another key`.
+
+`ka inspect` lists [what is placed by hand](cli.md#inspect), and where the script puts each.
+
 ## What a script says it is
 
 ```lua
@@ -620,13 +719,15 @@ the street and the row:
 - **`file`** is the file that a source is, for one that [`ka.file`](#with-settings-a-variant-or-a-file) gives, and
   `null` for the others. Its `script` and its `line` are where it is asked for, and the window opens the file.
 
-**What is read again**: a run gives the scripts, the textures, the variants and the files it placed and what it
-looked for; the window watches them, and an export says them in `sources` and is out of date when one changes. A variant
-counts there for what it changes: another name, another comment or another zone is not another export. A file that is
-placed counts by its bytes, and by the size that the project gives it: another line of `kassets.toml` is not another
-export, but the window and the thumbnails make the model again. The files that hold its data count too, and what it
-looked for and did not find: a `.bin`, or a picture where the file says it is. A picture that the reader would find
-elsewhere by its name is not followed. When a record refused it as an export, that record is followed. The whole assembly is made again: no part of it is kept from a run to the next, until figures ask for it, as [the speed of a script](scripts.md#speed) says.
+**What is read again**: a run gives the scripts, the textures, the variants, the files it placed, the [places given by
+hand](#places-given-by-hand) and what it looked for; the window watches them, and an export says them in `sources` and
+is out of date when one changes. A variant counts there for what it changes: another name, another comment or another
+zone is not another export. A file that is placed counts by its bytes, and by the size that the project gives it:
+another line of `kassets.toml` is not another export, but the window and the thumbnails make the model again. The files
+that hold its data count too, and what it looked for and did not find: a `.bin`, or a picture where the file says it is.
+A picture that the reader would find elsewhere by its name is not followed. When a record refused it as an export, that
+record is followed. The whole assembly is made again: no part of it is kept from a run to the next, until figures ask
+for it, as [the speed of a script](scripts.md#speed) says.
 
 **A circle** is an error already: `street.kasset asks for itself, in a circle`. A model that makes itself stops
 at 50.
@@ -645,6 +746,7 @@ at 50.
 | A variant that is placed | 8 MiB, read once in a run, through the `Folder` of the project. 100 in a run, with 1,000 pictures in all. What it takes once read is counted in the memory of the run, as 16 times its file |
 | What the variants that are placed change | 2,000,000: the changes of each, and the materials of the parts it is on with their layers, each time it is placed. 256 bytes of its file count as a change |
 | A file that is placed | [Those of a file](hostile-files.md), through the `Folder` of the project, with the memory and the triangles that are left to the run. 100 in a run, each read once. Its parts, its names and its triangles count as those of the script, and so do its pictures, with those of the variants. A glTF is read in the thread of the script, bounded by its size and what it unpacks. An FBX is read in a thread of its own, for the time that is left to the run: one that takes longer is left to itself, and counts with the scripts that are left until it ends, two at most |
+| A text of [places given by hand](#places-given-by-hand) | 1 MiB, through the `Folder` of the project, and 10,000 pieces. What it takes once read is counted in the memory of the run, as 16 times its file. The models that it puts down are among the 100 scripts and the 100 files of the run, and count as those of the script |
 
 ### Made and shown
 

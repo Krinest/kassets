@@ -60,7 +60,7 @@ impl Scripts {
         lua.set_named_registry_value(GIVEN_BACK, lua.create_table()?)?;
         let ran = Rc::<RefCell<Vec<RanScript>>>::default();
         let shelf = Shelf::new(folder.clone(), used.clone(), Rc::clone(&ran));
-        let scripts = Self {
+        let scripts = Rc::new(Self {
             folder,
             typed,
             ran,
@@ -69,13 +69,13 @@ impl Scripts {
             used,
             models: Rc::default(),
             shelf: Rc::new(shelf),
-        };
+        });
         scripts.desk(scripts.folder.root()).give_methods(lua)?;
-        Ok(Rc::new(scripts))
+        Ok(scripts)
     }
 
     /// What the functions of the scripts of a folder work with.
-    fn desk(&self, from: &Path) -> Rc<Desk> {
+    fn desk(self: &Rc<Self>, from: &Path) -> Rc<Desk> {
         Rc::new(Desk {
             bench: Rc::clone(&self.bench),
             folder: self.folder.clone(),
@@ -83,6 +83,7 @@ impl Scripts {
             from: from.into(),
             models: Rc::clone(&self.models),
             shelf: Rc::clone(&self.shelf),
+            scripts: Rc::clone(self),
         })
     }
 
@@ -148,9 +149,13 @@ impl Scripts {
             let what = format!("{ASK} takes a text, the path of a script");
             return Err(Said::failed(what).into());
         };
-        let written = written.to_string_lossy();
-        let name = with_ending(&written);
         let folder = from.parent().unwrap_or(from);
+        self.given_by(lua, folder, &written.to_string_lossy())
+    }
+
+    /// What a script gives back, by the path that is written of it from this folder.
+    pub fn given_by(self: &Rc<Self>, lua: &Lua, folder: &Path, written: &str) -> Result<Value> {
+        let name = with_ending(written);
         let path = self.folder.find(folder, &name);
         let path = path.map_err(|refused| {
             let mut why = library::why_not(&self.folder, &self.used, folder, &name, &refused);

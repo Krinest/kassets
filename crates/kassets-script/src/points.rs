@@ -76,8 +76,13 @@ impl Points {
     ) -> Result<(), Said> {
         let mut ranks = Ranks::default();
         for thing in &content.things {
-            let Held::Part(part) = thing else {
-                continue;
+            let part = match thing {
+                Held::Part(part) => part,
+                Held::Gone(name) => {
+                    ranks.next(None, name);
+                    continue;
+                }
+                Held::Shape(_) | Held::Mesh(_) => continue,
             };
             bench.go_on()?;
             // A name of a file has no end.

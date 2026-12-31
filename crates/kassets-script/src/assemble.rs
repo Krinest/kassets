@@ -221,8 +221,12 @@ impl Assembly<'_> {
         });
         self.dress(part, index)?;
         for thing in &part.content.things {
-            if let Held::Part(part) = thing {
-                self.add(part, Some((index, world)), mirrored)?;
+            match thing {
+                Held::Part(part) => self.add(part, Some((index, world)), mirrored)?,
+                Held::Gone(name) => {
+                    self.ranks.next(Some(index), name);
+                }
+                Held::Shape(_) | Held::Mesh(_) => {}
             }
         }
         Ok(())
@@ -318,7 +322,7 @@ impl Assembly<'_> {
         }
         let grafted = content.things.iter().find_map(|thing| match thing {
             Held::Mesh(grafted) => Some(grafted),
-            Held::Shape(_) | Held::Part(_) => None,
+            Held::Shape(_) | Held::Part(_) | Held::Gone(_) => None,
         });
         let of_file = grafted.map(|it| (Rc::as_ptr(&it.file), it.mesh, mirrored));
         if let Some(&known) = of_file.and_then(|it| self.file_meshes.get(&it)) {

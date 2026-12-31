@@ -747,7 +747,8 @@ it uses is saved by another tool. The camera, the light and the sizes stay, and 
 picture before is there until the new one takes its place. A view that is chosen is framed again for
 the new shape, as when the window changes size. A texture that was missing is worn as soon as it is
 put where it is looked for. A texture of the folder that was [put on a part](#choosing-a-texture) is
-read again too, and the list of the textures follows those that come and go. One from elsewhere is not
+read again too, and the list of the textures follows those that come and go. So is a text of [places given by
+hand](assemblies.md#places-given-by-hand). One from elsewhere is not
 watched.
 
 - A file is read once nothing was written in the folder for half a second. If it cannot be read then,

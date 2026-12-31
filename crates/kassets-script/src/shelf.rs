@@ -72,7 +72,7 @@ pub struct Shelf {
     /// by real paths. None when they are not read.
     exported: OnceCell<Option<Vec<Exported>>>,
     pictures: Cell<usize>,
-    /// With the variant that each is about, or none for that of a file.
+    /// With the variant that each is about, or none for that of a file and of what a hand placed.
     left: RefCell<Vec<(Option<Rc<Placed>>, Finding)>>,
 }
 
@@ -105,6 +105,17 @@ impl Shelf {
             of.is_none_or(|it| worn.contains(&Rc::as_ptr(it)))
         });
         seen.map(|(_, finding)| finding.clone()).collect()
+    }
+
+    /// Says something of what a hand placed.
+    pub fn say(&self, finding: Finding) {
+        self.left.borrow_mut().push((None, finding));
+    }
+
+    /// A script of the run by its rank, as the errors say it.
+    pub fn script_named(&self, script: usize) -> String {
+        let path = self.ran.borrow().get(script).map(|ran| ran.path.clone());
+        path.map_or_else(String::new, |path| self.name_of(&path))
     }
 
     /// The folder of a script of the run, by its rank: the one it writes its paths from.

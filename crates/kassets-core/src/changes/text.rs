@@ -928,7 +928,7 @@ fn choice(name: &str, item: &Item) -> Result<Given, &'static str> {
     value.ok_or("it is no number, no word, nor true or false, so it is kept and changes nothing")
 }
 
-fn choices(settings: &dyn TableLike, wrong: &mut Vec<Wrong>) -> Choices {
+pub(crate) fn choices(settings: &dyn TableLike, wrong: &mut Vec<Wrong>) -> Choices {
     let mut choices = Choices::default();
     for (name, value) in said_in(settings) {
         match value {

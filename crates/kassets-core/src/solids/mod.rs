@@ -35,7 +35,7 @@ use sign::Frame;
 use skin::{Geometry, Source};
 
 /// Farther than this, in metres, a number is a mistake.
-const FARTHEST: f64 = 1e6;
+pub(crate) const FARTHEST: f64 = 1e6;
 /// The smallest side of something, in metres. Nothing smaller is seen.
 const SMALLEST: f64 = 1e-5;
 /// Points of a shape that follow each other and are nearer than this are one. It is over what

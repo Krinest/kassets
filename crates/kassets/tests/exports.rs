@@ -551,6 +551,127 @@ fn an_export_is_late_when_the_size_of_its_placed_file_changes() {
     workshop.assert_state("out_of_date", 1);
 }
 
+/// A yard whose pieces a hand placed.
+const YARD: &str = "\
+local feet = require('./feet.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {
+		feet:make():move(1, 0, 0),
+		feet:make():move(3, 0, 0):named('feet_2'),
+	})
+end })
+";
+
+fn places(turn: u32) -> String {
+    format!(
+        "\
+version = 1
+
+[[placed]]
+key = \"yard/feet\"
+at = [0.5, 0, 2]
+turn = {turn}
+was = [1, 0, 0]
+
+[[placed]]
+key = \"yard/feet_k7m2\"
+model = \"./feet.kasset\"
+at = [-1, 0, 0]
+
+[[placed]]
+key = \"yard/feet_2\"
+gone = true
+"
+    )
+}
+
+#[test]
+fn a_place_changes_the_number_of_an_export() {
+    let workshop = Workshop::new();
+    let file = "furniture/yard.placed.toml";
+    workshop.put("furniture/yard.kasset", YARD);
+    workshop.put(file, places(15));
+    ended(&workshop.run(&["export", "furniture/yard.kasset"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    let (_, record) = workshop.record("furniture/yard.glb");
+    assert!(record.contains(&format!("{file:?}")), "{record}");
+    assert!(record.contains("\"yard/feet_k7m2\""), "{record}");
+    assert!(!record.contains("\"yard/feet_2\""), "{record}");
+    workshop.assert_state("up_to_date", 0);
+    workshop.put(file, places(20));
+    workshop.assert_state("out_of_date", 1);
+    workshop.put(file, places(15));
+    workshop.assert_state("up_to_date", 0);
+}
+
+#[test]
+fn an_engine_gets_what_a_hand_placed() {
+    let workshop = Workshop::new();
+    workshop.put("furniture/yard.kasset", YARD);
+    workshop.put("furniture/yard.placed.toml", places(15));
+    let args = ["export", "furniture/yard.kasset", "--engine"];
+    ended(&workshop.run(&args), 0);
+    let yard = workshop.at("kassets/build/outputs/furniture.yard.json");
+    let yard: Value = serde_json::from_slice(&fs::read(yard).unwrap()).unwrap();
+    let nodes = yard["nodes"].as_array().unwrap().iter();
+    let ids: Vec<&str> = nodes.filter_map(|it| it["id"].as_str()).collect();
+    // The root, then those of the script, then the one that was put down.
+    assert_eq!(ids, ["", "feet", "feet_k7m2"]);
+}
+
+#[test]
+fn an_inspection_lists_what_a_hand_placed() {
+    let workshop = Workshop::new();
+    workshop.put("furniture/yard.kasset", YARD);
+    workshop.put("furniture/yard.placed.toml", places(15));
+    let output = workshop.run(&["inspect", "furniture/yard.kasset", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    let expected = json!([
+        {
+            "part": "yard/feet",
+            "line": 3,
+            "at": [0.5, 0.0, 2.0],
+            "turn": 15.0,
+            "given": [1.0, 0.0, 0.0],
+            "model": null,
+        },
+        {
+            "part": "yard/feet_k7m2",
+            "line": 9,
+            "at": [-1.0, 0.0, 0.0],
+            "turn": 0.0,
+            "given": null,
+            "model": "./feet.kasset",
+        },
+        {
+            "part": "yard/feet_2",
+            "line": 14,
+            "at": null,
+            "turn": 0.0,
+            "given": [3.0, 0.0, 0.0],
+            "model": null,
+        },
+    ]);
+    assert_eq!(found["placed"], expected);
+    assert_eq!(found["findings"], json!([]));
+
+    let report = text(&workshop.run(&["inspect", "furniture/yard.kasset"]).stdout);
+    let said = report
+        .split("\n\n")
+        .find(|it| it.starts_with("placed by hand"));
+    let expected = "\
+placed by hand (3)
+  part            at          turn  in place of
+  yard/feet       0.5, 0, 2   15    1, 0, 0
+  yard/feet_k7m2  -1, 0, 0          nothing: it is ./feet.kasset
+  yard/feet_2     taken away        3, 0, 0";
+    assert_eq!(said, Some(expected), "{report}");
+    // Nothing is said of a script that asks for none.
+    let output = workshop.run(&["inspect", "furniture/feet.kasset", "--json"]);
+    assert_eq!(document(&output)["placed"], json!([]));
+}
+
 #[test]
 fn a_date_alone_changes_nothing() {
     let workshop = Workshop::exported();

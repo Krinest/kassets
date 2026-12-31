@@ -15,7 +15,7 @@ use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
 use kassets_core::variants::Variant;
 use kassets_core::{Folder, Limits, Reading};
-use kassets_script::{Again, Chosen, Instead, Lines, Sleeping, Untried};
+use kassets_script::{Again, Chosen, Instead, Lines, PutByHand, Sleeping, Untried};
 
 use crate::inspect::{not_misnamed, open, read};
 use crate::named;
@@ -380,6 +380,8 @@ pub struct Opened {
     pub signs: layout::Signs,
     /// The occurrences that were made again with what was typed for them, by their keys.
     pub tried: BTreeMap<String, Again>,
+    /// The pieces that a hand placed, in the order of their text.
+    pub placed: Vec<PutByHand>,
 }
 
 impl Opened {
@@ -428,6 +430,7 @@ impl Asked<'_> {
             run_with: None,
             signs: layout::Signs::new(),
             tried: BTreeMap::new(),
+            placed: Vec::new(),
         })
     }
 
@@ -505,6 +508,7 @@ impl Asked<'_> {
             run_with,
             signs: made.signs,
             tried,
+            placed: made.placed,
         };
         Ok((opened, unmet))
     }
