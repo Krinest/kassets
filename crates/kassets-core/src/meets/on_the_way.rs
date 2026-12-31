@@ -548,7 +548,7 @@ impl Way<'_> {
         mover: usize,
         until: f64,
     ) -> Result<Option<f64>, Cut> {
-        let Some(Bounds { min, max }) = space.bodies[piece].bounds else {
+        let Some(Bounds { min, max }) = space.bodies[piece].bounds(When::Now) else {
             return Ok(None);
         };
         let is_far = |around: [Vec3; 2]| gap(around, [min, max]) > 0.0;
