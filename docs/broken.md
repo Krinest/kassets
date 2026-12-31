@@ -1,0 +1,61 @@
+# A shape broken into pieces
+
+No script gives it yet: it is a function of `kassets-core`, `Solid::broken`, that a program in Rust calls.
+
+A closed shape is broken into pieces before a game runs: a wall, a size for the pieces, a number of chance. The same
+three give the same pieces, to the last bit, in the same order.
+
+## What a piece is
+
+- **A closed shape of its own, where it was in the whole.** What was outside keeps its corners, its picture, its light
+  and its material. The faces inside are flat, laid in metres as those of [a cut](scripts.md#a-cut), and have a mark of
+  their own: they get another material.
+- **An envelope**: a convex form around it, of 255 corners at most, that holds it to a few micrometres.
+- **Its volume and its centre.**
+
+Between the pieces are **the contacts**, each a flat face that two of them share:
+
+- its two pieces, its area, its centre, and the direction from the first piece to the second;
+- **its cracks**: the sides of its outline that are on the outside of the shape. They are drawn on the wall before any
+  piece comes off. A contact deep inside has none.
+
+Two pieces that meet in several places, as on both sides of a hole, have a contact for each. Each triangle inside a
+piece says which contact it is of: pieces that still hold together are drawn without what is between them.
+
+Nothing here knows of a game, a damage or a strength.
+
+## How a shape is broken
+
+1. **Points at random.** A grid is laid over the box of the shape as it was made, before it was moved or turned: each
+   side is cut in as many squares as brings them the nearest to the size, one at least. Each square has a point, a fifth
+   of the square away from its sides, by the numbers of [`ka.random`](scripts.md#a-number-of-chance). So two points are
+   never nearer than two fifths of a square, and no cell is a sliver.
+2. **Cells.** The cell of a point is all that is nearer to it than to the others. The planes between cells are half way
+   between two points.
+3. **The outside is shared out**, each face cut along those planes. Faces that lie in one plane, with one mark, and whose
+   picture and light go on, are filled again as one: a flat face has as few triangles as its outline asks.
+4. **What two cells share inside is made once, for both.** So two neighbours have the same points along their contact.
+   A point that is taken off, as it is on a straight line or nearer than 0.01 mm to another one, is taken from
+   all the pieces at once: side by side, they are the whole, without a seam.
+5. **A cell may be in several bits**, where the shape has a hole or a corner. Each bit is a piece.
+
+The pieces are in the order of the squares, along X, then Y, then Z. The contacts are in that of their pieces.
+
+This is how concrete breaks. The long splinters of wood, the rays of glass and the bars in the concrete are not made.
+
+## What is refused
+
+| | |
+|---|---|
+| A shape that is not closed | Nothing says what is inside it |
+| More than 2,000 cells | Known before anything is made. 300 are usual. A cell in several bits counts once |
+| More triangles or memory than [what is left for the shapes](scripts.md#the-shapes) | As soon as it is known, while the outside is shared out, then before the pieces are filled |
+| A size under 1 mm | Points that are 0.01 mm apart become one |
+| An outline of more than 1,000 points, its holes included | As for a cut |
+| A piece whose envelope has more than 255 corners | The most that an engine usually takes |
+
+A shape that goes through itself is not told: telling it costs more than breaking it. Its pieces are closed, or it is
+refused, but some of them are in others.
+
+By a rare chance the points do not fit: four planes meet almost at one place, and rounding says two things of it. Other
+points are then taken, by the same number, so the result is still the same everywhere.

@@ -1,0 +1,1063 @@
+//! A closed shape broken into pieces that fit: see `docs/broken.md`.
+//!
+//! Nothing is cut plane after plane. The outside of the shape is shared out among the cells of points at
+//! random, each edge and each face of it split where the planes between the cells go through. What two
+//! cells share inside is one polygon, made once, for both: its sides are where the outside was split, and
+//! the parts of the lines between three cells that are in the shape. A point is named by what meets there
+//! and is there once, for all the pieces that have it: so what takes a point away takes it from all of
+//! them, and they stay closed and side by side.
+
+mod cells;
+mod flats;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::f64::consts::TAU;
+use std::iter;
+use std::sync::Arc;
+
+use glam::{DVec2, DVec3, Vec3};
+
+use self::cells::{Cells, Corner, Grid, Name, common, is_box, sorted};
+use self::flats::{FLAT, Flats};
+use super::mesh::{Loop, Mesh, ON, filled, rings};
+use super::skin::{Face, Plane, Sets, Source, Vertex};
+use super::{Budget, Made, Refusal, Said, Solid, grouped, rounded};
+use crate::model::{self, MOST_CORNERS, NotConvex, Surface, convex};
+
+/// The smallest size of the pieces, in metres: points nearer than a hundredth of it are made one.
+const LEAST: f64 = 0.001;
+/// How many times other points are tried when those of a number of chance do not fit: by such a chance,
+/// four planes meet almost at one point, or a plane goes almost through a point of the shape, and what
+/// rounding says of it from two sides differs. Once is rare. Each time is as sure to give the same.
+const TRIALS: u32 = 8;
+/// Under this, in cubic metres, a bit is nothing: points that are one hold it.
+const NOTHING: f64 = 1e-15;
+
+/// A shape in pieces. The same shape, size and number give the same ones, in the same order.
+#[derive(Clone, Debug)]
+pub struct Broken {
+    /// By the squares of their points in the box of the shape as it was made, before it was moved and
+    /// turned: along X first, then Y, then Z. The bits of one cell follow each other.
+    pub pieces: Vec<Piece>,
+    /// By their two pieces.
+    pub contacts: Vec<Contact>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Piece {
+    /// Closed, and where it was in the shape.
+    pub shape: Solid,
+    /// A convex form that holds it, to a few micrometres, where it is.
+    pub envelope: Surface,
+    /// In cubic metres.
+    pub volume: f64,
+    pub centre: [f64; 3],
+    /// The contact that each triangle of the mark of the inside is a part of, in the order of
+    /// [`Solid::surfaces`]. None for a face that the shape had before it was broken.
+    pub contacts: Vec<Option<u32>>,
+}
+
+/// A flat face that two pieces share. Two that meet in several places, around a hole, have several.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Contact {
+    /// Their numbers, the lower first.
+    pub pieces: [u32; 2],
+    /// In square metres.
+    pub area: f64,
+    pub centre: [f64; 3],
+    /// Of length 1, across it, from the first piece to the second.
+    pub way: [f64; 3],
+    /// The sides of its outline that are on the outside of the shape, where a crack is seen. Their ends
+    /// are points of both pieces, as [`Solid::surface`] gives them, to the last bit. None deep inside.
+    pub cracks: Vec<[Vec3; 2]>,
+}
+
+impl Solid {
+    /// Breaks a closed shape into pieces of about `size` metres, by a number of chance. Side by side they
+    /// are the shape: two that touch have the same points there, to the last bit. What was outside keeps
+    /// its picture, its light and its marks; the faces inside are flat, laid in metres as those of a cut,
+    /// and of the mark `inside`.
+    ///
+    /// It is refused, before anything is made, when it would be in too many cells, and as soon as the
+    /// budget does not hold it. So is a shape that is not closed. One that goes through itself is not
+    /// told: its pieces are closed, or it is refused, but some of them are in others.
+    pub fn broken(
+        &self,
+        size: f64,
+        seed: u64,
+        inside: u32,
+        budget: &mut Budget,
+    ) -> Result<Broken, Refusal> {
+        let size = super::size(format_args!("the size of the pieces"), size)?;
+        if size < LEAST {
+            let size = Said(size);
+            return Err(Refusal::new(format!(
+                "the size of the pieces is {size}: a millimetre at least"
+            )));
+        }
+        let places = self.geometry.vertices.iter().map(|vertex| vertex.place);
+        let around = [DVec3::INFINITY, DVec3::NEG_INFINITY];
+        let [low, high] = places.fold(around, |[low, high], p| [low.min(p), high.max(p)]);
+        let grid = Grid::new(low, high, size);
+        if grid.count() > f64::from(cells::MOST) {
+            let (size, count) = (Said(size), grouped(grid.count() as u64));
+            let most = grouped(cells::MOST.into());
+            return Err(Refusal::new(format!(
+                "pieces of {size} m would be {count}, and {most} are made at most: a larger size makes fewer"
+            )));
+        }
+        budget.take_faces(self.geometry.triangles.len())?;
+        let faced;
+        let mesh = match &self.geometry.source {
+            Source::Skin(skin) => {
+                faced = skin.faces()?;
+                &faced
+            }
+            Source::Mesh(mesh) => mesh,
+        };
+        let flats = Flats::new(mesh).ok_or_else(|| {
+            Refusal::new("the shape is not closed: nothing says what is inside it, to be broken")
+        })?;
+        let mut why = crossed();
+        for trial in 0..TRIALS {
+            let Some(cells) = Cells::new(&grid, seed, trial) else {
+                continue;
+            };
+            let mut split = Split::new(&flats, &cells);
+            let made = split
+                .share_out(budget)
+                .and_then(|()| split.join_inside().ok_or_else(crossed))
+                .and_then(|()| {
+                    split.join_points();
+                    split.fill(budget)
+                })
+                .and_then(|filled| self.assembled(&split, &filled, mesh.cuts, inside));
+            match made {
+                Err(refusal) if !refusal.over_budget => why = refusal,
+                made => return made,
+            }
+        }
+        Err(why)
+    }
+
+    /// The pieces, once their faces are known.
+    fn assembled(
+        &self,
+        split: &Split<'_>,
+        filled: &Filled,
+        cuts: u32,
+        inside: u32,
+    ) -> Result<Broken, Refusal> {
+        let Filled { patches, shared } = filled;
+        let mut bits: Vec<(usize, Bit)> = Vec::new();
+        // The piece of each patch of each cell.
+        let mut piece_of: Vec<Vec<Option<u32>>> = Vec::with_capacity(patches.len());
+        for (cell, patches) in patches.iter().enumerate() {
+            let mut piece = vec![None; patches.len()];
+            for bit in split.bits(patches)? {
+                for &patch in &bit.patches {
+                    piece[patch] = Some(bits.len() as u32);
+                }
+                bits.push((cell, bit));
+            }
+            piece_of.push(piece);
+        }
+        let whole = split.whole();
+        let sum: f64 = bits.iter().map(|(_, bit)| bit.measure.volume).sum();
+        // Points nearer than `ON` were made one, on the outside too.
+        if (sum - whole.volume).abs() > 2.0 * ON * whole.area {
+            return Err(crossed());
+        }
+
+        let outside = split.outside();
+        let mut contacts: Vec<(usize, Contact)> = Vec::with_capacity(shared.len());
+        for (index, both) in shared.iter().enumerate() {
+            let [one, other] = both.cells.map(|cell| cell as usize);
+            let pieces = [
+                piece_of[one][both.patches[0]],
+                piece_of[other][both.patches[1]],
+            ];
+            let [Some(one), Some(other)] = pieces else {
+                continue;
+            };
+            let triangles = &patches[both.cells[0] as usize][both.patches[0]].triangles;
+            let measure = split.measure(triangles.iter().copied());
+            let sides = triangles
+                .iter()
+                .flat_map(|&[a, b, c]| [(a, b), (b, c), (c, a)]);
+            let cracks = sides
+                .filter(|&(from, to)| outside.contains(&(both.cells[0], to, from)))
+                .map(|(from, to)| [from, to].map(|point| self.seen(split.places[point as usize])));
+            contacts.push((
+                index,
+                Contact {
+                    pieces: [one, other],
+                    area: measure.area,
+                    centre: self.place.point(measure.middle).to_array(),
+                    way: self.place.direction(split.way(both.cells)).to_array(),
+                    cracks: cracks.collect(),
+                },
+            ));
+        }
+        contacts.sort_by_key(|(_, contact)| contact.pieces);
+        let mut contact_of = vec![None; shared.len()];
+        for (contact, (index, _)) in (0_u32..).zip(&contacts) {
+            contact_of[*index] = Some(contact);
+        }
+
+        let mut pieces = Vec::with_capacity(bits.len());
+        for (cell, bit) in bits {
+            let patches = bit.patches.iter().map(|&patch| &patches[cell][patch]);
+            let mut made = Making::new(split, cell as u32, cuts, inside);
+            for patch in patches {
+                made.add(patch, &contact_of);
+            }
+            let geometry = Arc::new(made.mesh().dress());
+            let laid = self.made.laid.as_ref();
+            let laid = laid.map(|laid| Arc::new(laid.completed(&geometry)));
+            let centre = self.place.point(bit.measure.centre);
+            pieces.push(Piece {
+                envelope: self.envelope(&geometry.vertices, centre)?,
+                shape: Self {
+                    geometry,
+                    place: self.place,
+                    made: Made {
+                        laid,
+                        ..self.made.clone()
+                    },
+                },
+                volume: bit.measure.volume,
+                centre: centre.to_array(),
+                contacts: made.contacts,
+            });
+        }
+        let contacts = contacts.into_iter().map(|(_, contact)| contact).collect();
+        Ok(Broken { pieces, contacts })
+    }
+
+    /// A place as [`Solid::surface`] gives it.
+    fn seen(&self, place: DVec3) -> Vec3 {
+        rounded(self.place.point(place))
+    }
+
+    /// The convex form around some vertices. It is found from the centre of the piece: far from the
+    /// origin, a number of 32 bits is too coarse for a small piece.
+    fn envelope(&self, vertices: &[Vertex], centre: DVec3) -> Result<Surface, Refusal> {
+        let from_centre = |vertex: &Vertex| (self.place.point(vertex.place) - centre).as_vec3();
+        let surface = Surface {
+            positions: vertices.iter().map(from_centre).collect(),
+            ..Surface::default()
+        };
+        let points = model::Mesh {
+            name: String::new(),
+            surfaces: vec![surface],
+        };
+        let form = convex(&points, || true).map_err(|why| match why {
+            NotConvex::TooManyCorners(count) => Refusal::new(format!(
+                "the envelope of a piece has {count} corners, and an engine takes {MOST_CORNERS} at most: give the shape fewer sides, or the pieces a smaller size"
+            )),
+            NotConvex::Flat | NotConvex::Stopped => {
+                Refusal::new("a piece is so thin that it has no envelope")
+            }
+        })?;
+        let mut envelope = form.surfaces.into_iter().next().unwrap_or_default();
+        for position in &mut envelope.positions {
+            *position = rounded(centre + position.as_dvec3());
+        }
+        Ok(envelope)
+    }
+}
+
+fn crossed() -> Refusal {
+    Refusal::new("where it is broken, the shape crosses itself")
+}
+
+/// From a point to the next one.
+type Side = (u32, u32);
+
+/// What the side of a part of a face lies along.
+#[derive(Clone, Copy, Debug)]
+enum Along {
+    /// An edge of the shape, by its points.
+    Edge([u32; 2]),
+    /// The plane of another cell.
+    Cell(u32),
+}
+
+/// A shape shared out among cells.
+struct Split<'a> {
+    flats: &'a Flats<'a>,
+    cells: &'a Cells,
+    /// The points of all the pieces, by what meets there, and their places.
+    names: Vec<Name>,
+    places: Vec<DVec3>,
+    known: HashMap<Name, u32>,
+    /// Where the line between three cells goes through the outside.
+    meets: HashMap<[u32; 3], Vec<u32>>,
+    /// The sides of what each cell has of each flat piece of the outside, turning anticlockwise as it is
+    /// seen.
+    skins: BTreeMap<(u32, u32), Vec<Side>>,
+    /// The same of what two cells share inside, the lower first, seen from the second.
+    facets: BTreeMap<(u32, u32), Vec<Side>>,
+}
+
+/// The line between three cells, from the lowest, along the plane between the first two as the second
+/// sees it.
+struct Line {
+    cells: [u32; 3],
+    ends: [Corner<u32>; 2],
+    /// Where it goes through the outside, in order, and whether it leaves the shape there.
+    meets: Vec<(u32, bool)>,
+}
+
+/// Triangles of a cell that hold together, in one plane.
+struct Patch {
+    of: Of,
+    triangles: Vec<[u32; 3]>,
+}
+
+#[derive(Clone, Copy)]
+enum Of {
+    /// A flat piece of the outside.
+    Skin(u32),
+    /// What it shares with another cell, and the number of it among [`Filled::shared`]. None for one
+    /// that is too thin to be a contact.
+    Inside(u32, Option<usize>),
+}
+
+/// A polygon between two cells, by the number of its patch in each.
+struct Shared {
+    cells: [u32; 2],
+    patches: [usize; 2],
+}
+
+/// The patches of each cell, and what is between two of them.
+struct Filled {
+    patches: Vec<Vec<Patch>>,
+    shared: Vec<Shared>,
+}
+
+/// Patches that are closed together.
+struct Bit {
+    patches: Vec<usize>,
+    measure: Measure,
+}
+
+/// What some triangles hold.
+struct Measure {
+    area: f64,
+    /// The middle of their area.
+    middle: DVec3,
+    /// When they are closed: less than 0 for a hollow.
+    volume: f64,
+    /// The middle of their volume.
+    centre: DVec3,
+}
+
+impl<'a> Split<'a> {
+    fn new(flats: &'a Flats<'a>, cells: &'a Cells) -> Self {
+        Self {
+            flats,
+            cells,
+            names: Vec::new(),
+            places: Vec::new(),
+            known: HashMap::new(),
+            meets: HashMap::new(),
+            skins: BTreeMap::new(),
+            facets: BTreeMap::new(),
+        }
+    }
+
+    /// The number of a point, given the first time it is met.
+    fn number(&mut self, name: Name, place: DVec3) -> u32 {
+        if let Some(&number) = self.known.get(&name) {
+            return number;
+        }
+        let number = self.names.len() as u32;
+        self.names.push(name);
+        self.places.push(place);
+        self.known.insert(name, number);
+        if let Name::Face(_, cells) = name {
+            self.meets.entry(cells).or_default().push(number);
+        }
+        number
+    }
+
+    /// Cuts each face along the planes between the cells. From the cell that holds a corner of it, each
+    /// side that is along the plane of another cell leads to that one.
+    fn share_out(&mut self, budget: &mut Budget) -> Result<(), Refusal> {
+        /// What a part of a face takes at most: its points, their names, and its sides in both lists.
+        const PART: u64 = 1_000;
+        let left = budget.triangles;
+        let mut near = 0;
+        for face in 0..self.flats.faces.len() as u32 {
+            let first = self.flats.faces[face as usize].points[0];
+            near = self.cells.holding(self.flats.points[first as usize], near);
+            let flat = self.flats.of[face as usize];
+            let mut found = vec![near];
+            let mut at = 0;
+            while let Some(&cell) = found.get(at) {
+                at += 1;
+                let corners = self.part(face, cell);
+                if corners.is_empty() {
+                    continue;
+                }
+                budget.take(1, PART).map_err(|_| Refusal {
+                    what: format!(
+                        "in pieces so small, it would make more than the {} triangles that may still be made, or need more memory than what is left",
+                        grouped(left)
+                    ),
+                    over_budget: true,
+                })?;
+                let numbers: Vec<u32> = corners
+                    .iter()
+                    .map(|corner| self.number(corner.name, corner.place))
+                    .collect();
+                let next = numbers.iter().copied().cycle().skip(1);
+                for ((corner, &from), to) in corners.iter().zip(&numbers).zip(next) {
+                    let skin = self.skins.entry((cell, flat)).or_default();
+                    skin.push((from, to));
+                    let Along::Cell(other) = corner.along else {
+                        continue;
+                    };
+                    if cell < other {
+                        let facet = self.facets.entry((cell, other)).or_default();
+                        facet.push((to, from));
+                    }
+                    if !found.contains(&other) {
+                        found.push(other);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// What a cell has of a face.
+    fn part(&self, face: u32, cell: u32) -> Vec<Corner<Along>> {
+        let points = self.flats.faces[face as usize].points;
+        let corners = [0, 1, 2].map(|corner| {
+            let point = points[corner];
+            Corner {
+                name: Name::Corner(point),
+                place: self.flats.points[point as usize],
+                along: Along::Edge(sorted([point, points[(corner + 1) % 3]])),
+            }
+        });
+        let mut corners = corners.to_vec();
+        for facet in self.cells.facets(cell) {
+            let other = facet.to;
+            let crossing = |along| match along {
+                Along::Edge(edge) => {
+                    let both = sorted([cell, other]);
+                    (Name::Edge(edge, both), self.on_edge(edge, both))
+                }
+                Along::Cell(third) => {
+                    let three = sorted([cell, other, third]);
+                    (Name::Face(face, three), self.on_face(face, three))
+                }
+            };
+            corners = self
+                .cells
+                .clip(&corners, [cell, other], Along::Cell(other), crossing);
+            if corners.is_empty() {
+                break;
+            }
+        }
+        corners
+    }
+
+    /// Where an edge of the shape goes through the plane between two cells.
+    fn on_edge(&self, edge: [u32; 2], [one, other]: [u32; 2]) -> DVec3 {
+        let [p, q] = edge.map(|point| self.flats.points[point as usize]);
+        let (way, far) = self.cells.plane(one, other);
+        let from = self.cells.point(one);
+        let [here, there] = [p, q].map(|place| (place - from).dot(way) - far);
+        p.lerp(q, (here / (here - there)).clamp(0.0, 1.0))
+    }
+
+    /// Where the line between three cells goes through the plane of a face.
+    fn on_face(&self, face: u32, [one, a, b]: [u32; 3]) -> DVec3 {
+        let face = &self.flats.faces[face as usize];
+        let from = self.cells.point(one);
+        let on = self.flats.points[face.points[0] as usize] - from;
+        let [a, b] = [a, b].map(|other| self.cells.plane(one, other));
+        from + common([(face.area, on.dot(face.area)), a, b])
+    }
+
+    /// The way across the plane between two cells, of length 1, from the first to the second.
+    fn way(&self, [one, other]: [u32; 2]) -> DVec3 {
+        (self.cells.point(other) - self.cells.point(one)).normalize_or_zero()
+    }
+
+    /// Adds to what two cells share its sides along a third one: the parts of the lines between three
+    /// cells that are in the shape. None when what is known of the lines does not agree.
+    fn join_inside(&mut self) -> Option<()> {
+        let lines = self.lines();
+        let inside = ends_inside(&lines)?;
+        for line in lines {
+            let [starts, stops] = line.ends.map(|end| inside.get(&end.name).copied());
+            let (starts, stops) = (starts?, stops?);
+            let [first, last] = line.ends;
+            let mut points = Vec::with_capacity(line.meets.len() + 2);
+            if starts {
+                points.push(self.number(first.name, first.place));
+            }
+            let mut is_in = starts;
+            for &(point, leaves) in &line.meets {
+                if leaves != is_in {
+                    return None;
+                }
+                is_in = !is_in;
+                points.push(point);
+            }
+            if is_in != stops {
+                return None;
+            }
+            if stops {
+                points.push(self.number(last.name, last.place));
+            }
+            let [a, b, c] = line.cells;
+            for part in points.chunks_exact(2) {
+                let (from, to) = (part[0], part[1]);
+                // Around the line, each of the three planes is met from the cell before it.
+                for (both, side) in [
+                    ((a, b), (from, to)),
+                    ((b, c), (from, to)),
+                    ((a, c), (to, from)),
+                ] {
+                    self.facets.entry(both).or_default().push(side);
+                }
+            }
+        }
+        // What is left goes through the outside along no line that was found.
+        self.meets.is_empty().then_some(())
+    }
+
+    /// The lines between three cells, each found by the lowest of them.
+    fn lines(&mut self) -> Vec<Line> {
+        let cells = self.cells;
+        let mut lines = Vec::new();
+        for one in 0..cells.count() {
+            for facet in cells.facets(one).filter(|facet| facet.to > one) {
+                let next = facet.corners.iter().cycle().skip(1);
+                for (corner, next) in facet.corners.iter().zip(next) {
+                    let third = corner.along;
+                    if third < facet.to || is_box(third) {
+                        continue;
+                    }
+                    let of = [one, facet.to, third];
+                    let from = cells.point(one);
+                    let way = (cells.point(facet.to) - from).cross(cells.point(third) - from);
+                    let meets = self.meets.remove(&of).unwrap_or_default();
+                    let mut meets: Vec<(f64, u32, bool)> = meets
+                        .into_iter()
+                        .map(|point| {
+                            let leaves = match self.names[point as usize] {
+                                Name::Face(face, _) => {
+                                    self.flats.faces[face as usize].area.dot(way) > 0.0
+                                }
+                                _ => false,
+                            };
+                            let along = (self.places[point as usize] - from).dot(way);
+                            (along, point, leaves)
+                        })
+                        .collect();
+                    meets.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                    lines.push(Line {
+                        cells: of,
+                        ends: [*corner, *next],
+                        meets: meets
+                            .into_iter()
+                            .map(|(_, point, leaves)| (point, leaves))
+                            .collect(),
+                    });
+                }
+            }
+        }
+        lines
+    }
+
+    /// Makes one of the points that are nearer than [`ON`] along a side, then takes off those that are
+    /// only on a straight line between two others: where the outside was split inside a flat piece, there
+    /// is a point on the way for nothing. Both are done for all the pieces at once.
+    fn join_points(&mut self) {
+        let mut one: Vec<u32> = (0..self.names.len() as u32).collect();
+        for &(p, q) in self.skins.values().chain(self.facets.values()).flatten() {
+            let (p, q) = (last_of(&one, p), last_of(&one, q));
+            let [a, b] = [p, q].map(|point| self.places[point as usize]);
+            if p == q || a.distance(b) >= ON {
+                continue;
+            }
+            // A point of the shape is kept before one of an edge, and that before one of a face.
+            let is_first = self.names[p as usize] < self.names[q as usize];
+            let (kept, other) = if is_first { (p, q) } else { (q, p) };
+            if !matches!(self.names[other as usize], Name::Corner(_)) {
+                one[other as usize] = kept;
+            }
+        }
+        self.rename(&one);
+
+        let mut beside: Vec<Vec<u32>> = vec![Vec::new(); self.names.len()];
+        for &(p, q) in self.skins.values().chain(self.facets.values()).flatten() {
+            beside[p as usize].push(q);
+            beside[q as usize].push(p);
+        }
+        for others in &mut beside {
+            others.sort_unstable();
+            others.dedup();
+        }
+        let mut one: Vec<u32> = (0..self.names.len() as u32).collect();
+        for point in 0..self.names.len() as u32 {
+            let &[a, b] = &beside[point as usize][..] else {
+                continue;
+            };
+            let [from, at, to] = [a, point, b].map(|point| self.places[point as usize]);
+            let (way, step) = (to - from, at - from);
+            let along = step.dot(way);
+            let is_straight = step.cross(way).length() <= FLAT * way.length()
+                && along > 0.0
+                && along < way.length_squared();
+            if !is_straight {
+                continue;
+            }
+            // Every side that comes from one of the two goes on to the other: it goes there at once.
+            one[point as usize] = b;
+            for (end, other) in [(a, b), (b, a)] {
+                let others = &mut beside[end as usize];
+                others.retain(|&it| it != point);
+                if !others.contains(&other) {
+                    others.push(other);
+                }
+            }
+        }
+        self.rename(&one);
+    }
+
+    /// Gives each point the name of the one it became. Sides that go there and back are no sides.
+    fn rename(&mut self, one: &[u32]) {
+        for lists in [&mut self.skins, &mut self.facets] {
+            for sides in lists.values_mut() {
+                let mut all: Vec<(u32, u32, i32)> = Vec::with_capacity(sides.len());
+                for &(p, q) in sides.iter() {
+                    let (p, q) = (last_of(one, p), last_of(one, q));
+                    if p != q {
+                        all.push(if p < q { (p, q, 1) } else { (q, p, -1) });
+                    }
+                }
+                all.sort_unstable();
+                sides.clear();
+                for same in all.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+                    let (p, q) = (same[0].0, same[0].1);
+                    let more: i32 = same.iter().map(|side| side.2).sum();
+                    let side = if more > 0 { (p, q) } else { (q, p) };
+                    sides.extend(iter::repeat_n(side, more.unsigned_abs() as usize));
+                }
+            }
+            lists.retain(|_, sides| !sides.is_empty());
+        }
+    }
+
+    /// The triangles of all the cells. How many they are is known before: as many as the points of the
+    /// outlines, less two for each, and two more for each hole. What two cells share counts for both.
+    fn fill(&self, budget: &mut Budget) -> Result<Filled, Refusal> {
+        type Outlines = Vec<((u32, u32), Vec<Vec<u32>>)>;
+        let outlines = |lists: &BTreeMap<(u32, u32), Vec<Side>>| -> Result<Outlines, Refusal> {
+            let found = lists.iter().map(|(&of, sides)| -> Result<_, Refusal> {
+                let found = rings(&mut sides.clone()).ok_or_else(crossed)?;
+                Ok((of, found.into_iter().flat_map(apart).collect()))
+            });
+            found.collect()
+        };
+        let count = |outlines: &Outlines| -> usize {
+            let rings = outlines.iter().flat_map(|(_, rings)| rings);
+            rings.map(|ring| ring.len() + 2).sum()
+        };
+        let (skins, facets) = (outlines(&self.skins)?, outlines(&self.facets)?);
+        budget.take_faces(count(&skins) + 2 * count(&facets))?;
+
+        let mut patches: Vec<Vec<Patch>> = Vec::new();
+        patches.resize_with(self.cells.count() as usize, Vec::new);
+        for ((cell, flat), rings) in &skins {
+            let (whole, thin) = self.triangles(rings, self.flats.normal(*flat))?;
+            for triangles in whole.into_iter().chain(thin) {
+                let of = Of::Skin(*flat);
+                patches[*cell as usize].push(Patch { of, triangles });
+            }
+        }
+        let mut shared = Vec::new();
+        for (cells, rings) in &facets {
+            let cells: [u32; 2] = (*cells).into();
+            let (whole, thin) = self.triangles(rings, self.way(cells))?;
+            let whole = whole.into_iter().map(|triangles| (triangles, true));
+            let thin = thin.into_iter().map(|triangles| (triangles, false));
+            for (triangles, is_contact) in whole.chain(thin) {
+                let number = is_contact.then_some(shared.len());
+                if is_contact {
+                    let patches = cells.map(|cell| patches[cell as usize].len());
+                    shared.push(Shared { cells, patches });
+                }
+                let [one, other] = cells;
+                let back = triangles.iter().map(|&[a, b, c]| [a, c, b]).collect();
+                for (cell, across, triangles) in [(one, other, triangles), (other, one, back)] {
+                    let of = Of::Inside(across, number);
+                    patches[cell as usize].push(Patch { of, triangles });
+                }
+            }
+        }
+        Ok(Filled { patches, shared })
+    }
+
+    /// The triangles that fill some rings, seen from where `normal` points to: those of each outline,
+    /// then those of each ring that is too thin to have an inside. These are kept, or there would be a
+    /// crack along them.
+    fn triangles(
+        &self,
+        rings: &[Vec<u32>],
+        normal: DVec3,
+    ) -> Result<(Vec<Triangles>, Vec<Triangles>), Refusal> {
+        let across = normal.any_orthonormal_vector();
+        let up = normal.cross(across);
+        let flat = |point: u32| {
+            let place = self.places[point as usize];
+            DVec2::new(place.dot(across), place.dot(up))
+        };
+        let (mut loops, mut thin) = (Vec::new(), Vec::new());
+        for ring in rings {
+            match Loop::new(ring, flat) {
+                Some(found) => loops.push(found),
+                None => {
+                    let fan = ring[1..].windows(2);
+                    thin.push(fan.map(|side| [ring[0], side[0], side[1]]).collect());
+                }
+            }
+        }
+        Ok((filled(&loops, flat)?, thin))
+    }
+
+    /// The bits of a cell: its patches that hold together by their sides. One that is a hollow goes with
+    /// the bit around it.
+    fn bits(&self, patches: &[Patch]) -> Result<Vec<Bit>, Refusal> {
+        let mut sides: Vec<(u32, u32, u32, i32)> = Vec::new();
+        for (index, patch) in (0_u32..).zip(patches) {
+            for &[a, b, c] in &patch.triangles {
+                for (p, q) in [(a, b), (b, c), (c, a)] {
+                    let way = if p < q { 1 } else { -1 };
+                    sides.push((p.min(q), p.max(q), index, way));
+                }
+            }
+        }
+        sides.sort_unstable();
+        let mut sets = Sets::new(patches.len());
+        for same in sides.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+            if same.iter().map(|side| side.3).sum::<i32>() != 0 {
+                return Err(crossed());
+            }
+            for side in same {
+                sets.join(same[0].2, side.2);
+            }
+        }
+        let mut together: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+        for index in 0..patches.len() {
+            let first = sets.find(index as u32);
+            together.entry(first).or_default().push(index);
+        }
+        let triangles_of = |list: &[usize]| -> Triangles {
+            let lists = list.iter().map(|&patch| &patches[patch].triangles);
+            lists.flatten().copied().collect()
+        };
+        let (mut bits, mut hollows) = (Vec::new(), Vec::new());
+        for patches in together.into_values() {
+            let measure = self.measure(triangles_of(&patches).into_iter());
+            if measure.volume.abs() < NOTHING {
+                continue;
+            }
+            let list = if measure.volume > 0.0 {
+                &mut bits
+            } else {
+                &mut hollows
+            };
+            list.push(Bit { patches, measure });
+        }
+        for hollow in hollows {
+            let point = triangles_of(&hollow.patches)[0][0];
+            let place = self.places[point as usize];
+            let around = bits
+                .iter_mut()
+                .filter(|bit| self.holds(&triangles_of(&bit.patches), place));
+            let around = around.min_by(|a, b| a.measure.volume.total_cmp(&b.measure.volume));
+            let around = around.ok_or_else(crossed)?;
+            around.patches.extend(hollow.patches);
+            around.measure = self.measure(triangles_of(&around.patches).into_iter());
+        }
+        Ok(bits)
+    }
+
+    /// Whether closed triangles hold a place: seen from there, they are all around.
+    fn holds(&self, triangles: &[[u32; 3]], place: DVec3) -> bool {
+        let seen = triangles.iter().map(|triangle| {
+            let [a, b, c] = triangle.map(|point| self.places[point as usize] - place);
+            let [p, q, r] = [a, b, c].map(DVec3::length);
+            let across = a.dot(b.cross(c));
+            let along = p * q * r + a.dot(b) * r + b.dot(c) * p + c.dot(a) * q;
+            2.0 * libm::atan2(across, along)
+        });
+        // The whole of what is around is twice this.
+        seen.sum::<f64>() > TAU
+    }
+
+    /// Of the whole shape.
+    fn whole(&self) -> Measure {
+        let faces = self.flats.faces.iter();
+        measure(faces.map(|face| face.points.map(|point| self.flats.points[point as usize])))
+    }
+
+    fn measure(&self, triangles: impl Iterator<Item = [u32; 3]>) -> Measure {
+        measure(triangles.map(|triangle| triangle.map(|point| self.places[point as usize])))
+    }
+
+    /// The sides of the outside of each cell.
+    fn outside(&self) -> HashSet<(u32, u32, u32)> {
+        let skins = self.skins.iter();
+        let sides = skins.flat_map(|(&(cell, _), sides)| {
+            let of_cell = move |&(from, to): &Side| (cell, from, to);
+            sides.iter().map(of_cell)
+        });
+        sides.collect()
+    }
+}
+
+type Triangles = Vec<[u32; 3]>;
+
+fn measure(triangles: impl Iterator<Item = [DVec3; 3]>) -> Measure {
+    let mut triangles = triangles.peekable();
+    // From near them: far from the origin, the last bits would be lost.
+    let from = triangles.peek().map_or(DVec3::ZERO, |triangle| triangle[0]);
+    let (mut area, mut middle) = (0.0, DVec3::ZERO);
+    let (mut volume, mut centre) = (0.0, DVec3::ZERO);
+    for triangle in triangles {
+        let [a, b, c] = triangle.map(|place| place - from);
+        let its_area = (b - a).cross(c - a).length() / 2.0;
+        let its_volume = a.dot(b.cross(c)) / 6.0;
+        area += its_area;
+        middle += (a + b + c) / 3.0 * its_area;
+        volume += its_volume;
+        centre += (a + b + c) / 4.0 * its_volume;
+    }
+    let share = |sum: DVec3, whole: f64| {
+        if whole == 0.0 {
+            from
+        } else {
+            from + sum / whole
+        }
+    };
+    Measure {
+        area,
+        middle: share(middle, area),
+        volume,
+        centre: share(centre, volume),
+    }
+}
+
+/// Whether the ends of the lines between three cells are in the shape. A line that goes through the
+/// outside tells it of both its ends, and another one has both on one side: from the ends that are
+/// known, and those on the box, all are found, as the lines join them all to the box. None when two
+/// lines do not agree.
+fn ends_inside(lines: &[Line]) -> Option<HashMap<Name, bool>> {
+    let mut inside: HashMap<Name, bool> = HashMap::new();
+    let mut joined: HashMap<Name, Vec<Name>> = HashMap::new();
+    let mut waiting: Vec<Name> = Vec::new();
+    for line in lines {
+        let [first, last] = line.ends.map(|end| end.name);
+        let mut told = Vec::with_capacity(4);
+        for end in [first, last] {
+            if matches!(end, Name::Cells(cells) if cells.into_iter().any(is_box)) {
+                told.push((end, false));
+            }
+        }
+        if let (Some(&(_, leaves)), Some(&(_, leaves_last))) =
+            (line.meets.first(), line.meets.last())
+        {
+            told.extend([(first, leaves), (last, !leaves_last)]);
+        } else {
+            joined.entry(first).or_default().push(last);
+            joined.entry(last).or_default().push(first);
+        }
+        for (end, is_in) in told {
+            if *inside.entry(end).or_insert(is_in) != is_in {
+                return None;
+            }
+            waiting.push(end);
+        }
+    }
+    while let Some(end) = waiting.pop() {
+        let is_in = *inside.get(&end)?;
+        for &next in joined.get(&end).into_iter().flatten() {
+            match inside.get(&next) {
+                Some(&known) if known != is_in => return None,
+                Some(_) => {}
+                None => {
+                    inside.insert(next, is_in);
+                    waiting.push(next);
+                }
+            }
+        }
+    }
+    Some(inside)
+}
+
+/// What a point became, each one naming the next.
+fn last_of(one: &[u32], mut point: u32) -> u32 {
+    while one[point as usize] != point {
+        point = one[point as usize];
+    }
+    point
+}
+
+/// A ring that goes twice through a point, as several that go once.
+fn apart(ring: Vec<u32>) -> Vec<Vec<u32>> {
+    let mut found = Vec::new();
+    let mut left: Vec<u32> = Vec::with_capacity(ring.len());
+    let mut at: HashMap<u32, usize> = HashMap::with_capacity(ring.len());
+    for point in ring {
+        if let Some(&start) = at.get(&point) {
+            let off = left.split_off(start + 1);
+            for other in &off {
+                at.remove(other);
+            }
+            found.push(iter::once(point).chain(off).collect());
+        } else {
+            at.insert(point, left.len());
+            left.push(point);
+        }
+    }
+    found.push(left);
+    found
+}
+
+/// A piece, as its patches are added.
+struct Making<'a> {
+    split: &'a Split<'a>,
+    cell: u32,
+    inside: u32,
+    /// The number of the last cut, and the cell across it.
+    cut: u32,
+    across: Option<u32>,
+    points: Vec<DVec3>,
+    vertices: Vec<Vertex>,
+    faces: Vec<Face>,
+    /// The points of the piece, by their number in the shape.
+    known: HashMap<u32, u32>,
+    /// Its vertices, by their point and the bits of what they are drawn with.
+    laid: HashMap<(u32, [u64; 6], u32), u32>,
+    contacts: Vec<Option<u32>>,
+}
+
+impl<'a> Making<'a> {
+    fn new(split: &'a Split<'a>, cell: u32, cuts: u32, inside: u32) -> Self {
+        Self {
+            split,
+            cell,
+            inside,
+            cut: cuts,
+            across: None,
+            points: Vec::new(),
+            vertices: Vec::new(),
+            faces: Vec::new(),
+            known: HashMap::new(),
+            laid: HashMap::new(),
+            contacts: Vec::new(),
+        }
+    }
+
+    fn mesh(&self) -> Mesh {
+        let mut mesh = Mesh::new(&self.points, &self.vertices, self.faces.clone(), false);
+        mesh.cuts = self.cut;
+        mesh
+    }
+
+    fn add(&mut self, patch: &Patch, contact_of: &[Option<u32>]) {
+        let split = self.split;
+        match patch.of {
+            Of::Skin(flat) => {
+                let Face { cut, mark, .. } = *split.flats.face(flat);
+                let contact = (mark == self.inside).then_some(None);
+                for &triangle in &patch.triangles {
+                    let names = triangle.map(|point| split.names[point as usize]);
+                    let round = [0, 1, 2].map(|side| {
+                        let (from, to) = (names[side], names[(side + 1) % 3]);
+                        split.flats.is_round(flat, from, to)
+                    });
+                    let draw = |name, place| split.flats.vertex(flat, name, place);
+                    self.add_face(triangle, draw, (cut, mark), round);
+                    self.contacts.extend(contact);
+                }
+            }
+            Of::Inside(across, number) => {
+                // Those across one cell follow each other: one plane is one cut.
+                if self.across != Some(across) {
+                    self.across = Some(across);
+                    self.cut += 1;
+                }
+                let plane = Plane::facing(split.way([self.cell, across]));
+                let drawn = Vertex {
+                    place: DVec3::ZERO,
+                    normal: plane.normal(),
+                    uv: DVec2::ZERO,
+                    around: 0.0,
+                    // As the face of a cut.
+                    piece: u32::MAX - self.cut,
+                };
+                let draw = |_, place| Vertex {
+                    place,
+                    uv: plane.lay(place),
+                    ..drawn
+                };
+                let contact = number.and_then(|number| contact_of[number]);
+                for &triangle in &patch.triangles {
+                    self.add_face(triangle, draw, (self.cut, self.inside), [false; 3]);
+                    self.contacts.push(contact);
+                }
+            }
+        }
+    }
+
+    fn add_face(
+        &mut self,
+        triangle: [u32; 3],
+        draw: impl Fn(Name, DVec3) -> Vertex,
+        (cut, mark): (u32, u32),
+        round: [bool; 3],
+    ) {
+        let split = self.split;
+        let corners = triangle.map(|point| {
+            let (name, place) = (split.names[point as usize], split.places[point as usize]);
+            let points = &mut self.points;
+            let own = *self.known.entry(point).or_insert_with(|| {
+                points.push(place);
+                points.len() as u32 - 1
+            });
+            let vertex = draw(name, place);
+            let Vertex {
+                normal, uv, around, ..
+            } = vertex;
+            let bits = [normal.x, normal.y, normal.z, uv.x, uv.y, around].map(f64::to_bits);
+            let vertices = &mut self.vertices;
+            let laid = self.laid.entry((own, bits, vertex.piece));
+            let spot = *laid.or_insert_with(|| {
+                vertices.push(vertex);
+                vertices.len() as u32 - 1
+            });
+            (own, spot)
+        });
+        self.faces.push(Face {
+            points: corners.map(|(point, _)| point),
+            spots: corners.map(|(_, spot)| spot),
+            round,
+            area: DVec3::ZERO,
+            is_half: false,
+            cut,
+            mark,
+        });
+    }
+}
