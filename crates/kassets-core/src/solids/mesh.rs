@@ -18,7 +18,7 @@ use super::{NEAR, Refusal, SMALLEST, grouped};
 pub(super) const ON: f64 = SMALLEST;
 /// The points where a cut is closed, all together. Each outline with its holes is cut in a time that
 /// grows with the cube of its points: this many are ten of the largest ones.
-const MOST_CUT: usize = 10_000;
+pub(super) const MOST_CUT: usize = 10_000;
 /// Nearer to the line between its neighbours than this, a point of a cut is on it: a shape is kept to
 /// the micrometre, and a triangle so thin would have no area there.
 const STRAIGHT: f64 = NEAR;
@@ -780,7 +780,10 @@ impl Cutter {
                 loops.push(found);
             }
         }
-        let closing = filled(&loops, flat)?;
+        let closing = filled(&loops, flat).map_err(|why| match why {
+            Unfilled::Crossed => crossed(),
+            Unfilled::TooMany(what) => Refusal::new(format!("where it is cut, {what}")),
+        })?;
         let plane = Plane::facing(way);
         for [a, b, c] in closing.into_iter().flatten() {
             let points = if is_seen { [a, b, c] } else { [a, c, b] };
@@ -870,13 +873,20 @@ pub(super) fn rings(edges: &mut [(u32, u32)]) -> Option<Vec<Vec<u32>>> {
     Some(rings)
 }
 
+/// Why outlines are not filled.
+pub(super) enum Unfilled {
+    /// They cross themselves, or one another.
+    Crossed,
+    /// One has too many points with its holes: a sentence without its beginning.
+    TooMany(String),
+}
+
 /// The triangles that fill flat outlines with their holes, those of each outline together, from the
 /// leftmost one. They have all the points of the rings, those on a side too.
 pub(super) fn filled(
     loops: &[Loop],
     flat: impl Fn(u32) -> DVec2 + Copy,
-) -> Result<Vec<Vec<[u32; 3]>>, Refusal> {
-    let crossed = || Refusal::new("where it is cut, the shape crosses itself");
+) -> Result<Vec<Vec<[u32; 3]>>, Unfilled> {
     // Each hole is in the smallest outline around it.
     let mut holes_of: Vec<Vec<usize>> = vec![Vec::new(); loops.len()];
     for (index, hole) in loops.iter().enumerate() {
@@ -888,7 +898,7 @@ pub(super) fn filled(
             .enumerate()
             .filter(|(_, outline)| outline.area > 0.0 && is_inside(hole.flat[0], &outline.flat));
         let smallest = around.min_by(|(_, a), (_, b)| a.area.total_cmp(&b.area));
-        let (outline, _) = smallest.ok_or_else(crossed)?;
+        let (outline, _) = smallest.ok_or(Unfilled::Crossed)?;
         holes_of[outline].push(index);
     }
     let first = |one: &usize, other: &usize| leftmost(loops[*one].flat[0], loops[*other].flat[0]);
@@ -903,8 +913,7 @@ pub(super) fn filled(
     for index in outlines {
         let group = || iter_group(loops, index, &holes_of[index]);
         let size: usize = group().map(|one| one.kept.len()).sum();
-        at_most_with_holes(size)
-            .map_err(|refusal| Refusal::new(format!("where it is cut, {}", refusal.what)))?;
+        at_most_with_holes(size).map_err(|refusal| Unfilled::TooMany(refusal.what))?;
         let mut points = Vec::with_capacity(size);
         let mut named = Vec::with_capacity(size);
         let mut ends = Vec::new();
@@ -913,7 +922,7 @@ pub(super) fn filled(
             named.extend_from_slice(&one.kept);
             ends.push(points.len());
         }
-        let triangles = cut_holed(&points, &ends).ok_or_else(crossed)?;
+        let triangles = cut_holed(&points, &ends).ok_or(Unfilled::Crossed)?;
         let mut made: Vec<[u32; 3]> = triangles
             .into_iter()
             .map(|triangle| triangle.map(|corner| named[corner]))
@@ -928,7 +937,7 @@ pub(super) fn filled(
                         (0..3).find(|&at| triangle[at] == from && triangle[(at + 1) % 3] == to);
                     corner.map(|corner| (index, corner))
                 });
-                let (index, corner) = side.ok_or_else(crossed)?;
+                let (index, corner) = side.ok_or(Unfilled::Crossed)?;
                 let apex = made[index][(corner + 2) % 3];
                 let mut fan = Vec::with_capacity(chain.len() + 1);
                 let mut previous = from;
@@ -1035,7 +1044,7 @@ fn delaunay(triangles: &mut [[u32; 3]], place: impl Fn(u32) -> DVec2) {
     waiting.sort_unstable();
     let angle = |at: u32, a: u32, b: u32| {
         let (p, q) = (place(a) - place(at), place(b) - place(at));
-        p.perp_dot(q).abs().atan2(p.dot(q))
+        libm::atan2(p.perp_dot(q).abs(), p.dot(q))
     };
     // Each turn makes them better, so they end: this is only a bound.
     let mut most = triangles.len().saturating_mul(triangles.len()) + 16;

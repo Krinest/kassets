@@ -9,7 +9,7 @@ use super::breaks::Break;
 use super::worn::Laid;
 use crate::matters::{Matter, cover};
 use crate::model::Surface;
-use crate::solids::Refusal;
+use crate::solids::{Budget, Refusal};
 
 /// The first bytes of the file.
 const MARK: [u8; 4] = *b"KAPC";
@@ -81,6 +81,8 @@ pub(super) struct Pieces {
     texts: Vec<u8>,
     /// The places of the materials, by their identities.
     known: HashMap<String, u32>,
+    /// What is left for the parts that come after: all of them have one, or each would add as much.
+    budget: Budget,
 }
 
 impl Pieces {
@@ -89,9 +91,15 @@ impl Pieces {
     }
 
     /// Breaks a part and adds its pieces. `faces` are the materials of its [`Break::breakable`], in the order of
-    /// its faces. Nothing is added when it is refused.
-    pub fn add(&mut self, part: &Breaking, faces: &[Worn], inside: &Worn) -> Result<(), Refusal> {
-        let (broken, drawn) = part.made.drawn()?;
+    /// its faces. Nothing is added when it is refused, nor when `go_on` stops it.
+    pub fn add(
+        &mut self,
+        part: &Breaking,
+        faces: &[Worn],
+        inside: &Worn,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<(), Refusal> {
+        let (broken, drawn) = part.made.drawn(&mut self.budget, go_on)?;
         let given = &part.made.breakable.faces;
         let of_mark = |mark: u32| given.iter().position(|it| it.mark == mark);
 
@@ -119,12 +127,26 @@ impl Pieces {
                 self.run((&surface, &uvs[..]), &surface.triangles, material, OUTSIDE);
             }
             let first_point = self.envelope_points.rows;
-            for point in &piece.envelope.positions {
-                self.envelope_points.add(point.to_array().map(real));
-            }
             let first_triangle = self.envelope_triangles.rows;
+            // The form has a corner once for each of its flat faces, for their normals. Here it is there once.
+            let mut known: HashMap<[Word; 3], u32> = HashMap::new();
             for triangle in &piece.envelope.triangles {
-                self.envelope_triangles.add(triangle.map(whole));
+                let places = triangle.map(|corner| {
+                    let place = piece.envelope.positions[corner as usize];
+                    place.to_array().map(real)
+                });
+                let [a, b, c] = places;
+                // Two corners that were rounded to one place: the triangles beside this one meet there.
+                if a == b || b == c || c == a {
+                    continue;
+                }
+                let corners = places.map(|place| {
+                    *known.entry(place).or_insert_with(|| {
+                        self.envelope_points.add(place);
+                        self.envelope_points.rows - 1 - first_point
+                    })
+                });
+                self.envelope_triangles.add(corners.map(whole));
             }
             let [x, y, z] = piece.centre.map(|number| real(number as f32));
             self.pieces.add([
@@ -199,7 +221,8 @@ impl Pieces {
                     let uv = uvs.get(at).copied().unwrap_or_default();
                     self.points.add(surface.positions[at].to_array().map(real));
                     self.normals.add(surface.normals[at].to_array().map(real));
-                    self.uvs.add(uv.to_array().map(real));
+                    // V goes up in the file, as in the FBX, and down in the model.
+                    self.uvs.add([uv.x, 1.0 - uv.y].map(real));
                     self.points.rows - 1 - first_point
                 })
             });
@@ -236,7 +259,7 @@ impl Pieces {
     }
 
     /// The whole file: its head, which says where each table begins and how many rows it has, then the tables.
-    /// A build that holds more than its places can say is refused for its size.
+    /// The budget holds it far under what its places can say.
     pub fn bytes(mut self) -> Vec<u8> {
         let length = self.texts.len() as u32;
         self.texts.resize(self.texts.len().next_multiple_of(4), 0);

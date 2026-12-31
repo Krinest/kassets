@@ -1,8 +1,9 @@
 //! A closed shape broken into pieces: closed, side by side the whole, each with its envelope and what it
 //! touches. What is asked of them is found from their triangles, not from what is said of them.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kassets_core::glam::{DVec3, Vec3};
 use kassets_core::model::Surface;
@@ -372,6 +373,24 @@ fn other_pieces_have_another_number() {
     );
 }
 
+/// A width that is written, and the same one that is added up: they are one to the micrometre, and a side is
+/// cut in one square more.
+#[test]
+fn a_last_bit_that_breaks_otherwise_changes_the_number() {
+    let of_width = |width: f64| {
+        let size = [width, 1.0, 0.2];
+        cuboid(size, 0.0, Detail::Fine, &mut Budget::default()).unwrap()
+    };
+    let (written, added) = (of_width(0.15), of_width(0.05 + 2.0 * 0.05));
+    assert!(seen(&written) == seen(&added));
+    let count = |solid: &Solid| broken(solid, 0.1, 1).pieces.len();
+    assert_ne!(count(&written), count(&added));
+    assert_ne!(written.broken_from(0.1, 1), added.broken_from(0.1, 1));
+    // Turned over twice in a mirror, nothing changes: no zero has a sign.
+    let back = written.mirrored(Axis::X).mirrored(Axis::X);
+    assert_eq!(back.broken_from(0.1, 1), written.broken_from(0.1, 1));
+}
+
 #[test]
 fn an_envelope_holds_its_piece() {
     for (what, solid, size) in each() {
@@ -553,5 +572,72 @@ fn the_outside_keeps_its_picture_and_its_light() {
             "{what}: {count} of {}",
             before.len()
         );
+    }
+}
+
+#[test]
+fn an_outline_of_too_many_points_is_refused_before_it_is_filled() {
+    // Two long sides of 6,000 points, one in two of them moved by a micrometre: none is on a line to what a
+    // shape is broken by, and the ends are made whatever their number, as they are seen from their middle.
+    let side = |z: f64| (0..6_000).map(move |at| (f64::from(at) / 1_000.0, z, f64::from(at % 2)));
+    let near = side(0.0).map(|(x, z, off)| [x, 0.0, z - off * 1e-6]);
+    let far = side(1.0).map(|(x, z, off)| [x, 0.0, z + off * 1e-6]);
+    let mut far: Vec<[f64; 3]> = far.collect();
+    far.reverse();
+    let outline: Vec<[f64; 3]> = near.chain(far).collect();
+    let budget = &mut Budget::default();
+    let shape = extruded(&outline, &[], 0.5, 0.0, Detail::Fine, budget).unwrap();
+    let refusal = shape.broken(10.0, 1, INSIDE, &mut Budget::default());
+    let refusal = refusal.unwrap_err();
+    assert!(refusal.what.contains("10,000 points at most"), "{refusal}");
+    assert!(!refusal.over_budget);
+}
+
+#[test]
+fn what_no_other_chance_mends_is_not_tried_again() {
+    // A ball in one piece: its envelope has all its corners, whatever the points.
+    let line: Vec<[f64; 3]> = (0..=24)
+        .map(|step| (f64::from(step) * 7.5 - 90.0).to_radians())
+        .map(|angle| [angle.cos().max(0.0), angle.sin(), 0.0])
+        .collect();
+    let ball = turned(&line, Some(48.0), Detail::Fine, &mut Budget::default()).unwrap();
+    let mut budget = Budget::default();
+    let refusal = ball.broken(3.0, 1, INSIDE, &mut budget).unwrap_err();
+    assert!(refusal.what.contains("corners"), "{refusal}");
+    // One trial takes some five times its triangles, and there would be eight.
+    let took = Budget::default().triangles - budget.triangles;
+    assert!(took < 10 * ball.triangle_count() as u64, "{took}");
+}
+
+#[test]
+fn a_breaking_that_is_stopped_ends_within_a_second() {
+    // 1,728 cells: near the most.
+    let block = cuboid([12.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+    let while_ = |go_on: &dyn Fn() -> bool| {
+        block.broken_while(1.0, 1, INSIDE, &mut Budget::default(), go_on)
+    };
+    let asked = RefCell::new(vec![Instant::now()]);
+    let whole = while_(&|| {
+        asked.borrow_mut().push(Instant::now());
+        true
+    });
+    assert!(whole.is_ok());
+    let mut asked = asked.into_inner();
+    let calls = asked.len() - 1;
+    asked.push(Instant::now());
+    let longest = asked.windows(2).map(|both| both[1] - both[0]).max();
+    assert!(longest < Some(Duration::from_secs(1)), "{longest:?}");
+
+    // Before anything, among the cells, and at the last piece.
+    for before in [0, 100, calls - 1] {
+        let left = Cell::new(before);
+        let refusal = while_(&|| {
+            let goes_on = left.get() > 0;
+            left.set(left.get().saturating_sub(1));
+            goes_on
+        });
+        let refusal = refusal.unwrap_err();
+        assert_eq!(refusal.what, "it was stopped", "{before}");
+        assert!(!refusal.over_budget);
     }
 }

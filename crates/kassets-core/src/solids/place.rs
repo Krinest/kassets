@@ -113,6 +113,12 @@ impl Place {
         }
     }
 
+    /// Its numbers, all of them, to tell it from another one to the last bit.
+    pub(super) fn numbers(&self) -> impl Iterator<Item = f64> + use<> {
+        let turn = self.turn.to_cols_array().into_iter();
+        turn.chain(self.at.to_array())
+    }
+
     pub fn is_mirrored(&self) -> bool {
         self.turn.determinant() < 0.0
     }

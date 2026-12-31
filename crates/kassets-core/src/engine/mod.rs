@@ -80,6 +80,8 @@ pub enum EngineError {
     Folder(String),
     /// Something else than a build is in its folder.
     Foreign(String),
+    /// Whoever asked for it stopped: see [`Ran::go_on`].
+    Stopped,
     Io(PathBuf, io::Error),
 }
 
@@ -91,6 +93,7 @@ impl fmt::Display for EngineError {
                 f,
                 "{folder} is there already, and holds no build of Kassets: it is left. Take away what is in it, or name another folder with `to` in `[engine]`"
             ),
+            Self::Stopped => f.write_str("it was stopped"),
             Self::Io(path, error) => write!(f, "{}: {}", path.display(), refusal(error)),
         }
     }
@@ -121,6 +124,8 @@ pub struct Ran<'a> {
     pub signs: &'a Signs,
     /// The script and the line that placed a part, when they are known.
     pub line_of: &'a dyn Fn(usize) -> Option<(PathBuf, u32)>,
+    /// Asked while its parts are broken, which may take long: false stops it, and stays false from then on.
+    pub go_on: &'a dyn Fn() -> bool,
 }
 
 /// The movements of a model, noted on this model alone.
@@ -902,7 +907,8 @@ impl<'a> Building<'a> {
     }
 
     /// Breaks the parts of an output. Gives the file of their pieces, or None when there are none. One that is
-    /// refused is said, is added to those that are not broken, and leaves no other out.
+    /// refused is said, is added to those that are not broken, and leaves no other out. What all of them take
+    /// has a limit, and the one that goes past it stops the build: nothing says which of them to leave out.
     fn pieces(
         &mut self,
         ran: &Ran,
@@ -936,10 +942,20 @@ impl<'a> Building<'a> {
             let Some((inside, faces)) = worn.split_last() else {
                 continue;
             };
-            if let Err(why) = pieces.add(part, faces, inside) {
-                shown.lost.push(not_broken(&part.path, &why));
-                refused.push(part.id.clone());
+            let Err(why) = pieces.add(part, faces, inside, ran.go_on) else {
+                continue;
+            };
+            if !(ran.go_on)() {
+                return Err(EngineError::Stopped);
             }
+            if why.over_budget {
+                let path = quoted(&part.path);
+                return Err(EngineError::Model(format!(
+                    "{from}: its parts are broken into too many pieces, all together. At the part {path}, {why}. A larger size makes fewer pieces, and a part that is a model of its own is counted alone"
+                )));
+            }
+            shown.lost.push(not_broken(&part.path, &why));
+            refused.push(part.id.clone());
         }
         Ok((!pieces.is_empty()).then(|| pieces.bytes()))
     }

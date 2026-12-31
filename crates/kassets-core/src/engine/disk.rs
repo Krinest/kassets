@@ -622,6 +622,24 @@ mod tests {
     }
 
     #[test]
+    fn the_pieces_of_a_build_that_was_stopped_go_when_the_next_one_has_none() {
+        let (_home, place) = a_project();
+        let mut broken = build(&[("a", "1")]);
+        let name = format!("{PIECES}/a.pieces");
+        broken.files.insert(name.clone(), b"1".to_vec());
+        // The file of the pieces is there, and the index is not written yet.
+        let stopped = place.write_with(&broken, |name| match name {
+            INDEX => Err(io::Error::other("stopped")),
+            _ => Ok(()),
+        });
+        stopped.unwrap_err();
+        assert!(place.has(&name));
+        let done = place.write(&build(&[("a", "1")])).unwrap();
+        assert_eq!(done.written, [INDEX]);
+        assert_eq!(done.removed, [name]);
+    }
+
+    #[test]
     fn a_first_build_that_was_killed_as_it_began_is_made_again() {
         let (_home, place) = a_project();
         fs::create_dir_all(&place.whole).unwrap();

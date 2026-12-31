@@ -45,15 +45,22 @@ pub struct Break {
 impl Break {
     /// Breaks it, which may take seconds.
     pub fn pieces(&self) -> Result<Broken, Refusal> {
-        Ok(self.drawn()?.0)
+        self.pieces_while(&|| true)
+    }
+
+    /// The same, for whoever may stop it: see [`Solid::broken_while`].
+    pub fn pieces_while(&self, go_on: &dyn Fn() -> bool) -> Result<Broken, Refusal> {
+        Ok(self.drawn(&mut Budget::default(), go_on)?.0)
     }
 
     /// The same with what the pieces draw, which has to fit too.
-    pub(super) fn drawn(&self) -> Result<(Broken, Drawn), Refusal> {
-        let mut budget = Budget::default();
-        let broken = self
-            .shape
-            .broken(self.size, self.seed, INSIDE, &mut budget)?;
+    pub(super) fn drawn(
+        &self,
+        budget: &mut Budget,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<(Broken, Drawn), Refusal> {
+        let (size, seed) = (self.size, self.seed);
+        let broken = self.shape.broken_while(size, seed, INSIDE, budget, go_on)?;
         // That of the faces under a sign, which may hide all of them.
         let pattern = |under: u32| {
             let mut faces = self.breakable.faces.iter();
@@ -61,7 +68,7 @@ impl Break {
             found.and_then(|it| it.pattern)
         };
         let drawn = broken.pieces.iter();
-        let drawn = drawn.map(|piece| piece.shape.surfaces(pattern, &mut budget));
+        let drawn = drawn.map(|piece| piece.shape.surfaces(pattern, budget));
         let drawn = drawn.collect::<Result<_, _>>()?;
         Ok((broken, drawn))
     }

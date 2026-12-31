@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 
 use self::cells::{Cells, Corner, Grid, Name, common, is_box, sorted};
 use self::flats::{FLAT, Flats};
-use super::mesh::{Loop, Mesh, ON, filled, rings};
+use super::mesh::{Loop, MOST_CUT, Mesh, ON, Unfilled, filled, rings};
 use super::skin::{Face, Plane, Sets, Source, Vertex};
 use super::{Budget, Made, Refusal, Said, Solid, grouped, rounded};
 use crate::model::{self, MOST_CORNERS, NotConvex, Surface, convex};
@@ -107,6 +107,19 @@ impl Solid {
         inside: u32,
         budget: &mut Budget,
     ) -> Result<Broken, Refusal> {
+        self.broken_while(size, seed, inside, budget, &|| true)
+    }
+
+    /// The same, for whoever may stop it: `go_on` is asked often enough for the work to end within a second
+    /// of its first false, and stays false from then on.
+    pub fn broken_while(
+        &self,
+        size: f64,
+        seed: u64,
+        inside: u32,
+        budget: &mut Budget,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Broken, Refusal> {
         let size = super::size(format_args!("the size of the pieces"), size)?;
         if size < LEAST {
             let size = Said(size);
@@ -125,6 +138,9 @@ impl Solid {
                 "pieces of {size} m would be {count}, and {most} are made at most: a larger size makes fewer"
             )));
         }
+        if !go_on() {
+            return Err(stopped());
+        }
         budget.take_faces(self.geometry.triangles.len())?;
         let faced;
         let mesh = match &self.geometry.source {
@@ -137,30 +153,33 @@ impl Solid {
         let flats = Flats::new(mesh).ok_or_else(|| {
             Refusal::new("the shape is not closed: nothing says what is inside it, to be broken")
         })?;
-        let mut why = crossed();
+        let mut first = None;
         for trial in 0..TRIALS {
-            let Some(cells) = Cells::new(&grid, seed, trial) else {
+            let Some(cells) = Cells::new(&grid, seed, trial, go_on) else {
+                if !go_on() {
+                    return Err(stopped());
+                }
                 continue;
             };
-            let mut split = Split::new(&flats, &cells);
+            let mut split = Split::new(&flats, &cells, go_on);
             let made = split
-                .share_out(budget)
-                .and_then(|()| split.join_inside().ok_or_else(crossed))
-                .and_then(|()| {
-                    split.join_points();
-                    split.fill(budget)
-                })
+                .made(budget)
                 .and_then(|filled| self.assembled(&split, &filled, mesh.cuts, inside));
             match made {
-                Err(refusal) if !refusal.over_budget => why = refusal,
-                made => return made,
+                Ok(broken) => return Ok(broken),
+                // The first is said: those of other points tell no more of the shape.
+                Err(failed) if failed.is_by_chance => {
+                    first.get_or_insert(failed.why);
+                }
+                Err(failed) => return Err(failed.why),
             }
         }
-        Err(why)
+        Err(first.unwrap_or_else(|| crossed().why))
     }
 
     /// What the pieces of [`Self::broken`] are made from, in a number: two that have one have the same pieces,
-    /// at the same places and in the same order. It says nothing of what the faces look like, and breaks
+    /// at the same places and in the same order. It goes by what the breaking reads, to the last bit: how many
+    /// squares a side is cut in may hang on it. It says nothing of what the faces look like, and breaks
     /// nothing.
     pub fn broken_from(&self, size: f64, seed: u64) -> [u8; 32] {
         let mut hash = Sha256::new();
@@ -168,10 +187,11 @@ impl Solid {
         hash.update(size.to_le_bytes());
         hash.update(seed.to_le_bytes());
         hash.update((self.geometry.vertices.len() as u64).to_le_bytes());
-        for vertex in &self.geometry.vertices {
-            for number in self.seen(vertex.place).to_array() {
-                hash.update(number.to_le_bytes());
-            }
+        let places = self.geometry.vertices.iter();
+        let places = places.flat_map(|vertex| vertex.place.to_array());
+        for number in places.chain(self.place.numbers()) {
+            // -0 is 0.
+            hash.update((number + 0.0).to_le_bytes());
         }
         for corner in self.geometry.triangles.iter().flatten() {
             hash.update(corner.to_le_bytes());
@@ -209,12 +229,13 @@ impl Solid {
         filled: &Filled,
         cuts: u32,
         inside: u32,
-    ) -> Result<Broken, Refusal> {
+    ) -> Result<Broken, Failed> {
         let Filled { patches, shared } = filled;
         let mut bits: Vec<(usize, Bit)> = Vec::new();
         // The piece of each patch of each cell.
         let mut piece_of: Vec<Vec<Option<u32>>> = Vec::with_capacity(patches.len());
         for (cell, patches) in patches.iter().enumerate() {
+            split.goes_on()?;
             let mut piece = vec![None; patches.len()];
             for bit in split.bits(patches)? {
                 for &patch in &bit.patches {
@@ -279,7 +300,7 @@ impl Solid {
             let laid = laid.map(|laid| Arc::new(laid.completed(&geometry)));
             let centre = self.place.point(bit.measure.centre);
             pieces.push(Piece {
-                envelope: self.envelope(&geometry.vertices, centre)?,
+                envelope: self.envelope(&geometry.vertices, centre, split.go_on)?,
                 shape: Self {
                     geometry,
                     place: self.place,
@@ -304,7 +325,12 @@ impl Solid {
 
     /// The convex form around some vertices. It is found from the centre of the piece: far from the
     /// origin, a number of 32 bits is too coarse for a small piece.
-    fn envelope(&self, vertices: &[Vertex], centre: DVec3) -> Result<Surface, Refusal> {
+    fn envelope(
+        &self,
+        vertices: &[Vertex],
+        centre: DVec3,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Surface, Failed> {
         let from_centre = |vertex: &Vertex| (self.place.point(vertex.place) - centre).as_vec3();
         let surface = Surface {
             positions: vertices.iter().map(from_centre).collect(),
@@ -314,13 +340,14 @@ impl Solid {
             name: String::new(),
             surfaces: vec![surface],
         };
-        let form = convex(&points, || true).map_err(|why| match why {
-            NotConvex::TooManyCorners(count) => Refusal::new(format!(
+        let form = convex(&points, go_on).map_err(|why| match why {
+            NotConvex::TooManyCorners(count) => Failed::from(Refusal::new(format!(
                 "the envelope of a piece has {count} corners, and an engine takes {MOST_CORNERS} at most: give the shape fewer sides, or the pieces a smaller size"
-            )),
-            NotConvex::Flat | NotConvex::Stopped => {
-                Refusal::new("a piece is so thin that it has no envelope")
+            ))),
+            NotConvex::Flat => {
+                Failed::by_chance("a piece is so thin that it has no envelope")
             }
+            NotConvex::Stopped => stopped().into(),
         })?;
         let mut envelope = form.surfaces.into_iter().next().unwrap_or_default();
         for position in &mut envelope.positions {
@@ -330,8 +357,37 @@ impl Solid {
     }
 }
 
-fn crossed() -> Refusal {
-    Refusal::new("where it is broken, the shape crosses itself")
+/// Why a shape is not broken by the points of a trial.
+struct Failed {
+    why: Refusal,
+    /// Whether other points may fit. What the shape or the budget refuses, they refuse for any.
+    is_by_chance: bool,
+}
+
+impl Failed {
+    fn by_chance(what: &str) -> Self {
+        Self {
+            why: Refusal::new(what),
+            is_by_chance: true,
+        }
+    }
+}
+
+impl From<Refusal> for Failed {
+    fn from(why: Refusal) -> Self {
+        Self {
+            why,
+            is_by_chance: false,
+        }
+    }
+}
+
+fn crossed() -> Failed {
+    Failed::by_chance("where it is broken, the shape crosses itself")
+}
+
+fn stopped() -> Refusal {
+    Refusal::new("it was stopped")
 }
 
 /// From a point to the next one.
@@ -350,6 +406,8 @@ enum Along {
 struct Split<'a> {
     flats: &'a Flats<'a>,
     cells: &'a Cells,
+    /// Asked all along: false stops it.
+    go_on: &'a dyn Fn() -> bool,
     /// The points of all the pieces, by what meets there, and their places.
     names: Vec<Name>,
     places: Vec<DVec3>,
@@ -417,10 +475,11 @@ struct Measure {
 }
 
 impl<'a> Split<'a> {
-    fn new(flats: &'a Flats<'a>, cells: &'a Cells) -> Self {
+    fn new(flats: &'a Flats<'a>, cells: &'a Cells, go_on: &'a dyn Fn() -> bool) -> Self {
         Self {
             flats,
             cells,
+            go_on,
             names: Vec::new(),
             places: Vec::new(),
             known: HashMap::new(),
@@ -428,6 +487,23 @@ impl<'a> Split<'a> {
             skins: BTreeMap::new(),
             facets: BTreeMap::new(),
         }
+    }
+
+    fn goes_on(&self) -> Result<(), Failed> {
+        match (self.go_on)() {
+            true => Ok(()),
+            false => Err(stopped().into()),
+        }
+    }
+
+    /// What each cell has, all the steps done.
+    fn made(&mut self, budget: &mut Budget) -> Result<Filled, Failed> {
+        self.share_out(budget)?;
+        self.goes_on()?;
+        self.join_inside().ok_or_else(crossed)?;
+        self.goes_on()?;
+        self.join_points();
+        self.fill(budget)
     }
 
     /// The number of a point, given the first time it is met.
@@ -447,12 +523,13 @@ impl<'a> Split<'a> {
 
     /// Cuts each face along the planes between the cells. From the cell that holds a corner of it, each
     /// side that is along the plane of another cell leads to that one.
-    fn share_out(&mut self, budget: &mut Budget) -> Result<(), Refusal> {
+    fn share_out(&mut self, budget: &mut Budget) -> Result<(), Failed> {
         /// What a part of a face takes at most: its points, their names, and its sides in both lists.
         const PART: u64 = 1_000;
         let left = budget.triangles;
         let mut near = 0;
         for face in 0..self.flats.faces.len() as u32 {
+            self.goes_on()?;
             let first = self.flats.faces[face as usize].points[0];
             near = self.cells.holding(self.flats.points[first as usize], near);
             let flat = self.flats.of[face as usize];
@@ -733,10 +810,19 @@ impl<'a> Split<'a> {
 
     /// The triangles of all the cells. How many they are is known before: as many as the points of the
     /// outlines, less two for each, and two more for each hole. What two cells share counts for both.
-    fn fill(&self, budget: &mut Budget) -> Result<Filled, Refusal> {
+    fn fill(&self, budget: &mut Budget) -> Result<Filled, Failed> {
         type Outlines = Vec<((u32, u32), Vec<Vec<u32>>)>;
-        let outlines = |lists: &BTreeMap<(u32, u32), Vec<Side>>| -> Result<Outlines, Refusal> {
-            let found = lists.iter().map(|(&of, sides)| -> Result<_, Refusal> {
+        let outlines = |lists: &BTreeMap<(u32, u32), Vec<Side>>| -> Result<Outlines, Failed> {
+            let found = lists.iter().map(|(&of, sides)| -> Result<_, Failed> {
+                self.goes_on()?;
+                // Before they are looked at: that takes a time that goes by the square of their number.
+                if sides.len() > MOST_CUT {
+                    let (most, count) = (grouped(MOST_CUT as u64), grouped(sides.len() as u64));
+                    let what = format!(
+                        "where it is broken, all the outlines of a face have {most} points at most, and here are {count}"
+                    );
+                    return Err(Refusal::new(what).into());
+                }
                 let found = rings(&mut sides.clone()).ok_or_else(crossed)?;
                 Ok((of, found.into_iter().flat_map(apart).collect()))
             });
@@ -752,6 +838,7 @@ impl<'a> Split<'a> {
         let mut patches: Vec<Vec<Patch>> = Vec::new();
         patches.resize_with(self.cells.count() as usize, Vec::new);
         for ((cell, flat), rings) in &skins {
+            self.goes_on()?;
             let (whole, thin) = self.triangles(rings, self.flats.normal(*flat))?;
             for triangles in whole.into_iter().chain(thin) {
                 let of = Of::Skin(*flat);
@@ -760,6 +847,7 @@ impl<'a> Split<'a> {
         }
         let mut shared = Vec::new();
         for (cells, rings) in &facets {
+            self.goes_on()?;
             let cells: [u32; 2] = (*cells).into();
             let (whole, thin) = self.triangles(rings, self.way(cells))?;
             let whole = whole.into_iter().map(|triangles| (triangles, true));
@@ -788,7 +876,7 @@ impl<'a> Split<'a> {
         &self,
         rings: &[Vec<u32>],
         normal: DVec3,
-    ) -> Result<(Vec<Triangles>, Vec<Triangles>), Refusal> {
+    ) -> Result<(Vec<Triangles>, Vec<Triangles>), Failed> {
         let across = normal.any_orthonormal_vector();
         let up = normal.cross(across);
         let flat = |point: u32| {
@@ -805,12 +893,16 @@ impl<'a> Split<'a> {
                 }
             }
         }
-        Ok((filled(&loops, flat)?, thin))
+        let whole = filled(&loops, flat).map_err(|why| match why {
+            Unfilled::Crossed => crossed(),
+            Unfilled::TooMany(what) => Refusal::new(format!("where it is broken, {what}")).into(),
+        })?;
+        Ok((whole, thin))
     }
 
     /// The bits of a cell: its patches that hold together by their sides. One that is a hollow goes with
     /// the bit around it.
-    fn bits(&self, patches: &[Patch]) -> Result<Vec<Bit>, Refusal> {
+    fn bits(&self, patches: &[Patch]) -> Result<Vec<Bit>, Failed> {
         let mut sides: Vec<(u32, u32, u32, i32)> = Vec::new();
         for (index, patch) in (0_u32..).zip(patches) {
             for &[a, b, c] in &patch.triangles {

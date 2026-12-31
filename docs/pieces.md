@@ -79,19 +79,21 @@ the root. Its pieces and its contacts follow each other.
 
 **Made from** is a SHA-256 of what the pieces come from: the shape and where it is in its part, the size of the pieces,
 the number of chance, and how Kassets breaks a shape. While it is the same, so are the pieces and the contacts, in the
-same order. It says nothing of the materials: a wall that is painted again keeps it. It is that of a script that says the
+same order. It goes to the last bit, as the pieces do: a width of `0.15` and one of `0.05 + 2 * 0.05` are two. It says nothing of the materials: a wall that is painted again keeps it. It is that of a script that says the
 same, on any machine.
 
 ### Pieces
 
 The volume is in cubic metres. The centre is that of the volume, where a body turns around. The envelope is convex, closed,
-of 255 points at most, and holds the piece to a few micrometres. That is up to 506 triangles, on a piece that is round: an
+of 255 points at most, and holds the piece to a few micrometres. Each of its points is there once: two triangles that touch
+name the same ones. That is up to 506 triangles, on a piece that is round: an
 engine that takes fewer, as Unity with 255, is to be given a simpler form of that one. How many it has is in its row.
 
 ### Runs
 
-The triangles of a piece that have one material and are on one side of it, **with points of their own**: to leave a run out
-is to leave out its points and its triangles, and nothing else is to be counted again.
+Triangles of a piece that have one material and are on one side of it, **with points of their own**: to leave a run out
+is to leave out its points and its triangles, and nothing else is to be counted again. A piece may have several on its
+outside with one material, as of a face and of a cut that are painted alike: the two are no key.
 
 | `contact` | |
 |---|---|
@@ -100,8 +102,8 @@ is to leave out its points and its triangles, and nothing else is to be counted 
 | `0xFFFFFFFE` | Inside, and too thin to be a contact. It is always drawn: nobody sees it, and it closes the piece |
 
 `material` is a row of the materials, whose `id` is one of those of [the index](engine.md#indexjson), as in the
-`materials` of a mesh. The places on the picture are those of the FBX: they are read with the pictures of the material as they
-are.
+`materials` of a mesh. The places on the picture are those of the FBX, where V goes up, from the bottom of the picture: they
+are read with the pictures of the material as they are.
 
 A mesh of some pieces, whole or not, is then:
 
@@ -135,3 +137,11 @@ It is said, with the part and why, and the build is made without its pieces, wit
 file, and what [cannot be broken](broken.md#what-is-refused), as too many pieces. So is a part that a variant hides
 some of, or puts a texture on: the pieces would not look like it. A colour, a roughness and a metal of a variant are on the
 pieces.
+
+**All the parts of an output have one limit together**, that of [the shapes of a script](scripts.md#the-shapes): 2,000,000
+triangles and 1 GiB, counted as the work is done, what is let go included. That is some hundred walls as the one above, by
+estimate. The part that goes past it stops the build, before the next one is broken, and the sentence names it: a larger
+size makes fewer pieces, and a part that is a model of its own is another output, with a limit of its own.
+`ka inspect --pieces` counts each part alone, and does not tell it.
+
+A build that is stopped while it breaks a part ends within a second, and writes nothing.

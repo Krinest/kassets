@@ -177,6 +177,7 @@ impl<'a> Making<'a> {
             destruction,
             signs: &opened.signs,
             line_of: &|part| line_of(&opened, part),
+            go_on: &|| !script.is_stopped(),
         };
         let piece = self.building.piece(&ran).map(Arc::new);
         let mut lost = Vec::new();
@@ -669,6 +670,7 @@ fn refused(model: Option<&Path>, error: &EngineError) -> Failure {
         EngineError::Model(_) => (Code::ModelErrors, "not_written"),
         EngineError::Movement(_) => (Code::ModelErrors, "motion_refused"),
         EngineError::Folder(_) => (Code::Unreadable, "not_understood"),
+        EngineError::Stopped => (Code::ModelErrors, "not_run"),
         // Another folder is to be named, or this one to be emptied.
         EngineError::Foreign(_) => (Code::Usage, "usage"),
         EngineError::Io(..) => (Code::Unreadable, "unwritable"),

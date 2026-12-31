@@ -166,7 +166,7 @@ that [turns `destruction` on](kassets-toml.md#modules). It is in a file of its o
 
 | `destruction` | |
 |---|---|
-| `true` | The pieces are there, and the matters are in the description and the index. What cannot be broken is said, and the build is made without it |
+| `true` | The pieces are there, and the matters are in the description and the index. What cannot be broken is said, and the build is made without it, but for [too many pieces in one output](pieces.md#what-is-not-broken), which stop it |
 | `false` | The build of a project without matters, but for `left_out` in the index. What is left out is said, for each output |
 | No line | A script that asks for pieces stops the build and the plan, with the line to write. Nothing is written |
 
@@ -231,7 +231,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `pictures[].content` | The SHA-256 of its bytes |
 | `pictures[].holds` | `color`, `normal` (towards +Y, as in glTF) or `data`: only a colour is read as one |
 | `matters` | [What the parts are made of](scripts.md#what-a-part-is-made-of), each once for the project, by `id`: a game finds its own numbers by it. Only there when `destruction` is on and a part has one |
-| `left_out` | What the project chose not to have: `{ "destruction": ["yard"] }`, the outputs that would have pieces if it were on. Only there when there is one. So an output that has no pieces any more, and is not there, has nothing to break any more |
+| `left_out` | What the project chose not to have: `{ "destruction": ["yard"] }`, the outputs with a part that asks for pieces. Only there when there is one. So an output that has no pieces any more, and is not there, has nothing to break any more |
 
 - **A picture is a PNG or a JPEG**, as its extension says. Any other, as a TGA or a WebP, is made a PNG.
 - **A picture keeps its name when what it holds changes.** One that a script names, and that is used as it is, goes by its
