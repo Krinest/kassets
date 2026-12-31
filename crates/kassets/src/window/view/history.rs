@@ -57,6 +57,9 @@ impl ModelView {
         if self.travel_in_zone(way == Way::Undo, cx) {
             return true;
         }
+        if self.give_piece_back(cx) {
+            return true;
+        }
         let is_at_hand = self.has_panel() || self.tab != LIBRARY;
         let history = self.trials.history();
         // What was kept is taken back by the window, which has the files.
@@ -66,7 +69,12 @@ impl ModelView {
         if self.shown.is_none() || !is_at_hand || !(history.can_undo || history.can_redo) {
             return false;
         }
+        self.trials.finish();
+        let text = self.trials.text_after(way);
         if let Some(changed) = self.trials.travel(way) {
+            if let Some(text) = text {
+                self.write_places(&text, cx);
+            }
             self.show_changed(&changed, cx);
             cx.notify();
         }
@@ -237,9 +245,13 @@ impl ModelView {
             .gap(px(2.0))
             .child(undo)
             .child(redo)
-            .child(all)
-            .children(self.unkept_said(window, cx))
-            .child(self.keep_buttons(window, cx));
+            .child(all);
+        let row = match self.places_foot(window, cx) {
+            Some(places) => row.child(places),
+            None => row
+                .children(self.unkept_said(window, cx))
+                .child(self.keep_buttons(window, cx)),
+        };
         div()
             .relative()
             .flex_none()

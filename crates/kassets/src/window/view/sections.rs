@@ -24,6 +24,8 @@ const NEAR_FOOT: f32 = 120.0;
 /// What there is to say of what is chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Section {
+    /// Where the piece that is chosen is, by hand.
+    Place,
     /// Those of the script, for the whole model.
     Settings,
     /// Those that the occurrences that are chosen were made with. Those of one alone are tried there.
@@ -34,6 +36,8 @@ pub enum Section {
     Animations,
     /// What paints it.
     Look,
+    /// The pieces that a hand placed, for the whole model.
+    ByHand,
     /// Those of `ka inspect`, for the whole model.
     Numbers,
     /// Its sources, and the models that place it.
@@ -44,10 +48,12 @@ impl Section {
     /// The key of its title, and of what it holds.
     pub fn key(self) -> &'static str {
         match self {
+            Section::Place => "place",
             Section::Settings => "settings",
             Section::Placed | Section::PlacedVariant => "placed",
             Section::Animations => "animations",
             Section::Look => "look",
+            Section::ByHand => "by-hand",
             Section::Numbers => "numbers",
             Section::MadeOf => "made-of",
         }
@@ -55,10 +61,12 @@ impl Section {
 
     fn title(self) -> &'static str {
         match self {
+            Section::Place => "Place",
             Section::Settings | Section::Placed => "Settings",
             Section::PlacedVariant => "Variant",
             Section::Animations => "Animations",
             Section::Look => "Look",
+            Section::ByHand => "Placed by hand",
             Section::Numbers => "Numbers",
             Section::MadeOf => "Made of",
         }

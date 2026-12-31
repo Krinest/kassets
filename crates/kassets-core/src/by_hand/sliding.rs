@@ -9,6 +9,7 @@
 //! around its piece. A line then looks at some hundreds of boxes, however large the model is.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{DMat3, DMat4, DVec3, Mat4, Vec3};
@@ -186,6 +187,35 @@ impl Trees {
             meshes.push(Tree { firsts, boxes });
         }
         Self { model, meshes }
+    }
+
+    /// The first part that a line meets, where `puts` has them, among those that `is_seen` says are seen.
+    pub fn under(
+        &self,
+        puts: &Puts,
+        line: (Vec3, Vec3),
+        is_seen: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
+        let moved = puts.moved.iter().map(|put| (put.part, put.world));
+        let moved: HashMap<usize, Mat4> = moved.collect();
+        let line = (line.0.as_dvec3(), line.1.as_dvec3());
+        let mut nearest = Nearest::within(f64::INFINITY);
+        let mut under = None;
+        for (part, it) in self.model.parts.iter().enumerate() {
+            if puts.gone.binary_search(&part).is_ok() || !is_seen(part) {
+                continue;
+            }
+            let world = moved.get(&part).copied().unwrap_or(it.world);
+            let Some(placed) = Placed::of(&self.model, part, world) else {
+                continue;
+            };
+            let before = nearest.far;
+            self.look(&placed, line, &mut nearest);
+            if nearest.far < before {
+                under = Some(part);
+            }
+        }
+        under
     }
 
     /// The corners of a triangle of a mesh, by its rank.

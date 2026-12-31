@@ -241,7 +241,7 @@ impl Placer {
     }
 
     /// From a way in the model to the same one in `at` of a piece. None in a holder that is flat.
-    pub(super) fn way_back(&self, piece: usize) -> Option<DMat3> {
+    pub fn way_back(&self, piece: usize) -> Option<DMat3> {
         let Some(holder) = self.holder(piece) else {
             return Some(DMat3::IDENTITY);
         };
@@ -261,6 +261,12 @@ impl Placer {
             see(part);
             next.extend(&self.held[part]);
         }
+    }
+
+    /// Where a piece that a hand can move was before a hand put it anywhere. None for any other part.
+    pub fn before(&self, part: usize) -> Option<Before> {
+        let given = self.stands.parts.get(part)?.given.as_deref()?;
+        Some(given.before)
     }
 
     fn piece(&self, key: &str) -> Option<(usize, &Stand, &Given)> {

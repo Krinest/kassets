@@ -13,11 +13,15 @@ use gpui_design_system::{DiffLine, DiffLines, Toast, Type, palette, toast};
 use gpui_kit::{
     App, AppContext, Context, Div, ParentElement, SharedString, Styled, Window, div, px,
 };
+use kassets_core::by_hand::writing::{self, Change};
+use kassets_core::by_hand::{self, is_by_hand};
 use kassets_core::folder::FolderError;
 use kassets_core::scripts::MOST_BYTES;
-use kassets_core::typed::{Line, NotSaved, Saved, changed, is_gone, save, save_again};
+use kassets_core::scripts::asking::asking;
+use kassets_core::typed::{self, Line, NotSaved, Saved, Typed, changed, is_gone, save, save_again};
 use kassets_core::unsaved::{Listed, Text, Unsaved};
 use kassets_core::{Folder, project};
+use kassets_render::Scripts;
 
 use super::Library;
 use super::back::lock;
@@ -91,6 +95,8 @@ impl Texts {
         let listed = Folder::open(project::root_of(folder)).and_then(|project| {
             let listed = self.unsaved.list(&project)?;
             let scripts = listed.texts.iter().map(|text| &text.script);
+            // The first gesture of a hand makes the file of its places: it is not gone, it is not there yet.
+            let scripts = scripts.filter(|script| !is_by_hand(script));
             let gone = scripts.filter(|script| is_gone(&project, script)).cloned();
             let gone = gone.collect();
             Ok((listed, gone))
@@ -139,11 +145,19 @@ pub struct SavedScript {
     /// What the file held. None when it was gone.
     before: Option<Arc<str>>,
     saved: Saved,
+    /// Its script, for places that were not asked for: it has a line more.
+    asking: Option<Saved>,
 }
 
 impl SavedScript {
     pub fn script(&self) -> &Path {
         &self.script
+    }
+
+    /// Puts back what the files held. No script asks for places that are not there any more.
+    fn undo(&self) -> Result<(), NotSaved> {
+        self.asking.iter().try_for_each(Saved::undo)?;
+        self.saved.undo()
     }
 }
 
@@ -156,13 +170,131 @@ pub fn write_again(folder: &Folder, script: &Path, draft: Draft) -> Result<Saved
         draft,
         before: None,
         saved,
+        asking: None,
     })
 }
 
+/// Writes the places that a hand gave, as `ka place` does, with the line of the script that asks for them
+/// when there is none. All of it is written, or none.
+fn write_places(
+    (folder, project): (&Folder, &Folder),
+    (scripts, texts): (&Scripts, &Typed),
+    file: &Path,
+    draft: Draft,
+) -> Result<SavedScript, NotSaved> {
+    let bytes = match project.read(file, by_hand::MOST_BYTES) {
+        Ok(bytes) => Some(bytes),
+        Err(FolderError::NotFound) => None,
+        Err(why) => return Err(NotSaved::File(why)),
+    };
+    let before = bytes.map(|bytes| String::from_utf8(bytes).map_err(|_| NotSaved::Changed));
+    let before = before.transpose()?;
+    // One that is not there is an empty one.
+    if !draft.base.is(before.as_deref().unwrap_or_default()) {
+        return Err(NotSaved::Changed);
+    }
+    let texts = texts.with(file, draft.text.clone());
+    let line = line_for((folder, project), (scripts, &texts), file, &draft.model)?;
+    let places = Change {
+        path: file.to_owned(),
+        before,
+        after: draft.text.to_string(),
+    };
+    // The text first: no script asks for one that is not there yet.
+    let changes: Vec<Change> = [places].into_iter().chain(line).collect();
+    writing::save(&changes).map_err(|stopped| {
+        match stopped.path == *file && stopped.left.is_empty() {
+            true => stopped.why,
+            false => {
+                let name = name_of(&stopped.path);
+                let why = stopped.said(|path| name_of(path).to_string());
+                NotSaved::Refused(format!("{name}: {why}"))
+            }
+        }
+    })?;
+    let mut saved = changes.iter().map(|change| {
+        let before = change.before.as_deref();
+        Saved::of(project, &change.path, before, &change.after)
+    });
+    let first = saved.next().ok_or(NotSaved::Moved)?;
+    Ok(SavedScript {
+        script: file.to_owned(),
+        // What takes it back gives an empty text for one that was not there.
+        before: Some(changes[0].before.as_deref().unwrap_or_default().into()),
+        draft,
+        saved: first,
+        asking: saved.next(),
+    })
+}
+
+/// What the script needs to ask for its places. None when it does already. `texts` stand for those of the
+/// disk, that of the places among them.
+fn line_for(
+    (folder, project): (&Folder, &Folder),
+    (scripts, texts): (&Scripts, &Typed),
+    file: &Path,
+    model: &Path,
+) -> Result<Option<Change>, NotSaved> {
+    let script = project.locate(model).map_err(NotSaved::File)?;
+    // Another file was asked for by a script.
+    let own = script.with_extension(&by_hand::ENDING[1..]);
+    let leads_there = || project.locate(&own).is_ok_and(|real| real == *file);
+    if own != *file && !leads_there() {
+        return Ok(None);
+    }
+    let bytes = project.read(&script, MOST_BYTES);
+    let text = String::from_utf8(bytes.map_err(NotSaved::File)?).unwrap_or_default();
+    let (name, places) = (name_of(model), name_of(&own));
+    let is_named = ['"', '\''].iter().any(|quote| {
+        let end = format!("{places}{quote}");
+        text.contains(&end)
+    });
+    let after = asking(&typed::shown(&text), &format!("./{places}"));
+    let asks = |texts: &Typed| {
+        let asks = scripts.asks_for_places(folder, model, texts);
+        asks.map_err(|why| NotSaved::Refused(format!("{name} does not run: {why}")))
+    };
+    let unsure = || {
+        NotSaved::Refused(format!(
+            "it is not sure where {name} is to ask for its places: write placed = \"./{places}\" in its \
+             ka.model, then save again"
+        ))
+    };
+    let Some(after) = after else {
+        // The line is there, or in a helper that gives the model.
+        return match is_named || asks(texts)? {
+            true => Ok(None),
+            false => Err(unsure()),
+        };
+    };
+    if texts.get(&script).is_some_and(|typed| **typed != *text) {
+        return Err(NotSaved::Refused(format!(
+            "{name} has a text that is not saved, and needs one line more: save it first"
+        )));
+    }
+    let after = typed::written(&text, &after);
+    if !asks(&texts.with(&script, after.as_str().into()))? {
+        return Err(unsure());
+    }
+    Ok(Some(Change {
+        path: script,
+        before: Some(text),
+        after,
+    }))
+}
+
 /// Writes the text of a script in its file, which is made again when it is gone. For the background.
-fn write_script(folder: &Folder, script: &Path, draft: Draft) -> Result<SavedScript, NotSaved> {
+fn write_script(
+    folder: &Folder,
+    (scripts, texts): (&Scripts, &Typed),
+    script: &Path,
+    draft: Draft,
+) -> Result<SavedScript, NotSaved> {
     // The project may be above the folder that is opened, as for a run.
     let project = Folder::open(project::root_of(folder)).map_err(NotSaved::Io)?;
+    if is_by_hand(script) {
+        return write_places((folder, &project), (scripts, texts), script, draft);
+    }
     if matches!(project.locate(script), Err(FolderError::NotFound)) {
         return write_again(folder, script, draft);
     }
@@ -182,6 +314,7 @@ fn write_script(folder: &Folder, script: &Path, draft: Draft) -> Result<SavedScr
         draft,
         before: Some(before),
         saved,
+        asking: None,
     })
 }
 
@@ -242,6 +375,9 @@ pub fn name_of(script: &Path) -> SharedString {
 /// What the question of a tab says of the texts it would lose.
 pub fn sentence_of(lost: &[Lost]) -> String {
     match lost {
+        [one] if is_by_hand(Path::new(&*one.name)) => {
+            format!("What was placed by hand is not saved in {}.", one.name)
+        }
         [one] => format!("What is typed in {} is not saved.", one.name),
         all => format!("What is typed in {} scripts is not saved.", all.len()),
     }
@@ -334,8 +470,11 @@ impl Library {
         if changed.is_empty() {
             return;
         }
-        // The models that were made are of other texts.
-        self.making.saved();
+        // The models that were made are of other texts. The places that a hand gives change none of them:
+        // they are put on what is there, and nothing runs for them.
+        if !changed.iter().all(|(script, _)| is_by_hand(script)) {
+            self.making.saved();
+        }
         let pose = self.view.read(cx).pose.clone();
         for (script, draft) in &changed {
             let Some(draft) = draft else {
@@ -432,10 +571,11 @@ impl Library {
         }
         self.kept.is_saving = true;
         let round = self.kept.round();
+        let (scripts, texts) = (self.loader.scripts().clone(), self.view.read(cx).typed());
         cx.spawn(async move |library, cx| {
             let written = cx.background_spawn(async move {
                 let all = drafts.into_iter().map(|(script, draft)| {
-                    let written = write_script(&folder, &script, draft);
+                    let written = write_script(&folder, (&scripts, &texts), &script, draft);
                     written.map_err(|why| (script, why))
                 });
                 all.collect::<Vec<_>>()
@@ -486,6 +626,14 @@ impl Library {
             let place = place.unwrap_or(&first.script).to_string_lossy();
             // At the root it is the name, which is said.
             let detail = place.contains('/').then(|| shown(&place));
+            let asking = done.iter().find(|one| one.asking.is_some());
+            let detail = match asking {
+                Some(one) => {
+                    let name = name_of(&one.draft.model);
+                    Some(format!("And the line of {name} that asks for it."))
+                }
+                None => detail,
+            };
             self.saved_some(done, cx);
             let library = cx.weak_entity();
             let said = Toast::success(title);
@@ -505,7 +653,10 @@ impl Library {
                 NotSaved::Changed => "Something else changed it. Choose which text stays.".into(),
                 why => {
                     let why = sentence(&why.to_string());
-                    format!("{why} What is typed is still here.")
+                    match is_by_hand(script) {
+                        true => format!("{why} The pieces stay where they are."),
+                        false => format!("{why} What is typed is still here."),
+                    }
                 }
             };
             toast(Toast::failure(title).detail(detail), cx);
@@ -521,7 +672,7 @@ impl Library {
         cx.spawn(async move |library, cx| {
             let done = cx.background_spawn(async move {
                 let all = last.into_iter().map(|one| {
-                    let done = one.saved.undo();
+                    let done = one.undo();
                     (one, done)
                 });
                 all.collect::<Vec<_>>()

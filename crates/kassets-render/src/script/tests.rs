@@ -1165,3 +1165,32 @@ fn a_movement_that_is_refused_says_why() {
     assert_eq!(notings(&bench)[1], before[1]);
     assert_eq!(loaded.noting("open"), Some(Noting::Refused(why.to_owned())));
 }
+
+#[test]
+fn what_a_hand_needs_to_move_pieces_comes_with_the_model() {
+    let yard = "local crate = require('./crate.kasset')
+        return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+            return ka.part('yard', { crate:make():named('crate_1') })
+        end })";
+    let plain = yard.replace("placed = './yard.placed.toml', ", "");
+    let moved = "version = 1\n\n[[placed]]\nkey = \"yard/crate_1\"\nat = [1, 0, 0]\n";
+    let bench = Bench::trusted(&[
+        ("yard.kasset", yard),
+        ("crate.kasset", &a_box("1")),
+        ("yard.placed.toml", moved),
+    ]);
+    let loaded = bench.ask("yard.kasset").unwrap();
+    let script = &loaded.script;
+    let asked = script.by_hand.as_ref().expect("it asks for them");
+    assert!(asked.path.ends_with("yard.placed.toml"));
+    assert_eq!(script.stands.pieces.len(), 1);
+    assert_eq!(script.stands.parts.len(), loaded.model.parts.len());
+
+    let path = bench.path("yard.kasset");
+    let asks = |typed: Typed| bench.scripts.asks_for_places(&bench.folder, &path, &typed);
+    assert_eq!(asks(Typed::default()), Ok(true));
+    let typed = Typed::default().with(&path, plain.into());
+    assert_eq!(asks(typed), Ok(false));
+    let typed = Typed::default().with(&path, "return ka.nothing".into());
+    assert!(asks(typed).is_err());
+}

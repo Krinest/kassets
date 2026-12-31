@@ -24,10 +24,12 @@ use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, Focusable, InteractiveElement,
     IntoElement, ParentElement, SharedString, Styled, Subscription, Task, Window, div, px,
 };
+use kassets_core::by_hand::is_by_hand;
 use kassets_core::scripts::{Text, texts};
 use kassets_core::typed::shown as as_shown;
 use kassets_core::{Folder, project};
 
+use super::by_hand::on_disk;
 use super::history::FOOT;
 use super::panel::WIDTH;
 use super::{ModelView, Trouble, luau};
@@ -383,6 +385,7 @@ impl ModelView {
     /// Scripts changed on the disk.
     pub fn scripts_changed(&mut self, cx: &mut Context<Self>) {
         self.scripting.is_due = true;
+        self.by_hand.is_due = true;
         cx.notify();
     }
 
@@ -414,6 +417,7 @@ impl ModelView {
         let sought = self.sought_line();
         self.turn_to_lines(window, cx);
         self.make_editor(window, cx);
+        self.show_places(window, cx);
         self.settle_lines(cx);
         if let (Some(line), Some(editor)) = (sought, self.scripting.editor().cloned()) {
             editor.update(cx, |editor, cx| editor.go_to_line(line, cx));
@@ -446,7 +450,13 @@ impl ModelView {
         let path = of.path.clone();
         let mut used = of.used.clone().unwrap_or_default();
         // What is not saved keeps its tab, whatever the model asks for now.
-        used.extend(self.scripting.typing.beside(&path).cloned());
+        let beside = self.scripting.typing.beside(&path);
+        used.extend(beside.filter(|script| !is_by_hand(script)).cloned());
+        // The first gesture makes the file of the places: until it is saved, it is an empty one.
+        let places = self.places_file().map(|file| {
+            let is_kept = self.scripting.typing.has(&file);
+            (file, is_kept)
+        });
         // The one that is wrong may only be asked for by a text that is not saved.
         let wrong = self.scripting.fault().map(|wrong| wrong.file.clone());
         let is_named = self.scripting.is_named;
@@ -454,8 +464,23 @@ impl ModelView {
             // The project may be above the folder that is opened, as for a run.
             let texts = match Folder::open(project::root_of(&folder)) {
                 Ok(project) => {
-                    used.extend(wrong.map(|file| project.root().join(file)));
-                    texts(&project, &path, &used, is_named)
+                    // The places come last, once.
+                    let wrong = wrong.map(|file| project.root().join(file));
+                    let is_last =
+                        |it: &PathBuf| places.as_ref().is_some_and(|(file, _)| file == it);
+                    used.extend(wrong.filter(|file| !is_last(file)));
+                    let mut all = texts(&project, &path, &used, is_named);
+                    if let Some((file, is_kept)) = places {
+                        let text = on_disk(&project, &file);
+                        let is_there = !matches!(&text, Ok(None));
+                        if is_kept || is_there {
+                            all.push(Text {
+                                path: file,
+                                text: text.map(Option::unwrap_or_default),
+                            });
+                        }
+                    }
+                    all
                 }
                 Err(error) => vec![Text {
                     path: path.clone(),
@@ -510,7 +535,7 @@ impl ModelView {
     }
 
     /// A text that is as saved follows the disk, and what changed in it is lit a moment.
-    fn take_text(
+    pub(super) fn take_text(
         &mut self,
         path: PathBuf,
         disk: Result<Arc<str>, SharedString>,
@@ -600,7 +625,9 @@ impl ModelView {
             return;
         };
         let draft = self.scripting.typing.draft(path);
-        let is_locked = self.scripting.typing.is_locked;
+        // The places of the pieces are written by the hand that moves them.
+        let has_hand = is_by_hand(path);
+        let is_locked = self.scripting.typing.is_locked || has_hand;
         let typed = draft.map(|draft| &draft.text);
         if sheet.editor.is_none()
             && let Some(text) = typed.or(sheet.disk.as_ref().ok())
@@ -613,7 +640,9 @@ impl ModelView {
             let disk = disk.map(|disk| SharedString::from(disk.into_owned()));
             let editor = cx.new(|cx| {
                 let mut editor = CodeEditor::new(id, label, text, window, cx);
-                editor.set_colouring(luau::colour, cx);
+                if !has_hand {
+                    editor.set_colouring(luau::colour, cx);
+                }
                 editor.set_read_only(is_locked, cx);
                 if let Some(disk) = disk {
                     editor.set_saved(disk, cx);
@@ -625,6 +654,7 @@ impl ModelView {
                 &editor,
                 window,
                 move |view, _, event: &CodeEvent, window, cx| match event {
+                    CodeEvent::Changed if has_hand => cx.notify(),
                     CodeEvent::Changed => {
                         if let Some(sheet) = view.scripting.sheets.get_mut(&script) {
                             sheet.is_touched = true;
@@ -649,6 +679,20 @@ impl ModelView {
             sheet.is_touched &= !is_locked;
             editor.update(cx, |editor, cx| editor.set_read_only(is_locked, cx));
         }
+    }
+
+    /// The text of the places that is shown is the one that the hand gave last.
+    fn show_places(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.scripting.path().filter(|path| is_by_hand(path)) else {
+            return;
+        };
+        let (Some(text), Some(editor)) = (self.text_of(path), self.scripting.editor()) else {
+            return;
+        };
+        let text = SharedString::from(as_shown(text).into_owned());
+        editor
+            .clone()
+            .update(cx, |editor, cx| editor.set_text(text, window, cx));
     }
 
     fn mark_lines(&self, path: &Path, cx: &mut Context<Self>) {

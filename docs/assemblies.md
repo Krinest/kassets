@@ -388,7 +388,8 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   most. A link leads to a file of such a name too. It is watched, it is among the `sources` of [an
   export](scripts.md#an-export-and-what-it-was-made-from), which is out of date when it changes, and it moves with its
   script.
-- [`ka place`](cli.md#place) writes it, one piece at a time, and whoever types it does too: each keeps what the other wrote.
+- [`ka place`](cli.md#place) writes it, one piece at a time, and so does [a hand on the
+  picture](window.md#placing-the-pieces-by-hand). Whoever types it does too: each keeps what the others wrote.
   It puts the tables in the order of their keys. Two branches that move two pieces merge without a conflict when each piece
   has a table, or when another table is between the two that are new; two new ones side by side conflict, and both are kept.
 
@@ -795,6 +796,8 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
   of one occurrence are [tried there](window.md#trying-other-settings-on-one), in its place, and so is another variant;
   those of several are read.
 - **`Open as placed`** opens its script with these values, tried and not written, and the variant it was given.
+- **`Place`** is the mode where a hand [moves, turns and takes away](window.md#placing-the-pieces-by-hand) the pieces. The
+  text of the [places](#places-given-by-hand) is what it writes.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
 - **The list of the library** has the whole [objects](window.md#the-objects-and-their-pieces), each with what it places

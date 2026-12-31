@@ -9,7 +9,7 @@ use gpui_design_system::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, App, AssetSource, Entity, FocusHandle, InteractiveElement, IntoElement,
+    AnyElement, App, AssetSource, Div, Entity, FocusHandle, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Result, SharedString, Styled, Window, div, px,
 };
 use kassets_render::{EyeLevel, View};
@@ -179,6 +179,8 @@ impl Folded {
 pub struct Extras {
     /// The button of the eye level, with the views that are kept.
     pub eyes: AnyElement,
+    /// What puts the picture in the mode where a hand places the pieces. None for a model without any.
+    pub place: Option<Div>,
     /// What keeps the eye level, at the end of its numbers, and the name that is asked over them.
     pub keep: Option<AnyElement>,
     pub asked: AskedName,
@@ -407,6 +409,7 @@ pub fn bar(
         .px(px(if folded.views { 6.0 } else { 10.0 }))
         .child(views)
         .child(extras.eyes)
+        .children(extras.place.filter(|_| !folded.least))
         .child(div().flex_1())
         .children(extras.before)
         .children(extras.keep_pixels)

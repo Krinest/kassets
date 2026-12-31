@@ -5,6 +5,7 @@ mod common;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kassets_core::Folder;
 use kassets_core::changes::text::{self, At, MOST_BYTES, TextError, Unknown};
@@ -867,4 +868,35 @@ fn a_variant_changed_under_single_pieces_is_seen_as_it_is() {
     let same = variants.keep_over(&other, &rougher(theirs)).unwrap();
     let opened = trials.open_on(&folder, &same).unwrap();
     assert_eq!((&opened.changes, opened.has_moved), (&tried, false));
+}
+
+#[test]
+fn a_text_of_places_is_a_step_among_the_others() {
+    let texts = ["a", "b", "c", "d"].map(Arc::<str>::from);
+    let [a, b, c, d] = &texts;
+    let mut trial = Trial::default();
+    trial.place(a, b, false);
+    trial.choose("width", Some(Given::Number(0.5)), &["width"]);
+    trial.place(b, c, false);
+    // A key that is held goes on.
+    trial.place(c, d, true);
+    // Nothing is no step.
+    trial.place(d, d, false);
+    assert_eq!(trial.text_after(true), Some(b));
+    assert!(trial.undo());
+    assert_eq!(trial.text_after(false), Some(d));
+    // The setting comes between the two, and holds no text.
+    assert_eq!(trial.text_after(true), None);
+    assert!(trial.undo() && trial.changes().is_empty());
+    assert_eq!(trial.text_after(true), Some(a));
+    assert!(trial.redo() && trial.redo());
+    assert_eq!(trial.text_after(true), Some(b));
+
+    // The text is the one that they lead to: all stay.
+    trial.follow_text(d);
+    assert_eq!(trial.text_after(true), Some(b));
+    // Something else wrote it: what they would bring back is not there any more.
+    trial.follow_text(&Arc::from("e"));
+    assert_eq!(trial.text_after(true), None);
+    assert!(trial.undo() && !trial.can_undo());
 }

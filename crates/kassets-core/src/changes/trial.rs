@@ -1,6 +1,7 @@
 //! What a hand does to the changes of a model, one gesture after the other.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::sync::Arc;
 
 use super::layers::Stacks;
 use super::looks::Place;
@@ -16,6 +17,9 @@ const MOST_STEPS: usize = 1_000;
 /// The places they have changed, all together: one gesture may change thousands.
 const MOST_CHANGED: usize = 100_000;
 
+/// The bytes of a text that count as one of them.
+const FOR_ONE: usize = 1_000;
+
 /// What was said before a gesture, and after it, where it changed something.
 #[derive(Clone, Debug, Default)]
 struct Step {
@@ -23,19 +27,47 @@ struct Step {
     choices: Option<(Choices, Choices)>,
     /// Of the pieces of an assembly, by their keys.
     placed: BTreeMap<String, (PieceTried, PieceTried)>,
+    /// The text of the places given by hand: it is no change, and only its history is here.
+    text: Option<(Arc<str>, Arc<str>)>,
 }
 
 impl Step {
     fn is_empty(&self) -> bool {
-        self.places.is_empty() && self.choices.is_none() && self.placed.is_empty()
+        self.places.is_empty()
+            && self.choices.is_none()
+            && self.placed.is_empty()
+            && self.text.is_none()
     }
 
     /// What it holds.
     fn len(&self) -> usize {
         let choices = self.choices.iter().map(|(was, is)| was.len() + is.len());
         let placed = self.placed.values().map(|(was, is)| was.len() + is.len());
-        self.places.len() + choices.chain(placed).sum::<usize>()
+        let text = self.text.iter().map(|(_, is)| is.len() / FOR_ONE);
+        self.places.len() + choices.chain(placed).chain(text).sum::<usize>()
     }
+
+    /// Whether it leads to the text that is `near`, or from it when it was undone. The one at its other end
+    /// is then near for the step before it. None is near past one that does not.
+    fn leads(&self, near: &mut Option<Arc<str>>, is_done: bool) -> bool {
+        let Some((was, is)) = &self.text else {
+            return true;
+        };
+        let (own, other) = if is_done { (is, was) } else { (was, is) };
+        let is_right = near.as_ref() == Some(own);
+        *near = is_right.then(|| other.clone());
+        is_right
+    }
+}
+
+/// The steps that are kept, in their order, asked from the last one.
+fn keep_from_the_end(
+    steps: impl DoubleEndedIterator<Item = Step>,
+    keeps: impl FnMut(&Step) -> bool,
+) -> Vec<Step> {
+    let mut kept: Vec<Step> = steps.rev().filter(keeps).collect();
+    kept.reverse();
+    kept
 }
 
 /// What was said before the gesture under way, of what it touched.
@@ -107,10 +139,14 @@ impl Trial {
             places: places.collect(),
             choices: choices.map(|was| (was, is.clone())),
             placed: placed.collect(),
+            text: None,
         };
-        if step.is_empty() {
-            return;
+        if !step.is_empty() {
+            self.push(step);
         }
+    }
+
+    fn push(&mut self, step: Step) {
         self.undone.clear();
         self.done.push_back(step);
         let mut changed: usize = self.done.iter().map(Step::len).sum();
@@ -375,6 +411,43 @@ impl Trial {
 
     pub fn can_redo(&self) -> bool {
         !self.undone.is_empty()
+    }
+
+    /// Notes a gesture on the text of the places given by hand, which was `was` and is `is`: a step of its
+    /// own, or more of the last one when it `goes_on`. Whoever has the text puts it there.
+    pub fn place(&mut self, was: &Arc<str>, is: &Arc<str>, goes_on: bool) {
+        self.end();
+        let last = self.done.back_mut().and_then(|step| step.text.as_mut());
+        if let Some((_, last)) = last.filter(|(_, last)| goes_on && last == was) {
+            *last = is.clone();
+            self.undone.clear();
+        } else if was != is {
+            self.push(Step {
+                text: Some((was.clone(), is.clone())),
+                ..Step::default()
+            });
+        }
+    }
+
+    /// The text that the next undo gives back, or that the next redo does.
+    pub fn text_after(&self, is_undo: bool) -> Option<&Arc<str>> {
+        let step = if is_undo {
+            self.done.back()
+        } else {
+            self.undone.last()
+        };
+        let (was, is) = step?.text.as_ref()?;
+        Some(if is_undo { was } else { is })
+    }
+
+    /// The text of the places is this one now, whatever made it so: the steps that do not lead to it, or from
+    /// it, are forgotten, as they would bring back what another one replaced.
+    pub fn follow_text(&mut self, now: &Arc<str>) {
+        let mut near = Some(now.clone());
+        self.done =
+            keep_from_the_end(self.done.drain(..), |step| step.leads(&mut near, true)).into();
+        let mut near = Some(now.clone());
+        self.undone = keep_from_the_end(self.undone.drain(..), |step| step.leads(&mut near, false));
     }
 
     /// Takes back the last gesture. False when there is none.

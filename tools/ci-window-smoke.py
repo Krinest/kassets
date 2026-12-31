@@ -35,7 +35,8 @@ both themes. Starts a first script in an empty folder, lets it run, reads why a 
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
 one, hides them and takes that back, in both themes. Looks at a model that is made of others: its list,
 one of its occurrences, what it is made of, and a narrow window, in both themes. Chooses a part inside an occurrence,
-which says it, in both themes. Looks at the models that place others, in the list, the grid, their entry
+which says it, in both themes. Drags a crate of a yard onto another one, turns it, saves it and reads
+the text of its place, in both themes. Looks at the models that place others, in the list, the grid, their entry
 and the panel of what they place, and in a narrow list, in both themes. Reads what there is to know about a model, goes to
 several parts from one line and to the line of a script, in both themes. Types a limit of the project,
 saves it, reads which model goes over it, and looks at the page of a category and at a file that is not
@@ -799,6 +800,17 @@ def occurrence_around_dark(binary, folder, home, environment, mouse):
 def occurrence_around_light(binary, folder, home, environment, mouse):
     with light(home):
         occurrence_around(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def placing_dark(binary, folder, home, environment, mouse):
+    placing(binary, folder, home, environment, mouse)
+
+
+@scene
+def placing_light(binary, folder, home, environment, mouse):
+    with light(home):
+        placing(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -4440,6 +4452,99 @@ def occurrence_around(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+# Three crates that one line places, the first one red and the last one blue.
+CRATES = """\
+local crate = require("./yard_crate.kasset")
+local COLOURS = { "red", "grey", "blue" }
+
+return ka.model({
+	version = 1,
+	make = function()
+		local things = { ka.part("slab", { ka.box(6, 0.1, 4):move(0, -0.05, 0) }) }
+		for i = 1, 3 do
+			local one = crate:make({ colour = COLOURS[i] })
+			table.insert(things, one:move(1.6 * i - 3.2, 0, 0):named("crate_" .. i))
+		end
+		return ka.part("yard", things)
+	end,
+})
+"""
+CRATE_OF_THREE = """\
+local TINTS = { grey = "#8f8b84", red = "#d01818", blue = "#1830d0" }
+
+return ka.model({
+	version = 1,
+	settings = { ka.choice("colour", "grey", { "grey", "red", "blue" }) },
+	make = function(s)
+		local paint = ka.material("paint", { tint = TINTS[s.colour] })
+		return ka.part("crate", { ka.box(0.8, 0.8, 0.8):move(0, 0.4, 0):paint(paint) })
+	end,
+})
+"""
+
+
+def placing(binary, folder, home, environment, mouse, theme=""):
+    """A crate of a loop that is dragged by its lid onto another one, turned by a key, and saved."""
+    opened = pathlib.Path(home, "yard")
+    opened.mkdir()
+    script, places = opened / "yard.kasset", opened / "yard.placed.toml"
+    script.write_text(CRATES)
+    (opened / "yard_crate.kasset").write_text(CRATE_OF_THREE)
+    trust = [binary, "trust", opened]
+    subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
+
+    def lid(picture, colour):
+        """The middle of what is red, or blue, in the picture of the model."""
+        wide, pixels = picture
+        found = []
+        for y in range(TABS + LINE, HEIGHT - BAR):
+            for x in range(1, WIDTH - PANEL):
+                at = 3 * (y * wide + x)
+                others = max(pixels[at + other] for other in range(3) if other != colour)
+                if pixels[at + colour] > others + 50:
+                    found.append((x, y))
+        if len(found) < 400:
+            fail(f"a crate is not seen: {len(found)} pixels of its colour")
+        return tuple(round(sum(one) / len(found)) for one in zip(*found))
+
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"placing-none{theme}")
+        window.key("Return")
+        # From above, the lids are nearly all that is seen of the crates.
+        window.key("6")
+        window.key("g")
+        before = window.shot(f"placing-mode{theme}")
+        red, blue = lid(before, 0), lid(before, 2)
+        print(f"the red crate is at {red}, the blue one at {blue}")
+        carry(mouse, red, blue)
+        window.now(f"placing-held{theme}")
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.key("r")
+        turned = window.shot(f"placing-turned{theme}")
+        changed = difference(before, turned, 1)
+        print(f"a crate on another one: {changed:.2%} of the window changed")
+        if places.exists() or script.read_text() != CRATES:
+            fail("a piece that is moved is written before it is saved")
+        window.key("1")
+        window.shot(f"placing-on-another{theme}")
+        window.is_idle()
+        window.key("s", "ctrl")
+        text = until("the places", 60, lambda: places.exists() and places.read_text())
+        print(text)
+        place = re.search(r'key = "yard/crate_1"\nat = \[(\S+), (\S+), (\S+)\]\n', text)
+        if not place or "\nturn = 15\n" not in text or text.count("[[placed]]") != 1:
+            fail("the text does not say where the crate is")
+        x, y, z = map(float, place.groups())
+        if abs(x - 1.6) > 0.35 or y != 0.8 or abs(z) > 0.35:
+            fail(f"the crate is not on the blue one: {x}, {y}, {z}")
+        until("the line", 60, lambda: 'placed = "./yard.placed.toml",' in script.read_text())
+        window.shot(f"placing-saved{theme}")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 # Four wheels, one of them wide, a handle that stays in its script, and a pallet.
 TROLLEY = """\
 local wheel = require("./parts/wheel.kasset")
@@ -5817,6 +5922,7 @@ GROUPS = {
         same_dark,
         made_of_dark,
         occurrence_around_dark,
+        placing_dark,
         objects_dark,
         points_dark,
         volumes_dark,
@@ -5834,6 +5940,7 @@ GROUPS = {
         same_light,
         made_of_light,
         occurrence_around_light,
+        placing_light,
         objects_light,
         points_light,
         volumes_light,
