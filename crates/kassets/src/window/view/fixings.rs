@@ -918,13 +918,16 @@ fn pieces_of(read: &Loaded, part: usize) -> impl Iterator<Item = PieceKey> {
     })
 }
 
-/// What is hidden of the points and of the parts that they hold, always in one order: a colour or a texture changes
-/// nothing of what is said of them.
+/// What is hidden of the points, of the parts that they hold and of the ropes, always in one order: a colour or a
+/// texture changes nothing of what is said of them. A rope that nothing holds is said to be free.
 fn hidden_of(read: &Loaded, looks: &Looks) -> Arc<[bool]> {
-    let all = &read.script.made_of.fixings;
+    let made_of = &read.script.made_of;
+    let all = &made_of.fixings;
     let points = all.iter().map(|fixing| looks.hides(fixing.point));
     let parts = all.iter().flat_map(|fixing| fixing.ends.all());
-    let parts: BTreeSet<usize> = parts.map(|end| end.part).collect();
+    let ropes = made_of.ropes.iter().enumerate();
+    let ropes = ropes.filter_map(|(part, rope)| rope.as_ref().map(|_| part));
+    let parts: BTreeSet<usize> = parts.map(|end| end.part).chain(ropes).collect();
     let parts = parts.into_iter().flat_map(|part| {
         let pieces = pieces_of(read, part).map(move |piece| looks.of(piece).hidden);
         iter::once(looks.hides(part)).chain(pieces)
