@@ -280,7 +280,8 @@ parts (7)
 
 Parts that have the same pieces, as those of a wall that is placed ten times, are broken once: the count is on the first,
 with `×10`, and the others say `the same`. The mean size is the side of a cube of the mean volume: a wall that is thinner than
-its pieces has a smaller one than its script asks for. A part that cannot be broken is no error of the command.
+its pieces has a smaller one than its script asks for. A part that cannot be broken is no error of the command. Another one with the
+same reason says `not broken, as` and the path of the first.
 
 All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
 counted, how many of the parts fit, and from which part on they are not. Those that were not say `not counted`. The code
@@ -494,8 +495,8 @@ those checked and is not there is said, and so is a file of variant that is not 
 each, and neither changes the code nor counts as a model. A model checked alone has its variants only.
 A key that is not known in a change, as one typed wrong, is a warning too, `unknown_key`, with its line: it is
 [kept, and changes nothing](changes.md#how-it-is-written).
-Trials are not looked at. In text, and on the error output, what is said of the parts of a model and the
-files of variants stop after 40, with how many more there are.
+Trials are not looked at. In text, and on the error output, the files of variants stop after 40, with how many
+more there are.
 
 **A script** is run as it is written, then with the settings of each of its variants, then with each setting
 at its lowest and at its highest, each other choice and the other side of each switch, one at a time. What
@@ -597,6 +598,22 @@ In text, a model that is right has no line. Those with errors come first, as the
 those with warnings, then the count of the three. A folder of game assets holds many files that are
 an animation without a mesh: they have one line together, with their number. They count as warnings,
 and `--json` lists each.
+
+What is said of a model goes kind by kind, the errors first. Each kind has five lines at the most, then how many more
+there are, and a model 40 lines: with many kinds, each has fewer. `--json` has all of them, and cuts the error output in
+the same way. When a model has errors and warnings, each line says which it is:
+
+```text
+error: yard.kasset
+  error: kassets.toml:3: 47 parts, 40 at most
+  warning: faces of the part "yard/crate_1" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (2, 0, 0): they flicker
+  warning: faces of the part "yard/crate_2" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (4, 0, 0): they flicker
+  warning: faces of the part "yard/crate_3" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (6, 0, 0): they flicker
+  warning: faces of the part "yard/crate_4" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (8, 0, 0): they flicker
+  warning: faces of the part "yard/crate_5" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (10, 0, 0): they flicker
+  warning: … 40 more places have two faces in one plane: they flicker (all listed with --json)
+  warning: yard/steps: it cannot be broken into pieces: it holds 2 shapes, and one is broken at a time. Give each its own part
+```
 
 The triangles of a model given alone are said before the count, as [`inspect`](#inspect) says them, right or not. In a
 folder, `--json` has them for each. Those of a script are of the script as it is written.
@@ -1072,7 +1089,13 @@ ka render yard.kasset --broken 0 --piece-colours
   of glass one behind the other, the near one dims the light of the far one, as another part would. It costs a few draws for
   each piece of glass shown, whatever the size of the model.
 - A part that cannot be broken is drawn whole, and a warning says why, `cannot_break`. When none can be, it is an error of
-  that name, and the code is 1.
+  that name, and the code is 1. The error output has one line for each reason, with how many parts have it, the first
+  three, and how far their numbers go. `--json` has each part:
+
+  ```text
+  warning: yard.kasset: 5 parts cannot be broken into pieces, and are drawn as they are: "yard/steps_1", "yard/steps_2", "yard/steps_3" and 2 more. For each: it holds 2 to 3 shapes, and one is broken at a time. Give each its own part
+  ```
+
 - **The layers and the zones of a part are not drawn on its pieces.** One warning says of which parts.
 - A file, a script that asks for no piece and a project that says `destruction = false` are a wrong command. Without a line for
   it, it is the error `module_not_said`, with the line to write, and the code is 1.

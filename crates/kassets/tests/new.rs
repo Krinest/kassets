@@ -261,3 +261,16 @@ fn the_page_of_the_functions_starts_next_with_new() {
         "{first}"
     );
 }
+
+#[test]
+fn the_page_of_the_functions_says_what_comes_next() {
+    let page = done(&run(TempDir::new().unwrap().path(), &["api"]));
+    let next = page.split("\nNext\n").nth(1).expect("Next");
+    for command in [
+        "  ka export stool.kasset --engine ",
+        "  ka place yard.kasset yard/crate --by ",
+    ] {
+        let lines = next.lines().filter(|line| line.starts_with(command));
+        assert_eq!(lines.count(), 1, "{command}: {next}");
+    }
+}

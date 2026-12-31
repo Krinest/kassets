@@ -1331,6 +1331,8 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         }
     }
     let more = cut(&mut shown_at);
+    // The first part that has each reason not to be broken.
+    let mut whys: HashMap<&str, &str> = HashMap::new();
     let rows = shown_at.into_iter().map(|(at, depth)| {
         let part = &parts[at];
         let materials: Vec<_> = part.materials.iter().map(|key| shown(key)).collect();
@@ -1364,7 +1366,7 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         }
         // Last: why a part is not broken is a sentence.
         if some_are_broken {
-            row.push(pieces(part, &times));
+            row.push(pieces(part, &times, &mut whys));
         }
         row
     });
@@ -1438,13 +1440,21 @@ fn broken_as(part: &PartFacts) -> Option<&str> {
 }
 
 /// How many pieces a part gives and their mean size, why it is not broken, or that it was not counted. `times` is
-/// how many parts have those of each first one.
-fn pieces(part: &PartFacts, times: &HashMap<&str, usize>) -> String {
+/// how many parts have those of each first one, and `whys` the first part of the rows before with each reason.
+fn pieces<'a>(
+    part: &'a PartFacts,
+    times: &HashMap<&str, usize>,
+    whys: &mut HashMap<&'a str, &'a str>,
+) -> String {
     let Some(pieces) = &part.pieces else {
         return String::new();
     };
     if let Some(why) = &pieces.why {
-        return format!("not broken: {}", shown(why));
+        let first = *whys.entry(why).or_insert(&part.path);
+        return match first == part.path {
+            true => format!("not broken: {}", shown(why)),
+            false => format!("not broken, as {}", shown(first)),
+        };
     }
     if pieces.count.is_none() {
         return "not counted".to_owned();

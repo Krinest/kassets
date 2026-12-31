@@ -26,6 +26,7 @@ mod size;
 mod tried;
 mod tries;
 mod trust;
+mod unbroken;
 mod update;
 mod validate;
 mod variants;

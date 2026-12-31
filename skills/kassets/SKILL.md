@@ -64,9 +64,8 @@ ka render bench.kasset --output /tmp/bench.png --force
 ```
 
 `ka validate` runs the script with each of its settings at its lowest and at its highest, and says what is wrong and
-where. An error makes the code 1. A warning leaves it at 0: correct it too. With `--json`, each line of the error output
-begins with which of the two it is. **It does not say whether it is a bench.** Open the picture and look at it, each time:
-a script that is right can make a leg that floats.
+where. An error makes the code 1. A warning leaves it at 0: correct it too. **It does not say whether it is a bench.**
+Open the picture and look at it, each time: a script that is right can make a leg that floats.
 
 The pictures you draw go in a temporary folder, never in the project, where `--force` would replace one of the person.
 

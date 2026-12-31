@@ -2185,6 +2185,75 @@ fn a_part_that_cannot_be_broken_is_drawn_whole() {
     workshop.refuses("yard.kasset", &["--broken", "0.5"], 1, "2 shapes");
 }
 
+/// Five steps of 2 or 3 shapes, a post that its pieces are too large for, and a wall that breaks.
+const STEPS: &str = "\
+local stone = ka.matter('stone', { pieces = 0.3 })
+local thick = ka.matter('thick', { pieces = 3 })
+return ka.model({ version = 1, make = function()
+	local all = {}
+	for at = 1, 5 do
+		local shapes = { ka.box(1, 0.2, 1 + at / 10), ka.box(0.8, 0.2, 0.5):move(0, 0.2, 0) }
+		if at == 2 then
+			table.insert(shapes, ka.box(0.5, 0.2, 0.2):move(0, 0.4, 0))
+		end
+		all[at] = ka.part('steps_' .. at, shapes):move(at * 2, 0, 0)
+	end
+	table.insert(all, ka.part('post', { ka.box(0.1, 1, 0.1) }, { matter = thick }))
+	table.insert(all, ka.part('wall', { ka.box(1, 1, 0.2) }):move(0, 0, 3))
+	return ka.part('yard', all, { matter = stone })
+end })
+";
+
+#[test]
+fn parts_that_do_not_break_for_one_reason_are_said_together() {
+    let workshop = Workshop::with_yard(STEPS);
+    let args = "render yard.kasset --driver software --size 64x64 --broken 0.5 --output out.png";
+    let args: Vec<&str> = args.split(' ').collect();
+    let output = workshop.run(&args);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let said = text(&output.stderr);
+    let lines: Vec<&str> = said.lines().filter(|it| it.contains("broken")).collect();
+    let [steps, post] = lines[..] else {
+        panic!("{said}");
+    };
+    let named = "\"yard/steps_1\", \"yard/steps_2\", \"yard/steps_3\" and 2 more. For each: it holds 2 to 3 \
+                 shapes, and one is broken at a time. Give each its own part";
+    let start =
+        "warning: yard.kasset: 5 parts cannot be broken into pieces, and are drawn as they are";
+    assert_eq!(steps, format!("{start}: {named}"));
+    let start = "warning: yard.kasset: yard/post: it cannot be broken into pieces, and is drawn as it is: \
+                 pieces of 3 m are too large for it";
+    assert!(post.starts_with(start), "{post}");
+    // The document has a finding for each part.
+    let (_, found) = workshop.draws(&["--broken", "0.5"]);
+    assert_eq!(drawn_findings(&found, "cannot_break").len(), 6);
+
+    // It is the same when none is broken: the document has the sentence of each.
+    let wall = "	table.insert(all, ka.part('wall', { ka.box(1, 1, 0.2) }):move(0, 0, 3))\n";
+    workshop.put("yard.kasset", STEPS.replace(wall, ""));
+    let output = workshop.run(&[&args[..], &["--force", "--json"]].concat());
+    assert_eq!(output.status.code(), Some(1));
+    let said = text(&output.stderr);
+    let start = "error: yard.kasset: 5 parts cannot be broken into pieces";
+    assert!(said.starts_with(&format!("{start}: {named}\n")), "{said}");
+    assert_eq!(said.lines().count(), 2, "{said}");
+    let error = document(&output)["error"]["message"].to_string();
+    let each = error.matches("cannot be broken into pieces").count();
+    assert_eq!(each, 6, "{error}");
+}
+
+#[test]
+fn inspect_says_once_why_parts_are_not_broken() {
+    let workshop = Workshop::with_yard(STEPS);
+    let said = text(&workshop.run(&["inspect", "yard.kasset", "--pieces"]).stdout);
+    for (name, why) in [("steps_1", "2 shapes"), ("steps_2", "3 shapes")] {
+        let row = row(&said, name);
+        assert!(row.contains("not broken: ") && row.contains(why), "{said}");
+    }
+    let third = row(&said, "steps_3");
+    assert!(third.ends_with("not broken, as yard/steps_1"), "{said}");
+}
+
 #[test]
 fn pieces_are_drawn_of_a_script_that_asks_for_them() {
     let workshop = Workshop::new(ON);

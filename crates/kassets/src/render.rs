@@ -14,6 +14,7 @@ use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::{Bounds, TextureSource};
 use kassets_core::project;
+use kassets_core::report::in_two;
 use kassets_core::scripts::is_script;
 use kassets_core::views::{Views, taken};
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, zones};
@@ -34,6 +35,7 @@ use crate::named::Named;
 use crate::output::{self, Code, Failure, shown};
 use crate::references::Referred;
 use crate::script::{Script, SettingFacts};
+use crate::unbroken;
 use crate::variants;
 use crate::views::{self, Eyes};
 
@@ -430,12 +432,36 @@ impl<'a> Laid<'a> {
         Ok((scene, findings))
     }
 
-    /// Says what is not right in it, `drawing` being what cannot be drawn.
+    /// Says what is not right in it, `drawing` being what cannot be drawn. The parts that are not broken come
+    /// last, those of one reason together: a model may have thousands of them.
     fn warn(&self, drawing: &[Finding]) {
         let file = self.name();
-        for finding in self.findings.iter().chain(drawing) {
+        let findings = self.findings.iter().chain(drawing);
+        let (whole, others): (Vec<&Finding>, Vec<&Finding>) =
+            findings.partition(|finding| finding.kind == FindingKind::CannotBreak);
+        for finding in others {
             let message = counted(finding);
             output::message_line("warning", Some(&file), Some(&finding.place), &message);
+        }
+        let whys = whole.iter().map(|finding| {
+            let (_, why) = in_two(&finding.what);
+            (finding.place.as_str(), why.unwrap_or(&finding.what))
+        });
+        for reason in unbroken::reasons(whys) {
+            let (place, message) = match reason.parts[..] {
+                [part] => {
+                    let why = reason.why();
+                    (
+                        part,
+                        format!("it cannot be broken into pieces, and is drawn as it is: {why}"),
+                    )
+                }
+                _ => {
+                    let what = "cannot be broken into pieces, and are drawn as they are";
+                    ("", reason.said(what))
+                }
+            };
+            output::message_line("warning", Some(&file), Some(place), &message);
         }
     }
 
@@ -764,18 +790,26 @@ fn break_up(
     });
     let Shattered { parts, whole } = shattered?;
     if parts.is_empty() {
-        let whys = whole.iter().map(|(part, why)| {
-            let part = model.part_path(*part);
-            format!("{part:?} cannot be broken into pieces: {why}")
-        });
-        let whys: Vec<String> = whys.collect();
+        let paths: Vec<String> = whole.iter().map(|it| model.part_path(it.0)).collect();
+        let each = || {
+            paths
+                .iter()
+                .zip(&whole)
+                .map(|(part, (_, why))| (part.as_str(), why.as_str()))
+        };
+        let what = "cannot be broken into pieces";
+        let whys: Vec<String> = each()
+            .map(|(part, why)| format!("{part:?} {what}: {why}"))
+            .collect();
+        let reasons = unbroken::reasons(each());
+        let lines = reasons.iter().map(|it| it.said(what)).collect();
         let what = match whys.is_empty() {
             true => {
                 "no part that is seen has a shape to break: there are no pieces to draw".to_owned()
             }
             false => whys.join(". "),
         };
-        return Err(refused("cannot_break", what));
+        return Err(refused("cannot_break", what).said_by(lines));
     }
     let in_pieces = prepared.with_pieces(model, &parts);
     *prepared = in_pieces.map_err(|refusal| refused("too_large", refusal.to_string()))?;

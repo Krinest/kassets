@@ -1,7 +1,8 @@
 //! `ka validate`: whether a model, or every model of a folder, can be used.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::iter;
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::slice;
@@ -26,8 +27,12 @@ use crate::tries::{self, Broken, Tried};
 use crate::trust::{self, NotTrusted};
 use crate::variants::{self, OfFolder, Unread, WithoutModel};
 
-/// The most lines of a list that may hold thousands: beyond, only their number is said.
+/// The most lines of a list that may hold thousands, and of what is said of a model: beyond, only their number
+/// is said.
 const MOST_LINES: usize = 40;
+
+/// The most lines for what is of one kind in a model, before how many more there are.
+const MOST_OF_KIND: usize = 5;
 
 /// The most helpers that are named on their line.
 const MOST_NAMES: usize = 5;
@@ -549,35 +554,15 @@ impl Report {
             broken,
             ..
         } = &checked;
-        let more_broken = broken.len().saturating_sub(MOST_LINES);
 
         if self.json {
             let file = given.to_string_lossy();
             if let Some(error) = error {
                 error.say();
             }
-            for broken in broken.iter().take(MOST_LINES) {
-                let place = broken.error.place();
-                let place = if place.is_empty() { &*file } else { &place };
-                output::message_line("error", Some(place), None, &broken.message());
-            }
-            if more_broken > 0 {
-                let message = format!("{more_broken} more settings give no model, all in the JSON");
-                output::message_line("error", Some(&file), None, &message);
-            }
-            let (said, left, of_which) = listed(findings);
-            for finding in said {
-                let level = if finding.kind.is_error() {
-                    "error"
-                } else {
-                    "warning"
-                };
-                let message = counted(finding);
-                output::message_line(level, Some(&file), Some(&finding.place), &message);
-            }
-            if left > 0 {
-                let message = format!("{left} more {of_which}s of parts, all in the JSON");
-                output::message_line(of_which, Some(&file), None, &message);
+            for said in said_of(broken, findings, true) {
+                let file = said.script.as_deref().unwrap_or(&file);
+                output::message_line(said.level, Some(file), Some(said.place), &said.message);
             }
             self.models.push(checked);
             return;
@@ -591,23 +576,14 @@ impl Report {
         }
         let level = if has_errors { "error" } else { "warning" };
         let mut block = format!("{level}: {}\n", shown(model));
-        let errors = error.iter().map(|e| line(&e.place(), e.message()));
-        let of_settings = broken.iter().take(MOST_LINES);
-        let of_settings = of_settings.map(|it| line(&it.error.place(), &it.message()));
-        let (said, left, of_which) = listed(findings);
-        let findings = said.into_iter().map(|f| line(&f.place, &counted(f)));
-        block.extend(errors.chain(of_settings));
-        if more_broken > 0 {
-            block.push_str(&format!(
-                "  … {more_broken} more settings give no model, all listed with --json\n"
-            ));
-        }
-        block.extend(findings);
-        if left > 0 {
-            block.push_str(&format!(
-                "  … {left} more {of_which}s of parts, all listed with --json\n"
-            ));
-        }
+        block.extend(error.iter().map(|e| line("", &e.place(), e.message())));
+        // The head says it for all the lines when they are of one level.
+        let has_both = has_errors && findings.iter().any(|it| !it.kind.is_error());
+        block.extend(said_of(broken, findings, false).iter().map(|said| {
+            let level = if has_both { said.level } else { "" };
+            let place = said.script.as_deref().unwrap_or(said.place);
+            line(level, place, &said.message)
+        }));
         if has_errors {
             self.out.write(&block);
         } else {
@@ -781,42 +757,100 @@ fn line_of_helpers(helpers: &[String]) -> Option<String> {
     ))
 }
 
-/// The findings that are said one by one, and how many of those of parts are left out, with the word for
-/// the worst of them: the variants of a model may have lost thousands, or give each a pattern alone, a
-/// script may give thousands of one name, a tool may have turned all of them over or stretched their
-/// pictures, each may share a plane with the next, a thousand may touch nothing, and a hand may have put as
-/// many in a wall, or in the way of a gate.
-fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
-    let mut parts = 0;
-    let mut of_which = "warning";
-    let said = findings.iter().filter(|finding| {
-        let of_part = [
-            FindingKind::PartGone,
-            FindingKind::PatternAlone,
-            FindingKind::SameName,
-            FindingKind::InsideOut,
-            FindingKind::FacesInConflict,
-            FindingKind::Stretched,
-            FindingKind::FlatUvs,
-            FindingKind::GoesThrough,
-            FindingKind::TouchesNothing,
-            FindingKind::InTheWay,
-            FindingKind::CannotBreak,
-        ];
-        let limit = finding.limit.as_ref();
-        let kind = limit.and_then(|limit| Kind::named(limit.name));
-        let is_of_part = kind.is_some_and(|kind| kind.is_of_pictures() || kind == Kind::Apart);
-        if !is_of_part && !of_part.contains(&finding.kind) {
-            return true;
+/// A line of what is said of a model.
+struct Said<'a> {
+    level: &'static str,
+    /// The line of the script that is wrong, which names the model too.
+    script: Option<String>,
+    place: &'a str,
+    message: String,
+}
+
+/// What is said of a model that is read, kind by kind: the settings that give none, then its findings, whose
+/// errors are first already. A few of each kind, with how many more there are: one that comes hundreds of times
+/// must not hide another. `json` is whether the document is asked for, which has them all.
+fn said_of<'a>(broken: &[Broken], findings: &'a [Finding], json: bool) -> Vec<Said<'a>> {
+    let kinds = by_kind(findings);
+    let counts = || iter::once(broken.len()).chain(kinds.iter().map(Vec::len));
+    // The model has its own line.
+    let fits = |most: &usize| {
+        let lines = counts().map(|count| count.min(most + 1));
+        lines.sum::<usize>() < MOST_LINES
+    };
+    // Each kind is seen, even when there are too many of them.
+    let most = (1..=MOST_OF_KIND).rev().find(fits).unwrap_or(1);
+    // Where only one more is left, it is said in place of its number.
+    let shown = |count: usize| if count > most + 1 { most } else { count };
+    let more = |level: &'static str, what: String| Said {
+        level,
+        script: None,
+        place: "",
+        message: match json {
+            true => format!("{what} (all in the JSON)"),
+            false => format!("… {what} (all listed with --json)"),
+        },
+    };
+
+    let mut said = Vec::new();
+    let first = shown(broken.len());
+    said.extend(broken[..first].iter().map(|it| Said {
+        level: "error",
+        script: Some(it.error.place()).filter(|place| !place.is_empty()),
+        place: "",
+        message: it.message(),
+    }));
+    if first < broken.len() {
+        let left = broken.len() - first;
+        said.push(more("error", format!("{left} more settings give no model")));
+    }
+    for kind in kinds {
+        let level = match kind[0].kind.is_error() {
+            true => "error",
+            false => "warning",
+        };
+        let first = shown(kind.len());
+        said.extend(kind[..first].iter().map(|finding| Said {
+            level,
+            script: None,
+            place: &finding.place,
+            message: counted(finding),
+        }));
+        if first < kind.len() {
+            said.push(more(level, more_of(kind[0], kind.len() - first)));
         }
-        parts += 1;
-        if parts > MOST_LINES && finding.kind.is_error() {
-            of_which = "error";
+    }
+    said
+}
+
+/// The findings by kind, in the order of the first of each. Each limit of the project is a kind of its own.
+fn by_kind(findings: &[Finding]) -> Vec<Vec<&Finding>> {
+    let mut kinds: Vec<Vec<&Finding>> = Vec::new();
+    let mut known = HashMap::new();
+    for finding in findings {
+        let limit = finding.limit.as_ref().map(|limit| limit.name);
+        let next = kinds.len();
+        let at = *known.entry((finding.kind, limit)).or_insert(next);
+        if at == next {
+            kinds.push(Vec::new());
         }
-        parts <= MOST_LINES
-    });
-    let said = said.collect();
-    (said, parts.saturating_sub(MOST_LINES), of_which)
+        kinds[at].push(finding);
+    }
+    kinds
+}
+
+/// That so many more are of the kind of this one.
+fn more_of(finding: &Finding, left: usize) -> String {
+    let limit = finding.limit.as_ref();
+    let limit = limit.and_then(|limit| Kind::named(limit.name));
+    let several = limit.and_then(|limit| limit.of_several(left));
+    if let Some(several) = several.or_else(|| finding.kind.of_several(left)) {
+        // Its number comes first.
+        return several.replacen(' ', " more ", 1);
+    }
+    // Each of them says something else: they share the word that the JSON has for them.
+    let word = serde_json::to_value(finding.kind).unwrap_or_default();
+    let word = word.as_str().unwrap_or_default();
+    format!("{left} more of the kind {word}")
 }
 
 /// Whether all there is to say is that the file is an animation.
@@ -831,9 +865,11 @@ pub fn only_an_animation(findings: &[Finding]) -> bool {
             .all(|f| f.kind == FindingKind::AnimationOnly || of_it(f))
 }
 
-fn line(place: &str, message: &str) -> String {
-    match place {
-        "" => format!("  {}\n", shown(message)),
-        place => format!("  {}: {}\n", shown(place), shown(message)),
+/// `level` is empty where the head of the model says it.
+fn line(level: &str, place: &str, message: &str) -> String {
+    let mut line = String::from("  ");
+    for part in [level, place].into_iter().filter(|part| !part.is_empty()) {
+        line.push_str(&format!("{}: ", shown(part)));
     }
+    format!("{line}{}\n", shown(message))
 }
