@@ -1081,7 +1081,8 @@ impl Loaded {
         held.expect("only taken when it is dropped")
     }
 
-    fn made_of(&self) -> &MadeOf {
+    /// What the parts of the model of a script came from.
+    pub fn made_of(&self) -> &MadeOf {
         &self.held().1
     }
 

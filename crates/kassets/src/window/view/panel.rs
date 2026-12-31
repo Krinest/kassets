@@ -1093,6 +1093,7 @@ impl ModelView {
             drawn.extend(self.by_hand_section(cx));
         } else {
             drawn.extend(self.place_section(window, cx));
+            drawn.extend(self.repeat_section(cx));
             if let Some(placed) = self.panel.said.placed.clone() {
                 drawn.extend(self.placed_section(&placed, window, cx));
             }

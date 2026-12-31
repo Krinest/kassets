@@ -26,6 +26,8 @@ const NEAR_FOOT: f32 = 120.0;
 pub enum Section {
     /// Where the piece that is chosen is, by hand.
     Place,
+    /// More of it, in a line.
+    Repeat,
     /// Those of the script, for the whole model.
     Settings,
     /// Those that the occurrences that are chosen were made with. Those of one alone are tried there.
@@ -49,6 +51,7 @@ impl Section {
     pub fn key(self) -> &'static str {
         match self {
             Section::Place => "place",
+            Section::Repeat => "repeat",
             Section::Settings => "settings",
             Section::Placed | Section::PlacedVariant => "placed",
             Section::Animations => "animations",
@@ -62,6 +65,7 @@ impl Section {
     fn title(self) -> &'static str {
         match self {
             Section::Place => "Place",
+            Section::Repeat => "Repeat",
             Section::Settings | Section::Placed => "Settings",
             Section::PlacedVariant => "Variant",
             Section::Animations => "Animations",

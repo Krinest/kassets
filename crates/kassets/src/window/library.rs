@@ -23,6 +23,7 @@ mod listing;
 mod looks;
 mod pixels;
 mod placing;
+mod putting;
 mod recent;
 mod references;
 mod retrying;
@@ -86,6 +87,7 @@ use self::kept::Kept;
 use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
+use self::putting::Putting;
 use self::recent::Recent;
 use self::references::Referring;
 use self::retrying::Retrying;
@@ -107,8 +109,8 @@ use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
     AboutLook, Ask, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, NoteMotions, OnLimits,
-    OnReference, OnSizes, OnView, OpenPlaced, OpenSource, Resize, Retry, RunScripts, Save, StopRun,
-    TakeBack, Trouble, WriteSettings, size_keys,
+    OnReference, OnSizes, OnView, OpenPlaced, OpenSource, PutDown, Resize, Retry, RunScripts, Save,
+    StopRun, TakeBack, Trouble, WriteSettings, size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -188,6 +190,7 @@ pub struct Library {
     scaling: Scaling,
     /// What the model is compared with.
     guests: Guests,
+    putting: Putting,
     /// The files made from the script that is looked at.
     exporting: Exporting,
     /// What the project gives an engine.
@@ -237,6 +240,7 @@ pub struct Library {
     _source: Subscription,
     _placed: Subscription,
     _guests: Subscription,
+    _putting: Subscription,
     _active: Subscription,
     _changed: Subscription,
     _sized: Subscription,
@@ -488,6 +492,9 @@ impl Library {
         let guests = cx.subscribe(&view, |this, _, asked: &Ask, cx| {
             this.guest_asked(asked, cx);
         });
+        let putting = cx.subscribe(&view, |this, _, asked: &PutDown, cx| {
+            this.put_asked(asked, cx);
+        });
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
@@ -542,6 +549,7 @@ impl Library {
             sizing: Sizing::new(cx),
             scaling: Scaling::default(),
             guests: Guests::default(),
+            putting: Putting::default(),
             exporting: Exporting::new(window, cx),
             engine: ForEngine::default(),
             starting: Starting::new(window, cx),
@@ -580,6 +588,7 @@ impl Library {
             _source: source,
             _placed: placed,
             _guests: guests,
+            _putting: putting,
             _active: active,
             _changed: changed,
             _sized: sized,
@@ -707,6 +716,7 @@ impl Library {
         self.pixels = pixels::Reading::default();
         self.scaling.leave();
         self.guests.leave();
+        self.putting.leave();
         self.exporting.leave();
         self.engine.leave();
         self.starting.leave();
@@ -1354,6 +1364,7 @@ impl Library {
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
         self.offer_guests(cx);
+        self.offer_to_put(cx);
         self.tell_adrift(cx);
         let is_there = is_library || share > 0.0;
         let column = (is_there && !is_engine).then(|| match self.is_checking() {

@@ -69,7 +69,8 @@ use super::trials::Trials;
 use super::variants::Of;
 use crate::output::message_line;
 use alone::Lonely;
-use by_hand::{ByHand, Ring};
+use by_hand::{ByHand, Guides, Ring};
+pub use by_hand::{Found, PutDown};
 use changing::Changing;
 use choosing::Choosing;
 use eyes::Eyeing;
@@ -138,6 +139,9 @@ const LEAST_WORDS: f32 = 240.0;
 
 /// Gives the device that draws the windows now.
 pub type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
+
+/// What is over the picture, laid out before it is painted.
+type Laid = (Vec<Overlay>, Option<Marks>, Option<Ring>, Option<Guides>);
 
 /// The user wants the model that is not shown to be read again.
 pub struct Retry;
@@ -1060,8 +1064,9 @@ impl ModelView {
         if is_brush && self.press_brush(event.position, held.alt, cx) {
             return cx.notify();
         }
-        // Beside the pieces, it is for the camera.
-        if is_brush && self.press_piece(event.position, cx) {
+        // Beside the pieces, it is for the camera, or for the light with Ctrl.
+        let is_for_a_piece = event.button == MouseButton::Left && !held.shift;
+        if is_for_a_piece && self.press_piece(event.position, held.control, cx) {
             return cx.notify();
         }
         if !self.press_reference(event.button, event.position) {
@@ -1155,7 +1160,7 @@ impl ModelView {
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Vec<Overlay>, Option<Marks>, Option<Ring>) {
+    ) -> Laid {
         // What the panel holds was laid out by the height the picture had.
         let is_as_high = bounds.size.height == self.hand.picture.size.height;
         if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
@@ -1220,7 +1225,8 @@ impl ModelView {
         });
         let marks = self.lay_marks(bounds, window, cx);
         let ring = self.lay_ring(bounds, window);
-        (overlay.unwrap_or_default(), marks, ring)
+        let guides = self.lay_guides(bounds, window, cx);
+        (overlay.unwrap_or_default(), marks, ring, guides)
     }
 
     /// Shows the picture, drawn first if it is not the one that is there.
@@ -1437,7 +1443,7 @@ impl Render for ModelView {
         let compare = self.compare_button(cx);
         let extras = Extras {
             eyes: self.eyes_in_bar(),
-            place: self.place_button(cx),
+            place: self.place_button(window, cx),
             keep: self.eye_keep(window, cx),
             asked: self.eye_name(cx),
             before,
@@ -1461,8 +1467,8 @@ impl Render for ModelView {
         };
         let picture = canvas(prepare, {
             let view = view.clone();
-            move |bounds, laid: (Vec<Overlay>, Option<Marks>, Option<Ring>), window, cx| {
-                let (overlays, marks, ring) = laid;
+            move |bounds, laid: Laid, window, cx| {
+                let (overlays, marks, ring, guides) = laid;
                 view.update(cx, |this, cx| {
                     this.paint(bounds, window, cx);
                     this.wait_for_layers(window, cx);
@@ -1480,6 +1486,9 @@ impl Render for ModelView {
                 }
                 if let Some(ring) = ring {
                     ring.paint(bounds, window);
+                }
+                if let Some(guides) = guides {
+                    guides.paint(bounds, window, cx);
                 }
                 end_gestures(view.clone(), window);
                 if is_held {
@@ -1632,6 +1641,9 @@ impl Render for ModelView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_key_up(cx.listener(Self::key_up))
+            .on_modifiers_changed(cx.listener(|view, _, window, cx| {
+                view.turn_free(window.mouse_position(), window.modifiers().alt, cx);
+            }))
             .child(picture)
             .child(bar(
                 &view,

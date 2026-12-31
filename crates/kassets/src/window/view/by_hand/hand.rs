@@ -1,23 +1,27 @@
 //! What a hand does in the mode `Place`: it drags a piece, turns it by its ring, pushes it with the keys,
-//! takes it away or gives it back to its script. What it says is written once it lets go.
+//! takes it away or gives it back to its script. What stands on a piece that is moved goes with it, and one that is dragged
+//! lines up with what is near. What the hand says is written once it lets go.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_design_system::{Toast, toast};
-use gpui_kit::{Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point};
+use gpui_kit::{Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString};
+use kassets_core::by_hand::carrying::Load;
+use kassets_core::by_hand::lining::{Line, Near};
 use kassets_core::by_hand::sliding::{Slide, Trees};
-use kassets_core::by_hand::standing::Placer;
-use kassets_core::by_hand::writing::{Gesture, to_millimetre, written};
+use kassets_core::by_hand::standing::{Placer, Puts};
+use kassets_core::by_hand::writing::{Gesture, to_millimetre, written_all};
 use kassets_core::by_hand::{Piece, read};
 use kassets_core::glam::Vec3;
 use kassets_script::Fixed;
 
 use super::super::{ModelView, moment};
-use super::{Stood, name_of, stood, turned, with_piece};
+use super::beside::{Along, bounds_of};
+use super::{Stood, does, name_of, stood, turn_said, turned, with_piece};
 use crate::window::choice::How;
-use crate::window::controls::STILL;
+use crate::window::controls::{Click, STILL};
 use crate::window::parts::last_step;
 
 /// How far an arrow pushes a piece, in metres, and with Alt.
@@ -27,8 +31,17 @@ const NUDGE: f32 = 0.01;
 const RING: f64 = 5.0;
 const TURN: f64 = 15.0;
 
+/// How far from the others a piece that comes is first taken, in metres.
+const AWAY: f32 = 1.0;
+
 /// While the shapes of the model are looked at, or the places are read.
-const COMING: &str = "The pieces are being made ready.";
+pub(super) const COMING: &str = "The pieces are being made ready.";
+
+/// The words of `ka place`.
+const TOO_MUCH: &str =
+    "there is too much to look at to know what stands on it: nothing else is moved";
+const TOO_MUCH_LEFT: &str =
+    "there is too much to look at to know what stood on it, and may now hang over nothing";
 
 /// A piece under the hand.
 pub struct Held {
@@ -37,17 +50,25 @@ pub struct Held {
     /// Where it was taken, in the window. It is only chosen until the pointer is far enough.
     from: Point<Pixels>,
     pub(super) is_far: bool,
+    /// It is one more, which follows the pointer without a button until a click puts it down.
+    pub(super) is_new: bool,
     by: By,
+    /// What goes with it. None when it was taken alone.
+    load: Option<Load>,
+    /// What it was, with Ctrl, if it is let go where it was taken.
+    click: Option<Click>,
+    /// What it is lined up with, as long as it is dragged.
+    pub(super) lines: [Option<Line>; 2],
     /// All the pieces before it was taken, and with it where it is now.
     before: Arc<[Piece]>,
     pub(super) pieces: Arc<[Piece]>,
     start: Stood,
-    now: Stood,
+    pub(super) now: Stood,
 }
 
 /// What it is held by.
 enum By {
-    Itself(Box<Slide>),
+    Itself(Box<Sliding>),
     /// Its ring, whose middle is there. In a mirror, it turns the other way.
     Ring {
         middle: Vec3,
@@ -55,10 +76,28 @@ enum By {
     },
 }
 
+struct Sliding {
+    slide: Slide,
+    /// What is around it, which does not move meanwhile.
+    near: Option<Near>,
+}
+
 impl Held {
-    fn follow(&mut self, line: (Vec3, Vec3)) {
+    /// The pointer is on this line of sight. The piece lines up with what is not farther than `within`, in
+    /// metres, and with nothing when that is None.
+    fn follow(&mut self, line: (Vec3, Vec3), within: Option<f64>) {
         match &mut self.by {
-            By::Itself(slide) => self.now.0 = slide.follow(line),
+            By::Itself(sliding) => {
+                let at = sliding.slide.follow(line);
+                let near = sliding.near.as_ref().zip(within);
+                let lined = near.map(|(near, within)| near.line_up(at, within));
+                let lined = lined.filter(|it| it.lines.iter().any(Option::is_some));
+                (self.now.0, self.lines) = match lined {
+                    // What is under it there may be higher, or lower.
+                    Some(lined) => (sliding.slide.settle(lined.at), lined.lines),
+                    None => (at, [None, None]),
+                };
+            }
             By::Ring {
                 middle,
                 is_mirrored,
@@ -70,8 +109,77 @@ impl Held {
                 self.now.1 = turned(if *is_mirrored { -turn } else { turn });
             }
         }
-        self.pieces = with_piece(self.before.to_vec(), &self.key, self.now).into();
+        let pieces = with_piece(self.before.to_vec(), &self.key, self.now);
+        self.pieces = match &self.load {
+            Some(load) => load.pieces(self.now.0, self.now.1, &pieces).into(),
+            None => pieces.into(),
+        };
     }
+}
+
+/// Where a gesture that is written at once starts: what a key does as long as it is held, or a number that is
+/// stepped through, is counted from there.
+pub struct Going {
+    key: String,
+    start: Stood,
+    pieces: Arc<[Piece]>,
+    load: Load,
+    /// The text of the places then, and the one that the gesture led to.
+    from: Arc<str>,
+    to: Arc<str>,
+}
+
+/// What the text is to say once a piece goes from `start` to `now`: of itself, then of what goes with it.
+/// `pieces` are those of the start.
+fn gestures(
+    placer: &Placer,
+    (part, key): (usize, &str),
+    (start, now): (Stood, Stood),
+    pieces: &[Piece],
+    load: Option<&Load>,
+) -> Vec<(String, Gesture)> {
+    let given = placer.before(part).filter(|before| !before.is_added);
+    let given = given.map(|before| to_millimetre(before.place.at()));
+    let there = to_millimetre(now.0);
+    let at = (there != to_millimetre(start.0)).then_some(there);
+    let turn = (now.1 != start.1).then_some(now.1);
+    if at.is_none() && turn.is_none() {
+        return Vec::new();
+    }
+    // Back where its script puts it, and as turned, nothing is said of a piece any more.
+    let own = match given == Some(there) && now.1 == 0.0 {
+        true => Gesture::Leaves,
+        false => Gesture::Moves {
+            at,
+            turn,
+            was: at.and(given),
+        },
+    };
+    let others = load.map(|load| load.follow(now.0, now.1));
+    let others = others.into_iter().flatten().map(|(key, gesture)| {
+        let before = turn_said(does(pieces, &key));
+        let is_home = matches!(gesture, Gesture::Moves { at, turn, was }
+            if at.is_some() && at == was && turn.unwrap_or(before) == 0.0);
+        (key, if is_home { Gesture::Leaves } else { gesture })
+    });
+    [(key.to_owned(), own)].into_iter().chain(others).collect()
+}
+
+/// What stood on a piece that is not there any more, in the words of `ka place`.
+fn left_over(load: &Load) -> Option<String> {
+    if load.is_cut() {
+        return Some(TOO_MUCH_LEFT.to_owned());
+    }
+    let names: Vec<SharedString> = load.keys().map(last_step).collect();
+    Some(match &names[..] {
+        [] => return None,
+        [one] => format!("{one} stood on it, and now hangs over nothing"),
+        [one, other] => format!("{one} and {other} stood on it, and now hang over nothing"),
+        [one, others @ ..] => format!(
+            "{one} and {} others stood on it, and now hang over nothing",
+            others.len()
+        ),
+    })
 }
 
 /// The turn around the vertical, in degrees, that has its handle where a line meets the ring.
@@ -86,31 +194,36 @@ fn turn_at((eye, way): (Vec3, Vec3), middle: Vec3) -> Option<f64> {
 
 impl ModelView {
     /// A press of the left button in the mode. Whether it is for a piece: beside them, it is for the camera.
+    /// With Ctrl, a drag takes the piece alone, and a click chooses it with the others.
     pub(in crate::window::view) fn press_piece(
         &mut self,
         at: Point<Pixels>,
+        is_alone: bool,
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.is_placing() {
             return false;
+        }
+        if self.by_hand.new.is_some() {
+            return !is_alone && self.press_new(at, cx);
         }
         self.by_hand.told.hush();
         let (Some(line), Some(placer)) = (self.line_under(at), self.placer()) else {
             return false;
         };
         let is_ring = self.by_hand.grip.is_at(at);
+        let Some(trees) = self.trees() else {
+            self.say_by_hand(COMING, Some(at), cx);
+            return true;
+        };
         let piece = if is_ring {
             self.chosen_piece()
         } else {
-            let Some(trees) = self.trees() else {
-                self.say_by_hand(COMING, Some(at), cx);
-                return true;
-            };
             let Some(part) = self.part_under(&trees, line) else {
                 return false;
             };
             let piece = self.piece_around(&placer, part);
-            if piece.is_none() {
+            if piece.is_none() && !is_alone {
                 // A yard may fill the picture: the camera turns all the same.
                 let why = self.why_fixed(&placer, part);
                 self.say_by_hand(why, Some(at), cx);
@@ -121,6 +234,9 @@ impl ModelView {
             return false;
         };
         if self.is_stale() {
+            if is_alone {
+                return false;
+            }
             let why = self.why_stale();
             self.say_by_hand(why, Some(at), cx);
             return true;
@@ -130,26 +246,36 @@ impl ModelView {
         self.stop_playing(cx);
         self.stop_motion(cx);
         // The panel would slide the picture from under the pointer as it comes: it waits for the hand.
-        if self.has_panel() {
+        if self.has_panel() && !is_alone {
             self.choose_piece(&key, cx);
         }
-        let Some(held) = self.taken_piece(&placer, (part, key), (at, line), is_ring) else {
+        let how = (is_ring, is_alone);
+        let Some(held) = self.taken_piece((&trees, &placer), (part, key), (at, line), how) else {
+            // Its places wait for the script, which runs.
+            self.say_by_hand(COMING, Some(at), cx);
             return true;
         };
+        if held.load.as_ref().is_some_and(Load::is_cut) {
+            self.say_by_hand(TOO_MUCH, Some(at), cx);
+        }
         self.by_hand.glide = None;
         self.by_hand.held = Some(held);
         true
     }
 
     fn taken_piece(
-        &mut self,
-        placer: &Placer,
+        &self,
+        (trees, placer): (&Arc<Trees>, &Placer),
         (part, key): (usize, String),
         (from, line): (Point<Pixels>, (Vec3, Vec3)),
-        is_ring: bool,
+        (is_ring, is_alone): (bool, bool),
     ) -> Option<Held> {
         let before = self.by_hand.there.clone()?;
         let start = stood(placer, &before, &key)?;
+        let puts = placer.put(&before).ok()?;
+        let said = (&before[..], &puts);
+        let load = Load::new(trees, placer, said, &key)?;
+        let goes = Some(&load).filter(|_| !is_alone);
         let by = if is_ring {
             let back = placer.way_back(part)?;
             By::Ring {
@@ -157,18 +283,69 @@ impl ModelView {
                 is_mirrored: back.determinant() < 0.0,
             }
         } else {
-            let puts = placer.put(&before).ok()?;
-            let said = (&before[..], &puts);
-            let slide = Slide::new(self.trees()?, placer, said, &key, line, None)?;
-            By::Itself(Box::new(slide))
+            let slide = Slide::new(trees.clone(), placer, said, &key, line, goes)?;
+            let near = Near::new(trees, placer, said, &key, &load);
+            By::Itself(Box::new(Sliding { slide, near }))
         };
+        let click = is_alone.then_some(Click {
+            at: from,
+            how: How::Also,
+            is_double: false,
+        });
         Some(Held {
             key,
             part,
             from,
             is_far: false,
+            is_new: false,
             by,
+            load: Some(load).filter(|_| !is_alone),
+            click,
+            lines: [None, None],
             pieces: before.clone(),
+            before,
+            start,
+            now: start,
+        })
+    }
+
+    /// One more piece, as its script just made it, among `before`: it is taken by the middle of its foot, for
+    /// that to be under the pointer. None when it is not there, or shows nothing.
+    pub(super) fn taken_new(
+        &self,
+        (trees, placer): (&Arc<Trees>, &Placer),
+        key: &str,
+        before: Arc<[Piece]>,
+    ) -> Option<Held> {
+        let (part, at) = placer.at(key, &before)?;
+        let shown = self.shown.as_ref()?;
+        let own = bounds_of(&shown.read.as_ref()?.model, &Puts::default(), part)?;
+        let all = (*shown.ready).as_ref().bounds?;
+        // It is taken on the ground, away from all the others, where nothing is under it nor on it.
+        let away = Vec3::new(all.max.x - own.min.x + AWAY, all.min.y - own.min.y, 0.0);
+        let way = placer.way_back(part)? * away.as_dvec3();
+        let far = [at[0] + way.x, at[1] + way.y, at[2] + way.z];
+        let aside = with_piece(before.to_vec(), key, (far, 0.0));
+        let puts = placer.put(&aside).ok()?;
+        let said = (&aside[..], &puts);
+        let foot = ((own.min + own.max) / 2.0).with_y(own.min.y) + away;
+        let mut slide = Slide::new(trees.clone(), placer, said, key, (foot, Vec3::NEG_Y), None)?;
+        let load = Load::new(trees, placer, said, key)?;
+        let near = Near::new(trees, placer, said, key, &load);
+        // Then it comes back among them: a pointer that is low only pushes it aside from there.
+        let over = ((all.min + all.max) / 2.0).with_y(all.max.y + AWAY);
+        let start = (slide.follow((over, Vec3::NEG_Y)), 0.0);
+        Some(Held {
+            key: key.to_owned(),
+            part,
+            from: Point::default(),
+            is_far: true,
+            is_new: true,
+            by: By::Itself(Box::new(Sliding { slide, near })),
+            load: None,
+            click: None,
+            lines: [None, None],
+            pieces: with_piece(before.to_vec(), key, start).into(),
             before,
             start,
             now: start,
@@ -181,42 +358,83 @@ impl ModelView {
         event: &MouseMoveEvent,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.is_new_held() {
+            // A button that is held is for the camera.
+            let is_led = event.pressed_button.is_none();
+            let is_led = is_led && self.hand.picture.contains(&event.position);
+            return is_led && self.lead_piece(event.position, event.modifiers.alt);
+        }
         if event.pressed_button != Some(MouseButton::Left) {
             // It was released where the window could not know.
             return self.let_piece_go(cx);
         }
-        let line = self.line_under(event.position);
+        self.lead_piece(event.position, event.modifiers.alt)
+    }
+
+    /// Brings the piece that is held where the pointer is. It lines up with nothing when it `is_free`. Whether
+    /// there is one.
+    pub(super) fn lead_piece(&mut self, at: Point<Pixels>, is_free: bool) -> bool {
+        let line = self.line_under(at);
+        let part = self.by_hand.held.as_ref().map(|held| held.part);
+        let within = part.filter(|_| !is_free);
+        let within = within.and_then(|part| self.near_enough(part));
         let Some(held) = &mut self.by_hand.held else {
             return false;
         };
-        let moved = event.position - held.from;
+        let moved = at - held.from;
         held.is_far |= f32::from(moved.x).hypot(f32::from(moved.y)) >= STILL;
         if let Some(line) = line.filter(|_| held.is_far) {
-            held.follow(line);
+            held.follow(line, within);
         }
         true
     }
 
+    fn is_new_held(&self) -> bool {
+        self.by_hand.held.as_ref().is_some_and(|held| held.is_new)
+    }
+
+    /// Alt is held, or no longer: the piece that is dragged is lined up, or not, without a move of the
+    /// pointer.
+    pub(in crate::window::view) fn turn_free(
+        &mut self,
+        at: Point<Pixels>,
+        is_free: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.lead_piece(at, is_free) {
+            cx.notify();
+        }
+    }
+
     /// The hand lets a piece go: what it did is written, and is one step. Whether there was one.
     pub(in crate::window::view) fn let_piece_go(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(held) = self.by_hand.held.take() else {
+        // One that no button holds stays under the pointer.
+        let Some(held) = self.by_hand.held.take_if(|held| !held.is_new) else {
             return false;
         };
+        cx.notify();
+        if let Some(click) = held.click.filter(|_| !held.is_far) {
+            self.click = Some(click);
+            return true;
+        }
         self.by_hand.there = Some(held.pieces);
-        if held.now != held.start {
-            let to = match held.by {
-                By::Itself(_) => (Some(held.now.0), None),
-                By::Ring { .. } => (None, Some(held.now.1)),
-            };
-            self.place_piece((held.part, &held.key), to, false, cx);
+        if let Some(placer) = self.placer() {
+            let piece = (held.part, &*held.key);
+            let ways = (held.start, held.now);
+            let done = gestures(&placer, piece, ways, &held.before, held.load.as_ref());
+            if !done.is_empty() {
+                self.write_gestures(&done, None, false, cx);
+            }
         }
         self.choose_piece(&held.key, cx);
-        cx.notify();
         true
     }
 
     /// The piece that is held is where it was. Whether there was one.
     pub(in crate::window::view) fn give_piece_back(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.give_up_new(cx) {
+            return true;
+        }
         let Some(held) = self.by_hand.held.take() else {
             return false;
         };
@@ -232,6 +450,7 @@ impl ModelView {
         at: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
+        self.by_hand.pointer = Some(at);
         let is_over = self.is_placing() && !self.is_piece_held() && self.is_on_piece(at);
         if is_over != self.by_hand.is_over {
             self.by_hand.is_over = is_over;
@@ -299,7 +518,7 @@ impl ModelView {
         self.piece_around(&placer, part)
     }
 
-    fn choose_piece(&mut self, key: &str, cx: &mut Context<Self>) {
+    pub(super) fn choose_piece(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(row) = self.parts.tree().piece(key) else {
             return;
         };
@@ -316,7 +535,7 @@ impl ModelView {
         name_of(Path::new(file.as_deref().unwrap_or_default()))
     }
 
-    fn why_stale(&self) -> String {
+    pub(super) fn why_stale(&self) -> String {
         let script = self.script_name();
         format!("{script} does not run: its pieces can be moved once it does")
     }
@@ -380,6 +599,10 @@ impl ModelView {
     ) -> bool {
         let pressed = &event.keystroke;
         let held = pressed.modifiers;
+        let is_control = held.control && !(held.alt || held.shift || held.platform);
+        if is_control && pressed.key == "d" {
+            return self.repeat_once(event.is_held, cx);
+        }
         if held.control || held.shift || held.platform || held.function {
             return false;
         }
@@ -399,6 +622,9 @@ impl ModelView {
             }
             return true;
         }
+        if key == "enter" && !held.alt && self.put_in_the_middle(cx) {
+            return true;
+        }
         let is_known = matches!(
             key,
             "left" | "right" | "up" | "down" | "pageup" | "pagedown" | "r" | "delete"
@@ -406,6 +632,9 @@ impl ModelView {
         // With nothing chosen, the arrows are for the camera.
         if !is_known || self.chosen_part_alone().is_none() {
             return false;
+        }
+        if self.by_hand.new.is_some() {
+            return true;
         }
         self.by_hand.told.hush();
         if self.is_piece_held() {
@@ -434,6 +663,18 @@ impl ModelView {
         true
     }
 
+    /// Ctrl D: one more beside the piece that is chosen, against it. Whether the key was one of the mode.
+    fn repeat_once(&mut self, is_held: bool, cx: &mut Context<Self>) -> bool {
+        if !self.is_placing() || self.chosen_part_alone().is_none() {
+            return false;
+        }
+        let is_busy = is_held || self.is_piece_held() || self.by_hand.new.is_some();
+        if !is_busy && self.piece_to_move(cx).is_some() {
+            self.repeat((1, 0.0), Along::X, cx);
+        }
+        true
+    }
+
     /// The way of a key in the model: that of its axes that is the nearest to what is seen.
     fn way_of(&self, key: &str) -> Vec3 {
         let [right, ..] = self.pose.seen(self.now).0.axes();
@@ -458,8 +699,50 @@ impl ModelView {
         Some(to_millimetre([x + by.x, y + by.y, z + by.z]))
     }
 
-    /// Writes where a piece is, or how it is turned: what is None stays. Back where its script puts it, and as
-    /// turned, nothing is said of it any more.
+    /// Where a gesture that is written at once starts. One that `goes_on` keeps the start it had, unless
+    /// something else was done meanwhile. None while a piece cannot be moved, which is said.
+    fn starts(
+        &mut self,
+        key: &str,
+        (from, goes_on): (Arc<str>, bool),
+        cx: &mut Context<Self>,
+    ) -> Option<Going> {
+        let going = self.by_hand.going.take();
+        let going = going.filter(|it| goes_on && it.key == key && it.to == from);
+        if going.is_some() {
+            return going;
+        }
+        let load = self.load_of(key);
+        let start = self.by_hand.there.clone().and_then(|pieces| {
+            let start = stood(&*self.placer()?, &pieces, key)?;
+            Some((pieces, start))
+        });
+        let (Some(load), Some((pieces, start))) = (load, start) else {
+            self.say_by_hand(COMING, None, cx);
+            return None;
+        };
+        if load.is_cut() {
+            self.say_by_hand(TOO_MUCH, None, cx);
+        }
+        Some(Going {
+            key: key.to_owned(),
+            start,
+            pieces,
+            load,
+            to: from.clone(),
+            from,
+        })
+    }
+
+    /// What stands on a piece now. None while its trees are made, or while the script runs for its places.
+    fn load_of(&mut self, key: &str) -> Option<Load> {
+        let (trees, placer) = (self.trees()?, self.placer()?);
+        let there = self.by_hand.there.clone()?;
+        let puts: Puts = placer.put(&there).ok()?;
+        Load::new(&trees, &placer, (&there[..], &puts), key)
+    }
+
+    /// Writes where a piece is, or how it is turned, with what stands on it: what is None stays.
     pub(super) fn place_piece(
         &mut self,
         (part, key): (usize, &str),
@@ -467,54 +750,92 @@ impl ModelView {
         goes_on: bool,
         cx: &mut Context<Self>,
     ) {
-        let (Some(placer), Some(there)) = (self.placer(), self.by_hand.there.clone()) else {
+        let Some((_, from)) = self.text_to_write(cx) else {
             return;
         };
-        let (Some(before), Some(now)) = (placer.before(part), stood(&placer, &there, key)) else {
+        let Some(mut going) = self.starts(key, (from, goes_on), cx) else {
             return;
         };
-        let given = (!before.is_added).then(|| to_millimetre(before.place.at()));
-        let is_there = Some(to_millimetre(at.unwrap_or(now.0))) == given;
-        let gesture = match is_there && turn.unwrap_or(now.1) == 0.0 {
-            true => Gesture::Leaves,
-            false => Gesture::Moves {
-                at,
-                turn,
-                was: at.and(given),
-            },
-        };
-        self.gesture(key, &gesture, goes_on, cx);
+        let Some(placer) = self.placer() else { return };
+        let now = (at.unwrap_or(going.start.0), turn.unwrap_or(going.start.1));
+        let ways = (going.start, now);
+        let load = Some(&going.load);
+        let done = gestures(&placer, (part, key), ways, &going.pieces, load);
+        if let Some(to) = self.write_gestures(&done, Some(&going.from), goes_on, cx) {
+            going.to = to;
+            self.by_hand.going = Some(going);
+        }
     }
 
-    /// Takes a piece away: one of the script is said to be gone, and one that a hand put down is not said any
-    /// more.
+    /// Takes a piece away, alone: one of the script is said to be gone, and one that a hand put down is not
+    /// said any more.
     pub(super) fn take_piece_away(&mut self, (part, key): (usize, &str), cx: &mut Context<Self>) {
         let before = self.placer().and_then(|placer| placer.before(part));
         let gesture = match before.is_some_and(|before| before.is_added) {
             true => Gesture::Leaves,
             false => Gesture::TakesAway,
         };
-        self.gesture(key, &gesture, false, cx);
+        self.gesture_alone(key, gesture, cx);
     }
 
     /// `As the script says`, for one piece.
     pub(super) fn leave_piece(&mut self, key: &str, cx: &mut Context<Self>) {
-        self.gesture(key, &Gesture::Leaves, false, cx);
+        self.gesture_alone(key, Gesture::Leaves, cx);
     }
 
-    /// Writes what a hand did in the text of the places, as `ka place` does. It is one step of the history,
-    /// or more of the last one when it `goes_on`.
-    fn gesture(&mut self, key: &str, gesture: &Gesture, goes_on: bool, cx: &mut Context<Self>) {
-        let file = self.places_file();
-        let was = file.as_ref().and_then(|file| self.text_of(file).cloned());
-        let (Some(file), Some(was)) = (file, was) else {
-            return self.say_by_hand(COMING, None, cx);
+    /// What is done with a piece that leaves what stands on it where it is: the picture then says it.
+    fn gesture_alone(&mut self, key: &str, gesture: Gesture, cx: &mut Context<Self>) {
+        let left = self.load_of(key).and_then(|load| left_over(&load));
+        let is_moved = gesture == Gesture::TakesAway || self.is_elsewhere(key);
+        self.write_gestures(&[(key.to_owned(), gesture)], None, false, cx);
+        if let Some(left) = left.filter(|_| is_moved) {
+            self.say_by_hand(left, None, cx);
+        }
+    }
+
+    /// Whether a piece would leave its place if nothing was said of it any more. One that a hand put down
+    /// would.
+    fn is_elsewhere(&mut self, key: &str) -> bool {
+        let (Some(placer), Some(there)) = (self.placer(), self.by_hand.there.clone()) else {
+            return false;
         };
-        let text = match written(&was, key, gesture) {
+        let now = placer.at(key, &there);
+        now.is_some_and(|(part, at)| {
+            let given = placer.before(part).filter(|before| !before.is_added);
+            given.is_none_or(|before| to_millimetre(before.place.at()) != to_millimetre(at))
+        })
+    }
+
+    /// The file of the places, and the text that stands for it. None while it is not read, which is said.
+    fn text_to_write(&mut self, cx: &mut Context<Self>) -> Option<(PathBuf, Arc<str>)> {
+        let file = self.places_file();
+        let known = file.and_then(|file| {
+            let text = self.text_of(&file)?.clone();
+            Some((file, text))
+        });
+        if known.is_none() {
+            self.say_by_hand(COMING, None, cx);
+        }
+        known
+    }
+
+    /// Writes what a hand did in the text of the places, as `ka place` does: in the one that is there, or in
+    /// that `from` which the gesture started. All of it is one step of the history, or more of the last one
+    /// when it `goes_on`. The text that is then there, or None when nothing could be written, which is said.
+    pub(super) fn write_gestures(
+        &mut self,
+        gestures: &[(String, Gesture)],
+        from: Option<&Arc<str>>,
+        goes_on: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<str>> {
+        let (file, was) = self.text_to_write(cx)?;
+        let text = match written_all(from.unwrap_or(&was), gestures) {
             Ok(text) => text,
             Err(why) => {
                 let name = name_of(&file);
-                return self.say_by_hand(format!("{name}: {why}"), None, cx);
+                self.say_by_hand(format!("{name}: {why}"), None, cx);
+                return None;
             }
         };
         // A file that would say nothing is not to be made.
@@ -524,14 +845,21 @@ impl ModelView {
             true => Arc::default(),
             false => text.into(),
         };
-        if text == was {
-            return;
+        if text != was {
+            if self.places_text().is_none() {
+                self.say_others(&was, &name_of(&file), cx);
+            }
+            self.trials.place(&was, &text, goes_on);
+            self.write_places(&text, cx);
         }
-        if self.places_text().is_none() {
-            self.say_others(&was, &name_of(&file), cx);
+        Some(text)
+    }
+
+    /// The same, for a gesture that the script ran for before it was written.
+    pub(super) fn say_others_there(&mut self, cx: &mut Context<Self>) {
+        if let Some((file, text)) = self.text_to_write(cx) {
+            self.say_others(&text, &name_of(&file), cx);
         }
-        self.trials.place(&was, &text, goes_on);
-        self.write_places(&text, cx);
     }
 
     /// The script did not ask for its places, and the file had some: they are put on with the first gesture.

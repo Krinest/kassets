@@ -113,6 +113,7 @@ impl Library {
     pub fn woken(&mut self, cx: &mut Context<Self>) {
         self.answered(cx);
         self.guest_answered(cx);
+        self.new_answered(cx);
         self.hear_checks(cx);
         self.hear_engine(cx);
         self.sort_shapes(cx);

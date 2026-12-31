@@ -1,6 +1,8 @@
 //! The mode `Place`: a hand on the pieces of an assembly, by the pointer and the keys. The scripts run for
 //! real, and no card is needed: where a piece is shown is asked of the scene.
 
+mod more;
+
 use gpui_kit::{Modifiers, MouseButton};
 use kassets_core::by_hand::{Does, read};
 use kassets_core::changes::Target;

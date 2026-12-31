@@ -183,6 +183,8 @@ pub struct Scripted {
     pub stands: Arc<Stands>,
     /// The text of the places given by hand. None when it asks for none.
     pub by_hand: Option<PlacesText>,
+    /// What it says the model is. None when it does not say.
+    pub kind: Option<ModelKind>,
     pub took: Took,
 }
 
@@ -357,6 +359,7 @@ impl Scripts {
                 motions: made.motions,
                 stands: made.stands,
                 by_hand: made.by_hand,
+                kind: made.kind,
                 took: made.took,
             },
             made_of: made.made_of,

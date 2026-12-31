@@ -25,7 +25,7 @@ use crate::window::parts::last_step;
 use crate::window::said::MOST_LINES;
 
 /// The height of a line of the panel.
-const LINE: f32 = 32.0;
+pub(super) const LINE: f32 = 32.0;
 
 /// What a number of a piece is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +64,8 @@ impl Axis {
 
 impl ByHand {
     pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
-        self.focus.contains_focused(window, cx)
+        let mut focuses = self.focuses.iter();
+        focuses.any(|focus| focus.contains_focused(window, cx))
     }
 
     /// Whether the keyboard writes in one of the numbers.
@@ -126,7 +127,7 @@ impl ModelView {
         let is_added = placer.before(part)?.is_added;
         let origin = self.said_of(part, is_added);
         let mut body = div()
-            .track_focus(&self.by_hand.focus)
+            .track_focus(&self.by_hand.focuses[0])
             .flex()
             .flex_col()
             .pb(px(6.0));
@@ -236,20 +237,7 @@ impl ModelView {
                 // The view may be closed.
                 let _ = view.update(cx, |view, cx| view.number_says(&key, axis, change, cx));
             });
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(12.0))
-                    .text_color(palette(cx).mute)
-                    .child(name),
-            )
-            .child(div().flex_1().min_w_0().child(field))
+        named(name, field, cx)
     }
 
     /// A number of a piece is typed, or stepped through: all of that is one step of the history.
@@ -321,7 +309,8 @@ impl ModelView {
             .flex_col()
             .pb(px(6.0))
             .child(note("by-hand-note", what, cx))
-            .children(gone);
+            .children(gone)
+            .child(acts(self.put_here(cx)));
         Some(Drawn {
             section: Section::ByHand,
             note: None,
@@ -428,7 +417,25 @@ impl ModelView {
     }
 }
 
-fn acts(button: Button) -> Div {
+/// A field after its name, one of the two of a line.
+pub(super) fn named(name: &'static str, field: NumberField, cx: &App) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(12.0))
+                .text_color(palette(cx).mute)
+                .child(name),
+        )
+        .child(div().flex_1().min_w_0().child(field))
+}
+
+fn acts(button: impl IntoElement) -> Div {
     div()
         .flex()
         .px(px(SIDE))
