@@ -156,3 +156,26 @@ fn two_that_are_turned_alike_line_up_by_their_own_axes() {
     assert_eq!(lined.at, [0.033, 0.0, 0.0]);
     assert_eq!(lined.lines[1], None);
 }
+
+#[test]
+fn several_line_up_by_the_box_around_them_all() {
+    let mut yard = yard(Place::HERE);
+    yard.put("other", Some(0), at([1.5, 0.0, 0.0]), Some([1.0; 3]));
+    // Its far side is 3 cm past that of the other one, and nothing of the crate is near a side of it.
+    yard.put("next", Some(0), at([1.53, 0.0, 2.5]), Some([1.0; 3]));
+    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let (placer, puts) = (yard.placer(), Puts::default());
+    let said: (&[Piece], &Puts) = (&[], &puts);
+    let taken = Taken {
+        key: "yard/crate",
+        others: &["yard/other".to_owned()],
+    };
+    let (_, near) = Near::with_load(&trees, &placer, said, taken).expect("a piece");
+    let lined = near.expect("it shows something").line_up([0.0; 3], WITHIN);
+    assert_eq!(lined.at, [0.03, 0.0, 0.0]);
+    let line = lined.lines[0].as_ref().expect("a line");
+    assert_eq!(line.key, "yard/next");
+    // Alone, it has the other one beside it, and not the next.
+    let lined = line_up(&yard, [0.0; 3]);
+    assert!(lined.lines[0].is_none(), "{lined:?}");
+}

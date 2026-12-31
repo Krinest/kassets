@@ -47,6 +47,24 @@ pub fn repeated(
     count: usize,
     way: [f64; 3],
 ) -> Result<Vec<(String, Gesture)>, String> {
+    repeated_all(assembly, &[(key.to_owned(), way)], count)
+}
+
+/// One of the pieces that are repeated.
+struct Row<'a> {
+    holder: &'a str,
+    copied: Copied,
+    at: [f64; 3],
+    way: [f64; 3],
+}
+
+/// The same for a group, each piece with its own way: `count` more of all of them, one group after the
+/// other, each in the order of `group`.
+pub fn repeated_all(
+    assembly: &Assembly<'_>,
+    group: &[(String, [f64; 3])],
+    count: usize,
+) -> Result<Vec<(String, Gesture)>, String> {
     let Assembly {
         model,
         placer,
@@ -54,40 +72,55 @@ pub fn repeated(
         ..
     } = *assembly;
     let pieces = read(&typed::shown(text))?.pieces;
-    let all = pieces.len().saturating_add(count);
+    let more = count.saturating_mul(group.len());
+    let all = pieces.len().saturating_add(more);
     if all > MOST_PIECES {
         return Err(format!(
             "the text of the places would have {all} pieces: {MOST_PIECES} at most"
         ));
     }
-    let copied = copied(assembly, &pieces, key)?;
-    let not_there = || not_there(key);
-    let (part, at) = placer.at(key, &pieces).ok_or_else(not_there)?;
-    let (holder, _) = key.rsplit_once('/').ok_or_else(not_there)?;
+    let mut rows = Vec::with_capacity(group.len());
+    let mut holders = HashSet::new();
+    for (key, way) in group {
+        let copied = copied(assembly, &pieces, key)?;
+        let not_there = || not_there(key);
+        let (part, at) = placer.at(key, &pieces).ok_or_else(not_there)?;
+        let (holder, _) = key.rsplit_once('/').ok_or_else(not_there)?;
+        holders.insert(model.parts[part].parent);
+        rows.push(Row {
+            holder,
+            copied,
+            at,
+            way: *way,
+        });
+    }
 
     // A key of a table that is left out is in the text all the same.
-    let parent = model.parts[part].parent;
-    let beside = model.parts.iter().filter(|it| it.parent == parent);
+    let beside = model.parts.iter();
+    let beside = beside.filter(|it| holders.contains(&it.parent));
     let mut taken: HashSet<String> = beside
         .map(|it| crate::model::key(&it.name, it.rank))
         .collect();
-    let mut repeated = Vec::with_capacity(count);
+    let mut repeated = Vec::with_capacity(more);
     for rank in 1..=count {
         let far = rank as f64;
-        let at = [0, 1, 2].map(|axis| at[axis] + way[axis] * far);
-        Place::HERE.moved(at).map_err(|refusal| refusal.what)?;
-        let is_taken = |key: &str| taken.contains(last(key)) || text.contains(last(key));
-        let key = free_key(holder, Path::new(&copied.model), is_taken);
-        let key = key.ok_or("no name is free for one more piece")?;
-        taken.insert(last(&key).to_owned());
-        let gesture = Gesture::Adds {
-            model: copied.model.clone(),
-            at: to_millimetre(at),
-            turn: (copied.turn != 0.0).then_some(copied.turn),
-            settings: copied.settings.clone(),
-            variant: copied.variant.clone(),
-        };
-        repeated.push((key, gesture));
+        for row in &rows {
+            let at = [0, 1, 2].map(|axis| row.at[axis] + row.way[axis] * far);
+            Place::HERE.moved(at).map_err(|refusal| refusal.what)?;
+            let is_taken = |key: &str| taken.contains(last(key)) || text.contains(last(key));
+            let copied = &row.copied;
+            let key = free_key(row.holder, Path::new(&copied.model), is_taken);
+            let key = key.ok_or("no name is free for one more piece")?;
+            taken.insert(last(&key).to_owned());
+            let gesture = Gesture::Adds {
+                model: copied.model.clone(),
+                at: to_millimetre(at),
+                turn: (copied.turn != 0.0).then_some(copied.turn),
+                settings: copied.settings.clone(),
+                variant: copied.variant.clone(),
+            };
+            repeated.push((key, gesture));
+        }
     }
     Ok(repeated)
 }

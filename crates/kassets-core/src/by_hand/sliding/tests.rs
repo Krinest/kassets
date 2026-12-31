@@ -1,4 +1,5 @@
 use super::*;
+use crate::by_hand::carrying::Taken;
 use crate::by_hand::standing::{Before, Given, Stand, Stands};
 use crate::by_hand::{Does, Moved};
 use crate::model::{Mesh, Part, Surface};
@@ -416,4 +417,25 @@ fn a_large_model_is_not_looked_at_whole() {
         most = most.max(slide.looks.get());
     }
     assert!((1..5_000).contains(&most), "{most} looks");
+}
+
+#[test]
+fn a_piece_that_leads_the_pile_that_it_is_on_keeps_its_height() {
+    let mut yard = Yard::new();
+    yard.put("low", Some(0), Place::HERE, Some([1.0; 3]));
+    yard.put("crate", Some(0), at([0.0, 1.0, 0.0]), Some([1.0; 3]));
+    let trees = Arc::new(Trees::new(Arc::new(yard.model.clone())));
+    let placer = yard.placer();
+    let said: (&[Piece], &Puts) = (&[], &Puts::default());
+    let taken = Taken {
+        key: CRATE,
+        others: &["yard/low".to_owned()],
+    };
+    let load = Load::new(&trees, &placer, said, taken).expect("a piece");
+    let line = to(Vec3::Y);
+    let mut slide = Slide::new(trees, &placer, said, CRATE, line, Some(&load)).expect("a piece");
+    assert_near(slide.follow(line), [0.0, 1.0, 0.0], 1e-3);
+    let there = slide.follow(to(Vec3::new(2.0, 1.0, 1.0)));
+    assert_near(there, [2.0, 1.0, 1.0], 1e-3);
+    assert_near(slide.settle(there), [2.0, 1.0, 1.0], 1e-3);
 }

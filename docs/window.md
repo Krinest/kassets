@@ -1262,12 +1262,13 @@ it. The script is not touched, but for the line that asks for that text, the fir
 | The mode, or no longer | `Place`, in the bar | G; Escape leaves it |
 | Move a piece, with what stands on it | Drag it | ← → ↑ ↓, by 10 cm; with Alt, by 1 cm |
 | Move it alone, from under a pile too | Drag it, with Ctrl | Ctrl and the arrows; with Alt too, by 1 cm |
+| Move several together | Choose them, with Ctrl and a click, then drag one of them | The same keys as for one |
 | Line it up with nothing | Alt, while it is dragged | |
 | Raise it, lower it | `Y`, in the panel | Page Up, Page Down, by the same |
-| Turn it | The handle of the ring at its foot, by 5° | R, by 15°; Alt R, the other way |
-| Take it away | `Take away`, in the panel | Delete |
+| Turn it, or several around their middle | The handle of the ring at the foot, by 5° | R, by 15°; Alt R, the other way |
+| Take away what is chosen | `Take away`, in the panel | Delete |
 | Put one more model down | `Put down`, in the bar, or in the panel with nothing chosen; then a click | Enter, in the middle of the picture |
-| Repeat it | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that |
+| Repeat what is chosen | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that |
 | Give up what is held | | Escape: it is where it was |
 | Where its script puts it | The arrow beside `Place`, in the panel | |
 | Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | |
@@ -1277,11 +1278,20 @@ it. The script is not touched, but for the line that asks for that text, the fir
   of another crate. Nobody has to think of a height. Seen from under 10° over the ground, a piece moves across only.
 - **What stands on a piece goes with it**, two crates on a third, when it is dragged, turned, pushed by a key or by a
   number: all of it is one step. It is found by contact as the gesture starts, and each piece gets its own place in the
-  text. `Take away`, `As the script says` and `Repeat` are for the piece alone, and the picture says what is left over
-  nothing.
+  text. `Take away`, `As the script says` and `Repeat` are for what is chosen alone, and the picture says what is left
+  over nothing.
+- **Several pieces that are chosen move as one**, with what stands on any of them, once. The one that is dragged leads:
+  it rests on what is under it, and the others keep their place beside it, in height too, over nothing if need be. For
+  the keys, the ring and the panel, the last one that was chosen leads: the numbers are its own, `crate_7 and 3 others.`,
+  and one that is written moves them all by as much. With Ctrl, what stands on them stays.
+- They turn around the middle of the box that is around them all, and line up by the sides and the middle of that box.
+  `Take away`, `As the script says` and `Repeat` are for them all, in one step: `Repeat` puts down whole groups, and the
+  last one is then chosen.
+- A press on one of them that moves nothing chooses that one alone, and a drag of any other piece takes that one alone.
+- What cannot be moved is left where it is and said, with how many others are, and the rest moves.
 - **A piece that is dragged lines up** with the sides and the middle of what is less than 3 m away, when they are within 8
   pixels, however far the camera is. A line goes to the other piece, with how far it is.
-- With Ctrl, a click on a piece still chooses it with the others. Beside the pieces, a drag with Ctrl turns the light, as
+- With Ctrl, a click on a piece, by any of its parts, chooses it with the others, or no longer. Beside the pieces, a drag with Ctrl turns the light, as
   out of the mode.
 - **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
@@ -1326,7 +1336,7 @@ What does not move says why, where the hand is:
 
 | Said | When |
 |---|---|
-| `slab is drawn by yard.kasset, not placed: its lines say where` | `ka.part` made it. The camera turns all the same |
+| `slab is drawn by yard.kasset, not placed: its lines say where` | `ka.part` made it. The camera turns all the same. With several chosen, `2 others stay too` comes after |
 | `door is in shed.kasset: open it to move it there` | A part inside a piece, for a key. A drag on it takes the whole piece |
 | `yard.kasset does not run: its pieces can be moved once it does` | The last model is shown, over an error |
 | `middle and high stood on it, and now hang over nothing` | A piece is taken away, or given back to its script, under others |

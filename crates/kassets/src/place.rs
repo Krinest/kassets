@@ -679,7 +679,12 @@ impl<'a> Assembly<'a> {
         let placer = self.placer();
         // The model has these places on already.
         let pieces = &*self.made.stands.pieces;
-        let load = Load::new(&trees, &placer, (pieces, &Puts::default()), &planned.key);
+        let load = Load::new(
+            &trees,
+            &placer,
+            (pieces, &Puts::default()),
+            planned.key.as_str(),
+        );
         // One that was taken away is not in the model: nothing stands on it.
         let Some(load) = load else {
             return planned;

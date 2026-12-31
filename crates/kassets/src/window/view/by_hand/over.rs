@@ -1,6 +1,7 @@
-//! What the mode `Place` has over the picture: the ring of the piece that is chosen, with the handle that
-//! turns it, why nothing moves, where the hand is, and which places stay when another tool wrote them.
+//! What the mode `Place` has over the picture: the ring of the piece that is chosen, or of several, with the
+//! handle that turns them, why nothing moves, where the hand is, and which places stay when another tool wrote them.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_design_system::motion::HOVER;
@@ -11,9 +12,12 @@ use gpui_kit::{
     Styled, Task, TestSupportExt, Window, black, div, point, px, quad, size, white,
 };
 use kassets_core::Model;
-use kassets_core::glam::{Vec2, Vec3};
+use kassets_core::by_hand::standing::Placer;
+use kassets_core::glam::{Mat3, Vec2, Vec3};
 
 use super::super::ModelView;
+use super::beside::bounds_of;
+use super::chosen::Chosen;
 use super::{name_of, stood};
 use crate::window::said::floating;
 use crate::window::sizes::{Framing, Seen};
@@ -40,13 +44,20 @@ const GRIP: f32 = 12.0;
 /// How far from the middle of the handle the pointer is on it.
 const REACH: f32 = 10.0;
 
-/// The ring of a piece, and its handle.
+/// What the ring goes around.
+struct Around {
+    chosen: Arc<Chosen>,
+    wide: f32,
+    /// From the pivot of the piece that leads to the middle of the ring, when that piece is turned so.
+    to: Vec3,
+    turn: f64,
+}
+
+/// The ring of a piece, or of several, and its handle.
 #[derive(Default)]
 pub struct Grip {
-    /// The piece it goes around, in the model that was read under this number, how wide it is and how far
-    /// under the pivot its foot is. They are the same however it is turned.
-    of: Option<(u64, usize, f32, f32)>,
-    /// Its piece is chosen in the mode. It is still seen while it goes away.
+    of: Option<Arc<Around>>,
+    /// What it goes around is chosen in the mode. It is still seen while it goes away.
     is_there: bool,
     shown: f32,
     /// Its middle in the model, and its handle in the window, as they were last laid.
@@ -131,6 +142,41 @@ fn reach(model: &Model, part: usize) -> Option<(f32, f32)> {
     (low.is_finite() && wide > 0.0).then_some((wide, low))
 }
 
+impl Around {
+    /// `placer` is of this model.
+    fn new(chosen: Arc<Chosen>, model: &Model, placer: &Placer) -> Option<Self> {
+        let (part, key) = chosen.pieces.first()?;
+        let (wide, to, turn) = if chosen.pieces.len() == 1 {
+            let (wide, low) = reach(model, *part)?;
+            (wide, Vec3::Y * low, 0.0)
+        } else {
+            let puts = placer.put(&chosen.there).ok()?;
+            let parts: Vec<usize> = chosen.pieces.iter().map(|(part, _)| *part).collect();
+            let bounds = bounds_of(model, &puts, &parts)?;
+            let size = bounds.size();
+            let middle = ((bounds.min + bounds.max) / 2.0).with_y(bounds.min.y);
+            let moved = puts.moved.iter().find(|put| put.part == *part);
+            let world = moved.map_or(model.parts.get(*part)?.world, |put| put.world);
+            let (_, turn) = stood(placer, &chosen.there, key)?;
+            let wide = Vec2::new(size.x, size.z).length() / 2.0;
+            (wide, middle - world.w_axis.truncate(), turn)
+        };
+        Some(Self {
+            wide: wide + (wide * WIDER).clamp(LEAST, MOST),
+            chosen,
+            to,
+            turn,
+        })
+    }
+
+    /// Whether it is still around these. One piece has the same ring wherever it is, and several do as long as
+    /// they move together.
+    fn is_of(&self, chosen: &Arc<Chosen>, is_moved: bool) -> bool {
+        let is_same = self.chosen.read == chosen.read && self.chosen.pieces == chosen.pieces;
+        Arc::ptr_eq(&self.chosen, chosen) || (is_same && (is_moved || chosen.pieces.len() == 1))
+    }
+}
+
 /// Why nothing moves, or what has to be known.
 #[derive(Default)]
 pub struct Told {
@@ -177,6 +223,19 @@ impl ModelView {
         cx.notify();
     }
 
+    /// Says these one after the other, when there is something to say.
+    pub(super) fn say_these(
+        &mut self,
+        words: [Option<String>; 2],
+        at: Option<Point<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
+        let words: Vec<String> = words.into_iter().flatten().collect();
+        if !words.is_empty() {
+            self.say_by_hand(words.join(". "), at, cx);
+        }
+    }
+
     /// What is said where the hand is, or was.
     #[cfg(test)]
     pub fn told_by_hand(&self) -> Option<&str> {
@@ -186,33 +245,24 @@ impl ModelView {
 
     /// Finds, before each image, what the ring goes around.
     pub(super) fn settle_grip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let piece = match self.is_placing() && !self.is_stale() {
-            true => self.chosen_piece(),
+        let chosen = match self.is_placing() && !self.is_stale() {
+            true => self.chosen_to_place(),
             false => None,
         };
-        let piece = piece.and_then(|(part, key)| {
-            // One that was taken away has none.
-            let there = self.by_hand.there.clone()?;
-            stood(&*self.placer()?, &there, &key)?;
-            Some(part)
-        });
-        let read = self.shown.as_ref().and_then(|shown| {
-            let read = shown.read.as_ref()?;
-            Some((shown.read_id(), read.model.clone()))
-        });
-        let ringed = piece.zip(read).and_then(|(part, (id, model))| {
-            let known = self.by_hand.grip.of;
-            let known = known.filter(|(read, of, ..)| (*read, *of) == (id, part));
+        let is_moved = self.is_piece_held() || self.by_hand.glide.is_some();
+        let ringed = chosen.and_then(|chosen| {
+            let known = self.by_hand.grip.of.clone();
+            let known = known.filter(|known| known.is_of(&chosen, is_moved));
             known.or_else(|| {
-                let (wide, low) = reach(&model, part)?;
-                let wide = wide + (wide * WIDER).clamp(LEAST, MOST);
-                Some((id, part, wide, low))
+                let placer = self.placer()?;
+                let read = self.shown.as_ref()?.read.as_ref()?;
+                Some(Arc::new(Around::new(chosen, &read.model, &placer)?))
             })
         });
         let shown = fade("place-ring", ringed.is_some(), HOVER, window, cx);
         let grip = &mut self.by_hand.grip;
         grip.is_there = ringed.is_some();
-        grip.of = ringed.or(grip.of).filter(|_| shown > 0.0);
+        grip.of = ringed.or(grip.of.take()).filter(|_| shown > 0.0);
         grip.shown = shown;
         if grip.of.is_none() {
             (grip.middle, grip.at) = (None, None);
@@ -225,29 +275,36 @@ impl ModelView {
         bounds: Bounds<Pixels>,
         window: &Window,
     ) -> Option<Ring> {
-        let (read, part, wide, low) = self.by_hand.grip.of?;
+        let around = self.by_hand.grip.of.clone()?;
+        let (part, key) = around.chosen.pieces.first()?;
+        let part = *part;
         // It is where the moment of this image puts its piece.
         self.pose_card();
         let shown = self
             .shown
             .as_ref()
-            .filter(|shown| shown.read_id() == read)?;
+            .filter(|shown| shown.read_id() == around.chosen.read)?;
         let model = shown.read.as_ref()?.model.clone();
         let moved = self.card.as_ref()?.moved(shown.id(), part);
         let world = moved.unwrap_or(model.parts.get(part)?.world);
-        let middle = world.w_axis.truncate() + Vec3::Y * (low + OVER);
 
         let placer = self.placer()?;
         let pieces = self.pieces_at(self.now)?;
-        let (_, turn) = stood(&placer, &pieces, &model.part_path(part))?;
+        let (_, turn) = stood(&placer, &pieces, key)?;
         let is_mirrored = placer.way_back(part)?.determinant() < 0.0;
-        let turn = if is_mirrored { -turn } else { turn };
+        let side = if is_mirrored { -1.0 } else { 1.0 };
+        // The middle of several goes around with the one that leads.
+        let since = ((turn - around.turn) * side).to_radians();
+        let to = Mat3::from_rotation_y(since as f32) * around.to;
+        let middle = world.w_axis.truncate() + to + Vec3::Y * OVER;
+        let turn = turn * side;
 
         let framing = Framing::new(self.pose.seen(self.now), bounds.size, self.taken(window));
         let seen = Seen::new(&framing);
         let growth = self.growth(self.now);
         let grown = |place: Vec3| growth.to + (place - growth.from) * growth.by;
-        let at = |angle: f32| grown(middle + Vec3::new(angle.sin(), 0.0, angle.cos()) * wide);
+        let at =
+            |angle: f32| grown(middle + Vec3::new(angle.sin(), 0.0, angle.cos()) * around.wide);
         let side = std::f32::consts::TAU / SIDES as f32;
         let lines = (0..SIDES).filter_map(|rank| {
             let from = rank as f32 * side;

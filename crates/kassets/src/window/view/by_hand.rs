@@ -4,6 +4,7 @@
 //! step of the history of the model. See `docs/window.md`.
 
 mod beside;
+mod chosen;
 mod hand;
 mod lines;
 mod new;
@@ -31,6 +32,7 @@ use crate::output::shown;
 use crate::window::tabs::LIBRARY;
 use crate::window::variants::Of;
 use beside::Repeating;
+use chosen::Chosen;
 use hand::{COMING, Going, Held};
 pub use lines::Guides;
 use lines::Lined;
@@ -77,8 +79,9 @@ pub struct ByHand {
     glide: Option<Glide>,
     held: Option<Held>,
     going: Option<Going>,
-    /// The piece that was repeated, and the last one of its row, which is chosen once it is there.
-    chooses: Option<(String, String)>,
+    chosen: Option<Arc<Chosen>>,
+    /// The pieces that were repeated, and the last ones of their row, which are chosen once they are there.
+    chooses: Option<(Vec<String>, Vec<String>)>,
     new: Option<New>,
     offered: Offered,
     /// Where the pointer was last seen over the picture.
@@ -177,6 +180,7 @@ impl ByHand {
             glide: None,
             held: None,
             going: None,
+            chosen: None,
             chooses: None,
             new: None,
             offered: Offered::default(),
@@ -603,22 +607,19 @@ impl ModelView {
         self.settle_guides(window, cx);
     }
 
-    /// The last piece of a row that was repeated is chosen as soon as the script made it, for the next one to
-    /// go on from there. Not when another one was chosen since, or when the row was taken back.
+    /// The last piece of a row that was repeated, or the last group, is chosen as soon as the script made it, for
+    /// the next one to go on from there. Not when another one was chosen since, or when the row was taken back.
     fn settle_repeated(&mut self, cx: &mut Context<Self>) {
         let Some((from, last)) = self.by_hand.chooses.take() else {
             return;
         };
-        let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
-        let chosen = self.chosen_part_alone().zip(read);
-        let is_same = chosen.is_some_and(|(part, read)| read.model.part_path(part) == from);
-        let there = self.by_hand.there.as_ref();
-        if !is_same || there.is_none_or(|there| does(there, &last).is_none()) {
+        let Some(chosen) = self.chosen_to_place() else {
             return;
-        }
-        match self.parts.tree().piece(&last) {
-            Some(_) => self.choose_piece(&last, cx),
-            None => self.by_hand.chooses = Some((from, last)),
+        };
+        let is_same = chosen.pieces.iter().map(|(_, key)| key).eq(&from);
+        let is_there = |key: &String| does(&chosen.there, key).is_some();
+        if is_same && last.iter().all(is_there) && !self.choose_these(&last, cx) {
+            self.by_hand.chooses = Some((from, last));
         }
     }
 
@@ -848,11 +849,8 @@ impl ModelView {
         if is_none || !(self.can_place() && self.has_panel()) {
             return false;
         }
-        let chosen = self.chosen_piece();
-        chosen.is_some_and(|(_, key)| {
-            let there = self.by_hand.there.as_ref();
-            there.is_some_and(|there| does(there, &key).is_some())
-        })
+        let chosen = self.chosen_to_place();
+        chosen.is_some_and(|chosen| chosen.is_by_hand)
     }
 
     /// Whether a hand can take a piece: the mode is on, and all that it needs is there.

@@ -3,14 +3,14 @@
 //!
 //! Two that are turned alike are lined up by their own axes, and any others by the boxes around them, along
 //! those of the model. A side goes with a side and a middle with a middle. What is under the piece holds it:
-//! it is not what it lines up with.
+//! it is not what it lines up with. Several that are chosen line up as one, by the box around them all.
 
 use std::sync::Arc;
 
 use glam::{DMat3, DVec3, Mat4};
 
 use super::Piece;
-use super::carrying::{LET, LOOKS, Load, Thing, things};
+use super::carrying::{LET, LOOKS, Load, Taken, Thing, things};
 use super::sliding::Trees;
 use super::standing::{Placer, Puts};
 use super::writing::to_millimetre;
@@ -41,8 +41,8 @@ pub struct Near {
     at: [f64; 3],
     back: DMat3,
     forth: DMat3,
-    /// The box around the piece, its own axes on the ground, and how far it goes along them. No axes when
-    /// they are those of the model, or when it leans.
+    /// The box around the piece and the others that are chosen, its own axes on the ground, and how far they
+    /// go along them. No axes when they are those of the model, or when it leans.
     bounds: [DVec3; 2],
     own: Option<([DVec3; 2], Sides)>,
     others: Vec<Other>,
@@ -90,19 +90,20 @@ struct Found {
 }
 
 impl Near {
-    /// What goes with the piece of this key, as [`Load::new`] finds it, and what else is around it: all that
+    /// What goes with what is taken, as [`Load::new`] finds it, and what else is around it: all that
     /// the model shows is gathered once for both. `placer` is of the model of the trees, and `puts` are what
     /// it gives for `pieces`. It is made again once the piece is turned. None for what is no piece that a
     /// hand can move. Nothing is around one that shows nothing.
-    pub fn with_load(
+    pub fn with_load<'a>(
         trees: &Trees,
         placer: &Placer,
         (pieces, puts): (&[Piece], &Puts),
-        key: &str,
+        taken: impl Into<Taken<'a>>,
     ) -> Option<(Load, Option<Self>)> {
+        let taken = taken.into();
         let all = things(trees, placer, puts)?;
-        let load = Load::among(&all, LOOKS, trees, placer, pieces, key)?;
-        let near = Self::among(&all.0, trees, placer, (pieces, key), &load);
+        let load = Load::among(&all, LOOKS, trees, placer, pieces, taken)?;
+        let near = Self::among(&all.0, trees, placer, (pieces, taken.key), &load);
         Some((load, near))
     }
 
@@ -121,15 +122,19 @@ impl Near {
             let turn = DMat3::from_rotation_y(turn.to_radians());
             [turn.x_axis, turn.z_axis]
         });
-        let sides = |thing: &Thing, axes: [DVec3; 2]| {
+        let sides = |things: &[&Thing], axes: [DVec3; 2]| {
             axes.map(|way| {
                 let reach = |way: DVec3| {
-                    let all = thing.shown.iter().map(|part| trees.reach(part, way));
+                    let shown = things.iter().flat_map(|thing| thing.shown.iter());
+                    let all = shown.map(|part| trees.reach(part, way));
                     all.fold(f64::NEG_INFINITY, f64::max)
                 };
                 [-reach(-way), reach(way)]
             })
         };
+        let chosen = things.iter();
+        let chosen = chosen.filter(|it| it.part == piece || load.is_chosen(it.part));
+        let chosen: Vec<&Thing> = chosen.collect();
         let others = things.iter();
         let others = others.filter(|it| it.part != piece && !load.holds(it.part));
         let others = others.map(|it| {
@@ -138,7 +143,7 @@ impl Near {
             Other {
                 part: it.part,
                 bounds: it.bounds,
-                alike: axes.filter(|_| is_alike).map(|axes| sides(it, axes)),
+                alike: axes.filter(|_| is_alike).map(|axes| sides(&[it], axes)),
             }
         });
         Some(Self {
@@ -146,8 +151,8 @@ impl Near {
             at,
             back,
             forth: back.inverse(),
-            bounds: held.bounds,
-            own: axes.map(|axes| (axes, sides(held, axes))),
+            bounds: load.around()?,
+            own: axes.map(|axes| (axes, sides(&chosen, axes))),
             others: others.collect(),
         })
     }

@@ -355,3 +355,63 @@ fn a_piece_that_was_put_down_has_no_place_of_the_script() {
     let pivot = yard.model.parts[high].pivot();
     assert_eq!(pivot, Vec3::Y);
 }
+
+/// What goes with the first of these pieces when the others are chosen with it.
+fn load_of(yard: &Yard, key: &str, others: &[&str]) -> Load {
+    let others: Vec<String> = others.iter().map(|key| (*key).to_owned()).collect();
+    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let said: (&[Piece], &Puts) = (&[], &Puts::default());
+    let taken = Taken {
+        key,
+        others: &others,
+    };
+    Load::new(&trees, &yard.placer(), said, taken).expect("a piece")
+}
+
+/// Two crates with a plank on both.
+fn bridge() -> Yard {
+    let mut yard = yard();
+    put(&mut yard, "left", [0.0, 0.0, 0.0]);
+    put(&mut yard, "right", [2.0, 0.0, 0.0]);
+    let plank = Some([3.0, 0.1, 0.4]);
+    yard.put("plank", Some(0), at([1.0, 1.0, 0.0]), plank);
+    yard
+}
+
+#[test]
+fn what_stands_on_two_that_are_chosen_goes_once() {
+    let yard = bridge();
+    assert_carries(&yard, "yard/left", &[]);
+    let load = load_of(&yard, "yard/left", &["yard/right"]);
+    assert_eq!(load.keys().collect::<Vec<_>>(), ["yard/plank"]);
+    let right = moves([2.0, 0.0, 1.0], None, [2.0, 0.0, 0.0]);
+    let right = ("yard/right".to_owned(), right);
+    let plank = moves([1.0, 1.0, 1.0], None, [1.0, 1.0, 0.0]);
+    let plank = ("yard/plank".to_owned(), plank);
+    let there = [0.0, 0.0, 1.0];
+    assert_eq!(load.follow(there, 0.0), [right.clone(), plank]);
+    // Without what stands on them.
+    let load = load.alone().expect("another one goes");
+    assert_eq!(load.follow(there, 0.0), [right]);
+    assert!(load_of(&yard, "yard/left", &[]).alone().is_none());
+}
+
+#[test]
+fn several_turn_around_the_middle_of_their_box() {
+    let yard = bridge();
+    let load = load_of(&yard, "yard/left", &["yard/right"]);
+    assert_eq!(load.turned(0.0), [0.0; 3]);
+    // What was at the -X of the middle goes to its +Z.
+    let there = load.turned(90.0);
+    assert_eq!(there, [1.0, 0.0, 1.0]);
+    let all = load.follow(there, 90.0);
+    let right = moves([1.0, 0.0, -1.0], Some(90.0), [2.0, 0.0, 0.0]);
+    let plank = moves([1.0, 1.0, 0.0], Some(90.0), [1.0, 1.0, 0.0]);
+    let expected = [("yard/right", right), ("yard/plank", plank)];
+    assert_eq!(
+        all,
+        expected.map(|(key, gesture)| (key.to_owned(), gesture))
+    );
+    // One alone turns around its pivot.
+    assert_eq!(load_of(&yard, "yard/left", &[]).turned(90.0), [0.0; 3]);
+}

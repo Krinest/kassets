@@ -294,7 +294,7 @@ impl ModelView {
         let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
         let is_asked = read.is_some_and(|read| read.script.by_hand.is_some());
         let part = placer.at(key, &[]).map(|(part, _)| part).zip(read);
-        let seen = part.map(|(part, read)| bounds_of(&read.model, &Puts::default(), part));
+        let seen = part.map(|(part, read)| bounds_of(&read.model, &Puts::default(), &[part]));
         let why = match (seen, left_out.next_back()) {
             (Some(None), _) => "there is nothing to see in it".to_owned(),
             (None, Some(why)) => why.what.clone(),

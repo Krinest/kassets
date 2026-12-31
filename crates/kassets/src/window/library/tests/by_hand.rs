@@ -3,6 +3,7 @@
 
 mod mended;
 mod more;
+mod several;
 
 use gpui_kit::{Modifiers, MouseButton};
 use kassets_core::by_hand::{Does, read};

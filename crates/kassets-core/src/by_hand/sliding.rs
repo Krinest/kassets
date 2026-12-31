@@ -433,7 +433,8 @@ pub struct Slide {
     ground: f64,
     /// From what was taken of the piece to its foot, where it rests.
     shift: DVec3,
-    /// The middle of the foot of its box when it was taken, and half the height of that box.
+    /// The middle of the foot of its box when it was taken, and half the height of that box. When it stands on
+    /// what goes with it, that box goes down to the foot of all that.
     foot: DVec3,
     half: f64,
     /// Where that foot is now.
@@ -486,6 +487,9 @@ impl Slide {
             placer.each(rider, |part| is_other[part] = false);
         }
         let [min, max] = trees.around(&own)?;
+        // What it stands on may go with it: the foot that rests is then that of the pile.
+        let foot = load.and_then(Load::foot);
+        let min = min.with_y(foot.map_or(min.y, |foot| foot.min(min.y)));
         let others = (0..worlds.len()).filter(|part| is_other[*part]);
         let others = others.filter_map(|part| Placed::of(&model, part, worlds[part]));
         let others: Vec<Placed> = others.collect();

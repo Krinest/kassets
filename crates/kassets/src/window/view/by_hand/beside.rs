@@ -1,12 +1,12 @@
-//! `Repeat`: as many more of a piece, in a line, each with its key. Nothing ties them afterwards. The script
-//! runs once for all of them.
+//! `Repeat`: as many more of a piece, or of a group, in a line, each with its key. Nothing ties them
+//! afterwards. The script runs once for all of them.
 
 use std::collections::HashMap;
 
 use gpui_design_system::{Button, NumberField};
 use gpui_kit::{Context, InteractiveElement, IntoElement, ParentElement, Styled, div, px};
 use kassets_core::Model;
-use kassets_core::by_hand::repeating::{Assembly, repeated};
+use kassets_core::by_hand::repeating::{Assembly, repeated_all};
 use kassets_core::by_hand::standing::Puts;
 use kassets_core::by_hand::writing::Gesture;
 use kassets_core::glam::{Mat4, Vec3};
@@ -17,7 +17,6 @@ use super::super::sections::{Drawn, Section};
 use super::super::setting::SIDE;
 use super::hand::COMING;
 use super::side::{LINE, named};
-use super::stood;
 
 /// How many more there may be, and how far apart, in metres.
 const MOST: f64 = 50.0;
@@ -52,15 +51,16 @@ impl Along {
     }
 }
 
-/// The box around a part and all that it holds, once `puts` are on the model. None when they show nothing.
-pub(super) fn bounds_of(model: &Model, puts: &Puts, piece: usize) -> Option<Bounds> {
+/// The box around some parts and all that they hold, once `puts` are on the model. None when they show
+/// nothing.
+pub(super) fn bounds_of(model: &Model, puts: &Puts, pieces: &[usize]) -> Option<Bounds> {
     let moved = puts.moved.iter().map(|put| (put.part, put.world));
     let moved: HashMap<usize, Mat4> = moved.collect();
     // Each part comes after the one that holds it.
     let mut is_in = vec![false; model.parts.len()];
     let mut all: Option<Bounds> = None;
     for (at, part) in model.parts.iter().enumerate() {
-        is_in[at] = at == piece || part.parent.is_some_and(|holder| is_in[holder]);
+        is_in[at] = pieces.contains(&at) || part.parent.is_some_and(|holder| is_in[holder]);
         let Some(mesh) = part.mesh.filter(|_| is_in[at]) else {
             continue;
         };
@@ -82,7 +82,7 @@ pub(super) fn bounds_of(model: &Model, puts: &Puts, piece: usize) -> Option<Boun
 }
 
 impl ModelView {
-    /// `Repeat`, for the piece that is chosen: how many more, how far from each other, and which way.
+    /// `Repeat`, for what is chosen: how many more, how far from each other, and which way.
     pub(in crate::window::view) fn repeat_section(
         &mut self,
         cx: &mut Context<Self>,
@@ -90,10 +90,8 @@ impl ModelView {
         if !self.is_placing() {
             return None;
         }
-        let (_, key) = self.chosen_piece()?;
-        let there = self.by_hand.there.clone()?;
         // One that was taken away is not repeated.
-        stood(&*self.placer()?, &there, &key)?;
+        self.chosen_to_place()?.pieces.first()?;
         let Repeating { more, gap } = self.by_hand.repeating;
         let (count, apart) = (cx.weak_entity(), cx.weak_entity());
         let more = NumberField::new("repeat-more", "How many more", more as f64)
@@ -149,8 +147,8 @@ impl ModelView {
         })
     }
 
-    /// Puts down so many more of the piece that is chosen, each so many metres from the one before: that is
-    /// what is left between the two. It is one step.
+    /// Puts down so many more of what is chosen, each so many metres from the one before: that is what is left
+    /// between the two. Several go as a group, by the box around them all. It is one step.
     pub(super) fn repeat(
         &mut self,
         (more, gap): (usize, f64),
@@ -160,10 +158,16 @@ impl ModelView {
         let done = self.can_add();
         match done.and_then(|()| self.more_of((more, gap), along)) {
             Ok(done) => {
-                let from = self.chosen_piece().map(|(_, key)| key);
-                let last = done.last().map(|(key, _)| key.clone());
+                let from = self.chosen_to_place();
+                let from = from.iter().flat_map(|chosen| &chosen.pieces);
+                let from: Vec<String> = from.map(|(_, key)| key.clone()).collect();
+                // The last group, in the order of the first.
+                let last = done.iter().skip(done.len() - from.len());
+                let last = last.map(|(key, _)| key.clone()).collect();
                 if self.write_gestures(&done, None, false, cx).is_some() {
-                    self.by_hand.chooses = from.zip(last);
+                    self.by_hand.chooses = Some((from, last));
+                    let stays = self.why_stays();
+                    self.say_these([None, stays], None, cx);
                 }
             }
             Err(why) => self.say_by_hand(why, None, cx),
@@ -175,7 +179,7 @@ impl ModelView {
         (more, gap): (usize, f64),
         along: Along,
     ) -> Result<Vec<(String, Gesture)>, String> {
-        let (part, key) = self.chosen_piece().ok_or(COMING)?;
+        let chosen = self.chosen_to_place().ok_or(COMING)?;
         let placer = self.placer().ok_or(COMING)?;
         let there = self.by_hand.there.as_ref().ok_or(COMING)?;
         let puts = placer.put(there).map_err(|_| self.why_waits())?;
@@ -184,10 +188,15 @@ impl ModelView {
         let from = self.places_from().ok_or(COMING)?;
         let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
         let read = read.ok_or(COMING)?;
-        let bounds = bounds_of(&read.model, &puts, part);
+        let parts: Vec<usize> = chosen.pieces.iter().map(|(part, _)| *part).collect();
+        let bounds = bounds_of(&read.model, &puts, &parts);
         let long = bounds.map_or(0.0, |bounds| bounds.size().dot(along.way()));
         let way = along.way().as_dvec3() * (f64::from(long) + gap);
-        let way = placer.way_back(part).ok_or(COMING)? * way;
+        let group = chosen.pieces.iter().map(|(part, key)| {
+            let way = placer.way_back(*part)? * way;
+            Some((key.clone(), way.to_array()))
+        });
+        let group: Vec<_> = group.collect::<Option<_>>().ok_or(COMING)?;
         let assembly = Assembly {
             model: &read.model,
             made_of: &read.script.made_of,
@@ -195,7 +204,7 @@ impl ModelView {
             text,
             from: &from,
         };
-        repeated(&assembly, &key, more, way.to_array())
+        repeated_all(&assembly, &group, more)
     }
 }
 

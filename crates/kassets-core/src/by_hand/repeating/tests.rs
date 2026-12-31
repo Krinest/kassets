@@ -179,3 +179,35 @@ fn a_piece_that_is_lighter_than_what_places_it_says_so() {
     let more = added(&made.repeated("yard/crate", 1).unwrap());
     assert_eq!(more[0].1.settings.get(DETAIL), None);
 }
+
+#[test]
+fn a_group_is_repeated_as_a_whole() {
+    let made = Made::new();
+    let placer = made.yard.placer();
+    let assembly = Assembly {
+        model: &made.yard.model,
+        made_of: &made.made_of,
+        placer: &placer,
+        text: TEXT,
+        from: Path::new("/p/yards"),
+    };
+    let way = [0.0, 0.0, 3.0];
+    let group = ["yard/crate", "yard/barrel_k7m2"].map(|key| (key.to_owned(), way));
+    let more = added(&repeated_all(&assembly, &group, 2).unwrap());
+    let there: Vec<_> = more.iter().map(|(_, it)| (&*it.model, it.at)).collect();
+    let (of_crate, barrel) = ("../crate.kasset", "./barrel.kasset");
+    let expected = [
+        (of_crate, Some([1.0, 0.0, 3.0])),
+        (barrel, Some([2.0, 0.0, 3.0])),
+        (of_crate, Some([1.0, 0.0, 6.0])),
+        (barrel, Some([2.0, 0.0, 6.0])),
+    ];
+    assert_eq!(there, expected);
+    let keys: HashSet<&String> = more.iter().map(|(key, _)| key).collect();
+    assert_eq!(keys.len(), 4);
+    // One of them that cannot be repeated leaves them all.
+    let group = ["yard/crate", "yard/slab"].map(|key| (key.to_owned(), way));
+    assert!(repeated_all(&assembly, &group, 1).is_err());
+    let why = repeated_all(&assembly, &group[..1], MOST_PIECES).unwrap_err();
+    assert!(why.ends_with("10000 at most"), "{why}");
+}

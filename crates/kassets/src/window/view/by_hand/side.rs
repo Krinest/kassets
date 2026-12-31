@@ -1,5 +1,5 @@
-//! What the panel has of the places given by hand: the numbers of the piece that is chosen, those that were
-//! taken away, and what saves them all or gives them up.
+//! What the panel has of the places given by hand: the numbers of the piece that is chosen, or of the one
+//! that leads several, those that were taken away, and what saves them all or gives them up.
 
 use std::collections::BTreeSet;
 
@@ -108,8 +108,9 @@ fn note(id: &'static str, words: impl Into<SharedString>, cx: &App) -> impl Into
 }
 
 impl ModelView {
-    /// `Place`, for the piece that is chosen: where it is, and how it is turned. It is there in the mode, and
-    /// for a piece that a hand placed already.
+    /// `Place`, for what is chosen: where the piece is, and how it is turned. Of several, these are the numbers
+    /// of the one that leads, and what is written there moves them all. It is there in the mode, and for a
+    /// piece that a hand placed already.
     pub(in crate::window::view) fn place_section(
         &mut self,
         window: &mut Window,
@@ -119,21 +120,23 @@ impl ModelView {
             return None;
         }
         let there = self.by_hand.there.clone()?;
-        if !self.by_hand.is_on {
-            // A piece that no hand placed has nothing here, and what places it is not to be made to know it:
-            // a hand on a setting makes many models.
-            if there.is_empty() {
-                return None;
-            }
-            let part = self.chosen_part_alone()?;
-            let model = &self.shown.as_ref()?.read.as_ref()?.model;
-            does(&there, &model.part_path(part))?;
+        // A piece that no hand placed has nothing here, and what places it is not to be made to know it: a hand
+        // on a setting makes many models.
+        if !self.by_hand.is_on && there.is_empty() {
+            return None;
+        }
+        let chosen = self.chosen_to_place()?;
+        if !(self.by_hand.is_on || chosen.is_by_hand) {
+            return None;
         }
         let (part, key) = self.chosen_piece()?;
         let placer = self.placer()?;
-        let is_by_hand = does(&there, &key).is_some();
         let is_added = placer.before(part)?.is_added;
-        let origin = self.said_of(part, is_added);
+        let origin = match chosen.pieces.len() {
+            0 | 1 => self.said_of(part, is_added),
+            2 => format!("{} and 1 other.", last_step(&key)),
+            many => format!("{} and {} others.", last_step(&key), many - 1),
+        };
         let mut body = div()
             .track_focus(&self.by_hand.focuses[0])
             .flex()
@@ -152,35 +155,42 @@ impl ModelView {
                         .px(px(SIDE));
                     body = body.child(line.children(fields));
                 }
-                if is_by_hand && !is_added {
+                if !chosen.of_script.is_empty() {
                     let script = self.script_name();
-                    let what = format!("Only the piece moved: {script} does not follow.");
+                    let what = match chosen.pieces.len() {
+                        1 => "piece",
+                        _ => "pieces",
+                    };
+                    let what = format!("Only the {what} moved: {script} does not follow.");
                     body = body.child(div().pt(px(4.0)).child(note("place-alone", what, cx)));
                 }
                 let away = Button::secondary("place-away", "Take away")
-                    .tooltip("It is not there any more (Delete)")
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        if let Some((part, key)) = view.chosen_piece() {
-                            view.take_piece_away((part, &key), cx);
-                        }
-                    }));
+                    .tooltip(match chosen.pieces.len() {
+                        1 => "It is not there any more (Delete)",
+                        _ => "They are not there any more (Delete)",
+                    })
+                    .on_click(cx.listener(|view, _, _, cx| view.take_chosen_away(cx)));
                 body = body.child(acts(away));
             }
             None => {
-                let what = "Taken away by hand. The script still gives it.";
-                let back = put_back("place-back".into(), key.clone(), cx);
+                let what = match chosen.gone.len() {
+                    1 => "Taken away by hand. The script still gives it.",
+                    _ => "Taken away by hand. The script still gives them.",
+                };
+                let gone = chosen.gone.iter().map(|(_, key)| key.clone());
+                let back = put_back("place-back".into(), gone.collect(), cx);
                 body = body.child(note("place-gone", what, cx)).child(acts(back));
             }
         }
-        let dot = fade("place-dot-there", is_by_hand, HOVER, window, cx);
-        let as_script = (is_by_hand && !is_added).then(|| {
+        let dot = fade("place-dot-there", chosen.is_by_hand, HOVER, window, cx);
+        let as_script = (!chosen.of_script.is_empty()).then(|| {
             let button = Button::icon(
                 "place-as-script",
                 Icon::Lucide("undo-2"),
                 "As the script says",
             );
             let button = button.on_click(cx.listener(move |view, _, _, cx| {
-                view.leave_piece(&key, cx);
+                view.leave_pieces(&chosen.of_script, cx);
             }));
             div().flex_none().child(button).into_any_element()
         });
@@ -315,7 +325,7 @@ impl ModelView {
                 .px(px(SIDE))
                 .text_size(px(12.0))
                 .child(div().flex_1().min_w_0().truncate().child(words))
-                .child(put_back(id, piece.key.clone(), cx))
+                .child(put_back(id, vec![piece.key.clone()], cx))
         });
         let gone: Vec<Div> = gone.collect();
         let body = div()
@@ -460,9 +470,13 @@ fn acts(button: impl IntoElement) -> Div {
         .child(button)
 }
 
-/// Gives a piece that was taken away back to its script.
-fn put_back(id: SharedString, key: String, cx: &mut Context<ModelView>) -> Button {
-    Button::secondary(id, "Put it back").on_click(cx.listener(move |view, _, _, cx| {
-        view.leave_piece(&key, cx);
+/// Gives pieces that were taken away back to their script.
+fn put_back(id: SharedString, keys: Vec<String>, cx: &mut Context<ModelView>) -> Button {
+    let what = match keys.len() {
+        1 => "Put it back",
+        _ => "Put them back",
+    };
+    Button::secondary(id, what).on_click(cx.listener(move |view, _, _, cx| {
+        view.leave_pieces(&keys, cx);
     }))
 }

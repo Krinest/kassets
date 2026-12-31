@@ -45,7 +45,7 @@ fn picks(bench: &mut Bench, key: &str) {
 }
 
 /// The key goes on, as when it is held.
-fn holds(bench: &mut Bench, key: &str, times: usize) {
+pub(super) fn holds(bench: &mut Bench, key: &str, times: usize) {
     for _ in 0..times {
         bench.cx.simulate_event(KeyDownEvent {
             keystroke: Keystroke::parse(key).unwrap(),

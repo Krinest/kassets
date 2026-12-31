@@ -11,6 +11,9 @@
 //! What also stands on something else stays, a plank on two crates: it would leave what holds its other
 //! end. It goes when all that holds it goes. What is under a tile or a mat, which are not thicker than what
 //! is let through, does not hold what stands on them.
+//!
+//! Several pieces that are chosen go together: one of them leads, and the others go with it as what stands
+//! on it does.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -95,10 +98,32 @@ pub(super) fn things(trees: &Trees, placer: &Placer, puts: &Puts) -> Option<Thin
 /// What [`things`] gives.
 pub(super) type Things = (Vec<Thing>, f64);
 
+/// What a hand takes: a piece, alone or with others that are chosen.
+#[derive(Clone, Copy)]
+pub struct Taken<'a> {
+    /// The one that leads: where it goes says where the others go.
+    pub key: &'a str,
+    /// The others. None of all these is inside another one.
+    pub others: &'a [String],
+}
+
+impl<'a> From<&'a str> for Taken<'a> {
+    fn from(key: &'a str) -> Self {
+        Self { key, others: &[] }
+    }
+}
+
 /// A piece that a hand moves, and what goes with it.
 pub struct Load {
     held: Held,
+    /// The others that are chosen, whatever they stand on.
+    others: Vec<Rider>,
+    /// What stands on any of them all.
     riders: Vec<Rider>,
+    /// The box around those that are chosen. None when they show nothing.
+    around: Option<[DVec3; 2]>,
+    /// How low the lowest of those that the piece stands on is, when they go with it.
+    foot: Option<f64>,
     is_cut: bool,
 }
 
@@ -143,24 +168,42 @@ impl Held {
     }
 }
 
+impl Rider {
+    fn of(placer: &Placer, pieces: &[Piece], key: String) -> Option<Self> {
+        let (part, held) = Held::of(placer, pieces, &key)?;
+        let before = placer.given(part)?.before;
+        Some(Self {
+            part,
+            key,
+            held,
+            was: (!before.is_added).then(|| to_millimetre(before.place.at())),
+        })
+    }
+}
+
 impl Load {
-    /// Finds what stands on the piece of this key, on what stands on it, and so on. `placer` is of the
-    /// model of the trees, and `puts` are what it gives for `pieces`: all is where they put it. None for
-    /// what is no piece that a hand can move. Nothing goes with it when the model takes too long, and
+    /// Finds what stands on what is taken, on what stands on it, and so on. `placer` is of the model of the
+    /// trees, and `puts` are what it gives for `pieces`: all is where they put it. None for what is no piece
+    /// that a hand can move. Nothing else goes with it when the model takes too long, and
     /// [it is said](Self::is_cut).
-    pub fn new(trees: &Trees, placer: &Placer, said: (&[Piece], &Puts), key: &str) -> Option<Self> {
-        Self::within(LOOKS, trees, placer, said, key)
+    pub fn new<'a>(
+        trees: &Trees,
+        placer: &Placer,
+        said: (&[Piece], &Puts),
+        taken: impl Into<Taken<'a>>,
+    ) -> Option<Self> {
+        Self::within(LOOKS, trees, placer, said, taken)
     }
 
-    fn within(
+    fn within<'a>(
         looks: usize,
         trees: &Trees,
         placer: &Placer,
         (pieces, puts): (&[Piece], &Puts),
-        key: &str,
+        taken: impl Into<Taken<'a>>,
     ) -> Option<Self> {
         let things = things(trees, placer, puts)?;
-        Self::among(&things, looks, trees, placer, pieces, key)
+        Self::among(&things, looks, trees, placer, pieces, taken.into())
     }
 
     /// The same, in what was gathered already.
@@ -170,9 +213,14 @@ impl Load {
         trees: &Trees,
         placer: &Placer,
         pieces: &[Piece],
-        key: &str,
+        taken: Taken<'_>,
     ) -> Option<Self> {
-        let (piece, held) = Held::of(placer, pieces, key)?;
+        let (piece, held) = Held::of(placer, pieces, taken.key)?;
+        let others = taken.others.iter().cloned();
+        let others = others.filter_map(|key| Rider::of(placer, pieces, key));
+        let others: Vec<Rider> = others.collect();
+        let mut chosen = vec![piece];
+        chosen.extend(others.iter().map(|it| it.part));
         let mut contacts = Contacts {
             trees,
             things,
@@ -182,23 +230,39 @@ impl Load {
                 end: looks,
             },
         };
-        let riding = contacts.riding(piece, *ground);
-        let is_cut = riding.is_err();
-        let riders = riding.unwrap_or_default().into_iter().filter_map(|part| {
-            let key = trees.model().part_path(part);
-            let (_, held) = Held::of(placer, pieces, &key)?;
-            let before = placer.given(part)?.before;
-            Some(Rider {
-                part,
-                key,
-                held,
-                was: (!before.is_added).then(|| to_millimetre(before.place.at())),
-            })
-        });
+        let riding = contacts.riding(&chosen, *ground);
+        let mut is_cut = riding.is_err();
+        let riding = riding.unwrap_or_default();
+        // One alone stands on nothing that goes with it.
+        let mut foot = None;
+        if !others.is_empty() {
+            let all: Vec<usize> = chosen.iter().chain(&riding).copied().collect();
+            let lowest = contacts.lowest_under(piece, &all);
+            is_cut |= lowest.is_err();
+            foot = lowest.unwrap_or_default();
+        }
+        let riders = riding.into_iter();
+        let riders = riders
+            .filter_map(|part| Rider::of(placer, pieces, trees.model().part_path(part)))
+            .collect();
+        let around = things.iter().filter(|it| chosen.contains(&it.part));
+        let around = around.map(|it| it.bounds);
         Some(Self {
             held,
-            riders: riders.collect(),
+            others,
+            riders,
+            around: around.reduce(|one, other| [one[0].min(other[0]), one[1].max(other[1])]),
+            foot,
             is_cut,
+        })
+    }
+
+    /// The same without what stands on those that are chosen. None for one piece: nothing goes with it.
+    pub fn alone(self) -> Option<Self> {
+        (!self.others.is_empty()).then(|| Self {
+            riders: Vec::new(),
+            is_cut: false,
+            ..self
         })
     }
 
@@ -208,19 +272,54 @@ impl Load {
         self.is_cut
     }
 
-    /// The keys of what goes with the piece, in the order of the model.
+    /// The keys of what stands on what was taken, in the order of the model.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.riders.iter().map(|it| it.key.as_str())
     }
 
-    /// The parts of what goes with the piece, in the same order.
+    /// The parts of all that goes with the piece.
     pub(super) fn parts(&self) -> impl Iterator<Item = usize> {
-        self.riders.iter().map(|it| it.part)
+        self.others.iter().chain(&self.riders).map(|it| it.part)
+    }
+
+    /// Whether this part is another piece that is chosen.
+    pub(super) fn is_chosen(&self, part: usize) -> bool {
+        self.others.iter().any(|it| it.part == part)
+    }
+
+    /// The box around the piece and the others that are chosen.
+    pub(super) fn around(&self) -> Option<[DVec3; 2]> {
+        self.around
+    }
+
+    /// How low the foot of the pile is that the piece stands on, when that pile goes with it.
+    pub(super) fn foot(&self) -> Option<f64> {
+        self.foot
     }
 
     /// Whether the thing that this part names goes with the piece.
     pub(super) fn holds(&self, part: usize) -> bool {
         self.parts().any(|it| it == part)
+    }
+
+    /// Where the text is to say that the piece is once it is turned to `turn`: alone, it turns around its
+    /// pivot, and stays. With others, it goes around the middle of the box that is around them all.
+    pub fn turned(&self, turn: f64) -> [f64; 3] {
+        let held = &self.held;
+        let around = self.around.filter(|_| !self.others.is_empty());
+        let Some([min, max]) = around.filter(|_| turn != held.turn) else {
+            return held.at;
+        };
+        let away = held.pivot - (min + max) / 2.0;
+        let way = held.back * (self.turned_by(turn) * away - away);
+        to_millimetre((DVec3::from_array(held.at) + way).to_array())
+    }
+
+    /// The turn in the model that brings the piece to `turn`.
+    fn turned_by(&self, turn: f64) -> DMat3 {
+        let held = &self.held;
+        let by = DMat3::from_rotation_y((turn - held.turn).to_radians());
+        held.forth * by * held.back
     }
 
     /// What the text is to say of each thing that goes with the piece, once the text says `at` and `turn`
@@ -234,8 +333,7 @@ impl Load {
             return Vec::new();
         }
         let pivot = held.pivot + held.forth * (DVec3::from_array(at) - DVec3::from_array(held.at));
-        let by = DMat3::from_rotation_y((turn - held.turn).to_radians());
-        let by = held.forth * by * held.back;
+        let by = self.turned_by(turn);
         let follow = |rider: &Rider| {
             let own = &rider.held;
             let way = pivot + by * (own.pivot - held.pivot) - own.pivot;
@@ -252,7 +350,7 @@ impl Load {
             };
             (rider.key.clone(), gesture)
         };
-        self.riders.iter().map(follow).collect()
+        self.others.iter().chain(&self.riders).map(follow).collect()
     }
 
     /// All the pieces, with those that go with the held one where they then are: what a text would say after
@@ -307,16 +405,15 @@ struct Contacts<'a> {
 }
 
 impl Contacts<'_> {
-    /// The parts of the pieces that go with this one, in order.
-    fn riding(&mut self, piece: usize, ground: f64) -> Result<Vec<usize>, Cut> {
+    /// The parts of the pieces that go with those that are chosen, in order.
+    fn riding(&mut self, chosen: &[usize], ground: f64) -> Result<Vec<usize>, Cut> {
         let count = self.things.len();
-        let Some(first) = self.things.iter().position(|it| it.part == piece) else {
-            return Ok(Vec::new());
-        };
-        // All that is over it, whatever else holds it.
+        let is_chosen = |thing: &usize| chosen.contains(&self.things[*thing].part);
+        let mut found: Vec<usize> = (0..count).filter(is_chosen).collect();
+        let first = found.len();
+        // All that is over them, whatever else holds it.
         let mut goes = vec![false; count];
-        goes[first] = true;
-        let mut found = vec![first];
+        found.iter().for_each(|&thing| goes[thing] = true);
         let mut next = 0;
         while let Some(&under) = found.get(next) {
             next += 1;
@@ -330,7 +427,7 @@ impl Contacts<'_> {
         }
         // Then what something else holds stays, and so does what stands on that.
         let mut held_by = vec![Vec::new(); count];
-        for &on in &found[1..] {
+        for &on in &found[first..] {
             let mut holders = Vec::new();
             for under in 0..count {
                 if under != on && self.stands(on, under)? {
@@ -355,13 +452,34 @@ impl Contacts<'_> {
         }
         let stays =
             |on: &usize, goes: &[bool]| goes[*on] && held_by[*on].iter().any(|it| !goes[*it]);
-        while let Some(&on) = found[1..].iter().find(|on| stays(on, &goes)) {
+        while let Some(&on) = found[first..].iter().find(|on| stays(on, &goes)) {
             goes[on] = false;
         }
-        let riding = found[1..].iter().filter(|on| goes[**on]);
+        let riding = found[first..].iter().filter(|on| goes[**on]);
         let mut riding: Vec<usize> = riding.map(|on| self.things[*on].part).collect();
         riding.sort_unstable();
         Ok(riding)
+    }
+
+    /// How low the foot is of the lowest of `parts` that a piece stands on, or that holds one of these. None
+    /// when it stands on none.
+    fn lowest_under(&mut self, piece: usize, parts: &[usize]) -> Result<Option<f64>, Cut> {
+        let things = self.things;
+        let all = (0..things.len()).filter(|thing| parts.contains(&things[*thing].part));
+        let all: Vec<usize> = all.collect();
+        let first = things.iter().position(|it| it.part == piece);
+        let mut found: Vec<usize> = first.into_iter().collect();
+        let mut next = 0;
+        while let Some(&on) = found.get(next) {
+            next += 1;
+            for &under in &all {
+                if !found.contains(&under) && self.stands(on, under)? {
+                    found.push(under);
+                }
+            }
+        }
+        let lows = found.iter().skip(1).map(|it| things[*it].bounds[0].y);
+        Ok(lows.reduce(f64::min))
     }
 
     fn stands(&mut self, on: usize, under: usize) -> Result<bool, Cut> {
