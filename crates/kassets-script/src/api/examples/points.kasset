@@ -1,0 +1,43 @@
+--!strict
+-- A pipe with a tap at its end, however long it is. The pipe says where its end is, and nothing says it again.
+
+local steel = ka.material("steel", { tint = "#8d9196", roughness = 0.4, metallic = 1 })
+local brass = ka.material("brass", { tint = "#b5904a", roughness = 0.35, metallic = 1 })
+
+local pipe = ka.model({
+	version = 1,
+	settings = { ka.length("long", 1.20, { min = 0.30, max = 3.00 }) },
+	make = function(s)
+		-- It is turned around the height: laid, it goes to the front.
+		local bar = ka.turned({ { 0, 0 }, { 0.02, 0, 0.002 }, { 0.02, s.long, 0.002 }, { 0, s.long } }):turn("x", 90)
+		return ka.part("pipe", { bar:paint(steel), ka.point("out"):move(0, 0, s.long) })
+	end,
+})
+
+local tap = ka.model({
+	version = 1,
+	make = function()
+		local body = ka.turned({ { 0, -0.02 }, { 0.028, -0.02, 0.003 }, { 0.028, 0.08, 0.003 }, { 0, 0.08 } }):turn("x", 90)
+		local spout = ka.turned({ { 0, -0.07 }, { 0.012, -0.07, 0.002 }, { 0.012, 0 }, { 0, 0 } }):move(0, 0, 0.05)
+		return ka.part("tap", { body:paint(brass), spout:paint(brass), ka.point("in") })
+	end,
+})
+
+return ka.model({
+	version = 1,
+
+	settings = { ka.length("long", 1.20, { min = 0.30, max = 3.00 }) },
+
+	make = function(s)
+		local one = pipe:make({ long = s.long }):turn("y", 30):move(0, 0.80, 0)
+		-- Where the end is now. Placed otherwise after this line, the pipe would leave the tap behind.
+		local out = one:point("out")
+		local at = out:xyz()
+		local post = ka.box(0.03, at[2], 0.03):move(at[1], at[2] / 2, at[3])
+		return ka.part("line", {
+			one,
+			tap:make():onto("in", out),
+			ka.part("post", { post:paint(steel) }),
+		})
+	end,
+})

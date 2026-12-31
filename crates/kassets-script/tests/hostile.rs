@@ -498,6 +498,7 @@ fn a_script_that_calls_each_function() {
             local one = leg:make({ high = 0.5, detail = 'light' })
             return ka.part('table', {
                 one, one:mirror('z'):named('other'), one:turn('y', 90):move(1, 0, 0), stool:make():named('stool'),
+                one:onto('foot', ka.point('there'):move(one:point('foot'):xyz()[1] + 2, 0, 0), { facing = true }):named('third'),
             })
         end,
     })";
@@ -518,7 +519,7 @@ fn a_script_that_calls_each_function() {
         .reading
         .model;
     // Each leg holds its foot and its reach, and the stool has a seat and four legs.
-    assert_eq!(model.parts.len(), 10 + 6);
+    assert_eq!(model.parts.len(), 13 + 6);
 }
 
 #[test]

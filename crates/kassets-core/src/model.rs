@@ -691,7 +691,8 @@ fn by_corner<T: Copy>(values: &[T], triangles: &[[u32; 3]]) -> Vec<T> {
     corners.map(|&index| values[index as usize]).collect()
 }
 
-pub(crate) fn key(name: &str, rank: usize) -> String {
+/// What a part, or a material, is in a path: its name, with its rank when it is not the first of it.
+pub fn key(name: &str, rank: usize) -> String {
     let mut key = name
         .replace('~', "~0")
         .replace('/', "~1")
