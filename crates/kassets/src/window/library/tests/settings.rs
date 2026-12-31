@@ -740,8 +740,10 @@ fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppCon
     let (mut bench, _) = stool(STOOL, cx);
     bench.calm(true);
     bench.stays(0.5);
-    let draws = bench.draws();
     bench.lets_go("width", 0.5);
+    // The camera steps back for the wider stool: that is another picture.
+    bench.pass(16);
+    let draws = bench.draws();
     for _ in 0..2 {
         bench.pass(16);
         assert!(!bench.is_whole()[0], "it came at once");
