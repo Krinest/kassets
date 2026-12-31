@@ -1136,3 +1136,33 @@ fn the_command_of_a_refusal_takes_back_a_script_that_is_named_wrong() {
     let said = text(&set.stderr);
     assert!(said.contains("rename it to lamp.kasset"), "{said}");
 }
+
+#[test]
+fn what_is_not_right_in_a_model_is_said_once_for_its_variants() {
+    let crate_ = "\
+local red = ka.material('red', { tint = '#aa3322' })
+local grey = ka.material('grey', { tint = '#888888' })
+return ka.model({ version = 1, make = function()
+	return ka.part('crate', { ka.box(1, 1, 1):paint(red), ka.box(1, 1, 1):move(0.5, 0, 0):paint(grey) })
+end })
+";
+    let dark = "version = 1\nname = \"Dark\"\nmodel = \"crate.kasset\"\nengine = \"always\"\n\n\
+                [[change]]\non = \"model\"\ntint = \"#222222\"\n";
+    let workshop = Workshop::with(&[
+        ("crate.kasset", crate_),
+        ("kassets/variants/dark.toml", dark),
+    ]);
+    workshop.says("crate.kasset", "always");
+    for args in [["--plan"], ["--engine"]] {
+        let output = workshop.run(&[&["export", "--all"], &args[..]].concat());
+        ended(&output, 0);
+        let said = text(&output.stderr);
+        let mut lines: Vec<&str> = said.lines().filter(|it| it.contains("flicker")).collect();
+        assert!(!lines.is_empty(), "{said}");
+        let all = lines.len();
+        lines.sort_unstable();
+        lines.dedup();
+        assert_eq!(lines.len(), all, "{said}");
+    }
+    assert_eq!(workshop.plan(0)["outputs"].as_array().unwrap().len(), 2);
+}

@@ -296,7 +296,8 @@ fn what_an_assembly_places_is_written_once_for_the_project() {
     assert_eq!(left["scale"], json!([1, 1, 1]));
     let back = node(&yard, "corner/lamp_back");
     assert_eq!(back["output"], "parts/lamp~mirrored");
-    let slab = json!({ "node": "yard/slab", "materials": ["oak"] });
+    let slab =
+        json!({ "node": "yard/slab", "materials": ["oak"], "bounds": [-4, 0, -2, 4, 0.2, 2] });
     assert_eq!(node(&yard, "slab")["mesh"], slab);
     let model = workshop.model(&workshop.at(BUILD).join(yard["model"].as_str().unwrap()));
     assert_eq!(model.held_meshes().count(), 1);
@@ -539,10 +540,11 @@ fn what_did_not_change_is_not_written() {
     assert!(files.keys().all(|name| date(name) == old));
     assert_eq!(workshop.files(), files);
 
-    // Another slab: the lamps are not written again.
+    // Another slab, and what its description says of its size: the lamps are not written again.
     workshop.put("yard.kasset", YARD.replace("ka.box(8,", "ka.box(9,"));
     let third = workshop.builds(&["yard.kasset"]);
-    assert_eq!(third["written"], json!(["models/yard.fbx", "index.json"]));
+    let of_yard = ["models/yard.fbx", "outputs/yard.json", "index.json"];
+    assert_eq!(third["written"], json!(of_yard));
     assert!(date("models/parts.lamp.fbx") == old);
 }
 

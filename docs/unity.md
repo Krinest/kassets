@@ -36,11 +36,15 @@ In Unity 6000.7 or later: **Window › Package Manager › + › Install package
    |---|---|
    | 0 | Has nothing to say |
    | 3 | Says something, and nothing stops the export |
-   | 1 | Stops the export |
+   | 1 | Stops the export, or the export would ask something: without a window nobody answers, and it stops |
    | 2 | Could not run: the Console says why |
 
+   **`-kassetsYes`**, given to Unity with either of them, says yes to [what is asked](#the-check-before-anything-is-written).
+   Read what the check says first: what the project added on a variant does not follow by itself.
+
    From a script of the editor: `Kassets.Export.Run(Kassets.Settings.instance.Folders)`, and
-   `Kassets.Export.Check(…)`, whose `Stops`, `Said` and `Asked` are the lines.
+   `Kassets.Export.Check(…)`, whose `Stops`, `Said` and `Asked` are the lines. `Run` takes a second argument, which is given the question
+   and gives the answer: `Run(folders, question => true)`.
 
 ### The two projects
 
@@ -62,7 +66,7 @@ For each output of the build, one model, one base and one variant:
 | File | Whose | At each export |
 |---|---|---|
 | `<generated>/Models/<name>.fbx` | Kassets | Copied when its bytes change. The importer makes no material of it, and [plays its clips as they are written](#movements-points-and-volumes) |
-| `<generated>/Pictures/<id>.png` | Kassets | Copied when its bytes change: the same file, the same `guid`. Only those that a material reads as its colour, normal or emission |
+| `<generated>/Pictures/<name>.png` | Kassets | Copied when its bytes change: the same file, the same `guid`. Only those that a material reads as its colour, normal or emission |
 | `<generated>/Pictures/<material> metal.png` | Kassets | [Made by Unity](#the-metal-the-roughness-and-the-occlusion) for a material that has an `orm` picture, again only when what it is made from changes |
 | `<generated>/Materials/<name>.mat` | Kassets | Made from the description, changed only where it changed |
 | `<generated>/Bases/<name>.base.prefab`, **the base** | Kassets | Opened with `PrefabUtility.LoadPrefabContents`, changed in place, saved only when something changed |
@@ -140,7 +144,7 @@ from Git, or take its base away with it to start that output again.
 
 **An export first looks at all it would change, and writes nothing, in any file, when something would be lost.** It
 reads the build, looks at the project, and gathers every finding before the first write: one stop does not hide another,
-and the Console has them all, one line each, with the asset, the path of the object in it, and what to do, then what
+and the Console has them all, one line each, with the asset, the piece that it is about, and what to do, then what
 would have been asked. An occurrence of an output that stops is not looked at; the other pieces of its assembly are.
 Unity first reads again what changed on the disk, by Git or by another program.
 
@@ -148,7 +152,7 @@ Unity first reads again what changed on the disk, by Git or by another program.
 |---|---|
 | A variant that is not there any more, whose base is another, or that Unity cannot read | **Stops** |
 | The folder of the variants in the generated folder, or the same | **Refused**: give it a folder of its own in **Project Settings › Kassets** |
-| A piece that the build takes away, or makes again, and that carries something added, is changed on a variant or in a scene, or is referred to by any asset, a `ScriptableObject` too | **Stops**, and names where. A piece that the project took away there as well stops nothing, nor what is left there of the changes it made to it before |
+| A piece that the build takes away, or makes again, and that carries something added, is changed on a variant or in a scene, or is referred to by any asset, a `ScriptableObject` too | **Stops**, and names where. A piece that only has another name keeps all that when its script gives it [the identity it had](assemblies.md#the-identity). A piece that the project took away there as well stops nothing, nor what is left there of the changes it made to it before |
 | A part that has no mesh any more | **Stops** what refers to its `MeshFilter` or its `MeshRenderer`, which go, as for a piece that goes. What refers to its object stays |
 | A mesh of a model that changes, that no node of the build reaches any more: renamed, or gone | **Stops** what refers to it, a `MeshCollider` too. Unity derives the id of a mesh from its name: one that keeps its name keeps its id, whatever its shape |
 | A clip of a model that changes, whose movement the build no longer has: renamed, or gone | **Stops** what refers to it, an Animator Controller too. Its id is derived from its name, as that of a mesh |
@@ -161,8 +165,9 @@ Unity first reads again what changed on the disk, by Git or by another program.
 | A file of the generated folder that Kassets did not make | **Stops**: move it out of the folder, with its `.meta`. Accept leaves it as it is |
 | A base without its record, with another `guid`, two bases of one output, an identity given twice in the build | **Stops**, as before |
 | A scene or a prefab open in the editor, or an asset of `Assets/`, whose changes are not saved, when a piece goes | **Stops**: what is in memory is not on the disk, where the check looks. Save it, or let the changes go. A scene that has no file yet is not looked at |
-| A place that a variant or a scene changes, when the script moves that piece | Said: that move is not seen there |
-| A collider added on the variant, on a piece whose model changes | Said: it keeps its size. Only the variant is looked at. A `MeshCollider` of a mesh of the model follows it, and is not said |
+| A place that a variant or a scene changes, when the script moves that piece on the same axis, or turns it too | Said: that change is not seen there. Unity keeps each axis by itself: a height that is changed there hides nothing of a move aside |
+| An object that the project added under a piece, a light or a collider of its own, when the script moves the shape in that piece, or gives it another size | Said, with its name: what is added follows the place of the piece, not a shape that goes elsewhere in it. In a script, a part that is itself moved, `ka.part(…):move(…)`, takes with it what is under it |
+| A collider added on the variant, on a piece whose shape the script moves or resizes | Said: it keeps its size. Only the variant is looked at. A `MeshCollider` of a mesh of the model follows it, and is not said |
 | A base whose output is not in the build | Said. It stays, with its variant. The build may be of some scripts only: `ka export --all --engine` builds all |
 | A material or a picture of the package that is not in the build | Said. Its file stays, and what refers to it does not follow the script: put the new one there. A material whose script gives it [the `id` it had](assemblies.md#the-identity) keeps its file when it is renamed |
 | A piece that places another output now, because two configurations parted or became one | **Asked, once**: both variants are named, with what the project added on the one of before, which is not on the new one. **The variant of before stays**, and is not written |
