@@ -999,7 +999,10 @@ fn what_is_not_meant_any_more_is_warned_again() {
     );
     // What is not there is not taken back.
     let said = done(&project, &["yard/crate_3", "--not-meant", "yard/slab"]);
-    let expected = "yard.placed.toml: yard/crate_3 is so already, nothing to change\n";
+    let expected = "\
+yard.placed.toml: yard/crate_3 is so already, nothing to change
+yard.placed.toml: \"yard/slab\" is not in what yard/crate_3 is meant to meet
+";
     assert_eq!(said, expected);
     // Nor is what is given to both.
     let both = [
@@ -1025,7 +1028,8 @@ fn a_path_that_the_piece_does_not_meet_is_refused() {
                 \"yard/slab\" for it. Nothing is written";
     assert!(said.contains(what), "{said}");
     let said = refused(&project, 2, &["yard/crate_3", "--meant", "air"]);
-    let what = "crate_3 touches something: --meant takes \"yard/slab\" for it";
+    let what =
+        "ka validate does not say that crate_3 touches nothing: --meant takes \"yard/slab\" for it";
     assert!(said.contains(what), "{said}");
     // What holds what is met is not it.
     let said = refused(&project, 2, &["yard/crate_3", "--meant", "yard"]);
