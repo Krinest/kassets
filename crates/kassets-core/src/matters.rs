@@ -185,7 +185,7 @@ impl fmt::Display for NotBroken {
             Self::Whole(size) => write!(
                 f,
                 "pieces of {size} m are too large for it, and leave it in one. Write a smaller size, as half of \
-                 its longest side or less"
+                 its longest side or less, or ka.matter(\"…\") without \"pieces\", to keep it whole"
             ),
             Self::Splinters(size) => write!(
                 f,

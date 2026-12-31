@@ -148,7 +148,7 @@ fn a_table_that_would_be_left_out_is_not_written(cx: &mut TestAppContext) {
         view.update(cx, |view, cx| view.steps_x(PAIR[0], 1e6, cx));
     });
     bench.settle();
-    let why = "yard.placed.toml: `at` holds 1000001.5: from -1000000 to 1000000, so this table changes nothing";
+    let why = "yard.placed.toml: `at` holds 1000001.5: from -1000000 to 1000000 metres, so this table changes nothing";
     assert_eq!(told(&bench), why);
     assert_eq!(unsaved(&bench, &folder), None);
     assert_eq!(pivot(&bench, "crate_2"), SECOND);

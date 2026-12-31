@@ -102,7 +102,9 @@ others, by reading. A post that is made along Y and laid with `turn = 90` has it
 
 **It is the cells of the lumps, along a grain that is counted 8 times shorter.** The squares are 8 times as long as they
 are wide, and so is the distance that tells which point is the nearest. Across the grain, a square is as today: a board
-that is thinner than its splinters has one in its thickness.
+that is thinner than its splinters has one in its thickness. The number was judged
+on renders of a plank and of a post, which look like split wood: another one would give other pieces, and what games
+noted of them would be lost.
 
 **Each column of squares along the grain starts at another place**, by chance, or all would end at about the same ones:
 a door of five boards showed clear bands across. A column still has as many squares as the others, its two ends on
@@ -277,10 +279,7 @@ To use what this page says, none of this is needed.
 
 ### Open questions
 
-1. **Is a splinter 8 times as long as it is wide?** Recommended: yes, one number for all, to be judged on a render before
-   it ships. At 4 the plank above has 40 pieces, and they look like bricks; at 12 it has three lengths only. After it
-   ships, another number gives other pieces, and what games noted of them is lost.
-2. **Do bars that are left across a gap look right when they are straight?** Recommended: one trial with a wall and
+1. **Do bars that are left across a gap look right when they are straight?** Recommended: one trial with a wall and
    three bars. It needs no code, and says whether anything is missed.
-3. **Should `ka validate` say that a matter is in lumps whose name says wood?** Recommended: no. Kassets reads no
+2. **Should `ka validate` say that a matter is in lumps whose name says wood?** Recommended: no. Kassets reads no
    meaning in a name.

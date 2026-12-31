@@ -1172,6 +1172,39 @@ fn what_is_noted_is_shared_within_the_ends_of_its_movement() {
 }
 
 #[test]
+fn a_latch_that_goes_has_the_movement_noted_again() {
+    // The leaf comes after the latch: without it, it has another place among the parts.
+    let door = "return ka.model({ version = 1,
+        settings = { ka.angle('open', 0, { min = 0, max = 90 }) },
+        motions = { ka.motion('open', 'open', 0, 90, { seconds = 1 }) },
+        make = function(s)
+            local parts = { ka.part('frame', { ka.box(0.1, 2.2, 0.1) }) }
+            if s.open == 0 then
+                table.insert(parts, ka.point('latch'):move(0.05, 1, 0):holds('frame', 'leaf'))
+            end
+            table.insert(parts, ka.part('leaf', { ka.box(0.9, 2, 0.04):move(0.5, 1, 0) }):turn('y', -s.open))
+            return ka.part('door', parts)
+        end })";
+    let bench = Bench::trusted(&[("door.kasset", door)]);
+    let path = bench.path("door.kasset");
+    let shut = bench
+        .ask("door.kasset")
+        .unwrap_or_else(|error| panic!("{error}"));
+    bench.loader.note(&shut);
+    assert_eq!(noted_well(&shut, "open").tracks[0].part, 3);
+    bench.loader.follow(&bench.folder, &path, &opened(45.0));
+    let half = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(half.noting("open"), Some(Noting::Waits));
+    bench.loader.note(&half);
+    let open = noted_well(&half, "open");
+    assert_eq!(open.tracks[0].part, 2);
+    // From then on, it is the same door.
+    bench.loader.follow(&bench.folder, &path, &opened(60.0));
+    let more = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(more.noting("open"), Some(Noting::Noted(open)));
+}
+
+#[test]
 fn a_movement_that_is_refused_says_why() {
     let lid = "return ka.model({ version = 1,
         settings = { ka.angle('open', 0, { min = 0, max = 90 }) },

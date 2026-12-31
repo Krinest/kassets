@@ -8,8 +8,8 @@ use gpui_design_system::{
     Button, Icon, NumberChange, NumberField, Toast, Type, fade, palette, space, toast,
 };
 use gpui_kit::{
-    App, Context, Div, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    App, Context, Div, FocusHandle, InteractiveElement, IntoElement, ParentElement, Role,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::standing::Placer;
@@ -20,13 +20,13 @@ use kassets_core::solids::{FARTHEST, grouped};
 use super::super::ModelView;
 use super::super::script::{NOT_SAVED, Save};
 use super::super::sections::{Drawn, Section};
-use super::super::setting::SIDE;
+use super::super::setting::{LABEL, SIDE};
 use super::{ByHand, Stood, does, name_of, stood};
 use crate::window::parts::last_step;
 use crate::window::said::MOST_LINES;
 
 /// The height of a line of the panel.
-pub(super) const LINE: f32 = 32.0;
+const LINE: f32 = 32.0;
 
 /// What a number of a piece is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,9 +37,11 @@ pub enum Axis {
     Turn,
 }
 
-const AXES: [[(Axis, &str); 2]; 2] = [
-    [(Axis::X, "X"), (Axis::Y, "Y")],
-    [(Axis::Z, "Z"), (Axis::Turn, "Turn")],
+const AXES: [(Axis, &str); 4] = [
+    (Axis::X, "X"),
+    (Axis::Y, "Y"),
+    (Axis::Z, "Z"),
+    (Axis::Turn, "Turn"),
 ];
 
 impl Axis {
@@ -65,7 +67,7 @@ impl Axis {
 
 impl ByHand {
     pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
-        let mut focuses = self.focuses.iter();
+        let mut focuses = self.focuses.iter().chain(self.buttons.values());
         focuses.any(|focus| focus.contains_focused(window, cx))
     }
 
@@ -154,15 +156,8 @@ impl ModelView {
         match self.stood_now(&placer, &key) {
             Some(stood) => {
                 body = body.child(note("place-origin", origin, cx));
-                for row in AXES {
-                    let fields = row.map(|axis| self.place_field(axis, &key, stood, cx));
-                    let line = div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .h(px(LINE))
-                        .px(px(SIDE));
-                    body = body.child(line.children(fields));
+                for axis in AXES {
+                    body = body.child(self.place_field(axis, &key, stood, cx));
                 }
                 // One that only has settings of its own did not move.
                 let is_moved = |key: &String| {
@@ -192,19 +187,24 @@ impl ModelView {
                     _ => "Taken away by hand. The script still gives them.",
                 };
                 let gone = chosen.gone.iter().map(|(_, key)| key.clone());
-                let back = put_back("place-back".into(), gone.collect(), cx);
+                let stop = self.by_hand.button("place-back", cx);
+                let back = put_back("place-back".into(), gone.collect(), &stop, cx);
                 body = body.child(note("place-gone", what, cx)).child(acts(back));
             }
         }
         let dot = fade("place-dot-there", chosen.is_by_hand, HOVER, window, cx);
+        let stop = self.by_hand.button("place-as-script", cx);
         let as_script = (!chosen.of_script.is_empty()).then(|| {
             let button = Button::icon(
                 "place-as-script",
                 Icon::Lucide("undo-2"),
                 "As the script says",
             );
-            let button = button.on_click(cx.listener(move |view, _, _, cx| {
+            let button = button.track_focus(&stop);
+            let button = button.on_click(cx.listener(move |view, _, window, cx| {
                 view.leave_pieces(&chosen.of_script, cx);
+                // The button goes away: the keys are for the picture again.
+                window.focus(&view.focus, cx);
             }));
             div().flex_none().child(button).into_any_element()
         });
@@ -272,7 +272,7 @@ impl ModelView {
                 // The view may be closed.
                 let _ = view.update(cx, |view, cx| view.number_says(&key, axis, change, cx));
             });
-        named(name, field, cx)
+        named(axis.id(), name, field, cx)
     }
 
     /// A number of a piece is typed, or stepped through: all of that is one step of the history.
@@ -334,6 +334,7 @@ impl ModelView {
         let gone = gone.map(|(rank, piece)| {
             let id = SharedString::from(format!("by-hand-back-{rank}"));
             let words = format!("{} taken away", last_step(&piece.key));
+            let stop = self.by_hand.button(&id, cx);
             div()
                 .flex()
                 .items_center()
@@ -342,7 +343,7 @@ impl ModelView {
                 .px(px(SIDE))
                 .text_size(px(12.0))
                 .child(div().flex_1().min_w_0().truncate().child(words))
-                .child(put_back(id, vec![piece.key.clone()], cx))
+                .child(put_back(id, vec![piece.key.clone()], &stop, cx))
         });
         let gone: Vec<Div> = gone.collect();
         let body = div()
@@ -410,14 +411,17 @@ impl ModelView {
                     .child(count),
             )
             .test_support();
+        let stop = self.by_hand.button("places-give-up", cx);
         let give_up = Button::secondary("places-give-up", "Give up")
+            .track_focus(&stop)
             .tooltip("The places as they were saved. Ctrl Z takes it back")
             .disabled(!is_there)
-            .on_click(cx.listener(|view, _, _, cx| {
+            .on_click(cx.listener(|view, _, window, cx| {
                 let file = view.places_file();
                 if file.is_some_and(|file| view.give_up_places(&file, cx)) {
                     let said = Toast::notice("The places are those that were saved");
                     toast(said.detail("Ctrl Z takes it back."), cx);
+                    window.focus(&view.focus, cx);
                 }
             }));
         let what = match is_disputed {
@@ -460,22 +464,28 @@ impl ModelView {
     }
 }
 
-/// A field after its name, one of the two of a line.
-pub(super) fn named(name: &'static str, field: NumberField, cx: &App) -> Div {
-    div()
+/// A field after its name, alone on its line: two of them would cut a number as `-12.345`.
+pub(super) fn named(id: &str, name: &'static str, field: NumberField, cx: &App) -> Div {
+    let room = div()
+        .id(SharedString::from(format!("{id}-room")))
         .flex_1()
         .min_w_0()
+        .child(field);
+    div()
         .flex()
         .items_center()
         .gap(px(6.0))
+        .h(px(LINE))
+        .px(px(SIDE))
         .child(
             div()
                 .flex_none()
+                .w(px(LABEL))
                 .text_size(px(12.0))
                 .text_color(palette(cx).mute)
                 .child(name),
         )
-        .child(div().flex_1().min_w_0().child(field))
+        .child(room.test_support())
 }
 
 fn acts(button: impl IntoElement) -> Div {
@@ -488,12 +498,20 @@ fn acts(button: impl IntoElement) -> Div {
 }
 
 /// Gives pieces that were taken away back to their script.
-fn put_back(id: SharedString, keys: Vec<String>, cx: &mut Context<ModelView>) -> Button {
+fn put_back(
+    id: SharedString,
+    keys: Vec<String>,
+    stop: &FocusHandle,
+    cx: &mut Context<ModelView>,
+) -> Button {
     let what = match keys.len() {
         1 => "Put it back",
         _ => "Put them back",
     };
-    Button::secondary(id, what).on_click(cx.listener(move |view, _, _, cx| {
+    let button = Button::secondary(id, what).track_focus(stop);
+    button.on_click(cx.listener(move |view, _, window, cx| {
         view.leave_pieces(&keys, cx);
+        // The button goes away: the keys are for the picture again.
+        window.focus(&view.focus, cx);
     }))
 }

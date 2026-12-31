@@ -261,7 +261,9 @@ fn keeps_where_it_is_seen(project: &Project, text: &str, key: &str) {
     let seen = run(project, text, &tried);
     let placer = Placer::new(&seen.reading.model, seen.stands.clone());
     let stays = placer.stays(key, &read(text).unwrap().pieces);
-    let gestures = [Some(Gesture::Keeps(with)), stays].into_iter().flatten();
+    let was = placer.given_with(key);
+    let gestures = [Some(Gesture::Keeps { with, was }), stays];
+    let gestures = gestures.into_iter().flatten();
     let gestures: Vec<(String, Gesture)> = gestures.map(|it| (key.to_owned(), it)).collect();
     let kept = written_all(text, &gestures).unwrap();
     let made = run(project, &kept, &Asked::default());
@@ -313,6 +315,9 @@ fn a_piece_stays_where_it_is_seen_once_what_is_tried_is_kept() {
     let given = run(&project, text, &Asked::default()).placed[0].given;
     let was = to_millimetre(given.unwrap());
     let text = format!("{text}{at}was = {was:?}\n");
+    keeps_where_it_is_seen(&project, &text, "yard/crate");
+    // So was one that nobody moved.
+    let text = text.replace(at, "");
     keeps_where_it_is_seen(&project, &text, "yard/crate");
 
     // One that is only turned stays by itself as its root goes up, and the same is so of it.

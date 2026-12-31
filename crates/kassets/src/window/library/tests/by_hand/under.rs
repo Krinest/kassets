@@ -26,7 +26,7 @@ fn leads_new(bench: &mut Bench, there: Vec3) -> (String, Point<Pixels>) {
 fn a_new_piece_follows_the_keys_of_the_camera(cx: &mut TestAppContext) {
     let (mut bench, _) = placing(cx);
     let (name, at) = leads_new(&mut bench, Vec3::new(-3.0, 0.0, 2.4));
-    for key in ["right", "6"] {
+    for key in ["shift-right", "6"] {
         let before = pivot(&bench, &name);
         bench.press(key);
         let away = aside(&bench, &name, 0.0, at);

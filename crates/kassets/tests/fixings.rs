@@ -693,6 +693,47 @@ end })
     assert_eq!(hidden[0].0, "gate/hinge_top");
 }
 
+/// The latch of the pages, on a door that has its movement.
+const LATCH: &str = "\
+--!strict
+local oak = ka.material(\"oak\", { tint = \"#8a5a3c\" })
+local timber = ka.matter(\"timber\")
+return ka.model({
+	version = 1,
+	settings = { ka.angle(\"open\", 0, { min = 0, max = 90 }) },
+	motions = { ka.motion(\"open\", \"open\", 0, 90, { seconds = 1 }) },
+	make = function(s)
+		local things: { Thing } = {
+			ka.part(\"post\", { ka.box(0.12, 1.40, 0.12):move(0, 0.70, 0):paint(oak) }, { matter = timber }),
+			ka.part(\"leaf\", { ka.box(1, 1, 0.04):move(0.50, 0.70, 0):paint(oak) }, { matter = timber }):turn(\"y\", s.open):move(0.065, 0, 0),
+			ka.point(\"hinge\"):move(0.0625, 1.10, 0):holds(\"post\", \"leaf\"),
+		}
+		if s.open == 0 then
+			table.insert(things, ka.point(\"latch\"):move(0.0625, 0.70, 0):holds(\"post\", \"leaf\"))
+		end
+		return ka.part(\"gate\", things)
+	end,
+})
+";
+
+#[test]
+fn a_latch_goes_as_the_movement_of_its_door_plays() {
+    let yard = Yard::new(ON, &[("latch.kasset", LATCH)]);
+    let checked = yard.says(&["validate", "latch.kasset", "--json"], 0);
+    assert!(list(&checked["models"][0]["findings"]).is_empty());
+    // The build has those that are there with the settings of the model.
+    yard.builds("latch.kasset");
+    let output = yard.output("latch");
+    assert_eq!(ids(&output["fixings"]), ["hinge", "latch"]);
+    assert!(output.get("fixings_left_out").is_none());
+    let movements = list(&output["movements"]);
+    assert_eq!(
+        (movements.len(), &movements[0]["name"]),
+        (1, &json!("open"))
+    );
+    assert_eq!(movements[0]["nodes"], json!(["leaf"]));
+}
+
 #[test]
 fn a_fixing_that_holds_nothing_is_said() {
     let far = GATE.replace("leaf:move(0.065, 0.7, 0)", "leaf:move(0.0965, 0.7, 0)");

@@ -414,7 +414,8 @@ impl ModelView {
             let own = rows.iter();
             own.filter(|at| state(**at).0 == Some(why)).count()
         };
-        let left_out = count(Reason::Hidden) + count(Reason::TakenAway);
+        let left_out = [Reason::Hidden, Reason::TakenAway, Reason::MovedByHand];
+        let left_out = left_out.into_iter().map(count).sum::<usize>();
         let wrong = count(Reason::TooFar);
         let said = rows.partition_point(|at| is_said(*at));
         // What is not listed any more is neither pointed at nor chosen.
@@ -449,7 +450,7 @@ impl ModelView {
             }
             (_, Some(Reason::Hidden | Reason::NotLookedAt)) => last,
             (Some(Becomes::LeftOut(reason, why)), _) => (Some(*reason), Some(why)),
-            (Some(Becomes::Holds), Some(Reason::TooFar)) => (None, None),
+            (Some(Becomes::Holds), Some(Reason::TooFar | Reason::MovedByHand)) => (None, None),
             _ => last,
         }
     }

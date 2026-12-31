@@ -353,6 +353,7 @@ at = [-5.4, 0.85, 0]
 [[placed]]
 key = "yard/lamp_2"
 settings = { high = 4 }
+was = [2, 0.05, 0]
 ```
 
 **The places are put on once `make` has given its part**, by the [key](#the-key) of each piece. The script runs as
@@ -365,7 +366,7 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 | `key` | The path of the piece from the root of the model, as `ka inspect` says it: `yard/crate_7`. Of one more, the path of what holds it, `/`, and a name of its own |
 | `at` | Where its pivot is, in metres, in what holds it: `[x, y, z]`, as `:xyz` says it. Without it, a piece stays where the script puts it, and one more is where its model leaves it |
 | `turn` | Degrees around the vertical of what holds it, the same way as `:turn("y", …)`, over the turn that the script gave: a crate that lies on its side stays on its side. Its pivot does not move |
-| `was` | Where the script put it when it was moved, turned or taken away. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards, or gives its key to another one. Without it, nothing is said |
+| `was` | Where the script put it when it was moved, turned, taken away, or given `settings` or a `variant`. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards, or gives its key to another one. Without it, nothing is said |
 | `gone` | `true`: the piece is not there. It goes with neither `at`, `turn` nor `model`. `settings` and `variant` change nothing beside it |
 | `model` | One more piece: the path of its model from the folder of the script, with its extension. A `.kasset`, as `require` takes it, or a `.glb`, a `.gltf` or a `.fbx`, as `ka.file` does |
 | `settings`, `variant` | Those of its model, written as for `:make`: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"`. Without `model`, they are for the piece that the script places: see [below](#its-settings-and-its-variant). A setting that the model does not have, or a value that it does not take, is no error here as it is with `:make`: it is said, and the nearest value is used |
@@ -381,7 +382,7 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 - **A piece that is moved is the same one**: its key, its source, its label, the changes that a variant has on it and what
   an engine attached to it.
 - **What [holds two parts](fixings.md#the-place-from-each-side) stays where the script put it**: a fixing holds a piece that
-  was moved as long as its point is on it. It goes with a piece that is taken away, and it is said when the other part is
+  was moved as long as its point is on it. Farther, it is left out, and it is a warning. It goes with a piece that is taken away, and it is said when the other part is
   still there.
 - **Those that are added come after those of the script**, in the order of the file. Give each a name that nothing had, and
   that no loop will give: four letters or digits of chance, as `crate_k7m2`, and not `crate_13`.
@@ -389,6 +390,8 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   are not, when the model calls `math.random`: give each a seed of its own, by a setting.
 - **A model that is placed brings its own places.** A town that places the yard has its crates where the hand put them. The
   file of the town cannot move them: they are of the yard, and are moved in the file of the yard.
+- **A piece that has an `at` stays there while a [movement](movements.md) of its script would move it**: `crate_2 is placed by
+  hand and does not follow the movement "push" any more: the script moves it` is a warning, which `meant = ["push"]` accepts.
 - **All the variants of a model have the same places**, and so have all its settings. A piece that a setting takes away takes
   its place with it, in silence, and both come back together.
 - **A model that is placed brings its own settings too**, those that its own file keeps: a town does not change the lamp of
@@ -403,9 +406,12 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   one says something else, as `settings`, `variant`, `meant`, a key that is not known or a comment: it then stays, without a
   place, and with `turn = 0` when it needs it to be read. The tables are
   put in the order of their keys. Two branches that move two pieces merge without a conflict when each piece has a table, or
-  when another table is between the two that are new; two new ones side by side conflict, and both are kept.
-- **A text that something else changed meanwhile is not written over**, and it is said. Only two that are written in the
-  very same instant are not told apart: the last one stays.
+  when another table is between the two that are new; two new ones side by side conflict, and both are kept: the marks of
+  Git go, and each has its own line `[[placed]]`, which the two sides may have had in common. Until then, the line of the
+  conflict is said.
+- **A text that something else changed meanwhile is not written over**, and it is said; the window [joins
+  both](window.md#placing-the-pieces-by-hand), piece by piece. Only two that are written in the very same instant are not
+  told apart: the last one stays.
 
 **What does not go is a warning**, one for each, with its line, `yard.placed.toml:3`, and the rest is put on. The first 100
 of a text are said, then how many more there are: `and 50 more: only the first 100 are said`. When a run makes the model
@@ -416,11 +422,13 @@ several times, that is the most that one of them had.
 | `"yard/crate_13" is not there with the settings that yard.kasset writes: this place waits for it` | Every setting is as the script writes it, in the fine detail, and there is no such piece. With another setting, nothing is said: it may be the setting that takes it away |
 | `slab is drawn by yard.kasset, not placed` | `ka.part` made it. The lines of the script say where it is |
 | `door is in shed.kasset: open it to move it there` | It is inside another model |
+| `door is in shed, a model that stays in yard.kasset, so you write its place yourself: …` | That model is made in the script itself. No command writes its places: it says the line of its `ka.model` and the file |
 | `"shed" is a model that is placed: a piece is added beside it, or in its own places` | One more piece whose key says that a placed model holds it, or one that was put down by hand |
 | `with these settings, a part of yard.kasset has the key "yard/crate_13": this piece is left out, and needs another key` | One more piece, when a setting that is not as the script writes it, or the light detail, gives its key to a part of the script. It is no error then: the model would fail for a value that whoever put the piece down may never have seen. It is said, where a piece that is not there is not: no value should take a piece away unseen |
 | `yard.kasset moved crate_7 since: it stays where it was put by hand` | The table has `at`, and its `was` is a millimetre or more from where the script puts it now, with every setting as it writes it |
 | `yard.kasset moved crate_9 since it was taken away: it may be another piece` | The same with `gone`: a loop that starts sooner, or one more piece of that name before it, gives its key to another one, which is then the one that is not there |
 | `yard.kasset moved crate_7 since it was turned by hand: it may be another piece` | The same with `turn` and no `at` |
+| `yard.kasset moved lamp_2 since it was changed by hand: it may be another piece` | The same with `settings` or `variant` alone: a script that exchanges two names gives what was kept to the other piece |
 | `` `at` holds what is not a number, so this table changes nothing `` | So it is for a number farther than 1,000 km, for `gone` with a place, and for a second table of one key |
 | `"onto" is not known here, so it is kept and changes nothing` | A key that this version does not know. The rest of the table is put on |
 | `` `meant` is not a list of paths, as ["yard/slab"], so it changes nothing `` | So it is for an empty list. The rest of the table is put on. With `gone`, `meant` changes nothing and is not said: it is there for when the piece comes back |
@@ -446,6 +454,10 @@ down is not there, when a model fails with the settings that are kept, which are
 piece has the key of a part of the script, with every setting as it writes it:
 `yard.placed.toml:14: "yard/crate_2" is given at yard.kasset:9 too: one of them needs another key`.
 
+**A model that a hand put down and that is renamed since** is looked for under its old name, and no command writes the new one:
+`"./block.kasset": the file is not found. If it was renamed, change the line model = "./block.kasset" in yard.placed.toml: yard.kasset requires "./box.kasset"`.
+The name at the end is one that the script requires now, when it is near or alone.
+
 `ka inspect` lists [what is placed by hand](cli.md#inspect), and where the script puts each.
 
 ### Its settings and its variant
@@ -470,7 +482,7 @@ without.
 
 `Keep beside its place`, in [the window](window.md#trying-other-settings-on-one), writes there what is tried, and so does
 `ka place yard.kasset yard/lamp_2 --setting high=4 --variant worn-2k4p`. The piece stays where it is seen: when a setting moves
-its root, `at` is written again with it. Typed by hand, `at` is where its pivot is, whatever the settings. `--as-script` takes
+its root, `at` is written again with it. `was` is where the script puts it, made so. Typed by hand, `at` is where its pivot is, whatever the settings. `--as-script` takes
 the whole table back.
 
 ### What a piece put by hand meets
@@ -481,20 +493,27 @@ go. These are warnings, never errors: the piece stays where it was put.
 | Said | When |
 |---|---|
 | `crate_7 goes through "yard/shed" by 240 mm` | Some of its triangles go through those of the shed, or it is whole inside a full shape |
-| `crate_9 touches nothing: 800 mm over "yard/slab"` | Nothing at all is 5 mm away or less. The nearest is named, with how far it is, and whether the piece is `over` it, `under` it or `beside` it. Of a piece that is alone in its model, nothing is said |
+| `crate_9 touches nothing: 800 mm over "yard/slab"` | Nothing at all is 5 mm away or less. The nearest is named, with how far it is, and whether the piece is `over` it, `under` it or `beside` it. Of a piece that is alone in its model, nothing is said, nor of one that [a fixing](fixings.md) holds to another thing, which may be 10 mm away |
 | `crate_3 is in the way of "yard/gate/leaf", from 0.6 s of open` | It stands where [a movement](movements.md) moves a part: the part that comes first is named, and when it comes, to a tenth of a second from the start |
 
 - **Only the pieces of the text are judged**, each against all the rest: the parts that are drawn, the other pieces, and
   those that a hand put too. Two of them that meet are said once. What the script places is not judged: shapes that go into
   each other are how most models are made.
+- **A piece is only told of what its new place adds**: what its script has it go through as deep, leaves as high over
+  nothing, or puts in the way of a movement is not said. So a crate that its script sinks in the floor by 10 mm is turned, or
+  pushed along a wall, without a word, and is said once it is more than 5 mm deeper. Both of the two that meet are compared
+  where the script puts them: a crate that stays while the table under it goes is said to hang. Of one more piece, what
+  another one of the same model, with the same settings, does by the script in the same thing is not said either, but it is
+  told that it touches nothing. What was taken away is not looked at: what stood on it is said by [`ka
+  place`](cli.md#place), when it goes.
 - **A piece is judged whole, and so is what it meets**: a shed is `yard/shed`, whatever it holds, and a part that the
   script draws is itself.
 - **5 mm are let through**, along each axis of the piece: a crate put against a wall, or 3 mm in it, goes through nothing.
   So does a lid on its box, or a ring around its post. A piece that goes into several hollows at once, as a table whose legs
   fill four holes, is looked at whole: it may be said though each leg fits, when it is exact or less than 5 mm too large.
-- **How deep is that of the two boxes**, each turned with what it is around: the shortest way that takes one out of the
-  other. It helps to mend, and does not measure the shapes: a crate that comes out of a shed through its wall is as deep as
-  the way out of the whole shed.
+- **How deep is the shortest way that takes the piece out**: along the axes of the piece or of what it goes through, or
+  across a corner. A lamp that is 40 mm in one of the walls of a yard is said by 40 mm, whether the walls are one part or
+  not. When there are too many triangles to find it, no length is said: `crate_7 goes through "yard/shed"`.
 - **A crate in a shed goes through nothing**, though it is in its box. Inside is told by a skin that is closed, one whose
   edges all have a face on each side. In a shape that is open, a piece that crosses no triangle goes through nothing: how far
   it is from the shape is judged, as anywhere else.
@@ -528,7 +547,7 @@ go. These are warnings, never errors: the piece stays where it was put.
 and so does [`ka place --meant`](cli.md#place), whose command ends each of these warnings of `ka validate`:
 `crate_7 goes through "yard/shed" by 240 mm. If it is right so: ka place yard.kasset yard/crate_7 --meant yard/shed`.
 `--not-meant` takes it back. A piece of the script that has no table gets one that moves nothing, `turn = 0`,
-and is judged from then on, until `--as-script` takes the table away:
+and is judged from then on, as any other, until `--as-script` takes the table away:
 
 ```toml
 [[placed]]

@@ -15,7 +15,7 @@ use kassets_core::glam::Mat4;
 use kassets_core::model::Part;
 use kassets_core::trials::{Opened, Trials};
 use kassets_core::variants::{
-    Found, GiveError, Given, Holder, Staying, VARIANTS, Variant, VariantError, Variants,
+    Found, GiveError, Given, Holder, VARIANTS, Variant, VariantError, Variants,
 };
 use kassets_core::{Folder, Model};
 
@@ -119,12 +119,8 @@ impl Home {
     }
 
     fn give_model(&self, from: &str, to: &str) -> Result<Given, GiveError> {
-        self.give_model_but(from, to, &Staying::new())
-    }
-
-    fn give_model_but(&self, from: &str, to: &str, left: &Staying) -> Result<Given, GiveError> {
         let (variants, trials) = (self.variants(), self.trials());
-        variants.give_model(&trials, &self.path(from), &self.path(to), left)
+        variants.give_model(&trials, &self.path(from), &self.path(to))
     }
 
     fn take_back(&self, given: &Given) -> Result<(), GiveError> {
@@ -600,96 +596,39 @@ fn what_is_tried_on_a_piece_follows_it_in_the_trials() {
     assert_eq!(fs::read_to_string(&file).unwrap(), text);
 }
 
-/// A setting, and what is set on a part of the chair.
-fn tried(setting: &str, part: &str) -> Changes {
-    let mut choices = Choices::default();
-    choices.put(setting, Some(Value::Number(4.0)), &[]);
-    let mut changes = on(&[part], 0.4);
-    changes.put_choices(choices);
-    changes
-}
-
 #[test]
-fn what_does_not_go_with_the_other_model_is_all_that_is_left() {
+fn a_trial_goes_to_another_model_to_the_byte() {
     let home = Home::new();
-    let mut changes = tried("high", "chair/frame");
-    let mut choices = changes.choices().clone();
-    choices.put("wide", Some(Value::Number(4.0)), &[]);
-    changes.put_choices(choices);
-    changes.put(
-        object("chair/seat"),
-        on(&["seat"], 0.4).get(&object("seat")),
-    );
-    write(&home.open(CHAIR), &changes);
+    write(&home.open(CHAIR), &on(&["chair/seat"], 0.4));
     let trials = home.path("state/kassets/trials");
-    let files = |all: BTreeMap<PathBuf, Vec<u8>>| -> Vec<(PathBuf, String)> {
-        let all = all
-            .into_iter()
-            .filter(|(path, _)| path.starts_with(&trials));
-        all.map(|(path, content)| (path, String::from_utf8(content).unwrap()))
-            .collect()
+    let trial = || {
+        let mut all = home.all().into_iter();
+        let (file, content) = all.find(|(path, _)| path.starts_with(&trials)).unwrap();
+        (file, String::from_utf8(content).unwrap())
     };
-    let (file, text) = files(home.all()).remove(0);
-    // What is not known, and a comment, go with what they are beside.
+    let (old, text) = trial();
+    // What is not known, a comment, and a value that is wrong.
     let text = text.replace("version = 1\n", "version = 1\nmine = \"kept\"\n");
-    let text = text.replace("wide = ", "# as the wall\nwide = ");
     let seat = "on = { object = \"chair/seat\" }\n";
     assert!(text.contains(seat), "{text}");
-    let text = text.replace(seat, &format!("{seat}later = 1\n"));
-    fs::write(&file, &text).unwrap();
+    let text = text.replace(seat, &format!("# as the wall\n{seat}metallic = 7\n"));
+    fs::write(&old, &text).unwrap();
     let before = home.all();
 
-    let left = Staying::from([(None, tried("wide", "chair/seat"))]);
-    let given = home.give_model_but(CHAIR, STOOL, &left).unwrap();
+    let given = home.give_model(CHAIR, STOOL).unwrap();
     assert_eq!(given.holders, [Holder::Trial(None)]);
+    let (new, now) = trial();
+    assert_eq!(now, text.replace("chair.glb", "stool.glb"));
+    // It is said by the file that has it now.
+    assert_eq!((given.wrong.len(), &given.wrong[0].0), (1, &new));
     let after = home.all();
-    assert_eq!(home.open(STOOL).changes, tried("high", "chair/frame"));
-    assert_eq!(home.open(CHAIR).changes, tried("wide", "chair/seat"));
-    for (path, text) in files(after.clone()) {
-        let is_old = path == file;
-        assert_eq!(text.contains("mine"), !is_old, "{text}");
-        assert_eq!(text.contains("later"), is_old, "{text}");
-        assert_eq!(text.contains("as the wall"), is_old, "{text}");
-    }
-
-    // A machine that stopped between the two files left the first one whole: it is only to be cut.
-    fs::write(&file, &text).unwrap();
-    let again = home.give_model_but(CHAIR, STOOL, &left).unwrap();
-    assert!(again.stayed.is_empty(), "{again:?}");
-    assert_eq!(home.all(), after);
-
-    fs::write(&file, &text).unwrap();
-    fs::remove_file(files(after).into_iter().find(|it| it.0 != file).unwrap().0).unwrap();
-    let given = home.give_model_but(CHAIR, STOOL, &left).unwrap();
     home.take_back(&given).unwrap();
     assert_eq!(home.all(), before);
 
-    // Nothing of it goes: nothing is written.
-    let given = home.give_model_but(CHAIR, STOOL, &Staying::from([(None, changes)]));
-    assert!(given.unwrap().holders.is_empty());
-    assert_eq!(home.all(), before);
-}
-
-#[test]
-fn some_of_what_is_tried_on_a_piece_may_stay() {
-    let home = Home::new();
-    let piece = |settings: &[&str], variant: TriedVariant| {
-        let mut choices = Choices::default();
-        for name in settings {
-            choices.put(name, Some(Value::Number(4.0)), &[]);
-        }
-        let mut tried = PieceTried::from(choices);
-        tried.variant = variant;
-        let mut changes = Changes::default();
-        changes.put_placed("chair/seat", tried);
-        changes
-    };
-    let worn = || TriedVariant::Named("worn".into());
-    write(&home.open(CHAIR), &piece(&["high", "wide"], worn()));
-    // Whatever the value is: only the names count.
-    let left = Staying::from([(None, piece(&["wide"], TriedVariant::Without))]);
-    home.give_model_but(CHAIR, STOOL, &left).unwrap();
-    let high = piece(&["high"], TriedVariant::AsPlaced);
-    assert_eq!(home.open(STOOL).changes, high);
-    assert_eq!(home.open(CHAIR).changes, piece(&["wide"], worn()));
+    // A machine that stopped before the old one went left both.
+    home.give_model(CHAIR, STOOL).unwrap();
+    fs::write(&old, &text).unwrap();
+    let again = home.give_model(CHAIR, STOOL).unwrap();
+    assert!(again.stayed.is_empty(), "{again:?}");
+    assert_eq!(home.all(), after);
 }

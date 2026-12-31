@@ -474,6 +474,7 @@ fn turning(prepared: &Prepared) -> Noted {
         times: vec![0.0, 0.5, 1.0],
         values: vec![0.0, 0.5, 1.0],
         tracks: tracks.collect(),
+        stays: Vec::new(),
     }
 }
 

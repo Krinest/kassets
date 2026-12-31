@@ -4,10 +4,12 @@
 mod command;
 mod held;
 mod home;
+mod keys;
 mod mended;
 mod more;
 mod several;
 mod several_more;
+mod sunk;
 mod under;
 
 use gpui_kit::{Modifiers, MouseButton};
@@ -593,7 +595,7 @@ fn a_file_that_changes_under_a_hand_asks(cx: &mut TestAppContext) {
     bench.rests();
     assert_eq!(
         bench.label("places-moved"),
-        "yard.placed.toml changed on the disk"
+        "yard.placed.toml changed on the disk: crate_2 was placed here and there"
     );
     // It is asked: `Save` does not choose.
     bench.press("ctrl-s");

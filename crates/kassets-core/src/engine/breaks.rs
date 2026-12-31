@@ -745,7 +745,7 @@ mod tests {
         }
     }
 
-    /// Each two of them would be clipped by each other: two million pairs, some minutes.
+    /// Each two of them would be clipped by each other: eighty thousand pairs.
     #[test]
     fn shapes_at_one_place_are_refused_in_time() {
         let line = [[0.1, 0.0, 0.0], [0.1, 1.0, 0.0]];
@@ -753,24 +753,24 @@ mod tests {
         let one = broken_into(rod.clone(), Pieces::from(5.0));
         let heap = Break {
             breakable: Arc::new(Breakable {
-                shapes: vec![one.breakable.shapes[0].clone(); 2_000],
+                shapes: vec![one.breakable.shapes[0].clone(); 400],
                 inside: None,
             }),
-            shapes: vec![rod; 2_000],
+            shapes: vec![rod; 400],
             ..one
         };
         let start = Instant::now();
         // Without a count of what it takes, it is stopped here.
         let go_on = || start.elapsed().as_secs() < 90;
-        // A small part of what is allowed: a slow machine takes more than that time for all of it.
+        // Few shapes and a small part of what is allowed: a slow machine takes more than that time for all of it.
         let mut together = Together::new(Budget {
-            looks: 100_000_000,
+            looks: 1_000_000,
             ..Budget::default()
         });
         let Err(Unbroken::Alone(why)) = together.pieces(&heap, &go_on) else {
             panic!("it is refused, and by no clock");
         };
-        let wanted = "it takes too long to part its 2,000 pieces from each other, as too many of them are at one place: ";
+        let wanted = "it takes too long to part its 400 pieces from each other, as too many of them are at one place: ";
         assert!(why.over_budget && why.what.starts_with(wanted), "{why}");
         // The others are broken all the same, as if it had not been there.
         assert!(together.pieces(&cube(0.5), &|| true).is_ok());

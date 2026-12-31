@@ -3,14 +3,16 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use kassets_core::by_hand::is_word;
+use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::changes::{Choices, Places};
 use kassets_core::distances;
 use kassets_core::engine::{self, Moves, Moving, plan};
 use kassets_core::facts::{Facts, Memory};
-use kassets_core::fixings;
+use kassets_core::fixings::{self, GoOn, held_once_put, without_held};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
 use kassets_core::made_of::{MadeOf, PartKind, Source};
@@ -227,6 +229,7 @@ fn of_hand(
         key: &it.key,
         place: format!("{}:{}", it.file, it.line),
         meant: &it.meant,
+        is_added: it.given.is_none(),
     });
     let put: Vec<Put> = put.collect();
     if put.is_empty() {
@@ -242,13 +245,24 @@ fn of_hand(
     let placed = OfPlacedModels::of(script, (model, made_of), longest);
     let mut found = placed.found(model, &[]);
     let moved = placed.moved(own.as_ref(), has_unknown, &[]);
-    found.extend(meets::of(model, facts, &put, &moved));
+    let placer = Placer::new(model, made.stands.clone());
+    let by_script = placer.by_script(&made.stands.pieces);
+    found.extend(meets::of(model, facts, &put, by_script.as_ref(), &moved));
+    let touches_nothing = |it: &Finding| it.kind == FindingKind::TouchesNothing;
+    if found.iter().any(touches_nothing) {
+        let pieces = put.iter().filter_map(|it| model.part_at(it.key));
+        let pieces: Vec<usize> = pieces.collect();
+        // The places of the hand are in the model already, and a command waits to the end.
+        let go_on: GoOn = Rc::new(|| true);
+        let held = held_once_put(model, made_of, &Puts::default(), &pieces, &go_on);
+        without_held(&mut found, (model, made_of), &held.unwrap_or_default());
+    }
     found
 }
 
 /// What a piece that a hand put meets, by the words that `meant` takes: the paths of what it goes through
 /// or is in the way of, and [`AIR`](kassets_core::by_hand::AIR) when it touches nothing. It is looked for
-/// as `ka validate` does.
+/// as `ka validate` does, which does not say what the script does already: it is met all the same.
 pub struct Meets {
     /// All of them only when one is refused.
     pub words: Vec<String>,
@@ -298,8 +312,9 @@ pub fn met_by(
             key,
             place: place.clone(),
             meant,
+            is_added: put.given.is_none(),
         };
-        meets::of(model, &facts, &[one], &moved)
+        meets::of(model, &facts, &[one], None, &moved)
     };
     let mut is_whole = moved.iter().all(|it| it.moves.is_some());
     let mut is_ended = true;
@@ -592,10 +607,29 @@ fn of_motions(script: &Script, made: &Made) -> (Vec<Finding>, Vec<Moving>) {
 
 fn moves_nothing(motion: &Motion, model: &Model, noted: &Noted) -> Option<Finding> {
     let (name, setting) = (&motion.name, &motion.setting);
+    let why = noted.why_still(model);
     let what = format!(
-        "the movement {name} moves nothing that is written: no part changes its place with {setting}"
+        "the movement {name} moves nothing that is written{why}: no part changes its place with {setting}"
     );
     (!noted.moves(model)).then(|| Finding::new(FindingKind::MovesNothing, "", what))
+}
+
+/// The pieces that a hand put out of a movement, in the words of `ka validate`, which has them with what they
+/// meet.
+pub fn out_of_motion(motion: &Motion, made: &Made, noted: &Noted) -> Vec<Finding> {
+    let model = &made.reading.model;
+    let found = noted.stays.iter().filter_map(|part| {
+        let key = model.part_path(*part);
+        let put = made.placed.iter().find(|it| it.key == key)?;
+        if put.meant.contains(&motion.name) {
+            return None;
+        }
+        let name = key.rsplit('/').next().unwrap_or_default();
+        let what = meets::stays_said(name, &motion.name);
+        let place = format!("{}:{}", put.file, put.line);
+        Some(Finding::new(FindingKind::OutOfMotion, place, what).about(Some(key), None))
+    });
+    found.collect()
 }
 
 /// The part whose pivot makes a movement long, as `ka inspect --motions` says it too.

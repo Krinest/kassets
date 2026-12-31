@@ -13,7 +13,7 @@ use std::iter;
 
 use glam::{DMat3, DMat4, DVec3, Mat3, Mat4, Quat, Vec3};
 
-use super::{Body, LET, PASSED, Space};
+use super::{Body, LET, PASSED, Space, When};
 use crate::apart::{Cut, gap};
 use crate::by_hand::standing::{Put, Puts};
 use crate::engine::{Moves, Moving, end_of, flipped};
@@ -27,8 +27,12 @@ const STEP: f64 = 2.0 * LET;
 /// The movements that a script gives to its own pieces, once a hand put some elsewhere, as a run would note
 /// them: it puts a piece at every value of a setting, over what the script does with it. `fixed` are the
 /// parts of those that have an `at`: they stay there, and only their turn and their size are left. One that
-/// is only turned goes the way that it went, and not the one that it is turned to.
+/// is only turned goes the way that it went, and not the one that it is turned to. One that nothing moves any
+/// more [stays](Noted::stays), and one of the last run that a hand gave back since does not.
 pub fn once_put(moves: &mut Moves, by_hand: &Puts, fixed: &HashSet<usize>) {
+    for moving in &mut moves.movements {
+        moving.noted.stays.retain(|part| fixed.contains(part));
+    }
     for put in &by_hand.moved {
         let Some(rest) = moves.rest.get(put.part).map(|part| part.local) else {
             continue;
@@ -55,6 +59,10 @@ pub fn once_put(moves: &mut Moves, by_hand: &Puts, fixed: &HashSet<usize>) {
             // Nothing moves it any more.
             if rest.is_some_and(|rest| tracks[at].changes(&rest) == [false; 3]) {
                 tracks.remove(at);
+                let stays = &mut moving.noted.stays;
+                if let Err(at) = stays.binary_search(&put.part) {
+                    stays.insert(at, put.part);
+                }
             }
         }
     }
@@ -304,7 +312,7 @@ impl<'a> Ways<'a> {
                 };
                 // What it goes through at rest is said already. It is asked of the part alone: what holds
                 // it may have more, that does not move.
-                if space.through(piece, mover.body)?.is_some() {
+                if space.through(piece, mover.body, When::Now)?.is_some() {
                     continue;
                 }
                 if is_meant {
@@ -540,7 +548,7 @@ impl Way<'_> {
         mover: usize,
         until: f64,
     ) -> Result<Option<f64>, Cut> {
-        let Some(Bounds { min, max }) = space.bodies[piece].bounds else {
+        let Some(Bounds { min, max }) = space.bodies[piece].bounds(When::Now) else {
             return Ok(None);
         };
         let is_far = |around: [Vec3; 2]| gap(around, [min, max]) > 0.0;
@@ -598,9 +606,9 @@ impl Way<'_> {
         if !undone.is_finite() {
             return Ok(false);
         }
-        space.look_at(piece)?;
-        space.look_at(it.body)?;
-        let shapes = [piece, it.body].map(|at| space.bodies[at].shape.as_ref());
+        space.look_at(piece, When::Now)?;
+        space.look_at(it.body, When::Now)?;
+        let shapes = [piece, it.body].map(|at| space.bodies[at].shape(When::Now));
         let [Some(one), Some(two)] = shapes else {
             return Ok(false);
         };

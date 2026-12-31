@@ -62,4 +62,33 @@ check 'a share without a name is refused' refused 'is not a share' share ''
 NO_LIST=1 check 'a list that could not be read is refused' refused 'the list is cut' share 1-of-1
 LOSES=y check 'a test that does not run is refused' refused '8 tests ran in the share 1-of-1, not 9' share 1-of-1
 FAILS=y check 'a test that fails is red' refused 'a test failed' share 1-of-1
+
+# tools/deal.sh, with a list that is not the real one: the share of the longest has nothing else.
+cp "$here/deal.sh" "$tmp/deal.sh"
+printf '%s\n' '# seconds, then a name' '90 long' '50 longish' '40 a_little_less' '70 gone' >"$tmp/slow.txt"
+deal() { printf '%s\n' "${@:2}" | "$tmp/deal.sh" "$1" | paste -sd ' '; }
+the_longest_are_dealt_out_first() {
+  local names=(a_little_less b c d long longish)
+  [ "$(deal 1-of-2 "${names[@]}")" = 'long b d' ] || { deal 1-of-2 "${names[@]}"; return 1; }
+  [ "$(deal 2-of-2 "${names[@]}")" = 'longish a_little_less c' ] || { deal 2-of-2 "${names[@]}"; return 1; }
+}
+check the_longest_are_dealt_out_first the_longest_are_dealt_out_first
+no_share_is_empty() {
+  local names=(a b long longish) count at
+  for count in 1 2 3 4; do
+    for ((at = 1; at <= count; at++)); do
+      [ -n "$(deal "$at-of-$count" "${names[@]}")" ] || { echo "$at-of-$count"; return 1; }
+    done
+  done
+}
+check no_share_is_empty no_share_is_empty
+a_name_of_the_list_is_in_the_code() { # <the list>
+  local name
+  grep -v '^#' "$1" | cut -d' ' -f2 | sort | uniq -d | sed 's/$/ is there twice/' | grep . && return 1
+  while read -r _ name; do
+    grep -qrE "(fn|def) ${name##*::}\(" "$here/../crates" "$here/ci-window-smoke.py" || { echo "$name is gone"; return 1; }
+  done < <(grep -v '^#' "$1")
+}
+check a_name_of_the_list_is_in_the_code a_name_of_the_list_is_in_the_code "$here/slow.txt"
+check 'a name that is gone from the code is refused' refused 'longish is gone' a_name_of_the_list_is_in_the_code "$tmp/slow.txt"
 exit $failed

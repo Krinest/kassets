@@ -460,27 +460,6 @@ impl Changes {
         }
     }
 
-    /// Takes out what the others say too, by the names alone: the settings of the script, the places with
-    /// all that is said of them, and what is tried on single pieces. It is given back as it was here.
-    pub fn take_out(&mut self, of: &Self) -> Self {
-        let mut out = Self {
-            choices: self.choices.take_out(&of.choices),
-            ..Self::default()
-        };
-        for target in of.by_target.keys() {
-            if let Some((target, whole)) = self.by_target.remove_entry(target) {
-                out.by_target.insert(target, whole);
-            }
-        }
-        for (key, said) in &of.placed {
-            if let Some(mut tried) = self.placed.remove(key) {
-                out.put_placed(key, tried.take_out(said));
-                self.put_placed(key, tried);
-            }
-        }
-        out
-    }
-
     /// The settings of each place, from the widest to the most precise, then by name. They are
     /// empty for a place that only has layers.
     pub fn iter(&self) -> impl Iterator<Item = (&Target, &Settings)> {
@@ -584,7 +563,7 @@ impl Changes {
     }
 
     /// The pictures of all the textures that are worn, by the layers too.
-    pub(crate) fn pictures(&self) -> impl Iterator<Item = &TextureFile> {
+    pub fn pictures(&self) -> impl Iterator<Item = &TextureFile> {
         let settings = self.by_target.values().flat_map(|whole| {
             let of_layers = whole.layers.list.iter().map(|it| &it.settings);
             of_layers.chain([&whole.settings])

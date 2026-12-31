@@ -13,7 +13,7 @@ kassets/build: 2 outputs, 7 files written
 ```
 
 - **Each script is taken as its file writes it**, with all that it places: `--engine` goes with none of `--to`, `--set`,
-  `--variant`, `--detail` and `--check`.
+  `--variant`, `--detail` and `--check`: `ka export --all --plan` says what a build would change.
 - **A build is whole**: it is what this command names, and nothing of the one of before. Two scripts are given together,
   `ka export yard.kasset lamp.kasset --engine`. They are of one project.
 - **`ka export --all --engine` names none**: it takes [what the project says](#what-an-engine-gets) that an engine
@@ -316,7 +316,7 @@ It is said, a sentence each: the place of a root that is asked for by itself, th
 occlusion that is not whole, a picture that is not repeated past its edges, [the one picture](one-picture.md) of a
 script and its numbers for the engine, the pieces of a part that [cannot be broken](pieces.md#what-is-not-broken), a part whose
 [shapes touch nowhere](broken.md#several-shapes), a
-[fixing](fixings.md#what-is-left-out) that is too far from its part or whose part is hidden or was taken away by hand, and all the pieces and the
+[fixing](fixings.md#what-is-left-out) that is too far from its part, in the script or by a hand, or whose part is hidden or was taken away by hand, and all the pieces and the
 fixings of an output when `destruction` is `false`, but for those of its ropes. A fixing between two pieces is said too, and is there, and so is one that is
 [as near to two bits of a rope](ropes.md#what-a-rope-is-tied-to).
 

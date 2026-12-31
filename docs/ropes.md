@@ -219,7 +219,7 @@ one line for each end of a fixing that is on a rope.
 - **A place that is as near to two bits of the line is said**, when the line comes back on itself or crosses itself: the
   build and `ka inspect` give a warning, `the fixing "lamp_ring" is as near to the rope "cord" at 2.5 m and at 7.5 m, and
   takes 2.5 m: move the point to one of them`, and the tie has the first. Two bits that follow each other around one
-  point of the line are one place, and nothing is said.
+  point of the line are one place, and nothing is said. So are the two ends of a closed rope, tied where it closes.
 - **So the ends are not in `ropes`**: one may be held by the model, and the other by what places it, in another output.
   The tie is in the output that says it, and `along` is read on the line of the output that is placed.
 - **A fixing that is left out is no tie**: its end is free, and it is said as any fixing that is left out, with the module
@@ -244,10 +244,10 @@ one line for each end of a fixing that is on a rope.
 |---|---|
 | A setting moves an end | Another [configuration](assemblies.md#the-configuration), with [its own line](#its-shape-at-rest) |
 | A variant hides what holds it | The rope stays, and that fixing is left out and said, as any: the end is free. When the rope is hidden, or each of its materials, it is not in `ropes` and its fixings go |
-| A hand [moves a piece](assemblies.md#places-given-by-hand) that holds it | The line stays as the script made it. The fixing is then too far from the piece, and it is said: the end is free. So it is, in other words, when the piece is taken away, or the rope itself: that is said whatever the module says |
+| A hand [moves a piece](assemblies.md#places-given-by-hand) that holds it | The line stays as the script made it. The fixing is then too far from the piece, and it is said, [as a warning](fixings.md#what-is-checked): the end is free. Moved in the script, whose rope reads its points with `:xyz()`, the rope follows. So it is, in other words, when the piece is taken away, or the rope itself: that is said whatever the module says |
 | A mirror | The line is in the mirror, as the mesh, and starts at the same end. **A model that holds a rope is always two outputs, plain and `~mirrored`**, as one that has movements: a mirror may exchange the ends of a line whose shape is the same |
 | A size | A part of a script has none, and [a file that is corrected](kassets-toml.md#scale) holds no rope. A game that gives one to the node gives it to the width and the metres too |
-| [A movement](movements.md) | **Refused in this version**, in a sentence of its own: only the line at rest is written, and nothing says how it goes along a movement. A door that pulls a hose waits for [the second step](#the-order) |
+| [A movement](movements.md) | **Refused in this version**, in a sentence of its own: only the line at rest is written, and nothing says how it goes along a movement. A door that pulls a hose waits for [the second step](#the-order). A tie that comes or goes along it is refused too: `ties` says those at rest |
 
 ## What is checked
 
@@ -357,7 +357,8 @@ To use what this page says, none of this is needed.
 | `ka_inspect_says_how_far_a_rope_hangs` | In its text and in `hangs`, the number of the window; not for a taut one |
 | `an_end_that_is_held_near_it_is_not_free` | 5 mm from the end |
 | `a_rope_whose_fixings_are_not_looked_at_is_not_said_to_be_free` | Those of its model alone, or all of them |
-| `a_closed_rope_tied_where_it_closes_is_not_free` | At 0 and at its length, which is said already |
+| `a_closed_rope_tied_where_it_closes_is_not_free` | At 0 and at its length, which are one place: no warning |
+| `a_closed_rope_tied_where_it_closes_has_one_place` | In a build: nothing is said of the knot |
 | `a_rope_hangs_under_the_straight_line_between_its_ends` | Level, steep, taut, straight down, and on its side |
 | `a_steep_rope_hangs_across_its_line_and_not_under_it` | Stays with a little slack, one that goes under its lower end, and a taut one to the side of its ends |
 | `the_panel_of_a_rope_says_its_length_and_what_holds_it` | In the order of the metres |

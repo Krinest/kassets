@@ -26,7 +26,7 @@ use kassets_core::by_hand::writing::Gesture;
 use kassets_core::by_hand::{Does, Piece};
 use kassets_core::changes::{Looks, Tint};
 use kassets_core::engine::{Moves, Moving};
-use kassets_core::fixings::{GoOn, OncePut, held_once_put, undone_once_put};
+use kassets_core::fixings::{GoOn, OncePut, held_once_put, undone_once_put, without_held};
 use kassets_core::meets::{Looked, Moved, OnTheWay, Put, once_put};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::solids::grouped;
@@ -291,7 +291,8 @@ fn rank(kind: FindingKind) -> u8 {
         FindingKind::TouchesNothing => 2,
         FindingKind::HoldsNothing => 3,
         FindingKind::FixingLeftOut => 4,
-        _ => 5,
+        FindingKind::OutOfMotion => 5,
+        _ => 6,
     }
 }
 
@@ -339,6 +340,7 @@ fn judged(
         key: &piece.key,
         place: format!("{file}:{}", piece.line),
         meant: &piece.meant,
+        is_added: matches!(piece.does, Does::Adds(_)),
     });
     let put: Vec<Put> = put.collect();
     if put.is_empty() {
@@ -347,8 +349,10 @@ fn judged(
     let mut found = moves.placed.found(&read.model, &puts.gone);
     let left_out = moves.left_out.iter();
     found.extend(left_out.map(|what| Finding::new(FindingKind::NotTried, "", what.as_str())));
-    let of_text = (&*read.facts, &put[..]);
-    found.extend(looked.look(puts, of_text, &moves.all(&puts.gone), wanted)?);
+    let (of_text, moves) = ((&*read.facts, &put[..]), moves.all(&puts.gone));
+    let by_script = placer.by_script(pieces);
+    let puts = (puts, by_script.as_ref());
+    found.extend(looked.look(puts, of_text, &moves, wanted)?);
     Some(found)
 }
 
@@ -380,13 +384,10 @@ fn of_fixings(
     let is_on = modules.is_ok_and(|it| it.destruction == Some(true));
     let mut undone = undone_once_put(of, puts, &parts, is_on, &go_on)?;
     // Not what the text of a model that is placed took away.
-    let taken = pieces
-        .iter()
-        .filter(|it| matches!(it.does, Does::TakesAway { .. }));
-    let taken: HashSet<&str> = taken.map(|it| &*it.key).collect();
+    let own: HashSet<&str> = pieces.iter().map(|it| &*it.key).collect();
     undone.retain(|finding| {
         let key = finding.object.as_deref();
-        finding.kind != FindingKind::FixingLeftOut || key.is_some_and(|key| taken.contains(key))
+        finding.kind != FindingKind::FixingLeftOut || key.is_some_and(|key| own.contains(key))
     });
     // Those that the last run placed too: a hand may have put one back since.
     let ran = read.script.stands.pieces.iter();
@@ -556,6 +557,7 @@ impl ModelView {
             // Nothing of it is kept for the next look, which does not wait for it.
             let (undone, fixings) =
                 of_fixings((&*placer, &read), (&*pieces, &puts), &still_wanted)?;
+            without_held(&mut found, (&*read.model, &*read.script.made_of), &fixings);
             found.extend(undone);
             let ways = ways_of(&found, (&*read.model, &puts), &moves.all(&[]));
             Some((found, ways, Arc::new(moves), fixings))

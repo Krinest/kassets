@@ -211,16 +211,6 @@ impl Found {
         Ok(text::write_whole(&self.read.changes, unknown, &own)?.into_bytes())
     }
 
-    /// Takes out what these changes say too, by the names alone, for a file of the same trial that has
-    /// nothing else. Both are then to be [written](Self::written).
-    pub fn take_out(&mut self, of: &Changes) -> Self {
-        Self {
-            bytes: Vec::new(),
-            read: self.read.take_out(of, &[MODEL, FOLDER, VARIANT, BASE]),
-            from: self.from.clone(),
-        }
-    }
-
     /// The same file once its model has another path. No other byte changes.
     pub fn with_model(&self, model: &str) -> Result<Vec<u8>, TextError> {
         let text = str::from_utf8(&self.bytes);

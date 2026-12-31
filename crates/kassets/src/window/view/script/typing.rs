@@ -207,7 +207,10 @@ impl ModelView {
         let typing = &mut self.scripting.typing;
         for text in texts {
             typing.drafts.entry(text.script).or_insert(Draft {
-                base: Base::Known(text.base),
+                base: match text.over {
+                    Some(over) => Base::Read(over),
+                    None => Base::Known(text.base),
+                },
                 text: text.text,
                 model: text.model,
                 is_disputed: false,
@@ -554,7 +557,10 @@ impl ModelView {
     /// The text that is typed stays, over the file as it is now. It is still to be saved.
     fn keep_mine(&mut self, cx: &mut Context<Self>) {
         if let Some(script) = self.scripting.path().cloned() {
-            self.keep_mine_of(&script, cx);
+            match is_by_hand(&script) {
+                true => self.answer_places(&script, true, cx),
+                false => self.keep_mine_of(&script, cx),
+            }
             self.scripting.wants_keys = true;
         }
     }
@@ -711,7 +717,10 @@ fn ways(view: WeakEntity<ModelView>) -> AnyElement {
         .child(
             Button::secondary("script-take", "Take it").on_click(move |_, window, cx| {
                 // It is what is drawn: it is there.
-                let _ = view.update(cx, |view, cx| view.take_the_disk(window, cx));
+                let _ = view.update(cx, |view, cx| match view.scripting.path().cloned() {
+                    Some(places) if is_by_hand(&places) => view.answer_places(&places, false, cx),
+                    _ => view.take_the_disk(window, cx),
+                });
             }),
         )
         .child(

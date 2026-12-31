@@ -1,7 +1,5 @@
 //! What is tried on one piece of an assembly: other settings, and another variant of its model.
 
-use std::mem;
-
 use super::Choices;
 
 /// What is tried on one piece, over what the assembly gave it. What is not said stays as the assembly says
@@ -32,18 +30,6 @@ impl PieceTried {
     /// How many things are tried: each setting, and the variant.
     pub fn len(&self) -> usize {
         self.settings.len() + usize::from(self.variant != TriedVariant::AsPlaced)
-    }
-
-    /// Takes out what this one says too, by the names alone, and gives it back as it was here.
-    pub(super) fn take_out(&mut self, of: &Self) -> Self {
-        let is_said = of.variant != TriedVariant::AsPlaced;
-        Self {
-            settings: self.settings.take_out(&of.settings),
-            variant: match is_said {
-                true => mem::take(&mut self.variant),
-                false => TriedVariant::AsPlaced,
-            },
-        }
     }
 
     /// Adds what is not said here, and gives back what is said otherwise.

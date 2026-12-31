@@ -48,7 +48,11 @@ pub enum Gesture {
     },
     /// It is made with these settings and this variant, over those that the text says already: each setting
     /// alone. A piece without a table gets one that moves nothing.
-    Keeps(PieceTried),
+    Keeps {
+        with: PieceTried,
+        /// Where the script puts it with them. A table that has a place keeps what it says of that.
+        was: Option<[f64; 3]>,
+    },
     /// It is right that it meets this, a path or [`AIR`](super::AIR): one word more in
     /// [`meant`](super::Piece::meant). A piece without a table gets one that moves nothing.
     Means(String),
@@ -56,7 +60,10 @@ pub enum Gesture {
     TakesBack(String),
     /// A gesture brought it back where its script puts it, and as turned: its table goes, unless it says
     /// something else than a place. That stays, in a table that moves nothing.
-    Returns,
+    Returns {
+        /// Where the script puts it. It stays beside what the piece is made with.
+        was: Option<[f64; 3]>,
+    },
     /// Nothing is said of it any more: a piece of the script is where it puts it, and one that a hand
     /// put down is gone.
     Leaves,
@@ -120,13 +127,13 @@ fn write(
 ) -> bool {
     let is_it = |table: &Table| is_of(table, key);
     match (gesture, table_of(tables, key)) {
-        (Gesture::Leaves | Gesture::Returns | Gesture::TakesBack(_), None) => return false,
+        (Gesture::Leaves | Gesture::Returns { .. } | Gesture::TakesBack(_), None) => return false,
         (Gesture::Means(word), Some(at)) => return means(&mut tables[at], word),
         (Gesture::TakesBack(word), Some(at)) => return takes_back(&mut tables[at], word),
-        (Gesture::Returns, Some(at)) if says_more(&tables[at]) => {
+        (Gesture::Returns { .. }, Some(at)) if says_more(&tables[at]) => {
             change(&mut tables[at], gesture);
         }
-        (Gesture::Leaves | Gesture::Returns, Some(_)) => {
+        (Gesture::Leaves | Gesture::Returns { .. }, Some(_)) => {
             // All of them: another one would be read in its place.
             while let Some(at) = tables.iter().position(is_it) {
                 take_away(document, tables, at);
@@ -233,8 +240,8 @@ fn change(table: &mut Table, gesture: &Gesture) {
             put_place(table, WAS, was);
             return;
         }
-        Gesture::Returns => {
-            for name in [GONE, AT, WAS] {
+        Gesture::Returns { was } => {
+            for name in [GONE, AT] {
                 table.remove(name);
             }
             let is_turned = number(table.get(TURN).and_then(Item::as_value)) != Some(0.0);
@@ -245,11 +252,22 @@ fn change(table: &mut Table, gesture: &Gesture) {
             } else if is_turned {
                 put(table, TURN, Some(written_number(0.0)));
             }
+            // Its settings go to another piece too, when the script gives its key to one.
+            let was = was.filter(|_| is_made);
+            if was.is_none() {
+                table.remove(WAS);
+            }
+            put_place(table, WAS, was);
             return;
         }
-        Gesture::Keeps(with) => {
+        Gesture::Keeps { with, was } => {
             table.remove(GONE);
             keeps(table, with);
+            // With a place, it is said of the place, which the script may have left since.
+            let turn = number(table.get(TURN).and_then(Item::as_value));
+            if !table.contains_key(AT) && turn.unwrap_or_default() == 0.0 {
+                put_place(table, WAS, *was);
+            }
             return;
         }
         Gesture::Means(word) => {
@@ -740,7 +758,7 @@ turn = 1.50e1
                 let value = Some(Given::Number(*value));
                 with.settings.put(name, value, &[]);
             }
-            Gesture::Keeps(with)
+            Gesture::Keeps { with, was: None }
         };
         let worn = TriedVariant::Named("worn-2k4p".to_owned());
         let high = keeps(&[("high", 4.0)], TriedVariant::AsPlaced);
@@ -782,7 +800,7 @@ turn = 1.50e1
         let mut with = PieceTried::default();
         with.settings.put("high", Some(Given::Number(5.0)), &[]);
         with.settings.put("lit", Some(Given::Switch(false)), &[]);
-        let keeps = Gesture::Keeps(with);
+        let keeps = Gesture::Keeps { with, was: None };
         let start = "version = 1\n\n[[placed]]\nkey = 'yard/lamp_2'\n";
         for (before, after) in [
             (
@@ -931,7 +949,7 @@ turn = 1.50e1
     fn a_piece_that_comes_back_home_keeps_what_else_its_table_says() {
         let place = "at = [1.5, 0, 0]\nturn = 15\nwas = [1, 0, 0]\n";
         let text = |table: &str| format!("version = 1\n\n{table}");
-        let returns = |table: &str| done(&text(table), "yard/a", &Gesture::Returns);
+        let returns = |table: &str| done(&text(table), "yard/a", &Gesture::Returns { was: None });
         // What Kassets wrote alone goes, with its table.
         let bare = "[[placed]]\nkey = \"yard/a\"\n";
         for does in [place, "gone = true\n", "turn = 5\nwas = [1, 0, 0]\n"] {
@@ -959,7 +977,8 @@ turn = 1.50e1
         let made = format!("{bare}settings = {{ high = 4 }}\nvariant = \"worn-2k4p\"\n");
         assert_eq!(returns(&format!("{made}{place}")), text(&made));
         // One without a table has nothing to lose.
-        assert_eq!(done(TEXT, "yard/crate_5", &Gesture::Returns), TEXT);
+        let returns = Gesture::Returns { was: None };
+        assert_eq!(done(TEXT, "yard/crate_5", &returns), TEXT);
     }
 
     #[test]
@@ -981,6 +1000,33 @@ turn = 1.50e1
         let text = done("", "yard/a", &turned);
         assert_eq!(text, format!("{table}turn = 15\nwas = [2, 0, 1.2]\n"));
         assert!(super::super::read(&text).unwrap().wrong.is_empty());
+    }
+
+    #[test]
+    fn what_a_piece_is_made_with_says_where_its_script_had_it() {
+        let keeps = |high: f64, was: [f64; 3]| {
+            let mut with = PieceTried::default();
+            with.settings.put("high", Some(Given::Number(high)), &[]);
+            let was = Some(was);
+            Gesture::Keeps { with, was }
+        };
+        let first = done("", "yard/a", &keeps(4.0, [1.0, 0.0, 0.0]));
+        let table = "version = 1\n\n[[placed]]\nkey = \"yard/a\"\nsettings = { high = 4 }\n";
+        assert_eq!(first, format!("{table}was = [1, 0, 0]\n"));
+        assert!(super::super::read(&first).unwrap().wrong.is_empty());
+        // The same again says where it is since.
+        let again = done(&first, "yard/a", &keeps(4.0, [2.0, 0.0, 0.0]));
+        assert_eq!(again, first.replace("[1,", "[2,"));
+        // One with a place goes on saying where the script put it as it was moved.
+        for place in ["at = [5, 0, 0]\n", "turn = 15\n"] {
+            let moved = format!("{first}{place}");
+            let kept = done(&moved, "yard/a", &keeps(5.0, [2.0, 0.0, 0.0]));
+            assert_eq!(kept, moved.replace("high = 4", "high = 5"));
+            // Back home, it is said of what it is made with.
+            let was = Some([2.0, 0.0, 0.0]);
+            let home = done(&moved, "yard/a", &Gesture::Returns { was });
+            assert_eq!(home, again);
+        }
     }
 
     #[test]

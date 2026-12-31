@@ -158,10 +158,11 @@ fn said_with(model: Model, by_hand: &[&str], moved: &[Moved]) -> Vec<(FindingKin
         key,
         place: "yard.placed.toml:3".to_owned(),
         meant: &[],
+        is_added: false,
     });
     let put: Vec<Put> = put.collect();
     let start = Instant::now();
-    let findings = meets::of(&reading.model, &facts, &put, moved);
+    let findings = meets::of(&reading.model, &facts, &put, None, moved);
     eprintln!("{} pieces judged in {:?}", put.len(), start.elapsed());
     findings.into_iter().map(|it| (it.kind, it.what)).collect()
 }
@@ -223,14 +224,80 @@ fn a_piece_whole_in_a_shape_is_said_when_that_shape_is_closed() {
     // On the floor of its hollow.
     let hollow = vec![around(1.0), turned(around(0.8))];
     assert_eq!(with_crate(hollow.clone(), -0.55), []);
-    // Half in its floor.
+    // Half in its floor, whose outside is farther than its hollow.
     let sunk = with_crate(hollow, -0.8);
-    assert_eq!(sunk, through("crate goes through \"rock\" by 450 mm"));
+    assert_eq!(sunk, through("crate goes through \"rock\" by 250 mm"));
     // Without its front, nothing tells its inside.
     let mut open = around(1.0);
     open.triangles.truncate(10);
     let over = nothing("crate touches nothing: 500 mm over \"rock\"");
     assert_eq!(with_crate(vec![open], -0.25), over);
+}
+
+#[test]
+fn a_lamp_in_one_of_the_walls_of_a_yard_is_as_deep_as_in_that_wall() {
+    // Three walls of 100 mm that are one part.
+    let walls = vec![
+        block([-2.0, 0.0, -2.0], [-1.9, 2.0, 2.0]),
+        block([1.9, 0.0, -2.0], [2.0, 2.0, 2.0]),
+        block([-2.0, 0.0, -2.0], [2.0, 2.0, -1.9]),
+    ];
+    let with_lamp = |x: f32, z: f32| {
+        let parts = vec![
+            ("walls", walls.clone(), Mat4::IDENTITY),
+            ("lamp", vec![around(0.1)], at(x, 1.0, z)),
+        ];
+        said(model(parts), &["lamp"])
+    };
+    let by = |deep: &str| through(&format!("lamp goes through \"walls\" by {deep} mm"));
+    assert_eq!(with_lamp(1.84, 0.0), by("40"));
+    assert_eq!(with_lamp(0.0, -1.84), by("40"));
+    // In a corner, it comes out of both: 40 mm one way and 30 mm the other.
+    assert_eq!(with_lamp(1.84, -1.83), by("50"));
+}
+
+#[test]
+fn a_post_beside_its_hole_is_as_deep_as_in_the_edge_of_the_hole() {
+    // A slab of 2 m, with a hole of 300 mm in its middle.
+    let slab = vec![
+        block([-1.0, 0.0, -1.0], [-0.15, 0.1, 1.0]),
+        block([0.15, 0.0, -1.0], [1.0, 0.1, 1.0]),
+        block([-0.15, 0.0, -1.0], [0.15, 0.1, -0.15]),
+        block([-0.15, 0.0, 0.15], [0.15, 0.1, 1.0]),
+    ];
+    let with_post = |x: f32| {
+        let post = block([-0.1, -1.0, -0.1], [0.1, 1.0, 0.1]);
+        let parts = vec![
+            ("slab", slab.clone(), Mat4::IDENTITY),
+            ("post", vec![post], at(x, 0.0, 0.0)),
+        ];
+        said(model(parts), &["post"])
+    };
+    // 2 mm in it.
+    assert_eq!(with_post(0.052), []);
+    let expected = through("post goes through \"slab\" by 30 mm");
+    assert_eq!(with_post(0.08), expected);
+}
+
+#[test]
+fn a_crate_on_a_shelf_is_as_deep_as_in_its_board() {
+    // Two boards and two sides. 20 mm are free over a crate that stands on the first board.
+    let shelf = vec![
+        block([-0.5, 0.0, -0.25], [0.5, 0.02, 0.25]),
+        block([-0.5, 0.52, -0.25], [0.5, 0.54, 0.25]),
+        block([-0.52, 0.0, -0.25], [-0.5, 1.0, 0.25]),
+        block([0.5, 0.0, -0.25], [0.52, 1.0, 0.25]),
+    ];
+    let with_crate = |y: f32| {
+        let parts = vec![
+            ("shelf", shelf.clone(), Mat4::IDENTITY),
+            ("crate", vec![around(0.24)], at(0.0, y, 0.0)),
+        ];
+        said(model(parts), &["crate"])
+    };
+    assert_eq!(with_crate(0.26), []);
+    let expected = through("crate goes through \"shelf\" by 15 mm");
+    assert_eq!(with_crate(0.245), expected);
 }
 
 #[test]
@@ -334,6 +401,7 @@ fn a_hundred_gates_are_followed_in_time() {
                     rotations: turned.to_vec(),
                     scales: vec![Vec3::ONE],
                 }],
+                stays: Vec::new(),
             },
         }],
     };
@@ -373,6 +441,7 @@ fn slid(rest: Vec<Part>, part: usize, places: [Vec3; 2], scales: Vec<Vec3>) -> M
                     rotations: vec![Quat::IDENTITY; 2],
                     scales,
                 }],
+                stays: Vec::new(),
             },
         }],
     }
@@ -530,11 +599,12 @@ fn a_model_looked_at_again_is_said_as_the_first_time() {
         key,
         place: "yard.placed.toml:3".to_owned(),
         meant: &[],
+        is_added: false,
     });
     let mut looked = Looked::new(&reading.model);
     let mut look = |puts: &Puts, is_wanted: bool| {
         let wanted = Arc::new(AtomicBool::new(is_wanted));
-        let found = looked.look(puts, (&facts, &put[..]), &[], &wanted)?;
+        let found = looked.look((puts, None), (&facts, &put[..]), &[], &wanted)?;
         let found = found.into_iter().map(|it| (it.kind, it.what));
         Some(found.collect::<Vec<_>>())
     };
@@ -635,6 +705,7 @@ fn a_piece_that_its_own_script_moves_goes_as_a_run_has_it() {
                         rotations: places.iter().map(|it| it.rotation).collect(),
                         scales: vec![Vec3::ONE],
                     }],
+                    stays: Vec::new(),
                 },
             }],
         }
@@ -681,8 +752,12 @@ fn a_piece_that_a_hand_put_is_not_slid_into_another() {
     let found = said_of_moves(yard(there), &["crate"], &[itself(&moves)]);
     assert_eq!(found.len(), 1);
     once_put(&mut moves, &puts(&[(1, there)]), &HashSet::from([1]));
+    assert_eq!(moves.movements[0].noted.stays, [1]);
     let found = said_of_moves(yard(there), &["crate"], &[itself(&moves)]);
     assert!(found.is_empty(), "{found:?}");
+    // Given back to its script, it follows it again.
+    once_put(&mut moves, &Puts::default(), &HashSet::new());
+    assert!(moves.movements[0].noted.stays.is_empty());
 }
 
 #[test]
@@ -763,11 +838,13 @@ fn what_is_meant_for_nothing_is_left_to_the_check() {
         key: "ball",
         place: "yard.placed.toml:3".to_owned(),
         meant: &meant,
+        is_added: false,
     }];
-    let checked = meets::of(&reading.model, &facts, &put, &[]);
+    let checked = meets::of(&reading.model, &facts, &put, None, &[]);
     assert_eq!(checked.len(), 1, "{checked:?}");
     let mut looked = Looked::new(&reading.model);
     let wanted = Arc::new(AtomicBool::new(true));
-    let found = looked.look(&Puts::default(), (&facts, &put[..]), &[], &wanted);
+    let puts = Puts::default();
+    let found = looked.look((&puts, None), (&facts, &put[..]), &[], &wanted);
     assert!(found.unwrap().is_empty());
 }

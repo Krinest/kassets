@@ -521,6 +521,32 @@ fn a_movement_that_changes_a_rope_is_refused() {
 }
 
 #[test]
+fn what_ties_a_rope_stays_along_a_movement() {
+    // A build says the ties of a rope at rest, for a game to hang it from: they are not to go on the way.
+    let gate = |tie: &str| {
+        format!(
+            "return ka.model({{
+	version = 1,
+	settings = {{ ka.angle('open', 0, {{ min = 0, max = 90 }}) }},
+	motions = {{ ka.motion('open', 'open', 0, 90, {{ seconds = 1 }}) }},
+	make = function(s)
+		local parts = {{ ka.part('leaf', {{ ka.box(1, 1, 0.04):move(0.5, 0, 0) }}):turn('y', -s.open) }}
+		table.insert(parts, ka.part('cord', {{ ka.rope({{ {{ 0, 2, 0 }}, {{ 0, 1, 0 }} }}, {{ width = 0.02 }}) }}))
+		if s.open == 0 then table.insert(parts, ka.point('tie'):move(0, 2, 0){tie}) end
+		return ka.part('frame', parts)
+	end,
+}})"
+        )
+    };
+    let said = match noted(&gate(":anchors('cord')")) {
+        Err(Unnoted::Refused(what)) => what,
+        other => panic!("it is not refused: {other:?}"),
+    };
+    assert_eq!(said, "the movement open makes frame/tie go at open = 22.5");
+    assert!(noted(&gate(":anchors('leaf')")).is_ok());
+}
+
+#[test]
 fn a_part_that_comes_before_a_rope_does_not_pull_it() {
     let gate = "return ka.model({
 	version = 1,

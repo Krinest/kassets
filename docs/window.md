@@ -1416,25 +1416,34 @@ it. The script is not touched, but for the line that asks for that text, the fir
 
 | | Mouse | Keys |
 |---|---|---|
-| The mode, or no longer | `Place`, in the bar | G; Escape leaves it |
+| The mode, or no longer | `Place`, in the bar | G; Escape leaves it, from the picture |
+| Choose a piece | Click on it | P, or Tab when the panel is there, then ↑ ↓ in [the list](#the-parts); Escape goes back to the picture |
 | Move a piece, with what stands on it | Drag it | ← → ↑ ↓, by 10 cm; with Alt, by 1 cm |
 | Move it alone, from under a pile too | Drag it, with Ctrl | Ctrl and the arrows; with Alt too, by 1 cm |
-| Move several together | Choose them, with Ctrl and a click, then drag one of them | The same keys as for one |
-| Line it up with nothing | Alt, while it is dragged | |
+| Move several together | Choose them, with Ctrl and a click, then drag one of them | Shift and ↑ ↓ in the list choose those that follow each other, then the same keys as for one |
+| Line it up with nothing | Alt, while it is dragged | The keys line up nothing |
 | Raise it, lower it | `Y`, in the panel | Page Up, Page Down, by the same |
 | Turn it, or several around the mean of their pivots | The handle of the ring at the foot, by 5° | R, by 15°; Alt R, the other way |
 | Take away what is chosen | `Take away`, in the panel | Delete |
-| Put one more model down | `Put down`, in the bar, or in the panel with nothing chosen; then a click | Enter, in the middle of the picture |
-| Repeat what is chosen | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that |
-| Give up what is held | | Escape: it is where it was |
-| Where its script puts it | The arrow beside `Place`, in the panel | |
-| Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | |
+| Put one more model down | `Put down`, in the bar, or in the panel with nothing chosen; then a click | Tab to `Put down`, then Enter, and the same in its list. ← → ↑ ↓ move it, by 10 cm, or by 1 cm with Alt; Enter puts it down |
+| Repeat what is chosen | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that. Tab to the fields, and to `Along X` or `Along Z`, then Enter |
+| Give up what is held, or what is not put down yet | | Escape: it is where it was, or is not there |
+| Where its script puts it | The arrow beside `Place`, in the panel | Tab to it, then Enter |
+| Put back one that was taken away | `Put it back`, in the panel | Tab to it, then Enter |
+| Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | Tab to them |
+| Save the places | `Save`, at the foot of the panel | Ctrl S |
+| Give them up | `Give up`, beside it | Tab to it, then Enter |
+| The places that another tool wrote, or those of the hand | `Take it`, `Keep mine`, over the picture | Tab to it, then Enter |
 | Turn the camera, move it | As always, beside the pieces | Shift and the arrows |
 
 - **A piece that has [settings of its own](#trying-other-settings-on-one) in the text keeps them** wherever it is moved, back
   where its script puts it too. One that is taken away loses them.
 - **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
   of another crate. Nobody has to think of a height. Seen from under 10° over the ground, a piece moves across only.
+- **A piece that is sunk in something as it is taken goes as deep in what it is dragged on**: a post 40 cm in the ground, a
+  plant in its pot.
+- **Escape goes back one step at a time**: from what is on the panel to its list, from the list to the picture with what is
+  chosen, then out of the mode.
 - **A piece that is held stays under the pointer when the camera moves**: by the wheel, by a view, or as the panel comes or
   goes. One that follows the pointer without a button waits while a button moves the camera, and comes once it is
   released.
@@ -1461,12 +1470,15 @@ it. The script is not touched, but for the line that asks for that text, the fir
   ready. Beside the pieces, a drag with Ctrl turns the light, as out of the mode.
 - **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
+  Without a pointer, it comes in the middle of the picture. It then stays there, or where an arrow moves it, when the
+  camera moves, until the pointer does. Enter puts it down where it is seen.
   The model is put down as it is written.
 - Up to 15 of the 60 are files, and an export is none of them. A model that is not in the list is there, first, once it
   was looked at in the library.
 - While one is waited for, or follows the pointer, a press of the left button is for it and does not turn the camera. The
   wheel, the other buttons, and the left one with Shift or Ctrl act as always.
-- **`Repeat` puts as many more of a piece in a line**, from 1 to 50. How far apart is what is left between two of them.
+- **`Repeat` puts as many more of a piece in a line**, from 1 to 50. How far apart is what is left between two of them,
+  and not from pivot to pivot as the `--by` of [`ka place`](cli.md#place).
   Each has its own key, and nothing ties them afterwards. They are seen once the script has run, and the last one is then
   chosen: the next `Repeat` goes on from it.
 - **No script runs while a piece moves, nor when it lets go**: only places change, and they are those that the script will
@@ -1488,8 +1500,12 @@ it. The script is not touched, but for the line that asks for that text, the fir
   only be given up. It is saved once the script asks for it again.
 - A file that is not a text any more is neither written over nor taken: `Save` and `Give up` say why, and what was placed
   stays.
-- **When another tool wrote the places meanwhile**, `yard.placed.toml changed on the disk` is over the picture, with
-  `Take it`, which Ctrl Z takes back, and `Keep mine`.
+- **When another tool wrote the places meanwhile, both are kept**: each piece is taken from the side that changed it, and
+  nothing is asked. `yard.placed.toml changed on the disk: crate_9 is taken, yours are kept` is said over the picture, and
+  Ctrl Z gives back what was there.
+- **Only a piece that both placed is asked about**: `yard.placed.toml changed on the disk: crate_3 was placed here and
+  there`, with `Take it`, which Ctrl Z takes back, and `Keep mine`. Whatever the answer, the rest of both stays. A file
+  that is not there any more, or that cannot be read as places, is asked about as a whole.
 - **A piece that a gesture brings back where its script puts it, and as turned, is not in the text any more**, unless its table
   says [something else](assemblies.md#places-given-by-hand), which stays. A gesture that would leave a table that is not taken
   is not written, and the picture says why.
@@ -1532,7 +1548,8 @@ stays where it was put.
 | It is right, and is not said again | `It is right so`, or `crate_4 is right so` when several pieces are chosen | Tab to it, Enter |
 
 - **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, what
-  its fixing does not hold any more, what a piece that was taken away was held to, then what could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
+  its fixing does not hold any more, what a piece that was taken away was held to, what does
+  not follow a movement any more, then what could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
   whatever the others have. `2 more to know.` says that there are others.
 - **Of several that are chosen, those that hang over nothing are counted**: `2 of the 4 that are chosen hang over nothing.`
   `It is right so` is for the one piece that the line names.
@@ -1989,7 +2006,7 @@ Nothing goes anywhere before a click. What was tried on the model itself goes wi
 tried on the other one: it then waits, and it is said.
 
 A script whose text was edited is still at its path: it is no other model. `ka variants give` does
-[the same](cli.md#variants), but that what the other model does not take of the trials stays with the one that is gone.
+[the same](cli.md#variants).
 
 ## What is tried is not lost
 

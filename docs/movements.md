@@ -63,6 +63,10 @@ the movement open makes frame/bolt come at open = 67.5
 the movement open renames frame/lock as lock_open at open = 67.5
 ```
 
+**A point that only holds may come and go**: a latch is there [while the door is closed](fixings.md#the-place-from-each-side),
+`if s.open == 0`, and nothing is noted of it. What an engine gets are the fixings of the model at rest. One that holds
+[a rope](ropes.md#what-a-rope-is-tied-to) is to be there all along, and so is a point that holds nothing.
+
 [A rope](ropes.md#what-changes-it) that a movement pulls is refused in a sentence of its own, as only its line at rest is
 written: `the movement open pulls the rope frame/hose at open = 22.5: a movement that changes a rope is not noted yet. Hold
 the rope to parts that it does not move`. One that it moves whole, with the part that holds it, is let through.
@@ -147,6 +151,10 @@ part and what mends it.
 [`ka validate`](cli.md#validate) notes each one of the script as written. One that is refused is an error of the model,
 `motion_refused`. One that is long for the pivot of a part is the same warning, and one that moves no part is another,
 `moves_nothing`, in the words of [the export](#the-clips-of-an-export), which writes no clip for it.
+
+A piece that a hand put at [a place of its own](assemblies.md#places-given-by-hand) does not follow a movement that moved it,
+as the hand comes over the script at each value: both say it, `out_of_motion`, and `moves_nothing` names it when it was the
+only one.
 
 In a project that [asks for a build for an engine](engine.md#what-an-engine-gets), both say with a warning,
 `motion_left_out`, that a movement moves something in a model that is placed: the build leaves that out. A piece that is

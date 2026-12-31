@@ -22,7 +22,7 @@ use kassets_render::memory;
 use serde::Serialize;
 
 use crate::inspect::{counted, open, triangles};
-use crate::named::{leads_to, typed};
+use crate::named::{giving_back, leads_to, typed};
 use crate::output::{self, Code, Failure, shown};
 use crate::script::Script;
 use crate::tries::{self, Broken, Tried};
@@ -167,9 +167,15 @@ impl From<Tried> for Found {
     }
 }
 
-/// What a piece put by hand meets ends with the command that says it is right so. The window has a button
-/// for it instead. `folder` is the one to give it, without which the script may not run.
+/// What a piece put by hand meets ends with the command that says it is right so, and a fixing that it undid with
+/// the one that gives the piece back. The window has a button for it instead. `folder` is the one to give it, without which the script may not run.
 fn with_commands(mut found: Found, given: &Path, folder: Option<&Path>) -> Found {
+    for finding in &mut found.findings {
+        if !finding.gives_back.is_empty() {
+            let command = giving_back(given, folder, &finding.gives_back);
+            finding.what.push_str(&format!(": {command}"));
+        }
+    }
     let script = typed(&given.to_string_lossy());
     let folder = folder.map(|it| format!(" --folder {}", typed(&it.to_string_lossy())));
     let folder = folder.unwrap_or_default();

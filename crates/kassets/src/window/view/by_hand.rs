@@ -6,6 +6,7 @@
 mod beside;
 mod chosen;
 mod hand;
+mod joining;
 mod lines;
 mod new;
 mod over;
@@ -20,14 +21,14 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_design_system::motion::{Motion, PANEL};
-use gpui_kit::{AppContext, Context, FocusHandle, Pixels, Point, SharedString, Task, Window};
+use gpui_kit::{App, AppContext, Context, FocusHandle, Pixels, Point, SharedString, Task, Window};
 use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::sliding::{Trees, Under};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
 use kassets_core::by_hand::{Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, read};
 use kassets_core::changes::PieceTried;
 use kassets_core::folder::FolderError;
-use kassets_core::scripts::asking::asking;
+use kassets_core::scripts::asking::{asking, its_model};
 use kassets_core::typed::{Typed, shown as as_shown};
 use kassets_core::{Folder, project, scripts};
 
@@ -67,6 +68,10 @@ pub struct ByHand {
     refused: Option<SharedString>,
     /// The pieces that the last texts say: that of the places, and that of the disk.
     said: [Option<Said>; 2],
+    /// The text that is not saved, joined with what another tool wrote meanwhile.
+    joined: Option<joining::Known>,
+    /// What is asked over the picture when both placed the same pieces.
+    disputed: SharedString,
     /// What puts places on the reading that is shown, by its number, and the trees of its shapes, which
     /// are made away from the window.
     placer: Option<(u64, Arc<Placer>)>,
@@ -112,6 +117,8 @@ pub struct ByHand {
     focuses: [FocusHandle; 2],
     /// `See it` and the word that it is right so, on the line over the picture: the keyboard reaches them.
     stops: [FocusHandle; 2],
+    /// The other buttons that have no key: the keyboard reaches them too.
+    buttons: HashMap<String, FocusHandle>,
     /// How many times what stands on a piece was looked for, for a key or a number.
     #[cfg(test)]
     loads: usize,
@@ -165,7 +172,18 @@ impl ByHand {
 
     /// Another model is there, or none.
     pub fn leave(&mut self) {
+        let buttons = std::mem::take(&mut self.buttons);
         *self = Self::around(self.focuses.clone(), self.stops.clone());
+        // One of them may have the keyboard.
+        self.buttons = buttons;
+    }
+
+    /// The stop of a button, by its id: the kit makes one only of a button that is given its focus.
+    fn button(&mut self, id: &str, cx: &App) -> FocusHandle {
+        let button = self.buttons.entry(id.to_owned());
+        button
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
     }
 
     /// What the disk has is to be read once more, whatever is being read: that may be from before.
@@ -184,6 +202,8 @@ impl ByHand {
             own: None,
             refused: None,
             said: [None, None],
+            joined: None,
+            disputed: SharedString::default(),
             placer: None,
             trees: None,
             growing: None,
@@ -212,6 +232,7 @@ impl ByHand {
             repeating: Repeating::default(),
             focuses,
             stops,
+            buttons: HashMap::new(),
             #[cfg(test)]
             loads: 0,
             #[cfg(test)]
@@ -515,9 +536,11 @@ impl ModelView {
         let script = self.script_name();
         let places = self.places_file().map(|file| name_of(&file));
         let places = places.unwrap_or_default();
+        let text = self.own_places().and_then(|own| self.text_of(&own.script));
+        let model = its_model(text.map_or("", |text| &**text));
         format!(
-            "it is not sure where {script} is to ask for its places: write placed = \"./{places}\" in its \
-             ka.model first"
+            "it is not sure where {script} is to ask for its places: write placed = \"./{places}\" in {model} \
+             first"
         )
     }
 
@@ -609,6 +632,7 @@ impl ModelView {
     /// it says.
     pub(super) fn settle_by_hand(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.take_places(window, cx);
+        self.join_places(cx);
         if self.by_hand.is_on && !self.can_place() {
             self.give_piece_back(cx);
             self.by_hand.is_on = false;

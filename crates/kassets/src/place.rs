@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::Args;
-use kassets_core::by_hand::carrying::{Load, Taken};
+use kassets_core::by_hand::carrying::{Load, Taken, around};
 use kassets_core::by_hand::repeating;
 use kassets_core::by_hand::sliding::Trees;
 use kassets_core::by_hand::standing::{Placer, Puts};
@@ -26,7 +26,7 @@ use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::made_of::Source;
 use kassets_core::model::Bounds;
 use kassets_core::project;
-use kassets_core::scripts::asking::asking;
+use kassets_core::scripts::asking::{asking, its_model};
 use kassets_core::scripts::{self, is_script};
 use kassets_core::solids::grouped;
 use kassets_core::typed::{self, NotSaved, Typed};
@@ -37,6 +37,7 @@ use serde::Serialize;
 
 use crate::asked::{Asked, Making, setting};
 use crate::inspect::not_misnamed;
+use crate::named::giving_back;
 use crate::output::{self, Code, Failure, shown};
 use crate::script::Script;
 use crate::tried::{KeptFacts, kept_in_words};
@@ -51,6 +52,9 @@ const SAME: f64 = 1e-6;
 /// How far from its middle, in metres, a piece is looked at a second time: a line that falls on the edge of
 /// two triangles may meet neither.
 const ASIDE: f32 = 1e-4;
+
+/// What is let through between two pieces that are against each other, in metres, as `ka validate` does.
+const TOUCHES: f32 = 0.005;
 
 #[derive(Args)]
 pub struct Options {
@@ -69,14 +73,14 @@ pub struct Options {
     #[arg(conflicts_with_all = ["at", "model"])]
     by: Option<[f64; 3]>,
     /// Degrees around the vertical, over the turn that the script gives it. Of several, those of the last one:
-    /// the others turn by as much as it does, all around the mean of their pivots
+    /// the others turn by as much as it does, all around the mean of their pivots. 400 is written 40
     #[arg(long, value_name = "DEGREES", value_parser = degrees, allow_hyphen_values = true)]
     turn: Option<f64>,
     /// Leave what stands on it where it is, which goes with it otherwise: --by 0,0,1 --alone
     #[arg(long, conflicts_with_all = ["away", "as_script", "model", "repeat"])]
     alone: bool,
     /// With --by, leave it there and put down as many more, each farther than the one before by that
-    /// way: --by 0,0,1.2 --repeat 5
+    /// way, from pivot to pivot, and not from the end of one to the next: --by 0,0,1.2 --repeat 5
     #[arg(long, value_name = "HOW MANY", value_parser = how_many, requires = "by")]
     #[arg(conflicts_with_all = ["at", "turn", "on", "away", "as_script", "model"])]
     repeat: Option<usize>,
@@ -103,13 +107,13 @@ pub struct Options {
     #[arg(conflicts_with_all = ["away", "as_script", "model", "repeat"])]
     variant: Option<String>,
     /// It is right that it meets this, as `ka validate` says it: yard/slab, or air for one that touches
-    /// nothing. Again for more
+    /// nothing. So is the name of a movement that it does not follow any more. Again for more
     #[arg(long, value_name = "PATH", conflicts_with_all = ["away", "as_script", "model", "repeat"])]
     meant: Vec<String>,
     /// It is not right any more that it meets this: it is warned again
     #[arg(long, value_name = "PATH", conflicts_with_all = ["away", "as_script", "model", "repeat"])]
     not_meant: Vec<String>,
-    /// Write nothing, and say what would be done
+    /// Write nothing, and say what would be done. A new piece has another name once it is written
     #[arg(long = "try")]
     is_try: bool,
     /// The folder files may be read from [default: the project of the script]
@@ -124,7 +128,9 @@ fn place(text: &str) -> Result<[f64; 3], &'static str> {
 }
 
 fn degrees(text: &str) -> Result<f64, &'static str> {
-    finite(text).ok_or("a turn is a number of degrees: 15")
+    // The shorter way around, as the window writes it.
+    let turn = finite(text).map(around);
+    turn.ok_or("a turn is a number of degrees: 15")
 }
 
 fn how_many(text: &str) -> Result<usize, &'static str> {
@@ -172,6 +178,9 @@ struct Report {
     /// What the text makes the piece with, then.
     #[serde(flatten)]
     kept: KeptFacts,
+    /// Whether the script may move along a movement what the gesture puts at a place: `ka validate` says it.
+    #[serde(skip_serializing_if = "is_false")]
+    may_leave_a_motion: bool,
     /// What it is right that the piece meets, then.
     meant: Vec<String>,
     /// What is meant and not known to be met: some of what moves was not looked at.
@@ -216,6 +225,9 @@ struct Together {
     undone: Vec<Undone>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     fixings_not_read: Vec<String>,
+    /// Whether the script may move along a movement what the gesture puts at a place: `ka validate` says it.
+    #[serde(skip_serializing_if = "is_false")]
+    may_leave_a_motion: bool,
 }
 
 /// One of the pieces that a gesture of several places.
@@ -269,6 +281,8 @@ struct Beside {
     over_nothing: Vec<String>,
     /// Whether there was too much to look at to know what stands on it.
     is_load_unknown: bool,
+    /// Of one that is repeated: whether two that follow each other overlap, by their boxes.
+    is_overlapped: bool,
     /// Of several: what holds up each of those that stand on them, and goes too.
     under: HashMap<String, Vec<String>>,
 }
@@ -354,10 +368,14 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             if options.at.is_none() {
                 assembly.hold(&mut planned, &tried)?;
             }
-            Some(kept)
+            let placer = Placer::new(&tried.reading.model, Arc::clone(&tried.stands));
+            let was = placer.given_with(&planned.key);
+            Some((kept, was))
         }
         false => None,
     };
+    let (kept, kept_was) = kept.unzip();
+    let kept_was = kept_was.flatten();
     // The place that is asked with settings is written as it is: they may move its root.
     planned.goes_home(!keeps || options.at.is_none());
     let before = assembly.text();
@@ -379,7 +397,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     planned.words = words.collect::<Vec<_>>().join(", ");
     let key = &planned.key;
     // What is kept comes first, as in the window.
-    let keeping = kept.clone().map(|kept| (key.clone(), Gesture::Keeps(kept)));
+    let keeping = kept.clone().map(|kept| {
+        let was = kept_was;
+        (key.clone(), Gesture::Keeps { with: kept, was })
+    });
     let mut gestures: Vec<(String, Gesture)> = keeping.into_iter().collect();
     let placing = planned.all();
     gestures.extend(placing.filter_map(|it| Some((it.key.clone(), it.gesture.clone()?))));
@@ -416,6 +437,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let mut others = 0;
     let mut not_known = Vec::new();
     let (mut undone, mut fixings_not_read) = (Vec::new(), Vec::new());
+    let mut may_leave_a_motion = false;
     if !is_unchanged {
         let changes = assembly.changes(&after, line.as_ref());
         let (now, script) = assembly.checked(&planned, &changes)?;
@@ -428,12 +450,14 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             assembly.is_kept(&now, &planned.key, (kept, with.as_ref()))?;
         }
         not_known = assembly.met(&script, &now, &planned.key, &options.meant)?;
-        (undone, fixings_not_read) = assembly.undone(&planned, &now);
+        (undone, fixings_not_read) = assembly.undone(&planned, &now, options.folder.as_deref());
         // What is kept may have moved its root.
         let there = now.placed.iter().find(|it| it.key == planned.key);
         if let Some(there) = there.filter(|_| keeps) {
             (planned.at, planned.given) = (there.at, there.given);
         }
+        // To know it takes a run of the script at each moment.
+        may_leave_a_motion = !now.motions.is_empty() && planned.all().any(|it| assembly.fixes(it));
         if line.is_some() {
             // One that stays has its table written by the gesture too, unless it had a place.
             let is_new = |key: &str| assembly.says(key).is_none();
@@ -477,6 +501,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             is_load_unknown: planned.beside.is_load_unknown,
             undone,
             fixings_not_read,
+            may_leave_a_motion,
         };
         return Ok(output::print_document(&report, Code::Done));
     }
@@ -510,6 +535,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             over_nothing: planned.beside.over_nothing,
             is_load_unknown: planned.beside.is_load_unknown,
             kept: with.as_ref().map(KeptFacts::of).unwrap_or_default(),
+            may_leave_a_motion,
             meant,
             not_known,
             not_paths,
@@ -542,6 +568,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         let (key, words) = (shown(&it.key), shown(&it.words));
         said.push_str(&format!("{name}: {key} {words}\n"));
     }
+    if planned.beside.is_overlapped {
+        said.push_str(&format!(
+            "{name}: two that follow each other overlap: --by goes from pivot to pivot, and not from the end \
+             of one to the next\n"
+        ));
+    }
     said.push_str(&absent);
     if !not_paths.is_empty() {
         let what = shown(&not_paths.join(", "));
@@ -573,6 +605,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         let what = load_unknown(options.away || options.as_script, is_many);
         said.push_str(&format!("{name}: {what}\n"));
     }
+    if may_leave_a_motion {
+        said.push_str(&format!(
+            "{name}: {of} has movements, and may not move {it} along them any more: ka validate says it\n"
+        ));
+    }
     if let Some(line) = line {
         said.push_str(&format!(
             "{of}: {} is added to its ka.model\n",
@@ -595,7 +632,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         ));
     }
     if options.is_try {
-        said.push_str("nothing is written\n");
+        let is_new = |it: &Planned| matches!(it.gesture, Some(Gesture::Adds { .. }));
+        said.push_str(match planned.all().any(is_new) {
+            true => "nothing is written, and a new piece will have another name\n",
+            false => "nothing is written\n",
+        });
     }
     Ok(output::print(&said, Code::Done))
 }
@@ -933,6 +974,18 @@ impl<'a> Assembly<'a> {
     fn says(&self, key: &str) -> Option<&Does> {
         let mut pieces = self.pieces.iter();
         pieces.find(|it| it.key == key).map(|it| &it.does)
+    }
+
+    /// Whether a gesture gives a place to a piece of the script that had none: where the script moves it does
+    /// not count any more.
+    fn fixes(&self, planned: &Planned) -> bool {
+        let is_put = matches!(planned.gesture, Some(Gesture::Moves { at: Some(_), .. }));
+        let was_put = match self.says(&planned.key) {
+            Some(Does::Moves(moved)) => moved.at.is_some(),
+            Some(Does::Adds(_)) => true,
+            Some(Does::TakesAway { .. }) | None => false,
+        };
+        is_put && !was_put
     }
 
     /// Where the script puts a piece. None for one that a hand put down.
@@ -1479,7 +1532,12 @@ impl<'a> Assembly<'a> {
 
     /// The fixings that the gesture undoes, which held before it: those of the pieces that it moves, too far from a part
     /// `now`, and those that it takes a part from. Then why some of them were not looked at.
-    fn undone(&self, planned: &Planned, now: &Made) -> (Vec<Undone>, Vec<String>) {
+    fn undone(
+        &self,
+        planned: &Planned,
+        now: &Made,
+        folder: Option<&Path>,
+    ) -> (Vec<Undone>, Vec<String>) {
         // One that is only meant, or repeated, stays as it is. Another setting may take a part from its fixing.
         let moved = planned.all();
         let moved = moved.filter(|it| it.gesture.is_some() || it.name == "kept");
@@ -1492,9 +1550,16 @@ impl<'a> Assembly<'a> {
         let found = fixings::undone(was, now, &moved, is_on).into_iter();
         let (not_read, undone): (Vec<Finding>, Vec<Finding>) =
             found.partition(|finding| finding.kind == FindingKind::NotRead);
-        let undone = undone.into_iter().map(|finding| Undone {
-            fixing: finding.object.unwrap_or_default(),
-            what: finding.what,
+        let undone = undone.into_iter().map(|finding| {
+            let mut what = finding.what;
+            if !finding.gives_back.is_empty() {
+                let command = giving_back(self.script.given(), folder, &finding.gives_back);
+                what.push_str(&format!(": {command}"));
+            }
+            Undone {
+                fixing: finding.object.unwrap_or_default(),
+                what,
+            }
         });
         let not_read = not_read.into_iter().map(|finding| finding.what);
         (undone.collect(), not_read.collect())
@@ -1514,6 +1579,8 @@ impl<'a> Assembly<'a> {
         };
         let more = repeating::repeated(&assembly, key, count, way);
         let more = more.map_err(|what| self.refused(what))?;
+        let part = self.model().part_at(key);
+        let is_overlapped = part.is_some_and(|part| self.is_overlapped(part, way));
         let also = more.into_iter().filter_map(|(key, gesture)| {
             // Nothing else repeats one.
             let Gesture::Adds { at, turn, .. } = gesture else {
@@ -1543,8 +1610,29 @@ impl<'a> Assembly<'a> {
             given,
             beside: Beside {
                 also: also.collect(),
+                is_overlapped,
                 ..Beside::default()
             },
+        })
+    }
+
+    /// Whether the box of a piece, turned with it, meets the same one farther by this way, as `at` says it.
+    fn is_overlapped(&self, part: usize, way: [f64; 3]) -> bool {
+        let model = self.model();
+        let Some(holder) = model.parts[part].parent else {
+            return false;
+        };
+        let mut way = Vec3::from(way.map(|side| side as f32));
+        if self.is_mirrored(holder) {
+            way.x = -way.x;
+        }
+        let to_own = model.parts[part].world.inverse();
+        let way = to_own.transform_vector3(model.parts[holder].world.transform_vector3(way));
+        let is_in = held_in(model, part);
+        let bounds = bounds_of(model, to_own, |at| is_in[at]);
+        bounds.is_some_and(|it| {
+            let size = it.max - it.min - Vec3::splat(TOUCHES);
+            way.abs().cmplt(size).all()
         })
     }
 
@@ -1575,12 +1663,17 @@ impl<'a> Assembly<'a> {
         }
 
         let turn = options.turn.map(to_tenth);
-        let (holder, at) = match (&options.on, options.at) {
+        let (holder, at, high) = match (&options.on, options.at) {
             (Some(on), _) => {
                 let bounds = around_pivot(&new.reading.model, turn.unwrap_or_default());
-                self.on(on, bounds)?
+                let (holder, at, high) = self.on(on, bounds)?;
+                (
+                    holder,
+                    at,
+                    format!(", on {on}, at a height of {} m", plain(high)),
+                )
             }
-            (None, at) => (0, at.unwrap_or_default()),
+            (None, at) => (0, at.unwrap_or_default(), String::new()),
         };
         let at = to_millimetre(at);
         let text = self.text();
@@ -1589,8 +1682,7 @@ impl<'a> Assembly<'a> {
         let holder = self.model().part_path(holder);
         let key = free_key(&holder, &real, is_taken);
         let key = key.ok_or_else(|| self.refused("no name is free for one more piece"))?;
-        let on = options.on.iter().map(|on| format!(", on {on}"));
-        let words = format!("put down at {}{}", said(at), on.collect::<String>());
+        let words = format!("put down at {}{high}", said(at));
         Ok(Planned {
             gesture: Some(Gesture::Adds {
                 model: from_folder(self.asked_from(), &real),
@@ -1610,8 +1702,8 @@ impl<'a> Assembly<'a> {
     }
 
     /// Where a model with these bounds around its pivot goes to lie on a piece, over its middle, and the
-    /// part that holds it there.
-    fn on(&self, key: &str, bounds: Option<Bounds>) -> Result<(usize, [f64; 3]), Failure> {
+    /// part that holds it there. Then how high that is in the model, in metres: its foot, and not its pivot.
+    fn on(&self, key: &str, bounds: Option<Bounds>) -> Result<(usize, [f64; 3], f64), Failure> {
         let part = self.part(key)?;
         let model = self.model();
         // A model that is placed holds nothing else: the new piece is beside it.
@@ -1621,11 +1713,7 @@ impl<'a> Assembly<'a> {
         if self.is_mirrored(holder) {
             to_holder = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)) * to_holder;
         }
-        // Each part comes after the one that holds it.
-        let mut is_in = vec![false; model.parts.len()];
-        for (at, it) in model.parts.iter().enumerate() {
-            is_in[at] = at == part || it.parent.is_some_and(|holder| is_in[holder]);
-        }
+        let is_in = held_in(model, part);
         let under = bounds_of(model, to_holder, |at| is_in[at]);
         let place = under.and_then(|under| {
             let middle = (under.min + under.max) / 2.0;
@@ -1641,7 +1729,9 @@ impl<'a> Assembly<'a> {
             self.refused(what)
         })?;
         let foot = bounds.map_or(Vec3::ZERO, |it| ((it.min + it.max) / 2.0).with_y(it.min.y));
-        Ok((holder, (place - foot).as_dvec3().to_array()))
+        let there = to_holder.inverse().transform_point3(place).as_dvec3();
+        let [_, high, _] = to_millimetre(there.to_array());
+        Ok((holder, (place - foot).as_dvec3().to_array(), high))
     }
 
     /// The line that the script needs to ask for its places, and its whole text with it. None when it does
@@ -1652,7 +1742,8 @@ impl<'a> Assembly<'a> {
         planned: &Planned,
         says_more: bool,
     ) -> Result<Option<(String, Change)>, Failure> {
-        let is_home = |it: &Planned| matches!(it.gesture, Some(Gesture::Leaves | Gesture::Returns));
+        let is_home =
+            |it: &Planned| matches!(it.gesture, Some(Gesture::Leaves | Gesture::Returns { .. }));
         if self.is_asked || (!says_more && planned.all().all(is_home)) {
             return Ok(None);
         }
@@ -1671,13 +1762,14 @@ impl<'a> Assembly<'a> {
         let text = text.unwrap_or_default();
         let after = asking(&typed::shown(&text), &places).ok_or_else(|| {
             // One that is there is kept as it is.
-            let text = match self.text {
+            let model = its_model(&text);
+            let and_text = match self.text {
                 Some(_) => String::new(),
                 None => format!(", and `version = 1` in {name} beside it"),
             };
             let what = format!(
-                "it is not sure where to ask for its places: write {line} in its ka.model{text}, then \
-                 ask again. Nothing is written"
+                "it is not sure where to ask for its places: write {line} in {model}{and_text}, then ask \
+                 again. Nothing is written"
             );
             Failure::of_kind(Code::ModelErrors, "not_asked", Some(given), what)
         })?;
@@ -1796,11 +1888,13 @@ impl Planned {
                 && both.is_some_and(|(at, given)| to_millimetre(at) == to_millimetre(given))
         };
         if is_known && is_home(self) {
-            self.gesture = Some(Gesture::Returns);
+            let was = self.given.map(to_millimetre);
+            self.gesture = Some(Gesture::Returns { was });
         }
         for it in &mut self.beside.also {
             if is_home(it) {
-                it.gesture = Some(Gesture::Returns);
+                let was = it.given.map(to_millimetre);
+                it.gesture = Some(Gesture::Returns { was });
             }
         }
     }
@@ -1822,12 +1916,12 @@ impl Planned {
         match gesture {
             Gesture::Leaves => put.is_none(),
             // What else its table says may leave it one.
-            Gesture::Returns => put.is_none_or(|it| {
+            Gesture::Returns { .. } => put.is_none_or(|it| {
                 let both = it.at.zip(it.given);
                 it.turn == 0.0 && both.is_some_and(|(at, given)| is_near(at, given))
             }),
             // What its model takes of it is judged apart: see [`Assembly::is_kept`].
-            Gesture::Keeps(_) => put.is_some(),
+            Gesture::Keeps { .. } => put.is_some(),
             Gesture::Means(word) => put.is_some_and(|it| it.meant.contains(word)),
             Gesture::TakesBack(word) => put.is_none_or(|it| !it.meant.contains(word)),
             Gesture::TakesAway { .. } => put.is_some_and(|it| it.at.is_none()),
@@ -1852,6 +1946,16 @@ fn around_pivot(model: &Model, degrees: f64) -> Option<Bounds> {
     };
     let turn = Mat4::from_rotation_y(degrees.to_radians() as f32);
     bounds_of(model, turn * Mat4::from_translation(-pivot), |_| true)
+}
+
+/// Whether each part is this one, or in it.
+fn held_in(model: &Model, part: usize) -> Vec<bool> {
+    // Each part comes after the one that holds it.
+    let mut is_in = vec![false; model.parts.len()];
+    for (at, it) in model.parts.iter().enumerate() {
+        is_in[at] = at == part || it.parent.is_some_and(|holder| is_in[holder]);
+    }
+    is_in
 }
 
 /// The box of what some parts show, brought to another space.
@@ -1962,6 +2066,19 @@ end })";
         let script = Script::named(&file, None).unwrap();
         let other = Assembly::of_while(&script, || write("yard.placed.toml", &table(3)));
         assert_eq!(other.unwrap().pieces.len(), 1);
+    }
+
+    #[test]
+    fn a_turn_is_the_shorter_way_around() {
+        for (text, turn) in [
+            ("400", 40.0),
+            ("-15", -15.0),
+            ("270", -90.0),
+            ("180", 180.0),
+        ] {
+            assert_eq!(degrees(text), Ok(turn), "{text}");
+        }
+        assert!(degrees("a").is_err());
     }
 
     #[test]

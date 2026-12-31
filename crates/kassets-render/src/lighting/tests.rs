@@ -129,6 +129,7 @@ impl Studio {
             times: vec![0.0, 1.0],
             values: vec![0.0, 1.0],
             tracks: tracks.collect(),
+            stays: Vec::new(),
         })
     }
 

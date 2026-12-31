@@ -223,6 +223,54 @@ fn a_movement_of_a_gate_moves_two_occurrences_at_two_times() {
     }
 }
 
+#[test]
+fn a_latch_may_come_and_go_along_a_movement() {
+    let gate = |latch: &str| {
+        let leaf = "ka.part('leaf', { ka.box(1, 1, 0.04):move(0.5, 0, 0) }):turn('y', s.open)";
+        frame(&format!(
+            "{latch}
+		table.insert(things, {leaf}:move(0.055, 0, 0))"
+        ))
+    };
+    let closed = "if s.open == 0 then table.insert(things, HOLDS) end";
+    let holds = "ka.point('latch', { role = 'latch' }):move(0.05, 0.2, 0):holds('post', 'leaf')";
+    let anchors = "ka.point('latch'):move(0, -0.5, 0):anchors('post')";
+    for latch in [
+        closed.replace("HOLDS", holds),
+        closed.replace("HOLDS", anchors),
+        // It comes on the way, and it moved before it goes.
+        closed
+            .replace("HOLDS", holds)
+            .replace("s.open == 0", "s.open > 80"),
+        closed
+            .replace("HOLDS", &format!("{holds}:move(0, s.open / 1000, 0)"))
+            .replace("s.open == 0", "s.open < 50"),
+    ] {
+        let project = Project::new(&[("gate.kasset", &gate(&latch))]);
+        let (rest, motion, noted) = noted_well(&project, "gate.kasset", "open");
+        assert_eq!(moving(&rest, &noted), ["frame/leaf"], "{latch}");
+        if latch.contains("s.open == 0") {
+            // At rest, the leaf comes after a latch that the runs have not.
+            let leaf = rest.reading.model.part_at("frame/leaf").unwrap();
+            let end = noted.at(motion.seconds as f32).find(|(it, _)| *it == leaf);
+            let (_, end) = end.unwrap();
+            assert!(end.transform_vector3(Vec3::X).dot(Vec3::X).abs() < 1e-4);
+        }
+    }
+
+    // What holds nothing, and what draws, are to be there all along.
+    for (thing, name) in [
+        ("ka.point('spot', { role = 'lamp' })", "spot"),
+        ("ka.volume('room', 1, 1, 1)", "room"),
+        ("ka.part('bolt', { ka.box(0.1, 0.1, 0.1) })", "bolt"),
+    ] {
+        let project = Project::new(&[("gate.kasset", &gate(&closed.replace("HOLDS", thing)))]);
+        let said = refused(&project, "gate.kasset", "open");
+        let expected = format!("the movement open makes frame/{name} go at open = 22.5");
+        assert_eq!(said, expected);
+    }
+}
+
 fn locals_with(model: &Model, part: usize, local: Mat4) -> Vec<Mat4> {
     let mut locals = locals_of(model);
     locals[part] = local;

@@ -191,6 +191,7 @@ impl Yard {
                 rotations: vec![turn, turn],
                 scales: vec![scale],
             }],
+            stays: Vec::new(),
         })
     }
 

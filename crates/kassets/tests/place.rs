@@ -301,6 +301,59 @@ fn a_script_whose_line_cannot_be_written_says_it() {
 }
 
 #[test]
+fn a_script_of_two_models_says_which_one_asks_for_the_places() {
+    let project = project();
+    let lamp = "local lamp = ka.model({ version = 1, make = function()
+	return ka.part('lamp', { ka.box(0.1, 1, 0.1) })
+end })
+";
+    let two = format!("{lamp}{YARD}");
+    write(&project, "yard.kasset", &two);
+    let gesture = ["yard/crate_3", "--at", "6.4,0,0"];
+    let said = refused(&project, 1, &gesture);
+    let what =
+        "write placed = \"./yard.placed.toml\" in the ka.model that it gives back, line 5, and";
+    assert!(said.contains(what), "{said}");
+    // What it says to do is enough.
+    write(
+        &project,
+        "yard.kasset",
+        &two.replace("of ka\n", &format!("of ka\n{LINE}")),
+    );
+    write(&project, "yard.placed.toml", "version = 1\n");
+    done(&project, &gesture);
+}
+
+#[test]
+fn a_piece_of_a_model_that_stays_in_the_script_says_what_to_write() {
+    let project = project();
+    let yard = |asks: &str| {
+        format!(
+            "local crate = require('./crate.kasset')
+local shed = ka.model({{ version = 1, {asks}make = function()
+	return ka.part('shed', {{ crate:make():move(1, 0, 0) }})
+end }})
+return ka.model({{ version = 1, make = function()
+	return ka.part('yard', {{ shed:make() }})
+end }})
+"
+        )
+    };
+    write(&project, "yard.kasset", &yard(""));
+    let said = refused(&project, 2, &["yard/shed/crate", "--turn", "5"]);
+    let what = "crate is in shed, a model that stays in yard.kasset, so you write its place yourself: put placed = \
+                \"./shed.placed.toml\" in the ka.model of shed, and a table for crate in that file, beside \
+                yard.kasset";
+    assert_eq!(said, format!("error: yard.kasset: {what}\n"));
+    // What it says to do is enough.
+    let asks = "placed = './shed.placed.toml', ";
+    write(&project, "yard.kasset", &yard(asks));
+    let table = "[[placed]]\nkey = \"shed/crate\"\nat = [3, 0, 0]\n";
+    write(&project, "shed.placed.toml", table);
+    assert_pivots(&project, &[("yard/shed/crate", Some([3.0, 0.0, 0.0]))]);
+}
+
+#[test]
 fn a_part_that_is_drawn_is_not_moved() {
     let project = project();
     let pieces = [
@@ -389,12 +442,14 @@ fn a_piece_is_put_down_on_another() {
     let on = said["part"].as_str().unwrap();
     let said = done(&project, &["--model", "crate.kasset", "--on", on]);
     assert!(
-        said.ends_with(&format!(" put down at 4, 1.6, 0, on {on}\n")),
+        said.ends_with(&format!(
+            " put down at 4, 1.6, 0, on {on}, at a height of 1.6 m\n"
+        )),
         "{said}"
     );
     let said = done(&project, &["--model", "crate.kasset", "--on", "yard/slab"]);
     assert!(
-        said.ends_with(" put down at 0, 0, 0, on yard/slab\n"),
+        said.ends_with(" put down at 0, 0, 0, on yard/slab, at a height of 0 m\n"),
         "{said}"
     );
 }
@@ -697,6 +752,23 @@ fn alone_leaves_what_stands_on_it() {
 }
 
 #[test]
+fn a_try_says_that_a_new_piece_will_have_another_name() {
+    let project = project();
+    let more = ["--model", "crate.kasset", "--at", "0,0,1"];
+    let again = ["yard/crate_2", "--by", "0,0,1.5", "--repeat", "2"];
+    for gesture in [&more[..], &again] {
+        let said = done(&project, &[gesture, &["--try"]].concat());
+        let end = "\nnothing is written, and a new piece will have another name\n";
+        assert!(said.ends_with(end), "{said}");
+        assert_eq!(placed(&project), None);
+        let written = done(&project, gesture);
+        assert!(!written.contains("another name"), "{written}");
+        fs::remove_file(project.path().join("yard.placed.toml")).unwrap();
+        write(&project, "yard.kasset", YARD);
+    }
+}
+
+#[test]
 fn a_piece_taken_away_says_what_stood_on_it() {
     let project = project();
     let more = pile(&project);
@@ -763,6 +835,36 @@ fn a_repeat_writes_as_many_pieces() {
             && second.ends_with(" put down at 2.8, 0, 3.6"),
         "{said}"
     );
+}
+
+#[test]
+fn a_repeat_whose_pieces_overlap_says_it() {
+    let project = project();
+    let repeat = |by: &str| {
+        done(
+            &project,
+            &["yard/crate_2", "--by", by, "--repeat", "2", "--try"],
+        )
+    };
+    let what = "yard.placed.toml: two that follow each other overlap: --by goes from pivot to pivot, and not \
+                from the end of one to the next\n";
+    // A crate is a metre wide.
+    assert!(repeat("0,0,0.5").contains(what));
+    for by in ["0,0,1", "0,0,1.5", "0,0.8,0"] {
+        let said = repeat(by);
+        assert!(!said.contains("overlap"), "{said}");
+    }
+}
+
+#[test]
+fn a_turn_and_a_place_that_are_too_large() {
+    let project = project();
+    let said = done(&project, &["yard/crate_2", "--turn", "400"]);
+    let turned = "yard.placed.toml: yard/crate_2 turned 40 degrees\n";
+    assert!(said.starts_with(turned), "{said}");
+    assert!(placed(&project).unwrap().contains("turn = 40\n"));
+    let said = refused(&project, 1, &["yard/crate_2", "--at", "2000000,0,0"]);
+    assert!(said.contains("from -1000000 to 1000000 metres"), "{said}");
 }
 
 #[test]
@@ -1105,7 +1207,8 @@ fn the_script_gives_its_settings_back() {
     let line = "yard.kasset: placed = \"./yard.placed.toml\" is added to its ka.model\n";
     let made_with = "yard.placed.toml: yard/crate_3 made with";
     assert_eq!(said, format!("{made_with} high = 1.5\n{line}"));
-    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 1.5 }\n";
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 1.5 }\n\
+                 was = [6, 0, 0]\n";
     assert_eq!(placed(&project).as_deref(), Some(table));
     // It is no move, and the others stay as they are.
     assert_pivots(&project, &[("yard/crate_3", Some([6.0, 0.0, 0.0]))]);
@@ -1200,7 +1303,7 @@ fn a_piece_stays_where_it_is_as_its_settings_are_kept() {
     assert!(is_on_the_ground("yard/crate_2"));
     let text = placed(&project).unwrap();
     assert!(
-        text.contains("key = \"yard/crate_2\"\nsettings = { high = 2 }\n\n"),
+        text.contains("key = \"yard/crate_2\"\nsettings = { high = 2 }\nwas = [4, 1, 0]\n\n"),
         "{text}"
     );
 }
@@ -1211,6 +1314,9 @@ fn a_piece_that_its_settings_raise_is_not_moved_by_its_script() {
         let project = project();
         with_roots_at_half(&project);
         done(&project, &["yard/crate_3", "--setting", "high=2"]);
+        assert!(moved_since(&project).is_empty(), "{after:?}");
+        done(&project, &["yard/crate_3", "--setting", "high=1.5"]);
+        assert!(moved_since(&project).is_empty(), "{after:?}");
         done(&project, &[&["yard/crate_3"][..], after].concat());
         assert!(moved_since(&project).is_empty(), "{after:?}");
         if after[0] == "--turn" {
@@ -1218,6 +1324,42 @@ fn a_piece_that_its_settings_raise_is_not_moved_by_its_script() {
             assert!(moved_since(&project).is_empty(), "{after:?}");
         }
     }
+}
+
+#[test]
+fn what_is_kept_on_a_piece_says_where_its_script_had_it() {
+    let project = project();
+    with_heights(&project);
+    let gestures = [
+        &["yard/crate_3", "--setting", "high=2"][..],
+        &["yard/crate_4", "--variant", "tall-2k4p"],
+    ];
+    gestures.iter().for_each(|it| drop(done(&project, it)));
+    assert!(moved_since(&project).is_empty());
+
+    // Each key is now that of what was the one after it.
+    let script = read(&project, "yard.kasset").unwrap();
+    write(
+        &project,
+        "yard.kasset",
+        &script.replace("2 * i", "2 * i + 2"),
+    );
+    let said = ["crate_3", "crate_4"].map(|name| {
+        format!("yard.kasset moved {name} since it was changed by hand: it may be another piece")
+    });
+    assert_eq!(moved_since(&project), said);
+    // The same gesture again says that it is right so, and the script has the other one back.
+    done(&project, gestures[0]);
+    done(&project, &["yard/crate_4", "--as-script"]);
+    assert!(moved_since(&project).is_empty());
+
+    // A text of before says nothing of where it was.
+    let text = placed(&project).unwrap();
+    let without = text.replace("was = [8, 0, 0]\n", "");
+    assert_ne!(without, text);
+    write(&project, "yard.placed.toml", &without);
+    write(&project, "yard.kasset", &script);
+    assert!(moved_since(&project).is_empty());
 }
 
 #[test]
@@ -1236,7 +1378,8 @@ fn a_piece_that_comes_back_home_with_other_settings_has_no_place() {
     let said: Value = serde_json::from_str(&done(&project, &more)).unwrap();
     assert_eq!(said["at"], json!([6.0, 1.0, 0.0]));
     assert_eq!(said["given"], said["at"]);
-    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 2 }\n";
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nwas = [6, 1, 0]\n\
+                 settings = { high = 2 }\n";
     assert_eq!(placed(&project).as_deref(), Some(table));
 }
 

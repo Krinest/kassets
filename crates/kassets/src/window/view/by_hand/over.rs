@@ -398,20 +398,29 @@ impl ModelView {
         let is_asked = is_disputed && !is_beside;
         let there = fade("places-moved-there", is_asked, HOVER, window, cx);
         let file = file.filter(|_| there > 0.0)?;
-        let title = SharedString::from(format!("{} changed on the disk", name_of(&file)));
+        if is_disputed {
+            let why = self.why_disputed(&file);
+            let why = why.map(|why| format!(": {why}")).unwrap_or_default();
+            // It is still read while it goes away.
+            self.by_hand.disputed = format!("{} changed on the disk{why}", name_of(&file)).into();
+        }
+        let title = self.by_hand.disputed.clone();
         let taken = file.clone();
+        let stops = ["places-take", "places-mine"].map(|id| self.by_hand.button(id, cx));
         let take = Button::secondary("places-take", "Take it")
+            .track_focus(&stops[0])
             .tooltip("What was placed here comes back with Ctrl Z")
             .disabled(!is_asked)
             .on_click(cx.listener(move |view, _, window, cx| {
-                view.give_up_places(&taken, cx);
+                view.answer_places(&taken, false, cx);
                 // The button goes away: the keys are for the picture again.
                 window.focus(&view.focus, cx);
             }));
         let mine = Button::secondary("places-mine", "Keep mine")
+            .track_focus(&stops[1])
             .disabled(!is_asked)
             .on_click(cx.listener(move |view, _, window, cx| {
-                view.keep_mine_of(&file, cx);
+                view.answer_places(&file, true, cx);
                 window.focus(&view.focus, cx);
             }));
         let card = floating(cx)

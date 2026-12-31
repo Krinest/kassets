@@ -43,6 +43,10 @@ pub struct Finding {
     /// for any other kind.
     #[serde(skip)]
     pub meeting: Option<Box<Meeting>>,
+    /// The pieces that `--as-script` gives back for this not to be said any more, by their paths: the command line
+    /// ends the sentence with it. Empty for any other kind.
+    #[serde(skip)]
+    pub gives_back: Vec<String>,
 }
 
 /// A material of a part, by their places in the model.
@@ -90,6 +94,7 @@ impl Finding {
             limit: None,
             conflict: None,
             meeting: None,
+            gives_back: Vec::new(),
         }
     }
 
@@ -192,6 +197,8 @@ pub enum FindingKind {
     InTheWay,
     /// A change of a variant has a key that is not known: it changes nothing.
     UnknownKey,
+    /// A piece that a hand put stays there, where the script goes on moving it along a movement.
+    OutOfMotion,
     /// Not all the settings of a script were tried.
     NotTried,
     /// An open skin of a script goes through the flat piece that closes it: its outside may be its
@@ -208,7 +215,7 @@ pub enum FindingKind {
     HoldsNothing,
     /// A fixing is as near to two pieces of a part, or nearly: a hair decides which one it goes with.
     BetweenPieces,
-    /// A fixing is left out, as what it holds is hidden, or its point, or as a hand took a part of it away.
+    /// A fixing is left out, as what it holds is hidden, or its point, or as a hand moved a part of it or took it away.
     FixingLeftOut,
     /// A fixing is as near to two bits of a rope that comes back on itself: the first is taken.
     TwoPlaces,
@@ -265,6 +272,7 @@ impl FindingKind {
             | Self::GoesThrough
             | Self::TouchesNothing
             | Self::InTheWay
+            | Self::OutOfMotion
             | Self::UnknownKey
             | Self::NotTried
             | Self::SideNotSure
@@ -310,6 +318,9 @@ impl FindingKind {
             }
             Self::InTheWay => {
                 "times, a piece put by hand is in the way of what moves: move it, or say that it is meant"
+            }
+            Self::OutOfMotion => {
+                "times, a piece put by hand does not follow a movement any more: give it back to its script, or say that it is meant"
             }
             Self::CannotBreak => {
                 "parts cannot be broken into pieces: each is to be of closed shapes that a script makes, larger than its pieces"
