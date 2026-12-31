@@ -146,7 +146,7 @@ fn a_piece_moved_without_a_run_is_where_the_script_puts_it() {
         let made = run(&project, from, &asked);
         let truth = run(&project, to, &asked).reading.model;
         let mut puts = put(&made, to).unwrap();
-        assert_eq!(puts.gone, []);
+        assert!(puts.gone.is_empty());
         let mut model = made.reading.model;
         let before = places(&model);
         assert_ne!(before, places(&truth));
