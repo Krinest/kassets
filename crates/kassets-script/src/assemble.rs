@@ -1047,14 +1047,6 @@ fn sign_on(shape: &Shape, mark: u32) -> Option<&Sign> {
     sign_of(mark).and_then(|sign| shape.signs.get(sign))
 }
 
-/// How long the pattern is that the faces of a mark wear. None without a picture: their coordinates are
-/// metres, as they are.
-fn pattern_on(shape: &Shape, mark: u32) -> Option<f64> {
-    let look = look_of(shape, mark);
-    let look = look.filter(|look| !look.said.textures.is_empty());
-    look.map(pattern_of)
-}
-
 /// The shape as the mesh of its part has it, in a mirror or not.
 fn placed(shape: &Shape, mirrored: bool) -> Solid {
     match mirrored {
