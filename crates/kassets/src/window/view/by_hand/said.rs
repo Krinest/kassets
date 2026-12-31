@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{Button, Icon, fade, icon, palette};
+use gpui_design_system::{Button, Icon, fade, icon, palette, toast};
 use gpui_kit::{
     AnyElement, AppContext, ClickEvent, Context, EventEmitter, InteractiveElement, IntoElement,
     ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Task, TestSupportExt,
@@ -977,6 +977,8 @@ impl ModelView {
             .pr(px(9.0))
             // What is done on it is not done on the picture.
             .occlude()
+            // A message, as after a save, goes under what is asked here.
+            .child(toast::uncovered("met-uncovered"))
             .children(mark)
             .child(words.test_support())
             .children(see)
