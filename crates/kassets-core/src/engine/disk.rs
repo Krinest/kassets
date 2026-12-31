@@ -306,6 +306,10 @@ impl Place {
             for name in &removed {
                 self.remove(name)?;
             }
+            if removed.iter().any(|name| name.starts_with(PIECES)) {
+                // The disk refuses it for a folder that still holds something, and one that stays harms nothing.
+                let _ = fs::remove_dir(self.whole.join(PIECES));
+            }
             put(INDEX, &build.index)?;
         }
         Ok(Written { written, removed })

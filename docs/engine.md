@@ -120,6 +120,7 @@ kassets/build/
   says so: the folder is still one.
 - **What the build of before had and this one has not is taken away**, when its `index.json` names it: a file directly in
   `outputs/`, `models/`, `pictures/` or `pieces/`, and nothing else, whatever the index says. A file that somebody put there stays.
+  The folder `pieces/` goes with its last file, when nothing else is in it.
 - **What is the same already is not written.** When all is, nothing is, and `index.json` keeps its date.
 - **When something is written, `index.json` is written first and last.** First it is the one of before, or an empty one,
   with `"unfinished": true`, and it names what this build writes too. Then come the files, and last the index of the
@@ -310,3 +311,7 @@ It is said, a sentence each: the place of a root that is asked for by itself, th
 occlusion that is not whole, a picture that is not repeated past its edges, [the one picture](one-picture.md) of a
 script and its numbers for the engine, and the pieces of a part that [cannot be broken](pieces.md#what-is-not-broken), or of
 all those of an output when `destruction` is `false`.
+
+So is what a variant changes on a part that is not in its model any more, in the words of `ka export --variant`:
+`the variant old.toml of parts/lamp.kasset: gone: object …; it may be …`. It is said once for each variant, wherever it is
+placed, and the build is made without that change.

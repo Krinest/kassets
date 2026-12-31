@@ -514,7 +514,8 @@ error: stool.kasset
   picture, or the first part, and says how many they are.
 - The density has a line for each part and material.
 - Each group of pieces that [touches nothing](kassets-toml.md#pieces-that-touch-nothing) has a line, with the part of
-  its largest piece. A model too large to be looked at for it has a warning, `not_read`, and no error.
+  its largest piece, and where it is when another line would be the same. A model too large to be looked at for it has
+  a warning, `not_read`, and no error.
 - An export is a file like another: it is judged as well as its script.
 - When the limits are not understood, it is said once on the error output and in `not_judged`, and no limit is
   judged. The code is then 3, unless a model has errors.
@@ -926,8 +927,10 @@ ka render yard.kasset --broken 0 --piece-colours
   resists is known by the game alone.
 - The pieces are those of [the build](pieces.md), with the same material inside, and `ka inspect --pieces` counts them. To
   break them may take seconds. Without `--broken`, nothing is broken.
-- **The camera** of a side frames the pieces at their furthest: the frame is the same for every value, and wider than that of
-  the whole model. `--view eye-level`, a view of the project, `--camera` and `--reference` stay where they are without it.
+- **The camera** of a side frames the pieces where they are drawn: at `0`, as the whole model, and wider the further they
+  are. For several pictures to be laid over one another, give each the same `--camera`, as for any other: the `camera` that
+  `--json` gives at the largest value holds the others. `--view eye-level`, a view of the project, `--camera` and
+  `--reference` stay where they are without it.
 - `--piece-colours` gives a colour to each piece, another one than those it touches as far as eight colours allow. What is
   whole is grey, without its layers nor its zones: a warning says of which parts.
 - `--set`, `--variant` and `--trial` are as without it. What they hide is not there, and a part of which they hide some faces,
@@ -1619,7 +1622,7 @@ With `--engine`:
 | `outputs` | All that the build has, each after those it places: `id`, `name`, `file`, `model` and `pieces` (from `folder`; `model` is `null` for one that draws nothing itself, and `pieces` for one that has [nothing broken](pieces.md)), `asked` (`always` or `needed`) and `needed_by` |
 | `written`, `removed` | The files that were written now, in that order, and those of the build of before that were taken away, from `folder`. Both are empty when all was the same already |
 | `parts` | What became of the parts of each output since the last build, for those where something did: `output`, its identity, then `gone`, `came`, `other_pieces` (those that are there still, and whose [pieces](pieces.md) are others) and `no_pieces` (those that have none any more), each a list of the `id` of parts in it, the empty text for its root. A model that is placed is one part: that it is another output now is not said here |
-| `lost` | What the build does not say as the models do: sentences |
+| `lost` | What the build does not say as the models do, and what [a variant](variants.md) changes on a part that its model does not have: sentences |
 
 With `--all --plan`, what the text says, and more. Nothing in it is cut:
 

@@ -987,6 +987,38 @@ fn what_an_engine_has_is_not_taken_away_in_silence() {
 }
 
 #[test]
+fn the_folder_of_the_pieces_goes_with_its_last_file() {
+    let build = ["export", "--all", "--engine", "--trust", "--json"];
+    let other = "\"other.kasset\" = \"always\"\n";
+    let workshop = Workshop::new(&format!("{ON}{ALL}{other}"));
+    workshop.put("other.kasset", shed(BROKEN).replace("'shed'", "'other'"));
+    let folder = workshop.at(BUILD).join("pieces");
+    workshop.says(&build);
+    let names = || fs::read_dir(&folder).unwrap().count();
+    assert_eq!(names(), 2);
+
+    // Another output still has pieces.
+    workshop.put("other.kasset", shed("").replace("'shed'", "'other'"));
+    let said = workshop.says(&build);
+    assert_eq!(said["removed"], json!(["pieces/other.pieces"]));
+    assert_eq!(names(), 1);
+
+    workshop.put("kassets.toml", format!("{OFF}{ALL}{other}"));
+    let said = workshop.says(&build);
+    assert_eq!(said["removed"], json!(["pieces/shed.pieces"]));
+    assert!(!folder.exists());
+
+    // What somebody put there stays, and its folder too.
+    workshop.put("kassets.toml", format!("{ON}{ALL}{other}"));
+    workshop.says(&build);
+    fs::write(folder.join("note.txt"), "mine").unwrap();
+    workshop.put("kassets.toml", format!("{OFF}{ALL}{other}"));
+    workshop.says(&build);
+    assert_eq!(fs::read(folder.join("note.txt")).unwrap(), b"mine");
+    assert_eq!(names(), 1);
+}
+
+#[test]
 fn a_change_of_the_wall_changes_the_fingerprint() {
     let workshop = Workshop::new(ON);
     let made_from = || {
@@ -1929,18 +1961,42 @@ fn render_draws_a_model_in_its_pieces() {
     assert!(red > 200, "{red}");
     assert!(count(&apart, is_green) > 20);
 
-    // A side has one frame however far they are, which holds all of it. The eyes of someone do not move.
+    // The eyes of someone do not move.
     let camera = |more: &[&str]| workshop.draws(more).1["camera"].clone();
-    for apart in ["0", "1"] {
-        assert_eq!(camera(&["--broken", apart]), halfway["camera"]);
-    }
-    let distance = |camera: &Value| camera["distance"].as_f64().unwrap();
-    assert!(distance(&halfway["camera"]) > distance(&said["camera"]));
     let eyes = ["--view", "eye-level"];
     assert_eq!(
         camera(&[&eyes[..], &["--broken", "0.5"]].concat()),
         camera(&eyes)
     );
+}
+
+#[test]
+fn a_side_frames_the_pieces_where_they_are_drawn() {
+    let workshop = Workshop::with_yard(LIT);
+    let (_, whole) = workshop.draws(&[]);
+    let distance = |said: &Value| said["camera"]["distance"].as_f64().unwrap();
+    let mut before = 0.0;
+    for apart in ["0", "0.2", "0.5", "1"] {
+        let (picture, said) = workshop.draws(&["--broken", apart]);
+        let far = distance(&said);
+        assert!(far > before, "{apart}: {far}, {before}");
+        before = far;
+        // Nothing is cut.
+        let (width, height) = picture.dimensions();
+        let pixels = picture.enumerate_pixels();
+        let mut edge =
+            pixels.filter(|(x, y, _)| [0, width - 1].contains(x) || [0, height - 1].contains(y));
+        assert!(edge.all(|(_, _, pixel)| pixel.0[3] == 0), "{apart}");
+        if apart == "0" {
+            assert_eq!(said["camera"], whole["camera"]);
+        }
+    }
+    // Pictures that are laid over one another have the camera that they are given.
+    let camera = whole["camera"].to_string();
+    for apart in ["0.2", "1"] {
+        let (_, said) = workshop.draws(&["--broken", apart, "--camera", &camera]);
+        assert_eq!(said["camera"], whole["camera"], "{apart}");
+    }
 }
 
 #[test]

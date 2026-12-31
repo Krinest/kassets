@@ -529,8 +529,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let (width, height) = options.size.unwrap_or((SIDE, SIDE));
     let aspect = width as f32 / height as f32;
     let bounds = match viewpoint {
-        // Of the pieces at their furthest: the frame is the same however far they are.
-        Viewpoint::Side(_) => laid.prepared.bounds_apart(1.0).unwrap_or(laid.bounds),
+        // Of the pieces where they are drawn: at 1 for all, a wall that is whole would be small.
+        Viewpoint::Side(_) => {
+            let apart = options.broken.unwrap_or(0.0);
+            laid.prepared.bounds_apart(apart).unwrap_or(laid.bounds)
+        }
         Viewpoint::EyeLevel(..) | Viewpoint::Exact(_) => laid.bounds,
     };
     let camera = match &other {

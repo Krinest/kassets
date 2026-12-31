@@ -204,7 +204,8 @@ apart = 0.02
 - **What holds together with the most surface of an object is the object**: the model, when it places nothing. The
   first one when two have as much. Each other group of its pieces is an error, named by the part of its largest
   piece, with how far it is from the nearest piece of the object and the part of that one. A thousand are said at
-  most.
+  most. When two of them would have the same words, as two pieces of one part may, each says where the middle of its
+  largest piece is, in metres from the origin of the model: `around (0.215, 0.06, 0)`.
 - **A part of a script may say how far its pieces may be**, where the gap is made: `ka.part("wheel", { … }, { apart = 0.03 })`,
   in metres. It follows the part when it is renamed, and may follow a setting. A list of parts in `kassets.toml` would
   break at the first name that changes.
