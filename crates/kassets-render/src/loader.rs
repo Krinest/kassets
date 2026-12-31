@@ -268,7 +268,7 @@ enum Want {
     Asked(Ask),
     /// Which file it is, and whether it was seen, is being looked for.
     Looking,
-    ToRead(Ask, Key),
+    ToRead(Ask, Box<Key>),
     Reading(u64),
 }
 
@@ -747,7 +747,7 @@ impl Shared {
             } else if let Some(number) = reading {
                 state.want = Want::Reading(number);
             } else {
-                state.want = Want::ToRead(ask, key);
+                state.want = Want::ToRead(ask, Box::new(key));
                 self.changed.notify_all();
             }
         }
@@ -952,8 +952,8 @@ impl State {
             Want::ToRead(ask, key) => {
                 self.begun += 1;
                 self.want = Want::Reading(self.begun);
-                self.running.push((self.begun, key.clone()));
-                Some((ask, key, self.begun))
+                self.running.push((self.begun, Key::clone(&key)));
+                Some((ask, *key, self.begun))
             }
             other => {
                 self.want = other;
