@@ -4,7 +4,7 @@
   "name": "yard",
   "source": {"script":"yard","variant":null,"settings":{},"detail":"fine"},
   "model": "models/yard.fbx",
-  "pieces": {"file":"pieces/yard.pieces","content":"69b436088953872cf7377ff70989592e08e35e740cfe9cda9486f442d4dde5cc"},
+  "pieces": {"file":"pieces/yard.pieces","content":"fb16537ea760f8a84bd3bfa8d4ac5e8957716ba4141b1c7e99021396b457f952"},
   "nodes": [
     {"id":"","parent":null,"name":"yard","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
     {"id":"floor","parent":"","name":"floor","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"yard/floor","materials":["stone"],"bounds":[-4,-0.2,-2,4,0,2]}},
@@ -16,16 +16,16 @@
     {"id":"wall","parent":"","name":"wall","label":null,"kind":"occurrence","output":"parts/wall","position":[-1.5,0,-1],"rotation":[0,0,0,1],"scale":[1,1,1]},
     {"id":"wall_mirrored","parent":"","name":"wall_mirrored","label":null,"kind":"occurrence","output":"parts/wall~mirrored","position":[1.5,0,-1],"rotation":[0,0,0,1],"scale":[1,1,1]},
     {"id":"bolt_column","parent":"","name":"bolt_column","label":null,"kind":"point","role":"bolt","position":[-3.1,0,1.05],"rotation":[0,0,0,1],"scale":[1,1,1]},
-    {"id":"bolt_wall","parent":"","name":"bolt_wall","label":null,"kind":"point","role":"bolt","position":[-1,0,-0.95],"rotation":[0,0,0.70710677,0.70710677],"scale":[1,1,1]},
-    {"id":"bolt_mirrored","parent":"","name":"bolt_mirrored","label":null,"kind":"point","role":"bolt","position":[1,0,-0.95],"rotation":[0,0.70710677,0,0.70710677],"scale":[1,1,1]},
+    {"id":"bolt_wall","parent":"","name":"bolt_wall","label":null,"kind":"point","role":"bolt","position":[-1,0,-0.95],"rotation":[0,0,0.7071068,0.7071068],"scale":[1,1,1]},
+    {"id":"bolt_mirrored","parent":"","name":"bolt_mirrored","label":null,"kind":"point","role":"bolt","position":[1,0,-0.95],"rotation":[0,0.7071068,0,0.7071068],"scale":[1,1,1]},
     {"id":"hook","parent":"","name":"hook","label":null,"kind":"point","role":"hook","position":[0.5,0.4,1],"rotation":[0,0,0,1],"scale":[1,1,1]}
   ],
   "movements": [],
   "fixings": [
-    {"id":"post/foot","to":"outside","anchored":{"path":["post/column"],"position":[0.1,0,0],"rotation":[0,0,0,1],"piece":0,"made_from":"b9cc6c20122de9f6c219094ca15e087d0f97e3fc8927b0872890539aadd6e431"}},
-    {"id":"bolt_column","between":[{"path":["floor"],"position":[-3.1,0,1.05],"rotation":[0,0,0,1]},{"path":["post/column"],"position":[-0.1,0,0.05],"rotation":[0,0,0,1],"piece":0,"made_from":"b9cc6c20122de9f6c219094ca15e087d0f97e3fc8927b0872890539aadd6e431"}]},
-    {"id":"bolt_wall","between":[{"path":["floor"],"position":[-1,0,-0.95],"rotation":[0,0,0.70710677,0.70710677]},{"path":["wall","body"],"position":[0.5,0,0.05],"rotation":[0,0,0.70710677,0.70710677],"piece":2,"made_from":"3fdc84cd9b82f86d4957dc748ff5e6df1f98d9341c99dfa2ee55411b40d41c8d"}]},
-    {"id":"bolt_mirrored","between":[{"path":["floor"],"position":[1,0,-0.95],"rotation":[0,0.70710677,0,0.70710677]},{"path":["wall_mirrored","body"],"position":[-0.5,0,0.05],"rotation":[0,0.70710677,0,0.70710677],"piece":2,"made_from":"70b6ee0b6dde70e59ea65ca50645ed08dc409a69f5a6dd9dd65f78a3f5a0dd2b"}]}
+    {"id":"post/foot","to":"outside","anchored":{"path":["post/column"],"position":[0.1,0,0],"rotation":[0,0,0,1],"piece":0,"made_from":"bc8735f21980ae52fd0dec3f5e6beab1ac347341c0d4cb0dc993a18b08f6f0a8"}},
+    {"id":"bolt_column","between":[{"path":["floor"],"position":[-3.1,0,1.05],"rotation":[0,0,0,1]},{"path":["post/column"],"position":[-0.1,0,0.05],"rotation":[0,0,0,1],"piece":0,"made_from":"bc8735f21980ae52fd0dec3f5e6beab1ac347341c0d4cb0dc993a18b08f6f0a8"}]},
+    {"id":"bolt_wall","between":[{"path":["floor"],"position":[-1,0,-0.95],"rotation":[0,0,0.70710677,0.70710677]},{"path":["wall","body"],"position":[0.5,0,0.05],"rotation":[0,0,0.70710677,0.70710677],"piece":2,"made_from":"7cbda2cd1216bf1bc63b83214bafdb1e5b9ed44cec9000453730d740b3d7dd2c"}]},
+    {"id":"bolt_mirrored","between":[{"path":["floor"],"position":[1,0,-0.95],"rotation":[0,0.70710677,0,0.70710677]},{"path":["wall_mirrored","body"],"position":[-0.5,0,0.05],"rotation":[0,0.70710677,0,0.70710677],"piece":2,"made_from":"198ae5f4596e4692281544e4cc84013dcafefddd18c3155d0a2fb365b8bdd232"}]}
   ],
   "fixings_left_out": [
     {"id":"hook","reason":"too_far","what":"the fixing \"hook\" is 0.4 m from the part \"floor\": 0.01 m at most. Move the point, or name the part that it is on"}
