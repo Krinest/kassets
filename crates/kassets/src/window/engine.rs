@@ -5,8 +5,8 @@
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use gpui_kit::SharedString;
@@ -15,9 +15,10 @@ use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
 use kassets_core::{Folder, project, refusal};
 use kassets_render::{Scripts, Untrusted};
+use kassets_script::Stop as Stopping;
 
 use super::said::sentence;
-use crate::engine;
+use crate::engine::{self, Memory};
 use crate::output::shown;
 
 /// The one of a main thread, where the command runs the same scripts.
@@ -72,19 +73,39 @@ impl Told {
     }
 }
 
-/// A plan that is being made, or a build that is being written. What it gives is lost once it is dropped.
+/// A plan that is being made, or a build that is being written. What it gives is lost once it is dropped,
+/// and a plan is stopped then: another one takes its place.
 pub struct Work {
     told: Receiver<Told>,
     pub is_build: bool,
+    stop: Stopping,
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        // A build that is being written goes on to its end.
+        if !self.is_build {
+            self.stop.stop();
+        }
+    }
 }
 
 impl Work {
-    /// `folder` is the opened one. `wake` is called in the thread of the work once it is over.
-    pub fn new(folder: Folder, scripts: Scripts, is_build: bool, wake: Option<Wake>) -> Self {
+    /// `folder` is the opened one. `wake` is called in the thread of the work once it is over. What
+    /// did not change since the plan before is taken from `memory`.
+    pub fn new(
+        folder: Folder,
+        (scripts, memory): (Scripts, Arc<Mutex<Memory>>),
+        is_build: bool,
+        wake: Option<Wake>,
+    ) -> Self {
         let (say, told) = mpsc::channel();
         let not_begun = say.clone();
+        let stop = Stopping::default();
+        let stopped = stop.clone();
         let run = move || {
-            let done = catch_unwind(AssertUnwindSafe(|| work(&folder, &scripts, is_build)));
+            let done = || work(&folder, (&scripts, &memory), is_build, stopped);
+            let done = catch_unwind(AssertUnwindSafe(done));
             // Nobody listens any more when another one took its place.
             let _ = say.send(done.unwrap_or_else(|_| Told::failed("a mistake of Kassets")));
             if let Some(wake) = &wake {
@@ -97,7 +118,11 @@ impl Work {
         if let Err(error) = thread.spawn(run) {
             let _ = not_begun.send(Told::failed(&error.to_string()));
         }
-        Self { told, is_build }
+        Self {
+            told,
+            is_build,
+            stop,
+        }
     }
 
     /// One that is over already.
@@ -108,6 +133,7 @@ impl Work {
         Self {
             told: gives,
             is_build,
+            stop: Stopping::default(),
         }
     }
 
@@ -121,7 +147,12 @@ impl Work {
     }
 }
 
-fn work(folder: &Folder, scripts: &Scripts, is_build: bool) -> Told {
+fn work(
+    folder: &Folder,
+    (scripts, memory): (&Scripts, &Mutex<Memory>),
+    is_build: bool,
+    stop: Stopping,
+) -> Told {
     let project = match project::open(folder) {
         Ok(project) => project,
         Err(error) => return Told::failed(&refusal(&error)),
@@ -133,8 +164,8 @@ fn work(folder: &Folder, scripts: &Scripts, is_build: bool) -> Told {
     }
     // The list was asked just above: it is the one that this window was given.
     let done = match is_build {
-        true => engine::build(&project).map(|(plan, _)| Told::Built(plan)),
-        false => engine::plan_this_time(&project)
+        true => engine::build(&project, Some(memory)).map(|(plan, _)| Told::Built(plan)),
+        false => engine::plan_kept(&project, memory, stop)
             .map(|plan| Told::Planned(plan, project.root().to_owned())),
     };
     done.unwrap_or_else(|failure| {
