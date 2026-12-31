@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{Button, Icon, fade, space};
+use gpui_design_system::{Button, Icon, fade, space, toast};
 use gpui_kit::{
     AnyElement, BorderStyle, Bounds, ContentMask, Context, Div, InteractiveElement, IntoElement,
     ParentElement, PathBuilder, Pixels, Point, Role, SharedString, StatefulInteractiveElement,
@@ -395,6 +395,7 @@ impl ModelView {
         let draft = file.as_ref().and_then(|file| self.draft_of(file));
         let is_disputed = draft.is_some_and(|draft| draft.is_disputed());
         let is_beside = self.has_panel() && self.is_script_side();
+        let is_disputed = is_disputed && !self.is_join_awaited();
         let is_asked = is_disputed && !is_beside;
         let there = fade("places-moved-there", is_asked, HOVER, window, cx);
         let file = file.filter(|_| there > 0.0)?;
@@ -435,6 +436,7 @@ impl ModelView {
             .pr(px(9.0))
             // What is done on it is not done on the picture.
             .occlude()
+            .child(toast::uncovered("places-uncovered"))
             .child(div().min_w_0().mr(space::SM).child(title))
             .child(take)
             .child(mine)

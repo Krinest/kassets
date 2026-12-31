@@ -22,7 +22,7 @@ use kassets_render::memory;
 use serde::Serialize;
 
 use crate::inspect::{counted, open, triangles};
-use crate::named::{giving_back, leads_to, typed};
+use crate::named::{giving_back, leads_to, typed, typed_path};
 use crate::output::{self, Code, Failure, shown};
 use crate::script::Script;
 use crate::tries::{self, Broken, Tried};
@@ -167,18 +167,48 @@ impl From<Tried> for Found {
     }
 }
 
-/// What a piece put by hand meets ends with the command that says it is right so, and a fixing that it undid with
-/// the one that gives the piece back. The window has a button for it instead. `folder` is the one to give it, without which the script may not run.
-fn with_commands(mut found: Found, given: &Path, folder: Option<&Path>) -> Found {
+/// What a piece put by hand meets ends with the command that says it is right so, a fixing that it undid with
+/// the one that gives the piece back, and a setting that its table keeps for nothing with the one that takes it out,
+/// when that table is of this `model`. The window has a button for the first two instead. `folder` is the one to give
+/// it, without which the script may not run.
+fn with_commands(mut found: Found, (model, given): (&str, &Path), folder: Option<&Path>) -> Found {
     for finding in &mut found.findings {
         if !finding.gives_back.is_empty() {
             let command = giving_back(given, folder, &finding.gives_back);
             finding.what.push_str(&format!(": {command}"));
         }
     }
-    let script = typed(&given.to_string_lossy());
-    let folder = folder.map(|it| format!(" --folder {}", typed(&it.to_string_lossy())));
+    let script = typed_path(given);
+    let folder = folder.map(|it| format!(" --folder {}", typed_path(it)));
     let folder = folder.unwrap_or_default();
+    for finding in &mut found.findings {
+        let Some(dead) = finding.dead.as_deref().filter(|it| it.script == model) else {
+            continue;
+        };
+        // A question ends the sentence already.
+        let after = match finding.what.ends_with(['?', '…']) {
+            true => " ",
+            false => ". ",
+        };
+        // The name is as the text has it, which nothing checks. `--setting` parts it from its value at the first
+        // `=`: such a name is never given back.
+        let name = &dead.name;
+        if name.contains('=') {
+            finding
+                .what
+                .push_str(&format!("{after}Take it out of the text"));
+            continue;
+        }
+        // What begins with a dash would be taken for an option.
+        let sign = if name.starts_with('-') { '=' } else { ' ' };
+        let setting = format!("--setting{sign}{}={folder}", typed(name));
+        let what = match dead.key.starts_with('-') {
+            true => format!("{setting} -- {}", typed(&dead.key)),
+            false => format!("{} {setting}", typed(&dead.key)),
+        };
+        let command = format!("{after}ka place {script} {what} takes it out");
+        finding.what.push_str(&command);
+    }
     for finding in &mut found.findings {
         let (Some(key), Some(meeting)) = (&finding.object, &finding.meeting) else {
             continue;
@@ -585,7 +615,8 @@ impl Report {
 
     /// `given` names the model in the messages.
     fn add(&mut self, model: String, given: &Path, checked: Result<Found, Failure>) {
-        let checked = checked.map(|found| with_commands(found, given, self.folder.as_deref()));
+        let folder = self.folder.as_deref();
+        let checked = checked.map(|found| with_commands(found, (model.as_str(), given), folder));
         let (checked, _) = Checked::of(model, checked);
         self.counts.add(&checked);
         let has_errors = checked.has_errors();

@@ -47,6 +47,20 @@ pub struct Finding {
     /// ends the sentence with it. Empty for any other kind.
     #[serde(skip)]
     pub gives_back: Vec<String>,
+    /// A setting that the text of the places keeps for a piece and that its model does not have: `ka place --setting
+    /// NAME=` takes it out, and the command line ends the sentence with it. None for anything else.
+    #[serde(skip)]
+    pub dead: Option<Box<DeadSetting>>,
+}
+
+/// A setting that the text of the places keeps for a piece, and that its model does not have any more.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeadSetting {
+    /// The script that asks for that text, as the errors say it: the one that `ka place` is given.
+    pub script: String,
+    /// The path of the piece.
+    pub key: String,
+    pub name: String,
 }
 
 /// A material of a part, by their places in the model.
@@ -95,6 +109,7 @@ impl Finding {
             conflict: None,
             meeting: None,
             gives_back: Vec::new(),
+            dead: None,
         }
     }
 
@@ -211,6 +226,8 @@ pub enum FindingKind {
     CannotBreak,
     /// The pieces of a part are in several groups that touch nowhere, before anything hits it.
     InSeveral,
+    /// One piece of a part of several shapes is most of it, as they go through each other: it hardly breaks.
+    HardlyBreaks,
     /// A fixing is too far from a part that it holds: it holds nothing.
     HoldsNothing,
     /// A fixing is as near to two pieces of a part, or nearly: a hair decides which one it goes with.
@@ -279,6 +296,7 @@ impl FindingKind {
             | Self::CutsNothing
             | Self::CannotBreak
             | Self::InSeveral
+            | Self::HardlyBreaks
             | Self::BetweenPieces
             | Self::FixingLeftOut
             | Self::TwoPlaces
@@ -320,13 +338,16 @@ impl FindingKind {
                 "times, a piece put by hand is in the way of what moves: move it, or say that it is meant"
             }
             Self::OutOfMotion => {
-                "times, a piece put by hand does not follow a movement any more: give it back to its script, or say that it is meant"
+                "times, a piece put by hand does not go along a movement any more: give it back to its script, or say that it is meant"
             }
             Self::CannotBreak => {
                 "parts cannot be broken into pieces: each is to be of closed shapes that a script makes, larger than its pieces"
             }
             Self::InSeveral => {
                 "parts are in several that touch nowhere: put a shape across each, or give each its own part and a fixing"
+            }
+            Self::HardlyBreaks => {
+                "parts hardly break, as one of their pieces is most of each: make their shapes touch, or give each a part of its own"
             }
             Self::HoldsNothing => {
                 "fixings hold nothing: each is to be on its parts, or 0.01 m from them at most"

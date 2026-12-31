@@ -564,6 +564,64 @@ fn a_piece_stays_where_it_is_seen_once_it_is_kept(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_table_of_settings_alone_says_where_the_script_itself_puts_its_piece(cx: &mut TestAppContext) {
+    let text = yard_with_places();
+    // Its root is at half its height: what is kept raises it.
+    let lamp = LAMP
+        .replace("s.high, 0.2):move(0, s.high / 2, 0)", "s.high, 0.2)")
+        .replace(
+            "return ka.part('lamp', things)",
+            "return ka.part('lamp', things):move(0, s.high / 2, 0)",
+        );
+    let files = [
+        ("yard.kasset", &*text),
+        ("lamp.kasset", &*lamp),
+        ("yard.placed.toml", "version = 1\n"),
+    ];
+    let (mut bench, folder) = yard_of(&files, cx);
+    bench.drags_the_piece(&[0.5]);
+    let high = high_of(&bench.on_lamp());
+    bench.click("placed-keep");
+    bench.rests();
+    // As `ka place yard.kasset yard/lamp_2 --setting high=…` writes it.
+    let kept = format!(
+        "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nsettings = {{ high = {high} }}\n\
+         was = [0, 1.5, 0]\n"
+    );
+    assert_eq!(unsaved(&bench, &folder), Some(kept));
+}
+
+#[gpui_kit::test]
+fn a_piece_whose_settings_raise_it_says_where_the_script_itself_puts_it_as_it_moves(
+    cx: &mut TestAppContext,
+) {
+    let text = yard_with_places();
+    let lamp = LAMP
+        .replace("s.high, 0.2):move(0, s.high / 2, 0)", "s.high, 0.2)")
+        .replace(
+            "return ka.part('lamp', things)",
+            "return ka.part('lamp', things):move(0, s.high / 2, 0)",
+        );
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nsettings = { high = 4 }\n\
+                  was = [0, 1.5, 0]\n";
+    let files = [
+        ("yard.kasset", &*text),
+        ("lamp.kasset", &*lamp),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, folder) = yard_of(&files, cx);
+    enters(&mut bench);
+    bench.library.update(&mut bench.cx, |library, cx| {
+        let view = library.view.clone();
+        view.update(cx, |view, cx| view.steps_x(KEY, 1.0, cx));
+    });
+    bench.rests();
+    // As `ka place yard.kasset yard/lamp_2 --at 1,2,0` writes it: not where the kept height raised it.
+    let moved = format!("{places}at = [1, 2, 0]\n");
+    assert_eq!(unsaved(&bench, &folder), Some(moved));
+}
+
+#[gpui_kit::test]
 fn the_panel_says_what_a_piece_is_made_with(cx: &mut TestAppContext) {
     let text = yard_with_places();
     let places = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nvariant = \"gone-1a2b\"\n\

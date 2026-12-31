@@ -62,7 +62,7 @@ pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose, choose_pl
 pub use shared::{InPicture, Shared, Shown};
 pub use sleeping::Sleeping;
 pub use value::Value;
-pub use words::{or_which, plain};
+pub use words::{nearest, or_which, plain};
 pub use writing::{Inscribed, inscribe};
 
 use by_hand::ByHand;

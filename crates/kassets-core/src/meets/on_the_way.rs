@@ -5,8 +5,9 @@
 //! keeps its shape. Between two moments that were noted, a box is put around both, larger by half of the
 //! longest way that a point of the part may go there. When it meets the box of a piece, the time is cut in
 //! two, until no point goes farther than [`STEP`]; the triangles are looked at there, as at rest. The
-//! piece is put where the part at rest would see it, so the tree of the part is made once. When the part
-//! is the lighter of the two, it is put where it is then, and the tree of the piece is made once.
+//! piece is put where the part at rest would see it, so the tree of the part is made once, for all the places
+//! of its model. When the part is the lighter of the two, it is put where it is then, and the tree of the piece
+//! is made once. Neither is copied while no triangles of the one are near those of the other.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::iter;
@@ -18,7 +19,7 @@ use crate::apart::{Cut, gap};
 use crate::by_hand::standing::{Put, Puts};
 use crate::engine::{Moves, Moving, end_of, flipped};
 use crate::model::{Bounds, Model};
-use crate::motions::{Noted, Place, Track};
+use crate::motions::{Noted, ONE_PLACE, Place, Track};
 
 /// No point goes farther between two moments whose triangles are looked at, in metres. What goes through a
 /// piece by [`LET`] and half of it, at any moment, is seen.
@@ -27,8 +28,8 @@ const STEP: f64 = 2.0 * LET;
 /// The movements that a script gives to its own pieces, once a hand put some elsewhere, as a run would note
 /// them: it puts a piece at every value of a setting, over what the script does with it. `fixed` are the
 /// parts of those that have an `at`: they stay there, and only their turn and their size are left. One that
-/// is only turned goes the way that it went, and not the one that it is turned to. One that nothing moves any
-/// more [stays](Noted::stays), and one of the last run that a hand gave back since does not.
+/// is only turned goes the way that it went, and not the one that it is turned to. One that has an `at` and that
+/// the script takes elsewhere [stays](Noted::stays), and one of the last run that a hand gave back since does not.
 pub fn once_put(moves: &mut Moves, by_hand: &Puts, fixed: &HashSet<usize>) {
     for moving in &mut moves.movements {
         moving.noted.stays.retain(|part| fixed.contains(part));
@@ -49,8 +50,17 @@ pub fn once_put(moves: &mut Moves, by_hand: &Puts, fixed: &HashSet<usize>) {
             let Ok(at) = tracks.binary_search_by_key(&put.part, |track| track.part) else {
                 continue;
             };
+            let is_fixed = fixed.contains(&put.part);
+            let mut places = tracks[at].translations.iter();
+            let stays = &mut moving.noted.stays;
+            if is_fixed
+                && places.any(|place| !place.abs_diff_eq(from, ONE_PLACE))
+                && let Err(at) = stays.binary_search(&put.part)
+            {
+                stays.insert(at, put.part);
+            }
             for place in &mut tracks[at].translations {
-                *place = match fixed.contains(&put.part) {
+                *place = match is_fixed {
                     true => from,
                     false => from + back * (*place - from),
                 };
@@ -59,10 +69,6 @@ pub fn once_put(moves: &mut Moves, by_hand: &Puts, fixed: &HashSet<usize>) {
             // Nothing moves it any more.
             if rest.is_some_and(|rest| tracks[at].changes(&rest) == [false; 3]) {
                 tracks.remove(at);
-                let stays = &mut moving.noted.stays;
-                if let Err(at) = stays.binary_search(&put.part) {
-                    stays.insert(at, put.part);
-                }
             }
         }
     }
@@ -255,6 +261,8 @@ struct Mover<'a> {
     before: DMat4,
     /// From the model at rest to its own space.
     back: DMat4,
+    /// From its shape to its own space: the shape of the same part at another place of its model is made once.
+    shape_back: DMat4,
     /// The corners of a box around what it draws, in its own space. None when it draws nothing.
     corners: Option<[DVec3; 8]>,
     /// Its shape at rest, among the bodies.
@@ -274,6 +282,7 @@ impl<'a> Ways<'a> {
             pieces: pieces.collect(),
             boxes: HashMap::new(),
             bodies: HashMap::new(),
+            forms: Vec::new(),
         };
         let (mut ways, mut dropped) = (Vec::new(), Vec::new());
         for it in moved {
@@ -312,7 +321,7 @@ impl<'a> Ways<'a> {
                 };
                 // What it goes through at rest is said already. It is asked of the part alone: what holds
                 // it may have more, that does not move.
-                if space.through(piece, mover.body, When::Now)?.is_some() {
+                if way.is_through_at_rest(space, piece, at)? {
                     continue;
                 }
                 if is_meant {
@@ -338,9 +347,20 @@ struct Making {
     pieces: HashMap<usize, usize>,
     /// Around each mesh, in its own space.
     boxes: HashMap<usize, Option<Bounds>>,
-    /// Those of what moves, by its part and what it draws: two movements may move the same.
-    bodies: HashMap<(usize, Vec<usize>), usize>,
+    /// Those of what moves, by its part and what it draws: two movements may move the same. With what takes
+    /// their shape to the own space of that part.
+    bodies: HashMap<(usize, Vec<usize>), (usize, DMat4)>,
+    /// Their forms: what each of the parts draws, and where in the own space of the one that moves. A model that
+    /// is placed several times moves the same form: it has one shape, with what takes it to the own space of
+    /// the part that it was made of.
+    forms: Vec<(Form, usize, DMat4)>,
 }
+
+/// The meshes that a part that moves draws, each where it is in its own space.
+type Form = Vec<(usize, DMat4)>;
+
+/// Two places in a part that are so near are one, in metres: far under how exact places are.
+const SAME_FORM: f64 = 1e-6;
 
 impl Making {
     /// None when a place cannot be undone, as that of what is flat.
@@ -394,6 +414,7 @@ impl Making {
                     above: mover,
                     before,
                     back,
+                    shape_back: back,
                     corners: None,
                     body: 0,
                     piece: holders(model, part).find_map(|it| self.pieces.get(&it).copied()),
@@ -450,16 +471,34 @@ impl Making {
             return;
         }
         mover.corners = Some(corners_of([low, high]));
-        let next = space.bodies.len();
-        let body = self.bodies.entry((mover.part, parts));
-        let parts = body.key().1.clone();
-        mover.body = *body.or_insert(next);
-        if mover.body == next {
-            space.bodies.push(Body {
-                parts,
-                ..Body::of(mover.part, None)
+        let key = (mover.part, parts);
+        let known = self.bodies.get(&key).copied();
+        let (body, shape_back) = known.unwrap_or_else(|| {
+            let drawn = key.1.iter().filter_map(|&part| {
+                let own = &model.parts[part];
+                Some((own.mesh?, mover.back * own.world.as_dmat4()))
             });
-        }
+            let form: Form = drawn.collect();
+            // A mirror is not a place.
+            let is_mirrored = |back: &DMat4| back.determinant() < 0.0;
+            let mut forms = self.forms.iter();
+            let same = forms.find(|(known, _, back)| {
+                is_same_form(known, &form) && is_mirrored(back) == is_mirrored(&mover.back)
+            });
+            let known = same.map(|(_, body, back)| (*body, *back));
+            let known = known.unwrap_or_else(|| {
+                space.bodies.push(Body {
+                    parts: key.1.clone(),
+                    ..Body::of(mover.part, None)
+                });
+                let body = space.bodies.len() - 1;
+                self.forms.push((form, body, mover.back));
+                (body, mover.back)
+            });
+            self.bodies.insert(key, known);
+            known
+        });
+        (mover.body, mover.shape_back) = (body, shape_back);
     }
 }
 
@@ -599,32 +638,75 @@ impl Way<'_> {
         moment: usize,
         share: f64,
     ) -> Result<bool, Cut> {
+        let now = self.place(mover, moment, share) * self.movers[mover].shape_back;
+        self.crosses(space, piece, mover, now)
+    }
+
+    /// Whether a part goes through a piece where it is at rest.
+    fn is_through_at_rest(
+        &self,
+        space: &mut Space<'_>,
+        piece: usize,
+        mover: usize,
+    ) -> Result<bool, Cut> {
         let it = &self.movers[mover];
-        // From where the part is at rest to where it is now, and back.
-        let now = self.place(mover, moment, share) * it.back;
+        if it.shape_back == it.back {
+            return Ok(space.through(piece, it.body, When::Now)?.is_some());
+        }
+        let rest = space.model.parts[it.part].world.as_dmat4() * it.shape_back;
+        self.crosses(space, piece, mover, rest)
+    }
+
+    /// Whether a part goes through a piece, once its shape is put so in the model.
+    fn crosses(
+        &self,
+        space: &mut Space<'_>,
+        piece: usize,
+        mover: usize,
+        now: DMat4,
+    ) -> Result<bool, Cut> {
+        let body = self.movers[mover].body;
+        // From where it is back to its shape.
         let undone = now.inverse();
         if !undone.is_finite() {
             return Ok(false);
         }
         space.look_at(piece, When::Now)?;
-        space.look_at(it.body, When::Now)?;
-        let shapes = [piece, it.body].map(|at| space.bodies[at].shape(When::Now));
+        space.look_at(body, When::Now)?;
+        let shapes = [piece, body].map(|at| space.bodies[at].shape(When::Now));
         let [Some(one), Some(two)] = shapes else {
             return Ok(false);
         };
         if one.faces.is_empty() || one.frame.put(&undone).way_out(&two.frame) <= LET {
             return Ok(false);
         }
-        // One of them is copied at each moment: the lighter one, or a heavy piece would take all the work.
+        // One of them is copied at each moment: the lighter one, or a heavy piece would take all the work. Not
+        // when no triangles are near: what comes whole into the other one comes near it first, and only the
+        // first moment is said.
         let deep = if one.faces.len() <= two.faces.len() {
+            if !two.is_near(one, &undone, &mut space.work)? {
+                return Ok(false);
+            }
             let one = one.put(&undone, &mut space.work)?;
             one.through(two, &mut space.work)?
         } else {
+            if !one.is_near(two, &now, &mut space.work)? {
+                return Ok(false);
+            }
             let two = two.put(&now, &mut space.work)?;
             one.through(&two, &mut space.work)?
         };
         Ok(deep.is_some())
     }
+}
+
+/// Whether two parts that move draw the same meshes at the same places of their own spaces.
+fn is_same_form(one: &[(usize, DMat4)], other: &[(usize, DMat4)]) -> bool {
+    let mut both = one.iter().zip(other);
+    let is_same = |((one, at), (other, there)): (&(usize, DMat4), &(usize, DMat4))| {
+        one == other && at.abs_diff_eq(*there, SAME_FORM)
+    };
+    one.len() == other.len() && both.all(is_same)
 }
 
 /// The shortest turn from one to the other. A cosine in 32 bits does not tell a small one from none.

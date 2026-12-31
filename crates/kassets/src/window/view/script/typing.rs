@@ -2,6 +2,7 @@
 //! moment after the last key, from the memory, and to the disk of the project only when the user
 //! saves it. The window has the files: it writes, and says here what became of them.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -32,9 +33,6 @@ const LONGEST: Duration = Duration::from_millis(500);
 
 /// What a dot says of a script.
 pub const NOT_SAVED: &str = "Not saved";
-
-/// How the line that asks which text stays ends.
-const CHANGED: &str = " changed on the disk";
 
 /// What is said over the places that a hand gives, whose text is only read here.
 const BY_HAND: &str = "Written by the hand on the picture, and by ka place";
@@ -103,6 +101,8 @@ pub struct Typing {
     pub is_locked: bool,
     /// Somebody tried to.
     pub is_told: bool,
+    /// What is said over the text asks which one stays: it still does while it goes away.
+    is_asking: Cell<bool>,
 }
 
 impl Typing {
@@ -269,6 +269,14 @@ impl ModelView {
         };
         typing.put(file, draft);
         cx.notify();
+    }
+
+    /// The text that a hand gave to the places is over this one, whatever the file holds now.
+    pub(in crate::window::view) fn stands_over(&mut self, file: &Path, base: &Arc<str>) {
+        if let Some(draft) = self.scripting.typing.drafts.get_mut(file) {
+            draft.base = Base::Read(base.clone());
+        }
+        self.judge_draft(file);
     }
 
     /// A key changed a text: the model waits for the hand to rest.
@@ -624,14 +632,25 @@ impl ModelView {
         }
     }
 
+    /// Whether it is asked over the text that is shown which one stays.
+    fn is_asked_over(&self) -> bool {
+        let script = self.scripting.path();
+        let is_awaited = script.is_some_and(|it| is_by_hand(it)) && self.is_join_awaited();
+        let draft = script.and_then(|script| self.scripting.typing.draft(script));
+        draft.is_some_and(Draft::is_disputed) && !is_awaited
+    }
+
     /// What is said over the text that is shown, when it is not only a text.
     fn said_over(&self) -> Option<SharedString> {
         let scripting = &self.scripting;
         let script = scripting.path()?;
         let name = name_of(script);
-        if let Some(draft) = scripting.typing.draft(script) {
-            if draft.is_disputed {
-                return Some(format!("{name}{CHANGED}").into());
+        if scripting.typing.draft(script).is_some() {
+            if self.is_asked_over() {
+                let why = self.why_disputed(script).map(|why| format!(": {why}"));
+                return Some(
+                    format!("{name} changed on the disk{}", why.unwrap_or_default()).into(),
+                );
             }
             if scripting.sheets.get(script)?.disk.is_err() {
                 return Some(format!("{name} cannot be read on the disk any more").into());
@@ -650,8 +669,14 @@ impl ModelView {
     pub(super) fn over_text(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (line, ink) = (palette(cx).line, palette(cx).text);
         let view = cx.weak_entity();
-        presence_of("script-over", self.said_over(), move |said| {
-            let ways = said.ends_with(CHANGED).then(|| ways(view));
+        let said = self.said_over();
+        let is_asking = &self.scripting.typing.is_asking;
+        if said.is_some() {
+            is_asking.set(self.is_asked_over());
+        }
+        let is_asking = is_asking.get();
+        presence_of("script-over", said, move |said| {
+            let ways = is_asking.then(|| ways(view));
             div()
                 .id("script-over-line")
                 .role(Role::Status)

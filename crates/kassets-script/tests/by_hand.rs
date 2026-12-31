@@ -684,14 +684,14 @@ fn a_model_put_by_hand_that_was_renamed_has_the_name_that_the_script_requires() 
     let table =
         "[[placed]]\nkey = \"yard/block_k7m2\"\nmodel = \"./block.kasset\"\nat = [0, 0, 5]\n";
     let project = project(table);
-    // Near by its name, and nothing asks for it.
+    // The only one that the script requires may be another model: it is asked.
     project.write("blok2.kasset", CRATE.as_bytes());
     project.write("gate.kasset", CRATE.as_bytes());
     let start = "yard.placed.toml:3: \"./block.kasset\": the file is not found. If it was renamed, change the line model = \"./block.kasset\" in yard.placed.toml";
     let error = |project: &Project| project.model("yard.kasset").unwrap_err().what;
-    let now = format!("{start}: yard.kasset requires \"./crate.kasset\"");
+    let now = format!("{start}. yard.kasset requires only \"./crate.kasset\": is it that one?");
     assert_eq!(error(&project), now);
-    // Of two, one that is not near is not said.
+    // Of two, one that is not near is not said: the file that is near by its name is.
     let first = "local crate = require('./crate.kasset')";
     let two = YARD.replace(
         first,
@@ -699,7 +699,7 @@ fn a_model_put_by_hand_that_was_renamed_has_the_name_that_the_script_requires() 
     );
     assert_ne!(two, YARD);
     project.write("yard.kasset", two.as_bytes());
-    assert_eq!(error(&project), start);
+    assert_eq!(error(&project), format!("{start}: \"blok2.kasset\"?"));
     // Moved to another folder, it has its name still.
     project.write("parts/block.kasset", CRATE.as_bytes());
     let moved = two.replace("./gate.kasset", "./parts/block.kasset");
@@ -746,6 +746,39 @@ fn a_text_is_read_as_far_as_a_script_reads() {
     let (error, files) = asks("./large.placed.toml");
     assert_eq!(error.kind, ScriptErrorKind::Unreadable, "{error}");
     assert_eq!(files.placed.len(), 1);
+}
+
+#[test]
+fn a_text_of_places_of_another_script_is_never_proposed() {
+    let asking = |name: &str| {
+        format!(
+            "return ka.model({{ version = 1, placed = './{name}.placed.toml', make = function()
+	return ka.part('{name}', {{ ka.box(1, 1, 1) }})
+end }})"
+        )
+    };
+    let project = Project::new(&[
+        ("walls.kasset", &asking("walls")),
+        ("drums.kasset", &asking("drums")),
+        ("drums.placed.toml", "version = 1\n"),
+        ("gate.kasset", &asking("wall")),
+        ("wall.placed.toml", "version = 1\n"),
+    ]);
+    let error = || {
+        let (made, _) = project.model_with("walls.kasset", &Asked::default());
+        made.unwrap_err()
+    };
+    let what = "\"./walls.placed.toml\": the file is not found. Take the line placed out of the script when \
+                no piece is placed any more, or bring the file back";
+    let found = error();
+    assert_eq!(
+        (found.kind, &*found.what),
+        (ScriptErrorKind::Unreadable, what)
+    );
+    // One that no script has.
+    project.write("wals.placed.toml", b"version = 1\n");
+    let what = "\"./walls.placed.toml\": the file is not found: \"wals.placed.toml\"?";
+    assert_eq!(error().what, what);
 }
 
 /// A yard that puts down another one, and so on, as many times as that. The last one has no places.

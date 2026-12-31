@@ -97,8 +97,9 @@ pub struct Options {
     /// With --model, on this piece, over its middle
     #[arg(long, value_name = "PIECE", requires = "model", conflicts_with = "at")]
     on: Option<String>,
-    /// A setting of its model, kept beside its place, over what the script gives it: high=4. Again for more
-    #[arg(long = "setting", value_name = "NAME=VALUE", value_parser = setting)]
+    /// A setting of its model, kept beside its place, over what the script gives it: high=4. Again for more.
+    /// Without a value, high=, the table does not keep it any more, whether the model has it or not
+    #[arg(long = "setting", value_name = "NAME=VALUE", value_parser = kept_setting)]
     #[arg(conflicts_with_all = ["away", "as_script", "model", "repeat"])]
     settings: Vec<(String, String)>,
     /// The variant of its model, by its name or by its file, in place of the one that the script gives it:
@@ -119,6 +120,14 @@ pub struct Options {
     /// The folder files may be read from [default: the project of the script]
     #[arg(long)]
     folder: Option<PathBuf>,
+}
+
+/// A setting as `--set` reads it, or one without a value: no word of a choice is empty.
+fn kept_setting(text: &str) -> Result<(String, String), String> {
+    match text.split_once('=') {
+        Some((name, "")) if !name.is_empty() => Ok((name.to_owned(), String::new())),
+        _ => setting(text),
+    }
 }
 
 fn place(text: &str) -> Result<[f64; 3], &'static str> {
@@ -318,8 +327,21 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         return Err(Failure::usage(what));
     }
     let means = !options.meant.is_empty() || !options.not_meant.is_empty();
-    let keeps = !options.settings.is_empty() || options.variant.is_some();
-    let stays = means || keeps;
+    let given_back = options
+        .settings
+        .iter()
+        .filter(|(_, value)| value.is_empty());
+    let given_back: Vec<&String> = given_back.map(|(name, _)| name).collect();
+    let is_given = |name: &&String| {
+        let mut all = options.settings.iter();
+        all.any(|(other, value)| other == *name && !value.is_empty())
+    };
+    if let Some(name) = given_back.iter().copied().find(is_given) {
+        let what = format!("{name} is given a value and none: one of them");
+        return Err(Failure::usage(what));
+    }
+    let keeps = options.settings.len() > given_back.len() || options.variant.is_some();
+    let stays = means || keeps || !given_back.is_empty();
     if options.model.is_none() && !(moves || stays || options.away || options.as_script) {
         let what = "nothing to do: --at, --by, --turn, --setting, --variant, --meant, --not-meant, --away or \
                     --as-script is asked for, or --model for one more piece";
@@ -354,7 +376,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             match (options.repeat, options.by) {
                 (Some(count), Some(way)) => assembly.repeated(key, count, way)?,
                 _ if stays && !moves => {
-                    assembly.only_said(key, if keeps { "kept" } else { "meant" })?
+                    let name = match (keeps, given_back.is_empty()) {
+                        (true, _) => "kept",
+                        (false, false) => "given_back",
+                        (false, true) => "meant",
+                    };
+                    assembly.only_said(key, name)?
                 }
                 _ => assembly.with_its_load(assembly.piece(key, options)?, options),
             }
@@ -370,16 +397,14 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             if options.at.is_none() {
                 assembly.hold(&mut planned, &tried)?;
             }
-            let placer = Placer::new(&tried.reading.model, Arc::clone(&tried.stands));
-            let was = placer.given_with(&planned.key);
-            Some((kept, was))
+            Some(kept)
         }
         false => None,
     };
-    let (kept, kept_was) = kept.unzip();
-    let kept_was = kept_was.flatten();
     // The place that is asked with settings is written as it is: they may move its root.
-    planned.goes_home(!keeps || options.at.is_none());
+    planned.goes_home(!keeps || options.at.is_none(), |key| {
+        assembly.by_script(key)
+    });
     let before = assembly.text();
     let is_there = |word: &&String| {
         let back = (planned.key.clone(), Gesture::TakesBack((*word).clone()));
@@ -394,16 +419,30 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let kept_words = kept.as_ref();
     let kept_words = kept_words.map(|kept| format!("made with {}", kept_in_words(kept)));
     let kept_words = kept_words.unwrap_or_default();
-    let words = [planned.words.as_str(), &kept_words, &meant_words];
+    let back_words = given_back
+        .iter()
+        .map(|name| format!("{name} is as the script says"));
+    let back_words = back_words.collect::<Vec<_>>().join(", ");
+    let words = [
+        planned.words.as_str(),
+        &kept_words,
+        &back_words,
+        &meant_words,
+    ];
     let words = words.into_iter().filter(|it| !it.is_empty());
     planned.words = words.collect::<Vec<_>>().join(", ");
     let key = &planned.key;
     // What is kept comes first, as in the window.
     let keeping = kept.clone().map(|kept| {
-        let was = kept_was;
+        let was = assembly.by_script(key);
         (key.clone(), Gesture::Keeps { with: kept, was })
     });
     let mut gestures: Vec<(String, Gesture)> = keeping.into_iter().collect();
+    let giving_back = given_back.iter().map(|name| Gesture::GivesBack {
+        name: (*name).clone(),
+        was: assembly.by_script(key),
+    });
+    gestures.extend(giving_back.map(|it| (key.clone(), it)));
     let placing = planned.all();
     gestures.extend(placing.filter_map(|it| Some((it.key.clone(), it.gesture.clone()?))));
     let meant = options.meant.iter().map(|it| Gesture::Means(it.clone()));
@@ -421,10 +460,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         );
         return Err(assembly.refused(what));
     }
-    // Several that go back where they are change nothing, and the script asks for nothing more. To take a word
-    // back never needs the line, which would put the other places on too.
+    // Several that go back where they are change nothing, and the script asks for nothing more. To take a word or
+    // a setting back never needs the line, which would put the other places on too.
     let is_still = is_many && after == before;
-    let line = match is_still || (planned.name == "meant" && options.meant.is_empty()) {
+    let takes_back = stays && !moves && !keeps && options.meant.is_empty();
+    let line = match is_still || takes_back {
         true => None,
         false => assembly.line(&planned, keeps || !options.meant.is_empty())?,
     };
@@ -440,6 +480,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let mut not_known = Vec::new();
     let (mut undone, mut fixings_not_read) = (Vec::new(), Vec::new());
     let mut may_leave_a_motion = false;
+    let mut movements: Vec<String> = Vec::new();
     if !is_unchanged {
         let changes = assembly.changes(&after, line.as_ref());
         let (now, script) = assembly.checked(&planned, &changes)?;
@@ -455,7 +496,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         (undone, fixings_not_read) = assembly.undone(&planned, &now, options.folder.as_deref());
         // What is kept may have moved its root.
         let there = now.placed.iter().find(|it| it.key == planned.key);
-        if let Some(there) = there.filter(|_| keeps) {
+        if let Some(there) = there.filter(|_| keeps || !given_back.is_empty()) {
             (planned.at, planned.given) = (there.at, there.given);
         }
         let beside = &mut planned.beside;
@@ -465,8 +506,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
                 None => beside.is_load_unknown = true,
             }
         }
-        // To know it takes a run of the script at each moment.
-        may_leave_a_motion = !now.motions.is_empty() && planned.all().any(|it| assembly.fixes(it));
+        // To know it takes a run of the script at each moment. Copies are pieces of their own, that no movement
+        // of the script moves.
+        let is_repeated = planned.name == "repeated";
+        let fixes = || planned.all().any(|it| assembly.fixes(it));
+        may_leave_a_motion = !now.motions.is_empty() && (is_repeated || fixes());
+        movements = now.motions.iter().map(|it| it.name.clone()).collect();
         if line.is_some() {
             // One that stays has its table written by the gesture too, unless it had a place.
             let is_new = |key: &str| assembly.says(key).is_none();
@@ -615,9 +660,20 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         said.push_str(&format!("{name}: {what}\n"));
     }
     if may_leave_a_motion {
-        said.push_str(&format!(
-            "{name}: {of} has movements, and may not move {it} along them any more: ka validate says it\n"
-        ));
+        let what = match planned.name {
+            "repeated" => {
+                let movements = movements.iter().map(|it| format!("{it:?}"));
+                let movements = shown(&movements.collect::<Vec<_>>().join(" or "));
+                format!("the copies may not go along {movements}")
+            }
+            _ => {
+                let them = if is_many { "these pieces" } else { "it" };
+                format!(
+                    "{of} has movements, which may not move {them} any more: ka validate says it"
+                )
+            }
+        };
+        said.push_str(&format!("{name}: {what}\n"));
     }
     if let Some(line) = line {
         said.push_str(&format!(
@@ -652,12 +708,17 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 
 /// What is said of what is meant and taken back.
 fn said_of_meant(meant: &[String], back: &[&String]) -> String {
+    // A path begins with the root of the model: what has none is a movement, which is not met.
     let meant = meant.iter().map(|word| match word.as_str() {
         AIR => "may touch nothing".to_owned(),
+        word if !word.contains('/') => format!("may not go along the movement {word:?}"),
         word => format!("may meet {word:?}"),
     });
     let back = back.iter().map(|word| match word.as_str() {
         AIR => "is warned again when it touches nothing".to_owned(),
+        word if !word.contains('/') => {
+            format!("is warned again when it does not go along the movement {word:?}")
+        }
         word => format!("is warned again when it meets {word:?}"),
     });
     meant.chain(back).collect::<Vec<_>>().join(", ")
@@ -1017,6 +1078,16 @@ impl<'a> Assembly<'a> {
             Some(Does::Adds(_)) => Ok(None),
             _ => self.given(key).map(Some),
         }
+    }
+
+    /// Where the script itself puts a piece, whatever the text keeps of its settings: what `was` says of a table
+    /// without a place. None for one that a hand put down.
+    fn by_script(&self, key: &str) -> Option<[f64; 3]> {
+        let at = match self.put(key) {
+            Some(put) => put.by_script,
+            None => self.given(key).ok(),
+        };
+        at.map(to_millimetre)
     }
 
     /// Where a piece is now. One that was taken away is where the script puts it.
@@ -1409,7 +1480,12 @@ impl<'a> Assembly<'a> {
         let names = all.iter().map(|it| it.name.as_str());
         let order: Vec<&str> = names.clone().collect();
         let mut kept = PieceTried::default();
-        for (setting, value) in &options.settings {
+        // What is given back is not looked for: the model may not have it any more.
+        let asked = options
+            .settings
+            .iter()
+            .filter(|(_, value)| !value.is_empty());
+        for (setting, value) in asked {
             let found = all.iter().find(|it| it.name == *setting);
             let found = found.ok_or_else(|| {
                 let which = or_which(setting, names.clone());
@@ -1461,10 +1537,12 @@ impl<'a> Assembly<'a> {
         };
         let (at, was) = (at.or(own_at), was.or(own));
         planned.gesture = Some(Gesture::Moves { at, turn, was });
-        // Without a place in the text, it is where the script puts it.
-        planned.at = at.or(was).or(planned.at);
-        // Where the script puts it once that is kept: it may be back there.
-        planned.given = planned.given.and(was);
+        // Where the script puts it once that is kept, which a `was` where the script itself puts it does not say.
+        let given = placer.given_with(&planned.key).or(was);
+        // Without a place in the text, it is there.
+        planned.at = at.or(given).or(planned.at);
+        // It may be back there.
+        planned.given = planned.given.and(given);
         Ok(())
     }
 
@@ -1889,8 +1967,10 @@ impl Planned {
     }
 
     /// Nothing is said any more of the place of those that go back where the script puts them, as turned: the
-    /// same as under a hand. Of the piece itself, only when where that is `is_known`.
-    fn goes_home(&mut self, is_known: bool) {
+    /// same as under a hand. Of the piece itself, only when where that is `is_known`. `by_script` is where the
+    /// script itself puts a piece, by its key: the `was` of each one that moves says that too, as what its table
+    /// keeps may have raised it, and the next run compares with both.
+    fn goes_home(&mut self, is_known: bool, by_script: impl Fn(&str) -> Option<[f64; 3]>) {
         let is_home = |it: &Self| {
             let is_moved = matches!(it.gesture, Some(Gesture::Moves { .. }));
             let both = it.at.zip(it.given);
@@ -1898,15 +1978,20 @@ impl Planned {
                 && it.turn == 0.0
                 && both.is_some_and(|(at, given)| to_millimetre(at) == to_millimetre(given))
         };
-        if is_known && is_home(self) {
-            let was = self.given.map(to_millimetre);
-            self.gesture = Some(Gesture::Returns { was });
-        }
-        for it in &mut self.beside.also {
-            if is_home(it) {
-                let was = it.given.map(to_millimetre);
-                it.gesture = Some(Gesture::Returns { was });
+        let goes = |it: &mut Self, is_home: bool| {
+            let own = by_script(&it.key);
+            if is_home {
+                it.gesture = Some(Gesture::Returns { was: own });
+            } else if let Some(Gesture::Moves { was, .. }) = &mut it.gesture {
+                // None leaves what the text says: the script may have moved it since.
+                *was = was.and(own);
             }
+        };
+        let is_known = is_known && is_home(self);
+        goes(self, is_known);
+        for it in &mut self.beside.also {
+            let is_home = is_home(it);
+            goes(it, is_home);
         }
     }
 
@@ -1935,6 +2020,8 @@ impl Planned {
             Gesture::Keeps { .. } => put.is_some(),
             Gesture::Means(word) => put.is_some_and(|it| it.meant.contains(word)),
             Gesture::TakesBack(word) => put.is_none_or(|it| !it.meant.contains(word)),
+            // Its table may go with it, or stay for what else it says.
+            Gesture::GivesBack { .. } => true,
             Gesture::TakesAway { .. } => put.is_some_and(|it| it.at.is_none()),
             Gesture::Moves { at, turn, .. } => is_at(*at, *turn),
             Gesture::Adds {

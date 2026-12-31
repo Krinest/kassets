@@ -66,14 +66,14 @@ pub fn leads_to(folder: &Path, root: &Path) -> bool {
 pub fn listing(command: &str, root: &Path) -> String {
     match leads_to(Path::new("."), root) {
         true => format!("`ka {command}`"),
-        false => format!("`ka {command} --folder {}`", typed(&root.to_string_lossy())),
+        false => format!("`ka {command} --folder {}`", typed_path(root)),
     }
 }
 
 /// What gives these pieces of a script back to it, as it is typed in a shell. `folder` is the one to give it.
 pub fn giving_back(script: &Path, folder: Option<&Path>, pieces: &[String]) -> String {
-    let script = typed(&script.to_string_lossy());
-    let folder = folder.map(|it| format!(" --folder {}", typed(&it.to_string_lossy())));
+    let script = typed_path(script);
+    let folder = folder.map(|it| format!(" --folder {}", typed_path(it)));
     let folder = folder.unwrap_or_default();
     // What begins with a dash would be taken for an option.
     let is_dashed = pieces.iter().any(|it| it.starts_with('-'));
@@ -82,6 +82,15 @@ pub fn giving_back(script: &Path, folder: Option<&Path>, pieces: &[String]) -> S
     match is_dashed {
         true => format!("ka place {script} --as-script{folder} -- {pieces}"),
         false => format!("ka place {script} {pieces} --as-script{folder}"),
+    }
+}
+
+/// A path as it is typed in a shell: one that begins with a dash is not taken for an option.
+pub fn typed_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    match text.starts_with('-') {
+        true => typed(&format!("./{text}")),
+        false => typed(&text),
     }
 }
 

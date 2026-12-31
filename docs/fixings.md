@@ -287,6 +287,7 @@ about 2 mm for pieces of 0.01 m: a higher number than 1 mm would warn everywhere
 | Several of that name | `the fixing "hinge_top" holds "leaf", and the part "gate" has 2 parts "leaf": the path tells which, as "left/leaf" or "right/leaf"` |
 | A part and itself | `the fixing "hinge_top" holds "leaf" and itself: a fixing is between two parts` |
 | A group, a point or a volume | `the fixing "hinge_top" holds "left", which draws nothing itself: name a part that it holds` |
+| A group, or a placed model, with parts that draw | `the fixing "p" holds "caster_left", which draws nothing itself: name the part that it holds: "caster_left/wheel"`. With several, three of them by their paths, then how many more: `name a part that it holds: "caster_left/a", "caster_left/b", "caster_left/c" or 2 more` |
 | One name, in a part that draws nothing | `the fixing "hinge_top" holds "leaf" to the part that it is in, "gate", which draws nothing itself: name two parts` |
 | No point | `:holds is for a point, and "leaf" is a part: put a point in it, or beside it` |
 | A part that its file makes flat | `the fixing "hinge_top" holds "leaf", which is flattened by what holds it: it has no place there` |

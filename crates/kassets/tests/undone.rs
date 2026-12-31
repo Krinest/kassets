@@ -401,6 +401,39 @@ end }})
     assert_eq!((said(holds), said("")), (0, 1));
 }
 
+#[test]
+fn two_pieces_that_hold_each_other_in_the_air_both_touch_nothing() {
+    // 8 mm from each other and 9 mm from the post: a strap holds them together, and a hinge the first to the post.
+    let yard = project(
+        ON,
+        "[[placed]]\nkey = 'yard/crate_1'\nat = [-0.009, 0, 0]\n\n[[placed]]\nkey = 'yard/crate_2'\nat = [-1.017, 0, 0]\n",
+    );
+    let strap = "ka.point('strap'):move(-0.513, 0.5, 0):holds('crate_1', 'crate_2'),";
+    let hinge = "ka.point('hinge'):move(0.5, 0.5, 0):holds('crate_1', 'post'),";
+    let things = |more: &str| {
+        format!(
+            "local crate = require('./crate.kasset')
+return ka.model({{ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {{
+		crate:make():named('crate_1'),
+		crate:make():move(-1.017, 0, 0):named('crate_2'),
+		ka.part('post', {{ ka.box(0.1, 1, 0.1) }}):move(0.55, 0.5, 0),
+		{more}
+	}})
+end }})
+"
+        )
+    };
+    let said = |more: &str| {
+        put(&yard, "yard.kasset", &things(more));
+        let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 0);
+        of_kind(&checked["models"][0]["findings"], "touches_nothing").len()
+    };
+    assert_eq!(said(strap), 2);
+    // The post holds the first, which holds the second.
+    assert_eq!(said(&format!("{hinge}{strap}")), 0);
+}
+
 /// A boat and its quay, with a rope between them.
 const TIED: &str = "\
 local crate = require('./crate.kasset')

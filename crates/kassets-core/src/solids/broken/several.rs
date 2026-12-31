@@ -51,6 +51,8 @@ pub struct Bit {
     pub of: u32,
     /// Closed, and where it was in the shape.
     pub shape: Solid,
+    /// In cubic metres: what its shape gave as one piece, before it was settled with the others.
+    pub volume: f64,
     /// What each triangle of the mark of the inside is, in the order of [`Solid::surfaces`].
     pub inside: Vec<Inside>,
 }
@@ -83,6 +85,7 @@ impl From<Piece> for PartPiece {
             bits: vec![Bit {
                 of: 0,
                 shape: piece.shape,
+                volume: piece.volume,
                 inside: inside.collect(),
             }],
             envelope: piece.envelope,
@@ -247,9 +250,10 @@ impl BrokenPart {
                 let bit = Bit {
                     of,
                     shape: piece.shape,
+                    volume: piece.volume,
                     inside: inside.collect(),
                 };
-                pieces[to as usize].take(bit, piece.volume, piece.centre);
+                pieces[to as usize].take(bit, piece.centre);
             }
         }
         let contacts = contacts.into_iter().map(|(_, contact)| contact).collect();
@@ -346,7 +350,8 @@ fn in_order(mut contact: Contact) -> Contact {
 
 impl PartPiece {
     /// Adds a bit, after those that it has.
-    fn take(&mut self, bit: Bit, volume: f64, centre: [f64; 3]) {
+    fn take(&mut self, bit: Bit, centre: [f64; 3]) {
+        let volume = bit.volume;
         self.volume += volume;
         // All of it for the first one, whose centre stays to the last bit.
         let share = volume / self.volume;

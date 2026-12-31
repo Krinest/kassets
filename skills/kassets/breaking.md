@@ -54,6 +54,8 @@ return ka.model({
 | Nothing | It stays whole. So does glass: the game breaks it where it is hit. It is in a build only with `destruction = true` in `kassets.toml` |
 
 - **Splinters go along the longest side of each shape as it was made**: make it along X, Y or Z, then turn it.
+- **A splinter is 8 times as long as it is wide**: a post breaks across only with a size under a twelfth of its length,
+  0.09 for a post of 1.08 m. Over it, it splits from end to end.
 - `inside` is the material that a break shows.
 
 ## What holds it

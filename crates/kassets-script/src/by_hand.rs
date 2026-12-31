@@ -4,6 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsStr;
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -15,8 +16,8 @@ use kassets_core::changes::{PieceTried, TriedVariant};
 use kassets_core::folder::FolderError;
 use kassets_core::is_model;
 use kassets_core::model::{Ranks, key};
-use kassets_core::report::{Finding, FindingKind};
-use kassets_core::scripts::is_script;
+use kassets_core::report::{DeadSetting, Finding, FindingKind};
+use kassets_core::scripts::{MOST_BYTES as SCRIPT_BYTES, asking, is_script};
 use kassets_core::solids::Detail;
 use mlua::Lua;
 
@@ -27,7 +28,7 @@ use crate::instead::{Instead, made as made_again};
 use crate::library::{DEEPEST, Desk, ONE, filed, identified_at, one_identity_each, part_of_model};
 use crate::library::{weighed, why_not};
 use crate::lines::Calls;
-use crate::settings::{Given, Setting, met};
+use crate::settings::{Given, Setting, Unmet, met};
 use crate::shelf::{Shelf, Told};
 use crate::things::{Content, DETAIL, Held, Home, Making, Model, Occurrence, Part, held, word_of};
 use crate::words::{nearest, quoted};
@@ -91,6 +92,9 @@ pub struct PutByHand {
     pub turn: f64,
     /// Where the script puts it. None for one that a hand put down.
     pub given: Option<[f64; 3]>,
+    /// Where the script itself puts it, which no setting that the text keeps moves: what `was` says of a table
+    /// without a place. None for one that a hand put down.
+    pub by_script: Option<[f64; 3]>,
     /// The model of one that a hand put down, by its path as it is written.
     pub model: Option<String>,
     /// What it is made with that this text says, as its model takes it: what it lost is not there.
@@ -220,6 +224,46 @@ fn through(pieces: &[Piece]) -> Vec<Option<usize>> {
     pieces.iter().map(of).collect()
 }
 
+/// Why a text of places that a script asks for is not read. Of one that is not there, the text of another model
+/// is never proposed: one that another script beside it asks for, or that has the name of one.
+fn why_not_read(
+    desk: &Desk,
+    (written, script): (&str, Option<&str>),
+    refused: &FolderError,
+) -> String {
+    let whole = desk.folder.whole(&desk.from, written);
+    let Some(whole) = whole.filter(|_| matches!(refused, FolderError::NotFound)) else {
+        return why_not(&desk.folder, &desk.used, &desk.from, written, refused);
+    };
+    // The script is right once it comes.
+    desk.used.missing(&whole);
+    let names = desk.folder.names_beside(&whole);
+    let own = script.and_then(|script| Path::new(script).file_name());
+    let is_other = |name: &&String| is_script(Path::new(name)) && Some(OsStr::new(name)) != own;
+    let texts = names.iter().filter(is_other).filter_map(|name| {
+        let path = whole.with_file_name(name);
+        let text = desk.scripts.source(&path, SCRIPT_BYTES);
+        String::from_utf8(text.ok()?).ok()
+    });
+    let texts: Vec<String> = texts.collect();
+    let is_of_another = |name: &str| {
+        let stem = name.strip_suffix(ENDING).unwrap_or(name);
+        let mut scripts = names.iter().filter(is_other);
+        let is_named = scripts.any(|it| Path::new(it).file_stem() == Some(OsStr::new(stem)));
+        is_named || texts.iter().any(|text| asking::names(text, name))
+    };
+    let places = names.iter().map(String::as_str);
+    let places = places.filter(|name| is_by_hand(Path::new(name)) && !is_of_another(name));
+    let name = whole.file_name().and_then(|name| name.to_str());
+    match name.and_then(|name| nearest(name, places)) {
+        Some(near) => format!("{refused}: {near:?}?"),
+        None => format!(
+            "{refused}. Take the line placed out of the script when no piece is placed any more, or bring \
+             the file back"
+        ),
+    }
+}
+
 impl ByHand {
     /// Reads the text that a script asks for, and asks for each model that it puts down as `require` and
     /// `ka.file` do. What is wrong there is an error, as it is with them.
@@ -241,15 +285,16 @@ impl ByHand {
             let typed = whole.filter(|it| desk.scripts.is_typed(it));
             typed.ok_or(refused)
         });
-        let path = found.map_err(|refused| {
-            unreadable(why_not(
-                &desk.folder,
-                &desk.used,
-                &desk.from,
-                written,
-                &refused,
-            ))
-        })?;
+        let path = match found {
+            Ok(path) => path,
+            Err(refused) => {
+                let calls = desk.bench.calls(lua)?;
+                let script = calls.first().map(|line| line.script as usize);
+                let script = script.map(|script| desk.shelf.script_named(script));
+                let why = why_not_read(desk, (written, script.as_deref()), &refused);
+                return Err(unreadable(why));
+            }
+        };
         // A link has a name of its own: what it leads to is not to be read by its errors either.
         if !is_by_hand(&path) {
             return Err(unreadable(format!(
@@ -470,6 +515,7 @@ impl ByHand {
                         at: Some(place.at()),
                         turn: moved.turn,
                         given: Some(given),
+                        by_script: Some(there.place.at()),
                         with,
                         ..PutByHand::of(piece, &self.file)
                     });
@@ -485,6 +531,7 @@ impl ByHand {
                 _ => {
                     put.push(PutByHand {
                         given: Some(there.place.at()),
+                        by_script: Some(there.place.at()),
                         ..PutByHand::of(piece, &self.file)
                     });
                     Edit::Gone
@@ -545,7 +592,8 @@ impl ByHand {
         let mut with = with.clone();
         for unmet in left.unmet {
             let what = format!("{name}: {unmet}");
-            self.say(FindingKind::SettingUnmet, piece.line, what, bench)?;
+            let dead = self.dead(piece, &unmet);
+            self.say_of(FindingKind::SettingUnmet, (piece.line, what), dead, bench)?;
             with.settings.put(&unmet.name, unmet.used, &[]);
         }
         if let Some(why) = left.unworn {
@@ -599,7 +647,8 @@ impl ByHand {
         let mut with = PieceTried::from(choices);
         for unmet in unmet {
             let what = format!("{}: {unmet}", last(&piece.key));
-            self.say(FindingKind::SettingUnmet, piece.line, what, bench)?;
+            let dead = self.dead(piece, &unmet);
+            self.say_of(FindingKind::SettingUnmet, (piece.line, what), dead, bench)?;
             with.settings.put(&unmet.name, unmet.used, &[]);
         }
         if let Some(detail) = detail {
@@ -642,6 +691,15 @@ impl ByHand {
         Ok((part, with))
     }
 
+    /// The setting that the table of a piece keeps for nothing, when its model does not have it.
+    fn dead(&self, piece: &Piece, unmet: &Unmet) -> Option<DeadSetting> {
+        unmet.used.is_none().then(|| DeadSetting {
+            script: self.text.script.clone(),
+            key: piece.key.clone(),
+            name: unmet.name.clone(),
+        })
+    }
+
     /// Says that a piece is in another model, which has places of its own.
     fn is_inside(&self, piece: &str, holder: &str, home: &Home) -> String {
         if let Some(file) = &home.file {
@@ -661,7 +719,17 @@ impl ByHand {
     }
 
     fn say(&self, kind: FindingKind, line: usize, what: String, bench: &Bench) -> Result<(), Said> {
-        let said = (line, what);
+        self.say_of(kind, (line, what), None, bench)
+    }
+
+    /// The same, of a setting that the text keeps for nothing when there is one.
+    fn say_of(
+        &self,
+        kind: FindingKind,
+        said: (usize, String),
+        dead: Option<DeadSetting>,
+        bench: &Bench,
+    ) -> Result<(), Said> {
         let count = {
             let told = self.told.borrow();
             if told.said.contains(&said) {
@@ -673,10 +741,13 @@ impl ByHand {
             self.count(1);
             return Ok(());
         }
-        let (_, what) = &said;
+        let (line, what) = &said;
         bench.keep(ONE + what.len().saturating_mul(2))?;
         let place = format!("{}:{line}", self.file);
-        self.shelf.say(Finding::new(kind, place, what.as_str()));
+        self.shelf.say(Finding {
+            dead: dead.map(Box::new),
+            ..Finding::new(kind, place, what.as_str())
+        });
         self.told.borrow_mut().said.insert(said);
         Ok(())
     }
@@ -698,13 +769,36 @@ impl ByHand {
             return None;
         }
         // The text is right once it comes.
-        if let Some(whole) = desk.folder.whole(&desk.from, written) {
-            desk.used.missing(&whole);
+        let whole = desk.folder.whole(&desk.from, written);
+        if let Some(whole) = &whole {
+            desk.used.missing(whole);
         }
         let script = self.calls.first().map(|line| line.script as usize);
         let required = script.map(|script| desk.scripts.required_by(script));
-        let now = required.and_then(|all| renamed(written, &all));
-        let now = now.map(|now| format!(": {} requires {}", self.text.script, quoted(&now)));
+        let required = required.unwrap_or_default();
+        let named = &self.text.script;
+        // A slip in the name: what the folder has beside it.
+        let beside = || {
+            let whole = whole.as_ref()?;
+            let names = desk.folder.names_beside(whole);
+            let near = nearest(
+                whole.file_name()?.to_str()?,
+                names.iter().map(String::as_str),
+            )?;
+            Some(format!(": {}?", quoted(near)))
+        };
+        // The only one that is required may be another model: it is asked, not told.
+        let only = required
+            .first()
+            .filter(|_| required.len() == 1 && is_script(path));
+        let now = match (renamed(written, &required), only) {
+            (Some(near), _) => Some(format!(": {named} requires {}", quoted(&near))),
+            (None, Some(only)) => Some(format!(
+                ". {named} requires only {}: is it that one?",
+                quoted(only)
+            )),
+            (None, None) => beside(),
+        };
         let what = format!(
             "{}: the file is not found. If it was renamed, change the line model = {} in {}{}",
             quoted(written),
@@ -740,6 +834,7 @@ impl PutByHand {
             at: None,
             turn: 0.0,
             given: None,
+            by_script: None,
             model: None,
             with: PieceTried::default(),
             meant: Arc::clone(&piece.meant),
@@ -753,8 +848,7 @@ fn is_elsewhere(was: [f64; 3], given: [f64; 3]) -> bool {
     both.any(|(was, now)| (was - now).abs() >= SAME_PLACE)
 }
 
-/// Which of the models that a script requires may be the one of before, by its new name: one that has nearly its name,
-/// or the only one.
+/// Which of the models that a script requires may be the one of before, by its new name: one that has nearly its name.
 fn renamed(written: &str, required: &[String]) -> Option<String> {
     let stem = |path: &str| Some(Path::new(path).file_stem()?.to_str()?.to_owned());
     let all: Vec<&String> = match is_script(Path::new(written)) {
@@ -764,8 +858,7 @@ fn renamed(written: &str, required: &[String]) -> Option<String> {
     let stems: Vec<String> = all.iter().filter_map(|it| stem(it)).collect();
     let near = nearest(&stem(written)?, stems.iter().map(String::as_str));
     let near = near.and_then(|near| all.iter().find(|it| stem(it).as_deref() == Some(near)));
-    let only = all.first().filter(|_| all.len() == 1);
-    near.or(only).map(|it| (*it).clone())
+    near.map(|it| (*it).clone())
 }
 
 /// The model of a script, or of a file, by the path that is written of it.

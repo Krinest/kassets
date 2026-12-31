@@ -873,7 +873,7 @@ return ka.model({{
 const OUT_OF_PUSH: [&str; 3] = [
     "out_of_motion",
     PLACE,
-    "crate_1 is placed by hand and does not follow the movement \"push\" any more: the script moves it",
+    "crate_1 is placed by hand and does not go along the movement \"push\" any more: the script moves it",
 ];
 
 #[test]
@@ -891,6 +891,49 @@ fn a_piece_put_out_of_a_movement_is_said() {
                 nothing";
     let meant = format!("{turned}meant = [\"push\"]\n");
     assert_eq!(said_of(&yard, GATE, &meant), [["not_read", PLACE, what]]);
+}
+
+/// A yard whose setting `roll` places one crate so.
+fn rolled(place: &str) -> String {
+    format!(
+        "\
+local crate = require('./crate.kasset')
+return ka.model({{
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = {{ ka.angle('roll', 0, {{ min = 0, max = 90 }}) }},
+	motions = {{ ka.motion('push', 'roll', 0, 90, {{ seconds = 2 }}) }},
+	make = function(s)
+		return ka.part('yard', {{
+			ka.part('slab', {{ ka.box(90, 0.1, 12):move(0, -0.05, 0) }}),
+			crate:make(){place}:named('crate_1'),
+		}})
+	end,
+}})
+"
+    )
+}
+
+#[test]
+fn a_crate_on_a_turntable_that_a_hand_put_is_said() {
+    // It still turns there, and does not go around any more.
+    let yard = rolled(":move(2, 0, 0):turn('y', s.roll)");
+    assert_eq!(said_of(&yard, GATE, &put("[-3, 0, -1.5]")), [OUT_OF_PUSH]);
+}
+
+#[test]
+fn a_door_that_only_turns_on_its_hinge_is_not_said() {
+    let yard = rolled(":turn('y', s.roll):move(2, 0, 0)");
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard, GATE, &put("[-3, 0, -1.5]")), none);
+}
+
+#[test]
+fn a_far_piece_whose_place_is_computed_and_does_not_change_is_not_said() {
+    // Its place comes from the setting, and what changes in it is less than a hand can write.
+    let yard = rolled(":turn('y', s.roll):move(40 + s.roll / 9e6, 0, 0)");
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard, GATE, &put("[-3, 0, -1.5]")), none);
 }
 
 #[test]
@@ -930,15 +973,122 @@ fn place_says_once_that_the_piece_may_leave_a_movement() {
     let by = ["--by", "0,0,0.5"];
     let tried = document(&place(&[&by[..], &["--try", "--json"]].concat()));
     assert_eq!(tried["may_leave_a_motion"], true);
-    let what = "yard.placed.toml: yard.kasset has movements, and may not move it along them any more: ka \
-                validate says it\n";
+    let what = "yard.placed.toml: yard.kasset has movements, which may not move it any more: ka validate \
+                says it\n";
     let said = text(&place(&by).stdout);
     assert!(said.contains(what), "{said}");
     // It has left it already.
     let said = text(&place(&by).stdout);
     assert!(!said.contains("has movements"), "{said}");
     // What the warning says is taken.
-    place(&["--meant", "push"]);
+    let said = text(&place(&["--meant", "push"]).stdout);
+    let what = "yard.placed.toml: yard/crate_1 may not go along the movement \"push\"\n";
+    assert!(said.contains(what), "{said}");
     let places = fs::read_to_string(folder.path().join("yard.placed.toml")).unwrap();
     assert!(places.contains("meant = [\"push\"]"), "{places}");
+    // With one more that had no place.
+    let said = text(&place(&["yard/crate_2", "--by", "0,0,0.5"]).stdout);
+    let what = "yard.placed.toml: yard.kasset has movements, which may not move these pieces any more: ka \
+                validate says it\n";
+    assert!(said.contains(what), "{said}");
+}
+
+#[test]
+fn place_says_that_the_copies_of_a_piece_do_not_go_along_a_movement() {
+    let folder = folder(&pushed(2), GATE, "");
+    let args = [
+        "place",
+        "yard.kasset",
+        "yard/crate_1",
+        "--by",
+        "0,0,1",
+        "--repeat",
+        "2",
+    ];
+    let output = run(folder.path(), &args[..]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    let what = "yard.placed.toml: the copies may not go along \"push\"\n";
+    assert!(said.contains(what), "{said}");
+    assert!(!said.contains("has movements"), "{said}");
+}
+
+/// A frame of two posts, and a leaf between them that a setting lifts.
+const DOOR: &str = "\
+return ka.model({ version = 1, settings = { ka.switch('leaf', true), ka.length('lift', 0, { min = 0, max = 2 }) }, make = function(s)
+	local t = { ka.part('frame', { ka.box(0.4, 2.2, 0.4):move(-1.3, 1.1, 0), ka.box(0.4, 2.2, 0.4):move(1.3, 1.1, 0) }) }
+	if s.leaf then table.insert(t, ka.part('leaf', { ka.box(2, 2, 0.05):move(0, 1 + s.lift, 0) })) end
+	return ka.part('door', t)
+end })
+";
+
+/// The walls of the yard on each side of the door, and over it.
+const WALLS: &str = "ka.box(3, 3, 0.4):move(-2.7, 1.5, 0), ka.box(3, 3, 0.4):move(2.7, 1.5, 0), ka.box(2.4, 0.8, 0.4):move(0, 2.6, 0)";
+
+/// A yard with these boxes as its wall and the door, a variant of the door, and nothing placed by hand yet. With
+/// [`WALLS`], its script puts the posts of the door 300 mm into the wall on each side, and 400 mm through it.
+fn door_yard(wall: &str) -> TempDir {
+    let folder = TempDir::new().unwrap();
+    let variants = folder.path().join("kassets/variants");
+    fs::create_dir_all(&variants).unwrap();
+    let open = "version = 1\nname = \"Open\"\nmodel = \"door.kasset\"\n\n[settings]\nlift = 1\n";
+    fs::write(variants.join("open-2k4p.toml"), open).unwrap();
+    let yard = format!(
+        "\
+local door = require('./door.kasset')
+return ka.model({{ version = 1, placed = './yard.placed.toml', make = function()
+	local wall = ka.part('wall', {{ {wall} }})
+	return ka.part('yard', {{ wall, door:make({{ leaf = false }}):named('door_1') }})
+end }})
+"
+    );
+    for (name, content) in [
+        ("kassets.toml", ""),
+        ("door.kasset", DOOR),
+        ("yard.kasset", yard.as_str()),
+        ("yard.placed.toml", "version = 1\n"),
+    ] {
+        fs::write(folder.path().join(name), content).unwrap();
+    }
+    folder
+}
+
+/// What `ka place` does to the door, then what `ka validate` says of the yard.
+fn said_of_door(folder: &TempDir, more: &[&str]) -> Vec<String> {
+    let args = [&["place", "yard.kasset", "yard/door_1"][..], more].concat();
+    let output = run(folder.path(), &args[..]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let output = run(folder.path(), &["validate", "yard.kasset", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    findings.map(|it| word_of(it, "message")).collect()
+}
+
+#[test]
+fn a_piece_whose_settings_are_kept_is_not_told_what_its_script_does() {
+    let folder = door_yard(WALLS);
+    assert!(said_of_door(&folder, &["--setting", "lift=1"]).is_empty());
+    // What a setting alone adds is not said: the leaf that it brings, lifted into the wall over the door, is as deep
+    // there where the script puts the door, made so.
+    assert!(said_of_door(&folder, &["--setting", "leaf=true"]).is_empty());
+}
+
+#[test]
+fn a_piece_whose_variant_alone_is_kept_is_not_told_what_its_script_does() {
+    let folder = door_yard(WALLS);
+    assert!(said_of_door(&folder, &["--variant", "open-2k4p"]).is_empty());
+}
+
+#[test]
+fn a_piece_whose_settings_are_kept_is_told_what_its_move_adds() {
+    // A wall on one side alone: the left post is 300 mm in it along X, less than through it.
+    let folder = door_yard("ka.box(3, 3, 0.4):move(-2.7, 1.5, 0)");
+    let without = said_of_door(&folder, &["--setting", "lift=1"]);
+    assert!(without.is_empty(), "{without:?}");
+    let more = ["--at", "-0.02,0,0", "--setting", "lift=1"];
+    let said = said_of_door(&folder, &more);
+    let what = "door_1 goes through \"yard/wall\" by 320 mm";
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with(what), "{said:?}");
 }

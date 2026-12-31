@@ -89,6 +89,8 @@ pub struct Held {
     pub(super) pieces: Arc<[Piece]>,
     start: Stood,
     pub(super) now: Stood,
+    /// The text of the places when it was taken. None for one more, and when it was not read.
+    text: Option<Arc<str>>,
 }
 
 /// What it is held by.
@@ -184,13 +186,15 @@ pub struct Going {
 }
 
 /// What the text is to say once a piece goes from `start` to `now`: of itself, then of what goes with it.
-/// `pieces` are those of the start.
+/// `pieces` are those of the start, and `by_script` where the script itself puts a piece, by its key: the
+/// `was` of each one, as `ka place` writes it.
 fn gestures(
     placer: &Placer,
     (part, key): (usize, &str),
     (start, now): (Stood, Stood),
     pieces: &[Piece],
     load: Option<&Load>,
+    by_script: &dyn Fn(&str) -> Option<[f64; 3]>,
 ) -> Vec<(String, Gesture)> {
     let given = placer.before(part).filter(|before| !before.is_added);
     let given = given.map(|before| to_millimetre(before.place.at()));
@@ -202,11 +206,13 @@ fn gestures(
     }
     // Back where its script puts it, and as turned, nothing is said of the place of a piece any more.
     let own = match given == Some(there) && now.1 == 0.0 {
-        true => Gesture::Returns { was: given },
+        true => Gesture::Returns {
+            was: by_script(key),
+        },
         false => Gesture::Moves {
             at,
             turn,
-            was: given,
+            was: by_script(key),
         },
     };
     let others = load.map(|load| load.follow(now.0, now.1));
@@ -216,8 +222,15 @@ fn gestures(
             Gesture::Moves { at, turn, was }
                 if at.is_some() && at == was && turn.unwrap_or(before) == 0.0 =>
             {
-                Gesture::Returns { was }
+                Gesture::Returns {
+                    was: by_script(&key),
+                }
             }
+            Gesture::Moves { at, turn, was } => Gesture::Moves {
+                at,
+                turn,
+                was: was.and(by_script(&key)),
+            },
             other => other,
         };
         (key, gesture)
@@ -316,6 +329,8 @@ impl ModelView {
         if !self.is_placing() {
             return false;
         }
+        // The button of the one that is still held went up unheard.
+        self.let_piece_go(cx);
         if self.by_hand.new.is_some() {
             return !is_alone && self.press_new(Some((at, is_free)), cx);
         }
@@ -444,6 +459,9 @@ impl ModelView {
             before,
             start,
             now: start,
+            text: self
+                .places_file()
+                .and_then(|file| self.text_of(&file).cloned()),
         })
     }
 
@@ -492,6 +510,7 @@ impl ModelView {
             before,
             start,
             now: start,
+            text: None,
         })
     }
 
@@ -607,12 +626,23 @@ impl ModelView {
             Some((placer, (part, _))) => {
                 let ways = (held.start, held.now);
                 let piece = (part, &*held.key);
-                let mut done = gestures(&placer, piece, ways, &held.before, held.load.as_ref());
+                let by_script = |key: &str| self.by_script_at(&placer, key);
+                let load = held.load.as_ref();
+                let mut done = gestures(&placer, piece, ways, &held.before, load, &by_script);
                 done.retain(|(key, _)| placer.at(key, &held.before).is_some());
-                if !done.is_empty()
-                    && let Some(text) = self.write_gestures(&done, None, false, cx)
-                {
-                    self.say_hanging(held.left.as_ref(), &text, cx);
+                if !done.is_empty() {
+                    // With nothing unsaved, another tool may have written since it was taken: the gesture is
+                    // over what was there then.
+                    let file = self.places_file();
+                    let file = file.filter(|file| self.draft_of(file).is_none());
+                    let over = file.zip(held.text);
+                    let from = over.as_ref().map(|(_, text)| text);
+                    if let Some(text) = self.write_gestures(&done, from, false, cx) {
+                        if let Some((file, base)) = &over {
+                            self.stands_over(file, base);
+                        }
+                        self.say_hanging(held.left.as_ref(), &text, cx);
+                    }
                 }
             }
             None if held.now != held.start => {
@@ -1086,7 +1116,8 @@ impl ModelView {
         // With others, it goes around the mean of their pivots as it turns.
         let at = at.unwrap_or_else(|| load.map_or(going.start.0, |load| load.turned(turn)));
         let ways = (going.start, (at, turn));
-        let done = gestures(&placer, (part, key), ways, &going.pieces, load);
+        let by_script = |key: &str| self.by_script_at(&placer, key);
+        let done = gestures(&placer, (part, key), ways, &going.pieces, load, &by_script);
         if let Some(to) = self.write_gestures(&done, Some(&going.from), goes_on, cx) {
             self.say_hanging(going.left.as_ref(), &to, cx);
             going.to = to;
@@ -1184,6 +1215,7 @@ impl ModelView {
         if text != was {
             self.trials.place(&was, &text, goes_on);
             self.write_places(&text, cx);
+            self.by_hand.is_repeated = goes_on;
         }
         Some(text)
     }
@@ -1200,9 +1232,23 @@ impl ModelView {
         }
         let there = self.by_hand.there.clone();
         let placer = self.placer();
-        let was = placer.as_ref().and_then(|placer| placer.given_with(key));
+        let by_script = placer
+            .as_ref()
+            .and_then(|placer| self.by_script_at(placer, key));
         let stays = there.and_then(|there| placer.as_ref()?.stays(key, &there));
-        let keeps = Gesture::Keeps { with: tried, was };
+        // What is kept may raise it: its `was` is still where the script itself puts it.
+        let stays = stays.map(|stays| match stays {
+            Gesture::Moves { at, turn, was } => Gesture::Moves {
+                at,
+                turn,
+                was: was.and(by_script),
+            },
+            other => other,
+        });
+        let keeps = Gesture::Keeps {
+            with: tried,
+            was: by_script,
+        };
         let gestures = [Some(keeps), stays].into_iter().flatten();
         let gestures: Vec<_> = gestures.map(|it| (key.to_owned(), it)).collect();
         let Some((was, text)) = self.text_once_done(&gestures, None, cx) else {
@@ -1215,6 +1261,17 @@ impl ModelView {
             self.by_hand.asks = Some(text);
         }
         cx.notify();
+    }
+
+    /// Where the script itself puts a piece, whatever the text keeps of its settings: what `was` says of a table
+    /// without a place, as `ka place` writes it. None for one that a hand put down.
+    fn by_script_at(&self, placer: &Placer, key: &str) -> Option<[f64; 3]> {
+        let script = &self.shown.as_ref()?.read.as_ref()?.script;
+        let at = match script.placed.iter().find(|it| it.key == key) {
+            Some(put) => put.by_script?,
+            None => placer.at(key, &[])?.1,
+        };
+        Some(to_millimetre(at))
     }
 
     /// Whether what is tried on a piece can go in the text of the places: a hand can move it.
@@ -1335,6 +1392,7 @@ impl ModelView {
         text: &Arc<str>,
         cx: &mut Context<Self>,
     ) {
+        self.by_hand.is_repeated = false;
         if let Some(file) = self.places_file() {
             self.hand_writes(&file, text, cx);
             self.by_hand.followed = Some((self.trials.worn(), text.clone()));
@@ -1349,6 +1407,8 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> bool {
         self.give_piece_back(cx);
+        // What another tool wrote meanwhile stays when this is taken back.
+        self.join_mine(file, cx);
         let texts = (self.text_of(file), self.text_on_disk(file));
         let (Some(was), Some(disk)) = texts else {
             let failure = Toast::failure("The places are not given up");

@@ -427,6 +427,79 @@ fn a_hundred_gates_are_followed_in_time() {
     assert_eq!(found, expected);
 }
 
+#[test]
+fn four_quays_of_two_gates_are_followed_in_time() {
+    // A quay of 8 m with two gates, of a leaf of 2 m that opens towards +Z in a second: the same model at
+    // eight places. The last quay is put by hand 1 m higher, in front of the first one, whose leaves come into
+    // its deck.
+    let deck = block([0.0, 0.0, -2.0], [8.0, 0.5, 0.0]);
+    let leaf = block([0.0, 0.0, -0.05], [2.0, 1.0, 0.05]);
+    let mut yard = Model::default();
+    for surface in [deck, leaf] {
+        yard.meshes.push(Mesh {
+            name: String::new(),
+            surfaces: vec![surface],
+        });
+    }
+    let mut gates = Vec::new();
+    for quay in 0..4 {
+        let place = match quay {
+            3 => at(0.0, 1.0, 3.0),
+            _ => at(10.0 * quay as f32, 0.0, 0.0),
+        };
+        let rank = yard.parts.len();
+        yard.parts.push(part(&format!("quay_{quay}"), 0, place));
+        for (name, x) in [("gate_a", 1.0), ("gate_b", 5.0)] {
+            let world = place * at(x, 0.5, 0.0);
+            gates.push(yard.parts.len());
+            yard.parts.push(Part {
+                parent: Some(rank),
+                local: at(x, 0.5, 0.0),
+                mesh: None,
+                ..part(name, 0, world)
+            });
+            yard.parts.push(Part {
+                parent: Some(yard.parts.len() - 1),
+                local: Mat4::IDENTITY,
+                ..part("leaf", 1, world)
+            });
+        }
+    }
+    let shares = [0.0_f32, 0.25, 0.5, 0.75, 1.0];
+    let turned = shares.map(|share| Quat::from_rotation_y(-share * PI / 2.0));
+    let moves = Moves {
+        rest: holding(0, "gate", "leaf", Mat4::IDENTITY).to_vec(),
+        movements: vec![Moving {
+            name: "open".to_owned(),
+            seconds: 1.0,
+            noted: Noted {
+                times: shares.to_vec(),
+                values: shares.map(|share| f64::from(share) * 90.0).to_vec(),
+                tracks: vec![Track {
+                    part: 1,
+                    translations: vec![Vec3::ZERO; 5],
+                    rotations: turned.to_vec(),
+                    scales: vec![Vec3::ONE],
+                }],
+                stays: Vec::new(),
+            },
+        }],
+    };
+    let moved = gates.iter().map(|&part| Moved {
+        part,
+        is_mirrored: false,
+        moves: Some(&moves),
+    });
+    let moved: Vec<Moved> = moved.collect();
+    // It hangs there too. At 29 degrees of 90.
+    let found = said_of_moves(yard, &["quay_3"], &moved);
+    let expected = ["gate_a", "gate_b"].map(|gate| {
+        let what = format!("quay_3 is in the way of \"quay_0/{gate}/leaf\", from 0.3 s of open");
+        (InTheWay, what)
+    });
+    assert_eq!(found, expected);
+}
+
 /// A movement of a second, from the first place of a part to the second one.
 fn slid(rest: Vec<Part>, part: usize, places: [Vec3; 2], scales: Vec<Vec3>) -> Moves {
     Moves {
@@ -566,6 +639,25 @@ fn a_heavy_piece_under_a_portal_is_followed_in_time() {
     let found = said_of_moves(yard, &["cover"], &[itself(&moves)]);
     // Over the work that is allowed, a sentence says so.
     assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn the_work_that_is_allowed_takes_a_few_seconds() {
+    // Two heavy sheets 8 mm from each other, the one sliding all along the other: one of them is copied at
+    // each moment, until the work that is allowed is over. Its time is printed.
+    let heavy = || sheet(100, |a, b| Vec3::new(a - 0.5, 0.2 * a, 20.0 * b - 10.0));
+    let under = Vec3::new(0.0, -0.008, 0.0);
+    let yard = model(vec![
+        ("plate", vec![heavy()], Mat4::from_translation(under)),
+        ("cover", vec![heavy()], Mat4::IDENTITY),
+    ]);
+    let rest = vec![yard.parts[0].clone()];
+    let places = [under - Vec3::Z * 10.0, under + Vec3::Z * 10.0];
+    let moves = slid(rest, 0, places, vec![Vec3::ONE]);
+    let found = said_of_moves(yard, &["cover"], &[itself(&moves)]);
+    let what = "the piece put by hand was looked at where it is, and not on the way of what moves: \
+                the model takes too long";
+    assert_eq!(found, [(FindingKind::NotRead, what.to_owned())]);
 }
 
 /// Puts parts at these places of the model, as a hand does: none of them holds another.
@@ -725,6 +817,9 @@ fn a_piece_that_its_own_script_moves_goes_as_a_run_has_it() {
         let mut moves = noted([0.0, 1.0].map(|share| local(&by_script(share))).to_vec());
         let fixed: HashSet<usize> = at.map(|_| 1).into_iter().collect();
         once_put(&mut moves, &by_hand, &fixed);
+        // It turns on the spot, and does not go along any more.
+        let stays: Vec<usize> = at.map(|_| 1).into_iter().collect();
+        assert_eq!(moves.movements[0].noted.stays, stays);
         let yard = Model {
             parts: cart(local(&by_script(0.0))),
             ..Model::default()

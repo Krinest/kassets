@@ -313,7 +313,8 @@ Parts that have the same pieces, as those of a wall that is placed ten times, ar
 first, with `×10`, and the others say `the same`. The mean size is the side of a cube of the mean volume: a wall that is
 thinner than its pieces has a smaller one than its script asks for, and splinters a larger one, as they are long. A part
 that cannot be broken is no error of the command. Another one with the same reason says `not broken, as` and the path of
-the first. One whose [shapes touch nowhere](broken.md#several-shapes) has a warning.
+the first. One whose [shapes touch nowhere](broken.md#several-shapes) has a warning, and so has one whose shapes
+[go through each other](broken.md#several-shapes) into a piece that is most of it.
 
 All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
 counted, how many of the parts fit, and from which part on they are not. Those that were not say `not counted`. The code
@@ -871,6 +872,11 @@ waits: object `lamp/shade`: tint #d8d2c4: it is not there with these settings
 - A picture that is not found from the new place is a warning, with its path: a trial has the paths of
   [the folder that was opened](changes.md#where-a-trial-is-kept), which may have another name too.
 - One model is given at a time. A window that has the new one open says that its trial was changed.
+- **The new path alone, of a model that nothing is kept for, is a wrong command** that says, a line each, the variants
+  and the trials of the models that are not there any more, five at most, then how many more. The one whose name is near
+  the new one comes first, with the command that gives them:
+  `worn-2k4p is for lamp.kasset, which is not there: ka variants give lamp.kasset lamps.kasset`. One line says how to
+  give those of another one: `ka variants give <the old name> lamps.kasset`. Nothing is written.
 
 ## `references`
 
@@ -945,7 +951,7 @@ yard.placed.toml: yard/lamp_2 made with high = 4, variant worn-2k4p
 | `--as-script` | Its table leaves the text, and it is where the script puts it, with the settings and the variant of the script, alone: `made as the script says` when some were kept. What stood on it stays, and is named as with `--away`. Once no piece is left, the text and the line of the script stay, and it is said |
 | `--model <model>` | One more piece: a script or a file of the project, from the current folder. It gets [a key that nothing had](assemblies.md#places-given-by-hand), which is said |
 | `--on <piece>` | With `--model`: it lies on that piece, the middle of one over the middle of the other. What is first under a line that falls there holds it up: a lid, or the seat of a chair. It may be a part that the script draws. What lies there already is not looked at. How high in the model it lies is said: that may be a shelf, or the top of what is over it |
-| `--setting <name>=<value>` | A setting of its model, [kept beside its place](assemblies.md#its-settings-and-its-variant), over what the script gives it. The value is read as `--set` reads it. Again for more: those that were kept stay. Alone, it is no move: the piece stays where it is, its `at` written again when the setting moves its root, and so does what stands on it. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
+| `--setting <name>=<value>` | A setting of its model, [kept beside its place](assemblies.md#its-settings-and-its-variant), over what the script gives it. The value is read as `--set` reads it. Again for more: those that were kept stay. Alone, it is no move: the piece stays where it is, its `at` written again when the setting moves its root, and so does what stands on it. Without a value, `--setting high=`, the table does not keep that setting any more, whether its model has it or not, and the script gives it again: `high is as the script says`. A table that has nothing left goes, as with `--as-script`. No word of a choice is empty, so this is no value of one. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
 | `--variant <name, file or none>` | The variant of its model, by its name or by its file, as `--set-variant` finds it, in place of the one that the script gives it. `none` is without any. The same way |
 | `--meant <path>` | It is right that the piece meets this, and `ka validate` does not say it again: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets), by the path that the warning says, `yard/shed`, or `air` for one that touches nothing, or the name of a movement that it does not follow any more. Again for more. With `--at`, `--by` or `--turn` too, where it goes. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
 | `--not-meant <path>` | Takes it back: it is warned again. A path that is not there is said, and nothing is taken back. Alone, it never writes in the script. The same way |
@@ -1655,12 +1661,12 @@ something is said of the pictures of the model), `animation_only` (the file hold
 `nothing_shown` (no triangle, for another reason). Of a script, also `far_pivot` (a movement is long for the pivot of
 the part that is its `object`) and `motion_left_out` (a movement moves something in a model that is placed, whose first
 part is its `object`, and a build for an engine leaves that out), which `inspect` says with `--motions` only,
-`module_not_said` (a part asks for pieces, or a point holds something, and `kassets.toml` has no line for `destruction`,
-or for `inspect` its modules are not understood), and, of the [places given by hand](assemblies.md#places-given-by-hand),
-`not_placed` (one is not put on), `moved_since` (the script moved the piece since), `goes_through`,
-`touches_nothing` and `in_the_way` (what the piece meets, at rest and on the way of a movement, which `validate` alone says: its `object` is the piece),
-`out_of_motion` (a piece placed by hand does not follow a movement any more: it is its `object`, and its `place` is the
-line of the text),
+as `out_of_motion` (a piece placed by hand does not go along a movement any more: it is its `object`, and its `place` is
+the line of the text),
+`module_not_said` (a part asks for pieces, or a point holds something, and `kassets.toml` has no line for `destruction`, or for `inspect` its modules
+are not understood), and, of the [places given by hand](assemblies.md#places-given-by-hand), `not_placed` (one is not put
+on), `moved_since` (the script moved the piece since), `goes_through`, `touches_nothing` and `in_the_way` (what the piece
+meets, at rest and on the way of a movement, which `validate` alone says: its `object` is the piece),
 `setting_unmet` and `not_read` (something of the text is not taken), whose `place` is the line of the text,
 `yard.placed.toml:3`. Past 100 for a text, one more `not_placed` says how many are left, and its `place` is the text alone.
 The `place` of a file of places that no script asks for is empty.
@@ -1671,7 +1677,8 @@ With `--pieces`, `inspect` says of [the fixings](fixings.md#what-is-checked) `ho
 to two bits of [a rope](ropes.md#what-a-rope-is-tied-to) that comes back on itself, and takes the first.
 It also says `in_several`, a warning whose `object` is a part: its pieces are in groups that touch nowhere, and a game has nothing
 that holds them together. It is said once for all that are in as many groups: `count` is how many parts, and the `object` is the
-first.
+first. `hardly_breaks` is a warning of the same kind: one piece holds bits of several shapes that go through each other,
+and more than half of the part. It is said once for all that it is said of in the same words.
 
 `inspect` also has:
 
@@ -1901,7 +1908,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | Field | |
 |---|---|
 | `action` | `written`, `unchanged` (it is so already) or `tried` |
-| `gesture` | `moved`, `put_down`, `taken_away`, `as_script`, `repeated`, or, when the piece does not move, `kept` with `--setting` or `--variant`, and `meant` |
+| `gesture` | `moved`, `put_down`, `taken_away`, `as_script`, `repeated`, or, when the piece does not move, `kept` with `--setting` or `--variant`, `given_back` with `--setting` and no value alone, and `meant` |
 | `file` | The text of the places |
 | `part` | The `path` of the piece, that of a new one too. With `--try`, a new one gets another when it is written |
 | `at`, `turn`, `given` | Where it is then, as `placed[]` of [`inspect`](#inspect-1) says it. `null` for what has none |
@@ -1914,7 +1921,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | `over_nothing` | With `--away`, `--as-script` and `--alone`, the `path` of each piece that stood on it and that nothing holds up any more. Not there when there is none |
 | `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away`, `--as-script` or `--alone` nothing is named. Not there otherwise |
 | `settings`, `variant` | What the text makes the piece with then, as `placed[]` of [`inspect`](#inspect-1) says it. Not there otherwise |
-| `may_leave_a_motion` | `true` when the script has movements and the gesture gives a place to a piece that had none in the text: `ka validate` says whether the piece still follows them, which takes a run at each moment. Not there otherwise |
+| `may_leave_a_motion` | `true` when the script has movements and the gesture gives a place to a piece that had none in the text: `ka validate` says whether the piece still follows them, which takes a run at each moment. So it is for `--repeat`: the copies follow none of them, and whether the piece does takes a run too. Not there otherwise |
 | `meant` | What it is right that the piece meets then, as its table says it. `[]` when it says nothing |
 | `not_known` | The paths of `--meant` that are written though the piece is not known to meet them: some of what moves was not looked at. Not there otherwise |
 | `undone` | The fixings that held, and are now too far from a part that moved, or have lost the one that was taken away: `fixing`, the path of the point, and `what`, the sentence. Not there when there is none |

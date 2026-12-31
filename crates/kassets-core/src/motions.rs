@@ -13,6 +13,10 @@ pub const LONGEST_SECONDS: f64 = 3600.0;
 /// of a part that only turns is 0.99999994 at a moment and 1 at another.
 const NOISE: f32 = 1e-6;
 
+/// What the places that a script gives to one piece may differ by, in metres, and be one: those of a hand are
+/// written to the millimetre, and the last bit of an `f32` is 4 micrometres at 40 m.
+pub const ONE_PLACE: f32 = 1e-4;
+
 /// A movement, as a script declares it: one setting goes evenly from a value to another.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Motion {
@@ -101,6 +105,7 @@ pub struct Noted {
     /// One for each part that moves, in the order of the parts.
     pub tracks: Vec<Track>,
     /// The pieces that the script moves along it and that stay where a hand put them, in the order of the parts.
+    /// One that still turns there with its script has a track too.
     pub stays: Vec<usize>,
 }
 

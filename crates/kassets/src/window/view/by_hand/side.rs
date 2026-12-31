@@ -398,7 +398,7 @@ impl ModelView {
             .aria_label(SharedString::from(format!("{NOT_SAVED}, {count}")))
             .flex_1()
             .min_w_0()
-            .ml(px(4.0))
+            .ml(px(2.0))
             .flex()
             .flex_col()
             .ui_text()
@@ -434,22 +434,30 @@ impl ModelView {
             .on_click(cx.listener(|view, _, _, cx| {
                 view.save_places(cx);
             }));
+        // At the width of the panel by default, its words are whole only so near the buttons.
+        let buttons = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(give_up)
+            .child(save);
         let foot = div()
             .flex_1()
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(2.0))
             .opacity(there)
             .child(said)
-            .child(give_up)
-            .child(save);
+            .child(buttons);
         Some(foot)
     }
 
     /// `Save`, for the places of the model that is shown. Whether some are not saved.
     pub(in crate::window::view) fn save_places(&mut self, cx: &mut Context<Self>) -> bool {
         self.let_piece_go(cx);
+        // What another tool wrote may have waited for that.
+        self.join_places(cx);
         let Some(file) = self.places_file() else {
             return false;
         };
