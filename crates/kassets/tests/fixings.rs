@@ -1085,18 +1085,21 @@ return ka.model({ version = 1, make = function()
 end })
 ";
     let yard = Yard::new(ON, &[("yard.kasset", yard)]);
-    let why = "its 5,000 fixings take too long to look at: hold parts of fewer triangles, or say fewer fixings on them";
+    let mends = "hold parts of fewer triangles, or say fewer fixings on them. The heaviest is \"stack\", of 12,000 triangles";
+    let why = format!("its 5,000 fixings take too long to look at: {mends}");
     let output = yard.run(&["export", "yard.kasset", "--engine"]);
     assert_eq!(output.status.code(), Some(1));
     let error = text(&output.stderr);
-    assert!(error.contains(why), "{error}");
+    assert!(error.contains(&why), "{error}");
     assert!(!yard.at(BUILD).exists());
     // The commands say it, and go on with the rest.
-    let what = format!("the fixings are not looked at: {why}");
+    let what = format!(
+        "its 5,000 fixings are not looked at, as that takes too long, and a build that has them is refused: {mends}"
+    );
     let is_said = |findings: &Value| {
         assert!(said(findings, "holds_nothing").is_empty(), "{findings:#}");
         let mut all = list(findings).iter();
-        all.any(|it| it["kind"] == "not_read" && it["message"] == what)
+        all.any(|it| it["kind"] == "not_read" && it["place"] == "fixings" && it["message"] == what)
     };
     let checked = yard.says(&["validate", "yard.kasset", "--json"], 0);
     assert!(is_said(&checked["models"][0]["findings"]));
@@ -1104,4 +1107,9 @@ end })
     assert!(is_said(&found["findings"]));
     assert_eq!(found["fixings"], json!([]));
     assert_eq!(list(&found["parts"]).len(), 5002);
+    // Without the module, it is still fixings that are left out, and not pieces.
+    yard.put("kassets.toml", OFF);
+    let page = text(&yard.run(&["inspect", "yard.kasset"]).stdout);
+    let wanted = "destruction is off in kassets.toml: no fixing is kept";
+    assert!(page.contains(wanted), "{page}");
 }

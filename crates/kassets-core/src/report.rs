@@ -494,11 +494,13 @@ pub(crate) fn shortened(text: &str) -> String {
     }
 }
 
+/// The letters of a name that a sentence has.
+pub(crate) const LONGEST_NAME: usize = 200;
+
 /// A name written in a file, fit for a sentence: quoted, short, and without the characters that
 /// would act on a terminal.
 pub(crate) fn quoted(name: &str) -> String {
-    const LONGEST: usize = 200;
-    match name.char_indices().nth(LONGEST) {
+    match name.char_indices().nth(LONGEST_NAME) {
         Some((end, _)) => format!("{:?}…", &name[..end]),
         None => format!("{name:?}"),
     }

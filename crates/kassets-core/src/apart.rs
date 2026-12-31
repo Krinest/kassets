@@ -501,6 +501,20 @@ impl Work {
         }
         Ok(())
     }
+
+    /// Those that were taken.
+    pub(crate) fn taken(&self) -> usize {
+        self.looks
+    }
+
+    /// Takes so many at once: those of what was looked at already.
+    pub(crate) fn take(&mut self, looks: usize) -> Result<(), Cut> {
+        self.looks += looks;
+        if self.looks > self.end {
+            return Err(Cut);
+        }
+        Ok(())
+    }
 }
 
 /// A box around some faces, or some pieces, in a tree.

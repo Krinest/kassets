@@ -95,6 +95,9 @@ struct Inspection {
     destruction: Option<bool>,
     /// What its points hold, in their order.
     fixings: Vec<FixingFacts>,
+    /// Whether they hold something: it may not have been looked at.
+    #[serde(skip)]
+    has_fixings: bool,
     /// Where the pieces stopped being counted. None when they all were, or when it was not asked.
     pieces_stopped: Option<PiecesStopped>,
     #[serde(flatten)]
@@ -461,7 +464,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
     let fixings = fixings_of(&opened.reading.model, &opened.made_of, &opened.changes);
     let (mut fixings, unseen) = match fixings {
         Ok(fixings) => (fixings, None),
-        Err(why) => (Vec::new(), Some(fixings::not_looked_at(&why))),
+        Err(what) => (Vec::new(), Some(fixings::not_looked_at(&what))),
     };
     // As a build does, which goes by what the script says: a variant may hide all that asks.
     let has_fixings = !opened.made_of.fixings.is_empty();
@@ -544,6 +547,7 @@ fn inspect(asked: &Asked, noting: bool, breaking: bool) -> Result<Inspection, Fa
         same: Groups::of(&same, became.as_deref(), &facts.parts),
         destruction,
         fixings,
+        has_fixings,
         pieces_stopped,
         facts,
         memory_bytes,
@@ -671,7 +675,7 @@ pub(crate) fn breaks_of(
 }
 
 /// What the points of a model hold, once the changes are put on it. The model is as its run gave it, without its
-/// zones. An error is why they are not looked at.
+/// zones. An error is the sentence that says that they are not looked at.
 fn fixings_of(
     model: &Model,
     made_of: &MadeOf,
@@ -802,9 +806,8 @@ fn count_pieces(
         for end in fixings.iter_mut().flat_map(|fixing| &mut fixing.ends) {
             (end.piece, end.beside) = (None, None);
         }
-        let why = fixings::too_long(fixings.len());
-        let what = format!("the pieces that carry the fixings are not looked for: {why}");
-        findings.push(Finding::new(FindingKind::NotRead, "", what));
+        let what = fixings::no_carriers(fixings.len());
+        findings.push(Finding::new(FindingKind::NotRead, "pieces", what));
     }
     Ok(stopped)
 }
@@ -957,10 +960,10 @@ fn text(inspection: &Inspection) -> String {
     let is_warned = findings.any(|finding| finding.kind == FindingKind::ModuleNotSaid);
     if inspection.destruction == Some(false) && !is_warned {
         let breaks = facts.matters.iter().any(|matter| !matter.breaks.is_empty());
-        let what = match (breaks, inspection.fixings.is_empty()) {
-            (false, false) => "no fixing is kept",
-            (true, false) => "no part is broken into pieces, and no fixing is kept",
-            (_, true) => "no part is broken into pieces",
+        let what = match (breaks, inspection.has_fixings) {
+            (false, true) => "no fixing is kept",
+            (true, true) => "no part is broken into pieces, and no fixing is kept",
+            (_, false) => "no part is broken into pieces",
         };
         lines.push(format!(
             "modules    destruction is off in {}: {what}",

@@ -358,20 +358,33 @@ pub(super) struct OfPart {
     pub triangles: Vec<Face>,
 }
 
-/// Reads the pieces of a part back from a whole file. None when it has none there. The file may be any: what is
-/// wrong with it is a sentence.
-pub(super) fn part_of(file: &[u8], id: &str) -> Result<Option<OfPart>, String> {
-    let file = Rows::open(file)?;
-    for part in 0..file.count(PARTS)? {
-        let row = file.row(PARTS, part)?;
-        let text = file.range(TEXTS, row, 0)?;
-        let first = file.start(TEXTS)?;
-        let text = file
-            .0
-            .get(first + text.start as usize..first + text.end as usize);
-        if text != Some(id.as_bytes()) {
-            continue;
+/// A whole file, to read the pieces of its parts back. It may be any: what is wrong with it is a sentence.
+pub(super) struct OfFile<'a> {
+    rows: Rows<'a>,
+    /// The row of each part, by its identity: many of them may be asked for.
+    parts: HashMap<&'a [u8], u32>,
+}
+
+impl<'a> OfFile<'a> {
+    pub fn open(file: &'a [u8]) -> Result<Self, String> {
+        let rows = Rows::open(file)?;
+        let first = rows.start(TEXTS)?;
+        let mut parts = HashMap::new();
+        for part in 0..rows.count(PARTS)? {
+            let text = rows.range(TEXTS, rows.row(PARTS, part)?, 0)?;
+            let text = file.get(first + text.start as usize..first + text.end as usize);
+            parts.entry(text.ok_or("it is cut")?).or_insert(part);
         }
+        Ok(Self { rows, parts })
+    }
+
+    /// The pieces of a part. None when it has none there.
+    pub fn part(&self, id: &str) -> Result<Option<OfPart>, String> {
+        let Some(&part) = self.parts.get(id.as_bytes()) else {
+            return Ok(None);
+        };
+        let file = &self.rows;
+        let row = file.row(PARTS, part)?;
         // Each triangle is of one run, and each run of one piece: a file that says more is wrong.
         let mut runs = file.count(RUNS)?;
         let mut left = file.count(TRIANGLES)?;
@@ -399,9 +412,8 @@ pub(super) fn part_of(file: &[u8], id: &str) -> Result<Option<OfPart>, String> {
             }
         }
         let from: [u8; 32] = row[24..].try_into().map_err(|_| "it is cut")?;
-        return Ok(Some(OfPart { from, triangles }));
+        Ok(Some(OfPart { from, triangles }))
     }
-    Ok(None)
 }
 
 /// A number of a row, from its byte.
@@ -546,6 +558,21 @@ mod tests {
             pieces.parts.add(row);
         }
         pieces.bytes()
+    }
+
+    fn part_of(file: &[u8], id: &str) -> Result<Option<OfPart>, String> {
+        OfFile::open(file)?.part(id)
+    }
+
+    #[test]
+    fn the_parts_of_a_file_are_gone_through_once() {
+        let file = post();
+        let mut file = OfFile::open(&file).unwrap();
+        let known = [(&b"leaf"[..], 0), (&b"post"[..], 1)];
+        assert_eq!(file.parts, HashMap::from(known));
+        // Nothing else is asked which row is that of a part.
+        file.parts.clear();
+        assert!(file.part("post").unwrap().is_none());
     }
 
     #[test]

@@ -203,22 +203,6 @@ end }})"
     assert!(ends[0].size.is_some() && ends[1].size.is_none(), "{ends:?}");
 }
 
-/// The part draws last, and each of its points asks whether it does: gone through for each, it is more than a billion
-/// looks, and the run ends for its time.
-#[test]
-fn a_part_is_gone_through_once_for_all_its_points() {
-    let made = made(
-        "local things = {}
-for i = 1, 40000 do
-	things[i] = ka.point('pin_' .. i):anchors()
-end
-table.insert(things, ka.box(1, 1, 1))
-return ka.part('wall', things)",
-    );
-    let made = made.unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(made.made_of.fixings.len(), 40_000);
-}
-
 /// The ten are the same to the last bit, wherever they are: else a build would refuse them.
 #[test]
 fn each_occurrence_has_its_own_fixings() {
