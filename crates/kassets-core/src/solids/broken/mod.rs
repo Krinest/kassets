@@ -49,8 +49,11 @@ const ONE_FACE: f32 = 5.0;
 
 /// How many times as long as it is wide a splinter is, about. **It is judged on a render before it ships.**
 /// Another one gives other splinters, and by itself another [`Solid::broken_from`]. What is left to do by hand is
-/// the documents that say it, and the tests that count splinters. Another rule than this number and the axis of the
-/// grain, in [`Pieces::shares`], is not read there: once splinters have shipped, [`WAY`] goes up with it.
+/// the documents that say it, the tests that count splinters, and the sentence of `NotBroken::Splinters`, in
+/// `matters.rs`: the sixteenth that it says is `1 / (2 * LONG)`. Another rule than this number and the axis of the
+/// grain, in [`Pieces::shares`], is not read there: once splinters have shipped, the word that
+/// [`Solid::broken_from`] adds for them changes with it, as `"splinters 2"`. [`WAY`] is of lumps too, whose noted
+/// pieces would be lost: it goes up only for a rule that both share.
 const LONG: f64 = 8.0;
 /// The sides of a box that are shorter than its longest by less than this share of it are as long.
 const AS_LONG: f64 = 0.01;
@@ -292,16 +295,6 @@ impl Solid {
         let places = self.geometry.vertices.iter().map(|vertex| vertex.place);
         let around = [DVec3::INFINITY, DVec3::NEG_INFINITY];
         places.fold(around, |[low, high], p| [low.min(p), high.max(p)])
-    }
-
-    /// How wide it is across the grain that splinters go along, as it was made: the longest of the two other sides
-    /// of its box.
-    pub fn width(&self) -> f64 {
-        let [low, high] = self.ends();
-        let mut sides = high - low;
-        let grain = grain_of(sides);
-        sides[grain] = 0.0;
-        sides.max_element()
     }
 
     /// What the pieces of [`Self::broken`] are made from, in a number: two that have one have the same pieces,

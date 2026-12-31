@@ -435,8 +435,9 @@ fn splinters_as_large_as_a_part_leave_it_whole() {
     for (shape, wanted) in [
         ("ka.box(2, 0.2, 0.03)", whole),
         ("ka.box(2, 0.2, 0.03):turn('z', 37)", whole),
-        // Half of its width is the smallest size, then less.
+        // The smallest splinters break the first two, and leave the third one whole too.
         ("ka.box(0.11, 0.02, 0.02)", whole),
+        ("ka.box(2, 0.018, 0.018)", whole),
         ("ka.box(0.11, 0.012, 0.012)", Some(NotBroken::Thin(0.2))),
         // Two across, then two along.
         ("ka.box(2, 0.4, 0.03)", None),

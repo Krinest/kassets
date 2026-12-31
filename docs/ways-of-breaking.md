@@ -208,8 +208,8 @@ index and their versions do not change: they have never said the size of the pie
 | The word for lumps | The script runs | `"into" of ka.matter is "lumps": leave it out, and the pieces are lumps` |
 | `into` alone | The script runs | `the matter "timber" has "into" and no "pieces": it is broken only once their size is said` |
 | A grain of 0, 0, 0, once `:grain` is there | The script runs | `the way goes nowhere: its three numbers are 0` |
-| Splinters too large | [Not broken](pieces.md#what-is-not-broken) | `splinters of 0.2 m are too large for it, and leave it in one. Write a smaller size, as half of its width or less` |
-| The same, where half of its width is under 0.01 m, the smallest size | Not broken | `splinters of 0.2 m are too large for it, and leave it in one. It is too small for splinters of half of its width: leave "into" out, for lumps` |
+| Splinters too large | [Not broken](pieces.md#what-is-not-broken) | `splinters of 0.2 m are too large for it, and leave it in one. Write a smaller size, as half of its width or a sixteenth of its length, and 0.01 at least` |
+| The same, where splinters of 0.01 m, the smallest size, leave it in one too | Not broken | `splinters of 0.2 m are too large for it, and leave it in one, as the smallest would, of 0.01 m. Leave "into" out, for lumps of half of its longest side or less, or "pieces" too, to keep it whole` |
 | Too many | Not broken | The sentence of today, with the count of what was asked |
 
 - **Splinters leave a shape in one** when it is under one and a half of them across the grain, and under twelve times

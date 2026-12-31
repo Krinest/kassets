@@ -341,7 +341,8 @@ fn an_l_has_no_splinter() {
 #[test]
 fn a_pipe_has_no_splinter() {
     no_splinter(&tube(1.0, 0.8), 0.2);
-    no_splinter(&tube(1.0, 0.8), splinters(0.2));
+    // At 0.2 m, no cell of it has a crumb.
+    no_splinter(&tube(1.0, 0.8), splinters(0.1));
 }
 
 #[test]
@@ -356,7 +357,7 @@ fn a_wall_with_a_window_has_no_splinter() {
 fn a_thin_pipe_is_still_broken() {
     let pipe = tube(1.0, 0.99);
     no_splinter(&pipe, 0.2);
-    no_splinter(&pipe, splinters(0.2));
+    no_splinter(&pipe, splinters(0.1));
     let count = broken(&pipe, 0.2, 1).pieces.len();
     assert!(count > 60, "{count}");
 }
@@ -1034,8 +1035,8 @@ fn other_splinters_have_another_number() {
         .collect();
     assert_eq!(
         now, "45a5b22ab2bfc35bc1af7a0d38cf96a25872d4ecb978bca30ce7ceea0e84400b",
-        "the splinters are others: unless LONG alone changed, WAY goes up in solids/broken/mod.rs, then this \
-         number is written"
+        "the splinters are others: unless LONG alone changed, the word that broken_from adds for them changes in \
+         solids/broken/mod.rs, then this number is written"
     );
 }
 

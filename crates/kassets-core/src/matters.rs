@@ -120,7 +120,7 @@ pub enum NotBroken {
     Whole(f64),
     /// Splinters of this size, in metres, leave it in one.
     Splinters(f64),
-    /// The same, where those of half of its width would be smaller than [`SMALLEST_PIECE`].
+    /// The same, and so would those of [`SMALLEST_PIECE`].
     Thin(f64),
     /// It is larger than these pieces, that its matter asks for, and all that would come off it is too small to be
     /// one. Known once it is broken.
@@ -133,12 +133,15 @@ pub(crate) type SameSize = (Option<Form>, bool, u64);
 impl NotBroken {
     /// For a shape that [`Solid::stays_whole`] says of these pieces.
     pub fn too_large(shape: &Solid, pieces: Pieces) -> Self {
-        match pieces.into {
-            None => Self::Whole(pieces.size),
-            Some(Form::Splinters) if shape.width() / 2.0 < SMALLEST_PIECE => {
-                Self::Thin(pieces.size)
-            }
-            Some(Form::Splinters) => Self::Splinters(pieces.size),
+        let Pieces { size, into } = pieces;
+        let least = Pieces {
+            size: SMALLEST_PIECE,
+            into,
+        };
+        match into {
+            None => Self::Whole(size),
+            Some(Form::Splinters) if shape.stays_whole(least) => Self::Thin(size),
+            Some(Form::Splinters) => Self::Splinters(size),
         }
     }
 
@@ -179,12 +182,13 @@ impl fmt::Display for NotBroken {
             Self::Splinters(size) => write!(
                 f,
                 "splinters of {size} m are too large for it, and leave it in one. Write a smaller size, as half of \
-                 its width or less"
+                 its width or a sixteenth of its length, and {SMALLEST_PIECE} at least"
             ),
             Self::Thin(size) => write!(
                 f,
-                "splinters of {size} m are too large for it, and leave it in one. It is too small for splinters of \
-                 half of its width: leave \"into\" out, for lumps"
+                "splinters of {size} m are too large for it, and leave it in one, as the smallest would, of \
+                 {SMALLEST_PIECE} m. Leave \"into\" out, for lumps of half of its longest side or less, or \
+                 \"pieces\" too, to keep it whole"
             ),
             Self::Joined(Pieces { size, into }) => {
                 let pieces = match into {

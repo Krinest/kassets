@@ -2313,8 +2313,8 @@ return ka.model({ version = 1, make = function()
 end })
 ";
     workshop.put("fence.kasset", fence);
-    // Nothing is broken for it. Splinters and lumps of one size are two sentences, and so is what is too thin for
-    // the half of its width to be asked for.
+    // Nothing is broken for it. Splinters and lumps of one size are two sentences, and so is what the
+    // smallest splinters would leave whole too.
     let checked = workshop.says(&["validate", "fence.kasset", "--json"]);
     let findings = checked["models"][0]["findings"].as_array().unwrap();
     let whole = findings.iter().filter(|it| it["kind"] == "cannot_break");
@@ -2325,10 +2325,11 @@ end })
         panic!("{findings:#?}");
     };
     let why = "splinters of 0.2 m are too large for it, and leave it in one. Write a smaller size, as half of \
-               its width or less";
+               its width or a sixteenth of its length, and 0.01 at least";
     assert!(wood.contains(why), "{wood}");
-    let why = "splinters of 0.2 m are too large for it, and leave it in one. It is too small for splinters of half \
-               of its width: leave \"into\" out, for lumps";
+    let why = "splinters of 0.2 m are too large for it, and leave it in one, as the smallest would, of 0.01 m. \
+               Leave \"into\" out, for lumps of half of its longest side or less, or \"pieces\" too, to keep it \
+               whole";
     assert!(thin.contains(why), "{thin}");
     assert_eq!((twice, alone, once), (&json!(2), &json!(1), &json!(1)));
     assert!(stone.contains("pieces of 0.2 m are too large"), "{stone}");

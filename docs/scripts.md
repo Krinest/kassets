@@ -636,11 +636,15 @@ return ka.part("wall", { body, sign }, { matter = concrete })
   `pieces`, a matter is a name only, and `into`, `inside` or `seed` is then an error: it would do nothing.
 - **`into = "splinters"` breaks it as wood**, in pieces that are long along the grain, with ends that are aslant:
   `ka.matter("timber", { pieces = 0.04, into = "splinters", inside = raw })`. `pieces` is then the width of a splinter,
-  which is about 8 times as long. Without `into`, they are lumps, as those of concrete.
+  which is about 8 times as long. A shape that is under 12 times `pieces` long is not broken across: its splinters go
+  from one end to the other. Write a smaller size for it. Without `into`, they are lumps, as those of concrete.
 - **The grain is of the shape: the longest side as it was made**, before it was moved or turned. So a board that is
   turned keeps it, and one matter is for all the boards of a crate. Of sides that differ by less than a hundredth, X is
   taken before Y, before Z. `:lay`, which turns a picture, says nothing of it. [What `:cut` and `:warp` make of
   it](ways-of-breaking.md#the-grain-is-of-the-shape).
+- **Not all wood is for splinters.** Plywood would fall in planks, and the grain of a stump that is wider than high lies
+  down: leave `into` out for both. For a pole or a leg, write half of its width, or it breaks in lengths of its whole
+  thickness. Make a door of a part for each board, or its splinters go across the joints.
 - **What a part holds has its matter**, unless it says its own. A point and a volume have none.
 - **Nothing says that a part has none.** To keep one whole in a part that is broken, give it the matter without `pieces`,
   `ka.matter("concrete")`: it is still concrete for the game.
@@ -648,16 +652,16 @@ return ka.part("wall", { body, sign }, { matter = concrete })
   placed, so what places it cannot change what it is made of. Say it in the script of that model. `matter` given to
   `:make` is an error that says so, and a matter with `pieces` on a part that holds nothing but such models is a warning.
 - **Pieces that are too large leave a part in one**, as those of 3 m do of a wall of 2 m: it is a warning, as nothing of it
-  can come off. Half of its longest side or less gives several, and for splinters half of its width. That is under 0.01 for a
-  part that is not 2 cm wide, as a peg: leave `into` out, for lumps. A crumb is
+  can come off. Half of its longest side or less gives several; for splinters, half of its width or a sixteenth of its
+  length. A part under 1.5 cm wide and 12 cm long is too small for any splinter: leave `into` out, for lumps. A crumb is
   no piece, so a thin pole on a disc may stay in one all the same: the build says it, and `ka validate`, which breaks
   nothing, does not.
 - It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. `id` is the name it
   had, once it is renamed, as for a material. One name has one `id`, and one `id` has one name, or it is an error with the
   line of the first.
 - **How it breaks is of each call.** `pieces`, `into`, `inside` and `seed` may differ from one
-  `ka.matter("concrete", …)` to another: it is one matter for the game. So a wall whose `seed` or `pieces` is a setting is placed twice in a
-  street, and each breaks in its own way.
+  `ka.matter("concrete", …)` to another: it is one matter for the game. So a wall whose `seed` or `pieces` is a setting
+  is placed twice in a street, and each breaks in its own way.
 - **It changes nothing else**: neither a shape, a picture, [a key](assemblies.md#the-key), nor an export of one model. A
   [movement](movements.md) does not change it.
 - `ka inspect` says the matter of each part.

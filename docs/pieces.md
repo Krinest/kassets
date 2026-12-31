@@ -79,11 +79,15 @@ One for each part that is broken, in the order of the nodes. `id` is that of its
 the root. Its pieces and its contacts follow each other.
 
 **Made from** is a SHA-256 of what the pieces come from: the shape and where it is in its part, the size of the pieces,
-the number of chance, and how Kassets breaks a shape. [What it breaks into](scripts.md#what-a-part-is-made-of), the axis
-of the grain and how long a splinter is are of it only when a matter says `into`: the number of a part in lumps is what it was before there was
-such a word. While it is the same, so are the pieces and the contacts, in the
-same order. It goes to the last bit, as the pieces do: a width of `0.15` and one of `0.05 + 2 * 0.05` are two. It says nothing of the materials: a wall that is painted again keeps it. It is that of a script that says the
-same, on any machine.
+the number of chance, and how Kassets breaks a shape. When a matter says
+[`into`](scripts.md#what-a-part-is-made-of), three more things count: that word, the axis of the grain, and how long a
+splinter is. The number of a part in lumps has none of them, and is what it was before there was such a word. While the
+number is the same, so are the pieces and the contacts, in the same order. It goes to the last bit, as the pieces do: a
+width of `0.15` and one of `0.05 + 2 * 0.05` are two. It says nothing of the materials: a wall that is painted again
+keeps it. It is that of a script that says the same, on any machine.
+
+**Nothing says whether a part is in lumps or in splinters.** The matter is what a game goes by: give two names to what
+it treats in two ways. The length of a piece is that of its envelope.
 
 ### Pieces
 
