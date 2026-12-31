@@ -648,7 +648,8 @@ return ka.part("wall", { body, sign }, { matter = concrete })
   placed, so what places it cannot change what it is made of. Say it in the script of that model. `matter` given to
   `:make` is an error that says so, and a matter with `pieces` on a part that holds nothing but such models is a warning.
 - **Pieces that are too large leave a part in one**, as those of 3 m do of a wall of 2 m: it is a warning, as nothing of it
-  can come off. Half of its longest side or less gives several, and for splinters half of its width. A crumb is
+  can come off. Half of its longest side or less gives several, and for splinters half of its width. That is under 0.01 for a
+  part that is not 2 cm wide, as a peg: leave `into` out, for lumps. A crumb is
   no piece, so a thin pole on a disc may stay in one all the same: the build says it, and `ka validate`, which breaks
   nothing, does not.
 - It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. `id` is the name it

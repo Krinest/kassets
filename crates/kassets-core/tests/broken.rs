@@ -37,9 +37,10 @@ fn inside(piece: &Piece) -> Surface {
         .unwrap_or_default()
 }
 
-fn broken(solid: &Solid, size: f64, seed: u64) -> Broken {
-    let broken = solid.broken(size, seed, INSIDE, &mut Budget::default());
-    broken.unwrap_or_else(|refusal| panic!("{size} {seed}: {refusal}"))
+fn broken(solid: &Solid, pieces: impl Into<Pieces>, seed: u64) -> Broken {
+    let pieces = pieces.into();
+    let broken = solid.broken(pieces, seed, INSIDE, &mut Budget::default());
+    broken.unwrap_or_else(|refusal| panic!("{pieces:?} {seed}: {refusal}"))
 }
 
 fn triangles(surface: &Surface) -> impl Iterator<Item = [Vec3; 3]> + '_ {
@@ -288,12 +289,12 @@ fn a_cell_in_two_bits_makes_two_pieces() {
 
 /// Pieces that are none of them a crumb, by six numbers of chance, and are still pieces: closed, the whole
 /// side by side, and each contact on both its pieces.
-fn no_splinter(solid: &Solid, size: f64) {
+fn no_splinter(solid: &Solid, asked: impl Into<Pieces> + Copy) {
     let whole = seen(solid);
     let near = 2e-5 * area(triangles(&whole));
     let all = volume(&whole).0;
     for seed in 0..6 {
-        let Broken { pieces, contacts } = broken(solid, size, seed);
+        let Broken { pieces, contacts } = broken(solid, asked, seed);
         let volumes: Vec<f64> = pieces
             .iter()
             .enumerate()
@@ -328,21 +329,25 @@ fn no_splinter(solid: &Solid, size: f64) {
 #[test]
 fn a_chimney_has_no_splinter() {
     no_splinter(&chimney(), 0.2);
+    no_splinter(&chimney(), splinters(0.2));
 }
 
 #[test]
 fn an_l_has_no_splinter() {
     no_splinter(&corner_wall(), 0.2);
+    no_splinter(&corner_wall(), splinters(0.2));
 }
 
 #[test]
 fn a_pipe_has_no_splinter() {
     no_splinter(&tube(1.0, 0.8), 0.2);
+    no_splinter(&tube(1.0, 0.8), splinters(0.2));
 }
 
 #[test]
 fn a_wall_with_a_window_has_no_splinter() {
     no_splinter(&wall_with_a_window(), 0.25);
+    no_splinter(&wall_with_a_window(), splinters(0.25));
 }
 
 /// What is small is told from what the cells hold, not from their squares: no bit of this pipe has a
@@ -351,6 +356,7 @@ fn a_wall_with_a_window_has_no_splinter() {
 fn a_thin_pipe_is_still_broken() {
     let pipe = tube(1.0, 0.99);
     no_splinter(&pipe, 0.2);
+    no_splinter(&pipe, splinters(0.2));
     let count = broken(&pipe, 0.2, 1).pieces.len();
     assert!(count > 60, "{count}");
 }
@@ -514,9 +520,12 @@ fn a_last_bit_that_breaks_otherwise_changes_the_number() {
 
 #[test]
 fn an_envelope_holds_its_piece() {
-    for (what, solid, size) in each() {
-        for (index, piece) in broken(&solid, size, 2).pieces.iter().enumerate() {
-            let what = format!("{what} {index}");
+    let ways = each().into_iter().flat_map(|(what, solid, size)| {
+        [Pieces::from(size), splinters(size)].map(|asked| (what, solid.clone(), asked))
+    });
+    for (what, solid, asked) in ways {
+        for (index, piece) in broken(&solid, asked, 2).pieces.iter().enumerate() {
+            let what = format!("{what} {asked:?} {index}");
             let envelope = &piece.envelope;
             assert_eq!(open_sides(envelope), 0, "{what}");
             let corners: HashSet<Place> = envelope.positions.iter().copied().map(name).collect();
@@ -802,8 +811,7 @@ fn splinters(size: f64) -> Pieces {
 }
 
 fn in_splinters(solid: &Solid, size: f64, seed: u64) -> Broken {
-    let broken = solid.broken(splinters(size), seed, INSIDE, &mut Budget::default());
-    broken.unwrap_or_else(|refusal| panic!("{size} {seed}: {refusal}"))
+    broken(solid, splinters(size), seed)
 }
 
 fn board(sides: [f64; 3]) -> Solid {
@@ -1000,6 +1008,35 @@ fn what_it_breaks_into_changes_what_it_was_made_from() {
         plank.broken_from(splinters(0.05), 2),
     ]);
     assert_eq!(numbers.len(), 4);
+}
+
+/// The same as `other_pieces_have_another_number`, for splinters: how much a length counts along the grain is told
+/// from their pieces.
+#[test]
+fn other_splinters_have_another_number() {
+    let mut hash = Sha256::new();
+    for (_, solid, size) in each() {
+        hash.update(solid.broken_from(splinters(size), 1));
+        let broken = in_splinters(&solid, size, 1);
+        for piece in &broken.pieces {
+            for place in triangles(&seen(&piece.shape)).flatten() {
+                hash.update(name(place).map(u32::to_le_bytes).as_flattened());
+            }
+        }
+        for contact in &broken.contacts {
+            hash.update(contact.pieces.map(u32::to_le_bytes).as_flattened());
+        }
+    }
+    let now: String = hash
+        .finalize()
+        .iter()
+        .map(|it| format!("{it:02x}"))
+        .collect();
+    assert_eq!(
+        now, "0000000000000000000000000000000000000000000000000000000000000000",
+        "the splinters are others: unless LONG alone changed, WAY goes up in solids/broken/mod.rs, then this \
+         number is written"
+    );
 }
 
 #[test]

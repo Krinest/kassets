@@ -43,13 +43,12 @@ use crate::glb::WriteError;
 use crate::glb::pictures::Images;
 use crate::layout::Signs;
 use crate::made_of::{MadeOf, PartKind, Source, encoded_path, own_identity, path_from};
-use crate::matters::NotBroken;
+use crate::matters::{NotBroken, SameSize};
 use crate::model::{Material, Mesh, Part, Volume, Volumes};
 use crate::motions::{Clip, Noted, Place as Placed, Track};
 use crate::own_file::refusal;
 use crate::report::quoted;
 use crate::scripts::is_script;
-use crate::solids::Form;
 use crate::{Limits, Model, fbx, project};
 
 /// What the identity of a configuration ends with when its shapes are those of a mirror. No other key has
@@ -1445,7 +1444,7 @@ fn to_break<'a>(
     let made_of = ran.made_of;
     let (mut breaking, mut refused) = (Vec::new(), Vec::new());
     // By the size of the pieces that are too large: the first of the parts that they leave whole, and how many.
-    let mut whole_ones: BTreeMap<(Option<Form>, u64), (String, usize)> = BTreeMap::new();
+    let mut whole_ones: BTreeMap<SameSize, (String, usize)> = BTreeMap::new();
     if !ran.destruction {
         return (breaking, refused);
     }

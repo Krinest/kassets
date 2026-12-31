@@ -18,8 +18,8 @@ pub(super) const MOST: u32 = 2_000;
 /// then twice that apart at least, and each cell holds a ball around its point that has that for its
 /// radius: none is a sliver. Nearer to a half, the squares of the grid would be seen.
 const EDGE: f64 = 0.2;
-/// How far around the shape its box is taken, as a share of its longest side: nothing of the shape is on
-/// the box.
+/// How far around the shape its box is taken, as a share of its longest side, as the cells count both: nothing of
+/// the shape is on the box, and a cell goes no farther across the grain than it has to.
 const AROUND: f64 = 0.01;
 /// The sides of the box stand for cells beyond them: this one and the five after it, two for each axis.
 const BOX: u32 = u32::MAX - 5;
@@ -124,7 +124,7 @@ impl Cells {
                 }
             }
         }
-        let more = DVec3::splat((high - low).max_element() * AROUND);
+        let more = DVec3::splat(((high - low) * shares).max_element() * AROUND) / shares;
         let mut cells = Self {
             points,
             counts,
@@ -411,6 +411,7 @@ pub(super) fn whole(seed: u64, key: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Form;
     use super::*;
 
     #[test]
@@ -420,23 +421,53 @@ mod tests {
         assert_eq!(chance(0, ""), 0.602_159_450_428_569_6);
     }
 
+    /// Splinters of a size, across the grain.
+    fn splinters(size: f64) -> Pieces {
+        let into = Some(Form::Splinters);
+        Pieces { size, into }
+    }
+
+    /// A box that is wide across the grain has cells that go far out of the shape: many more planes are tried.
+    #[test]
+    fn the_box_around_goes_by_what_a_length_counts() {
+        let sides = DVec3::new(4.0, 0.2, 0.03);
+        for (pieces, wanted) in [
+            (Pieces::from(0.1), DVec3::splat(0.04)),
+            (splinters(0.1), DVec3::new(0.04, 0.005, 0.005)),
+        ] {
+            let grid = Grid::new(DVec3::ZERO, sides, pieces);
+            let cells = Cells::new(&grid, 1, 0, &|| true).expect("cells that fit");
+            let [low, high] = cells.within;
+            assert!(low.distance(-wanted) < 1e-12, "{pieces:?}: {low}");
+            assert!(high.distance(sides + wanted) < 1e-12, "{pieces:?}: {high}");
+        }
+    }
+
     #[test]
     fn a_cell_has_all_its_neighbours() {
-        // Flat on an axis, long on another: the squares are not cubes.
-        let grid = Grid::new(DVec3::ZERO, DVec3::new(2.0, 1.4, 0.4), 0.25);
-        for seed in 0..4 {
-            let cells = Cells::new(&grid, seed, 0, &|| true).expect("cells that fit");
-            for cell in 0..cells.count() {
-                let cut = |facets: Vec<Facet>, other| cells.cut(cell, other, facets);
-                let mut others = (0..cells.count()).filter(|&other| other != cell);
-                let all = others.try_fold(cells.whole(cell), cut);
-                let known = |facets: &[Facet]| {
-                    let mut to: Vec<u32> = facets.iter().map(|facet| facet.to).collect();
-                    to.sort_unstable();
-                    to
-                };
-                let all = known(&all.expect("one ring"));
-                assert_eq!(known(&cells.facets[cell as usize]), all, "{seed} {cell}");
+        // Flat on an axis, long on another: the squares are not cubes. In splinters, they are long, and so they
+        // are in a rod, where the ring after the first one has neighbours too.
+        for (sides, pieces) in [
+            (DVec3::new(2.0, 1.4, 0.4), Pieces::from(0.25)),
+            (DVec3::new(2.0, 1.4, 0.4), splinters(0.1)),
+            (DVec3::new(4.0, 0.149, 0.149), splinters(0.1)),
+        ] {
+            let grid = Grid::new(DVec3::ZERO, sides, pieces);
+            for seed in 0..4 {
+                let cells = Cells::new(&grid, seed, 0, &|| true).expect("cells that fit");
+                for cell in 0..cells.count() {
+                    let cut = |facets: Vec<Facet>, other| cells.cut(cell, other, facets);
+                    let mut others = (0..cells.count()).filter(|&other| other != cell);
+                    let all = others.try_fold(cells.whole(cell), cut);
+                    let known = |facets: &[Facet]| {
+                        let mut to: Vec<u32> = facets.iter().map(|facet| facet.to).collect();
+                        to.sort_unstable();
+                        to
+                    };
+                    let all = known(&all.expect("one ring"));
+                    let found = known(&cells.facets[cell as usize]);
+                    assert_eq!(found, all, "{pieces:?} {seed} {cell}");
+                }
             }
         }
     }

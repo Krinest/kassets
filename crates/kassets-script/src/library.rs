@@ -831,8 +831,10 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     desk.bench.keep(ONE)?;
     let pieces = call.maybe("pieces");
     let into = match call.text("into") {
+        None => None,
         Some("splinters") => Some(Form::Splinters),
-        _ => None,
+        // A word of the option that is not here would give lumps, and nobody would be told.
+        Some(_) => return Err(lost()),
     };
     let inside = held::<Paint>(&call.value("inside"));
     let seed = call.maybe("seed");

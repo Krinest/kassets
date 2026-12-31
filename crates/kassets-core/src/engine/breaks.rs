@@ -70,8 +70,8 @@ impl Break {
         let broken = shape.broken_while(pieces, self.seed, INSIDE, budget, go_on)?;
         if broken.pieces.len() == 1 {
             let why = match shape.stays_whole(pieces) {
-                true => NotBroken::too_large(pieces),
-                false => NotBroken::Joined(size),
+                true => NotBroken::too_large(shape, pieces),
+                false => NotBroken::Joined(pieces),
             };
             return Err(Refusal {
                 what: why.to_string(),
@@ -521,11 +521,16 @@ mod tests {
 
     use super::*;
     use crate::model::Part;
-    use crate::solids::{Detail, cuboid};
+    use crate::solids::{Detail, cuboid, turned};
 
     /// A cube of a metre, in pieces of this size.
     fn cube(size: f64) -> Break {
         let shape = cuboid([1.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+        broken_into(shape, size.into())
+    }
+
+    fn broken_into(shape: Solid, pieces: Pieces) -> Break {
+        let Pieces { size, into } = pieces;
         Break {
             breakable: Arc::new(Breakable {
                 shape: shape.clone(),
@@ -533,10 +538,10 @@ mod tests {
                 paint: None,
                 inside: None,
             }),
-            from: shape.broken_from(size, 1),
+            from: shape.broken_from(pieces, 1),
             shape,
             size,
-            into: None,
+            into,
             seed: 1,
         }
     }
@@ -639,6 +644,36 @@ mod tests {
             panic!("it is broken");
         };
         assert!(!why.over_budget && why.what.starts_with("pieces of 3 m are too large"));
+    }
+
+    /// A long pole on a disc: in two cells along it, one of which has some of the pole alone.
+    #[test]
+    fn what_stays_in_one_says_what_it_was_asked() {
+        let line = [
+            [0.0, 0.0, 0.0],
+            [0.2, 0.0, 0.0],
+            [0.2, 0.3, 0.0],
+            [0.005, 0.3, 0.0],
+            [0.005, 9.0, 0.0],
+            [0.0, 9.0, 0.0],
+        ];
+        let pole = turned(&line, Some(8.0), Detail::Fine, &mut Budget::default()).unwrap();
+        for (into, size, says) in [
+            (None, 5.0, "in pieces of 5 m, what would come off"),
+            (
+                Some(Form::Splinters),
+                0.5,
+                "in splinters of 0.5 m, what would come off",
+            ),
+        ] {
+            let asked = Pieces { size, into };
+            assert!(!pole.stays_whole(asked), "{asked:?}");
+            let one = broken_into(pole.clone(), asked);
+            let Err(Unbroken::Alone(why)) = Together::default().pieces(&one, &|| true) else {
+                panic!("it is broken: {asked:?}");
+            };
+            assert!(why.what.starts_with(says), "{}", why.what);
+        }
     }
 
     #[test]

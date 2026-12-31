@@ -48,8 +48,9 @@ const SPLINTER: f64 = 0.05;
 const ONE_FACE: f32 = 5.0;
 
 /// How many times as long as it is wide a splinter is, about. **It is judged on a render before it ships.**
-/// Another one gives other splinters, and what they were made from does not say it: once it has shipped,
-/// [`WAY`] goes up with it.
+/// Another one gives other splinters, and by itself another [`Solid::broken_from`]. What is left to do by hand is
+/// the documents that say it, and the tests that count splinters. Another rule than this number and the axis of the
+/// grain, in [`Pieces::shares`], is not read there: once splinters have shipped, [`WAY`] goes up with it.
 const LONG: f64 = 8.0;
 /// The sides of a box that are shorter than its longest by less than this share of it are as long.
 const AS_LONG: f64 = 0.01;
@@ -293,6 +294,15 @@ impl Solid {
         places.fold(around, |[low, high], p| [low.min(p), high.max(p)])
     }
 
+    /// How wide it is across the grain that splinters go along, as it was made: the longest of the two other sides
+    /// of its box.
+    pub fn width(&self) -> f64 {
+        let [low, high] = self.ends();
+        let mut sides = high - low;
+        sides[grain_of(sides)] = 0.0;
+        sides.max_element()
+    }
+
     /// What the pieces of [`Self::broken`] are made from, in a number: two that have one have the same pieces,
     /// at the same places and in the same order. It goes by what the breaking reads, to the last bit: how many
     /// squares a side is cut in may hang on it. It says nothing of what the faces look like, and breaks
@@ -318,6 +328,7 @@ impl Solid {
             let [low, high] = self.ends();
             hash.update("splinters");
             hash.update([grain_of(high - low) as u8]);
+            hash.update(LONG.to_le_bytes());
         }
         let mut number = [0; 32];
         number.copy_from_slice(&hash.finalize());

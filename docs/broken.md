@@ -5,8 +5,9 @@ the pieces: how they are written there is in [`pieces.md`](pieces.md). `ka inspe
 before there is a build, `ka render --broken` [draws them](cli.md#a-model-in-its-pieces), and the window
 [shows them](window.md#what-a-model-breaks-into), drawn apart by hand. In Rust, it is `Solid::broken`, in `kassets-core`.
 
-A closed shape is broken into pieces before a game runs: a wall, a size for the pieces, a number of chance. The same
-three give the same pieces, to the last bit, in the same order. They are lumps, or [splinters](#in-splinters).
+A closed shape is broken into pieces before a game runs: a wall, a size for the pieces, what they are, a number
+of chance. The same four give the same pieces, to the last bit, in the same order. They are lumps, or
+[splinters](#in-splinters).
 
 ## What a piece is
 

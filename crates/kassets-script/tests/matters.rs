@@ -407,6 +407,10 @@ fn a_matter_says_what_it_breaks_into() {
             "\"into\" of ka.matter is \"splinter\": \"splinters\"?",
         ),
         (
+            "pieces = 0.05, into = 'lumps'",
+            "\"into\" of ka.matter is \"lumps\": leave it out, and the pieces are lumps",
+        ),
+        (
             "pieces = 0.05, into = 'shards'",
             "\"into\" of ka.matter is \"shards\": there are \"splinters\"",
         ),
@@ -431,6 +435,9 @@ fn splinters_as_large_as_a_part_leave_it_whole() {
     for (shape, wanted) in [
         ("ka.box(2, 0.2, 0.03)", whole),
         ("ka.box(2, 0.2, 0.03):turn('z', 37)", whole),
+        // Half of its width is the smallest size, then less.
+        ("ka.box(0.11, 0.02, 0.02)", whole),
+        ("ka.box(0.11, 0.012, 0.012)", Some(NotBroken::Thin(0.2))),
         // Two across, then two along.
         ("ka.box(2, 0.4, 0.03)", None),
         ("ka.box(2.5, 0.2, 0.03)", None),

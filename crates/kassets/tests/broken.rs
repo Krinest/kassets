@@ -2307,32 +2307,40 @@ return ka.model({ version = 1, make = function()
 		ka.part('beam', { ka.box(2, 0.4, 0.03) }),
 		ka.part('east', { ka.box(2, 0.2, 0.03) }):move(0, 1, 0),
 		ka.part('west', { ka.box(2, 0.2, 0.03) }):move(0, 2, 0),
+		ka.part('peg', { ka.box(0.11, 0.012, 0.012) }):move(0, 3, 0),
 		ka.part('cap', { ka.box(0.1, 0.1, 0.1) }, { matter = ka.matter('stone', { pieces = 0.2 }) }),
 	}, { matter = ka.matter('timber', { pieces = 0.2, into = 'splinters' }) })
 end })
 ";
     workshop.put("fence.kasset", fence);
-    // Nothing is broken for it. Splinters and lumps of one size are two sentences.
+    // Nothing is broken for it. Splinters and lumps of one size are two sentences, and so is what is too thin for
+    // the half of its width to be asked for.
     let checked = workshop.says(&["validate", "fence.kasset", "--json"]);
     let findings = checked["models"][0]["findings"].as_array().unwrap();
     let whole = findings.iter().filter(|it| it["kind"] == "cannot_break");
     let whole: Vec<(&str, &Value)> = whole
         .map(|it| (it["message"].as_str().unwrap(), &it["count"]))
         .collect();
-    let [(wood, twice), (stone, once)] = whole[..] else {
+    let [(wood, twice), (thin, alone), (stone, once)] = whole[..] else {
         panic!("{findings:#?}");
     };
     let why = "splinters of 0.2 m are too large for it, and leave it in one. Write a smaller size, as half of \
                its width or less";
     assert!(wood.contains(why), "{wood}");
-    assert_eq!((twice, once), (&json!(2), &json!(1)));
+    let why = "splinters of 0.2 m are too large for it, and leave it in one. It is too small for splinters of half \
+               of its width: leave \"into\" out, for lumps";
+    assert!(thin.contains(why), "{thin}");
+    assert_eq!((twice, alone, once), (&json!(2), &json!(1), &json!(1)));
     assert!(stone.contains("pieces of 0.2 m are too large"), "{stone}");
 
     let said = workshop.builds("fence.kasset");
     let lost = sentences(&said["lost"]);
-    assert_eq!(lost.len(), 2, "{lost:?}");
+    assert_eq!(lost.len(), 3, "{lost:?}");
     let described = workshop.json("outputs/fence.json");
-    assert_eq!(described["not_broken"], json!(["east", "west", "cap"]));
+    assert_eq!(
+        described["not_broken"],
+        json!(["east", "west", "peg", "cap"])
+    );
     let parts = workshop.pieces("outputs/fence.json").parts.into_iter();
     assert_eq!(parts.map(|it| it.id).collect::<Vec<_>>(), ["beam"]);
 }

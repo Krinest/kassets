@@ -329,7 +329,7 @@ impl Assembly<'_> {
             [shape] => {
                 let pieces = matter.and_then(|at| self.matters[at].breaks_into())?;
                 let is_whole = shape.solid.stays_whole(pieces);
-                is_whole.then(|| NotBroken::too_large(pieces))
+                is_whole.then(|| NotBroken::too_large(&shape.solid, pieces))
             }
             _ => Some(NotBroken::Shapes(shapes.len())),
         }

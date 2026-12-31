@@ -14,6 +14,10 @@ use crate::project::{self, Modules};
 use crate::report::{Finding, FindingKind};
 use crate::solids::{Form, Pieces, Solid};
 
+/// The smallest size of the pieces that a matter may ask for, in metres: under a centimetre, they are dust, that a
+/// game draws otherwise.
+pub const SMALLEST_PIECE: f64 = 0.01;
+
 /// What a part is made of. It is no material: that one is how a surface looks. Its name and its `id` are what
 /// a game knows, and go together. How it is broken is of each call: a wall may be large and another one small.
 #[derive(Clone, Debug, PartialEq)]
@@ -116,25 +120,35 @@ pub enum NotBroken {
     Whole(f64),
     /// Splinters of this size, in metres, leave it in one.
     Splinters(f64),
-    /// It is larger than the pieces that its matter asks for, and all that would come off it is too small to be
+    /// The same, where those of half of its width would be smaller than [`SMALLEST_PIECE`].
+    Thin(f64),
+    /// It is larger than these pieces, that its matter asks for, and all that would come off it is too small to be
     /// one. Known once it is broken.
-    Joined(f64),
+    Joined(Pieces),
 }
 
+/// See [`NotBroken::same_size`].
+pub(crate) type SameSize = (Option<Form>, bool, u64);
+
 impl NotBroken {
-    /// For what [`Solid::stays_whole`] says of these pieces.
-    pub fn too_large(pieces: Pieces) -> Self {
+    /// For a shape that [`Solid::stays_whole`] says of these pieces.
+    pub fn too_large(shape: &Solid, pieces: Pieces) -> Self {
         match pieces.into {
             None => Self::Whole(pieces.size),
+            Some(Form::Splinters) if shape.width() / 2.0 < SMALLEST_PIECE => {
+                Self::Thin(pieces.size)
+            }
             Some(Form::Splinters) => Self::Splinters(pieces.size),
         }
     }
 
-    /// What the parts have in common that one size leaves in one: they are said once. None for another reason.
-    pub(crate) fn same_size(self) -> Option<(Option<Form>, u64)> {
+    /// What the parts have in common that one size leaves in one, and whether they are thin: they are said once.
+    /// None for another reason.
+    pub(crate) fn same_size(self) -> Option<SameSize> {
         match self {
-            Self::Whole(size) => Some((None, size.to_bits())),
-            Self::Splinters(size) => Some((Some(Form::Splinters), size.to_bits())),
+            Self::Whole(size) => Some((None, false, size.to_bits())),
+            Self::Splinters(size) => Some((Some(Form::Splinters), false, size.to_bits())),
+            Self::Thin(size) => Some((Some(Form::Splinters), true, size.to_bits())),
             _ => None,
         }
     }
@@ -167,11 +181,22 @@ impl fmt::Display for NotBroken {
                 "splinters of {size} m are too large for it, and leave it in one. Write a smaller size, as half of \
                  its width or less"
             ),
-            Self::Joined(size) => write!(
+            Self::Thin(size) => write!(
                 f,
-                "in pieces of {size} m, what would come off is too small to be a piece, and it stays in one. Write \
-                 a smaller size"
+                "splinters of {size} m are too large for it, and leave it in one. It is too small for splinters of \
+                 half of its width: leave \"into\" out, for lumps"
             ),
+            Self::Joined(Pieces { size, into }) => {
+                let pieces = match into {
+                    None => "pieces",
+                    Some(Form::Splinters) => "splinters",
+                };
+                write!(
+                    f,
+                    "in {pieces} of {size} m, what would come off is too small to be a piece, and it stays in one. \
+                     Write a smaller size"
+                )
+            }
         }
     }
 }
@@ -246,7 +271,7 @@ pub fn not_said(made_of: &MadeOf, root: &Path) -> Option<Finding> {
 fn cannot_be_broken(made_of: &MadeOf, parts: &[PartFacts]) -> Vec<Finding> {
     let mut findings: Vec<Finding> = Vec::new();
     // Hundreds of posts may be too thin for the same pieces: they are said once, at the first.
-    let mut whole: HashMap<(Option<Form>, u64), usize> = HashMap::new();
+    let mut whole: HashMap<SameSize, usize> = HashMap::new();
     for (part, why) in parts.iter().zip(&made_of.not_broken) {
         let Some(why) = *why else {
             continue;

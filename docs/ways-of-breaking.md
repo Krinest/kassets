@@ -1,16 +1,16 @@
 # How each matter breaks
 
-**Accepted, and made in steps. The first one is there: `into = "splinters"`.** The shards of [glass](#glass) and
-`shape:grain` are not made yet: what this page says of them is the plan, [in its order](#in-which-order). [What is
-still open](#open-questions) is at the end.
+**Accepted, and made in steps. The first one is there: `into = "splinters"`.** `shape:grain` is not made yet: what this
+page says of it is the plan, [in its order](#in-which-order). [Glass](#glass) has no word of its own. [What is still
+open](#open-questions) is at the end.
 
 All that is broken [breaks as concrete does](broken.md#how-a-shape-is-broken) when nothing else is said: in lumps, of
-the size that the matter says. A crate of boards in lumps looks like stone, and a pane in lumps like a biscuit. **A
-matter says what it breaks into, with one word more, `into`**: `"splinters"`, long along the grain, or `"shards"`,
-around a star. Without it, the pieces are what they were before the word, to the last bit.
+the size that the matter says. A crate of boards in lumps looks like stone. **A matter says what it breaks into, with
+one word more, `into`**: `"splinters"`, long along the grain. It is a word, and not a yes or no: a third way may come.
+Without it, the pieces are what they were before the word, to the last bit.
 
-Both are the cells of the lumps around other points, or with a length that is counted otherwise. A piece is still convex
-but where the shape is not, a contact is still flat, and [the file](pieces.md#the-file-version-1) does not change.
+They are the cells of the lumps, with a length that is counted otherwise. A piece is still convex but where the shape is
+not, a contact is still flat, and [the file](pieces.md#the-file-version-1) does not change.
 
 Out of it: where a thing is hit, what gives way and when. Kassets has no strength. Sheet metal that bends is out too.
 
@@ -50,12 +50,12 @@ It has 72 splinters: 42 for the floor, 9 for each long side and 6 for each short
 |---|---|---|
 | Not said | The size of a lump, as today | Concrete, stone, plaster, a brick |
 | `"splinters"` | The width of a splinter, across the grain. It is about 8 times as long | Wood |
-| `"shards"`, not made yet | The side of a square of the mean area of a shard | Glass, a tile, a plate |
 
 - **It is of each call**, as [`pieces`, `inside` and `seed`](scripts.md#what-a-part-is-made-of) are: `timber` in splinters
   and `timber` in lumps are one matter for the game. Without `pieces`, it is an error, as `seed` is.
 - **A script that says `pieces = 0.2` gets what it gets today**, whatever the name of its matter: `timber` does not
-  mean splinters by itself, as Kassets reads no meaning in a name. `into = "lumps"` is no word: to say nothing says it.
+  mean splinters by itself, as Kassets reads no meaning in a name. `into = "lumps"` is no word: to say nothing says it,
+  and the error does too.
 
 ### The grain is of the shape
 
@@ -101,7 +101,7 @@ others, by reading. A post that is made along Y and laid with `turn = 90` has it
 
 - **`way = "splinters"`**: in a script, a `way` is three numbers that point somewhere, in `:cut` and in `:sign`. Beside a
   grain, it would be read as its direction.
-- **A number, `long = 8`**: it says wood, and never glass, so a name would come beside it. It may be added later, and
+- **A number, `long = 8`**: it says wood, and no other way, so a name would come beside it. It may be added later, and
   changes nothing of what does not say it.
 - **`pieces` with three numbers**: they would be along the axes of a shape, and a matter is for several shapes.
 - **`grain` in the matter**: each board that is made along another axis would need a matter of its own.
@@ -149,49 +149,15 @@ It is cheaper than lumps as wide. The limits are those of today, 2,000 cells and
 
 ## Glass
 
-**One shard in the thickness.** A pane in lumps has it already, when its thickness is under one and a half times `pieces`.
-Lumps have their points at random in the thickness, so their faces lean a little. `"shards"` has them all half way through
-the shortest side of the box: one in the thickness whatever `pieces` says, and each face straight across.
+**Kassets makes no shards.** Long ones around a star were drawn and compared. A star that is made before the blow is seen
+beside the hole, whole, and says that the blow was elsewhere. Only a star under the blow looks like glass, and only the
+game knows where that is.
 
-**The points are on rings around a middle, the same rays from one ring to the next**, each a little off. Between two of one
-ring the plane goes nearly through the middle: that is a ray. Between two rings it goes across: long shards, that are thin
-near the middle and wide far from it, and a small one in the middle. There are as many rays as bring, inside the box, at
-least as many points as lumps would have, and a ring for each 8 rays.
-
-For a pane of 1 x 1.2 x 0.006 m with `pieces = 0.2`, over 10 numbers of chance: 32 to 44 shards, 78 to 111 contacts and
-572 to 800 triangles, where lumps are 30, 69 and 520.
-
-### The star without the blow
-
-Nobody knows before the game where a pane is hit. **The first crack that is seen where it is hit is drawn by the game**:
-the shards are only what falls. What may be done:
-
-| | |
-|---|---|
-| Long shards at random, without a middle | Never at the wrong place. But each goes another way than its neighbour, which no cells around points give: it is cutting by lines, one after the other, where a side has several neighbours. Another breaking altogether, for less than a star |
-| A star in the middle of each pane, or in a corner of it | The cheapest. Ten windows in a street show the same star. **The two are compared on renders before the shards are written** |
-| **A star by the `seed`, in the middle half of the pane** | **Recommended**, unless that comparison says another place. Each part has [a number of its own](pieces.md): two panes of one model have two stars. One word, one set, and nothing to choose for a game that does not care |
-| Several stars, that a game chooses from | The same, with a `seed` that is a setting: there already |
-| Several sets in one file | A version 2 of the file, for what the line above gives |
-
-**Several sets are a possibility, and not the way a pane is made**: they are several outputs of one model, as [for a
-wall](pieces.md), and nothing is written for them. A pane says
-`ka.matter("glass", { pieces = 0.2, into = "shards", seed = s.star })`, where `star` is a setting from 1 to 4, and a small
-script places the four so that a build has them. On a blow, the game takes one of the outputs: the node is the same, the
-pieces are at the same place, and only one of the four is ever drawn in pieces.
-
-- **The first piece is not said to be the middle of the star.** Its centre is not the point where the rays meet, and
-  that point may be in a hole. The shards are numbered from the middle out, ring after ring, and nothing more is written
-  in the file.
-- **What it gains is modest, and it is to be known**: on that pane, a blow anywhere is 0.46 m from the only star on
-  average, 0.31 m from the nearest of four and 0.25 m from the nearest of eight.
-- A game that wants the star under the blow, always, cuts the pane itself: it is a flat outline, and the game has it.
-
-A bottle has its rays through both sides, and each side has its own shards. A star may have its middle in a hole.
-
-**Toughened glass is only a size**: it falls in crumbs, and crumbs are lumps. On that pane, `pieces = 0.03` without `into`
-makes 1,320 pieces and 25,984 triangles. Just under 0.025 m it is refused, over 2,000 cells: finer grains are for the
-effects of the game.
+- **A pane keeps a matter without `pieces`**, `ka.matter("glass")`: the game knows what it is, and nothing is broken
+  before it runs.
+- **The game cuts the pane where it is hit**: it is a flat outline, and the game has it. [A sample for
+  Unity](https://github.com/Krinest/kassets/issues/653) shows how.
+- Toughened glass falls in crumbs, and crumbs are lumps: `pieces` alone makes them.
 
 ## Bricks, tiles, boards side by side
 
@@ -229,28 +195,28 @@ it](kassets-toml.md#pieces-that-touch-nothing) for the limit `apart`.
 **Nothing new**: the file is in version 1, each table is as it was, and the readers of today read it. The description, the
 index and their versions do not change: they have never said the size of the pieces, and do not say `into`.
 
-- [What a part was made from](pieces.md#parts) counts `into`, and the grain that is used, **only when `into` is said**. So
-  no number that a game noted changes with this version.
+- [What a part was made from](pieces.md#parts) counts `into`, the grain that is used and how long a splinter is, **only
+  when `into` is said**. So no number that a game noted changes with this version.
 - A fixing finds its piece by its place, as for lumps. A splinter holds a ball of a fifth of its square across the grain,
-  as a lump does. The shards near the middle are smaller: a fixing there is more often between two, and it is said.
+  as a lump does.
 
 ## What is refused, and the sentences
 
 | | When | |
 |---|---|---|
 | Another word | The script runs | `"into" of ka.matter is "splinter": "splinters"?` |
+| The word for lumps | The script runs | `"into" of ka.matter is "lumps": leave it out, and the pieces are lumps` |
 | `into` alone | The script runs | `the matter "timber" has "into" and no "pieces": it is broken only once their size is said` |
 | A grain of 0, 0, 0, once `:grain` is there | The script runs | `the way goes nowhere: its three numbers are 0` |
 | Splinters too large | [Not broken](pieces.md#what-is-not-broken) | `splinters of 0.2 m are too large for it, and leave it in one. Write a smaller size, as half of its width or less` |
-| Shards too large, once they are there | Not broken | The sentence of today: a pane that would be one lump stays whole |
+| The same, where half of its width is under 0.01 m, the smallest size | Not broken | `splinters of 0.2 m are too large for it, and leave it in one. It is too small for splinters of half of its width: leave "into" out, for lumps` |
 | Too many | Not broken | The sentence of today, with the count of what was asked |
 
 - **Splinters leave a shape in one** when it is under one and a half of them across the grain, and under twelve times
   `pieces` along it. It is found without breaking, as today, so `ka validate` says it.
-- `"shards"` is another word until it is made: `"into" of ka.matter is "shards": there are "splinters"`.
 - **Not said: a grain on a shape whose matter has no splinters.** It does nothing there. The shape is made before a part
   gives it a matter, and a setting may choose between two.
-- Not refused: splinters on a cube, or shards on a block. They are what was asked, and `ka render --broken` shows them.
+- Not refused: splinters on a cube. They are what was asked, and `ka render --broken` shows them.
 
 ## What is shown
 
@@ -264,52 +230,47 @@ index and their versions do not change: they have never said the size of the pie
 
 1. **`into = "splinters"`, along the longest side: it is there.** Worth a version alone: every crate, door, fence and
    beam, with one word and no new cells.
-2. **`into = "shards"`.** Other points, that are in no grid: their neighbours are looked for in another way.
-3. **`:grain(way)`.** It may follow, and nobody waits for it. It changes nothing of what does not say it. Until then, a
+2. **`:grain(way)`.** It may follow, and nobody waits for it. It changes nothing of what does not say it. Until then, a
    stub or a square panel has the grain that its box says.
 
 ## Where the code goes
 
 | | |
 |---|---|
-| `kassets-core`: `solids/broken/cells.rs` | The heart of it. `Cells` counts its distances by a number for each axis, 1 or 1/8 along the grain: in `plane`, `around` and the squares of `Grid`. Multiplied by 1, a number is the same to the bit. For shards, points without squares: `around` then takes them all, from the nearest, 2,000 at most |
-| `solids/broken/mod.rs` | `way` and `lines` take the way across from `plane`, and no more from two points, which is right only where all axes count alike. `broken_from` adds `into` and the grain when they are said. `WAY` stays 2 |
+| `kassets-core`: `solids/broken/cells.rs` | The heart of it. `Cells` counts its distances by a number for each axis, 1 or 1/8 along the grain: in `plane`, `around` and the squares of `Grid`. Multiplied by 1, a number is the same to the bit |
+| `solids/broken/mod.rs` | `way` and `lines` take the way across from `plane`, and no more from two points, which is right only where all axes count alike. `broken_from` adds `into`, the grain and how long a splinter is when `into` is said. `WAY` stays 2 |
 | A grain that is along no axis | The points are turned to it for the cells alone, and the shape stays where it is |
 | `solids/mod.rs` | `stays_whole`, by the same squares. The grain, in `Made`, beside where the pattern starts |
 | `matters.rs` | `into` in `Matter`, `Way` and `BreakFacts`; a sentence in `NotBroken` |
 | `engine/breaks.rs` | `into` in `Break`. Nothing in `engine/pieces.rs` |
 | `kassets-script`: `api.rs`, `library.rs`, `assemble.rs` | The option, `:grain`, and what is given to `stays_whole` |
-| `broken.md`, `scripts.md`, `cli.md` | What they say of concrete, and of the splinters and the rays that are not made |
+| `broken.md`, `scripts.md`, `cli.md` | What they say of concrete, and of the splinters |
 
 ## The tests
 
 | | What it says |
 |---|---|
 | `other_pieces_have_another_number` | There today. Its number does not change: without `into`, all is the same to the bit |
-| `a_matter_says_what_it_breaks_into` | The words, the two errors, and two ways of one matter that differ by it alone |
+| `a_matter_says_what_it_breaks_into` | The word, the errors, and two ways of one matter that differ by it alone |
 | `a_plank_breaks_along_its_grain` | Its pieces are longer along X than across, and closed; the whole volume is there |
 | `the_ends_of_splinters_are_not_in_one_plane` | Where a plank opens across, over several numbers of chance |
 | `a_turned_plank_has_the_same_splinters` | Turned by 37 degrees, then moved: the same pieces, at another place |
 | `the_longest_side_is_the_grain_and_a_tie_is_x` | A post made along Y; a square panel, and one a thousandth longer along Z |
-| `what_it_breaks_into_changes_what_it_was_made_from` | Lumps, splinters and shards of one shape, size and number are three |
+| `what_it_breaks_into_changes_what_it_was_made_from` | Lumps and splinters of one shape, size and number are two |
+| `other_splinters_have_another_number` | As the first one, for splinters: their number changes with their pieces |
 | `splinters_too_large_leave_a_part_whole` | And it is said by `ka validate`, with nothing broken |
 | `any_shape_breaks_into_splinters` | Holes, corners, round shapes and a mirror: closed pieces, and the whole volume |
 | `a_cut_and_a_warp_have_the_grain_of_what_they_leave` | A board that is cut across, a stub, and a board that is warped once it stands |
-| `a_pane_has_one_shard_in_its_thickness` | Each shard has something of both faces, with `pieces` under the thickness too |
-| `a_seed_moves_the_star` | Never out of the middle half |
-| `a_star_in_a_hole_is_still_broken` | A pane with a hole where its middle falls |
 | `a_grain_that_is_said_is_kept` | Through a move, a turn, a mirror and a cut; as it was said after `:warp` |
 | `the_pattern_and_the_grain_do_not_follow_each_other` | `:lay` changes no piece, and `:grain` no picture |
-| `splinters_are_read_by_the_reader_of_today` | The file of a crate and of a pane, in version 1, each table looked at |
+| `splinters_are_read_by_the_reader_of_today` | The file of a crate, in version 1, each table looked at |
 
 ## Open questions
 
 1. **Is a splinter 8 times as long as it is wide?** Recommended: yes, one number for all, to be judged on a render before
    it ships. At 4 the plank above has 40 pieces, and they look like bricks; at 12 it has three lengths only. After it
    ships, another number gives other pieces, and what games noted of them is lost.
-2. **Is the star in the middle of a pane, or in a corner?** A render of each is compared before the second step is
-   written.
-3. **Do bars that are left across a gap look right when they are straight?** Recommended: one trial with a wall and
+2. **Do bars that are left across a gap look right when they are straight?** Recommended: one trial with a wall and
    three bars. It needs no code, and says whether anything is missed.
-4. **Should `ka validate` say that a matter is in lumps whose name says wood?** Recommended: no. Kassets reads no
+3. **Should `ka validate` say that a matter is in lumps whose name says wood?** Recommended: no. Kassets reads no
    meaning in a name.
