@@ -42,6 +42,9 @@ const LOOKS: [f64; 3] = [1.0 / E, 0.5, FRAC_1_SQRT_2];
 /// Moments closer than this share of the movement are one: what moves between them jumps.
 const CLOSEST: f64 = 1e-5;
 
+/// What two places may differ by in their last bits, and are one.
+const NOISE: f32 = 1e-6;
+
 /// The cosine of a little less than a quarter turn, which is half of what a part may turn between two
 /// moments: less than half a turn, by two degrees.
 const LEAST_COSINE: f32 = 0.017_452_406;
@@ -109,6 +112,7 @@ pub fn note(
         corners: corners(model),
         worst: None,
         kept: 0,
+        placed: placed(rest),
     };
     let mut moments = vec![noting.moment(0.0)?];
     for at in 1..=FIRST {
@@ -116,6 +120,33 @@ pub fn note(
         noting.between(&mut moments, next)?;
     }
     noting.noted(&moments)
+}
+
+/// The pieces that a hand put somewhere, and where the script puts them.
+fn placed(rest: &Made) -> Vec<Placed> {
+    let there = rest.placed.iter();
+    let there = there.filter(|it| it.at.is_some() && it.given.is_some());
+    let there: HashSet<&str> = there.map(|it| it.key.as_str()).collect();
+    if there.is_empty() {
+        return Vec::new();
+    }
+    let parts = 0..rest.stands.parts.len();
+    let placed = parts.filter_map(|part| {
+        let given = given(rest, part)?;
+        let is_there = there.contains(rest.reading.model.part_path(part).as_str());
+        is_there.then_some(Placed {
+            part,
+            given,
+            is_moved: false,
+        })
+    });
+    placed.collect()
+}
+
+/// Where the script puts a piece, whatever a hand did with it. None for a part that is none.
+fn given(made: &Made, part: usize) -> Option<Mat4> {
+    let given = made.stands.parts.get(part)?.given.as_deref()?;
+    Some(given.before.place.matrix())
 }
 
 /// What shows where each part is, in its own space.
@@ -165,6 +196,16 @@ struct Noting<'a, F> {
     worst: Option<(usize, f64)>,
     /// The places that the runs gave, of parts that are not where they are at rest.
     kept: usize,
+    placed: Vec<Placed>,
+}
+
+/// A piece that a hand put somewhere.
+struct Placed {
+    part: usize,
+    /// Where the script puts it, in the model at rest.
+    given: Mat4,
+    /// Whether the script puts it elsewhere at another value of the setting.
+    is_moved: bool,
 }
 
 /// The model at one value of the setting.
@@ -229,6 +270,10 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
                 }
                 moved.push((part, now.local));
             }
+        }
+        for piece in &mut self.placed {
+            let now = given(&made, piece.part);
+            piece.is_moved |= now.is_some_and(|now| !now.abs_diff_eq(piece.given, NOISE));
         }
         self.kept += moved.len();
         if self.kept > MOST_PLACES {
@@ -332,9 +377,18 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             }
             tracks.push(track);
         }
+        // One that still turns there with its script follows it.
+        let is_followed = |part: usize| {
+            let rest = Place::of(&parts[part].local);
+            let mut tracks = tracks.iter().filter(|track| track.part == part);
+            tracks.any(|track| rest.is_none_or(|rest| track.changes(&rest).contains(&true)))
+        };
+        let stays = self.placed.iter().filter(|piece| piece.is_moved);
+        let stays = stays.map(|piece| piece.part);
         Ok(Noted {
             times,
             values: moments.iter().map(|it| it.value).collect(),
+            stays: stays.filter(|part| !is_followed(*part)).collect(),
             tracks,
         })
     }

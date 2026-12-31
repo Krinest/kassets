@@ -291,7 +291,8 @@ fn rank(kind: FindingKind) -> u8 {
         FindingKind::TouchesNothing => 2,
         FindingKind::HoldsNothing => 3,
         FindingKind::FixingLeftOut => 4,
-        _ => 5,
+        FindingKind::OutOfMotion => 5,
+        _ => 6,
     }
 }
 

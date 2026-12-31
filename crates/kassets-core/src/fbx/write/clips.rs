@@ -117,7 +117,8 @@ pub(super) fn animations(
         let is_moved = |it: &Written| it.moved || it.turned || it.sized;
         if !written.iter().any(is_moved) {
             made.lost.push(format!(
-                "the movement {name} moves nothing that is written: it has no clip"
+                "the movement {name} moves nothing that is written{}: it has no clip",
+                noted.why_still(model)
             ));
             continue;
         }

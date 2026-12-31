@@ -396,6 +396,63 @@ fn enter_that_is_still_held_does_not_put_it_down(cx: &mut TestAppContext) {
     assert!(unsaved(&bench, &folder).is_some());
 }
 
+/// Holds the second crate by its lid, away from its place, with the button down. Where the pointer is.
+fn holds_second(bench: &mut Bench) -> Point<Pixels> {
+    let from = in_window(bench, LID);
+    let to = in_window(bench, LID + THERE - SECOND);
+    presses_at(bench, from);
+    goes_to(bench, to);
+    assert!(pivot(bench, "crate_2").distance(SECOND) > 0.5);
+    to
+}
+
+/// The button is let go after Escape: the crate is where it was, nothing is written, and the mode is on.
+#[track_caller]
+fn assert_given_back(bench: &mut Bench, folder: &Path, at: Point<Pixels>) {
+    goes_to(bench, at + point(px(30.0), px(0.0)));
+    lets_go(bench, at + point(px(30.0), px(0.0)));
+    assert_eq!(pivot(bench, "crate_2"), SECOND);
+    assert_eq!(unsaved(bench, folder), None);
+    assert!(of_view(bench, |view| view.is_ready_to_place()));
+    // It is no step of the history either.
+    bench.press("ctrl-shift-z");
+    assert_eq!(unsaved(bench, folder), None);
+}
+
+#[gpui_kit::test]
+fn escape_gives_a_piece_back_though_a_keyboard_comes_under_the_button(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let at = holds_second(&mut bench);
+    // What the window hears then: the pointer where it was, and no button.
+    bench.cx.simulate_mouse_move(at, None, Modifiers::none());
+    bench.cx.run_until_parked();
+    assert_eq!(unsaved(&bench, &folder), None);
+    bench.press("escape");
+    assert_given_back(&mut bench, &folder, at);
+}
+
+#[gpui_kit::test]
+fn escape_that_is_still_held_gives_a_piece_back_and_stays_in_the_mode(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let at = holds_second(&mut bench);
+    bench.press("escape");
+    holds(&mut bench, "escape", 3);
+    assert_given_back(&mut bench, &folder, at);
+    // Pressed once more, it leaves it.
+    bench.press("escape");
+    assert!(!of_view(&bench, |view| view.is_ready_to_place()));
+}
+
+#[gpui_kit::test]
+fn a_button_let_go_unheard_puts_the_piece_down_at_the_next_move(cx: &mut TestAppContext) {
+    let (mut bench, folder) = placing(cx);
+    let at = holds_second(&mut bench);
+    let aside = at + point(px(5.0), px(0.0));
+    bench.cx.simulate_mouse_move(aside, None, Modifiers::none());
+    bench.settle();
+    assert!(unsaved(&bench, &folder).is_some());
+}
+
 #[gpui_kit::test]
 fn ctrl_turns_the_light_while_the_pieces_are_made_ready(cx: &mut TestAppContext) {
     let (mut bench, _) = yard_with(None, cx);

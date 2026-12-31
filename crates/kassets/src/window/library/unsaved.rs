@@ -82,6 +82,10 @@ impl Texts {
                     model: draft.model.clone(),
                     base: draft.base.number(),
                     text: draft.text.clone(),
+                    over: match &draft.base {
+                        Base::Read(over) if is_by_hand(&script) => Some(over.clone()),
+                        _ => None,
+                    },
                 }),
                 None => self.unsaved.forget(&script).map_err(Into::into),
             };

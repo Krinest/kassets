@@ -38,6 +38,8 @@ const MODEL: &str = "model";
 /// The number of the file it was typed over.
 const BASE: &str = "base";
 const TEXT: &str = "text";
+/// That file, for places given by hand: what another tool writes in it meanwhile is joined.
+const OVER: &str = "over";
 
 /// The largest text, with every character of it escaped.
 const MOST_BYTES: u64 = 8 * scripts::MOST_BYTES;
@@ -62,6 +64,8 @@ pub struct Text {
     pub base: String,
     /// All that the file would hold.
     pub text: Arc<str>,
+    /// The file it was typed over, whole. None when only its number is known.
+    pub over: Option<Arc<str>>,
 }
 
 /// The texts of the scripts of a folder.
@@ -212,6 +216,13 @@ impl Unsaved {
         document[MODEL] = value(utf8(&text.model)?);
         document[BASE] = value(on_one_line(&text.base));
         document[TEXT] = value(on_one_line(&text.text));
+        if let Some(over) = &text.over {
+            document[OVER] = value(on_one_line(over));
+            // The text itself is what must not be lost.
+            if document.to_string().len() as u64 > MOST_BYTES {
+                document.remove(OVER);
+            }
+        }
 
         let mut folder = DirBuilder::new();
         folder.recursive(true).mode(0o700).create(&self.folder)?;
@@ -337,11 +348,14 @@ fn parse(bytes: &[u8]) -> Result<Text, Refusal> {
     if text.len() as u64 > scripts::MOST_BYTES || text.contains('\0') {
         return Err(damaged("`text` is not the text of a script"));
     }
+    let over = document.get(OVER).and_then(Item::as_str);
+    let over = over.filter(|over| said(BASE).is_ok_and(|base| base == number_of(over)));
     Ok(Text {
         script: whole(SCRIPT, |path| is_luau(path) || is_by_hand(path))?,
         model: whole(MODEL, is_luau)?,
         base: said(BASE)?.to_owned(),
         text: text.into(),
+        over: over.map(Into::into),
     })
 }
 

@@ -1499,8 +1499,12 @@ it. The script is not touched, but for the line that asks for that text, the fir
   only be given up. It is saved once the script asks for it again.
 - A file that is not a text any more is neither written over nor taken: `Save` and `Give up` say why, and what was placed
   stays.
-- **When another tool wrote the places meanwhile**, `yard.placed.toml changed on the disk` is over the picture, with
-  `Take it`, which Ctrl Z takes back, and `Keep mine`.
+- **When another tool wrote the places meanwhile, both are kept**: each piece is taken from the side that changed it, and
+  nothing is asked. `yard.placed.toml changed on the disk: crate_9 is taken, yours are kept` is said over the picture, and
+  Ctrl Z gives back what was there.
+- **Only a piece that both placed is asked about**: `yard.placed.toml changed on the disk: crate_3 was placed here and
+  there`, with `Take it`, which Ctrl Z takes back, and `Keep mine`. Whatever the answer, the rest of both stays. A file
+  that is not there any more, or that cannot be read as places, is asked about as a whole.
 - **A piece that a gesture brings back where its script puts it, and as turned, is not in the text any more**, unless its table
   says [something else](assemblies.md#places-given-by-hand), which stays. A gesture that would leave a table that is not taken
   is not written, and the picture says why.
@@ -1543,7 +1547,8 @@ stays where it was put.
 | It is right, and is not said again | `It is right so`, or `crate_4 is right so` when several pieces are chosen | Tab to it, Enter |
 
 - **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, what
-  its fixing does not hold any more, what a piece that was taken away was held to, then what could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
+  its fixing does not hold any more, what a piece that was taken away was held to, what does
+  not follow a movement any more, then what could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
   whatever the others have. `2 more to know.` says that there are others.
 - **Of several that are chosen, those that hang over nothing are counted**: `2 of the 4 that are chosen hang over nothing.`
   `It is right so` is for the one piece that the line names.

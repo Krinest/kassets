@@ -1102,7 +1102,8 @@ The [script is beside its model](window.md#the-script-beside-its-model), and is 
 It is kept in `kassets/texts/`, in the state folder of the user (XDG), a file for each script, for them alone. It
 is TOML: the real path of the script, the model it was typed beside, the whole text, and the SHA-256 of the file it
 was typed over, which tells whether that file changed meanwhile. The [places given by
-hand](assemblies.md#places-given-by-hand) of a model are such a text too.
+hand](assemblies.md#places-given-by-hand) of a model are such a text too, with the whole file that they were typed over: what
+another tool wrote in it meanwhile is [joined](window.md#placing-the-pieces-by-hand).
 
 - Its `version` is `1`, and `2` for places given by hand: a Kassets before 1.8 leaves those as they are, and says it. It is
   raised when one of these changes its meaning, and only then.

@@ -268,6 +268,7 @@ fn remove_says_what_it_takes_and_what_stays() {
         model: home.at("project/stool.kasset"),
         base: String::new(),
         text: "typed".into(),
+        over: None,
     };
     Unsaved::beside(&state).keep(&stool).unwrap();
 

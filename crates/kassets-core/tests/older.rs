@@ -210,6 +210,7 @@ fn a_state_of_each_version_is_read() {
             script: stool.clone(),
             model: stool.clone(),
             text: format!("{}\n", older.said("typed")).into(),
+            over: None,
         };
         assert_eq!(texts.texts, [text]);
 
@@ -674,6 +675,7 @@ mod a_file_of_a_later_version_is_never_written_over {
             model: script.clone(),
             base: number_of(""),
             text: "typed".into(),
+            over: None,
         };
         unsaved.keep(&typed).unwrap();
         let mut files = fs::read_dir(desk.at("state/kassets/texts")).unwrap();

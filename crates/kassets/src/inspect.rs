@@ -676,6 +676,7 @@ fn motions_of(
             let model = &rest.reading.model;
             match note(motion, rest, asked, &Stop::default(), run) {
                 Ok(noted) => {
+                    said.extend(tries::out_of_motion(motion, rest, &noted));
                     said.extend(tries::far_pivot(motion, model, &noted));
                     said.extend(tries::left_out(script, motion, rest, &noted));
                     NotedFacts {

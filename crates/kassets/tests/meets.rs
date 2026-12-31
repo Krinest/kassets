@@ -154,8 +154,13 @@ fn said_of(yard: &str, gate: &str, tables: &str) -> Vec<[String; 3]> {
 /// What is met ends with the command that says it is right so, of the piece that meets it: it is left out.
 #[track_caller]
 fn without_command(message: &str, finding: &Value) -> String {
-    let is_met =
-        ["goes_through", "touches_nothing", "in_the_way"].contains(&&*word_of(finding, "kind"));
+    let kinds = [
+        "goes_through",
+        "touches_nothing",
+        "in_the_way",
+        "out_of_motion",
+    ];
+    let is_met = kinds.contains(&&*word_of(finding, "kind"));
     let Some((what, command)) = message.split_once(". If it is right so: ") else {
         assert!(!is_met, "{message}");
         return message.to_owned();
@@ -590,4 +595,99 @@ return ka.model({
     let (yards, gates) = (of("yard"), of("yard/gate"));
     let expected = [&yards, &gates].map(|what| ["in_the_way", PLACE, what.as_str()]);
     assert_eq!(said_of(yard, GATE, &put("[1, 0, 1]")), expected);
+}
+
+/// So many crates that the script pushes together, 2 m from each other.
+fn pushed(count: usize) -> String {
+    format!(
+        "\
+local crate = require('./crate.kasset')
+return ka.model({{
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = {{ ka.length('roll', 0, {{ min = 0, max = 4 }}) }},
+	motions = {{ ka.motion('push', 'roll', 0, 4, {{ seconds = 2 }}) }},
+	make = function(s)
+		local things = {{ ka.part('slab', {{ ka.box(12, 0.1, 12):move(0, -0.05, 0) }}) }}
+		for i = 1, {count} do
+			table.insert(things, crate:make():move(s.roll - 3, 0, 2 * i - 4):named('crate_' .. i))
+		end
+		return ka.part('yard', things)
+	end,
+}})
+"
+    )
+}
+
+const OUT_OF_PUSH: [&str; 3] = [
+    "out_of_motion",
+    PLACE,
+    "crate_1 is placed by hand and does not follow the movement \"push\" any more: the script moves it",
+];
+
+#[test]
+fn a_piece_put_out_of_a_movement_is_said() {
+    let (yard, at) = (pushed(2), put("[-3, 0, -1.5]"));
+    assert_eq!(said_of(&yard, GATE, &at), [OUT_OF_PUSH]);
+    let none: [[&str; 3]; 0] = [];
+    // A person may want it.
+    let meant = format!("{at}meant = [\"push\"]\n");
+    assert_eq!(said_of(&yard, GATE, &meant), none);
+    // One that is only turned still goes with its script.
+    let turned = put("[0, 0, 0]").replace("at = [0, 0, 0]", "turn = 20");
+    assert_eq!(said_of(&yard, GATE, &turned), none);
+    let what = "`meant` names \"push\", which crate_1 neither goes through nor is in the way of: it changes \
+                nothing";
+    let meant = format!("{turned}meant = [\"push\"]\n");
+    assert_eq!(said_of(&yard, GATE, &meant), [["not_read", PLACE, what]]);
+}
+
+#[test]
+fn a_movement_whose_only_piece_was_put_by_hand_says_why_it_moves_nothing() {
+    let what = "the movement push moves nothing that is written, as crate_1 is placed by hand: no part changes \
+                its place with roll";
+    let expected = [OUT_OF_PUSH, ["moves_nothing", "", what]];
+    assert_eq!(said_of(&pushed(1), GATE, &put("[-3, 0, -1.5]")), expected);
+}
+
+#[test]
+fn inspect_says_the_piece_that_a_movement_lost() {
+    let folder = folder(&pushed(2), GATE, &put("[-3, 0, -1.5]"));
+    let args = ["inspect", "yard.kasset", "--motions", "--json"];
+    let output = run(folder.path(), &args[..]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let parts = &found["motions"][0]["noted"]["parts"];
+    assert_eq!(parts, &serde_json::json!(["yard/crate_2"]));
+    let findings = found["findings"].as_array().unwrap().iter();
+    let mut lost = findings.filter(|it| it["kind"] == OUT_OF_PUSH[0]);
+    let lost = lost.next().expect("it is said");
+    assert_eq!(lost["place"], PLACE);
+    assert_eq!(lost["object"], "yard/crate_1");
+    assert_eq!(lost["message"], OUT_OF_PUSH[2]);
+}
+
+#[test]
+fn place_says_once_that_the_piece_may_leave_a_movement() {
+    let folder = folder(&pushed(2), GATE, "");
+    let place = |more: &[&str]| {
+        let args = [&["place", "yard.kasset", "yard/crate_1"][..], more].concat();
+        let output = run(folder.path(), &args[..]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        output
+    };
+    let by = ["--by", "0,0,0.5"];
+    let tried = document(&place(&[&by[..], &["--try", "--json"]].concat()));
+    assert_eq!(tried["may_leave_a_motion"], true);
+    let what = "yard.placed.toml: yard.kasset has movements, and may not move it along them any more: ka \
+                validate says it\n";
+    let said = text(&place(&by).stdout);
+    assert!(said.contains(what), "{said}");
+    // It has left it already.
+    let said = text(&place(&by).stdout);
+    assert!(!said.contains("has movements"), "{said}");
+    // What the warning says is taken.
+    place(&["--meant", "push"]);
+    let places = fs::read_to_string(folder.path().join("yard.placed.toml")).unwrap();
+    assert!(places.contains("meant = [\"push\"]"), "{places}");
 }

@@ -473,6 +473,12 @@ impl ModelView {
             return is_in_picture && self.lead_piece(event.position, event.modifiers.alt);
         }
         if event.pressed_button != Some(MouseButton::Left) {
+            let held = self.by_hand.held.as_ref();
+            if held.is_some_and(|held| held.at == event.position) {
+                // Under Wayland, a keyboard that comes has the pointer said again where it is, without the
+                // button that is still down.
+                return true;
+            }
             // It was released where the window could not know.
             return self.let_piece_go(cx);
         }
@@ -776,8 +782,9 @@ impl ModelView {
             return false;
         }
         if key == "escape" {
+            // One that goes on after it gave a piece back does not leave the mode too.
             let is_done = self.give_piece_back(cx) || self.leave_met(cx);
-            if !is_done && !self.leaves_panel(window, cx) {
+            if !is_done && !event.is_held && !self.leaves_panel(window, cx) {
                 self.turn_place(cx);
             }
             return true;

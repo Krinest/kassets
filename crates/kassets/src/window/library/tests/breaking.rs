@@ -239,14 +239,16 @@ fn the_pieces_of_a_wall_are_seen_apart_and_back_together(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn the_key_of_the_pieces_works_from_the_panel(cx: &mut TestAppContext) {
     let (mut bench, _) = yard(ON, cx);
-    // The line that is clicked goes, as what is listed is of the wall from then on.
+    // The line that is clicked goes, as what is listed is of the steps from then on. Before anything is
+    // broken, only what cannot be is listed.
     bench.click("pieces-0");
-    assert_eq!(bench.parts_of_choice(), [WALL]);
+    assert_eq!(bench.parts_of_choice(), [STEPS]);
     assert!(!bench.sees("pieces-0"));
     bench.breaks();
     // Another key of the view, from a line that goes in the same way.
     bench.chooses_whole();
     bench.click("pieces-0");
+    assert_eq!(bench.parts_of_choice(), [WALL]);
     let before = bench.looks().0;
     bench.press("2");
     assert_ne!(bench.looks().0, before);

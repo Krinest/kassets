@@ -6,6 +6,7 @@
 mod beside;
 mod chosen;
 mod hand;
+mod joining;
 mod lines;
 mod new;
 mod over;
@@ -67,6 +68,10 @@ pub struct ByHand {
     refused: Option<SharedString>,
     /// The pieces that the last texts say: that of the places, and that of the disk.
     said: [Option<Said>; 2],
+    /// The text that is not saved, joined with what another tool wrote meanwhile.
+    joined: Option<joining::Known>,
+    /// What is asked over the picture when both placed the same pieces.
+    disputed: SharedString,
     /// What puts places on the reading that is shown, by its number, and the trees of its shapes, which
     /// are made away from the window.
     placer: Option<(u64, Arc<Placer>)>,
@@ -197,6 +202,8 @@ impl ByHand {
             own: None,
             refused: None,
             said: [None, None],
+            joined: None,
+            disputed: SharedString::default(),
             placer: None,
             trees: None,
             growing: None,
@@ -623,6 +630,7 @@ impl ModelView {
     /// it says.
     pub(super) fn settle_by_hand(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.take_places(window, cx);
+        self.join_places(cx);
         if self.by_hand.is_on && !self.can_place() {
             self.give_piece_back(cx);
             self.by_hand.is_on = false;

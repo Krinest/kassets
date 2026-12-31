@@ -618,7 +618,7 @@ fn the_messages_over_the_picture_are_one_under_the_other(cx: &mut TestAppContext
     let [told, line] = ["place-told", "met"].map(|id| bench.bounds(id));
     assert!(told.bottom() <= line.top(), "{told:?} over {line:?}");
     // What another tool wrote is asked at the left, over both.
-    let other = "version = 1\n\n[[placed]]\nkey = \"yard/crate_4\"\nat = [2, 0, 2]\n";
+    let other = "version = 1\n\n[[placed]]\nkey = \"yard/crate_2\"\nat = [2, 0, 2]\n";
     bench.save(&folder.join("yard.placed.toml"), other);
     bench.rests();
     says(&mut bench, 1);
@@ -921,6 +921,53 @@ end,
     assert_eq!(said, [format!("the movement grow is not looked at: {why}")]);
     assert_eq!(bench.label("met"), said[0]);
     assert_eq!(colour(&bench, "crate_1"), None);
+}
+
+#[gpui_kit::test]
+fn a_piece_that_leaves_a_movement_is_said_once_it_is_let_go(cx: &mut TestAppContext) {
+    let yard = "\
+local crate = require('./yard_crate.kasset')
+return ka.model({
+version = 1,
+placed = './yard.placed.toml',
+settings = { ka.length('roll', 0, { min = 0, max = 4 }) },
+motions = { ka.motion('push', 'roll', 0, 4, { seconds = 1 }) },
+make = function(s)
+local things = { ka.part('slab', { ka.box(10, 0.1, 6):move(0, -0.05, 0) }) }
+for i = 1, 2 do
+table.insert(things, crate:make():move(s.roll - 3, 0, 3 * i - 4.5):named('crate_' .. i))
+end
+return ka.part('yard', things)
+end,
+})
+";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_crate.kasset", CRATE),
+        ("yard.placed.toml", "version = 1\n"),
+    ];
+    let (mut bench, folder) = placing_in(&files, cx);
+    waits_for(&mut bench, "push");
+    picks_all(&mut bench, &["yard/crate_2"]);
+    // One that is only turned still goes with its script.
+    bench.press("r");
+    says(&mut bench, 0);
+    bench.press("right");
+    let said = says(&mut bench, 1);
+    let what = "crate_2 is placed by hand and does not follow the movement \"push\" any more: the script \
+                moves it";
+    assert_eq!(said, [what]);
+    assert!(!bench.sees("met-see"));
+    // The same once the script ran with that place.
+    bench.press("ctrl-s");
+    bench.rests();
+    waits_for(&mut bench, "push");
+    assert_eq!(says(&mut bench, 1), said);
+    assert!(checked(&folder)[0].starts_with(what));
+    bench.click("met-right");
+    says(&mut bench, 0);
+    let text = unsaved(&bench, &folder).expect("the word is not saved");
+    assert!(text.contains("meant = [\"push\"]"), "{text}");
 }
 
 #[gpui_kit::test]

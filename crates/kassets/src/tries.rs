@@ -592,10 +592,29 @@ fn of_motions(script: &Script, made: &Made) -> (Vec<Finding>, Vec<Moving>) {
 
 fn moves_nothing(motion: &Motion, model: &Model, noted: &Noted) -> Option<Finding> {
     let (name, setting) = (&motion.name, &motion.setting);
+    let why = noted.why_still(model);
     let what = format!(
-        "the movement {name} moves nothing that is written: no part changes its place with {setting}"
+        "the movement {name} moves nothing that is written{why}: no part changes its place with {setting}"
     );
     (!noted.moves(model)).then(|| Finding::new(FindingKind::MovesNothing, "", what))
+}
+
+/// The pieces that a hand put out of a movement, in the words of `ka validate`, which has them with what they
+/// meet.
+pub fn out_of_motion(motion: &Motion, made: &Made, noted: &Noted) -> Vec<Finding> {
+    let model = &made.reading.model;
+    let found = noted.stays.iter().filter_map(|part| {
+        let key = model.part_path(*part);
+        let put = made.placed.iter().find(|it| it.key == key)?;
+        if put.meant.contains(&motion.name) {
+            return None;
+        }
+        let name = key.rsplit('/').next().unwrap_or_default();
+        let what = meets::stays_said(name, &motion.name);
+        let place = format!("{}:{}", put.file, put.line);
+        Some(Finding::new(FindingKind::OutOfMotion, place, what).about(Some(key), None))
+    });
+    found.collect()
 }
 
 /// The part whose pivot makes a movement long, as `ka inspect --motions` says it too.

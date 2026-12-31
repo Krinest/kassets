@@ -389,6 +389,8 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   are not, when the model calls `math.random`: give each a seed of its own, by a setting.
 - **A model that is placed brings its own places.** A town that places the yard has its crates where the hand put them. The
   file of the town cannot move them: they are of the yard, and are moved in the file of the yard.
+- **A piece that has an `at` stays there while a [movement](movements.md) of its script would move it**: `crate_2 is placed by
+  hand and does not follow the movement "push" any more: the script moves it` is a warning, which `meant = ["push"]` accepts.
 - **All the variants of a model have the same places**, and so have all its settings. A piece that a setting takes away takes
   its place with it, in silence, and both come back together.
 - **A model that is placed brings its own settings too**, those that its own file keeps: a town does not change the lamp of
@@ -404,8 +406,9 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   place, and with `turn = 0` when it needs it to be read. The tables are
   put in the order of their keys. Two branches that move two pieces merge without a conflict when each piece has a table, or
   when another table is between the two that are new; two new ones side by side conflict, and both are kept.
-- **A text that something else changed meanwhile is not written over**, and it is said. Only two that are written in the
-  very same instant are not told apart: the last one stays.
+- **A text that something else changed meanwhile is not written over**, and it is said; the window [joins
+  both](window.md#placing-the-pieces-by-hand), piece by piece. Only two that are written in the very same instant are not
+  told apart: the last one stays.
 
 **What does not go is a warning**, one for each, with its line, `yard.placed.toml:3`, and the rest is put on. The first 100
 of a text are said, then how many more there are: `and 50 more: only the first 100 are said`. When a run makes the model
