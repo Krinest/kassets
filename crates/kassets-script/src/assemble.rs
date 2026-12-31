@@ -218,13 +218,20 @@ impl Assembly<'_> {
             apart: part.apart,
             given_by: part.given_by.clone(),
             mirrored,
+            gone: Vec::new(),
         });
         self.dress(part, index)?;
         for thing in &part.content.things {
             match thing {
                 Held::Part(part) => self.add(part, Some((index, world)), mirrored)?,
-                Held::Gone(name) => {
-                    self.ranks.next(Some(index), name);
+                Held::Gone(gone) => {
+                    let rank = self.ranks.next(Some(index), &gone.name);
+                    if gone.id.is_some() {
+                        // There, and where what the parts came from is said.
+                        self.bench.keep(64 + gone.name.len())?;
+                        let away = (Rc::clone(&gone.name), rank);
+                        self.noted[index].gone.push(away);
+                    }
                 }
                 Held::Shape(_) | Held::Mesh(_) => {}
             }

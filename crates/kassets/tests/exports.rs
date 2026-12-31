@@ -605,6 +605,38 @@ fn a_place_changes_the_number_of_an_export() {
 }
 
 #[test]
+fn an_export_follows_a_model_that_its_places_alone_name() {
+    let workshop = Workshop::new();
+    let (places, post) = ("furniture/yard.placed.toml", "furniture/post.kasset");
+    let model = FEET.replace("'feet'", "'post'");
+    let text = "\
+version = 1
+
+[[placed]]
+key = \"yard/post_k7m2\"
+model = \"./post.kasset\"
+";
+    workshop.put("furniture/yard.kasset", YARD);
+    workshop.put(post, &model);
+    workshop.put(places, text);
+    ended(&workshop.run(&["export", "furniture/yard.kasset"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    let (_, record) = workshop.record("furniture/yard.glb");
+    assert!(record.contains(&format!("{post:?}")), "{record}");
+    workshop.assert_state("up_to_date", 0);
+    workshop.put(post, model.replace("0.4", "0.5"));
+    workshop.assert_state("out_of_date", 1);
+    workshop.put(post, &model);
+    workshop.assert_state("up_to_date", 0);
+
+    // The text goes away, and comes back.
+    fs::remove_file(workshop.at(places)).unwrap();
+    workshop.assert_state("out_of_date", 1);
+    workshop.put(places, text);
+    workshop.assert_state("up_to_date", 0);
+}
+
+#[test]
 fn an_engine_gets_what_a_hand_placed() {
     let workshop = Workshop::new();
     workshop.put("furniture/yard.kasset", YARD);

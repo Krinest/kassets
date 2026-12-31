@@ -22,6 +22,10 @@ pub const MOST_BYTES: u64 = 1 << 20;
 /// The pieces of one text. Each may have something to say, and is looked for each time the model is made.
 pub const MOST_PIECES: usize = 10_000;
 
+/// What is said of one text at most: the rest is counted. One of these bytes may hold a hundred thousand
+/// keys that are not known, and each reader compares what is said.
+pub const MOST_SAID: usize = 100;
+
 /// It is raised when what is known here changes its meaning, and only then.
 const VERSION: i64 = 1;
 
@@ -57,7 +61,24 @@ pub fn is_by_hand(path: &Path) -> bool {
 pub struct ByHand {
     /// In its order, each key once.
     pub pieces: Vec<Piece>,
+    /// The first [`MOST_SAID`].
     pub wrong: Vec<Wrong>,
+    /// How many more there are.
+    pub more: usize,
+}
+
+impl ByHand {
+    fn say(&mut self, line: usize, is_left_out: bool, what: impl FnOnce() -> String) {
+        if self.wrong.len() == MOST_SAID {
+            self.more += 1;
+            return;
+        }
+        self.wrong.push(Wrong {
+            line,
+            is_left_out,
+            what: what(),
+        });
+    }
 }
 
 /// One table.
@@ -124,7 +145,7 @@ pub fn read(text: &str) -> Result<ByHand, String> {
     let lines = Lines::of(text);
     let mut read = ByHand::default();
     if let Some(table) = document.as_item().as_table() {
-        unknown(table, &[VERSION_KEY, PLACED], &lines, &mut read.wrong);
+        unknown(table, &[VERSION_KEY, PLACED], &lines, &mut read);
     }
     let list = match document.get(PLACED) {
         None => return Ok(read),
@@ -140,7 +161,7 @@ pub fn read(text: &str) -> Result<ByHand, String> {
     for table in list.iter() {
         let first = || table.get(KEY).and_then(Item::span);
         let line = lines.at(table.span().or_else(first));
-        unknown(table, &KNOWN, &lines, &mut read.wrong);
+        unknown(table, &KNOWN, &lines, &mut read);
         let mut left = Vec::new();
         let piece = piece(table, &mut left).and_then(|(key, does)| {
             if known.insert(key) {
@@ -150,11 +171,7 @@ pub fn read(text: &str) -> Result<ByHand, String> {
             }
         });
         for what in left {
-            read.wrong.push(Wrong {
-                line,
-                is_left_out: false,
-                what,
-            });
+            read.say(line, false, || what);
         }
         match piece {
             Ok((key, does)) => read.pieces.push(Piece {
@@ -162,10 +179,8 @@ pub fn read(text: &str) -> Result<ByHand, String> {
                 key: key.to_owned(),
                 does,
             }),
-            Err(why) => read.wrong.push(Wrong {
-                line,
-                is_left_out: true,
-                what: format!("{why}, so this table changes nothing"),
+            Err(why) => read.say(line, true, || {
+                format!("{why}, so this table changes nothing")
             }),
         }
     }
@@ -188,16 +203,14 @@ impl Lines {
 }
 
 /// Says each key that is not known here. It stays in the file, and changes nothing.
-fn unknown(table: &Table, known: &[&str], lines: &Lines, wrong: &mut Vec<Wrong>) {
+fn unknown(table: &Table, known: &[&str], lines: &Lines, read: &mut ByHand) {
     for (name, _) in table.iter().filter(|(name, _)| !known.contains(name)) {
         let place = table.key(name).and_then(|key| key.span());
-        wrong.push(Wrong {
-            line: lines.at(place),
-            is_left_out: false,
-            what: format!(
+        read.say(lines.at(place), false, || {
+            format!(
                 "{} is not known here, so it is kept and changes nothing",
                 quoted(name)
-            ),
+            )
         });
     }
 }
@@ -256,11 +269,15 @@ fn piece<'a>(table: &'a Table, left: &mut Vec<String>) -> Result<(&'a str, Does)
             ));
         }
     }
+    if !is_gone && at.is_none() && !table.contains_key(TURN) {
+        return Err("it has none of `at`, `turn`, `gone` and `model`".to_owned());
+    }
+    // It is there to say that the script moved a piece that stays where a hand put it.
+    if was.is_some() && at.is_none() {
+        left.push("`was` goes with `at`: without it, it changes nothing".to_owned());
+    }
     if is_gone {
         return Ok((key, Does::TakesAway));
-    }
-    if at.is_none() && !table.contains_key(TURN) {
-        return Err("it has none of `at`, `turn`, `gone` and `model`".to_owned());
     }
     Ok((key, Does::Moves(Moved { at, turn, was })))
 }
@@ -502,6 +519,31 @@ turn = 6
             ),
         ];
         assert_eq!(said, expected);
+    }
+
+    #[test]
+    fn a_was_that_does_nothing_is_said() {
+        let what = "`was` goes with `at`: without it, it changes nothing";
+        for does in ["gone = true", "turn = 5"] {
+            let found = wrong(&format!("key = 'yard/a'\nwas = [1, 0, 0]\n{does}"));
+            assert_eq!(found, [(3, false, what.to_owned())], "{does}");
+        }
+        assert_eq!(wrong("key = 'yard/a'\nwas = [1, 0, 0]\nat = [2, 0, 0]"), []);
+        // The table is left out, and that alone is said.
+        assert_eq!(wrong("key = 'yard/a'\nwas = [1, 0, 0]").len(), 1);
+    }
+
+    #[test]
+    fn a_text_says_a_hundred_things_and_counts_the_others() {
+        // Of the text, of a table, and tables that are left out.
+        let unknown: String = (0..90).map(|at| format!("a{at} = 1\n")).collect();
+        let tables = "[[placed]]\nonto = 1\n".repeat(20);
+        let read = read(&format!("{unknown}{tables}")).unwrap();
+        assert_eq!((read.wrong.len(), read.more), (MOST_SAID, 30));
+        assert_eq!(read.wrong[MOST_SAID - 1].line, 99);
+        // Every other table does what it says.
+        let last = format!("{unknown}{tables}[[placed]]\nkey = 'yard/a'\nturn = 1\n");
+        assert_eq!(super::read(&last).unwrap().pieces.len(), 1);
     }
 
     #[test]

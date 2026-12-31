@@ -99,6 +99,8 @@ pub struct Noted {
     pub given_by: GivenBy,
     /// Its shapes are those of a mirror.
     pub mirrored: bool,
+    /// Those that a hand took away from it and that wrote an identity, by their names and their ranks.
+    pub gone: Vec<(Rc<str>, usize)>,
 }
 
 /// The calls to `:make` that gave a part, shared by its copies: the last one first, then those whose
@@ -202,9 +204,9 @@ pub enum Carried {
 pub enum Held {
     Shape(Shape),
     Part(Part),
-    /// Nothing: a part of this name was here, and a hand took it away. It keeps its rank, for those of its
-    /// name that come after it to keep theirs.
-    Gone(Rc<str>),
+    /// Nothing: this part was here, and a hand took it away. It keeps its rank and its identity, for no
+    /// other one to take them.
+    Gone(Part),
     /// One of a file that is placed: nothing else is in the part.
     Mesh(Grafted),
 }

@@ -3,11 +3,14 @@
 mod common;
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::os::unix::fs::symlink;
 
 use kassets_core::Model;
 use kassets_core::changes::Given;
 use kassets_core::glam::Vec3;
 use kassets_core::report::FindingKind;
+use kassets_core::solids::Detail;
 use kassets_script::{Asked, Files, Instead, Made, ScriptError, ScriptErrorKind};
 
 use common::{Project, assert_error};
@@ -306,7 +309,7 @@ end })",
 }
 
 #[test]
-fn a_model_without_the_line_is_the_one_of_before() {
+fn a_text_that_places_nothing_is_as_no_line() {
     let project = project("");
     let with = yard(&project);
     project.write(
@@ -483,7 +486,7 @@ fn a_text_that_cannot_be_put_on_is_an_error() {
 fn a_text_is_read_as_far_as_a_script_reads() {
     let project = project("");
     let outside = project.around.path().join("out.placed.toml");
-    std::fs::write(outside, "version = 1\n").unwrap();
+    fs::write(outside, "version = 1\n").unwrap();
     let asks = |path: &str| {
         let yard = YARD.replace("./yard.placed.toml", path);
         project.write("yard.kasset", yard.as_bytes());
@@ -509,20 +512,428 @@ fn a_text_is_read_as_far_as_a_script_reads() {
     assert_eq!(files.placed.len(), 1);
 }
 
-#[test]
-fn yards_that_place_yards_without_end_are_refused() {
+/// A yard that puts down another one, and so on, as many times as that. The last one has no places.
+fn chain(count: usize) -> Project {
     let project = Project::new(&[]);
-    for at in 0..150 {
+    for at in 0..=count {
+        let is_last = at == count;
+        let placed = match is_last {
+            true => String::new(),
+            false => format!("placed = './{at}.placed.toml', "),
+        };
         let yard = format!(
-            "return ka.model({{ version = 1, placed = './{at}.placed.toml', make = function()
+            "return ka.model({{ version = 1, {placed}make = function()
 	return ka.part('yard', {{}})
 end }})"
         );
+        project.write(&format!("{at}.kasset"), yard.as_bytes());
         let next = at + 1;
         let table = format!("[[placed]]\nkey = \"yard/next\"\nmodel = \"./{next}.kasset\"\n");
-        project.write(&format!("{at}.kasset"), yard.as_bytes());
-        project.write(&format!("{at}.placed.toml"), text(&table).as_bytes());
+        if !is_last {
+            project.write(&format!("{at}.placed.toml"), text(&table).as_bytes());
+        }
     }
-    let error = project.model("0.kasset").unwrap_err();
+    project
+}
+
+#[test]
+fn yards_that_place_yards_without_end_are_refused() {
+    let made = right(chain(20).model("0.kasset"));
+    assert_eq!(made.reading.model.parts.len(), 21);
+    let error = chain(150).model("0.kasset").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::Failed, "{error}");
+    // Luau may count the calls inside each other before the scripts are.
+    let ends = ["more than 100 scripts are asked for", "stack overflow"];
+    assert!(ends.iter().any(|end| error.what.contains(end)), "{error}");
+}
+
+#[test]
+fn a_text_puts_down_no_more_scripts_than_a_run_asks_for() {
+    let tables = |count: usize| {
+        let tables = (0..count).map(|at| {
+            format!("[[placed]]\nkey = \"yard/post_{at}\"\nmodel = \"./{at}.kasset\"\n\n")
+        });
+        tables.collect::<String>()
+    };
+    let project = project(&tables(98));
+    for at in 0..99 {
+        project.write(&format!("{at}.kasset"), CRATE.as_bytes());
+    }
+    // With the yard and the crate that it asks for.
+    assert_eq!(yard(&project).placed.len(), 98);
+    project.write("yard.placed.toml", text(&tables(99)).as_bytes());
+    let error = project.model("yard.kasset").unwrap_err();
+    let what = "yard.placed.toml:395: more than 100 scripts are asked for";
+    assert_error(&error, ScriptErrorKind::Failed, Some(2), what);
+}
+
+/// The identities of the parts, by their paths.
+fn identities(made: &Made) -> BTreeMap<String, String> {
+    let model = &made.reading.model;
+    let ids = made.made_of.identities(model, &mut { 1 << 20 }).unwrap();
+    paths(model).into_iter().zip(ids).collect()
+}
+
+#[test]
+fn a_piece_taken_away_leaves_the_identities_of_the_others() {
+    let named = "crate:make():named('crate', { id = 'post' })";
+    for (things, gone, others) in [
+        (
+            format!("{named}, crate:make(), crate:make()"),
+            "yard/crate",
+            [("yard/crate#2", "crate"), ("yard/crate#3", "crate#2")].to_vec(),
+        ),
+        // Those that are before it had their ranks without it.
+        (
+            format!("crate:make(), crate:make(), {named}, crate:make()"),
+            "yard/crate#3",
+            [
+                ("yard/crate", "crate"),
+                ("yard/crate#2", "crate#2"),
+                ("yard/crate#4", "crate#3"),
+            ]
+            .to_vec(),
+        ),
+    ] {
+        let mut before = identities(&yard(&holding(&things, "")));
+        assert_eq!(before[gone], "post");
+        let inside = format!("{gone}/");
+        before.retain(|path, _| path != gone && !path.starts_with(&inside));
+        let table = format!("[[placed]]\nkey = \"{gone}\"\ngone = true\n");
+        let after = identities(&yard(&holding(&things, &table)));
+        assert_eq!(after, before, "{gone}");
+        for (path, id) in others {
+            assert_eq!(after[path], id, "{path} without {gone}");
+        }
+    }
+}
+
+#[test]
+fn an_identity_that_is_there_twice_names_the_text() {
+    let add = "[[placed]]\nkey = \"yard/post_a1b2\"\nmodel = \"./crate.kasset\"\nid = \"post\"\n";
+    let things = "crate:make():named('crate', { id = 'post' })";
+    let start = "yard.placed.toml: in the part \"yard\", two parts have the identity \"post\", given at yard.kasset:3 and at ";
+    let refused = |tables: &str| {
+        let error = holding(things, tables).model("yard.kasset").unwrap_err();
+        assert_eq!(error.kind, ScriptErrorKind::Failed);
+        assert!(error.what.starts_with(start), "{error}");
+    };
+    refused(add);
+    // One that is taken away keeps its own: what an engine attached to it is not for another one.
+    refused(&format!(
+        "{add}\n[[placed]]\nkey = \"yard/crate\"\ngone = true\n"
+    ));
+}
+
+#[test]
+fn two_occurrences_of_a_model_with_places_are_tried_each_with_its_shape() {
+    let project = project("[[placed]]\nkey = \"yard/crate\"\nat = [0, 0, 3]\n");
+    project.write(
+        "yard.kasset",
+        b"local crate = require('./crate.kasset')
+return ka.model({
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = { ka.length('wide', 2, { min = 1, max = 20 }) },
+	make = function(s)
+		return ka.part('yard', { ka.box(s.wide, 0.1, 8), crate:make() })
+	end,
+})",
+    );
+    project.write(
+        "town.kasset",
+        b"local yard = require('./yard.kasset')
+return ka.model({ version = 1, make = function()
+	local yards = {}
+	for i = 1, 8 do
+		table.insert(yards, yard:make():move(30 * i, 0, 0):named('yard_' .. i))
+	end
+	return ka.part('town', yards)
+end })",
+    );
+    let key = |at: usize| format!("town/yard_{at}");
+    // More than two: a content that is let go of leaves its address to one of those that follow it.
+    let placed = (1..=8).map(|at| {
+        let mut instead = Instead::default();
+        let wide = (at + 2).to_string();
+        instead.typed.insert("wide".to_owned(), wide);
+        (key(at), instead)
+    });
+    let asked = Asked {
+        placed: placed.collect(),
+        ..Asked::default()
+    };
+    let made = right(project.model_with("town.kasset", &asked).0);
+    let model = &made.reading.model;
+    for at in 1..=8 {
+        let key = key(at);
+        assert!(made.tried[&key].is_ok(), "{key}: {:?}", made.tried[&key]);
+        let part = &model.parts[model.part_at(&key).unwrap()];
+        let bounds = model.meshes[part.mesh.unwrap()].bounds().unwrap();
+        let wide = bounds.max.x - bounds.min.x;
+        assert!((wide - (at + 2) as f32).abs() < 1e-5, "{key}: {wide}");
+        let there = model.part_at(&format!("{key}/crate")).unwrap();
+        let there = model.parts[there].local.w_axis.truncate();
+        assert_eq!(there, Vec3::new(0.0, 0.0, 3.0), "{key}");
+    }
+}
+
+#[test]
+fn a_text_says_a_hundred_things_then_how_many_more() {
+    let unknown = "[[placed]]\nonto = 1\nkey = \"yard/crate_1\"\nturn = 5\n\n";
+    let missing: String = (0..149)
+        .map(|at| format!("[[placed]]\nkey = \"yard/none_{at}\"\nturn = 5\n\n"))
+        .collect();
+    let project = project(&format!("{unknown}{missing}"));
+    let more = (
+        FindingKind::NotPlaced,
+        "yard.placed.toml",
+        "and 50 more: only the first 100 are said",
+    );
+    let made = yard(&project);
+    let all = said(&made);
+    assert_eq!(all.len(), 101);
+    assert_eq!(all[0].0, FindingKind::NotRead);
+    assert_eq!(all[100], more);
+    // The same ones each time it is made.
+    project.write(
+        "town.kasset",
+        b"local yard = require('./yard.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('town', { yard:make():named('north'), yard:make():move(20, 0, 0):named('south') })
+end })",
+    );
+    let made = right(project.model("town.kasset"));
+    let all = said(&made);
+    assert_eq!((all.len(), all[100]), (101, more));
+
+    // Those of the text alone.
+    let unknown = "[[placed]]\nonto = 1\n\n".repeat(60);
+    project.write("yard.placed.toml", text(&unknown).as_bytes());
+    let made = yard(&project);
+    let what = "and 20 more: only the first 100 are said";
+    assert_eq!((said(&made).len(), said(&made)[100].2), (101, what));
+}
+
+#[test]
+fn a_link_leads_to_no_file_of_another_name() {
+    let project = Project::new(&[
+        ("yard.kasset", YARD),
+        ("crate.kasset", CRATE),
+        ("Cargo.toml", "[package]\nname = 1\n"),
+        ("base.placed.toml", "version = 1\n"),
+    ]);
+    let real = |name: &str| project.folder().root().join(name);
+    let link = real("yard.placed.toml");
+    symlink(real("Cargo.toml"), &link).unwrap();
+    let (made, files) = project.model_with("yard.kasset", &Asked::default());
+    let error = made.unwrap_err();
+    let what = "\"./yard.placed.toml\": it is a link to a file whose name does not end with \".placed.toml\"";
+    assert_eq!(
+        (error.kind, &*error.what),
+        (ScriptErrorKind::Unreadable, what)
+    );
+    assert_eq!(files.placed, Files::default().placed);
+
+    // Another file of places is one.
+    fs::remove_file(&link).unwrap();
+    symlink(real("base.placed.toml"), &link).unwrap();
+    let (made, files) = project.model_with("yard.kasset", &Asked::default());
+    assert_eq!(said(&right(made)), []);
+    assert_eq!(files.placed, [real("base.placed.toml")]);
+}
+
+#[test]
+fn a_detail_is_not_one_of_a_file() {
+    let project = holding(
+        "crate:make()",
+        "\
+[[placed]]
+key = \"yard/stool_a1b2\"
+model = \"./stool.glb\"
+settings = { detail = \"light\" }
+
+[[placed]]
+key = \"yard/stool_c3d4\"
+model = \"./stool.glb\"
+",
+    );
+    project.write("stool.glb", STOOL);
+    let made = yard(&project);
+    let what = "stool_a1b2: there is no setting \"detail\": there is none";
+    assert_eq!(
+        said(&made),
+        [(FindingKind::SettingUnmet, "yard.placed.toml:3", what)]
+    );
+    assert_eq!(made.placed.len(), 2);
+    // The two stools are one source.
+    let sources = made.made_of.sources.iter();
+    assert_eq!(sources.filter(|it| it.file.is_some()).count(), 1);
+}
+
+#[test]
+fn a_place_in_a_piece_put_by_hand_is_said_whatever_the_settings() {
+    let project = project(
+        "\
+[[placed]]
+key = \"yard/shed_a1b2\"
+model = \"./crate.kasset\"
+
+[[placed]]
+key = \"yard/shed_a1b2/crate_c3d4\"
+model = \"./crate.kasset\"
+
+[[placed]]
+key = \"yard/shed_a1b2/hook\"
+at = [0, 0, 0]
+
+[[placed]]
+key = \"yard/crate_1/hook/crate_e5f6\"
+model = \"./crate.kasset\"
+",
+    );
+    let expected = [
+        (
+            FindingKind::NotPlaced,
+            "yard.placed.toml:7",
+            "\"shed_a1b2\" is a model that is placed: a piece is added beside it, or in its own places",
+        ),
+        (
+            FindingKind::NotPlaced,
+            "yard.placed.toml:11",
+            "hook is in crate.kasset: open it to move it there",
+        ),
+        (
+            FindingKind::NotPlaced,
+            "yard.placed.toml:15",
+            "\"crate_1\" is a model that is placed: a piece is added beside it, or in its own places",
+        ),
+    ];
+    for asked in [Asked::default(), with_crates(2.0)] {
+        let made = right(project.model_with("yard.kasset", &asked).0);
+        assert_eq!(said(&made), expected);
+        assert_eq!(made.placed.len(), 1);
+    }
+}
+
+#[test]
+fn a_setting_that_takes_the_key_of_a_piece_put_by_hand_leaves_it_out() {
+    let project =
+        project("[[placed]]\nkey = \"yard/crate_5\"\nmodel = \"./crate.kasset\"\nat = [0, 0, 3]\n");
+    let made = yard(&project);
+    assert_eq!((said(&made), made.placed.len()), (vec![], 1));
+    // As the script writes it, it is an error: `a_text_that_cannot_be_put_on_is_an_error`.
+    let made = right(project.model_with("yard.kasset", &with_crates(5.0)).0);
+    let what = "with these settings, a part of yard.kasset has the key \"yard/crate_5\": this piece is left out, and needs another key";
+    assert_eq!(
+        said(&made),
+        [(FindingKind::NotPlaced, "yard.placed.toml:3", what)]
+    );
+    assert_eq!(made.placed, []);
+    let there = pivot(&made.reading.model, "yard/crate_5");
+    assert_eq!(there, Vec3::new(5.0, 0.0, 0.0));
+}
+
+#[test]
+fn a_piece_put_by_hand_has_its_variant_its_detail_and_its_identity() {
+    let project = holding(
+        "crate:make()",
+        "\
+[[placed]]
+key = \"yard/crate_k7m2\"
+model = \"./crate.kasset\"
+variant = \"tall-2k4p\"
+settings = { detail = \"light\" }
+id = \"old_crate\"
+",
+    );
+    let variant =
+        "version = 1\nname = \"Tall\"\nmodel = \"crate.kasset\"\n\n[settings]\nhigh = 2\n";
+    project.write("kassets/variants/tall-2k4p.toml", variant.as_bytes());
+    let made = yard(&project);
+    assert_eq!(said(&made), []);
+    let (model, made_of) = (&made.reading.model, &made.made_of);
+    let source = |path: &str| {
+        let part = model.part_at(path).unwrap();
+        &made_of.sources[made_of.parts[part].as_ref().unwrap()[0]]
+    };
+    let added = source("yard/crate_k7m2");
+    assert_eq!(added.variant.as_deref(), Some("tall-2k4p"));
+    assert_eq!(added.detail, Detail::Light);
+    let other = source("yard/crate");
+    assert_eq!(
+        (other.variant.as_deref(), other.detail),
+        (None, Detail::Fine)
+    );
+    assert_eq!(identities(&made)["yard/crate_k7m2"], "old_crate");
+    // The hook is as high as the variant says.
+    assert_eq!(pivot(model, "yard/crate_k7m2/hook").y, 2.0);
+    assert_eq!(pivot(model, "yard/crate/hook").y, 1.0);
+}
+
+#[test]
+fn a_piece_of_one_copy_of_a_group_is_moved_alone() {
+    let project = project("[[placed]]\nkey = \"yard/row_2/a\"\nat = [3, 0, 0]\n");
+    project.write(
+        "yard.kasset",
+        b"local crate = require('./crate.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+	local row = ka.part('row', { crate:make():named('a') })
+	return ka.part('yard', { row, row:move(0, 0, 4):named('row_2') })
+end })",
+    );
+    let made = yard(&project);
+    assert_eq!(said(&made), []);
+    let model = &made.reading.model;
+    assert_eq!(pivot(model, "yard/row/a"), Vec3::ZERO);
+    assert_eq!(pivot(model, "yard/row_2/a"), Vec3::new(3.0, 0.0, 4.0));
+    let mesh = |path: &str| model.parts[model.part_at(path).unwrap()].mesh;
+    assert!(mesh("yard/row/a").is_some());
+    assert_eq!(mesh("yard/row/a"), mesh("yard/row_2/a"));
+}
+
+#[test]
+fn a_piece_in_a_mirrored_group_goes_by_the_group_before_its_mirror() {
+    let project = holding(
+        "ka.part('row', { crate:make():named('a') }):mirror('x'):move(10, 0, 0)",
+        "[[placed]]\nkey = \"yard/row/a\"\nat = [2, 0, 1]\nturn = 90\n",
+    );
+    let model = yard(&project).reading.model;
+    let there = pivot(&model, "yard/row/a");
+    assert!(there.distance(Vec3::new(8.0, 0.0, 1.0)) < 1e-5, "{there}");
+    // No part is mirrored itself: its shapes are, and it is turned the other way.
+    let turned = model.parts[model.part_at("yard/row/a").unwrap()].world;
+    let turned = turned.x_axis.truncate();
+    assert!(turned.distance(Vec3::Z) < 1e-6, "{turned}");
+}
+
+/// One triangle, whose only node is twice as large and out of its place.
+const BOARD: &str = r#"{
+"asset": { "version": "2.0" },
+"scene": 0,
+"scenes": [{ "nodes": [0] }],
+"nodes": [{ "name": "board", "mesh": 0, "scale": [2, 2, 2], "translation": [5, 0, 0] }],
+"meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+"accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0] }],
+"bufferViews": [{ "buffer": 0, "byteLength": 36 }],
+"buffers": [{ "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA", "byteLength": 36 }]
+}"#;
+
+#[test]
+fn a_file_whose_root_has_a_scale_keeps_it_where_a_hand_puts_it() {
+    let project = holding(
+        "ka.file('./board.gltf'):make()",
+        "[[placed]]\nkey = \"yard/board\"\nat = [1, 0, 3]\nturn = 90\n",
+    );
+    project.write("board.gltf", BOARD.as_bytes());
+    let made = yard(&project);
+    assert_eq!(made.placed[0].given, Some([5.0, 0.0, 0.0]));
+    let model = &made.reading.model;
+    assert_eq!(pivot(model, "yard/board"), Vec3::new(1.0, 0.0, 3.0));
+    let local = model.parts[model.part_at("yard/board").unwrap()].local;
+    let across = local.x_axis.truncate();
+    assert!(
+        across.distance(Vec3::new(0.0, 0.0, -2.0)) < 1e-5,
+        "{across}"
+    );
 }

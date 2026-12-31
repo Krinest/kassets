@@ -78,8 +78,8 @@ impl Points {
         for thing in &content.things {
             let part = match thing {
                 Held::Part(part) => part,
-                Held::Gone(name) => {
-                    ranks.next(None, name);
+                Held::Gone(gone) => {
+                    ranks.next(None, &gone.name);
                     continue;
                 }
                 Held::Shape(_) | Held::Mesh(_) => continue,

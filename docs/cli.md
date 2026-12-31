@@ -462,7 +462,8 @@ error: chair.kasset
 - An open skin that goes through the flat piece that closes it is one, `side_not_sure`, on the line of
   `ka.skin`: [its outside](scripts.md#the-outside-of-an-open-skin) may be its inside, and `flip` says it.
 - A [place given by hand](assemblies.md#places-given-by-hand) that is not put on is one, `not_placed`, on its line, and so
-  is one whose piece the script moved since, `moved_since`. Both are said of the script as it is written.
+  is one whose piece the script moved since, `moved_since`. Both are said of the script as it is written, but for a piece
+  put down by hand whose key a setting gives to a part of the script: it is said with that setting.
 - A script that [says what it is](assemblies.md#what-a-script-says-it-is) and is not has an error, `wrong_kind`,
   on the line of its `ka.model`: an assembly that draws, an asset that places another model. It names the first
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
@@ -1317,7 +1318,7 @@ something is said of the pictures of the model), `animation_only` (the file hold
 the part that is its `object`), which `inspect` says with `--motions` only, and, of the [places given by
 hand](assemblies.md#places-given-by-hand), `not_placed` (one is not put on), `moved_since` (the script moved the piece since),
 `setting_unmet` and `not_read` (something of the text is not taken), whose `place` is the line of the text,
-`yard.placed.toml:3`.
+`yard.placed.toml:3`. Past 100 for a text, one more `not_placed` says how many are left, and its `place` is the text alone.
 
 `inspect` also has:
 

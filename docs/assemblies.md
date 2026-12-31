@@ -362,45 +362,54 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 | `key` | The path of the piece from the root of the model, as `ka inspect` says it: `yard/crate_7`. Of one more, the path of what holds it, `/`, and a name of its own |
 | `at` | Where its pivot is, in metres, in what holds it: `[x, y, z]`, as `:xyz` says it. Without it, a piece stays where the script puts it, and one more is where its model leaves it |
 | `turn` | Degrees around the vertical of what holds it, the same way as `:turn("y", …)`, over the turn that the script gave: a crate that lies on its side stays on its side. Its pivot does not move |
-| `was` | Where the script put it when it was moved. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards |
+| `was` | With `at` only: where the script put it when it was moved. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards |
 | `gone` | `true`: the piece is not there. It goes with neither `at`, `turn` nor `model` |
 | `model` | One more piece: the path of its model from the folder of the script, with its extension. A `.kasset`, as `require` takes it, or a `.glb`, a `.gltf` or a `.fbx`, as `ka.file` does |
-| `settings`, `variant` | With `model` only: those of that model, as `:make` takes them: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"` |
+| `settings`, `variant` | With `model` only: those of that model, written as for `:make`: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"`. A setting that the model does not have, or a value that it does not take, is no error here as it is with `:make`: it is said, and the nearest value is used |
 | `label`, `id` | With `model` only: those of `:named` |
 
 **What a hand can move is an occurrence**: a piece that `:make` gave and that the script placed, from `require` or from
 `ka.file`, in a loop or not, in a group or not.
 
 - **The others keep all they have**: their places, their keys and their identities. Of three pieces called `crate`, when the
-  first is taken away the two others are still `crate#2` and `crate#3`.
+  first is taken away the two others are still `crate#2` and `crate#3`. One that is taken away keeps [its
+  identity](#the-identity): one more piece that would have it is refused, as an engine would take it for the first.
 - **A piece that is moved is the same one**: its key, its source, its label, the changes that a variant has on it and what
   an engine attached to it.
 - **Those that are added come after those of the script**, in the order of the file. Give each a name that nothing had, and
   that no loop will give: four letters or digits of chance, as `crate_k7m2`, and not `crate_13`.
+- **Those of one model, with the same settings, variant and detail, are made once** and are the same. Two calls of `:make`
+  are not, when the model calls `math.random`: give each a seed of its own, by a setting.
 - **A model that is placed brings its own places.** A town that places the yard has its crates where the hand put them. The
   file of the town cannot move them: they are of the yard, and are moved in the file of the yard.
 - **All the variants of a model have the same places**, and so have all its settings. A piece that a setting takes away takes
   its place with it, in silence, and both come back together.
-- **It is a file of the script**: any name that ends with `.placed.toml`, in the project, 1 MiB and 10,000 pieces at most. It
-  is watched, it is among the `sources` of [an export](scripts.md#an-export-and-what-it-was-made-from), which is out of date
-  when it changes, and it moves with its script.
+- **It is a file of the script**: any name that ends with `.placed.toml`, in the project, 1 MiB and 10,000 pieces at
+  most. A link leads to a file of such a name too. It is watched, it is among the `sources` of [an
+  export](scripts.md#an-export-and-what-it-was-made-from), which is out of date when it changes, and it moves with its
+  script.
 - Nothing writes this file but whoever types it.
 
-**What does not go is a warning**, one for each, with its line, `yard.placed.toml:3`, and the rest is put on:
+**What does not go is a warning**, one for each, with its line, `yard.placed.toml:3`, and the rest is put on. The first 100
+of a text are said, then how many more there are: `and 50 more: only the first 100 are said`. When a run makes the model
+several times, that is the most that one of them had.
 
 | Said | When |
 |---|---|
 | `"yard/crate_13" is not there with the settings that yard.kasset writes: this place waits for it` | Every setting is as the script writes it, in the fine detail, and there is no such piece. With another setting, nothing is said: it may be the setting that takes it away |
 | `slab is drawn by yard.kasset, not placed` | `ka.part` made it. The lines of the script say where it is |
 | `door is in shed.kasset: open it to move it there` | It is inside another model |
-| `"shed" is a model that is placed: a piece is added beside it, or in its own places` | One more piece whose key says that a placed model holds it |
-| `yard.kasset moved crate_7 since: it stays where it was put by hand` | `was` is a millimetre or more from where the script puts it now, with every setting as it writes it |
+| `"shed" is a model that is placed: a piece is added beside it, or in its own places` | One more piece whose key says that a placed model holds it, or one that was put down by hand |
+| `with these settings, a part of yard.kasset has the key "yard/crate_13": this piece is left out, and needs another key` | One more piece, when a setting that is not as the script writes it, or the light detail, gives its key to a part of the script. It is no error then: the model would fail for a value that whoever put the piece down may never have seen. It is said, where a piece that is not there is not: no value should take a piece away unseen |
+| `yard.kasset moved crate_7 since: it stays where it was put by hand` | The table has `at`, and its `was` is a millimetre or more from where the script puts it now, with every setting as it writes it |
+| `` `was` goes with `at`: without it, it changes nothing `` | With `gone`, or with `turn` alone: a piece that is only turned goes with its script |
 | `` `at` holds what is not a number, so this table changes nothing `` | So it is for a number farther than 1,000 km, for `gone` with a place, and for a second table of one key |
 | `"onto" is not known here, so it is kept and changes nothing` | A key that this version does not know. The rest of the table is put on |
 | `` `variant` goes with `model`: on a piece that the script places, it changes nothing `` | So it is for `settings`, `label` and `id`. The rest of the table is put on |
 
 **It is an error**, as with `require`, when the file is not there or is not TOML, when a model or a variant that it puts
-down is not there, when a model would hold itself, and when one more piece has the key of a piece of the script:
+down is not there, when a model would hold itself, when two parts would have one [identity](#the-identity), and when one more
+piece has the key of a part of the script, with every setting as it writes it:
 `yard.placed.toml:14: "yard/crate_2" is given at yard.kasset:9 too: one of them needs another key`.
 
 `ka inspect` lists [what is placed by hand](cli.md#inspect), and where the script puts each.

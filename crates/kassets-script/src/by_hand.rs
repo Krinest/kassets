@@ -2,13 +2,15 @@
 //! anything is laid out, and each time the model is made, wherever it is placed. The script knows nothing
 //! of it. See `docs/assemblies.md`.
 
-use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use kassets_core::by_hand::{Added, Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, read};
+use kassets_core::by_hand::{
+    Added, Does, ENDING, MOST_BYTES, MOST_SAID, Moved, Piece, is_by_hand, read,
+};
 use kassets_core::is_model;
 use kassets_core::model::{Ranks, key};
 use kassets_core::report::{Finding, FindingKind};
@@ -18,12 +20,12 @@ use mlua::Lua;
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
-use crate::library::{Desk, ONE, filed, identified_at, one_identity_each, part_of_model};
+use crate::library::{DEEPEST, Desk, ONE, filed, identified_at, one_identity_each, part_of_model};
 use crate::library::{weighed, why_not};
 use crate::lines::Calls;
 use crate::settings::{Given, Setting, met};
-use crate::shelf::Shelf;
-use crate::things::{Content, DETAIL, Held, Making, Model, Occurrence, Part, held};
+use crate::shelf::{Shelf, Told};
+use crate::things::{Content, DETAIL, Held, Home, Making, Model, Occurrence, Part, held};
 use crate::words::quoted;
 
 /// What a text takes once it is read, for each of its bytes, by excess.
@@ -44,11 +46,15 @@ pub struct ByHand {
     /// The lines that asked for it: they led to what is put down.
     calls: Calls,
     pieces: Vec<Piece>,
+    /// For each of them, the one that a hand put down and that its key goes through, by their ranks.
+    through: Vec<Option<usize>>,
     /// Those that are put down, by their paths as they are written.
     models: HashMap<String, Rc<Making>>,
     shelf: Rc<Shelf>,
-    /// What was said, with its place: a model may be made a thousand times.
-    said: RefCell<HashSet<(usize, String)>>,
+    told: Rc<RefCell<Told>>,
+    /// What the text itself has over the most that is said, and that with what the last making has.
+    over_read: usize,
+    over: Cell<usize>,
     /// What was put on the part that was made last.
     put: RefCell<Vec<PutByHand>>,
 }
@@ -97,7 +103,7 @@ enum Named<'a> {
     /// A part of the model, by the places that lead to it. None of them for the model itself.
     Part(Vec<usize>, &'a Part),
     /// Something in another model, which goes by this name here.
-    Inside(&'a str, &'a Occurrence),
+    Inside(&'a str, &'a Home),
     Nothing,
 }
 
@@ -145,7 +151,7 @@ impl Steps {
         let (mut way, mut part) = (Vec::new(), root);
         for step in steps {
             if let Some(given_by) = given_by(part) {
-                return Ok(Named::Inside(before, given_by));
+                return Ok(Named::Inside(before, &given_by.home));
             }
             let at = self.at(&part.content, step, bench)?;
             let found = at.and_then(|at| Some((at, part.content.things.get(at)?)));
@@ -167,6 +173,27 @@ fn given_by(part: &Part) -> Option<&Occurrence> {
 /// The last step of a key: how a piece is said.
 fn last(key: &str) -> &str {
     key.rsplit_once('/').map_or(key, |(_, last)| last)
+}
+
+/// Why nothing is added in what this name is.
+fn holds_its_own(name: &str) -> String {
+    format!(
+        "{} is a model that is placed: a piece is added beside it, or in its own places",
+        quoted(name)
+    )
+}
+
+/// For each piece, the first one that a hand put down among those that its key goes through.
+fn through(pieces: &[Piece]) -> Vec<Option<usize>> {
+    let all = pieces.iter().enumerate();
+    let added = all.filter(|(_, piece)| matches!(piece.does, Does::Adds(_)));
+    let added: HashMap<&str, usize> = added.map(|(at, piece)| (&*piece.key, at)).collect();
+    let of = |piece: &Piece| {
+        // Nothing is deeper in a model.
+        let mut steps = piece.key.match_indices('/').take(DEEPEST);
+        steps.find_map(|(end, _)| added.get(&piece.key[..end]).copied())
+    };
+    pieces.iter().map(of).collect()
 }
 
 impl ByHand {
@@ -193,6 +220,12 @@ impl ByHand {
                 &refused,
             ))
         })?;
+        // A link has a name of its own: what it leads to is not to be read by its errors either.
+        if !is_by_hand(&path) {
+            return Err(unreadable(format!(
+                "it is a link to a file whose name does not end with {ENDING:?}"
+            )));
+        }
         desk.used.placed(&path);
         let bytes = desk.folder.read(&path, MOST_BYTES);
         let bytes = bytes.map_err(|error| unreadable(error.to_string()))?;
@@ -204,14 +237,18 @@ impl ByHand {
         let calls = desk.bench.calls(lua)?;
         let script = calls.first().map(|line| line.script as usize);
         let script = script.map(|script| desk.shelf.script_named(script));
+        let file = desk.shelf.name_of(&path);
         let mut by_hand = Self {
-            file: desk.shelf.name_of(&path),
+            told: desk.shelf.told(&file),
+            file,
             script: script.unwrap_or_else(|| "its script".to_owned()),
             calls,
+            through: through(&read.pieces),
             pieces: read.pieces,
             models: HashMap::new(),
             shelf: Rc::clone(&desk.shelf),
-            said: RefCell::default(),
+            over_read: 0,
+            over: Cell::default(),
             put: RefCell::default(),
         };
         for wrong in read.wrong {
@@ -221,6 +258,8 @@ impl ByHand {
             };
             by_hand.say(kind, wrong.line, wrong.what, &desk.bench)?;
         }
+        by_hand.count(read.more);
+        by_hand.over_read = by_hand.over.get();
         for piece in &by_hand.pieces {
             desk.bench.go_on()?;
             let Does::Adds(added) = &piece.does else {
@@ -249,12 +288,29 @@ impl ByHand {
         // Two that are the same are one that is there twice, as when a script keeps one in a name.
         let mut made: HashMap<String, Part> = HashMap::new();
         let mut put = Vec::new();
-        for piece in &self.pieces {
+        self.over.set(self.over_read);
+        for (piece, through) in self.pieces.iter().zip(&self.through) {
             bench.go_on()?;
-            let named = steps.named(&part, &piece.key, bench)?;
+            // What a hand put down is not in the part that `make` gave.
+            let through = through.and_then(|at| self.put_down(at));
+            let named = match through {
+                Some((name, home)) => Named::Inside(name, home),
+                None => steps.named(&part, &piece.key, bench)?,
+            };
             let holder = piece.key.rsplit_once('/').map(|(holder, _)| holder);
             // One more goes in what holds it, and the others are looked for themselves.
             let named = match (&piece.does, named, holder) {
+                // A setting gives the key to a part of the script: the model is not to fail for a value
+                // that whoever put the piece down may never have seen.
+                (Does::Adds(_), Named::Part(..), _) if !is_as_written => {
+                    let what = format!(
+                        "with these settings, a part of {} has the key {}: this piece is left out, and needs another key",
+                        self.script,
+                        quoted(&piece.key)
+                    );
+                    self.say(FindingKind::NotPlaced, piece.line, what, bench)?;
+                    continue;
+                }
                 (Does::Adds(_), Named::Part(_, there), _) => {
                     let what = format!(
                         "{} is given at {} too: one of them needs another key",
@@ -263,15 +319,20 @@ impl ByHand {
                     );
                     return Err(self.about(piece.line, Said::failed(what)));
                 }
-                (Does::Adds(_), Named::Nothing, Some(holder)) => {
+                (Does::Adds(_), Named::Nothing | Named::Inside(..), Some(holder))
+                    if through.is_none() =>
+                {
                     steps.named(&part, holder, bench)?
                 }
                 (_, named, _) => named,
             };
             let (way, there) = match named {
                 Named::Part(way, there) => (way, there),
-                Named::Inside(holder, given_by) => {
-                    let what = self.is_inside(last(&piece.key), holder, given_by);
+                Named::Inside(holder, home) => {
+                    let what = match piece.does {
+                        Does::Adds(_) => holds_its_own(holder),
+                        _ => self.is_inside(last(&piece.key), holder, home),
+                    };
                     self.say(FindingKind::NotPlaced, piece.line, what, bench)?;
                     continue;
                 }
@@ -294,10 +355,7 @@ impl ByHand {
             if let Does::Adds(added) = &piece.does {
                 // What it holds is the same wherever its model is placed.
                 if given_by(there).is_some() {
-                    let what = format!(
-                        "{} is a model that is placed: a piece is added beside it, or in its own places",
-                        quoted(&there.name)
-                    );
+                    let what = holds_its_own(&there.name);
                     self.say(FindingKind::NotPlaced, piece.line, what, bench)?;
                     continue;
                 }
@@ -363,7 +421,22 @@ impl ByHand {
         if edits.under.is_empty() && edits.added.is_empty() {
             return Ok(part);
         }
-        edited(&part, edits, bench)
+        // What is wrong there is of no line of the text: of two identities, one may be of the script.
+        edited(&part, edits, bench).map_err(|said| Said {
+            what: format!("{}: {}", self.file, said.what),
+            ..said
+        })
+    }
+
+    /// The name and the model of a piece that a hand put down, by its rank.
+    fn put_down(&self, at: usize) -> Option<(&str, &Home)> {
+        let piece = self.pieces.get(at)?;
+        let Does::Adds(added) = &piece.does else {
+            return None;
+        };
+        let making = self.models.get(&added.model)?;
+        let home: &Home = &making.home;
+        Some((last(&piece.key), home))
     }
 
     /// One more piece, under the name that the last step of its key says.
@@ -378,7 +451,9 @@ impl ByHand {
             return Err(Said::failed("Kassets does not find what a hand put down"));
         };
         let mut choices = added.settings.clone();
-        let detail = match choices.get(DETAIL) {
+        // A file has none, as it has no settings: it is said as one that is not there.
+        let is_file = making.home.file.is_some();
+        let detail = match choices.get(DETAIL).filter(|_| !is_file) {
             None => None,
             Some(Given::Word(word)) if word == "fine" => Some(Detail::Fine),
             Some(Given::Word(word)) if word == "light" => Some(Detail::Light),
@@ -388,7 +463,9 @@ impl ByHand {
                 None
             }
         };
-        choices.put(DETAIL, None, &[]);
+        if !is_file {
+            choices.put(DETAIL, None, &[]);
+        }
         let settings: Vec<&Setting> = making.settings.iter().map(|it| &**it).collect();
         let (given, unmet) = met(&settings, &choices);
         for unmet in unmet {
@@ -425,12 +502,12 @@ impl ByHand {
     }
 
     /// Says that a piece is in another model, which has places of its own.
-    fn is_inside(&self, piece: &str, holder: &str, given_by: &Occurrence) -> String {
-        if let Some(file) = &given_by.home.file {
+    fn is_inside(&self, piece: &str, holder: &str, home: &Home) -> String {
+        if let Some(file) = &home.file {
             let file = self.shelf.name_of(&file.path);
             return format!("{piece} is in {file}: a file says itself where its parts are");
         }
-        match given_by.home.given_back.get() {
+        match home.given_back.get() {
             Some(script) => {
                 let script = self.shelf.script_named(script);
                 format!("{piece} is in {script}: open it to move it there")
@@ -443,14 +520,31 @@ impl ByHand {
     }
 
     fn say(&self, kind: FindingKind, line: usize, what: String, bench: &Bench) -> Result<(), Said> {
-        if self.said.borrow().contains(&(line, what.clone())) {
+        let said = (line, what);
+        let count = {
+            let told = self.told.borrow();
+            if told.said.contains(&said) {
+                return Ok(());
+            }
+            told.said.len()
+        };
+        if count >= MOST_SAID {
+            self.count(1);
             return Ok(());
         }
+        let (_, what) = &said;
         bench.keep(ONE + what.len().saturating_mul(2))?;
         let place = format!("{}:{line}", self.file);
-        self.shelf.say(Finding::new(kind, place, what.clone()));
-        self.said.borrow_mut().insert((line, what));
+        self.shelf.say(Finding::new(kind, place, what.as_str()));
+        self.told.borrow_mut().said.insert(said);
         Ok(())
+    }
+
+    /// Counts what is over the most that is said.
+    fn count(&self, more: usize) {
+        self.over.set(self.over.get() + more);
+        let mut told = self.told.borrow_mut();
+        told.more = told.more.max(self.over.get());
     }
 
     /// An error with the line of the text that led to it, but for one that is of a line of a script.
@@ -520,7 +614,7 @@ fn edited(part: &Part, edits: Edits, bench: &Bench) -> Result<Part, Said> {
             continue;
         };
         things[at] = match inside.itself {
-            Some(Edit::Gone) => Held::Gone(Rc::clone(&was.name)),
+            Some(Edit::Gone) => Held::Gone(was.clone()),
             Some(Edit::Put(place)) => Held::Part(Part {
                 place,
                 ..was.clone()

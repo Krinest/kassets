@@ -47,6 +47,7 @@ fn placed(text: &str) {
         Err(error) => return assert!(!error.is_empty()),
     };
     let most = text.lines().count().max(1);
+    assert!(read.wrong.len() <= by_hand::MOST_SAID);
     for wrong in &read.wrong {
         assert!((1..=most).contains(&wrong.line), "{wrong:?}");
         assert!(!wrong.what.contains(char::is_control), "{wrong:?}");

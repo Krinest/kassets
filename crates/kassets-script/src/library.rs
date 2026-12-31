@@ -611,10 +611,10 @@ fn identified(lua: &Lua, made: Value, id: Option<&str>) -> Answer {
 
 /// Two parts beside each other may not have one identity when one of them wrote it: an engine would
 /// hold one for the other. Two that only have the same name are told apart by their ranks, as their
-/// paths are, and it is said elsewhere.
+/// paths are, and it is said elsewhere. One that a hand took away keeps its own.
 pub(crate) fn one_identity_each(name: &str, things: &[Held]) -> std::result::Result<(), Said> {
     let parts = things.iter().filter_map(|thing| match thing {
-        Held::Part(part) => Some(part),
+        Held::Part(part) | Held::Gone(part) => Some(part),
         _ => None,
     });
     if parts.clone().all(|part| part.id.is_none()) {
