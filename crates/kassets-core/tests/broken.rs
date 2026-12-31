@@ -10,6 +10,7 @@ use kassets_core::solids::{
     Axis, Broken, Budget, Contact, Detail, Open, Outline, Piece, Solid, cuboid, extruded, ring,
     skin, turned,
 };
+use sha2::{Digest, Sha256};
 
 /// The mark of the faces inside.
 const INSIDE: u32 = 7;
@@ -340,6 +341,35 @@ fn the_same_number_breaks_the_same_way() {
     let one = bytes(&broken(&wall, 0.4, 1));
     assert!(one == bytes(&broken(&wall, 0.4, 1)));
     assert!(one != bytes(&broken(&wall, 0.4, 2)));
+}
+
+/// A game notes the numbers of the pieces, with what they are made from: that one has to change when they do.
+#[test]
+fn other_pieces_have_another_number() {
+    let mut hash = Sha256::new();
+    for (_, solid, size) in each() {
+        hash.update(solid.broken_from(size, 1));
+        let broken = broken(&solid, size, 1);
+        for piece in &broken.pieces {
+            for triangle in triangles(&seen(&piece.shape)) {
+                for number in triangle.map(name).as_flattened() {
+                    hash.update(number.to_le_bytes());
+                }
+            }
+        }
+        for contact in &broken.contacts {
+            hash.update(contact.pieces.map(u32::to_le_bytes).as_flattened());
+        }
+    }
+    let now: String = hash
+        .finalize()
+        .iter()
+        .map(|it| format!("{it:02x}"))
+        .collect();
+    assert_eq!(
+        now, "to be read",
+        "the pieces are others: WAY goes up in solids/broken/mod.rs, then this number is written"
+    );
 }
 
 #[test]

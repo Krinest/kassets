@@ -766,6 +766,36 @@ fn a_change_of_the_wall_changes_the_fingerprint() {
 }
 
 #[test]
+fn what_a_game_notes_of_a_piece_stays_when_a_part_comes_before() {
+    let workshop = Workshop::new(ON);
+    // From the first row of the part.
+    let noted = |file: &File| {
+        let part = file.part("wall");
+        let (first, contacts) = (part.pieces.start, part.contacts.clone());
+        let pieces = file.pieces[part.pieces.clone()].iter();
+        let pieces: Vec<_> = pieces.map(|it| (it.volume, it.centre)).collect();
+        let contacts = file.contacts[contacts].iter();
+        let contacts =
+            contacts.map(|it| (it.pieces.map(|piece| piece - first), it.area, it.centre));
+        (part.made_from, pieces, contacts.collect::<Vec<_>>())
+    };
+    workshop.builds("shed.kasset");
+    let alone = workshop.pieces("outputs/shed.json");
+    assert_eq!(alone.part("wall").pieces.start, 0);
+
+    let kerb =
+        "ka.part('kerb', { ka.box(1, 0.4, 0.4):move(0, 0.2, 3) }, { matter = concrete }),\n\t\t";
+    let wall = "ka.part('wall',";
+    let after = shed(BROKEN).replace(wall, &format!("{kerb}{wall}"));
+    workshop.put("shed.kasset", after);
+    workshop.builds("shed.kasset");
+    let after = workshop.pieces("outputs/shed.json");
+    assert!(after.part("wall").pieces.start > 0, "the kerb is before");
+    assert!(after.part("wall").contacts.start > 0);
+    assert!(noted(&after) == noted(&alone));
+}
+
+#[test]
 fn a_wall_in_a_mirror_has_its_pieces_in_the_mirror() {
     let workshop = Workshop::new(ON);
     // Its foot goes to one side: its mirror is another one.
@@ -861,4 +891,6 @@ end })
     let described = workshop.json("outputs/yard.json");
     assert_eq!(node(&described, "steps")["matter"], "concrete");
     assert_eq!(node(&described, "slab")["matter"], "dust");
+    // And that these two were to be broken, and are not.
+    assert_eq!(described["not_broken"], json!(["steps", "slab"]));
 }

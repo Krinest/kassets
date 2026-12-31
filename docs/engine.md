@@ -272,6 +272,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `source` | What it was made from, to read. `script` is its path without its extension, or `null` for a file that `ka.file` places: its path is then in `file`, which only such a one has. `settings` are those that its script read |
 | `model` | Its FBX, from the folder of the build. `null` when it draws nothing itself |
 | `pieces` | [What is broken of it](pieces.md), only there when something is: `file`, from the folder of the build, and `content`, the SHA-256 of its bytes. So the `content` of the output changes with its pieces, and this one says that they did |
+| `not_broken` | The `id` of each part whose matter asks for pieces and that [has none](pieces.md#what-is-not-broken), the empty text for the root. Only there when there is one: a game then knows it, whatever the other parts have |
 | `nodes` | Its root first, whose `id` is the empty text, then each one after the one that holds it |
 | `nodes[].id`, `parent` | [Its identity](assemblies.md#the-identity) in this output, and that of the node that holds it |
 | `nodes[].name`, `label` | The name and [the text to read](assemblies.md#the-label) that the script gives, or `null` for the second |

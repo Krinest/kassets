@@ -588,7 +588,8 @@ impl<'a> Building<'a> {
         if is_mirrored && !is_folded {
             label.push_str(", mirrored");
         }
-        let breaking = to_break(ran, &cut, &looks, &mut shown, identities, is_folded);
+        let (breaking, mut not_broken) =
+            to_break(ran, &cut, &looks, &mut shown, identities, is_folded);
         let is_left_out = !ran.destruction && leaves_out(ran, &cut, &mut shown);
         let is_said = |part: usize| ran.destruction && placed[part].is_none();
         let matters = shown.whole.iter().enumerate();
@@ -636,7 +637,7 @@ impl<'a> Building<'a> {
                 return Ok(id);
             }
         }
-        let pieces = self.pieces(ran, &breaking, &mut shown, &from)?;
+        let pieces = self.pieces(ran, &breaking, (&mut shown, &mut not_broken), &from)?;
         if let Some(bytes) = &pieces {
             let mut number = content::Number::default();
             number.add(bytes);
@@ -647,6 +648,11 @@ impl<'a> Building<'a> {
             let after = fields.iter().position(|(field, _)| *field == "nodes");
             let after = after.unwrap_or(fields.len());
             fields.insert(after, ("pieces", Field::One(said)));
+        }
+        if !not_broken.is_empty() {
+            fields.push(("not_broken", Field::One(line(&not_broken)?)));
+        }
+        if pieces.is_some() || !not_broken.is_empty() {
             text = document(&fields);
         }
         let fbx = if has_model {
@@ -901,12 +907,12 @@ impl<'a> Building<'a> {
     }
 
     /// Breaks the parts of an output. Gives the file of their pieces, or None when there are none. One that is
-    /// refused is said, and leaves no other out.
+    /// refused is said, is added to those that are not broken, and leaves no other out.
     fn pieces(
         &mut self,
         ran: &Ran,
         breaking: &[Breaking],
-        shown: &mut Shown,
+        (shown, refused): (&mut Shown, &mut Vec<String>),
         from: &str,
     ) -> Result<Option<Vec<u8>>, EngineError> {
         let mut pieces = Pieces::default();
@@ -937,6 +943,7 @@ impl<'a> Building<'a> {
             };
             if let Err(why) = pieces.add(part, faces, inside) {
                 shown.lost.push(not_broken(&part.path, &why));
+                refused.push(part.id.clone());
             }
         }
         Ok((!pieces.is_empty()).then(|| pieces.bytes()))
@@ -1394,7 +1401,8 @@ fn not_broken(path: &str, why: &dyn fmt::Display) -> String {
     format!("the part {path} is not broken into pieces: {why}")
 }
 
-/// The parts of an output that are broken. Why the others are not is added to what is lost.
+/// The parts of an output that are broken, and the identities of those that are asked for and are not. Why
+/// is added to what is lost.
 fn to_break<'a>(
     ran: &Ran<'a>,
     cut: &Cut,
@@ -1402,22 +1410,27 @@ fn to_break<'a>(
     shown: &mut Shown,
     identities: &[String],
     is_folded: bool,
-) -> Vec<Breaking<'a>> {
+) -> (Vec<Breaking<'a>>, Vec<String>) {
     let made_of = ran.made_of;
-    let mut breaking = Vec::new();
+    let (mut breaking, mut refused) = (Vec::new(), Vec::new());
     if !ran.destruction {
-        return breaking;
+        return (breaking, refused);
     }
     for (own, &whole) in cut.parts.iter().enumerate() {
         let Some(now) = shown.became[own] else {
             continue;
         };
         let path = shown.model.part_path(now);
+        let id = match own {
+            0 => String::new(),
+            _ => identities[whole].clone(),
+        };
         // What is placed says why in its own output, but for a file: it has none of the matter of what holds it.
         let is_placed = own > 0 && is_occurrence(ran.model, made_of, whole);
         let why = made_of.not_broken.get(whole).copied().flatten();
         if let Some(why) = why.filter(|why| is_placed == (*why == NotBroken::File)) {
             shown.lost.push(not_broken(&path, &why));
+            refused.push(id.clone());
         }
         let breakable = made_of.breakable.get(whole).and_then(Option::as_deref);
         let (Some(breakable), Some(matter)) = (breakable, made_of.matter(whole)) else {
@@ -1442,6 +1455,7 @@ fn to_break<'a>(
         if is_changed {
             let why = "a variant hides some of its faces, or puts a texture on them";
             shown.lost.push(not_broken(&path, &why));
+            refused.push(id);
             continue;
         }
         // The surfaces of the mesh are still there, in their order.
@@ -1457,10 +1471,6 @@ fn to_break<'a>(
             true => breakable.shape.mirrored(Axis::X),
             false => breakable.shape.clone(),
         };
-        let id = match own {
-            0 => String::new(),
-            _ => identities[whole].clone(),
-        };
         let seed = seed_of(matter.seed.unwrap_or_default(), &id);
         breaking.push(Breaking {
             from: shape.broken_from(size, seed),
@@ -1474,7 +1484,7 @@ fn to_break<'a>(
             worn,
         });
     }
-    breaking
+    (breaking, refused)
 }
 
 /// Whether an output has something to break, for a project that turns `destruction` off: it is said.
