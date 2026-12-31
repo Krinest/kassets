@@ -658,7 +658,8 @@ those that it is in, and for a point its own.
   part, and the line has its number, as `ka inspect --pieces` says it. Until the pieces are made, it has the parts alone.
 - **With `destruction = false`, they are listed all the same**, with those that hold nothing, of which `ka validate` then
   says nothing, and one line says that a build leaves them out. Where `kassets.toml` says nothing of it, the lines to
-  write are there, as for the pieces.
+  write are there, as for the pieces. Those that hold [a rope](#what-only-pulls) do not wait for it: they are listed, and
+  what is said is of the others alone.
 - **With more than 12, the section comes folded.** It is decided once for a model: nothing folds under a hand that gives
   it more of them. A model without any has no section.
 - **Their names and their ends are there at once.** How far each is from its parts, and the pieces, are looked for away
@@ -667,6 +668,30 @@ those that it is in, and for a point its own.
   it is those of some models that are placed, their lines say `not looked at`, three of the models are named, and the others
   are counted.
 - It is looked at: nothing here writes. The script says what holds.
+
+### What only pulls
+
+**A part that is [a rope](ropes.md) has a section `Rope`**, under its `Fixings`: how long it is, how wide, and how far it
+hangs under the straight line between its two ends, which is not there for one that is taut. Then what it is tied to, from
+its start to its end: at how many metres, and the part at the other end, or `outside`.
+
+| | Mouse | Keys |
+|---|---|---|
+| See what is tied there | Point at its line | |
+| Go near what it is tied to | Click on its line | Tab, then Enter |
+| Let go of it | Choose something else | Escape |
+
+- **A line does what that of `Fixings` does**, whether that list is folded or not: it lights the rope and what is tied to it.
+  A click goes near what is at the other end alone, as a rope may be as long as the model, and the rope stays chosen.
+- **An end that nothing holds is said**, `Free at its start` or `Free at its end`, as what is only known: it is right for a
+  rope that hangs, and for one that is tied by what places its model. It is not said when the fixings [take too long to look
+  at](hostile-files.md#what-bounds-a-reading): nobody knows then.
+- **The mark of a fixing on a rope is on its line**, where [the build](ropes.md#what-a-rope-is-tied-to) says its `position`:
+  the point may be beside it, on the skin of a thick one.
+- **A place that is as near to two bits of the rope** is said on its line under `Fixings`, in the words of `ka inspect`, and
+  comes first there. Under `Rope`, it has both numbers: `2.00 m or 6.03 m`.
+- The length, the width and how it hangs are there at once. What holds it comes with what is found for `Fixings`, by the same
+  look at the model. With more than 40 ties, the others are counted: `Fixings` has them all.
 
 ### The script beside its model
 
@@ -1071,7 +1096,7 @@ model that is shown, from a file or from a script, in the library and in a tab.
   a window of 1100 px. The button opens it all the same.
 - **What is chosen is in sections, one under the other**: for the whole model `Settings`,
   [`Animations`](#the-movements) when its script declares movements, [`Pieces`](#what-a-model-breaks-into) when it
-  breaks, [`Fixings`](#what-holds-two-parts-together) when it says some, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces`, its `Fixings` and the [`Settings`](#the-occurrences-of-an-assembly) it was made with
+  breaks, [`Fixings`](#what-holds-two-parts-together) when it says some, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces`, its `Fixings`, [`Rope`](#what-only-pulls) when it is one, and the [`Settings`](#the-occurrences-of-an-assembly) it was made with
   when it is an occurrence. They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each

@@ -32,7 +32,7 @@ type OfPart = Option<(Near, String)>;
 
 /// Takes a text from the bytes that are left for a description, before it is copied: a file may have a name of some
 /// megabytes, and a thousand fixings on a part under it. `whose` begins the sentence of an error.
-fn take(left: &mut usize, bytes: usize, whose: &str) -> Result<(), EngineError> {
+pub(super) fn take(left: &mut usize, bytes: usize, whose: &str) -> Result<(), EngineError> {
     *left = left.checked_sub(bytes).ok_or_else(|| {
         let what = format!("{whose}its description takes more than {MOST_TEXT} bytes");
         EngineError::Model(what)

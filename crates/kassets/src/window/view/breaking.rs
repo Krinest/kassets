@@ -44,11 +44,11 @@ use crate::window::said::sentence;
 use crate::window::sizes::Seen;
 
 /// At both ends of a line, as for the settings.
-const SIDE: f32 = 14.0;
+pub(super) const SIDE: f32 = 14.0;
 /// The height of a line of the list.
 const LINE: f32 = 26.0;
 /// The width of a name, beside what is said of it.
-const LABEL: f32 = 76.0;
+pub(super) const LABEL: f32 = 76.0;
 /// The lines of a list at most: the others are in the list of the parts.
 const MOST_LINES: usize = 40;
 /// Under this, the pieces are side by side for whoever looks.
@@ -1734,7 +1734,12 @@ pub(super) fn wrong(id: &'static str, what: &str, cx: &mut Context<ModelView>) -
 }
 
 /// A name, and what it is.
-fn pair(id: &'static str, name: &'static str, said: String, cx: &mut Context<ModelView>) -> Div {
+pub(super) fn pair(
+    id: &'static str,
+    name: &'static str,
+    said: String,
+    cx: &mut Context<ModelView>,
+) -> Div {
     let colors = palette(cx);
     let line = div()
         .id(id)

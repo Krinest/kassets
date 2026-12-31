@@ -863,7 +863,7 @@ pub struct FixingFacts {
     pub role: Option<String>,
     /// What it is called in a sentence, as a build does.
     #[serde(skip)]
-    who: String,
+    pub(crate) who: String,
     /// Its parts, in the order of the script: one for an anchor.
     pub ends: Vec<EndFacts>,
     /// Whether what is at the other end is not in the model.
@@ -882,7 +882,7 @@ pub struct EndFacts {
     pub path: String,
     /// What the part is called in a sentence, as a build does.
     #[serde(skip)]
-    name: String,
+    pub(crate) name: String,
     /// In metres, to the micrometre: nothing inside. None for a part that is hidden, that has no triangle, or that is
     /// not looked at.
     pub distance: Option<f64>,

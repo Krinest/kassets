@@ -824,3 +824,213 @@ fn a_piece_that_carries_many_fixings_has_one_outline(cx: &mut TestAppContext) {
     // Fourteen are on the post, in pieces of about 0.2 m along 1.1 m.
     assert!(outlines < ends, "{outlines}");
 }
+
+/// A mast, and a stay that goes down to the ground from near its top.
+const MAST: &str = "\
+return ka.model({ version = 1, make = function()
+local top = ka.point('stay_top', { role = 'shackle' }):move(0.06, 5.8, 0)
+local foot = ka.point('stay_foot', { role = 'stake' }):move(3, 0, 0)
+return ka.part('mast', {
+ka.part('pole', { ka.turned({ { 0, 0 }, { 0.06, 0 }, { 0.06, 6 }, { 0, 6 } }) }),
+ka.part('stay', { ka.rope({ top:xyz(), foot:xyz() }, { width = 0.012 }) }),
+top:holds('pole', 'stay'),
+foot:anchors('stay') })
+end })
+";
+
+/// The rows of the list, which are the parts too.
+const POLE: usize = 1;
+const STAY: usize = 2;
+
+/// A cord that hangs between two posts, and a lamp in its middle, which the script says first.
+const STREET: &str = "\
+return ka.model({ version = 1, make = function()
+local left = ka.point('cord_left'):move(-3, 4, 0)
+local middle = ka.point('cord_middle'):move(0, 3.6, 0)
+local right = ka.point('cord_right'):move(3, 4, 0)
+local post = ka.part('post', { ka.box(0.1, 4, 0.1):move(0, 2, 0) })
+return ka.part('street', {
+post:move(-3.05, 0, 0):named('post_left'),
+post:move(3.05, 0, 0):named('post_right'),
+ka.part('cord', { ka.rope({ left:xyz(), middle:xyz(), right:xyz() }, { width = 0.012, length = 6.1 }) }),
+ka.part('lamp', { ka.box(0.2, 0.3, 0.2):move(0, 3.45, 0) }),
+middle:holds('lamp', 'cord'),
+left:holds('post_left', 'cord'),
+right:holds('post_right', 'cord') })
+end })
+";
+const CORD: usize = 3;
+const LAMP_OF_CORD: usize = 4;
+
+#[gpui_kit::test]
+fn the_panel_of_a_rope_says_its_length_and_what_holds_it(cx: &mut TestAppContext) {
+    let mut bench = gate(MAST, ON, cx);
+    assert!(!bench.sees("section-rope"));
+    bench.click_row(POLE);
+    assert!(!bench.sees("section-rope"));
+    bench.click_row(STAY);
+    assert_eq!(bench.label("rope-length"), "Length: 6.503 m");
+    assert_eq!(bench.label("rope-width"), "Width: 0.012 m");
+    // It is taut.
+    assert!(!bench.sees("rope-hangs"));
+    assert_eq!(bench.label("rope-tie-0"), "Tied to pole, at 0.00 m");
+    let foot = "Tied to what is outside, at 6.503 m";
+    assert_eq!(bench.label("rope-tie-1"), foot);
+    assert!(!bench.sees("rope-free-start") && !bench.sees("rope-free-end"));
+
+    // By the metres, and not in the order of the script.
+    let mut bench = gate(STREET, ON, cx);
+    bench.click_row(CORD);
+    assert_eq!(bench.label("rope-length"), "Length: 6.10 m");
+    let hangs = bench.label("rope-hangs");
+    assert!(hangs.starts_with("Hangs: 0.42"), "{hangs}");
+    assert!(hangs.ends_with(" m under a straight line"), "{hangs}");
+    let ties = [
+        "Tied to post_left, at 0.00 m",
+        "Tied to lamp, at 3.05 m",
+        "Tied to post_right, at 6.10 m",
+    ];
+    for (at, tie) in ties.into_iter().enumerate() {
+        assert_eq!(bench.label(&format!("rope-tie-{at}")), tie);
+    }
+}
+
+#[gpui_kit::test]
+fn a_free_end_is_said_and_is_no_fault(cx: &mut TestAppContext) {
+    let loose = MAST.replace("foot:anchors('stay')", "foot");
+    let mut bench = gate(&loose, ON, cx);
+    assert_eq!(bench.label("fixings"), "Fixings, 1");
+    bench.click_row(STAY);
+    assert_eq!(bench.label("rope-free-end"), "Free at its end.");
+    assert!(!bench.sees("rope-free-start") && bench.sees("rope-tie-0"));
+
+    // One that holds nothing leaves its end free too, and it is that one that is wrong.
+    let far = MAST.replace("move(0.06, 5.8, 0)", "move(0.11, 5.8, 0)");
+    let mut bench = gate(&far, ON, cx);
+    bench.click_row(STAY);
+    assert_eq!(bench.label("fixings"), "Fixings, 2, 1 holds nothing");
+    assert_eq!(bench.label("rope-free-start"), "Free at its start.");
+    assert!(!bench.sees("rope-free-end"));
+
+    // Without a fixing in the model.
+    let bare = loose.replace("top:holds('pole', 'stay')", "top");
+    let mut bench = gate(&bare, ON, cx);
+    bench.click_row(STAY);
+    assert!(!bench.sees("section-fixings") && !bench.sees("rope-tie-0"));
+    assert!(bench.sees("rope-free-start") && bench.sees("rope-free-end"));
+}
+
+#[gpui_kit::test]
+fn an_end_is_not_said_to_be_free_before_it_is_known(cx: &mut TestAppContext) {
+    let (mut bench, folder) = gate_in(GATE, ON, cx);
+    let held = bench.holds_fixings();
+    bench.reads_again(&folder, &MAST.replace("foot:anchors('stay')", "foot"));
+    bench.click_row(STAY);
+    assert_eq!(bench.label("rope-length"), "Length: 6.503 m");
+    assert!(!bench.sees("rope-free-start") && !bench.sees("rope-free-end"));
+    drop(held);
+    bench.settle();
+    assert!(bench.sees("rope-tie-0") && bench.sees("rope-free-end"));
+}
+
+#[gpui_kit::test]
+fn a_tie_that_is_pressed_leads_to_its_part(cx: &mut TestAppContext) {
+    let mut bench = gate(STREET, ON, cx);
+    bench.click_row(CORD);
+    bench.goes_over("rope-tie-1");
+    assert_eq!(bench.fixing_lit(), (vec![CORD, LAMP_OF_CORD], 0));
+    bench.goes_away();
+    assert!(bench.fixing_lit().0.is_empty());
+    // Its line in the list goes near all that it holds, and the cord is as long as the street.
+    bench.click("fixing-street/cord_middle");
+    let both = bench.looks().0.distance;
+    bench.click("rope-tie-1");
+    let lamp = bench.looks().0.distance;
+    assert!(lamp < both, "{lamp} is not nearer than {both}");
+    bench.goes_away();
+    assert_eq!(bench.fixing_lit().0, [CORD, LAMP_OF_CORD]);
+    // The rope is still what is chosen.
+    let chosen = |bench: &Bench| bench.of_fixings(|view| view.parts.chosen().to_vec());
+    assert_eq!(chosen(&bench), [CORD]);
+    bench.press("escape");
+    assert!(bench.fixing_lit().0.is_empty());
+    assert_eq!(chosen(&bench), [CORD]);
+
+    // The list is folded: the ties do as much without it.
+    bench.click("fixings");
+    assert!(!bench.sees("fixing-street/cord_middle"));
+    bench.goes_over("rope-tie-0");
+    assert_eq!(bench.fixing_lit().0, [1, CORD]);
+    // Those that are in the picture, which is near the lamp.
+    assert!(!bench.fixings_marked().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_rope_is_said_where_the_module_is_off(cx: &mut TestAppContext) {
+    let base = "foot:anchors('stay'),\nka.point('base'):anchors('pole')";
+    let standing = MAST.replace("foot:anchors('stay')", base);
+    for says in [OFF, ""] {
+        // All of them are on the rope: the module is nothing to them.
+        let mut bench = gate(MAST, says, cx);
+        assert_eq!(bench.label("fixings"), "Fixings, 2");
+        assert!(!bench.sees("fixings-off") && !bench.sees("pieces-unsaid"));
+        bench.click_row(STAY);
+        assert!(!bench.sees("fixings-off"));
+        assert_eq!(bench.label("rope-tie-0"), "Tied to pole, at 0.00 m");
+
+        // What is said is of the others.
+        let mut bench = gate(&standing, says, cx);
+        assert_eq!(bench.label("fixings"), "Fixings, 3");
+        assert_eq!(bench.sees("pieces-unsaid"), says.is_empty());
+        if says == OFF {
+            let off = "The anchor \"base\" is left out, as kassets.toml says destruction = false.";
+            assert_eq!(bench.label("fixings-off"), off);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_place_on_two_bits_of_a_rope_is_said_in_the_window(cx: &mut TestAppContext) {
+    // A cord that goes, turns and comes back beside itself, 3 cm away, with a ring between the two ways.
+    let line = "\
+return ka.model({ version = 1, make = function()
+return ka.part('line', {
+ka.part('cord', { ka.rope({ { 0, 0, 0 }, { 4, 0, 0 }, { 4, 0, 0.03 }, { 0, 0, 0.03 } }, { width = 0.02 }) }),
+ka.part('ring', { ka.box(0.004, 0.004, 0.004):move(2, 0, 0.015) }),
+ka.point('corner'):move(4.004, 0, -0.004):anchors('cord'),
+ka.point('tie'):move(2, 0, 0.015):holds('ring', 'cord') })
+end })
+";
+    let mut bench = gate(line, OFF, cx);
+    // It holds, and comes first with what is to be said of it, before any piece is asked for.
+    assert_eq!(bench.label("fixings"), "Fixings, 2");
+    let why = "The fixing \"tie\" is as near to the rope \"cord\" at 2 m and at 6.03 m, and takes 2 m: move the point \
+               to one of them.";
+    assert_eq!(bench.fixing_said(0), format!("tie, ring, cord, {why}"));
+    assert_eq!(bench.fixing_said(1), "corner, cord, outside");
+    bench.click_row(1);
+    let tie = "Tied to ring, at 2.00 m or 6.03 m";
+    assert_eq!(bench.label("rope-tie-0"), tie);
+}
+
+#[gpui_kit::test]
+fn the_mark_of_a_fixing_on_a_rope_is_on_its_line(cx: &mut TestAppContext) {
+    // Of a thick one: a ring on its skin, 15 cm over its line, then a ring on that.
+    let [skin, line] = [1.15, 1.0].map(|height| {
+        let text = format!(
+            "return ka.model({{ version = 1, make = function()\n\
+             return ka.part('quay', {{\n\
+             ka.part('line', {{ ka.rope({{ {{ 0, 1, 0 }}, {{ 4, 1, 0 }} }}, {{ width = 0.3 }}) }}),\n\
+             ka.point('ring'):move(2, {height}, 0):anchors('line') }})\n\
+             end }})\n"
+        );
+        let mut bench = gate(&text, OFF, cx);
+        bench.settle();
+        let marks = bench.fixings_marked();
+        assert_eq!(marks.len(), 1);
+        marks[0].at
+    });
+    let away = skin - line;
+    let away = f32::from(away.x).hypot(f32::from(away.y));
+    assert!(away < 0.5, "{away} px from its line");
+}

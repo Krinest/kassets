@@ -382,7 +382,8 @@ impl ModelView {
         let is_few = tree.points().len() <= MOST_NAMED;
         let (are_few_held, lit) = (self.fixings.count() <= MOST_NAMED, self.lit_point());
         let in_window = |at: Vec2| bounds.origin + point(px(at.x), px(at.y));
-        let mut points: Vec<(Mark, usize, f32)> = Vec::new();
+        // Each with its row, how much of its name is there, and where that is.
+        let mut points: Vec<(Mark, usize, f32, Vec2)> = Vec::new();
         let mut frames: Vec<(Vec2, bool)> = Vec::new();
         let mut outlines = Vec::new();
         for row in tree.points() {
@@ -396,7 +397,8 @@ impl ModelView {
             let is_point = part.mesh.is_none();
             let is_hidden = looks.is_some_and(|looks| looks.hides(object))
                 || !self.lonely.sees(*row, |row, of| tree.is_in(row, of));
-            let is_held = held > 0.0 && self.fixing_marked(object).is_some();
+            let fixing = self.fixing_marked(object).filter(|_| held > 0.0);
+            let is_held = fixing.is_some();
             if !is_point || is_hidden || (shown <= 0.0 && !is_held) {
                 continue;
             }
@@ -430,13 +432,20 @@ impl ModelView {
                 false => of(pivot.0 == Some(object), pivot.1).max(pointed),
             };
             let mut named = named * shown;
+            // What holds a rope is at its place on the line of it: the point may be beside.
+            let on_rope = fixing.and_then(|at| self.place_on_rope(at));
+            let on_rope = on_rope.and_then(|(rope, place)| {
+                let world = world_of(rope, read.parts.get(rope)?);
+                seen.at(grown(world.transform_point3(place)))
+            });
+            let at = on_rope.unwrap_or(mark.at);
             if is_held {
                 let is_lit = lit == Some(object);
                 let own = if are_few_held || is_lit { 1.0 } else { pointed };
                 named = named.max(own * held);
-                frames.push((mark.at, is_lit));
+                frames.push((at, is_lit));
             }
-            points.push((mark, *row, named));
+            points.push((mark, *row, named, at));
         }
         // The one that is lit is over the others.
         frames.sort_by_key(|(_, is_lit)| *is_lit);
@@ -453,20 +462,21 @@ impl ModelView {
         // A part takes what another one had: the points are not for that.
         let is_taken = !self.giving.is_taking();
         let (mut names, mut of_names, mut of_marks) = (Vec::new(), Vec::new(), Vec::new());
-        for (mark, row, named) in &points {
-            if mark.at.x <= free && is_taken {
+        for one in &points {
+            let (_, row, named, at) = one;
+            if at.x <= free && is_taken {
                 let around = size(px(REACH * 2.0), px(REACH * 2.0));
-                of_marks.push((Bounds::centered_at(in_window(mark.at), around), *row));
+                of_marks.push((Bounds::centered_at(in_window(*at), around), *row));
             }
             let part = tree.get(*row).filter(|_| *named > 0.0);
             #[cfg(test)]
             self.marking.drawn.points.push(DrawnPoint {
                 row: *row,
                 name: part.map(|part| part.read_shortly().to_string()),
-                at: in_window(mark.at),
-                axes: mark.axes.map(|end| end.map(in_window)),
-                face: mark.face.map(|face| face.drawn(in_window(mark.at))),
-                is_held: frames.iter().any(|(at, _)| *at == mark.at),
+                at: in_window(*at),
+                axes: one.0.axes.map(|end| end.map(in_window)),
+                face: one.0.face.map(|face| face.drawn(in_window(one.0.at))),
+                is_held: frames.iter().any(|(place, _)| place == at),
             });
             let Some(part) = part else { continue };
             let name = name_of(part.read_shortly(), cx).opacity(*named);
@@ -475,7 +485,7 @@ impl ModelView {
             let room = name.layout_as_root(any, window, cx);
             let half = Vec2::new(room.width.into(), room.height.into()) / 2.0;
             let edge = half + EDGE;
-            let middle = mark.at + Vec2::Y * (NAME_UNDER + half.y);
+            let middle = *at + Vec2::Y * (NAME_UNDER + half.y);
             let middle = middle.min(Vec2::new(free, height) - edge).max(edge);
             let origin = in_window(middle - half);
             window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {

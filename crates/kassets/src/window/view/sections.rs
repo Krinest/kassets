@@ -34,6 +34,8 @@ pub enum Section {
     Pieces,
     /// What its points hold together.
     Fixings,
+    /// The length of a part that only pulls, and what it is tied to.
+    Rope,
     /// What paints it.
     Look,
     /// Those of `ka inspect`, for the whole model.
@@ -51,6 +53,7 @@ impl Section {
             Section::Animations => "animations",
             Section::Pieces => "pieces",
             Section::Fixings => "fixings",
+            Section::Rope => "rope",
             Section::Look => "look",
             Section::Numbers => "numbers",
             Section::MadeOf => "made-of",
@@ -63,6 +66,7 @@ impl Section {
             Section::Animations => "Animations",
             Section::Pieces => "Pieces",
             Section::Fixings => "Fixings",
+            Section::Rope => "Rope",
             Section::Look => "Look",
             Section::Numbers => "Numbers",
             Section::MadeOf => "Made of",

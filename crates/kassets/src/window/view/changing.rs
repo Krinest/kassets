@@ -965,9 +965,12 @@ fn length_at(at: f64, digits: i32) -> Length {
     Length::new(round as f32).expect("the line is within the lengths there are")
 }
 
-/// `0.30 m`, or `0.255 m` when it is not a whole number of centimetres.
 fn metres_said(length: Length) -> String {
-    let metres = metres(length);
+    metres_read(metres(length))
+}
+
+/// `0.30 m`, or `0.255 m` when it is not a whole number of centimetres.
+pub(super) fn metres_read(metres: f64) -> String {
     let is_round = ((metres * 100.0).round() - metres * 100.0).abs() < 0.01;
     match is_round {
         true => format!("{metres:.2} m"),
