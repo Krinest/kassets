@@ -82,14 +82,18 @@ distance that says which point is the nearest. Across it, a square is of the siz
 ## Several shapes
 
 [A part](scripts.md#what-a-part-is-made-of) may hold several shapes, as a crate of planks or a beam and its plates. **Each
-breaks alone**, as above, with its own points, by a number of chance of its own, and its own grain. One that the pieces are
-too large for is one piece. Then the pieces of all of them are settled:
+breaks alone**, as above, with its own points, by a number of chance of its own, and its own grain. That
+number goes by its rank: a shape that is added, taken away or moved in the list gives other pieces to those behind it,
+and the part is [made from something else](pieces.md#parts). One that the pieces are too large for is one piece. Then the
+pieces of all of them are settled:
 
-1. **A small shape goes with what it touches the most**: one that is one piece, under 1/20 of the mean volume of the
-   pieces, as a bolt. It adds nothing to the envelope of that piece.
+1. **A small shape goes with what it touches the most**: one that is one piece, under 1/20 of the mean volume of itself
+   and of the pieces that are more than twice as large, as a bolt. It adds nothing to the envelope of that piece.
+   Forty bolts are as small as four: they do not count for each other.
 2. **No envelope is in another one.** Where two of them go into each other, one is cut by a face of the other: the
-   shallowest cut that parts them, and that leaves each four fifths of its envelope at least, all its cuts counted. Where
-   there is none, as for a beam through its plate, the two are one piece, and its envelope is around both.
+   shallowest cut that parts them, and that leaves each four fifths of its envelope at least, all its cuts counted, in
+   255 corners at most. Where there is none, as for a beam through its plate, the two are one piece, and its envelope is
+   around both. Two pieces of one shape are parted too, as those of a ring.
 3. **What touches across two shapes is a contact**, up to a millimetre apart. It has an area, a centre and a direction, and
    no crack, as nothing is cut there.
 
@@ -111,7 +115,8 @@ too large for is one piece. Then the pieces of all of them are settled:
 | More triangles or memory than [what is left for the shapes](scripts.md#the-shapes) | As soon as it is known, while the outside is shared out, then before the pieces are filled. [A build](pieces.md#what-is-not-broken) has one such limit for all the parts of an output, and a command one for all those of a model. The faces of a shape that has a bit too small are filled twice, and count twice |
 | A size under 1 mm | Points that are 0.01 mm apart become one |
 | An outline of more than 1,000 points, its holes included, or a face whose outlines have more than 10,000 | As for [a cut](scripts.md#a-cut): those on a line are left out of the first count, and not of the second |
-| A piece whose envelope has more than 255 corners | The most that an engine usually takes |
+| A piece whose envelope has more than 255 corners | The most that an engine usually takes. In a part of several shapes, those of the piece are named by their places in the script: `in its shapes 2 and 3, the envelope of a piece has 480 corners` |
+| More than 2,000 shapes in a part | Each is a piece at least, so no size makes fewer: share them out among several parts |
 
 A shape that goes through itself is not told: telling it costs more than breaking it. Its pieces are closed, or it is
 refused, but some of them are in others.

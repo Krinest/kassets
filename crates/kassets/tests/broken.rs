@@ -2565,6 +2565,156 @@ fn shapes_that_stay_in_one_say_why() {
     let why = "in pieces of 0.2 m, its shapes stay in one: they go far into each other, or are too small to come off \
                alone. Write a smaller size, or give what comes off its own part";
     assert_eq!(whole(bar, "pieces = 0.2"), (why.to_owned(), false));
+    // A plate that is smaller than the pieces, with bolts through it: that is known without breaking it.
+    let bolt = |x: f64, z: f64| format!(", ka.box(0.014, 0.04, 0.014):move({x}, 0, {z})");
+    let bolts = [
+        bolt(-0.1, -0.1),
+        bolt(-0.1, 0.1),
+        bolt(0.1, -0.1),
+        bolt(0.1, 0.1),
+    ];
+    let plate = format!("ka.box(0.3, 0.012, 0.3){}", bolts.concat());
+    let why = why.replace("0.2 m", "0.25 m");
+    assert_eq!(whole(&plate, "pieces = 0.25"), (why, true));
+}
+
+/// A bar of six pieces, and a block in which two of them are one with it.
+#[test]
+fn a_piece_of_several_bits_is_read_as_any_other_one() {
+    let workshop = Workshop::new(ON);
+    let script = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('it', {
+		ka.box(1.2, 0.1, 0.1):paint(ka.material('bar', { tint = '#705030' })),
+		ka.box(0.29, 0.29, 0.29):paint(ka.material('block', { tint = '#c0a070' })),
+	}, { matter = ka.matter('stone', { pieces = 0.2 }) })
+end })
+";
+    workshop.put("it.kasset", script);
+    workshop.builds("it.kasset");
+    let file = workshop.pieces("outputs/it.json");
+    let boards = boards(&file);
+    let mut both = (0..boards.len()).filter(|&it| boards[it].len() == 2);
+    let (Some(both), None) = (both.next(), both.next()) else {
+        panic!("one piece has both paints: {boards:?}");
+    };
+    let faces_of = |piece: &Piece, contact: u32| -> Vec<[Vec3; 3]> {
+        let runs = piece.runs.iter().filter(|run| run.contact == contact);
+        runs.flat_map(Run::faces).collect()
+    };
+    for piece in &file.pieces {
+        let faces: Vec<[Vec3; 3]> = piece.runs.iter().flat_map(Run::faces).collect();
+        assert_eq!(open_sides(&faces), 0);
+        near(volume(&faces).0, piece.volume.into(), 1e-6);
+    }
+    // What was between its two bits of the bar is seen from both: the section of the bar, at least twice.
+    let between = faces_of(&file.pieces[both], THIN);
+    assert_eq!(open_sides(&between), 0);
+    assert!(area(&between) > 0.0199, "{}", area(&between));
+    // Each cut contact is in both of its pieces, whatever number it had before, with its area.
+    let mut cut = 0;
+    for (number, contact) in (0..).zip(&file.contacts) {
+        let own = contact.pieces.map(|it| faces_of(&file.pieces[it], number));
+        if own.iter().all(Vec::is_empty) {
+            assert!(contact.cracks.is_empty(), "{number}");
+            continue;
+        }
+        cut += 1;
+        for faces in &own {
+            near(area(faces), contact.area.into(), 1e-5);
+        }
+        let named = file.pieces.iter().flat_map(|piece| &piece.runs);
+        assert_eq!(named.filter(|run| run.contact == number).count(), 2);
+    }
+    assert!(cut >= 4, "{cut}");
+}
+
+#[test]
+fn a_fixing_on_a_crate_goes_with_the_piece_that_is_there() {
+    let workshop = Workshop::new(ON);
+    // In a plank, in the back of a post, and in the 2 mm that both have.
+    let points = "\
+		ka.point('plank'):anchors():move(-0.2, 0.1, 0.036),
+		ka.point('post'):anchors():move(-0.4, 0.1, -0.02),
+		ka.point('joint'):anchors():move(-0.4, 0.1, 0.024),
+	}, { matter = pine })";
+    let front = FRONT.replace("\t}, { matter = pine })", points);
+    assert_ne!(front, FRONT);
+    workshop.put("front.kasset", front);
+    workshop.builds("front.kasset");
+    let output = workshop.json("outputs/front.json");
+    let file = workshop.pieces("outputs/front.json");
+    let boards = boards(&file);
+    let found = workshop.says(&["inspect", "front.kasset", "--pieces", "--json"]);
+    let of = |list: &Value, id: &str| {
+        let mut all = list.as_array().unwrap().iter();
+        let one = all.find(|it| it["id"] == id);
+        one.cloned().unwrap_or_else(|| panic!("no {id}: {list:#}"))
+    };
+    for (id, board, beside) in [
+        ("plank", "low", None),
+        ("post", "left", None),
+        ("joint", "left", Some("low")),
+    ] {
+        let (built, seen) = (of(&output["fixings"], id), of(&found["fixings"], id));
+        let piece = &built["anchored"]["piece"];
+        let on = |piece: &Value| boards[piece.as_u64().unwrap() as usize].clone();
+        assert_eq!(on(piece), BTreeSet::from([board]), "{id}");
+        // The command finds it in what it broke, and the build in what it draws.
+        let end = &seen["ends"][0];
+        assert_eq!(&end["piece"], piece, "{id}");
+        let other = Some(&end["beside"]).filter(|it| !it.is_null());
+        assert_eq!(other.map(on), beside.map(|it| BTreeSet::from([it])), "{id}");
+    }
+}
+
+#[test]
+fn a_crate_in_a_mirror_has_its_pieces_in_the_mirror() {
+    let workshop = Workshop::new(ON);
+    // One post is nearer to the middle: its mirror is another one.
+    let front = FRONT.replace(":move(0.4, 0.3, 0)", ":move(0.3, 0.3, 0)");
+    assert_ne!(front, FRONT);
+    workshop.put("front.kasset", front);
+    let pair = "\
+local front = require('./front.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('pair', { front:make():named('one'), front:make():mirror('x'):named('other') })
+end })
+";
+    workshop.put("pair.kasset", pair);
+    workshop.builds("pair.kasset");
+    let index = workshop.json("index.json");
+    let pieces = |id: &str| {
+        let mut outputs = index["outputs"].as_array().unwrap().iter();
+        let output = outputs.find(|it| it["id"] == id);
+        let output = output.unwrap_or_else(|| panic!("no {id}: {index:#}"));
+        workshop.pieces(output["file"].as_str().unwrap())
+    };
+    let (one, other) = (pieces("front"), pieces("front~mirrored"));
+    let flipped = |it: Vec3| Vec3::new(-it.x, it.y, it.z);
+    assert_eq!(boards(&one), boards(&other));
+    for (one, other) in one.pieces.iter().zip(&other.pieces) {
+        near(one.volume.into(), other.volume.into(), 1e-6);
+        assert!(one.centre.distance(flipped(other.centre)) < 1e-5);
+        // The same envelope is cut, by the same face.
+        let ends = |piece: &Piece| {
+            let points = || piece.envelope.iter().flatten().copied();
+            points()
+                .reduce(Vec3::min)
+                .zip(points().reduce(Vec3::max))
+                .unwrap()
+        };
+        let ((low, high), (from, to)) = (ends(one), ends(other));
+        let (from, to) = (from.with_x(-to.x), to.with_x(-from.x));
+        assert!(low.distance(from) < 1e-5 && high.distance(to) < 1e-5);
+    }
+    assert_eq!(one.contacts.len(), other.contacts.len());
+    for (one, other) in one.contacts.iter().zip(&other.contacts) {
+        assert_eq!(one.pieces, other.pieces);
+        near(one.area.into(), other.area.into(), 1e-5);
+        assert!(one.centre.distance(flipped(other.centre)) < 1e-4);
+        assert!(one.way.distance(flipped(other.way)) < 1e-4);
+    }
 }
 
 #[test]

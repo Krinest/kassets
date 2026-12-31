@@ -508,11 +508,13 @@ error: chair.kasset
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
 - A part that [its matter](scripts.md#what-a-part-is-made-of) breaks into pieces, and that cannot be, is a warning,
   `cannot_break`, in a project that turns [`destruction`](kassets-toml.md#modules) on. It says why and what to do: the
-  part has an open shape, a file gives it, it holds only models that are placed, which keep their own matter, or it is
-  of one shape, and its pieces, or its splinters, are too large for it. Those that one size leaves so have one line, with how
+  part has an open shape, a file gives it, it holds only models that are placed, which keep their own matter, it is
+  of one shape, and its pieces, or its splinters, are too large for it, or it is a plate with bolts that are too small
+  to come off alone. Those that one size leaves so have one line, with how
   many they are. **Nothing is broken for it**, so a script that is right here may be refused by a build, when all its parts
   together have [too many pieces](pieces.md#what-is-not-broken): `ka export --all --plan` tells. A size that gives too many
-  pieces, or shapes that stay in one piece as they go far into each other, are said by [`inspect --pieces`](#inspect). In a project that has no line for
+  pieces, or shapes that stay in one piece for another reason, as they go far into each other, are said by
+  [`inspect --pieces`](#inspect). In a project that has no line for
   it, a script that asks for pieces has one warning, `module_not_said`, with the line to write. With `false`, nothing is
   said.
 - A [fixing](fixings.md#how-far-a-part-may-be) whose point is more than 0.01 m from one of its parts has an error,

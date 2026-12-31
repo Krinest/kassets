@@ -69,7 +69,8 @@ namespace Kassets
         public float volume;
         public Vector3 centre;
         public RowsOfPart runs;
-        // A convex form of 255 triangles at most, as a MeshCollider takes it.
+        // A convex form of 255 triangles at most, as a MeshCollider takes it. In a part of several shapes, the piece may
+        // stand out of it.
         public RowsOfPart envelopePoints, envelopeTriangles;
     }
 
@@ -81,11 +82,12 @@ namespace Kassets
         // A rank in ranks and in materials.
         public int material;
         // The contact that it is the face of, not to be drawn while both of its pieces are in one mesh. -1 when it is on
-        // the outside, -2 when it is inside and too thin to be a contact: both are always drawn.
+        // the outside, -2 when it is inside and no contact, too thin or between two bits of the piece: both are always
+        // drawn.
         public int contact;
     }
 
-    // A flat face that two pieces share.
+    // A flat face that two pieces share. Between two shapes of a part, no run is of it and it has no crack.
     [Serializable]
     public struct ContactOfPart
     {

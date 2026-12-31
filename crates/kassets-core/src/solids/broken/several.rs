@@ -9,18 +9,15 @@ use glam::{DVec3, Vec3};
 use sha2::{Digest, Sha256};
 
 use super::super::{Budget, Refusal, Solid, grouped};
-use super::settled::{Loose, Settled, Touch, settled};
+use super::settled::{Loose, NoEnvelope, Settled, Touch, is_small, settled};
 use super::{Broken, Contact, Piece, Pieces, cells, fits, measure, no_envelope, stopped};
 use crate::model::{SHARP_DEGREES, Surface, edges};
 
 /// How the pieces of several shapes are settled. The number goes up when the same shapes, size and number of
-/// chance give other pieces, as with another share or another distance in `settled.rs`: see
-/// [`BrokenPart::made_from`]. A part of one shape has none of it.
+/// chance give other pieces, as with another share or another distance in `settled.rs`, or with other envelopes from
+/// [`convex`](crate::model::convex), which say here which pieces are one: see [`BrokenPart::made_from`]. A part of one
+/// shape has none of it.
 const SETTLED: &str = "several 1";
-
-/// Where no shape of a part has this share of its matter, two of them at least are too large to go with another one
-/// as a bolt does. It only spares work: see [`BrokenPart::stays_in_one`].
-const NEARLY_ALL: f64 = 0.9;
 
 /// Two faces of an envelope that meet at less than this angle, in degrees, are one: it is found with some
 /// rounding.
@@ -123,7 +120,11 @@ impl BrokenPart {
         let mut all = Vec::with_capacity(shapes.len());
         for (rank, shape) in shapes.iter().enumerate() {
             let seed = seed_in(seed, rank);
-            all.push(shape.broken_while(pieces, seed, inside, budget, go_on)?);
+            let broken = shape.broken_while(pieces, seed, inside, budget, go_on);
+            all.push(broken.map_err(|why| match go_on() {
+                true => said_in(&[rank as u32], why),
+                false => why,
+            })?);
         }
         let loose = (0_u32..).zip(&all).flat_map(|(shape, broken)| {
             let is_whole = broken.pieces.len() == 1;
@@ -137,24 +138,31 @@ impl BrokenPart {
         });
         let loose: Vec<Loose> = loose.collect();
         let settled = settled(&loose, go_on).ok_or_else(stopped)?;
-        let settled = settled.map_err(|why| no_envelope(why).why)?;
+        let settled = settled.map_err(|NoEnvelope { why, holds }| {
+            // In the order of the shapes, as the pieces are.
+            let mut of: Vec<u32> = holds.iter().map(|&it| loose[it as usize].shape).collect();
+            of.dedup();
+            said_in(&of, no_envelope(why).why)
+        })?;
         Ok(Self::joined(all, settled))
     }
 
     /// Whether a part of several shapes stays in one piece, where it is known without cutting any of them: each
-    /// [stays whole](Solid::stays_whole), and one has nearly all the matter, as a plate with its bolts. They are then
-    /// settled as [`Self::of`] does, for any number of chance. False for the others, which may stay in one too.
+    /// [stays whole](Solid::stays_whole), and all but one are small, as a plate with its bolts. They are then settled as
+    /// [`Self::of`] does, for any number of chance. False for the others, which may stay in one too.
     pub fn stays_in_one(shapes: &[Solid], pieces: Pieces, go_on: &dyn Fn() -> bool) -> bool {
+        // They are refused, and each is compared with all.
+        if shapes.len() > cells::MOST as usize {
+            return false;
+        }
         let volumes = shapes.iter().map(|shape| {
             let geometry = &shape.geometry;
             let place = |at: u32| geometry.vertices[at as usize].place;
             measure(geometry.triangles.iter().map(|it| it.map(place))).volume
         });
         let volumes: Vec<f64> = volumes.collect();
-        let whole: f64 = volumes.iter().sum();
-        if !volumes.iter().any(|&own| own >= NEARLY_ALL * whole)
-            || !shapes.iter().all(|shape| shape.stays_whole(pieces))
-        {
+        let mut large = volumes.iter().filter(|&&own| !is_small(own, &volumes));
+        if large.nth(1).is_some() || !shapes.iter().all(|shape| shape.stays_whole(pieces)) {
             return false;
         }
         // No face is made inside: its mark is of nothing.
@@ -269,6 +277,23 @@ fn seed_in(seed: u64, rank: usize) -> u64 {
     cells::whole(seed, &rank.to_string())
 }
 
+/// A refusal, with the shapes of the part that it is of, by their places in the script. `of` has their ranks.
+fn said_in(of: &[u32], why: Refusal) -> Refusal {
+    let shapes = match *of {
+        [] => return why,
+        [one] => format!("its shape {}", one + 1),
+        [one, other] => format!("its shapes {} and {}", one + 1, other + 1),
+        [one, other, ref more @ ..] => {
+            let (one, other) = (one + 1, other + 1);
+            format!("its shapes {one}, {other} and {} more", more.len())
+        }
+    };
+    Refusal {
+        what: format!("in {shapes}, {}", why.what),
+        ..why
+    }
+}
+
 /// One number for those of several shapes, in their order.
 fn number_of(word: &str, all: impl Iterator<Item = [u8; 32]>) -> [u8; 32] {
     let mut hash = Sha256::new();
@@ -355,13 +380,93 @@ impl PartPiece {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::solids::{Detail, cuboid};
+    use crate::solids::{Detail, cuboid, extruded, turned};
 
     const INSIDE: u32 = 7;
 
+    fn cube() -> Solid {
+        cuboid([1.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap()
+    }
+
+    /// Why these are not broken into pieces of 5 m, which leave each of them whole.
+    fn refused(shapes: &[Solid], go_on: bool) -> String {
+        let budget = &mut Budget::default();
+        let broken = BrokenPart::of(shapes, Pieces::from(5.0), 1, INSIDE, budget, &|| go_on);
+        broken.expect_err("it is refused").what
+    }
+
+    #[test]
+    fn a_part_of_one_shape_is_not_settled() {
+        // A ring, whose pieces are bent: the envelope of each goes into those beside it.
+        let circle = |radius: f64| -> Vec<[f64; 3]> {
+            let angles = (0..32).map(|side| f64::from(side) * std::f64::consts::TAU / 32.0);
+            angles
+                .map(|it| [radius * libm::cos(it), 0.0, radius * libm::sin(it)])
+                .collect()
+        };
+        let budget = &mut Budget::default();
+        let ring = extruded(
+            &circle(0.4),
+            &[circle(0.34)],
+            0.06,
+            0.0,
+            Detail::Light,
+            budget,
+        );
+        let ring = ring.unwrap();
+        let alone = ring.broken(0.12, 1, INSIDE, budget).unwrap();
+        let of = |shapes: &[Solid], seed: u64| {
+            let budget = &mut Budget::default();
+            let broken = BrokenPart::of(shapes, Pieces::from(0.12), seed, INSIDE, budget, &|| true);
+            broken.unwrap().pieces
+        };
+        let alike = |found: &[PartPiece], own: &Broken| {
+            let mut both = found.iter().zip(&own.pieces);
+            both.all(|(one, other)| one.envelope == other.envelope)
+        };
+        let part = of(std::slice::from_ref(&ring), 1);
+        assert!(part.len() == alone.pieces.len() && alike(&part, &alone));
+        // Beside a box that is away from it, they are cut.
+        let away = cuboid([0.1; 3], 0.0, Detail::Fine, budget).unwrap();
+        let away = away.moved([5.0, 0.0, 0.0]).unwrap();
+        let first = ring.broken(0.12, seed_in(1, 0), INSIDE, budget).unwrap();
+        let part = of(&[ring, away], 1);
+        assert!(!alike(&part, &first));
+    }
+
+    #[test]
+    fn more_shapes_than_pieces_are_to_be_shared_out() {
+        let shapes = vec![cube(); 2_001];
+        let why = "it holds 2,001 shapes, each a piece at least, and 2,000 are made at most: share them out among \
+                   several parts";
+        assert_eq!(refused(&shapes, true), why);
+        // As many as there may be are looked at.
+        assert_eq!(refused(&shapes[1..], false), "it was stopped");
+    }
+
+    #[test]
+    fn what_has_too_many_corners_is_named_by_its_place() {
+        let rod = |radius: f64, height: f64, sides: u32| {
+            let line = [0.0, height].map(|end| [radius, end, 0.0]);
+            let sides = Some(f64::from(sides));
+            turned(&line, sides, Detail::Light, &mut Budget::default()).unwrap()
+        };
+        let away = cube().moved([5.0, 0.0, 0.0]).unwrap();
+        let wanted = "the envelope of a piece has ";
+        let why = refused(&[cube(), away.clone(), rod(0.1, 1.0, 200)], true);
+        assert!(
+            why.starts_with(&format!("in its shape 3, {wanted}")),
+            "{why}"
+        );
+        // Each has 240, and they are one piece.
+        let why = refused(&[away, rod(0.1, 1.0, 120), rod(0.09, 2.0, 120)], true);
+        let of = "in its shapes 2 and 3, ";
+        assert!(why.starts_with(&format!("{of}{wanted}")), "{why}");
+    }
+
     #[test]
     fn pieces_that_are_one_keep_their_bits_and_lose_what_was_between_them() {
-        let cube = cuboid([1.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+        let cube = cube();
         let broken = |seed: u64| {
             let broken = cube.broken(0.5, seed, INSIDE, &mut Budget::default());
             broken.unwrap()

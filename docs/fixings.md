@@ -325,7 +325,7 @@ whatever the module says.
 | | |
 |---|---|
 | Too far | The sentences above, `holds_nothing` |
-| Between two pieces | `between_pieces`: `the fixing "hinge_top" is between the pieces 4 and 9 of the part "leaf", and goes with 4: move the point, or give the matter another seed` |
+| Between two pieces | `between_pieces`: `the fixing "hinge_top" is between the pieces 4 and 9 of the part "leaf", and goes with 4: move the point, or give the matter another seed`. Where two shapes of a part go into each other, no seed helps: move the point into one of them |
 | A part is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: the part "leaf" is hidden` |
 | The point is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: its point is hidden` |
 | `destruction = false`, for a build | `2 fixings, "hinge_top" first, are left out, as kassets.toml says destruction = false` |
