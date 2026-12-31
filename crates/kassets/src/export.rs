@@ -20,6 +20,7 @@ use serde::Serialize;
 
 use crate::asked::{Asked, Making, Opened};
 use crate::clips::{self, Clips, Unwritten};
+use crate::engine;
 use crate::inspect::{counted, not_misnamed};
 use crate::named::{ENDING, Named};
 use crate::output::{self, Code, Failure, shown};
@@ -31,9 +32,9 @@ use crate::variants;
 
 #[derive(Args)]
 pub struct Options {
-    /// The script, which is run
-    #[arg(required_unless_present = "all")]
-    model: Option<PathBuf>,
+    /// The script, which is run. With `--engine`, as many as are asked for
+    #[arg(value_name = "MODEL", required_unless_present = "all")]
+    models: Vec<PathBuf>,
     /// The folder files may be read from [default: the project of the script]. With `--all`, a folder
     /// of the project [default: the current one]
     #[arg(long)]
@@ -49,22 +50,37 @@ pub struct Options {
     #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
     variant: Option<String>,
     /// Write again all the exports of the project that are out of date
-    #[arg(long, conflicts_with_all = ["model", "to", "settings", "detail", "variant"])]
+    #[arg(long, conflicts_with_all = ["models", "to", "settings", "detail", "variant"])]
     all: bool,
     /// With `--all`, only say which are out of date: no script is run and nothing is written. The exit
     /// code is 1 when there is one
     // A model that is given makes clap forget that `--all` is required.
-    #[arg(long, requires = "all", conflicts_with = "model")]
+    #[arg(long, requires = "all", conflicts_with = "models")]
     check: bool,
     /// With `--all`, run the scripts this time, whether the project is trusted or not
-    #[arg(long, requires = "all", conflicts_with_all = ["check", "model"])]
+    #[arg(long, requires = "all", conflicts_with_all = ["check", "models"])]
     trust: bool,
+    /// Write what an engine needs of the scripts, as their files write them, and of all that they
+    /// place: in the folder that `[engine]` names in `kassets.toml` [default: `kassets/build`]
+    #[arg(
+        long,
+        requires = "models",
+        conflicts_with_all = ["all", "check", "trust", "to", "settings", "detail", "variant"]
+    )]
+    engine: bool,
 }
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
-    match &options.model {
-        Some(model) => one(options, model, json),
-        None => all(options, json),
+    if options.engine {
+        return engine::run(&options.models, options.folder.as_deref(), json);
+    }
+    match &options.models[..] {
+        [] => all(options, json),
+        [model] => one(options, model, json),
+        [_, other, ..] => {
+            let what = "one script is exported at a time: several of them go with --engine";
+            Err(Failure::usage_of(other, what))
+        }
     }
 }
 
@@ -227,7 +243,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
 }
 
 /// The script and the line that made a part of the model, before its changes, when they are known.
-fn line_of(opened: &Opened, part: usize) -> Option<(PathBuf, u32)> {
+pub(crate) fn line_of(opened: &Opened, part: usize) -> Option<(PathBuf, u32)> {
     let lines = opened.lines.as_ref()?;
     // The innermost first: the call that made it.
     let line = *lines.of_part(part).next()?.first()?;

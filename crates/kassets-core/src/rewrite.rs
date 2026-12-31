@@ -85,7 +85,7 @@ impl Step {
 
 /// Whether a file holds these bytes, or is not there when it is None. No more is read than it takes to
 /// know it: a model that was exported may be large.
-fn holds(path: &Path, bytes: Option<&[u8]>) -> io::Result<bool> {
+pub(crate) fn holds(path: &Path, bytes: Option<&[u8]>) -> io::Result<bool> {
     // Before it is opened: a pipe would wait for ever.
     match fs::metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(bytes.is_none()),

@@ -62,6 +62,9 @@ const PIECES: &str = "pieces";
 /// Where the pictures of an FBX are, beside it, in the folder of the models.
 const TEXTURES: &str = "textures";
 
+/// What the folder that a table names is called in an error.
+const MODELS: &str = "the folder of the models";
+
 const FINE: &str = "fine";
 const LIGHT: &str = "light";
 
@@ -502,7 +505,7 @@ impl Exports {
                 is_fbx,
                 volumes,
             }) => {
-                let models = models.map(|it| models_at(project.root(), &it));
+                let models = models.map(|it| models_at(project.root(), MODELS, &it));
                 (models.transpose(), is_fbx, Ok(volumes))
             }
             Err(error) => {
@@ -1426,12 +1429,13 @@ impl Origin {
     }
 }
 
-/// The folder of the models that a project names, from its root: in its Git repository, or in it when
-/// it is in none, and reached through no link. Neither a folder of Git, nor one of another repository,
-/// nor the folder of Kassets of a project, nor one that holds the project. It is judged again before
-/// each file is written, as a link may come meanwhile.
-fn models_at(root: &Path, written: &str) -> Result<Models, String> {
-    let refused = |why: &str| format!("the folder of the models, {written}, {why}");
+/// The folder of the models that a project names, or that of its build for an engine, as `called` says,
+/// from its root: in its Git repository, or in it when it is in none, and reached through no link.
+/// Neither a folder of Git, nor one of another repository, nor the folder of Kassets of a project, nor
+/// one that holds the project. It is judged again before each file is written, as a link may come
+/// meanwhile.
+fn models_at(root: &Path, called: &str, written: &str) -> Result<Models, String> {
+    let refused = |why: &str| format!("{called}, {written}, {why}");
     let mut whole = root.to_owned();
     for step in Path::new(written).components() {
         match step {
@@ -1527,8 +1531,15 @@ fn models_at(root: &Path, written: &str) -> Result<Models, String> {
     })
 }
 
+/// The folder of a build for an engine that a project names, as that of its models: how it is said from
+/// the root of the project, and its whole path.
+pub(crate) fn build_at(root: &Path, written: &str) -> Result<(String, PathBuf), String> {
+    let Models { said, whole, .. } = models_at(root, "the folder of the build", written)?;
+    Ok((said, whole))
+}
+
 /// Refuses a folder that is not there, or that a link leads to.
-fn is_no_link(folder: &Path) -> Result<(), ExportError> {
+pub(crate) fn is_no_link(folder: &Path) -> Result<(), ExportError> {
     let real = fs::canonicalize(folder);
     let real = real.map_err(|error| ExportError::Folder(folder.to_owned(), error))?;
     if real == folder {

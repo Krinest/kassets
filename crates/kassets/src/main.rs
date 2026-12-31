@@ -5,6 +5,7 @@ mod asked;
 mod categories;
 mod clips;
 mod desktop;
+mod engine;
 mod export;
 mod giving;
 mod inspect;

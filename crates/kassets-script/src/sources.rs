@@ -38,8 +38,19 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
         made_of.labels.push(part.label.clone());
         made_of.ids.push(part.id.clone());
         made_of.points.push(part.is_point);
+        made_of.roles.push(part.role.clone());
         made_of.mirrored.push(part.mirrored);
         made_of.apart.push(part.apart);
+        let given = part.given_by.as_ref().and_then(|all| all.first());
+        if let Some(given) = given {
+            bench.keep(given.name.len())?;
+        }
+        made_of
+            .made_as
+            .push(given.map(|given| Arc::from(&*given.name)));
+        made_of
+            .made_mirrored
+            .push(given.is_some_and(|given| given.is_mirrored));
         let Some(given_by) = &part.given_by else {
             made_of.parts.push(None);
             continue;

@@ -35,6 +35,8 @@ pub struct Bench {
     pub most_shown: u64,
     /// Those that are made follow it.
     pub detail: Cell<Detail>,
+    /// Whether `make` is given each value as the key of its model says it.
+    pub on_grid: Cell<bool>,
     /// How many models are being made, one for the other.
     pub making: Cell<usize>,
     /// By their names.
@@ -62,6 +64,7 @@ impl Bench {
             most_shown,
             budget: RefCell::new(budget),
             detail: Cell::new(detail),
+            on_grid: Cell::default(),
             making: Cell::default(),
             looks: RefCell::default(),
             identities: RefCell::default(),

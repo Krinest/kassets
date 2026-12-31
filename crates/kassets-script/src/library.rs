@@ -510,13 +510,21 @@ pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         })
     })?;
     one_identity_each(name, &things)?;
-    let made = part_of(lua, desk, (name, false), things, None, call.maybe("apart"))?;
+    let made = part_of(
+        lua,
+        desk,
+        (name, false, None),
+        things,
+        None,
+        call.maybe("apart"),
+    )?;
     identified(lua, made, call.text("id"))
 }
 
 pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let name = call.text("name").unwrap_or_default();
-    let made = part_of(lua, desk, (name, true), Vec::new(), None, None)?;
+    let named = (name, true, call.text("role"));
+    let made = part_of(lua, desk, named, Vec::new(), None, None)?;
     identified(lua, made, call.text("id"))
 }
 
@@ -547,7 +555,8 @@ pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             Carried::Shape { shape, is_convex }
         }
     };
-    let made = part_of(lua, desk, (name, false), Vec::new(), Some(carried), None)?;
+    let named = (name, false, call.text("role"));
+    let made = part_of(lua, desk, named, Vec::new(), Some(carried), None)?;
     identified(lua, made, call.text("id"))
 }
 
@@ -607,7 +616,7 @@ fn identified_at(part: &Part) -> String {
 fn part_of(
     lua: &Lua,
     desk: &Desk,
-    (name, is_point): (&str, bool),
+    (name, is_point, role): (&str, bool, Option<&str>),
     things: Vec<Held>,
     volume: Option<Carried>,
     apart: Option<f64>,
@@ -651,6 +660,7 @@ fn part_of(
             rank: None,
             volume,
             is_point,
+            role: role.map(Arc::from),
         };
         return give(
             lua,
@@ -1405,6 +1415,11 @@ pub fn part_of_model(
         }
         values[at] = value.clone();
     }
+    if bench.on_grid.get() {
+        for (value, setting) in values.iter_mut().zip(making.settings.iter()) {
+            *value = setting.on_step(value);
+        }
+    }
     let values = values.into_iter().map(|value| Valued {
         value,
         is_read: Cell::new(false),
@@ -1434,6 +1449,7 @@ pub fn part_of_model(
         declared: Rc::clone(&making.settings),
         values: Rc::clone(&values),
         motions: making.motions.len(),
+        is_mirrored: part.place.is_mirrored(),
     });
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());

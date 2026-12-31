@@ -1119,6 +1119,7 @@ mod tests {
             path: name.to_owned(),
             id: name.to_owned(),
             kind: PartKind::Part,
+            role: None,
             name: name.to_owned(),
             label: None,
             parent: None,

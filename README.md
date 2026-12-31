@@ -71,6 +71,7 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ libr
 - [The models made by a script](docs/scripts.md), and [moving a project of before to `.kasset`](docs/moving-to-kasset.md)
 - [Assemblies: an object made of others](docs/assemblies.md)
 - [One picture: a model and its settings in one picture and one material](docs/one-picture.md)
+- [What an engine reads: the build of a project, and its format](docs/engine.md)
 - [Movements: what a script declares moves, and the places noted along it](docs/movements.md)
 - [Unity: a base that follows and a variant that is the project's, a trial](docs/unity.md)
 - [How textures are found](docs/textures.md)

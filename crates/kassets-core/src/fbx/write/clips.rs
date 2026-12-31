@@ -201,6 +201,12 @@ pub(super) fn animations(
     Ok(made)
 }
 
+/// Whether a clip holds a track: at some moment, the part is elsewhere than at rest.
+pub(super) fn is_moving(track: &Track, rest: &[DVec3; 3]) -> bool {
+    let written = written_of(track, rest);
+    written.moved || written.turned || written.sized
+}
+
 /// Which properties differ from where the part is at rest, at any moment: between two moments, a
 /// straight line or a turn by the shortest way between the same two places is that place too.
 fn written_of(track: &Track, [moved, turned, sized]: &[DVec3; 3]) -> Written {

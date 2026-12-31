@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -75,6 +75,8 @@ pub struct Noted {
     pub id: Option<Arc<str>>,
     /// `ka.point` made it.
     pub is_point: bool,
+    /// What its script says that a point or a volume is for.
+    pub role: Option<Arc<str>>,
     pub apart: Option<f64>,
     pub given_by: GivenBy,
     /// Its shapes are those of a mirror.
@@ -105,6 +107,8 @@ pub struct Occurrence {
     pub values: Rc<Vec<Valued>>,
     /// How many movements its model declares.
     pub motions: usize,
+    /// Whether `make` gave the part in a mirror.
+    pub is_mirrored: bool,
 }
 
 /// A variant that a call was given.
@@ -151,6 +155,9 @@ pub struct Content {
     pub volume: Option<Carried>,
     /// `ka.point` made it: a part that holds nothing is not always one.
     pub is_point: bool,
+    /// What its script says that a point or a volume is for. It stays when the part is named again: it
+    /// is not said of its name.
+    pub role: Option<Arc<str>>,
 }
 
 /// What a point carries.
@@ -177,6 +184,8 @@ pub struct Grafted {
 /// What was read of a file that a script placed, in the size of the project.
 pub struct FileModel {
     pub model: FileShapes,
+    /// Its real path.
+    pub path: Arc<Path>,
     /// The name of the file without its extension, which its materials are named after.
     pub stem: String,
 }

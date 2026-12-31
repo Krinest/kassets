@@ -1,7 +1,7 @@
 # `kassets.toml`
 
 The categories of a project, the sizes it corrects, what its models may be, what is left out of their checks,
-how its textures look from close and where its models are exported are in one file at its root. It appears with the first change and
+how its textures look from close, and where its models are exported and built for an engine are in one file at its root. It appears with the first change and
 goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
 writes it, but it can be read and corrected by hand.
 
@@ -335,6 +335,18 @@ and in which format. It is written by hand: no command writes it.
 
 A Kassets older than this table does not read it: it exports beside the script, in GLB. It does not understand the
 record of a model out of the project, and leaves it and its file; the one of a model in the project is read as any.
+
+## `[engine]`
+
+`to` is the folder of [the build for an engine](engine.md), from the root of the project: `to = "../Engine/kassets"`.
+Without it, `kassets/build`. It is written by hand: no command writes it.
+
+- **It is refused where [the folder of the models](#export) is**: a whole path, a folder out of the Git repository of the
+  project, or out of the project without a repository, one of Git, of another repository or of Kassets, one that a link
+  leads to, the project itself or a folder that holds it. It is a folder of its own: one that holds something else than
+  a build is left.
+- When the table is not understood, `ka export --engine` writes nothing, and says the line.
+- When the line changes, the build of before stays where it was.
 
 ## How it is written
 

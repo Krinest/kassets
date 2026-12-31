@@ -133,6 +133,11 @@ fn encoded(text: &str, meant: &[char]) -> String {
     written
 }
 
+/// The path of a file as a key writes it.
+pub(crate) fn encoded_path(path: &str) -> String {
+    encoded(path, IN_A_PATH)
+}
+
 /// A length as it is read: more decimals only when two do not say it.
 fn with_two_decimals(length: String) -> String {
     match length.split_once('.').map_or(0, |(_, after)| after.len()) {
@@ -215,9 +220,23 @@ pub struct MadeOf {
     pub ids: Vec<Option<Arc<str>>>,
     /// For each part of the model, whether `ka.point` made it: an empty group is no point.
     pub points: Vec<bool>,
+    /// For each part of the model, the word that its script says a point or a volume is for.
+    pub roles: Vec<Option<Arc<str>>>,
+    /// For each part that `:make` gave, the name that its model gave it: `:named` may have given it
+    /// another one since, where it is placed.
+    pub made_as: Vec<Option<Arc<str>>>,
+    /// For each part that `:make` gave, whether its model gave it in a mirror. What it holds is as its
+    /// script makes it when `mirrored` says the same, and in one more mirror otherwise.
+    pub made_mirrored: Vec<bool>,
     /// For each material of the model, the identity that its script wrote with `id`, when it wrote one.
     /// Without one, it is its key.
     pub materials: Vec<Option<Arc<str>>>,
+    /// For each of them, the real path of the script and the line that said it first. None for one that
+    /// no `ka.material` said.
+    pub material_lines: Vec<Option<(Arc<Path>, u32)>>,
+    /// For each of them, the real path of the file that it is from, and the key that it has in that file.
+    /// None for one of a script.
+    pub material_files: Vec<Option<(Arc<Path>, String)>>,
 }
 
 /// What a part is, for an engine.
@@ -420,8 +439,18 @@ impl MadeOf {
             apart: left_of(self.apart, became),
             ids: left_of(self.ids, became),
             points: left_of(self.points, became),
+            roles: left_of(self.roles, became),
+            made_as: left_of(self.made_as, became),
+            made_mirrored: left_of(self.made_mirrored, became),
             materials: self.materials,
+            material_lines: self.material_lines,
+            material_files: self.material_files,
         }
+    }
+
+    /// Whether a part that `:make` gave is in another mirror than its model alone.
+    pub fn is_in_a_mirror(&self, part: usize) -> bool {
+        self.mirrored.get(part) != self.made_mirrored.get(part)
     }
 
     /// What a part is. One that `:make` gave is an occurrence where it is placed, and not in the
@@ -483,8 +512,14 @@ impl MadeOf {
         Some(identities)
     }
 
-    /// The identity of a material of the model: the one its script wrote, or else its key.
-    pub fn material_identity(&self, model: &Model, material: usize) -> String {
+    /// The identity of a material of the model: the one its script wrote, or else its key. That of a file
+    /// says the path of the file from `root`, that of the project, and its key there, as
+    /// `parts/bench.glb~~wood`: in the model, its rank goes by what else is placed. No key has two `~` in
+    /// a row.
+    pub fn material_identity(&self, model: &Model, material: usize, root: &Path) -> String {
+        if let Some((file, key)) = self.material_files.get(material).and_then(Option::as_ref) {
+            return format!("{}~~{key}", encoded_path(&path_from(root, file)));
+        }
         match self.materials.get(material).and_then(Option::as_deref) {
             Some(written) => written.to_owned(),
             None => model.material_key(material),

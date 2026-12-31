@@ -49,9 +49,22 @@ pub struct Seen {
     pub model: Model,
     /// The part that each one of the model became. None for one that is not there any more.
     pub became: Vec<Option<usize>>,
+    /// Where each of its materials comes from, in their order, as [`as_seen`] gives them.
+    pub origins: Vec<Origin>,
     /// What it does not hold as it is seen, one sentence each. What
     /// [`glb::write`](crate::glb::write) cannot hold comes after.
     pub lost: Vec<String>,
+}
+
+/// What a material was before the changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// The one of the model it was made from. None for the surfaces without a material.
+    pub of: Option<usize>,
+    /// Whether it is what that one looks like wherever nothing more precise is said.
+    pub is_usual: bool,
+    /// The first part of the model that wears it.
+    pub part: usize,
 }
 
 impl Seen {
@@ -89,7 +102,7 @@ pub fn as_seen(
         .collect::<Result<_, _>>()?;
     let (parts, became) = parts(model, looks, &meshes);
     making.say_layers();
-    let (materials, ranks) = making.named();
+    let (materials, ranks, origins) = making.named();
     let mut seen = Model {
         parts,
         meshes: making.meshes,
@@ -117,6 +130,7 @@ pub fn as_seen(
     Ok(Seen {
         model: seen,
         became,
+        origins,
         lost: making.lost,
     })
 }
@@ -803,9 +817,9 @@ impl<'a> Making<'a> {
         }
     }
 
-    /// The materials with their names and their ranks, in the order of the model, and where each of
-    /// those that were made is.
-    fn named(&self) -> (Vec<Material>, Vec<usize>) {
+    /// The materials with their names and their ranks, in the order of the model, where each of those
+    /// that were made is, and where each comes from.
+    fn named(&self) -> (Vec<Material>, Vec<usize>, Vec<Origin>) {
         let origins: BTreeSet<usize> = self.by_origin.keys().copied().flatten().collect();
         let origins = origins.into_iter().map(Some).chain([None]);
         let known = self.model.materials.iter();
@@ -815,6 +829,7 @@ impl<'a> Making<'a> {
         };
         let mut ranks = Ranks::default();
         let mut materials = Vec::with_capacity(self.materials.len());
+        let mut came = Vec::with_capacity(self.materials.len());
         let mut places = vec![0; self.materials.len()];
         for of in origins {
             let made = self.by_origin.get(&of).map_or(&[][..], Vec::as_slice);
@@ -832,9 +847,14 @@ impl<'a> Making<'a> {
                 material.rank = ranks.next(None, &material.name);
                 places[at] = materials.len();
                 materials.push(material);
+                came.push(Origin {
+                    of,
+                    is_usual: self.materials[at].is_usual,
+                    part: self.materials[at].part,
+                });
             }
         }
-        (materials, places)
+        (materials, places, came)
     }
 
     /// The name of a material that stands out: its own, and the part it is on. Neither changes with a

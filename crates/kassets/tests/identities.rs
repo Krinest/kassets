@@ -608,3 +608,51 @@ return ka.model({ version = 1, make = function() return ka.part('yard', { lamp:m
     assert_eq!(found["sources"][0]["key"], "yards/yard");
     assert_eq!(of_sources(&found, "key"), ["parts/lamp"]);
 }
+
+#[test]
+fn a_point_and_a_volume_say_what_they_are_for() {
+    let with = |role: &str| {
+        model(&format!(
+            "ka.part('lamp', {{\n\
+             \t\tka.part('post', {{ ka.box(0.1, 1, 0.1) }}),\n\
+             \t\tka.point('light'{role}):move(0, 1, 0):named('bulb'),\n\
+             \t\tka.volume('around', 1, 1, 1{role}),\n\
+             \t\tka.point('foot'),\n\
+             \t}})"
+        ))
+    };
+    let script = with(", { role = 'socket' }");
+    let found = inspected(&script);
+    let parts = found["parts"].as_array().unwrap().iter();
+    let roles: Vec<_> = parts.map(|it| (&it["path"], &it["role"])).collect();
+    let expected = [
+        ("lamp", Value::Null),
+        ("lamp/post", Value::Null),
+        // It is what the point is for, whatever it is called.
+        ("lamp/bulb", Value::from("socket")),
+        ("lamp/around", Value::from("socket")),
+        ("lamp/foot", Value::Null),
+    ];
+    for ((path, role), (wanted, of)) in roles.iter().zip(&expected) {
+        assert_eq!((path.as_str(), *role), (Some(*wanted), of));
+    }
+    assert_eq!(roles.len(), expected.len());
+
+    // No other file says it.
+    let exported = |script: &str| {
+        let project = project(&[("lamp.kasset", script)]);
+        for to in ["lamp.glb", "lamp.fbx"] {
+            let output = run(project.path(), &["export", "lamp.kasset", "--to", to]);
+            ended(&output, 0);
+        }
+        written(project.path())
+    };
+    assert_eq!(exported(&script), exported(&with("")));
+
+    // A part that draws has none.
+    let wrong = model("ka.part('lamp', { ka.box(1, 1, 1) }, { role = 'socket' })");
+    let project = project(&[("lamp.kasset", &wrong)]);
+    let output = run(project.path(), &["inspect", "lamp.kasset"]);
+    ended(&output, 1);
+    assert!(text(&output.stderr).contains("role"));
+}

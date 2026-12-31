@@ -205,7 +205,9 @@ Nobody writes one until something is renamed: the old name is then one line that
   `in the part "gate", two parts have the identity "post", given at gate.kasset:2 and at gate.kasset:5`. Two that only
   have one name are [a warning](#the-key), as before, and the second identity is `post#2`, as its path. Two
   materials of one identity are refused, with the line of the other.
-- The materials of a file that a script places are named after it: that name is their identity.
+- That of a material of a file that a script places is the path of the file from the root of the project, `~~`, and its
+  key in that file: `parts/bench.glb~~wood`. Its [name in the model](#with-settings-a-variant-or-a-file) goes by what
+  else is placed there. No `id` nor name can write it.
 - **Nothing that is kept holds on to it yet.** The changes, the variants, the looks and the zones go by the paths of
   the names, and no byte of a GLB or an FBX changes. `ka inspect --json` says it, as `id` beside `path`, with the
   `kind` of each part: `part`, `point`, `volume` or `occurrence`. A point is told from an empty group.
@@ -235,7 +237,9 @@ with what differs from its script**, and its key says it:
   asks for 3 stays at 3: it was as the script says, and has a key of its own now. So two that are one can part, and two can
   become one. A setting that is added to a script makes no other.
 - **Values are compared on a grid**: a hundredth of a millimetre for a length, a thousandth of a degree for an angle, a
-  millionth for a number. 2 m and 2.00000001 m are one. The shape is still made with the exact value.
+  millionth for a number. 2 m and 2.00001 m are two, 2 m and 2.000001 m are one. The shape is made with the exact value,
+  in an export and in the window. Only [the build for an engine](engine.md#the-outputs) makes it with the one that the key
+  says.
 - **The detail is the one that the model was made with**, given to `:make` or that of what places it. `light` is said,
   `fine` is not.
 - **A variant is a configuration by its file**: never one with another, nor with the model without it, were they the same.
@@ -251,6 +255,8 @@ with what differs from its script**, and its key says it:
   does, and not the variant: only one that is placed is said.
 
 Out of it: two that give the same shape by chance, which are two.
+
+[The build for an engine](engine.md) has one output for each, by its key.
 
 ### What is kept on an occurrence
 
@@ -448,6 +454,9 @@ repeat is a `for`.
     holds it. `ka inspect` says each one, with its size, that of the box around another shape, its triangles and its
     corners. The window [draws its outline](window.md#points-and-pivots) with the points.
   - It has no meaning: what it is for is a rule of the game or of the engine.
+- **A point and a volume may say what they are for**, in a word of the project:
+  `ka.point("light", { role = "socket" })`. Kassets reads no meaning in it. [The build for an engine](engine.md) and
+  `ka inspect --json` say it, and it changes no other file.
 
 ### The convex form
 

@@ -61,7 +61,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
         volumes: HashMap::new(),
         outlined: 0,
         engines: BTreeMap::new(),
-        material_ids: Vec::new(),
+        looks: Vec::new(),
     };
     assembly.add(root, None, false)?;
     assembly.weigh_variants()?;
@@ -70,28 +70,39 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
     let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
     assembly.model.dressed = dressed.rev().collect();
     let signs = assembly.laid;
-    let mut material_ids = assembly.material_ids;
-    material_ids.resize(assembly.model.materials.len(), None);
+    let mut looks = assembly.looks;
+    looks.resize(assembly.model.materials.len(), NotedLook::default());
     Ok((
         assembly.model,
         assembly.leads,
         assembly.noted,
         assembly.engines,
         signs,
-        material_ids,
+        looks,
     ))
 }
 
 /// A model, what led to each part, what is noted of each, the numbers for the engine, the images laid
-/// with `:sign`, by their materials, and the identity that the script wrote for each material.
+/// with `:sign`, by their materials, and what is noted of each material.
 pub type Assembled = (
     Model,
     Vec<Lead>,
     Vec<Noted>,
     BTreeMap<String, f32>,
     Signs,
-    Vec<Option<Arc<str>>>,
+    Vec<NotedLook>,
 );
+
+/// What is said of a material, and that the model does not hold.
+#[derive(Clone, Default)]
+pub struct NotedLook {
+    /// The identity that the script wrote for it, when it wrote one.
+    pub id: Option<Arc<str>>,
+    /// The script and the line that said it first.
+    pub at: Option<(usize, u32)>,
+    /// The real path of the file that it is from, and the key that it has in that file.
+    pub of_file: Option<(Arc<Path>, String)>,
+}
 
 struct Assembly<'a> {
     bench: &'a Bench,
@@ -131,9 +142,9 @@ struct Assembly<'a> {
     outlined: usize,
     /// What its materials are for the engine, by their keys.
     engines: BTreeMap<String, f32>,
-    /// The identity that the script wrote for each material, by its place: those after the last one
-    /// that has one are not there.
-    material_ids: Vec<Option<Arc<str>>>,
+    /// What is noted of each material, by its place: those after the last one of which something is are
+    /// not there.
+    looks: Vec<NotedLook>,
 }
 
 impl Assembly<'_> {
@@ -190,6 +201,7 @@ impl Assembly<'_> {
             label: part.label.clone(),
             id: part.id.clone(),
             is_point: part.content.is_point,
+            role: part.content.role.clone(),
             apart: part.apart,
             given_by: part.given_by.clone(),
             mirrored,
@@ -555,6 +567,11 @@ impl Assembly<'_> {
         }
         let index = self.model.materials.len();
         self.model.materials.push(material);
+        self.looks.resize(index, NotedLook::default());
+        self.looks.push(NotedLook {
+            of_file: Some((Arc::clone(&file.path), file.model.material_key(at))),
+            ..NotedLook::default()
+        });
         self.of_files.insert(key, index);
         index
     }
@@ -754,10 +771,13 @@ impl Assembly<'_> {
         let index = self.model.materials.len();
         self.model.materials.push(material);
         self.materials.insert(std::ptr::from_ref(look), index);
-        if let Some(id) = &look.said.id {
-            self.material_ids.resize(index, None);
-            self.material_ids.push(Some(Arc::from(id.as_str())));
-        }
+        let id = look.said.id.as_deref().map(Arc::from);
+        self.looks.resize(index, NotedLook::default());
+        self.looks.push(NotedLook {
+            id,
+            at: look.at,
+            of_file: None,
+        });
         index
     }
 

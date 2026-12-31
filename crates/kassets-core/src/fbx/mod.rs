@@ -34,7 +34,7 @@ use ufbx::{
 };
 
 use self::write::VOLUME;
-pub(crate) use self::write::document;
+pub(crate) use self::write::{document, moves};
 pub use self::write::{write, write_beside, write_volumes};
 use crate::Limits;
 use crate::folder::Folder;

@@ -18,6 +18,7 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
             path: (*path).to_owned(),
             id: (*path).to_owned(),
             kind: PartKind::Part,
+            role: None,
             name: name_in(step),
             label: None,
             parent,

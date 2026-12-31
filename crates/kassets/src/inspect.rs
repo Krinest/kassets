@@ -1257,6 +1257,7 @@ mod tests {
             path: "stool".into(),
             id: String::new(),
             kind: kassets_core::made_of::PartKind::Part,
+            role: None,
             name: "stool".into(),
             label: None,
             parent: None,

@@ -131,6 +131,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Categories, sizes that are corrected, limits, materials left out of the checks, how textures look from close | In the project: [`kassets.toml`](kassets-toml.md) |
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
 | Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
+| [What an engine reads](engine.md) of a project | In the project, `kassets/build/` or where `kassets.toml` says: it is made again, and Git keeps nothing of it |
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
 | Looks | In the project, a file for each: [`kassets/looks/`](looks.md) |
 | References | In the project, a file and its picture for each: [`kassets/references/`](references.md) |
