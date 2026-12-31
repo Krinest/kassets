@@ -903,9 +903,11 @@ fn the_light_of_a_large_model_ends_as_the_one_of_the_command_line(cx: &mut TestA
 
     let (screen, view, mut cx) = open_on(large(), cx);
     cx.update(|_, cx| cx.set_reduce_motion(true));
+    // It was seen before the light that it came with was exact, which may be another picture.
+    let (_, seen) = state(&view, &cx);
     cx.simulate_keystrokes("l");
     let (camera, draws) = state(&view, &cx);
-    assert_eq!(draws, 2);
+    assert!(draws > seen, "{draws} pictures, {seen} before");
     // The hand is still, and the window goes on by itself until the light is the exact one.
     settle(&mut cx);
     let (_, after) = state(&view, &cx);
