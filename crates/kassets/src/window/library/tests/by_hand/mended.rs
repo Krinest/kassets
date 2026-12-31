@@ -313,9 +313,15 @@ fn a_click_after_the_wheel_puts_it_under_the_pointer(cx: &mut TestAppContext) {
     bench.cx.run_until_parked();
     // Where it is put down, before the panel that comes for it slides the picture.
     let there = pivot(&bench, &names[0]);
+    let (eye, way) = of_view(&bench, |view| view.line_at(at)).expect("a line");
+    let under = eye + way * (-eye.y / way.y);
     let away = in_window(&bench, there) - at;
     let away = f32::from(away.x).hypot(f32::from(away.y));
-    assert!(away < 2.0, "{away} pixels aside: {there}, as {before}");
+    let said = format!("{there}, as {before}; the picture has {under} under the pointer");
+    assert!(
+        there.distance(under) < 0.01 && away < 2.0,
+        "{away} pixels aside: {said}"
+    );
     bench.settle();
     assert!(unsaved(&bench, &folder).is_some());
 }
