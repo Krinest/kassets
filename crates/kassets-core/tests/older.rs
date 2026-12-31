@@ -23,7 +23,7 @@ use kassets_core::state;
 use kassets_core::trials::Trials;
 use kassets_core::trust::{Answer, Question, Trust};
 use kassets_core::unsaved::{Text, Unsaved, number_of};
-use kassets_core::variants::{Variant, Variants};
+use kassets_core::variants::{Staying, Variant, Variants};
 use kassets_core::views::Views;
 use kassets_core::{Folder, Limits, Model};
 use tempfile::TempDir;
@@ -509,7 +509,9 @@ mod a_file_of_a_later_version_is_never_written_over {
         assert!(variants.take_back_kept(&blue, None, &[]).is_err());
         let trials = Trials::beside(&desk.state());
         let [chair, stool] = ["project/chair.glb", "project/stool.glb"].map(|it| desk.at(it));
-        let given = variants.give_model(&trials, &chair, &stool).unwrap();
+        let given = variants
+            .give_model(&trials, &chair, &stool, &Staying::new())
+            .unwrap();
         assert_eq!(given.unread.len(), 1);
         later.is_left();
     }

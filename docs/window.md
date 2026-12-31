@@ -1988,7 +1988,7 @@ Nothing goes anywhere before a click. What was tried on the model itself goes wi
 tried on the other one: it then waits, and it is said.
 
 A script whose text was edited is still at its path: it is no other model. `ka variants give` does
-[the same](cli.md#variants).
+[the same](cli.md#variants), but that what the other model does not take of the trials stays with the one that is gone.
 
 ## What is tried is not lost
 
@@ -2008,7 +2008,8 @@ same dot is on the model in the list and in the grid.
 of a part that is not in the file any more are not lost. They are said over the picture, where they
 can be [given to another part](#a-part-that-is-gone), and they come back with the part. A model
 that is renamed or moved does not find its trial again; the file of the trial stays, and goes with its
-[variants](#a-model-that-is-gone) when they are given.
+[variants](#a-model-that-is-gone) when they are given. Without any, [a command](cli.md#a-model-with-another-name)
+gives it.
 
 **What cannot be written is said once**, with why: the disk is full, or it is not allowed there. The
 file that was there is whole, and the trial goes on in the window. It is tried again by itself after two

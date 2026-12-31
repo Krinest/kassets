@@ -388,7 +388,8 @@ base = "0f3a…"
 
 - **`model` is the real path of the model.** The name of the file is a number made from it (FNV-1a, 64
   bits), and from the variant when there is one. A model that is moved or renamed does not find its
-  trial again, but the file stays: a trial is only removed by the one who takes its changes back.
+  trial again, but the file stays, and [`ka variants give`](cli.md#a-model-with-another-name) gives it to the new path:
+  a trial is only removed by the one who takes its changes back.
 - **`folder` is the folder the paths of the textures go from**: the one that was opened at the first
   change. It stays when the model is changed from another one, for the paths that are not known here.
   Whatever folder is opened, the picture is the same: inside when it is under that folder, from

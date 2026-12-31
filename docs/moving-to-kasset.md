@@ -9,8 +9,8 @@ move, with `git init`, `git add -A` and `git commit -m before`: once all is righ
 In the window first, before anything is renamed:
 
 - save the texts that are being written;
-- end each [trial](changes.md#where-a-trial-is-kept), with `Keep` or by undoing it: a trial is kept by the path of
-  its model, so one that is not ended is no longer found;
+- leave each [trial](changes.md#where-a-trial-is-kept) as it is, or end it with `Keep` or by undoing it: one that is not
+  ended is kept by the path of its model, and is given to the new one [after step 3](#what-is-tried-on-the-models);
 - close it. The tabs and the favourites of the models are to be chosen again after.
 
 The project of the examples, invented:
@@ -75,6 +75,16 @@ rm models.txt
 --all`, once the project is [trusted](cli.md#trust), writes them all again, with the same bytes, but for a GLB with a
 part that is turned by half a turn (since 1.4, it is written as a turn). A CI that runs `ka export --all --check` is red until
 that is committed.
+
+### What is tried on the models
+
+A model whose trial was not ended is given it, by the path that it had and the one that it has:
+
+```sh
+ka variants give seats/chair.luau seats/chair.kasset
+```
+
+It says [what goes and what stays](cli.md#a-model-with-another-name), one model at a time.
 
 ## 4. The check
 

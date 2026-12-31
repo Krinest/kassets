@@ -112,6 +112,16 @@ impl Choices {
         }
     }
 
+    /// Takes out those that have the names of these, and gives them back as they were here.
+    pub(super) fn take_out(&mut self, of: &Self) -> Self {
+        let (out, stay) = self
+            .0
+            .drain(..)
+            .partition(|(name, _)| of.get(name).is_some());
+        self.0 = stay;
+        Self(out)
+    }
+
     fn place_of(&self, name: &str, order: &[&str]) -> usize {
         let Some(rank) = order.iter().position(|it| *it == name) else {
             return self.0.len();

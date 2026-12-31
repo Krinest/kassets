@@ -179,14 +179,19 @@ impl Part {
 /// that are `known` to come back with other settings are not gone. `places` are those of the model, whose
 /// zones are looked for when it does not have them yet.
 pub fn gone(model: &Model, places: &Places, known: &Known, changes: &Changes) -> Vec<Gone> {
-    let with_zones = with_zones(model, changes);
-    let places = with_zones.as_ref().unwrap_or(places);
     let gone = |lost: Lost| Gone {
         part: Part::from(&lost.part),
         likely: lost.likely.first().map(|it| Part::from(&it.part)),
     };
-    let lost = lost_but(places, known, &[changes]);
+    let lost = lost_of(model, places, known, changes);
     lost.into_iter().map(gone).collect()
+}
+
+/// The same, with what was set on each.
+pub fn lost_of(model: &Model, places: &Places, known: &Known, changes: &Changes) -> Vec<Lost> {
+    let with_zones = with_zones(model, changes);
+    let places = with_zones.as_ref().unwrap_or(places);
+    lost_but(places, known, &[changes])
 }
 
 /// The keys of the changes of a variant that are not known, each at its line.

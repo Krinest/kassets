@@ -1,10 +1,11 @@
 //! What the variants and the trials of a model lost, and what is given back in all of them at
 //! once: a part that is not there any more, or the model itself.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io;
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use super::{MODEL, VARIANTS, Variant, VariantError, Variants, values_of, with_values};
@@ -56,6 +57,10 @@ pub enum Holder {
     Trial(Option<String>),
 }
 
+/// What stays with a model that is gone when its trials are given, by the names alone. By the variant of
+/// each trial, None for the one of the model as opened: a trial that is not here goes as a whole.
+pub type Staying = BTreeMap<Option<String>, Changes>;
+
 /// What was given, and what it takes to take it back.
 #[derive(Debug, Default)]
 pub struct Given {
@@ -66,8 +71,8 @@ pub struct Given {
     pub unread: Vec<(PathBuf, VariantError)>,
     /// What was wrong in the changes, as [`Variant::wrong`] says it.
     pub wrong: Vec<(PathBuf, Vec<Wrong>)>,
-    /// The trials that stay with the model that is gone: the other one has its own.
-    pub stayed: Vec<PathBuf>,
+    /// The trials that stay with the model that is gone, by their variants: the other one has its own.
+    pub stayed: Vec<Option<String>>,
 }
 
 /// Why nothing was given, or taken back.
@@ -265,8 +270,16 @@ impl Variants {
     /// their trials and the one of the model as opened. All these files are written, or none. In
     /// the variants, only the lines of the model change.
     ///
+    /// What is `staying` is all that is left of the trials of the first one.
+    ///
     /// A window first writes the trials it holds, and opens them again after.
-    pub fn give_model(&self, trials: &Trials, from: &Path, to: &Path) -> Result<Given, GiveError> {
+    pub fn give_model(
+        &self,
+        trials: &Trials,
+        from: &Path,
+        to: &Path,
+        staying: &Staying,
+    ) -> Result<Given, GiveError> {
         let to = self.project.locate(to).map_err(GiveError::Model)?;
         if to == from {
             return Ok(Given::default());
@@ -297,7 +310,7 @@ impl Variants {
             });
             given.holders.push(Holder::Variant(variant.file));
         }
-        for (path, variant, found) in files.trials {
+        for (path, variant, mut found) in files.trials {
             // It stays with its variant.
             if variant
                 .as_ref()
@@ -305,23 +318,42 @@ impl Variants {
             {
                 continue;
             }
+            let at = |why: TextError| GiveError::File(path.clone(), why.into());
+            let before = found.bytes.clone();
+            let mut left = None;
+            if let Some(staying) = staying.get(&variant) {
+                let rest = found.take_out(staying);
+                if found.read.changes.is_empty() {
+                    continue;
+                }
+                if !rest.read.changes.is_empty() {
+                    left = Some(rest.written(rest.base()).map_err(at)?);
+                    found.bytes = found.written(found.base()).map_err(at)?;
+                    given.wrong_in(&path, mem::take(&mut found.read.wrong));
+                }
+            }
+            let text = found.with_model(whole).map_err(at)?;
             let new = trials.path_of(whole, variant.as_deref());
-            if fs::symlink_metadata(&new).is_ok() {
-                given.stayed.push(path);
+            // It was given already when a machine stopped before the first one was cut.
+            let is_there = fs::symlink_metadata(&new).is_ok();
+            let is_given =
+                is_there && !new.is_symlink() && rewrite::holds(&new, Some(text.as_slice()))?;
+            if is_there && !is_given {
+                given.stayed.push(variant);
                 continue;
             }
-            let text = found.with_model(whole);
-            let text = text.map_err(|why| GiveError::File(path.clone(), why.into()))?;
             // In this order: a machine that stops between the two leaves the trial twice.
-            given.steps.push(Step {
-                path: new,
-                before: None,
-                after: Some(text),
-            });
+            if !is_given {
+                given.steps.push(Step {
+                    path: new,
+                    before: None,
+                    after: Some(text),
+                });
+            }
             given.steps.push(Step {
                 path,
-                before: Some(found.bytes),
-                after: None,
+                before: Some(before),
+                after: left,
             });
             given.holders.push(Holder::Trial(variant));
         }

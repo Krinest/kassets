@@ -820,7 +820,7 @@ of each. `ka variant` is the same command.
 | `rename <name or file> <new name>` | The file keeps its own name |
 | `duplicate <name or file> [<new name>]` | Another file with the same changes. Without a name, it is the one of the variant with the next number that is free: `Blue 2` |
 | `delete <name or file>` | Removes the file. The command line does not bring it back, Git may. When something was [tried](changes.md#where-a-trial-is-kept) on it and not kept, it is said, and stays for the day the file is back |
-| `give <model> [<other model>]` | The variants of a model that is [not there any more](variants.md#a-model-that-is-not-there-any-more) go to another one, all together. Without the other one, they go to the model of the project that has the same content, when there is only one: several are named, and nothing is given |
+| `give <model> [<other model>]` | The variants of a model that is [not there any more](variants.md#a-model-that-is-not-there-any-more) go to another one, all together. Without the other one, they go to the model of the project that has the same content, when there is only one: several are named, and nothing is given. [What is tried](#a-model-with-another-name) goes too, without a variant as well |
 | `give <model> --object <gone> <new>` | What was set on an object that the model [does not have any more](changes.md#a-part-that-is-gone) goes to one that it has, in every variant. `--material` does so for a material, and with both, for the material of that object alone |
 
 `give` writes the trials of the model too, and all the files or none. The parts are named as
@@ -835,6 +835,35 @@ but by `give`, and a variant whose model is gone can be changed too.
 
 A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
 that is not understood is a warning, and does not stop the rest. It is never written over.
+
+### A model with another name
+
+What is [tried](changes.md#where-a-trial-is-kept) on a model is kept by its path. Once the file is renamed or moved,
+`give` takes the path that it had, where nothing is any more, and the one that it has:
+
+```text
+$ ka variants give seats/lamp.luau seats/lamp.kasset
+seats/lamp.kasset: 1 trial
+given: high = 4
+given: material `red`: tint #8a5a3c
+stays: arm = 1: the setting "arm" is 1: true or false is asked for
+stays: object `lamp/shade`: tint #d8d2c4: the model does not have it
+```
+
+- **All of the trial goes**: the settings, what is set on the parts and the materials, and what is tried on [single
+  pieces](assemblies.md#other-settings-tried-on-one). So do the trials of its variants, each line with the file of the
+  variant first.
+- **What the model does not take as it is now stays**, with why: a setting that is gone, of another kind or out of its
+  limits, a part that is not there, a piece that is not made by `:make` any more. The trial of the path of before keeps
+  that alone, and is no more when all goes. A part that another setting brings back goes.
+- **A trial that the new path has already is never written over**: the command is wrong, and nothing is written. End
+  that one in the window, with `Keep` or by undoing it, then ask again. With variants to give, they go, and a warning
+  says that the trial stays.
+- The new file is written before the old one is cut. After a machine that stopped in between, the same command
+  ends it.
+- The model is read, and a script is run with what is tried, to know what it takes: so a script is to be named, even
+  when it is the only one with the same content. One that fails with it gives its error, and nothing goes.
+- One model is given at a time. A window that has the new one open says that its trial was changed.
 
 ## `references`
 
@@ -1853,6 +1882,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | `files` | The files of the variants that were written, said as `folder` is |
 | `trials` | How many trials were written |
 | `has_stayed` | Whether what was tried on the model as opened stays with the one that is gone, as the other has its own |
+| `tried` | What became of [each thing that was tried](#a-model-with-another-name) on the model that is gone: the file of its `variant` without `.toml`, or `null`, `what` it is, and why it `stays`, `null` when it went. Empty for a part |
 | `left` | The files that are not understood, and were left: `file` and `message` |
 
 ### `place`

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use kassets_core::changes::{PieceTried, TriedVariant};
+use kassets_core::changes::{Layers, PieceTried, Said, Settings, TriedVariant};
 use kassets_core::facts::{self, SourceFacts};
 use kassets_core::made_of::Source;
 use kassets_script::{Again, Given};
@@ -85,6 +85,39 @@ pub fn kept_in_words(with: &PieceTried) -> String {
         TriedVariant::Named(file) => Some(format!("variant {file}")),
     };
     settings.chain(variant).collect::<Vec<_>>().join(", ")
+}
+
+/// What is set on a part or on a material, as a person reads it. Of a zone, it may be nothing.
+pub fn set_in_words(set: &Settings, layers: &Layers) -> String {
+    fn one<T>(name: &str, said: Option<&Said<T>>, words: impl Fn(&T) -> String) -> Option<String> {
+        said.map(|said| match said {
+            Said::AsOpened => format!("{name} as opened"),
+            Said::To(value) => format!("{name} {}", words(value)),
+        })
+    }
+    let count = |count: usize, what: &str| match count {
+        0 => None,
+        1 => Some(format!("1 layer{what}")),
+        many => Some(format!("{many} layers{what}")),
+    };
+    let all = [
+        one("texture", set.texture.as_ref(), |worn| {
+            let files = worn.files().values().map(|file| file.path());
+            files.collect::<Vec<_>>().join(" + ")
+        }),
+        one("pattern", set.pattern.as_ref(), |it| {
+            format!("{} m", it.get())
+        }),
+        one("tint", set.tint.as_ref(), ToString::to_string),
+        one("roughness", set.roughness.as_ref(), |it| {
+            it.get().to_string()
+        }),
+        one("metallic", set.metallic.as_ref(), |it| it.get().to_string()),
+        set.hidden.then(|| "hidden".to_owned()),
+        count(layers.list.len(), ""),
+        count(layers.without.len(), " taken away"),
+    ];
+    all.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
 
 impl TriedFacts {
