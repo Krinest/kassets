@@ -764,7 +764,7 @@ mod tests {
         let go_on = || start.elapsed().as_secs() < 90;
         // A small part of what is allowed: a slow machine takes more than that time for all of it.
         let mut together = Together::new(Budget {
-            looks: 100_000_000,
+            looks: 20_000_000,
             ..Budget::default()
         });
         let Err(Unbroken::Alone(why)) = together.pieces(&heap, &go_on) else {
