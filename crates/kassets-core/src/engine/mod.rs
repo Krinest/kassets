@@ -213,7 +213,7 @@ struct Made {
 enum Event {
     Made(String, Arc<Made>),
     /// A material, with its pictures and where it is said.
-    Kept(text::Material, Vec<Arc<Picture>>, String),
+    Kept(Box<text::Material>, Vec<Arc<Picture>>, String),
     Lost(String),
 }
 
@@ -435,7 +435,7 @@ impl<'a> Building<'a> {
             match event {
                 Event::Made(id, made) => self.put_output(id, made)?,
                 Event::Kept(material, pictures, place) => {
-                    self.hold(material.clone(), pictures, place.clone())?;
+                    self.hold(material.as_ref().clone(), pictures, place.clone())?;
                 }
                 Event::Lost(what) => self.lose(what.clone()),
             }
@@ -865,7 +865,7 @@ impl<'a> Building<'a> {
         place: String,
     ) -> Result<(), EngineError> {
         let pictures: Vec<Arc<Picture>> = pictures.into_iter().map(Arc::new).collect();
-        let event = Event::Kept(material.clone(), pictures.clone(), place.clone());
+        let event = Event::Kept(Box::new(material.clone()), pictures.clone(), place.clone());
         self.events.push(event);
         self.hold(material, &pictures, place)
     }
