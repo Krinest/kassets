@@ -959,6 +959,8 @@ pub(super) fn finish(
             }
         }));
     }
+    // It may be kept for the next run: what it grew by is not held with it.
+    vertices.shrink_to_fit();
     (vertices, triangles)
 }
 

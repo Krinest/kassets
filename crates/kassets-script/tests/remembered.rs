@@ -333,6 +333,119 @@ fn a_skin_that_is_not_sure_of_its_side_says_it_each_time() {
 }
 
 /// Shapes that are known take from what a run may make as if they were not.
+/// Each thing that a function is given, changed alone: a key that forgets it gives the shape of before.
+#[test]
+fn a_shape_is_made_again_for_each_thing_that_it_is_given() {
+    const BOX: &str = "ka.box(1, 2, 3, { round = 0.1 })";
+    const TURNED: &str =
+        "ka.turned({ { 0, 0 }, { 0.3, 0, 0.01 }, { 0.3, 0.2, 0.01 }, { 0, 0.2 } }, { sides = 12 })";
+    const SWEPT: &str = "ka.swept({ { 0, 0, 0 }, { 0, 0.5, 0, 0.1 }, { 0.5, 0.5, 0 } }, {
+        side = { 0, 0, 1 }, width = { 0.04, 0.02 }, height = 0.04, round = 0.005, ends = 0.005 })";
+    const EXTRUDED: &str =
+        "ka.extruded({ { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, 1 }, { 0, 0, 1 } }, 0.2, {
+        holes = { { { 0.4, 0, 0.4 }, { 0.6, 0, 0.4 }, { 0.6, 0, 0.6 } } }, round = 0.01 })";
+    const SKIN: &str =
+        "ka.skin({ ka.ring(1, 1, 0, { sides = 8 }), ka.ring(0.8, 0.8, 1, { sides = 8 }) }, {
+        open = 'start', flip = false })";
+    // The function, the entry, its shape, and what is written in place of what.
+    let cases = [
+        ("box", "width", BOX, "(1,", "(1.5,"),
+        ("box", "height", BOX, " 2,", " 2.5,"),
+        ("box", "depth", BOX, " 3,", " 3.5,"),
+        ("box", "round", BOX, "= 0.1", "= 0.2"),
+        (
+            "turned",
+            "points",
+            TURNED,
+            "{ 0.3, 0, 0.01 }",
+            "{ 0.4, 0, 0.01 }",
+        ),
+        (
+            "turned",
+            "points",
+            TURNED,
+            "{ 0.3, 0.2, 0.01 }",
+            "{ 0.3, 0.25, 0.01 }",
+        ),
+        (
+            "turned",
+            "points",
+            TURNED,
+            "{ 0.3, 0, 0.01 }",
+            "{ 0.3, 0, 0.02 }",
+        ),
+        ("turned", "sides", TURNED, "sides = 12", "sides = 6"),
+        ("turned", "sides", TURNED, "sides = 12", ""),
+        (
+            "swept",
+            "points",
+            SWEPT,
+            "{ 0.5, 0.5, 0 }",
+            "{ 0.6, 0.5, 0 }",
+        ),
+        ("swept", "points", SWEPT, "{ 0, 0, 0 }", "{ 0, -0.1, 0 }"),
+        (
+            "swept",
+            "points",
+            SWEPT,
+            "{ 0.5, 0.5, 0 }",
+            "{ 0.5, 0.5, 0.1 }",
+        ),
+        ("swept", "points", SWEPT, "0, 0.1 }", "0, 0.05 }"),
+        ("swept", "side", SWEPT, "{ 0, 0, 1 }", "{ 0, 0.1, 1 }"),
+        ("swept", "width", SWEPT, "0.02 }", "0.03 }"),
+        ("swept", "height", SWEPT, "height = 0.04", "height = 0.03"),
+        ("swept", "round", SWEPT, "round = 0.005", "round = 0.008"),
+        ("swept", "ends", SWEPT, "ends = 0.005", "ends = 0.008"),
+        ("extruded", "ring", EXTRUDED, "{ 1, 0, 1 }", "{ 1.2, 0, 1 }"),
+        ("extruded", "height", EXTRUDED, "0.2, {", "0.3, {"),
+        (
+            "extruded",
+            "holes",
+            EXTRUDED,
+            "{ 0.6, 0, 0.6 }",
+            "{ 0.7, 0, 0.6 }",
+        ),
+        (
+            "extruded",
+            "round",
+            EXTRUDED,
+            "round = 0.01",
+            "round = 0.02",
+        ),
+        ("skin", "rings", SKIN, "0.8, 0.8", "0.7, 0.8"),
+        ("skin", "open", SKIN, "'start'", "'both'"),
+        ("skin", "flip", SKIN, "flip = false", "flip = true"),
+    ];
+    for (function, entry, shape, from, to) in cases {
+        let hand = Hand::new(&[]);
+        let other = shape.replacen(from, to, 1);
+        assert_ne!(other, shape, "{function}, {entry}: {from} is not there");
+        for shape in [shape, &other, shape] {
+            let text = format!(
+                "return ka.model({{ version = 1, make = function()
+                    return ka.part('it', {{ {shape} }}) end }})"
+            );
+            hand.project.write("main.kasset", text.as_bytes());
+            hand.moves_well(&Asked::default()).unwrap();
+        }
+        assert_eq!(hand.remembered.made(), 2, "{function}, {entry}: {to}");
+    }
+    // An option that is added has its case.
+    for name in ["box", "turned", "swept", "extruded", "skin"] {
+        let mut all = kassets_script::api::FUNCTIONS.iter();
+        let of = all.find(|it| it.on == kassets_script::api::On::Ka && it.name == name);
+        for entry in of.unwrap().entries() {
+            let is_held = cases.iter().any(|it| (it.0, it.1) == (name, entry.name));
+            assert!(
+                is_held,
+                "ka.{name} takes {:?}, and no case changes it",
+                entry.name
+            );
+        }
+    }
+}
+
 #[test]
 fn a_run_that_makes_too_much_is_refused_all_the_same() {
     let mut hand = Hand::new(&[(
@@ -345,17 +458,25 @@ fn a_run_that_makes_too_much_is_refused_all_the_same() {
                 return ka.part('yard', all)
             end })",
     )]);
-    hand.project.limits.shapes = Budget {
+    let few_triangles = Budget {
         triangles: 100,
         ..Budget::default()
     };
-    for (count, is_made) in [(1.0, true), (100.0, false), (3.0, true), (100.0, false)] {
-        let made = hand.moves_well(&with(&[("count", count)]));
-        match made {
-            Ok(_) => assert!(is_made, "{count} are made"),
-            Err(error) => {
-                assert!(!is_made, "{count}: {error}");
-                assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory);
+    let few_bytes = Budget {
+        bytes: 200_000,
+        ..Budget::default()
+    };
+    for limit in [few_triangles, few_bytes] {
+        hand.project.limits.shapes = limit;
+        hand.remembered = Remembered::default();
+        for (count, is_made) in [(1.0, true), (100.0, false), (3.0, true), (100.0, false)] {
+            let made = hand.moves_well(&with(&[("count", count)]));
+            match made {
+                Ok(_) => assert!(is_made, "{count} are made"),
+                Err(error) => {
+                    assert!(!is_made, "{count}: {error}");
+                    assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory);
+                }
             }
         }
     }

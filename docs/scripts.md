@@ -1254,7 +1254,9 @@ were 580 ms, 330 ms and 3 s. A memory of shapes would save little there.
    window keeps what `ka.box`, `ka.turned`, `ka.swept`, `ka.extruded` and `ka.skin` gave to the model that is looked at, by
    all that they were given, to the last bit, and by the detail. What it keeps [is bounded](window.md#the-memory) and
    never on the disk. A shape that is taken counts in the [limits](closed-scripts.md#what-bounds-it) of the run as if it
-   was made. `:warp` is left out, as its function cannot be compared, and so is what starts from another shape, as
+   was made. Only the time differs: a model that takes too long from nothing, as for an export, may be made in the
+   window. Past some 380,000 triangles of shapes that are all different, fewer and fewer are kept from a run to the
+   next. `:warp` is left out, as its function cannot be compared, and so is what starts from another shape, as
    `:cut`. **Each `make` still runs, each time**: it may read what is around it, as a counter or a table of a module, and
    nothing says so from outside. The command line and the exports make all from nothing.
 5. The camera does not move while a setting is dragged. It steps back at the end, if the model left the

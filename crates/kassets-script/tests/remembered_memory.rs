@@ -46,7 +46,8 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// Sharp boxes, whose points are drawn three times, a round one, and a skin that is given all its points.
+/// Sharp boxes, whose points are drawn three times, a round one, a skin that is given all its points, and one that
+/// has an edge at each of them: each is then drawn six times.
 const CRATE: &str = "return ka.model({ version = 1,
     settings = { ka.length('width', 1, { min = 1, max = 100 }) },
     make = function(s)
@@ -55,6 +56,17 @@ const CRATE: &str = "return ka.model({ version = 1,
         local rings = {}
         for at = 1, 20 do table.insert(rings, ka.ring(s.width, 1, at)) end
         table.insert(all, ka.skin(rings))
+        local rough = {}
+        for at = 1, 30 do
+            local ring = {}
+            for turn = 1, 24 do
+                local far = s.width * (if (at + turn) % 2 == 0 then 1 else 0.6)
+                local angle = turn * math.pi / 12
+                table.insert(ring, { far * math.cos(angle), at * 0.1, -far * math.sin(angle) })
+            end
+            table.insert(rough, ring)
+        end
+        table.insert(all, ka.skin(rough))
         return ka.part('crate', all)
     end })";
 
