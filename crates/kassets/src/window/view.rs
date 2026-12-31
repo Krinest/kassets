@@ -310,8 +310,9 @@ impl ModelView {
         // What had the keyboard is not drawn any more, as a line whose click shows something else: the
         // keys would go to nobody.
         cx.on_focus_out(&focus, window, |view, out, window, cx| {
+            // Nobody has it once what had it is forgotten too.
             let now = window.focused(cx);
-            if now.is_some_and(|now| out.blurred == now && !now.is_rendered(window)) {
+            if now.is_none_or(|now| out.blurred == now && !now.is_rendered(window)) {
                 window.focus(&view.focus, cx);
             }
         })
