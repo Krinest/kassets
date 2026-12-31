@@ -2,11 +2,11 @@
   "version": 1,
   "made_by": "0.0.0",
   "outputs": [
-    {"id":"parts/lamp","file":"outputs/parts.lamp.json","content":"0ec3a4e13458c75b33be5efce19406c6f34268f7fab3f7aeed4678707716aa19","asked":"needed","needed_by":["yard"]},
-    {"id":"parts/lamp~mirrored","file":"outputs/parts-lamp-mirrored-184910b1b7.json","content":"12e5e77b7b3485cef6f1a5bdc442c560f8dd58f0d8253ee0983cc2c2e678b45f","asked":"needed","needed_by":["yard"]},
-    {"id":"gate","file":"outputs/gate.json","content":"2d68032b04518ff5bbf28d0e382f5f3aeb71657d2a1c3d6d79b5ed6774803383","asked":"needed","needed_by":["yard"]},
-    {"id":"parts/crate~red","file":"outputs/parts-crate-red-d42e34cf91.json","content":"827962aed7c7fe49b3e6052d6c207b06e5f576f1c0c449a98526572b9776804c","asked":"needed","needed_by":["yard"]},
-    {"id":"yard","file":"outputs/yard.json","content":"89f04ccd670195574106df6b813a980b459ba7ab51b52e6797d1e53873588b05","asked":"always","needed_by":[]}
+    {"id":"parts/lamp","file":"outputs/parts.lamp.json","content":"69f9d0cc155d3fa75fb90d5d780a377ac46de0b0bce71eb6117576cd04c9d1d7","asked":"needed","needed_by":["yard"]},
+    {"id":"parts/lamp~mirrored","file":"outputs/parts-lamp-mirrored-184910b1b7.json","content":"02127271c8cc872697519e4877066182ebb1c87371fc2a57962cafe68620214c","asked":"needed","needed_by":["yard"]},
+    {"id":"gate","file":"outputs/gate.json","content":"9ca86623eece62c92795ed780899114b14cd3581dc18d4f5dd379ba62456e787","asked":"needed","needed_by":["yard"]},
+    {"id":"parts/crate~red","file":"outputs/parts-crate-red-d42e34cf91.json","content":"b621d45fedca489cc92c1c5d0e7b6be4260be89d89adb579f2b7932df8ec008c","asked":"needed","needed_by":["yard"]},
+    {"id":"yard","file":"outputs/yard.json","content":"ae53e107a5c446f0de350174d8ae0abbacb0c6a388668535bf752e137cdce2f1","asked":"always","needed_by":[]}
   ],
   "materials": [
     {"id":"brass","name":"brass","color":[1,0.2158605,0,1],"metallic":1,"roughness":1,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":null,"orm":"textures/brass_orm.png~as_data","emissive":null}},

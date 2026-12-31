@@ -12,7 +12,7 @@ use kassets_core::facts::{self, Facts};
 use kassets_core::made_of::Source;
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
-use kassets_core::{Folder, project, refusal};
+use kassets_core::{Finding, Folder, project, refusal};
 use serde::Serialize;
 
 use crate::asked::{self, Asked};
@@ -132,11 +132,11 @@ impl<'a> Making<'a> {
             trial: false,
         };
         let opened = asked.open_script(script)?;
-        say(
-            model,
-            &Facts::of(model, &opened.reading, &opened.folder)?.findings,
-            &[],
-        );
+        let mut findings = Facts::of(model, &opened.reading, &opened.folder)?.findings;
+        // A variant is seldom without what is not right in its model.
+        let about = |it: &Finding| format!("{}\n{}\n{}", model.display(), it.place, it.what);
+        findings.retain(|it| self.said.insert(about(it)));
+        say(model, &findings, &[]);
         let ran = Ran {
             folder: &opened.folder,
             model: &opened.reading.model,
