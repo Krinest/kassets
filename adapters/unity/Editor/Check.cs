@@ -179,7 +179,7 @@ namespace Kassets
             if (pieces.Any(p => p.Goes)) Unsaved(found);
             var hits = Search(pieces).OrderBy(h => h.File, StringComparer.Ordinal).ThenBy(h => h.Piece.Told, StringComparer.Ordinal).ToList();
             foreach (var hit in hits.Where(h => h.Piece.Goes))
-                found.Stops.Add(hit.File + ": " + hit.What + " " + hit.Piece.Told + ", which the build takes away from " + hit.Piece.Base
+                found.Stops.Add(hit.File + (hit.Object == null ? "" : ", in the object " + hit.Object) + ": " + hit.What + " " + hit.Piece.Told + ", which the build takes away from " + hit.Piece.Base
                     + ". Take that away there, or " + Kept(hit.Piece) + ", then export again");
             // What is under a piece follows its place, and nothing makes it follow a shape that goes elsewhere in it.
             foreach (var group in hits.Where(h => h.Piece.Shifts && h.What == AddedOn).GroupBy(h => (h.File, h.Piece)))
@@ -450,6 +450,8 @@ namespace Kassets
         sealed class Hit
         {
             public string File, What, Property;
+            // In a scene, the closest object that has a name.
+            public string Object;
             public Piece Piece;
         }
 
@@ -526,6 +528,7 @@ namespace Kassets
                 bool Gone(UnityEngine.Object o) =>
                     gone.Any(g => g == o || g is GameObject held && (o as GameObject ?? (o as Component)?.gameObject) is GameObject go && go.transform.IsChildOf(held.transform));
                 var best = new Dictionary<Piece, Hit>();
+                var scene = file.EndsWith(".unity", StringComparison.OrdinalIgnoreCase) ? new SceneText(text) : null;
                 foreach (var (m, o, isTaken) in refs)
                 {
                     // It was taken away there, and the build takes it away too: nothing is lost.
@@ -540,6 +543,7 @@ namespace Kassets
                         Property = property,
                         What = key == "targetCorrespondingSourceObject" ? AddedOn : property != null ? "a value is changed there (" + property + ") on"
                             : isTaken ? "something is taken away there from" : "it refers to",
+                        Object = scene?.ObjectAt(m.Index),
                     };
                     // What is added says most, then a change. A place is said for each value.
                     if (!hit.Piece.Goes) hits.Add(hit);
@@ -548,6 +552,49 @@ namespace Kassets
                 hits.AddRange(best.Values);
             }
             return hits;
+        }
+
+        // The objects of the text of a scene, which is read and not opened. A document is an object, a
+        // component, or an instance of a prefab; one that is stripped is of an instance, and has no name.
+        sealed class SceneText
+        {
+            static readonly Regex Head = new Regex(@"^--- !u!(\d+) &(-?\d+)", RegexOptions.Multiline);
+            static readonly Regex Name = new Regex(@"^  m_Name: ([^\r\n]*)", RegexOptions.Multiline);
+            // That of an instance: what its root is named there.
+            static readonly Regex Renamed = new Regex(@"propertyPath: m_Name\r?\n\s*value: ([^\r\n]*)");
+            static readonly Regex Holder = new Regex(@"^ +(m_GameObject|m_PrefabInstance|m_TransformParent|m_Father): \{fileID: (-?\d+)\}", RegexOptions.Multiline);
+            readonly string text;
+            readonly List<(int At, string Id)> heads = new List<(int, string)>();
+            readonly Dictionary<string, int> of = new Dictionary<string, int>();
+
+            public SceneText(string text)
+            {
+                this.text = text;
+                foreach (Match m in Head.Matches(text))
+                {
+                    of[m.Groups[2].Value] = heads.Count;
+                    heads.Add((m.Index, m.Groups[2].Value));
+                }
+            }
+
+            // The name of the closest object of what is written there: itself, the object of a component,
+            // or what holds an instance.
+            public string ObjectAt(int at)
+            {
+                var document = heads.FindLastIndex(h => h.At <= at);
+                for (var steps = 0; document >= 0 && steps < 32; steps++)
+                {
+                    var start = heads[document].At;
+                    var end = document + 1 < heads.Count ? heads[document + 1].At : text.Length;
+                    var body = text.Substring(start, end - start);
+                    var name = body.StartsWith("--- !u!1 ", StringComparison.Ordinal) ? Name.Match(body) : Renamed.Match(body);
+                    if (name.Success) return name.Groups[1].Value.Trim().Trim('\'', '"');
+                    var holder = Holder.Matches(body).Cast<Match>().Select(m => m.Groups[2].Value).FirstOrDefault(id => id != "0" && of.ContainsKey(id));
+                    if (holder == null) return null;
+                    document = of[holder];
+                }
+                return null;
+            }
         }
 
         static int Rank(Hit hit) => hit.What.StartsWith("something", StringComparison.Ordinal) ? 2 : hit.Property != null ? 1 : 0;

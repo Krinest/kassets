@@ -13,10 +13,10 @@ use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail, Refusal, grouped};
 use mlua::{Lua, Table, Value};
 
-use crate::api::{Function, Kind, Unit};
+use crate::api::{Function, Kind, On, Unit};
 use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{self, Calls};
-use crate::things::{Look, Part, held};
+use crate::things::{Look, Part, Substance, held};
 use crate::words::{key, kind_of, or_which, plain, quoted};
 
 /// The letters of a name, and those of a sentence.
@@ -43,6 +43,9 @@ pub struct Bench {
     pub looks: RefCell<BTreeMap<String, Rc<Look>>>,
     /// The same, by what an engine holds them by.
     pub identities: RefCell<HashMap<String, Rc<Look>>>,
+    /// The matters, in the same two ways.
+    pub matters: RefCell<HashMap<String, Rc<Substance>>>,
+    pub matter_identities: RefCell<HashMap<String, Rc<Substance>>>,
     /// The lines that led to what was made, each list once.
     calls: RefCell<HashSet<Calls>>,
     pub is_over: Arc<AtomicBool>,
@@ -68,6 +71,8 @@ impl Bench {
             making: Cell::default(),
             looks: RefCell::default(),
             identities: RefCell::default(),
+            matters: RefCell::default(),
+            matter_identities: RefCell::default(),
             calls: RefCell::default(),
             is_over,
             shaping: Cell::default(),
@@ -356,7 +361,14 @@ fn take_options(
                 _ => String::new(),
             };
             if !of.options.iter().any(|entry| entry.name == written) {
-                let which = or_which(&written, of.options.iter().map(|entry| entry.name));
+                let which = match written.as_str() {
+                    // It is written so beside a part, and would be lost here.
+                    "matter" if of.on == On::Model => {
+                        ": a model that is placed has the matter that its own script says"
+                            .to_owned()
+                    }
+                    _ => or_which(&written, of.options.iter().map(|entry| entry.name)),
+                };
                 let name = key(&name);
                 return Err(Said::failed(format!(
                     "{called} has no option {name}{which}"
@@ -559,7 +571,7 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             }
             Taken::Value(value.clone())
         }
-        Kind::Material => {
+        Kind::Material | Kind::Matter => {
             if kind_of(value) != kind.says() {
                 return Err(wrong());
             }

@@ -10,7 +10,8 @@ on:
 # A push replaces the run of the same pull request. A push to a base branch never does: each of
 # those runs looks only at its own changes, so a lost one would leave some unchecked.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  # By the branch too: another one may start at the same commit.
+  group: ci-${{ github.ref }}-${{ github.event_name == 'pull_request' || github.sha }}
   cancel-in-progress: true
 
 permissions:

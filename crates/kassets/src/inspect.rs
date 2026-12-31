@@ -15,13 +15,14 @@ use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
 use kassets_core::made_of::{ModelKind, own_identity};
+use kassets_core::matters;
 use kassets_core::model::Material;
 use kassets_core::project;
 use kassets_core::same::Same;
 use kassets_core::scripts::{self, is_script};
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
-use kassets_core::{Finding, Folder, Limits, Model, Reading, read_model};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model, Reading, read_model};
 use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::note;
 use kassets_script::{Chosen, Shared, Sleeping, Stop, plain};
@@ -84,6 +85,8 @@ struct Inspection {
     variant: Option<Named>,
     /// What is tried on it was asked for.
     trial: bool,
+    /// Whether the project turns on the module that its matters ask for. None when they ask for none.
+    destruction: Option<bool>,
     #[serde(flatten)]
     facts: Facts,
     /// On a graphics card.
@@ -464,6 +467,23 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         None => Facts::of(model, &reading, &opened.folder)?,
     };
     facts.findings.extend(long);
+    let destruction = made_of.asks_for_destruction().then(|| {
+        let (is_on, found) = match project::modules(&opened.folder) {
+            Ok(modules) => match modules.destruction {
+                Some(is_on) => (is_on, None),
+                None => (false, matters::not_said(&made_of)),
+            },
+            Err(error) => {
+                let what = format!("{}: {error}. No module is on", project::FILE);
+                (
+                    false,
+                    Some(Finding::new(FindingKind::ModuleNotSaid, "", what)),
+                )
+            }
+        };
+        facts.findings.extend(found);
+        is_on
+    });
     // What its export takes, in its one picture when it is laid.
     let laid = picture.as_ref().and_then(|it| it.width.zip(it.height));
     let memory_bytes = match laid {
@@ -487,6 +507,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         variant: opened.variant.map(Named::from),
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
+        destruction,
         facts,
         memory_bytes,
         variants: of_model.variants,
@@ -700,6 +721,16 @@ fn text(inspection: &Inspection) -> String {
             let apart: Vec<String> = apart.collect();
             lines.push(format!("apart      {}", apart.join(", ")));
         }
+    }
+
+    // Without a line in the project, a warning says it.
+    let mut findings = facts.findings.iter();
+    let is_warned = findings.any(|finding| finding.kind == FindingKind::ModuleNotSaid);
+    if inspection.destruction == Some(false) && !is_warned {
+        lines.push(format!(
+            "modules    destruction is off in {}: no part is broken into pieces",
+            project::FILE
+        ));
     }
 
     // What is wrong comes before the lists, which may be long.
@@ -1030,6 +1061,7 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
 
     let some_have_the_same = parts.iter().any(|part| part.same_corners != Some(0));
     let some_carry_one = parts.iter().any(|part| part.volume.is_some());
+    let some_have_a_matter = parts.iter().any(|part| part.matter.is_some());
     let some_are_the_same = !same.groups.is_empty();
     let more = cut(&mut shown_at);
     let rows = shown_at.into_iter().map(|(at, depth)| {
@@ -1048,6 +1080,9 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
             };
             row.insert(2, same);
         }
+        if some_have_a_matter {
+            row.push(part.matter.as_deref().map(shown).unwrap_or_default());
+        }
         if some_carry_one {
             row.push(volume(part));
         }
@@ -1064,6 +1099,9 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
     let mut titles = vec!["part", "triangles", "materials"];
     if some_have_the_same {
         titles.insert(2, "same corners");
+    }
+    if some_have_a_matter {
+        titles.push("matter");
     }
     if some_carry_one {
         titles.push("volume");
@@ -1099,6 +1137,7 @@ fn what_is_said(
             part.triangles,
             part.same_corners,
             &part.materials,
+            &part.matter,
             volume(part),
         );
         let new = known.len();
@@ -1270,6 +1309,7 @@ mod tests {
             id: String::new(),
             kind: kassets_core::made_of::PartKind::Part,
             role: None,
+            matter: None,
             name: "stool".into(),
             label: None,
             parent: None,

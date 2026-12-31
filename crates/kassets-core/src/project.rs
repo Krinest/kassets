@@ -6,6 +6,7 @@ mod checks;
 mod engine;
 mod export;
 mod limits;
+mod modules;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
@@ -38,6 +39,7 @@ use crate::views::VIEWS;
 
 pub use checks::LeftOut;
 pub use export::Exported;
+pub use modules::Modules;
 
 pub const FILE: &str = "kassets.toml";
 
@@ -232,6 +234,13 @@ pub fn left_out(folder: &Folder) -> Result<LeftOut, ProjectError> {
     checks::left_out(text.as_deref().unwrap_or_default())
 }
 
+/// The modules that the project the opened folder is in turns on, or off.
+pub fn modules(folder: &Folder) -> Result<Modules, ProjectError> {
+    let project = Project::of(folder)?;
+    let text = Found::read(&project.folder)?.map(|found| found.text);
+    modules::modules(text.as_deref().unwrap_or_default())
+}
+
 /// Where the project the opened folder is in exports the models that nobody names, and in which
 /// format.
 pub fn exported(folder: &Folder) -> Result<Exported, ProjectError> {
@@ -254,6 +263,14 @@ pub(crate) fn engine_models(folder: &Folder) -> Result<BTreeMap<String, Wanted>,
     let project = Project::of(folder)?;
     let text = Found::read(&project.folder)?.map(|found| found.text);
     engine::models(text.as_deref().unwrap_or_default())
+}
+
+/// What the project the opened folder is in says, but for what an engine gets of each model: all of it
+/// that may change what a model gives a build. Empty without the file.
+pub fn rules_of_build(folder: &Folder) -> Result<String, ProjectError> {
+    let project = Project::of(folder)?;
+    let text = Found::read(&project.folder)?.map(|found| found.text);
+    engine::without_models(text.as_deref().unwrap_or_default())
 }
 
 /// Has the project say what an engine gets of a model, by its path from the root. The rest of the file

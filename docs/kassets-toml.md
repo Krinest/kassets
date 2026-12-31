@@ -1,8 +1,8 @@
 # `kassets.toml`
 
 The categories of a project, the sizes it corrects, what its models may be, what is left out of their checks,
-how its textures look from close, where its models are exported and built for an engine, and which ones that engine gets
-are in one file at its root. It appears with the first change and
+how its textures look from close, where its models are exported and built for an engine, which ones that engine gets,
+and the modules it uses are in one file at its root. It appears with the first change and
 goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
 writes it, but it can be read and corrected by hand.
 
@@ -370,6 +370,28 @@ project: `"always"` or `"never"`. One without a line is made on demand, when som
   lose it without a word. One that is moved or renamed leaves its line behind: the error says the command that takes
   it away. A line `"never"` of a model that is not there says nothing.
 
+## `[modules]`
+
+```toml
+[modules]
+destruction = true
+```
+
+A module is a part of Kassets that a project uses, or does not: nothing to install, and no code of others. There is one,
+`destruction`, which breaks the parts of a script into the pieces that [their matters](scripts.md#what-a-part-is-made-of)
+ask for. The table is written by hand: no command writes it.
+
+| `destruction` | |
+|---|---|
+| `true` | On. `ka validate` says [which parts cannot be broken](cli.md#validate) |
+| `false` | Off: the matters are read, and nothing is made of them. `ka inspect` says that it is off, and `ka validate` says nothing: it was chosen |
+| No line | The same as off, and `ka inspect` and `ka validate` say once, for a model that asks for pieces, the line to write |
+
+- **A script is understood either way**: no line of the project breaks one.
+- A matter without `pieces` asks for nothing.
+- **Another name is an error**, and so is a value that is neither `true` nor `false`: `ka validate` says it once, with its
+  line, and its code is 3. No module is on then.
+
 ## How it is written
 
 - **It has no version.** What a later Kassets adds is a table of its own, or a line of `[limits]`, and nothing that
@@ -389,8 +411,8 @@ project: `"always"` or `"never"`. One without a line is made on demand, when som
   than 200 values are inside each other.
 - Each table is read without the others: one is not understood when it is not under its header, when a
   category is not a name, when a number of `[scale]` is out of its limits, when a line of `[limits]` makes no
-  sense, or when `textures` is neither `"smooth"` nor `"sharp"`. Nothing is then written in that table, and the
-  others still count.
+  sense, when `textures` is neither `"smooth"` nor `"sharp"`, or when a line of `[modules]` is no
+  module. Nothing is then written in that table, and the others still count.
 - A line for a folder or a model that is not there is kept and says nothing: it may be on another
   branch, or on a disk that is not plugged in. A model renamed or moved on the disk leaves its rule
   behind.

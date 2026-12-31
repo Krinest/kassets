@@ -529,7 +529,8 @@ impl Ran<'_> {
         let (part, values) =
             library::part_of_model(self.bench, &making, given, None, variant.transpose()?)?;
         let assembling = Instant::now();
-        let (model, leads, noted, numbers, signs, looks) = assemble::model(&part, self.bench)?;
+        let (model, leads, noted, numbers, signs, looks, matters) =
+            assemble::model(&part, self.bench)?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
                 at: making.home.at,
@@ -550,6 +551,7 @@ impl Ran<'_> {
         });
         let ran = self.scripts.ran();
         let mut made_of = sources::made_of(&noted, &ran, self.bench)?;
+        made_of.matters = matters;
         for look in looks {
             let at = look.at;
             let at = at.and_then(|(script, line)| Some((ran.get(script)?.path.as_path(), line)));
