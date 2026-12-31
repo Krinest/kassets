@@ -1092,3 +1092,202 @@ fn a_try_writes_nothing() {
     assert_eq!(said["meant"], json!(["yard/slab"]));
     assert_eq!(placed(&project), before);
 }
+
+/// Two crates, a metre from each other, and a plank that lies on both.
+const BRIDGE: &str = "\
+local crate = require('./crate.kasset')
+local plank = require('./plank.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		ka.part('slab', { ka.box(10, 0.1, 8):move(0, -0.05, 0) }),
+		crate:make():move(-1, 0, 0):named('left'),
+		crate:make():move(1, 0, 0):named('right'),
+		plank:make():move(0, 0.8, 0):named('plank'),
+	})
+end })
+";
+
+const PLANK: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('plank', { ka.box(3, 0.1, 0.4):move(0, 0.05, 0) })
+end })
+";
+
+#[test]
+fn several_pieces_go_together() {
+    let project = project();
+    let more = pile(&project);
+    // The third one stands on the second one, and is named too: it moves once.
+    let gesture = [
+        "yard/crate_3",
+        "yard/crate_2",
+        "yard/crate_3",
+        "--by",
+        "0,0,1",
+    ];
+    let said = format!(
+        "\
+yard.placed.toml: yard/crate_2 moved 1000 mm
+yard.placed.toml: yard/crate_3 moved 1000 mm
+yard.placed.toml: yard/crate_4 goes with them, to 4.2, 1.6, 1
+yard.placed.toml: {more} goes with them, to 4.2, 2.4, 1
+"
+    );
+    assert_eq!(done(&project, &gesture), said);
+    assert_pivots(
+        &project,
+        &[
+            ("yard/crate_2", Some([4.0, 0.0, 1.0])),
+            ("yard/crate_3", Some([4.0, 0.8, 1.0])),
+            ("yard/crate_4", Some([4.2, 1.6, 1.0])),
+            (more.as_str(), Some([4.2, 2.4, 1.0])),
+        ],
+    );
+
+    // The last one named goes there, and the other keeps its distance to it, whatever stands between.
+    let gesture = ["yard/crate_1", "yard/crate_6", "--at", "12,0,-1", "--json"];
+    let said: Value = serde_json::from_str(&done(&project, &gesture)).unwrap();
+    let parts = said["parts"].as_array().unwrap().iter();
+    let parts: Vec<Value> = parts.map(|it| json!([it["part"], it["at"]])).collect();
+    let expected = [
+        json!(["yard/crate_1", [2.0, 0.0, -1.0]]),
+        json!(["yard/crate_6", [12.0, 0.0, -1.0]]),
+    ];
+    assert_eq!(parts, expected, "{said:#}");
+    assert_eq!(said["gesture"], json!("moved"));
+    assert_eq!(said["action"], json!("written"));
+    assert_eq!(said["parts"][0]["carried_by"], json!([]));
+    assert!(said.get("part").is_none(), "{said:#}");
+
+    // With --alone, what stands on them stays.
+    let gesture = ["yard/crate_2", "yard/crate_5", "--by", "0,0,1", "--alone"];
+    let said = done(&project, &gesture);
+    let expected = "\
+yard.placed.toml: yard/crate_2 moved 1000 mm
+yard.placed.toml: yard/crate_5 moved 1000 mm
+";
+    assert_eq!(said, expected);
+    assert_pivots(&project, &[("yard/crate_3", Some([4.0, 0.8, 1.0]))]);
+
+    // What only one piece is given is refused for several.
+    for (asked, what) in [
+        (&["--meant", "yard/slab"][..], "--meant"),
+        (&["--by", "0,0,1", "--repeat", "2"], "--repeat"),
+    ] {
+        let said = refused(
+            &project,
+            2,
+            &[&["yard/crate_1", "yard/crate_6"][..], asked].concat(),
+        );
+        let expected =
+            format!("error: {what} is for one piece, and 2 are named: name one at a time\n");
+        assert_eq!(said, expected);
+    }
+}
+
+#[test]
+fn several_pieces_turn_around_their_middle() {
+    let project = project();
+    let gesture = ["yard/crate_2", "yard/crate_4", "--turn", "90"];
+    let said = "\
+yard.placed.toml: yard/crate_2 moved 2828 mm, turned 90 degrees
+yard.placed.toml: yard/crate_4 moved 2828 mm, turned 90 degrees
+yard.kasset: placed = \"./yard.placed.toml\" is added to its ka.model
+";
+    assert_eq!(done(&project, &gesture), said);
+    assert_pivots(
+        &project,
+        &[
+            ("yard/crate_2", Some([6.0, 0.0, 2.0])),
+            ("yard/crate_4", Some([6.0, 0.0, -2.0])),
+            ("yard/crate_3", Some([6.0, 0.0, 0.0])),
+        ],
+    );
+    // As for one, it is the turn of the one that leads: the same command again changes nothing.
+    let said = done(&project, &gesture);
+    let expected =
+        "yard.placed.toml: yard/crate_2, yard/crate_4 are so already, nothing to change\n";
+    assert_eq!(said, expected);
+}
+
+#[test]
+fn one_that_cannot_be_moved_stops_them_all() {
+    let project = project();
+    done(&project, &["yard/crate_5", "--away"]);
+    let gesture = [
+        "yard/crate_2",
+        "yard/slab",
+        "yard/crate_5",
+        "yard/crate_1/lid",
+        "--by",
+        "0,0,1",
+    ];
+    let said = refused(&project, 2, &gesture);
+    let expected = "\
+error: yard.kasset: slab is drawn by yard.kasset, not placed
+error: yard.kasset: crate_5 is taken away: alone, a gesture brings it back, or --as-script
+error: yard.kasset: lid is in crate.kasset: open it to move it there
+";
+    assert_eq!(said, expected);
+    let said = refused(&project, 2, &["yard/crate_2", "yard/crate_9", "--away"]);
+    assert!(
+        said.starts_with("error: yard.kasset: there is no piece \"yard/crate_9\""),
+        "{said}"
+    );
+
+    // A part of one that is named goes with it.
+    let gesture = [
+        "yard/crate_1/lid",
+        "yard/crate_1",
+        "yard/crate_2",
+        "--by",
+        "0,0,1",
+    ];
+    let said = done(&project, &gesture);
+    assert!(
+        said.starts_with("yard.placed.toml: yard/crate_1 moved 1000 mm\n"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_plank_on_two_crates_goes_with_both() {
+    let project = project();
+    write(&project, "yard.kasset", BRIDGE);
+    write(&project, "plank.kasset", PLANK);
+    // With one of them, it stays.
+    let said = done(&project, &["yard/left", "--by", "0,0,1", "--try"]);
+    assert!(!said.contains("plank"), "{said}");
+
+    let gesture = ["yard/left", "yard/right", "--by", "0,0,1"];
+    let said = done(&project, &[&gesture[..], &["--try", "--json"]].concat());
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(said["action"], json!("tried"));
+    let plank = &said["parts"][2];
+    assert_eq!(plank["part"], json!("yard/plank"), "{said:#}");
+    assert_eq!(plank["at"], json!([0.0, 0.8, 1.0]));
+    assert_eq!(plank["carried_by"], json!(["yard/left", "yard/right"]));
+    let said = done(&project, &gesture);
+    assert!(
+        said.contains("yard.placed.toml: yard/plank goes with them, to 0, 0.8, 1\n"),
+        "{said}"
+    );
+    assert_pivots(
+        &project,
+        &[
+            ("yard/left", Some([-1.0, 0.0, 1.0])),
+            ("yard/right", Some([1.0, 0.0, 1.0])),
+            ("yard/plank", Some([0.0, 0.8, 1.0])),
+        ],
+    );
+
+    // Taken away, both leave it over nothing.
+    let said = done(&project, &["yard/left", "yard/right", "--away", "--try"]);
+    let expected = "\
+yard.placed.toml: yard/left taken away
+yard.placed.toml: yard/right taken away
+yard.placed.toml: yard/plank stood on them, and now hangs over nothing
+nothing is written
+";
+    assert_eq!(said, expected);
+}

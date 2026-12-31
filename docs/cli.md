@@ -36,9 +36,10 @@ ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
 ka references delete <name or file>
-ka place <script> <piece> [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--meant <path>]… [--not-meant <path>]… [--try] [--folder <path>] [--json]
+ka place <script> <piece>… [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--try] [--folder <path>] [--json]
+ka place <script> <piece> [--meant <path>]… [--not-meant <path>]… [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--try] [--folder <path>] [--json]
 ka place <script> <piece> --by <x,y,z> --repeat <how many> [--try] [--folder <path>] [--json]
-ka place <script> <piece> --away | --as-script [--try] [--folder <path>] [--json]
+ka place <script> <piece>… --away | --as-script [--try] [--folder <path>] [--json]
 ka place <script> --model <model> --at <x,y,z> | --on <piece> [--turn <degrees>] [--try] [--folder <path>] [--json]
 ka render <model or script> [--set <name>=<value>]... [--set-variant <part>=<name or file>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>] | --broken <0 to 1> [--piece-colours]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]... [--other-set-variant <part>=<name or file>]...
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
@@ -821,9 +822,9 @@ line, and does not stop the rest. It is never written over.
 
 ## `place`
 
-Moves, turns, adds, repeats or takes away one piece of an assembly, by its path, and writes it in the text of its [places
-given by hand](assemblies.md#places-given-by-hand). What stands on a piece goes with it. One command is one gesture, written
-at once.
+Moves, turns, adds, repeats or takes away one piece of an assembly, or several together, by their paths, and writes it in
+the text of its [places given by hand](assemblies.md#places-given-by-hand). What stands on a piece goes with it. One command
+is one gesture, written at once.
 
 ```text
 $ ka place yard.kasset yard/crate_7 --at -1.9,0,1.2 --turn 15
@@ -845,6 +846,10 @@ yard.placed.toml: yard/lamp_p4x9 put down at 2.5, 0, 3
 yard.placed.toml: yard/lamp_c2w6 put down at 5, 0, 3
 $ ka place yard.kasset yard/crate_7 --meant yard/shed
 yard.placed.toml: yard/crate_7 may meet "yard/shed"
+$ ka place yard.kasset yard/crate_3 yard/crate_2 --by 0,0,1
+yard.placed.toml: yard/crate_3 moved 1000 mm
+yard.placed.toml: yard/crate_2 moved 1000 mm
+yard.placed.toml: yard/crate_k7m2 goes with them, to -0.3, 0.8, 1
 ```
 
 | Option | |
@@ -861,6 +866,25 @@ yard.placed.toml: yard/crate_7 may meet "yard/shed"
 | `--meant <path>` | It is right that the piece meets this, and `ka validate` does not say it again: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets), by the path that the warning says, `yard/shed`, or `air` for one that touches nothing. Again for more. With `--at`, `--by` or `--turn` too, where it goes. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
 | `--not-meant <path>` | Takes it back: it is warned again. A path that is not there is said, and nothing is taken back. Alone, it never writes in the script. The same way |
 | `--try` | Writes nothing, and says what would be done, or why it would be refused: the assembly is run in the same way |
+
+**Several pieces go together**, as [under a hand](window.md#placing-the-pieces-by-hand), with what stands on any of them,
+once: a plank on two crates goes when both go. A piece that is named twice, or that stands on another one that is named,
+moves once, and a part of one that is named goes with it.
+
+- **The last one named leads.** `--at` puts it there, and the others keep their distances to it. `--by` moves each one as
+  far.
+- **`--turn` is the turn of the one that leads, as for one piece**: over the turn that its script gives it, so the same
+  command twice changes nothing. The others turn by as much as it does, and all of them go around the middle of the box
+  around them. With `--at` or `--by` too, they are turned first.
+- `--alone`, `--away` and `--as-script` are for all of them. Taken away, what stood on any of them is named.
+- **One that cannot be moved stops them all**: each one is said, on a line of its own, and nothing is written. So is one
+  that was taken away, for `--at`, `--by` and `--turn`: alone, a gesture brings it back, or `--as-script`.
+- `--meant`, `--not-meant` and `--repeat` are for one piece: with several, they are refused, code 2.
+- With `--json`, the document has `parts` in place of `part`, `at`, `turn`, `given`, `model`, `carried`, `repeated`, `meant`,
+  `not_known` and `not_paths`: a line for each piece that the gesture places, those that are named in their order, then what stands on
+  them. Each has `part`, `at`, `turn`, `given` and `model` as above, and `carried_by`: the paths of what holds it up and went
+  too, empty for one that is named. `action`, `gesture`, `file`, `script_line`, `pieces`, `others`, `over_nothing` and
+  `is_load_unknown` are as for one.
 
 - **What stands on a piece goes with it**: two crates on a third. It is what touches it from above, within 5 mm, then
   what stands on that, and each gets its own table. What is sunk stands too, a plant in its pot or a post in its deck:

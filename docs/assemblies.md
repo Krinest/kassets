@@ -387,8 +387,8 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   most. A link leads to a file of such a name too. It is watched, it is among the `sources` of [an
   export](scripts.md#an-export-and-what-it-was-made-from), which is out of date when it changes, and it moves with its
   script.
-- [`ka place`](cli.md#place) writes it, one piece at a time with what stands on it, and so does [a hand on the
-  picture](window.md#placing-the-pieces-by-hand), for several at once too. Whoever types it does too: each keeps what the
+- [`ka place`](cli.md#place) writes it, a piece or several at once with what stands on them, and so does [a hand on the
+  picture](window.md#placing-the-pieces-by-hand). Whoever types it does too: each keeps what the
   others wrote. It puts the tables in the order of their keys. Two branches that move two pieces merge without a conflict
   when each piece has a table, or when another table is between the two that are new; two new ones side by side conflict,
   and both are kept.
