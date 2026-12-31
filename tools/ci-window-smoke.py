@@ -2918,6 +2918,9 @@ def pieces(binary, folder, home, environment, mouse, theme=""):
             window.is_idle()
             return now
 
+        # The lines of the slider and of the colours are there once the pieces are, with their cracks.
+        window.key("b", "shift")
+        seen("the pieces", "pieces-cracks", rest, 0)
         click(mouse, left + 45, line)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         apart = seen("the pieces apart", "pieces-apart", rest, 0.02)
