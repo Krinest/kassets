@@ -8,8 +8,8 @@ use std::sync::Arc;
 use gpui_design_system::fade;
 use gpui_design_system::motion::HOVER;
 use gpui_kit::{
-    Bounds, ContentMask, Context, FillOptions, PathBuilder, PathStyle, Pixels, Window, black,
-    point, px,
+    Bounds, ContentMask, Context, FillOptions, FillRule, PathBuilder, PathStyle, Pixels, Window,
+    black, point, px,
 };
 use kassets_core::by_hand::standing::Puts;
 use kassets_core::glam::{DVec2, Vec2, Vec3};
@@ -71,7 +71,9 @@ impl Sweep {
         let in_window = |at: Vec2| picture.origin + point(px(at.x), px(at.y));
         window.with_content_mask(Some(ContentMask { bounds: picture }), |window| {
             // As one shape: where two of them are, the colour is not there twice.
-            let fill = PathStyle::Fill(FillOptions::non_zero());
+            let fill = PathStyle::Fill(FillOptions {
+                fill_rule: FillRule::NonZero,
+            });
             let mut fill = PathBuilder::fill().with_style(fill);
             for shape in &self.shapes {
                 let corners: Vec<_> = shape.iter().map(|at| in_window(*at)).collect();
