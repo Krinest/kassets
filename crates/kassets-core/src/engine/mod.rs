@@ -220,7 +220,7 @@ enum Event {
 /// What a model that is asked for adds to a build, with all that it places. It is made away from the
 /// others, and is added again as it is, to another build too, while nothing that it was made from
 /// changed: the build is then the one that adding the model would make, to the byte.
-pub struct Piece {
+pub struct Added {
     events: Vec<Event>,
     /// The output of the model.
     asked: String,
@@ -236,7 +236,7 @@ pub struct Common {
 
 impl Common {
     /// Notes what a piece holds, and has it hold what was noted before in its place.
-    pub fn take(&mut self, piece: &mut Piece) {
+    pub fn take(&mut self, piece: &mut Added) {
         for event in &mut piece.events {
             match event {
                 Event::Made(id, made) => one_of(self.outputs.entry(id.clone()).or_default(), made),
@@ -252,7 +252,7 @@ impl Common {
     }
 
     /// Notes what a piece that others hold already holds.
-    pub fn hold(&mut self, piece: &Piece) {
+    pub fn hold(&mut self, piece: &Added) {
         for event in &piece.events {
             match event {
                 Event::Made(id, made) => {
@@ -419,18 +419,18 @@ impl<'a> Building<'a> {
 
     /// What a model that is asked for adds, with all that it places, made away from what was added
     /// already: pieces of several models may be made at once.
-    pub fn piece(&self, ran: &Ran) -> Result<Piece, EngineError> {
+    pub fn piece(&self, ran: &Ran) -> Result<Added, EngineError> {
         let (note, moves) = (Arc::clone(&self.note), Arc::clone(&self.moves));
         let mut alone = Self::with(self.root.clone(), note, moves);
         let asked = alone.cut_asked(ran)?;
-        Ok(Piece {
+        Ok(Added {
             events: alone.events,
             asked,
         })
     }
 
     /// Adds a piece, as adding its model would.
-    pub fn put(&mut self, piece: &Piece) -> Result<(), EngineError> {
+    pub fn put(&mut self, piece: &Added) -> Result<(), EngineError> {
         for event in &piece.events {
             match event {
                 Event::Made(id, made) => self.put_output(id, made)?,

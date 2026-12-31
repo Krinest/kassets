@@ -9,7 +9,7 @@ use std::time::SystemTime;
 
 use kassets_core::engine::plan::{Choices, Plan};
 use kassets_core::engine::{
-    Build, Building, Common, EngineError, MadeFrom, Moves, Moving, Output, Piece, Place, Ran,
+    Added, Build, Building, Common, EngineError, MadeFrom, Moves, Moving, Output, Place, Ran,
     Written,
 };
 use kassets_core::facts::{self, Facts};
@@ -239,7 +239,7 @@ impl<'a> Making<'a> {
 
 /// What a script gives a build, made away from the others.
 struct Done {
-    piece: Result<Arc<Piece>, EngineError>,
+    piece: Result<Arc<Added>, EngineError>,
     /// What is not right in its model, and what a variant says that its script does not take: said as
     /// it is added.
     findings: Vec<Finding>,
@@ -253,7 +253,7 @@ struct Done {
 /// What a window keeps of a script that was added.
 #[derive(Clone)]
 struct Kept {
-    piece: Arc<Piece>,
+    piece: Arc<Added>,
     unmet: Vec<String>,
     lost: Vec<String>,
     made_from: Option<MadeFrom>,
