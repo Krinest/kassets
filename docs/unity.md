@@ -374,7 +374,8 @@ the names from the root, which the model and the base share, the root being the 
   it, as **Is Trigger** or a material, stays.
 - A volume whose role is `collision` no more loses its collider, and the check looks first at what refers to it.
 - **A role that the package does not know**, `collision` on a point, and a volume without a role do nothing: the object is
-  empty. Each export says in the Console which roles did nothing, and on how many points and volumes.
+  empty. That of a point that holds a part, or a rope, is for the game, in [its fixing](#what-holds-two-parts) or its tie.
+  Each export says in the Console which roles did nothing, and on how many points and volumes.
 
 **Nothing of Kassets is in what is built**, unless [the second package](#the-pieces-of-what-is-broken) is installed: this one is
 for the editor only, and puts no component of its own on any object. The script of the second one is then in every player
@@ -387,7 +388,7 @@ over.
 
 What [a build holds of what breaks](pieces.md) is for a game, so it is in a player. **It asks for a second package**,
 `com.kassets.unity.pieces`, installed beside the first one in the same way, with
-`https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`: it has the types below, three samples, and nothing for
+`https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`: it has the types below, four samples, and nothing for
 the editor. The first package sees that it is there, and the next export makes the files. **Update both together**: a
 version that the first one does not know is as if it were not there.
 
@@ -401,13 +402,18 @@ version that the first one does not know is as if it were not there.
 | `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, the matter or the name of a part, or [what holds two](#what-holds-two-parts), and otherwise it is not written, and the file of the build is not read |
 | `HasPieces`, on the root of the base | It names that file, brings it in the player, and does nothing. The variant shows it, and is not written |
 
+**`HasPieces` is on what breaks, and not on what only places it**: in a yard, on the root of its crate and of its wall. From what
+was hit, it is `GetComponentInParent<HasPieces>()`; for all of a yard, `GetComponentsInChildren<HasPieces>()`.
+
 A game reads `GetComponent<HasPieces>().pieces.parts`, one entry for each part that breaks: `path` finds its object with
 `Transform.Find`, and is empty for the root itself, `matter` is the `id` of [what it is made of](scripts.md#what-a-part-is-made-of), `madeFrom` is to be kept
 beside the numbers of pieces that a game saves. All is in plain arrays, counted from the first of the part, and said in
-`Runtime/PiecesOfOutput.cs`.
+`Runtime/PiecesOfOutput.cs`. **A part that does not break is not in this list, and its matter is not in Unity**: a pane or a
+handle is found by its name, or by the role of what holds it.
 
 - **It is in the axes of Unity already**, in the space of the object of the part, as its mesh: the export turns it once, as
   the importer turns the FBX. `[x, y, z]` becomes `(-x, y, z)`, and the corners `a, b, c` of a triangle `a, c, b`.
+- **No collider is on a part**: put a `MeshCollider` on the variant, on each part that is to be hit.
 - **The outside wears what the part does.** For each material of the pieces, `ranks` is its place among the materials of the
   `MeshRenderer` while the part is intact: one that a variant puts there is on the pieces too. It is `-1` for what the
   intact part does not wear, the inside, which is then in `materials`.
@@ -460,7 +466,10 @@ foreach (var fixing in GetComponent<HasPieces>().pieces.fixings) …
 
 - **The game decides all the rest**: the package puts no joint, no body and no component for it on any object, and says
   nothing of what a fixing bears nor of what falls. The sample **Free a part** says which fixings go with the pieces that
-  come off, or with a part that goes whole, and whether something still holds a part.
+  come off, or with a part that goes whole, and whether a fixing is still on a part, `IsFree`. **That is not whether it stands**: a
+  gutter and its clamps hold each other in the air. `Standing` says what does, from the anchors, and `StandingGroups` once a
+  part is in several bodies: let the rest fall.
+- **A fixing on a rope holds no bar**: the part only pulls, and is in [`ropes`](#the-ropes) too. Never make a stiff body of it.
 - **What names a piece of another build is refused whole**, before anything is written: the number would be that of another
   piece. It is so when the pieces of a wall are of one build, and the yard that bolts it of another.
 - **A fixing that does not hold is not there**, and each export says it with [the reason that the build

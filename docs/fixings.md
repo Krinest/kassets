@@ -91,27 +91,14 @@ ka.part("fence", {
 
 - **`point:anchors(part)`** says that this part is held there by something that is not in the model. The name is found as
   that of `:holds`. **`point:anchors()`** is for the part that the point is in, as a wall that is one part.
+- **Once the part is broken, an anchor is that of one piece**: a wall has one for each length of its foot that is to stay, as
+  each half metre. One is enough for a post.
 - **An occurrence may be anchored by what places it**, as it may be held: `wall:point("foot"):named("foot_west"):anchors("wall_west")`.
   An anchor that the model says itself is that of each of its occurrences.
 - **Nothing says where it holds in the world, nor to what.** The game knows where it puts each occurrence, and finds what is
   there. Kassets makes no anchor by itself: neither of a part that touches the ground, nor of a contact.
 - `:holds` after `:anchors`, or the other way round, takes the place of what was said before.
 - `:holds("wall")` is another thing: it holds the wall to the part that the point is in.
-
-### Why so, and what was put aside
-
-- **A point already says the most of it**: a name, an `id`, a label, a `role`, a place, a turn, what a mirror does, a
-  mark in the window. What it lacks is what it holds. `role` is the free word that tells a hinge from a weld.
-- **`ka.fixing(name, one, other, …)`**, a thing of its own: it would need all that a point has, said twice, and a place in
-  each list, each file and each view.
-- **An option of `ka.point`**, `holds = { … }`: a point read with `:point` could not have it, and between occurrences the
-  place comes from such a one.
-- **Parts given as values**, `:holds(post, leaf)`: a part is a value, and a copy that is moved is another one. Nothing
-  tells which of ten copies is meant. A name does.
-- **Two points, one on each side**: they would have to meet, and somebody would have to say when they do not.
-- **To find the fixings from what touches**: a leaf in its frame touches it all along, or nowhere.
-- **A name for the ground**, `:holds("wall", "outside")`: a part may have that name, and a reader of the script would look
-  for it.
 
 ## The place, from each side
 
@@ -126,7 +113,7 @@ other one is still right.
 | A mirror | The point goes where the mirror puts it, [with its +Z and its +Y](scripts.md#a-piece-on-a-point). An output `~mirrored` has its own places. One that is its own mirror is written once |
 | A size, of a file that the project [corrected](kassets-toml.md#scale) | The place is in the space of the node, before that size, as its mesh is. The turn has no size |
 | A variant that hides one of the two parts | The fixing [is left out](#what-is-left-out), and it is said. The point stays, as a point, when it is seen |
-| A setting that opens the door | Another configuration, with its places. For a point on the axis of the hinge, only its turn on the leaf is another one |
+| A setting that opens the door | Another configuration, with its places. For a point on the axis of the hinge, only its turn on the leaf is another one. A latch is there only while the door is closed: `if s.open == 0 then table.insert(things, latch) end` |
 | [A movement](movements.md) | Nothing is noted along it: the two places are those of the model at rest, and they part when a leaf slides |
 | A piece that [a hand moved](assemblies.md#places-given-by-hand), in the window or with `ka place` | The point stays where the script put it: its place on the piece is another one. Too far, the fixing is left out as above. `ka place` and the window say it at once |
 | A piece that a hand took away | Its fixings [are left out](#what-is-left-out), and it is said once for each. When both ends went, or the only one, or the point with its piece, nothing is said: there is nothing left to hold |
@@ -285,7 +272,7 @@ Each end is found alone, among the pieces of its part, once it is known to be on
    point is on.
 
 **It is ambiguous when another piece is less than 1 mm farther than the one that is taken**, and it is said. The answer is
-the same at each build, but a hair decides it: the author moves the point, or changes the `seed`. It holds all the same,
+the same at each build, but a hair decides it: the author moves the point, or changes the `seed` when one shape is broken there. It holds all the same,
 and the description says nothing of it, as a game could do nothing about it. A cell holds a ball of a fifth of its square,
 about 2 mm for pieces of 0.01 m: a higher number than 1 mm would warn everywhere in small ones.
 
@@ -331,7 +318,7 @@ whatever the module says.
 | | |
 |---|---|
 | Too far | The sentences above, `holds_nothing` |
-| Between two pieces | `between_pieces`: `the fixing "hinge_top" is between the pieces 4 and 9 of the part "leaf", and goes with 4: move the point, or give the matter another seed` |
+| Between two pieces | `between_pieces`: `the fixing "hinge_top" is between the pieces 4 and 9 of the part "leaf", and goes with 4: move the point, or give the matter another seed`. Between two shapes, as two bricks, it ends at `move the point`: no seed changes their limit |
 | A part is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: the part "leaf" is hidden` |
 | The point is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: its point is hidden` |
 | A hand took a part away | `fixing_left_out`: `the fixing "strap" is left out: a hand took "crate_7" away` |
@@ -358,3 +345,22 @@ An end on a part that [cannot be broken](pieces.md#what-is-not-broken) has its p
   `--pieces` adds the pieces. In `--json` it is [`fixings`](cli.md#inspect-1).
 - `ka export --engine`, and its plan, say each one that is left out.
 - The window [lists them](window.md#what-holds-two-parts-together), marks them on the picture, and lights what they hold.
+
+## For whoever makes Kassets
+
+To use what this page says, none of this is needed.
+
+### Why so, and what was put aside
+
+- **A point already says the most of it**: a name, an `id`, a label, a `role`, a place, a turn, what a mirror does, a
+  mark in the window. What it lacks is what it holds. `role` is the free word that tells a hinge from a weld.
+- **`ka.fixing(name, one, other, …)`**, a thing of its own: it would need all that a point has, said twice, and a place in
+  each list, each file and each view.
+- **An option of `ka.point`**, `holds = { … }`: a point read with `:point` could not have it, and between occurrences the
+  place comes from such a one.
+- **Parts given as values**, `:holds(post, leaf)`: a part is a value, and a copy that is moved is another one. Nothing
+  tells which of ten copies is meant. A name does.
+- **Two points, one on each side**: they would have to meet, and somebody would have to say when they do not.
+- **To find the fixings from what touches**: a leaf in its frame touches it all along, or nowhere.
+- **A name for the ground**, `:holds("wall", "outside")`: a part may have that name, and a reader of the script would look
+  for it.

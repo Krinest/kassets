@@ -21,30 +21,31 @@ numbers of chance, where that page says 192, 564 and 3,968. What is reckoned oth
 ## In a script
 
 ```lua
--- crate.kasset: an open crate, each board a part. They may be the shapes of one part too.
+-- crate.kasset: an open crate. Its boards are the shapes of one part, which hold by what touches.
 local pine = ka.material("pine", { tint = "#b98f5d" })
 local raw = ka.material("pine_raw", { tint = "#d8b98a", roughness = 1 })
 local timber = ka.matter("timber", { pieces = 0.04, into = "splinters", inside = raw })
 
-local function board(name, long, wide)
-	return ka.part(name, { ka.box(long, 0.02, wide):paint(pine) })
+local function board(long, wide)
+	return ka.box(long, 0.02, wide):paint(pine)
 end
 
 return ka.model({
 	version = 1,
 	make = function()
 		return ka.part("crate", {
-			board("floor", 0.90, 0.56):move(0, -0.01, 0),
-			board("front", 0.90, 0.12):turn("x", 90):move(0, 0.06, 0.27),
-			board("back", 0.90, 0.12):turn("x", 90):move(0, 0.06, -0.27),
-			board("left", 0.52, 0.12):turn("x", 90):turn("y", 90):move(-0.44, 0.06, 0),
-			board("right", 0.52, 0.12):turn("x", 90):turn("y", 90):move(0.44, 0.06, 0),
+			board(0.90, 0.56):move(0, -0.01, 0), -- The floor.
+			board(0.90, 0.12):turn("x", 90):move(0, 0.06, 0.27),
+			board(0.90, 0.12):turn("x", 90):move(0, 0.06, -0.27),
+			board(0.52, 0.12):turn("x", 90):turn("y", 90):move(-0.44, 0.06, 0),
+			board(0.52, 0.12):turn("x", 90):turn("y", 90):move(0.44, 0.06, 0),
 		}, { matter = timber })
 	end,
 })
 ```
 
-It has 72 splinters: 42 for the floor, 9 for each long side and 6 for each short one.
+As five parts, nothing would hold one board to another without [a fixing](fixings.md). With `pieces = 3` and no `into`, it
+comes apart board by board, each whole.
 
 | `into` | `pieces` is | For |
 |---|---|---|
@@ -96,16 +97,6 @@ made along X has [the pattern along X](scripts.md#where-the-pattern-starts), and
 
 The faces inside need nothing more: they are laid as those of [a cut](scripts.md#a-cut), and `:lay` turns them with the
 others, by reading. A post that is made along Y and laid with `turn = 90` has its picture along Y inside too.
-
-### Why so, and what was put aside
-
-- **`way = "splinters"`**: in a script, a `way` is three numbers that point somewhere, in `:cut` and in `:sign`. Beside a
-  grain, it would be read as its direction.
-- **A number, `long = 8`**: it says wood, and no other way, so a name would come beside it. It may be added later, and
-  changes nothing of what does not say it.
-- **`pieces` with three numbers**: they would be along the axes of a shape, and a matter is for several shapes.
-- **`grain` in the matter**: each board that is made along another axis would need a matter of its own.
-- **By the name of the matter**, or by its material: the pieces of today would change, and a name would have a meaning.
 
 ## Wood
 
@@ -165,16 +156,15 @@ game knows where that is.
 
 ## Bricks, tiles, boards side by side
 
-**The line: what is seen before it breaks is a part, and what is seen only once it is broken is a way of breaking.** The
+**The line: what is seen before it breaks is a shape, and what is seen only once it is broken is a way of breaking.** The
 joint of a brick is drawn, has a place that the author chose, and is the same on each wall. A splinter is nowhere before.
 
-- **A wall of bricks is then a model**: each brick is a part, in lumps of its own or whole, and what holds it to the next
-  one is a fixing, [as is proposed](https://github.com/Krinest/kassets/issues/646). The wall opens along its joints first,
-  once the game has a joint bear less than a brick.
-- **What it takes**: a wall of 4 x 3 m in bricks of 0.22 x 0.065 m has about 700 of them, by hand, each a node of the
-  output, and some 2,000 fixings. It is for the wall that matters. For the others, one shape with a picture of bricks, in
-  lumps of the size of two or three bricks, or blocks of some courses, each a part.
-- Tiles on a wall are parts, each fixed to the wall. So are boards side by side: each has its own grain, and its nails.
+- **A wall of bricks is then one part, each brick a shape**, 1 mm into the next ones, with `pieces` larger than a brick: it
+  opens along its joints, and [the contacts](broken.md#several-shapes) hold it. A joint that is left empty, over 1 mm, holds
+  nothing. 2,000 bricks at most, as [for all the cells of a part](broken.md#what-is-refused).
+- For a wall that matters less, one shape with a picture of bricks, in lumps of the size of two or three.
+- **Boards side by side are shapes of one part too**, each with its own grain, with a board across that holds them.
+- What comes off by its nails or its screws, as a tile, is a part of its own with [a fixing](fixings.md).
 - **`into = "bricks"` is refused.** The cells around points give no bond of bricks: where the rows are shifted by half a
   brick, they are six-sided. And the matter would have to know the width, the height and the start of the joints, which
   the picture has already, and the two would differ.
@@ -182,8 +172,9 @@ joint of a brick is drawn, has a place that the author chose, and is the same on
 ## The bars in the concrete
 
 **Out.** Bars that are left across a gap are a look, and not a support: nothing hangs from them by itself.
-A piece is one closed shape, and what it shows inside is one material. A bar goes through ten of them. When the
-wall opens, it holds what it goes through, bends, then lets go: that is a strength, and a metal that bends.
+A piece is a closed shape, or [bits of several](broken.md#several-shapes), and what a break shows of each is one material. A
+bar goes through ten of them. When the wall opens, it holds what it goes through, bends, then lets go: that is
+a strength, and a metal that bends.
 
 **What a script can do today, without a word more**: the bars are a part, in the wall, with a matter that has no `pieces`,
 `ka.matter("steel")`. Nobody sees them until the wall opens; they are then there, straight and whole, across the gap, and
@@ -237,7 +228,21 @@ index and their versions do not change: they have never said the size of the pie
 2. **`:grain(way)`.** It may follow, and nobody waits for it. It changes nothing of what does not say it. Until then, a
    stub or a square panel has the grain that its box says.
 
-## Where the code goes
+## For whoever makes Kassets
+
+To use what this page says, none of this is needed.
+
+### Why so, and what was put aside
+
+- **`way = "splinters"`**: in a script, a `way` is three numbers that point somewhere, in `:cut` and in `:sign`. Beside a
+  grain, it would be read as its direction.
+- **A number, `long = 8`**: it says wood, and no other way, so a name would come beside it. It may be added later, and
+  changes nothing of what does not say it.
+- **`pieces` with three numbers**: they would be along the axes of a shape, and a matter is for several shapes.
+- **`grain` in the matter**: each board that is made along another axis would need a matter of its own.
+- **By the name of the matter**, or by its material: the pieces of today would change, and a name would have a meaning.
+
+### Where the code goes
 
 | | |
 |---|---|
@@ -250,7 +255,7 @@ index and their versions do not change: they have never said the size of the pie
 | `kassets-script`: `api.rs`, `library.rs`, `assemble.rs` | The option, `:grain`, and what is given to `stays_whole` |
 | `broken.md`, `scripts.md`, `cli.md` | What they say of concrete, and of the splinters |
 
-## The tests
+### The tests
 
 | | What it says |
 |---|---|
@@ -270,7 +275,7 @@ index and their versions do not change: they have never said the size of the pie
 | `the_pattern_and_the_grain_do_not_follow_each_other` | `:lay` changes no piece, and `:grain` no picture |
 | `splinters_are_read_by_the_reader_of_today` | The file of a crate, in version 1, each table looked at |
 
-## Open questions
+### Open questions
 
 1. **Is a splinter 8 times as long as it is wide?** Recommended: yes, one number for all, to be judged on a render before
    it ships. At 4 the plank above has 40 pieces, and they look like bricks; at 12 it has three lengths only. After it

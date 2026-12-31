@@ -980,7 +980,7 @@ pub const FUNCTIONS: &[Function] = &[
                     max: FAR,
                 },
                 Without::Says("a name only"),
-                "The size of the pieces that a part of it is broken into, where the project turns destruction on",
+                "The size of the pieces that a part of it is broken into, where the project turns destruction on. Larger than each shape of the part, it takes it apart shape by shape, each whole: a crate, board by board",
             ),
             or(
                 "into",

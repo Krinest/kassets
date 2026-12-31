@@ -16,5 +16,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Editor/Description/*.cs" />
+    <!-- With the names of UnityTypes.cs in the place of Unity. -->
+    <Compile Include="../../unity-pieces/Runtime/*.cs" />
+    <Compile Include="../../unity-pieces/Samples~/Free/*.cs" />
   </ItemGroup>
 </Project>

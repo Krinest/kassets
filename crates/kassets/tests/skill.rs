@@ -21,6 +21,7 @@ fn pages() -> Vec<String> {
         "looking.md",
         "assemblies.md",
         "placing.md",
+        "breaking.md",
         "engine.md",
     ];
     let there = fs::read_dir(&folder).unwrap().count();
@@ -36,7 +37,7 @@ fn blocks<'a>(page: &'a str, language: &str) -> Vec<&'a str> {
     after.map(|it| it.split("```").next().unwrap()).collect()
 }
 
-/// A project with every script of the skill, and the picture that its commands name.
+/// A project with every script of the skill, what a page has it say, and the picture that its commands name.
 fn project() -> (TempDir, Vec<String>) {
     let project = TempDir::new().unwrap();
     let mut names = Vec::new();
@@ -52,6 +53,10 @@ fn project() -> (TempDir, Vec<String>) {
             fs::write(project.path().join(name), script).unwrap();
             names.push(name.to_owned());
         }
+        let mut says = blocks(&page, "toml").into_iter();
+        if let Some(modules) = says.find(|it| it.starts_with("[modules]")) {
+            fs::write(project.path().join("kassets.toml"), modules).unwrap();
+        }
     }
     let picture = demo().join("textures/fabric_basecolor.png");
     fs::copy(picture, project.path().join("photo.png")).unwrap();
@@ -63,13 +68,76 @@ fn the_scripts_of_the_skill_make_their_models() {
     let (project, names) = project();
     assert_eq!(
         names,
-        ["bench.kasset", "chest.kasset", "meeting_place.kasset"]
+        [
+            "bench.kasset",
+            "chest.kasset",
+            "meeting_place.kasset",
+            "hutch.kasset"
+        ]
     );
     for name in names {
         let output = run(project.path(), &["validate", &name, "--json"]);
         let found = document(&output);
         assert_eq!(found["models"][0]["findings"], json!([]), "{found:#}");
         assert_eq!(output.status.code(), Some(0), "{name}");
+    }
+}
+
+/// An agent is given the description alone, then reads the first page: both have to say it, and where it is taught.
+#[test]
+fn the_skill_says_what_breaks_holds_and_hangs() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/kassets");
+    let read = |name: &str| fs::read_to_string(folder.join(name)).unwrap();
+    let first = read("SKILL.md");
+    let description = first.lines().find(|it| it.starts_with("description: "));
+    let description = description.unwrap();
+    for word in ["breaks", "hinges", "hangs", "rope"] {
+        assert!(description.contains(word), "{word}: {description}");
+    }
+    // Before the shapes are made.
+    let steps = first.split_once("## The way").unwrap().1;
+    let before = steps.split_once("### 3. Write the script").unwrap().0;
+    assert!(before.contains("(breaking.md)"), "{before}");
+    for name in ["writing.md", "engine.md"] {
+        assert!(read(name).contains("(breaking.md)"), "{name}");
+    }
+    let page = read("breaking.md");
+    for word in [
+        "destruction = true",
+        "pieces",
+        "splinters",
+        ":holds(",
+        ":anchors(",
+        "ka.rope(",
+    ] {
+        assert!(page.contains(word), "{word}");
+    }
+}
+
+/// `ka validate` breaks nothing, and says less.
+#[test]
+fn the_scripts_of_the_skill_that_break_have_nothing_wrong() {
+    let (project, _) = project();
+    let asked = ["inspect", "hutch.kasset", "--pieces", "--json"];
+    let output = run(project.path(), &asked);
+    let found = document(&output);
+    assert_eq!(output.status.code(), Some(0), "{found:#}");
+    assert_eq!(found["destruction"], true, "the page turns it on");
+    assert_eq!(found["findings"], json!([]), "{found:#}");
+    let parts = found["parts"].as_array().unwrap();
+    let count = |path: &str| {
+        let part = parts.iter().find(|it| it["path"] == path);
+        part.unwrap_or_else(|| panic!("{path}: {found:#}"))["pieces"]["count"].clone()
+    };
+    // Board by board, and the lid whole.
+    assert_eq!(count("hutch/body"), 5);
+    assert_eq!(count("hutch/lid"), json!(null));
+    let fixings = found["fixings"].as_array().unwrap();
+    assert_eq!(fixings.len(), 2);
+    for fixing in fixings {
+        // On the back, the third shape of the script, and a hair decides nothing.
+        let end = &fixing["ends"][0];
+        assert_eq!((&end["piece"], &end["beside"]), (&json!(2), &json!(null)));
     }
 }
 

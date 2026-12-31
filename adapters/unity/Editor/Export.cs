@@ -236,7 +236,7 @@ namespace Kassets
             var result = new Result { Written = disk.Written, Outputs = build.Outputs.Count };
             Debug.Log(Trial + ": " + result.Outputs + " outputs read in " + folders.Build + ". "
                 + (result.Written.Count == 0 ? "Nothing to write." : result.Written.Count + " files written:\n" + string.Join("\n", result.Written)));
-            var unknown = build.Outputs.SelectMany(o => o.Nodes).Where(n => n.Role != null && !Exporter.Shaped(n))
+            var unknown = build.RolesAlone.Where(n => !Exporter.Shaped(n))
                 .GroupBy(n => n.Role).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
             if (unknown.Count > 0)
                 Debug.LogWarning(Trial + ": a role that the package does not know, or that is not for a point, does nothing, and its object is empty: "

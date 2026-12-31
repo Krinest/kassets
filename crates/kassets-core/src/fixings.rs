@@ -27,7 +27,7 @@ use crate::masks::space::{Triangle, to_segment};
 use crate::project;
 use crate::report::{Finding, FindingKind, LONGEST_NAME, quoted};
 use crate::shape::Groups;
-use crate::solids::{BrokenPart, Budget, Place, Refusal, grouped};
+use crate::solids::{BrokenPart, Budget, Inside, Place, Refusal, grouped};
 
 /// How far a point may be from the surface of a part that it holds, in metres.
 pub const REACH: f64 = 0.01;
@@ -63,6 +63,8 @@ pub struct Near {
     /// Whether each piece is closed, as it is known: else it is looked at once a point may be in it.
     is_closed: bool,
     closed: OnceCell<Vec<bool>>,
+    /// The pieces that one shape was cut into there, two by two, the lower number first.
+    cut: HashSet<[u32; 2]>,
 }
 
 /// The piece that carries an end.
@@ -72,6 +74,8 @@ pub struct Carrier {
     pub piece: u32,
     /// The nearest other one, when a hair decides between the two.
     pub beside: Option<u32>,
+    /// Whether one shape was cut between the two: the limit of two shapes is elsewhere with no seed.
+    pub is_cut: bool,
 }
 
 impl Near {
@@ -95,19 +99,27 @@ impl Near {
             nodes,
             is_closed,
             closed: OnceCell::new(),
+            cut: HashSet::new(),
         }
     }
 
-    /// The triangles of the pieces of a part, each with its number.
-    pub(crate) fn of_pieces(triangles: Vec<Face>) -> Self {
-        Self::new(triangles, true)
+    /// The triangles of the pieces of a part, each with its number, and the contacts that have some.
+    pub(crate) fn of_pieces(triangles: Vec<Face>, cut: HashSet<[u32; 2]>) -> Self {
+        Self {
+            cut,
+            ..Self::new(triangles, true)
+        }
     }
 
     /// Those of a part that was just broken: the same ones as the file of a build has.
     pub fn of_broken(broken: &BrokenPart) -> Result<Self, Refusal> {
-        let mut triangles = Vec::new();
+        let (mut triangles, mut cut) = (Vec::new(), HashSet::new());
         for (number, piece) in (0..).zip(&broken.pieces) {
             for bit in &piece.bits {
+                cut.extend(bit.inside.iter().filter_map(|inside| match inside {
+                    Inside::Contact(at) => Some(broken.contacts[*at as usize].pieces),
+                    Inside::Joined | Inside::Other => None,
+                }));
                 // A bit is less than its shape, which was in such a budget.
                 for (_, surface) in bit.shape.surfaces(|_| None, &mut Budget::default())? {
                     let place = |corner: u32| surface.positions[corner as usize];
@@ -116,7 +128,7 @@ impl Near {
                 }
             }
         }
-        Ok(Self::of_pieces(triangles))
+        Ok(Self::of_pieces(triangles, cut))
     }
 
     fn triangle(&self, at: usize) -> Triangle {
@@ -264,9 +276,12 @@ impl Near {
         let far = near.remove(&piece).unwrap_or(nearest);
         let others = near.into_iter().filter(|(_, other)| *other < far + DOUBT);
         let beside = others.min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        let beside = beside.map(|(piece, _)| piece);
+        let is_between = |other: u32| self.cut.contains(&[piece.min(other), piece.max(other)]);
         Ok(Some(Carrier {
             piece,
-            beside: beside.map(|(piece, _)| piece),
+            beside,
+            is_cut: beside.is_some_and(is_between),
         }))
     }
 }
@@ -784,10 +799,18 @@ fn metres(far: f64) -> f64 {
 
 /// That a hair decides which piece carries an end.
 pub(crate) fn between(who: &str, part: &str, carrier: &Carrier) -> Option<String> {
-    let Carrier { piece, beside } = carrier;
+    let Carrier {
+        piece,
+        beside,
+        is_cut,
+    } = carrier;
     let beside = beside.as_ref()?;
+    let seed = match is_cut {
+        true => ", or give the matter another seed",
+        false => "",
+    };
     Some(format!(
-        "{who} is between the pieces {piece} and {beside} of the part {part}, and goes with {piece}: move the point, or give the matter another seed"
+        "{who} is between the pieces {piece} and {beside} of the part {part}, and goes with {piece}: move the point{seed}"
     ))
 }
 
@@ -1041,6 +1064,9 @@ pub struct EndFacts {
     pub piece: Option<u32>,
     /// The other piece, when a hair decides between the two.
     pub beside: Option<u32>,
+    /// See [`Carrier::is_cut`].
+    #[serde(skip)]
+    pub is_cut: bool,
 }
 
 /// The fixings of a model that `looks` dresses, without their pieces, in the order of [`MadeOf::fixings`], and what is
@@ -1085,6 +1111,7 @@ pub fn facts(
                     .map(|far| (far * 1e6).round() / 1e6),
                 piece: None,
                 beside: None,
+                is_cut: false,
             });
         }
         let taken_away = match &fixing.ends {
@@ -1124,8 +1151,12 @@ impl FixingFacts {
     pub fn findings(&self) -> Vec<Finding> {
         let (Some(reason), Some(what)) = (self.left_out, self.what.clone()) else {
             let said = self.ends.iter().filter_map(|end| {
-                let (piece, beside) = (end.piece?, end.beside);
-                between(&self.who, &end.name, &Carrier { piece, beside })
+                let carrier = Carrier {
+                    piece: end.piece?,
+                    beside: end.beside,
+                    is_cut: end.is_cut,
+                };
+                between(&self.who, &end.name, &carrier)
             });
             let finding = |what: String| {
                 let path = self.path.clone();
@@ -1168,6 +1199,11 @@ mod tests {
         Near::new(triangles, false)
     }
 
+    /// Shapes that nothing cut.
+    fn of_pieces(triangles: Vec<Face>) -> Near {
+        Near::of_pieces(triangles, HashSet::new())
+    }
+
     fn far(near: &Near, point: DVec3) -> f64 {
         near.far(point, &mut Work::endless()).unwrap()
     }
@@ -1180,7 +1216,8 @@ mod tests {
     #[track_caller]
     fn carried(near: &Near, x: f64, piece: u32, beside: Option<u32>) {
         let found = near.carrier_at(at(x), &mut Work::endless()).unwrap();
-        assert_eq!(found, Some(Carrier { piece, beside }), "{x}");
+        let found = found.map(|it| (it.piece, it.beside));
+        assert_eq!(found, Some((piece, beside)), "{x}");
     }
 
     #[test]
@@ -1201,7 +1238,7 @@ mod tests {
     #[test]
     fn a_piece_that_holds_the_point_comes_before_any_other() {
         // The lowest number is that of the other one.
-        let near = Near::of_pieces([cube(4, 0.0), cube(1, 1.0)].concat());
+        let near = of_pieces([cube(4, 0.0), cube(1, 1.0)].concat());
         carried(&near, 0.5, 4, None);
         carried(&near, 1.0 - 5e-6, 4, Some(1));
         carried(&near, 1.0 + 5e-6, 1, Some(4));
@@ -1209,14 +1246,14 @@ mod tests {
         carried(&near, 1.0, 1, Some(4));
         carried(&near, 1.0 - 5e-7, 1, Some(4));
         // Two that hold it are of one rank.
-        let near = Near::of_pieces([cube(4, 0.0), cube(1, 0.25)].concat());
+        let near = of_pieces([cube(4, 0.0), cube(1, 0.25)].concat());
         carried(&near, 0.5, 1, Some(4));
     }
 
     #[test]
     fn pieces_that_are_as_near_are_told_by_the_lowest_number() {
         // 7.8125 mm apart, which 32 bits say to the last digit.
-        let near = Near::of_pieces([cube(4, 0.0), cube(1, 1.007_812_5)].concat());
+        let near = of_pieces([cube(4, 0.0), cube(1, 1.007_812_5)].concat());
         let middle = 1.003_906_25;
         carried(&near, middle, 1, Some(4));
         // 0.008 mm nearer to the other one, then 0.012 mm.
@@ -1226,15 +1263,33 @@ mod tests {
         // 0.98 mm nearer, then 1.02 mm: nothing is to be said any more.
         carried(&near, middle - 4.9e-4, 4, Some(1));
         carried(&near, middle - 5.1e-4, 4, None);
-        let none = Near::of_pieces(Vec::new()).carrier_at(DVec3::ZERO, &mut Work::endless());
+        let none = of_pieces(Vec::new()).carrier_at(DVec3::ZERO, &mut Work::endless());
         assert_eq!(none.unwrap(), None);
+    }
+
+    #[test]
+    fn a_seed_mends_only_what_is_between_two_pieces_of_one_shape() {
+        let said = |cut: &[[u32; 2]]| {
+            let two = [cube(4, 0.0), cube(1, 1.0)].concat();
+            let near = Near::of_pieces(two, cut.iter().copied().collect());
+            let carrier = near.carrier_at(at(1.0), &mut Work::endless()).unwrap();
+            between("the fixing \"pin\"", "\"wall\"", &carrier.unwrap()).unwrap()
+        };
+        let what = "the fixing \"pin\" is between the pieces 1 and 4 of the part \"wall\", and goes with 1: move the point";
+        assert_eq!(
+            said(&[[1, 4]]),
+            format!("{what}, or give the matter another seed")
+        );
+        // The limit of two shapes, or a crack that is elsewhere.
+        assert_eq!(said(&[]), what);
+        assert_eq!(said(&[[1, 2]]), what);
     }
 
     #[test]
     fn a_long_piece_carries_its_end() {
         let long = block(0, [4.0, 1.0, 1.0], [2.0, 0.0, 0.0]);
         let short = block(1, [0.1, 1.0, 1.0], [4.05, 0.0, 0.0]);
-        let near = Near::of_pieces([long, short].concat());
+        let near = of_pieces([long, short].concat());
         // The middle of the small one is at 7 cm, and that of the long one at 2 m.
         carried(&near, 3.98, 0, None);
     }
@@ -1380,7 +1435,7 @@ mod tests {
 
     #[test]
     fn the_looks_have_an_end_that_no_order_changes() {
-        let near = Near::of_pieces([cube(4, 0.0), cube(1, 1.0), cube(2, 0.25)].concat());
+        let near = of_pieces([cube(4, 0.0), cube(1, 1.0), cube(2, 0.25)].concat());
         let points = [0.5, 1.0, 1.5, 3.0].map(at);
         let is_cut = |points: &[DVec3], most: usize| {
             let work = &mut Work::of(most);

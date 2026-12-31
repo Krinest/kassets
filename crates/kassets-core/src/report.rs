@@ -201,6 +201,8 @@ pub enum FindingKind {
     /// A part is to be broken into pieces, and cannot be: a shape of it is open, it is a file, it has no shape, or
     /// it is smaller than its pieces.
     CannotBreak,
+    /// The pieces of a part are in several groups that touch nowhere, before anything hits it.
+    InSeveral,
     /// A fixing is too far from a part that it holds: it holds nothing.
     HoldsNothing,
     /// A fixing is as near to two pieces of a part, or nearly: a hair decides which one it goes with.
@@ -267,6 +269,7 @@ impl FindingKind {
             | Self::SideNotSure
             | Self::CutsNothing
             | Self::CannotBreak
+            | Self::InSeveral
             | Self::BetweenPieces
             | Self::FixingLeftOut
             | Self::TwoPlaces
@@ -309,6 +312,9 @@ impl FindingKind {
             }
             Self::CannotBreak => {
                 "parts cannot be broken into pieces: each is to be of closed shapes that a script makes, larger than its pieces"
+            }
+            Self::InSeveral => {
+                "parts are in several that touch nowhere: put a shape across each, or give each its own part and a fixing"
             }
             Self::HoldsNothing => {
                 "fixings hold nothing: each is to be on its parts, or 0.01 m from them at most"

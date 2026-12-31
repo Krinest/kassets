@@ -769,6 +769,27 @@ fn a_fixing_between_two_pieces_is_said_and_is_always_the_same() {
     assert_eq!(between, [("yard/nail", what.as_str())]);
 }
 
+/// No seed moves the limit of two shapes, as that of two bricks.
+#[test]
+fn a_point_between_two_shapes_is_told_to_move() {
+    let bricks = "\
+local clay = ka.matter('clay', { pieces = 3 })
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		ka.part('wall', { ka.box(1, 1, 0.2):move(-0.5, 0, 0), ka.box(1, 1, 0.2):move(0.499, 0, 0) }, { matter = clay }),
+		ka.point('nail'):anchors('wall'):move(-0.0005, 0.13, 0.03),
+	})
+end })
+";
+    let yard = Yard::new(ON, &[("yard.kasset", bricks)]);
+    let what = "the anchor \"nail\" is between the pieces 0 and 1 of the part \"wall\", and goes with 0: move the point";
+    let report = yard.builds("yard.kasset");
+    assert_eq!(report["lost"], json!([format!("yard: {what}")]));
+    let found = yard.says(&["inspect", "yard.kasset", "--pieces", "--json"], 0);
+    let between = said(&found["findings"], "between_pieces");
+    assert_eq!(between, [("yard/nail", what)]);
+}
+
 #[test]
 fn a_point_across_an_opening_is_held_by_no_piece() {
     let opening = |half: f64| {

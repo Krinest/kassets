@@ -40,6 +40,13 @@ namespace Kassets
 
         Dictionary<string, Output> byId;
 
+        // The nodes whose role no game finds beside what their point holds, nor beside the rope that it ties.
+        public IEnumerable<Node> RolesAlone => Outputs.SelectMany(output =>
+        {
+            var held = new HashSet<string>(output.Fixings.Select(f => f.Id).Concat(output.Ties.Select(t => t.Id)));
+            return output.Nodes.Where(n => n.Role != null && !held.Contains(n.Id));
+        });
+
         static void ReadFixings(Dictionary<string, object> root, Output output, string where)
         {
             if (root.TryGetValue("fixings", out var fixings) && fixings != null)

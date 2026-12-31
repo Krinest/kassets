@@ -306,7 +306,7 @@ Parts that have the same pieces, as those of a wall that is placed ten times, ar
 first, with `×10`, and the others say `the same`. The mean size is the side of a cube of the mean volume: a wall that is
 thinner than its pieces has a smaller one than its script asks for, and splinters a larger one, as they are long. A part
 that cannot be broken is no error of the command. Another one with the same reason says `not broken, as` and the path of
-the first.
+the first. One whose [shapes touch nowhere](broken.md#several-shapes) has a warning.
 
 All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
 counted, how many of the parts fit, and from which part on they are not. Those that were not say `not counted`. The code
@@ -556,7 +556,8 @@ error: chair.kasset
   of one shape, and its pieces, or its splinters, are too large for it. Those that one size leaves so have one line, with how
   many they are. **Nothing is broken for it**, so a script that is right here may be refused by a build, when all its parts
   together have [too many pieces](pieces.md#what-is-not-broken): `ka export --all --plan` tells. A size that gives too many
-  pieces, or shapes that stay in one piece as they go far into each other, are said by [`inspect --pieces`](#inspect). In a project that has no line for
+  pieces, shapes that stay in one piece as they go far into each other, or shapes that touch nowhere, are said by
+  [`inspect --pieces`](#inspect). In a project that has no line for
   it, a script that asks for pieces has one warning, `module_not_said`, with the line to write. With `false`, nothing is
   said.
 - A [fixing](fixings.md#how-far-a-part-may-be) whose point is more than 0.01 m from one of its parts has an error,
@@ -649,7 +650,7 @@ error: yard.kasset
   warning: faces of the part "yard/crate_4" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (8, 0, 0): they flicker
   warning: faces of the part "yard/crate_5" (material "red") and of the same part (material "blue") share a plane on 6.00 m², around (10, 0, 0): they flicker
   warning: … 40 more places have two faces in one plane: they flicker (all listed with --json)
-  warning: yard/steps: it cannot be broken into pieces: it holds 2 shapes, and one is broken at a time. Give each its own part
+  warning: yard/steps: it cannot be broken into pieces: one of its 2 shapes is open, and has no inside. Close it, as ka.skin does without "open", or give it its own part
 ```
 
 The triangles of a model given alone are said before the count, as [`inspect`](#inspect) says them, right or not. In a
@@ -1143,7 +1144,7 @@ ka render yard.kasset --broken 0 --piece-colours
   three, and how far their numbers go. `--json` has each part:
 
   ```text
-  warning: yard.kasset: 5 parts cannot be broken into pieces, and are drawn as they are: "yard/steps_1", "yard/steps_2", "yard/steps_3" and 2 more. For each: it holds 2 to 3 shapes, and one is broken at a time. Give each its own part
+  warning: yard.kasset: 5 parts cannot be broken into pieces, and are drawn as they are: "yard/steps_1", "yard/steps_2", "yard/steps_3" and 2 more. For each: one of its 2 to 3 shapes is open, and has no inside. Close it, as ka.skin does without "open", or give it its own part
   ```
 
 - **The layers and the zones of a part are not drawn on its pieces.** One warning says of which parts.
@@ -1579,6 +1580,8 @@ With `--pieces`, `inspect` says of [the fixings](fixings.md#what-is-checked) `ho
 `between_pieces` (a hair decides which piece carries one) and
 `fixing_left_out` (what it holds is hidden, or its point, or a hand took a part away): the `object` is the point. Without it, the first and the last of these for what holds a rope, and `two_places`: a fixing is as near
 to two bits of [a rope](ropes.md#what-a-rope-is-tied-to) that comes back on itself, and takes the first.
+It also says `in_several`, a warning whose `object` is a part: its pieces are in groups that touch nowhere, and a game has nothing
+that holds them together. Its `count` is that of the parts that break alike.
 
 `inspect` also has:
 

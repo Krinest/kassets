@@ -12,6 +12,7 @@ use super::super::{Budget, Refusal, Solid};
 use super::settled::{Loose, Settled, Touch, settled};
 use super::{Broken, Contact, Piece, Pieces, cells, fits, no_envelope, stopped};
 use crate::model::{SHARP_DEGREES, Surface, edges};
+use crate::shape::Groups;
 
 /// How the pieces of several shapes are settled. The number goes up when the same shapes, size and number of
 /// chance give other pieces, as with another share or another distance in `settled.rs`: see
@@ -226,6 +227,17 @@ impl BrokenPart {
         number_of("", shapes.iter().map(Solid::looks_from))
     }
 
+    /// How many groups its pieces are in before anything hits it, by their contacts: in one, all of them hold together.
+    pub fn group_count(&self) -> usize {
+        let mut groups = Groups::new(self.pieces.len());
+        for contact in &self.contacts {
+            let [one, other] = contact.pieces;
+            groups.join(one, other, false);
+        }
+        let all = 0..self.pieces.len() as u32;
+        all.filter(|&piece| groups.root(piece).0 == piece).count()
+    }
+
     /// The side of a cube of the mean volume of the pieces, in metres.
     pub fn mean_size(&self) -> f64 {
         let whole: f64 = self.pieces.iter().map(|piece| piece.volume).sum();
@@ -375,6 +387,14 @@ mod tests {
                 false => assert_eq!(with, contact.pieces),
             }
         }
+        // They hold together, until nothing touches.
+        assert_eq!(found.group_count(), 1);
+        let loose = BrokenPart {
+            contacts: Vec::new(),
+            ..found.clone()
+        };
+        assert_eq!(loose.group_count(), 14);
+
         let was_between = |bit: &Bit| bit.inside.contains(&Inside::Joined);
         let bits = found.pieces.iter().flat_map(|piece| &piece.bits);
         let joined: Vec<bool> = bits.map(was_between).collect();

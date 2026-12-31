@@ -125,6 +125,18 @@ impl Break {
     }
 }
 
+/// What a part is when nothing holds its pieces together, whatever hits it: a game drops all but one group at the first
+/// blow. None when they are in one.
+pub fn in_several(broken: &BrokenPart) -> Option<String> {
+    let count = broken.group_count();
+    (count > 1).then(|| {
+        format!(
+            "in {} that touch nowhere: a game has nothing that holds them together. Put a shape across them, or give each its own part and a fixing",
+            grouped(count as u64)
+        )
+    })
+}
+
 /// How far the parts that are too much together went: `done` of `all` were broken before the one that is refused.
 pub fn too_much(done: usize, all: usize) -> String {
     let Budget { triangles, bytes } = Budget::default();

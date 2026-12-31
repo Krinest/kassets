@@ -1108,6 +1108,7 @@ fn carry(
             };
             own_carriers.push(carrier.and_then(|(carrier, own)| {
                 (facts.piece, facts.beside) = (Some(carrier.piece), carrier.beside);
+                facts.is_cut = carrier.is_cut;
                 let piece = own.broken.pieces.get(carrier.piece as usize)?;
                 let lines = drawings.entry((end.part, carrier.piece));
                 let lines = lines.or_insert_with(|| {

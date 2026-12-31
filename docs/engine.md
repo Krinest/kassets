@@ -314,7 +314,8 @@ before. No file has a date, nor a path of the machine.
 
 It is said, a sentence each: the place of a root that is asked for by itself, the [layers](changes.md), the light that goes through a material, a strength of bumps or of
 occlusion that is not whole, a picture that is not repeated past its edges, [the one picture](one-picture.md) of a
-script and its numbers for the engine, the pieces of a part that [cannot be broken](pieces.md#what-is-not-broken), a
+script and its numbers for the engine, the pieces of a part that [cannot be broken](pieces.md#what-is-not-broken), a part whose
+[shapes touch nowhere](broken.md#several-shapes), a
 [fixing](fixings.md#what-is-left-out) that is too far from its part or whose part is hidden or was taken away by hand, and all the pieces and the
 fixings of an output when `destruction` is `false`, but for those of its ropes. A fixing between two pieces is said too, and is there, and so is one that is
 [as near to two bits of a rope](ropes.md#what-a-rope-is-tied-to).

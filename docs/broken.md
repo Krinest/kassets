@@ -92,6 +92,8 @@ too large for is one piece. Then the pieces of all of them are settled:
    there is none, as for a beam through its plate, the two are one piece, and its envelope is around both.
 3. **What touches across two shapes is a contact**, up to a millimetre apart. It has an area, a centre and a direction, and
    no crack, as nothing is cut there.
+   **Shapes with a wider gap do not hold together**: give the part a board that touches them all, as the ledges of a door, or
+   give each its own part and a fixing. `ka inspect --pieces` and a build [say it](cli.md#inspect-1), `in_several`.
 
 - **A piece is then made of bits**, each a closed shape of its own. **What is drawn is not cut**: side by side, they are the
   part as it was, and a plank that comes off shows the 2 mm that were in the post. The matter where two shapes go into each

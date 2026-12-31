@@ -15,7 +15,7 @@
     },
     {
       "displayName": "Free a part",
-      "description": "Which fixings go with the pieces that come off, or with a part that goes whole, and whether something still holds a part. It decides nothing of what falls.",
+      "description": "Which fixings go with the pieces that come off, or with a part that goes whole, whether something still holds a part, and which parts still stand. It moves nothing.",
       "path": "Samples~/Free"
     },
     {

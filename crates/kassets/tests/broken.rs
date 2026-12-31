@@ -17,7 +17,7 @@ use kassets_core::engine::breaks::Breaks;
 use kassets_core::engine::{Added, Building, EngineError, Ran};
 use kassets_core::glam::{DVec3, Vec2, Vec3};
 use kassets_core::trust::Runnable;
-use kassets_core::{Folder, Limits, read_model};
+use kassets_core::{FindingKind, Folder, Limits, read_model};
 use kassets_script::{Asked, Files, Stop};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -2235,14 +2235,14 @@ fn a_part_that_cannot_be_broken_is_drawn_whole() {
     workshop.refuses("yard.kasset", &["--broken", "0.5"], 1, "2 shapes");
 }
 
-/// Five steps of 2 or 3 shapes, a post that its pieces are too large for, and a wall that breaks.
+/// Five steps of 2 or 3 shapes, one of them open, a post that its pieces are too large for, and a wall that breaks.
 const STEPS: &str = "\
 local stone = ka.matter('stone', { pieces = 0.3 })
 local thick = ka.matter('thick', { pieces = 3 })
 return ka.model({ version = 1, make = function()
 	local all = {}
 	for at = 1, 5 do
-		local shapes = { ka.box(1, 0.2, 1 + at / 10), ka.box(0.8, 0.2, 0.5):move(0, 0.2, 0) }
+		local shapes = { ka.box(1, 0.2, 1 + at / 10), ka.skin({ ka.ring(0.8, 0.5, 0.1), ka.ring(0.8, 0.5, 0.3) }, { open = 'end' }) }
 		if at == 2 then
 			table.insert(shapes, ka.box(0.5, 0.2, 0.2):move(0, 0.4, 0))
 		end
@@ -2266,8 +2266,9 @@ fn parts_that_do_not_break_for_one_reason_are_said_together() {
     let [steps, post] = lines[..] else {
         panic!("{said}");
     };
-    let named = "\"yard/steps_1\", \"yard/steps_2\", \"yard/steps_3\" and 2 more. For each: it holds 2 to 3 \
-                 shapes, and one is broken at a time. Give each its own part";
+    let named = "\"yard/steps_1\", \"yard/steps_2\", \"yard/steps_3\" and 2 more. For each: one of its \
+                 2 to 3 shapes is open, and has no inside. Close it, as ka.skin does without \"open\", or give it \
+                 its own part";
     let start =
         "warning: yard.kasset: 5 parts cannot be broken into pieces, and are drawn as they are";
     assert_eq!(steps, format!("{start}: {named}"));
@@ -2697,4 +2698,111 @@ end })
     assert_eq!(workshop.pieces("outputs/yard.json").pieces.len(), 24);
     let said = text(&workshop.run(&["inspect", "yard.kasset", "--pieces"]).stdout);
     assert!(row(&said, "steps").ends_with("  24, 0.23 m"), "{said}");
+}
+
+/// The seat of a bench: three slats 12 mm apart, that come off whole. `more` is put after them.
+fn seat(more: &str) -> String {
+    format!(
+        "\
+local timber = ka.matter('timber', {{ pieces = 3 }})
+return ka.model({{ version = 1, make = function()
+	return ka.part('bench', {{ ka.part('seat', {{
+		ka.box(1.4, 0.022, 0.06):move(0, 0, -0.072),
+		ka.box(1.4, 0.022, 0.06),
+		ka.box(1.4, 0.022, 0.06):move(0, 0, 0.072),
+		{more}
+	}}, {{ matter = timber }}) }})
+end }})
+"
+    )
+}
+
+/// What is said of a part that is in several, after the words that name it.
+const IN_THREE: &str = "in 3 that touch nowhere: a game has nothing that holds them together. Put a shape across them, or give each its own part and a fixing";
+
+/// The findings of `ka inspect --pieces` of this kind.
+fn in_several(found: &Value) -> Vec<&Value> {
+    let findings = found["findings"].as_array().unwrap().iter();
+    findings.filter(|it| it["kind"] == "in_several").collect()
+}
+
+#[test]
+fn a_part_in_several_that_touch_nowhere_is_said() {
+    let says = format!("{ON}[engine.models]\n\"bench.kasset\" = \"always\"\n");
+    let workshop = Workshop::new(&says);
+    workshop.put("bench.kasset", seat(""));
+    let asked = ["inspect", "bench.kasset", "--pieces", "--json"];
+    let found = workshop.says(&asked);
+    let [said] = in_several(&found)[..] else {
+        panic!("{found:#}");
+    };
+    assert_eq!(said["object"], "bench/seat");
+    assert_eq!(said["message"], format!("it is {IN_THREE}"));
+    assert_eq!(part(&found, "bench/seat")["pieces"]["count"], 3);
+
+    // The build says it, and its plan before it.
+    let wanted = json!([format!("bench: the part \"bench/seat\" is {IN_THREE}")]);
+    let planned = workshop.says(&["export", "--all", "--plan", "--trust", "--json"]);
+    assert_eq!(planned["lost"], wanted);
+    assert_eq!(workshop.builds("bench.kasset")["lost"], wanted);
+    // Nothing is broken for this one.
+    let checked = text(&workshop.run(&["validate", "bench.kasset"]).stdout);
+    assert!(!checked.contains("touch nowhere"), "{checked}");
+
+    // A board across them, 1 mm into each.
+    workshop.put(
+        "bench.kasset",
+        seat("ka.box(0.06, 0.022, 0.24):move(0, -0.021, 0),"),
+    );
+    let found = workshop.says(&asked);
+    assert!(in_several(&found).is_empty(), "{found:#}");
+    assert_eq!(workshop.builds("bench.kasset")["lost"], json!([]));
+}
+
+#[test]
+fn loose_things_are_a_warning_and_no_error() {
+    let workshop = Workshop::new(ON);
+    // Books that lie apart, which may be meant: a model that is placed twice, and is broken once.
+    let books = "\
+local paper = ka.matter('paper', { pieces = 3 })
+return ka.model({ version = 1, make = function()
+	return ka.part('books', {
+		ka.box(0.15, 0.03, 0.2),
+		ka.box(0.15, 0.03, 0.2):move(0.3, 0, 0),
+		ka.box(0.15, 0.03, 0.2):move(0.6, 0, 0),
+	}, { matter = paper })
+end })
+";
+    let library = "\
+local books = require('./books.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('library', {
+		books:make():named('low'),
+		books:make():move(0, 1, 0):named('high'),
+	})
+end })
+";
+    workshop.put("books.kasset", books);
+    workshop.put("library.kasset", library);
+    // Both end well.
+    let found = workshop.says(&["inspect", "library.kasset", "--pieces", "--json"]);
+    let [said] = in_several(&found)[..] else {
+        panic!("{found:#}");
+    };
+    assert_eq!(
+        (&said["object"], &said["count"]),
+        (&json!("library/low"), &json!(2))
+    );
+    let lost = workshop.builds("library.kasset")["lost"].clone();
+    let [what] = sentences(&lost)[..] else {
+        panic!("{lost:#}");
+    };
+    assert!(what.ends_with(IN_THREE), "{what}");
+    assert_eq!(workshop.pieces("outputs/books.json").pieces.len(), 3);
+    assert!(!FindingKind::InSeveral.is_error());
+    let several = "2 parts are in several that touch nowhere: put a shape across each, or give each its own part and a fixing";
+    assert_eq!(
+        FindingKind::InSeveral.of_several(2).as_deref(),
+        Some(several)
+    );
 }

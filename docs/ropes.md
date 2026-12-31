@@ -8,7 +8,7 @@ steps, and say so where they are.
 Made as a bar, the stay of a mast is still stiff once the mast has fallen, and holds up what lies on it. **A rope is a shape
 that says that it only pulls**: a cable, a stay, a mooring line, a hose, a chain. It is one function more, `ka.rope`, in
 place of [`ka.swept`](scripts.md#the-functions). Its ends need no new word: they are
-[fixings](https://github.com/Krinest/kassets/issues/646), `:holds` and `:anchors`, as those of a door. A build has the line,
+[fixings](fixings.md), `:holds` and `:anchors`, as those of a door. A build has the line,
 for a game to bend.
 
 Out of it: how it swings, what it bears, when it gives way. That is the game's. So is a rope that lies on the ground or on a
@@ -91,15 +91,6 @@ ring:named("line_ring"):holds("post", "line"),
 
 When the quay is of the engine, the second is `:anchors("line")`. An assembly may also hold the free end of a rope that is
 in a model, as `"crane/cable"`.
-
-### Why so, and what was put aside
-
-- **`:holds` cannot say the rope itself**: it is one place, and a rope has two or more with a length between them. It says
-  each end whole: which part, where, under which name, on which piece.
-- **An option of `ka.part`**, `{ rope = … }`, on what `ka.swept` draws: the line would be written twice, once to be drawn
-  and once to be said, and the two could differ. A shape that knows its own line cannot.
-- **A function that only gives the points of a line that hangs**, for `ka.swept`: nothing would tell a rope from a bar.
-- **A slack**, `slack = 0.02`, beside `length`: two ways to say one thing. A script writes `length = 1.02 * far`.
 
 ## Its shape at rest
 
@@ -311,7 +302,29 @@ where it bends the most on its way its radius is 12.7 m.
    whole way is an error at that value.
 3. **The links of a chain**, once a game asks for them.
 
-## Where the code goes
+## What was decided
+
+1. **One round section.** Nobody asked for a flat strap yet.
+2. **A stay that is stretched is said with the length of its way.** The pull is a number of the game, by `role` or by
+   `matter`.
+3. **A rope does not wait for `destruction`**, and neither does what it is tied to: [`ties`](#what-a-rope-is-tied-to).
+4. **16 steps for a taut rope**, which may go slack. A game may put more between them.
+5. **The links of a chain come later**, and **the `length` that is said wins**.
+
+## For whoever makes Kassets
+
+To use what this page says, none of this is needed.
+
+### Why so, and what was put aside
+
+- **`:holds` cannot say the rope itself**: it is one place, and a rope has two or more with a length between them. It says
+  each end whole: which part, where, under which name, on which piece.
+- **An option of `ka.part`**, `{ rope = … }`, on what `ka.swept` draws: the line would be written twice, once to be drawn
+  and once to be said, and the two could differ. A shape that knows its own line cannot.
+- **A function that only gives the points of a line that hangs**, for `ka.swept`: nothing would tell a rope from a bar.
+- **A slack**, `slack = 0.02`, beside `length`: two ways to say one thing. A script writes `length = 1.02 * far`.
+
+### Where the code goes
 
 | | |
 |---|---|
@@ -321,7 +334,7 @@ where it bends the most on its way its radius is 12.7 m.
 | `motions.rs` | `differs` refuses a change of a rope in a sentence of its own |
 | `engine/mod.rs`, `engine/text.rs`, `engine/cut.rs` | The fields, after `fixings`; `is_symmetric` is false with a rope; `number_of` counts the line. `engine/tied.rs` finds `ties` and `along`, with the module or without |
 
-## The tests
+### The tests
 
 | | What it says |
 |---|---|
@@ -360,12 +373,3 @@ where it bends the most on its way its radius is 12.7 m.
 | `a_part_that_a_variant_hides_leaves_the_rope_free` | The rope is there, without that tie |
 | `a_movement_that_changes_a_rope_is_refused` | Its sentence; a rope that a movement does not change is let through |
 | `a_part_that_comes_before_a_rope_does_not_pull_it` | It is said to come, and the rope is not blamed |
-
-## What was decided
-
-1. **One round section.** Nobody asked for a flat strap yet.
-2. **A stay that is stretched is said with the length of its way.** The pull is a number of the game, by `role` or by
-   `matter`.
-3. **A rope does not wait for `destruction`**, and neither does what it is tied to: [`ties`](#what-a-rope-is-tied-to).
-4. **16 steps for a taut rope**, which may go slack. A game may put more between them.
-5. **The links of a chain come later**, and **the `length` that is said wins**.

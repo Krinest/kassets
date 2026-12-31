@@ -1,7 +1,7 @@
 //! The file of what is broken before the game runs, one for each output that has something to break.
 //! `docs/pieces.md` says how it is written, for whoever reads it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 
@@ -358,6 +358,7 @@ const ROWS: [usize; 13] = [PART, 8, 40, 24, 44, 24, 12, 12, 8, 12, 12, 12, 1];
 const PARTS: usize = 0;
 const PIECES: usize = 2;
 const RUNS: usize = 3;
+const CONTACTS: usize = 4;
 const POINTS: usize = 6;
 const TRIANGLES: usize = 9;
 
@@ -367,6 +368,8 @@ pub(super) struct OfPart {
     pub from: [u8; 32],
     /// Their triangles, each with the number of its piece in the part.
     pub triangles: Vec<Face>,
+    /// The pieces that one shape was cut into there, two by two: what only touches has no triangle.
+    pub cut: HashSet<[u32; 2]>,
 }
 
 /// A whole file, to read the pieces of its parts back. It may be any: what is wrong with it is a sentence.
@@ -399,11 +402,21 @@ impl<'a> OfFile<'a> {
         // Each triangle is of one run, and each run of one piece: a file that says more is wrong.
         let mut runs = file.count(RUNS)?;
         let mut left = file.count(TRIANGLES)?;
-        let mut triangles = Vec::new();
-        for (number, piece) in (0..).zip(file.range(PIECES, row, 8)?) {
+        let (mut triangles, mut cut) = (Vec::new(), HashSet::new());
+        let pieces = file.range(PIECES, row, 8)?;
+        for (number, piece) in (0..).zip(pieces.clone()) {
             for run in file.range(RUNS, file.row(PIECES, piece)?, 16)? {
                 runs = runs.checked_sub(1).ok_or("its pieces share their runs")?;
                 let run = file.row(RUNS, run)?;
+                let contact = word(run, 20)?;
+                if contact < THIN {
+                    let contact = file.row(CONTACTS, contact)?;
+                    let of_part = |at: usize| {
+                        let piece = word(contact, at)?.checked_sub(pieces.start);
+                        piece.ok_or_else(|| "a contact is of a piece of another part".to_owned())
+                    };
+                    cut.insert([of_part(0)?, of_part(4)?]);
+                }
                 let points = file.range(POINTS, run, 0)?;
                 for triangle in file.range(TRIANGLES, run, 8)? {
                     left = left
@@ -423,7 +436,11 @@ impl<'a> OfFile<'a> {
             }
         }
         let from: [u8; 32] = row[24..].try_into().map_err(|_| "it is cut")?;
-        Ok(Some(OfPart { from, triangles }))
+        Ok(Some(OfPart {
+            from,
+            triangles,
+            cut,
+        }))
     }
 }
 

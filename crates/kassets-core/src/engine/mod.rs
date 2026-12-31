@@ -32,8 +32,8 @@ pub(crate) use self::disk::is_build;
 pub use self::disk::{BUILD, Place, Written};
 
 use self::breaks::{
-    Together, Unbroken, broken_as, changed_in, is_gone, is_symmetric, may_be_its_own_mirror,
-    too_much,
+    Together, Unbroken, broken_as, changed_in, in_several, is_gone, is_symmetric,
+    may_be_its_own_mirror, too_much,
 };
 use self::cut::{Cut, cut, is_occurrence, with_textures};
 use self::held::Held;
@@ -974,6 +974,10 @@ impl<'a> Building<'a> {
                 }
             };
             done += 1;
+            if let Some(several) = in_several(&broken) {
+                let path = quoted(&part.path);
+                shown.lost.push(format!("the part {path} is {several}"));
+            }
             let breakable = &part.made.breakable;
             let mut worn = Vec::with_capacity(breakable.shapes.len());
             for own in &breakable.shapes {

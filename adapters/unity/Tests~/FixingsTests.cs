@@ -90,6 +90,14 @@ namespace Kassets.Tests
             build.CheckCarriers(yard, build.BrokenInto);
         });
 
+        public static void the_role_of_a_fixing_is_not_said_to_do_nothing() => With(null, null, null, folder =>
+        {
+            var build = Build.Read(folder);
+            Check.Equal(3, build.Outputs.Single(o => o.Id == "yard").Nodes.Count(n => n.Role == "bolt"), "the script says them");
+            // The hook is too far from the floor to hold: its role is nowhere for a game.
+            Check.Equal("hook", string.Join(",", build.RolesAlone.Select(n => n.Role)), "the roles that do nothing");
+        });
+
         // The street of Data~/joined, over the build that Kassets makes of Data~/made. A root has an empty id and no name, and the
         // second leaf the name of its node in the FBX.
         public static void a_path_goes_through_two_occurrences_to_a_root_and_to_a_second_name() => Over("made", "joined", folder =>

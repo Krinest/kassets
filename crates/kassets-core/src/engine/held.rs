@@ -265,7 +265,7 @@ fn read(file: &OfFile, output: Option<&str>, part: &str) -> Result<OfPart, Engin
     let of_part = of_part.map_err(|why| not_read_back(output, &why))?;
     Ok(of_part.map(|it| {
         let digits = it.from.iter().map(|byte| format!("{byte:02x}"));
-        (Near::of_pieces(it.triangles), digits.collect())
+        (Near::of_pieces(it.triangles, it.cut), digits.collect())
     }))
 }
 

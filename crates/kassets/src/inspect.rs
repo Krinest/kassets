@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::distances::{self, Distances};
-use kassets_core::engine::breaks::{Breaks, Together, Unbroken, too_much};
+use kassets_core::engine::breaks::{Breaks, Together, Unbroken, in_several, too_much};
 use kassets_core::export::one::Drawn;
 use kassets_core::facts::{
     self, Facts, MaterialFacts, Memory, PartFacts, PiecesFacts, SourceFacts, TextureFacts,
@@ -799,6 +799,8 @@ fn count_pieces(
         .collect();
     let on_fixings: HashSet<usize> = break_of.values().copied().collect();
     let mut near: HashMap<usize, Near> = HashMap::new();
+    // The breaks that are in several that touch nowhere, each with its place in `findings`.
+    let mut apart: HashMap<usize, usize> = HashMap::new();
     let (mut together, mut stopped) = (Together::default(), None);
     let to_break = all.parts.iter().flatten().filter(|it| it.is_ok()).count();
     let mut done = 0;
@@ -816,6 +818,9 @@ fn count_pieces(
             Ok(own) => match &known[own.at] {
                 Some((first, said)) => {
                     done += usize::from(said.count.is_some());
+                    if let Some(&at) = apart.get(&own.at) {
+                        findings[at].count += 1;
+                    }
                     PiecesFacts {
                         same_as: said.count.map(|_| first.clone()),
                         ..said.clone()
@@ -828,6 +833,13 @@ fn count_pieces(
                             done += 1;
                             if on_fixings.contains(&own.at) {
                                 near.extend(Near::of_broken(&broken).ok().map(|it| (own.at, it)));
+                            }
+                            if let Some(several) = in_several(&broken) {
+                                let (path, what) = (part.path.clone(), format!("it is {several}"));
+                                let finding =
+                                    Finding::new(FindingKind::InSeveral, path.clone(), what);
+                                apart.insert(own.at, findings.len());
+                                findings.push(finding.about(Some(path), None));
                             }
                             PiecesFacts {
                                 count: Some(broken.pieces.len()),
@@ -874,6 +886,7 @@ fn count_pieces(
             match near.map(|near| near.carrier(end, &mut work)) {
                 Some(Ok(Some(carrier))) => {
                     (facts.piece, facts.beside) = (Some(carrier.piece), carrier.beside);
+                    facts.is_cut = carrier.is_cut;
                 }
                 Some(Err(Cut)) => is_cut = true,
                 Some(Ok(None)) | None => {}

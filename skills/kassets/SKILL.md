@@ -1,6 +1,6 @@
 ---
 name: kassets
-description: Make, look at and correct a 3D model (furniture, a prop, a building, a scene made of others) as a Luau script with Kassets, whose command is `ka`. Use it when a 3D object is asked for or has to be changed in a project where `ka` is installed, when a `.kasset` file is there, or when a GLB or an FBX has to be checked or drawn.
+description: Make, look at and correct a 3D model (furniture, a prop, a building, a scene made of others, also one that a game breaks, takes off its hinges or hangs from a rope) as a Luau script with Kassets, whose command is `ka`. Use it when a 3D object is asked for or has to be changed in a project where `ka` is installed, when a `.kasset` file is there, or when a GLB or an FBX has to be checked or drawn.
 ---
 
 # Models with Kassets
@@ -23,7 +23,8 @@ Another page is for when its line is yours:
 | You look at a picture of it | [Looking](looking.md) |
 | It is made of other objects | [Assemblies](assemblies.md) |
 | One piece is to be moved or changed, or a person moved some | [One piece](placing.md) |
-| It goes to Unity or another engine, or has to break | [For a game engine](engine.md) |
+| It breaks, has a hinge or a bolt, or hangs from a rope, in a game | [What breaks, holds and hangs](breaking.md) |
+| It goes to Unity or another engine | [For a game engine](engine.md) |
 | A `.luau` file is said to make a model | A project of before 1.4: [how to move it](https://github.com/Krinest/kassets/blob/main/docs/moving-to-kasset.md) |
 
 ## The way
@@ -48,6 +49,8 @@ or two scripts near what is asked: a new model should look made by the same hand
 In a few lines: the real size in metres, the parts, what can be set, and what you assume. When there is a picture, say
 what you see in it: proportions, what holds what, then the edges. Ask only what changes the model and cannot be found.
 
+What a game breaks, opens on a hinge or hangs has other parts: read [its page](breaking.md) before the shapes.
+
 ### 3. Write the script
 
 ```sh
@@ -66,6 +69,8 @@ ka render bench.kasset --output /tmp/bench.png --force
 `ka validate` runs the script with each of its settings at its lowest and at its highest, and says what is wrong and
 where. An error makes the code 1. A warning leaves it at 0: correct it too. **It does not say whether it is a bench.**
 Open the picture and look at it, each time: a script that is right can make a leg that floats.
+
+For what breaks, `ka inspect bench.kasset --pieces` too: `ka validate` breaks nothing.
 
 The pictures you draw go in a temporary folder, never in the project, where `--force` would replace one of the person.
 
