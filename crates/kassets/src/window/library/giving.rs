@@ -18,9 +18,7 @@ use kassets_core::changes::{Giving, Places, Target};
 use kassets_core::exports::Numbers;
 use kassets_core::solids::grouped;
 use kassets_core::trials::{self, Trials};
-use kassets_core::variants::{
-    GiveError, Given, Holder, Listed, Staying, Summary, VariantError, Variants,
-};
+use kassets_core::variants::{GiveError, Given, Holder, Listed, Summary, VariantError, Variants};
 
 use super::filing::DONE;
 use super::variants::{Came, Done, Listing};
@@ -107,7 +105,7 @@ impl Order {
                 Some(giving) => variants.give_part(trials, &self.model, &giving),
                 None => Ok(Given::default()),
             },
-            What::Model { to } => variants.give_model(trials, &self.model, to, &Staying::new()),
+            What::Model { to } => variants.give_model(trials, &self.model, to),
         }
     }
 }

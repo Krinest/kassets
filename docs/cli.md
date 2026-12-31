@@ -845,24 +845,27 @@ What is [tried](changes.md#where-a-trial-is-kept) on a model is kept by its path
 $ ka variants give seats/lamp.luau seats/lamp.kasset
 seats/lamp.kasset: 1 trial
 given: high = 4
+waits: arm = 1: the setting "arm" is 1: true or false is asked for
 given: material `red`: tint #8a5a3c
-stays: arm = 1: the setting "arm" is 1: true or false is asked for
-stays: object `lamp/shade`: tint #d8d2c4: the model does not have it
+waits: object `lamp/shade`: tint #d8d2c4: it is not there with these settings
 ```
 
-- **All of the trial goes**: the settings, what is set on the parts and the materials, and what is tried on [single
-  pieces](assemblies.md#other-settings-tried-on-one). So do the trials of its variants, each line with the file of the
-  variant first.
-- **What the model does not take as it is now stays**, with why: a setting that is gone, of another kind or out of its
-  limits, a part that is not there, a piece that is not made by `:make` any more. The trial of the path of before keeps
-  that alone, and is no more when all goes. A part that another setting brings back goes.
+- **All of the trial goes, as it was**: the settings, what is set on the parts and the materials, and what is tried on
+  [single pieces](assemblies.md#other-settings-tried-on-one). So do the trials of its variants, each line with the file
+  of the variant first.
+- **What the model does not take as it is now waits** in the trial, and is said with why: a setting that is gone, of
+  another kind or out of its limits, a part that is not there, a piece that is not made by `:make` any more. It comes back
+  with what it is for. A part that is not there with these settings may be there with others.
 - **A trial that the new path has already is never written over**: the command is wrong, and nothing is written. End
   that one in the window, with `Keep` or by undoing it, then ask again. With variants to give, they go, and a warning
-  says that the trial stays.
-- The new file is written before the old one is cut. After a machine that stopped in between, the same command
-  ends it.
-- The model is read, and a script is run with what is tried, to know what it takes: so a script is to be named, even
-  when it is the only one with the same content. One that fails with it gives its error, and nothing goes.
+  says which trial stays.
+- The new file is written before the old one goes. A machine that stops in between leaves both, and the same command,
+  with the two paths, ends it.
+- **What waits is told once all is given**: the model is read, or its script is run once for each trial, 20 at most. A
+  warning says what could not be told, and nothing stays for it: a script that fails with a trial, the trials after the
+  first 20, or a script that is not named, as only one that is named runs. [`inspect --trial`](#inspect) tells it then.
+- A picture that is not found from the new place is a warning, with its path: a trial has the paths of
+  [the folder that was opened](changes.md#where-a-trial-is-kept), which may have another name too.
 - One model is given at a time. A window that has the new one open says that its trial was changed.
 
 ## `references`
@@ -1881,8 +1884,8 @@ After `give`, `variant` and `file` are not there, and these are:
 | `model` | The model whose variants say it now, said as `folder` is |
 | `files` | The files of the variants that were written, said as `folder` is |
 | `trials` | How many trials were written |
-| `has_stayed` | Whether what was tried on the model as opened stays with the one that is gone, as the other has its own |
-| `tried` | What became of [each thing that was tried](#a-model-with-another-name) on the model that is gone: the file of its `variant` without `.toml`, or `null`, `what` it is, and why it `stays`, `null` when it went. Empty for a part |
+| `has_stayed` | Whether a trial, of the model as opened or of a variant, stays with the model that is gone, as the other has its own |
+| `tried` | [Each thing that was tried](#a-model-with-another-name) and that went: the file of its `variant` without `.toml`, or `null`, `what` it is, and why it `waits`, `null` when the model takes it, or when a warning says that it could not be told. Empty for a part |
 | `left` | The files that are not understood, and were left: `file` and `message` |
 
 ### `place`

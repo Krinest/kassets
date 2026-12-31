@@ -735,7 +735,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 /// The variants of the project a folder is in, and how that folder was given.
 pub(crate) struct Project<'a> {
     pub variants: Variants,
-    folder: Folder,
+    pub folder: Folder,
     given: Option<&'a Path>,
 }
 

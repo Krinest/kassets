@@ -1,4 +1,5 @@
-//! `ka variants give`: what is tried on a model goes to its new name, but for what the model does not take.
+//! `ka variants give`: what is tried on a model goes to its new name, whole: what the model does not
+//! take waits in it, and is said.
 
 #[allow(dead_code)]
 mod common;
@@ -10,15 +11,16 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use kassets_core::changes::{
-    Changes, Choices, Given, PieceTried, Said, Settings, Target, Tint, TriedVariant,
+    Changes, Choices, Given, PieceTried, Said, Settings, Target, TextureFile, Tint, TriedVariant,
+    Worn,
 };
 use kassets_core::trials::Trials;
-use kassets_core::variants::Variants;
-use kassets_core::{Folder, state};
-use serde_json::{Value, json};
+use kassets_core::variants::{Variant, Variants};
+use kassets_core::{Folder, Role, state};
+use serde_json::json;
 use tempfile::TempDir;
 
-use common::{command, document, text};
+use common::{command, document, gltf, text};
 
 const LAMP: &str = "\
 local red = ka.material('red', { tint = '#cc0000', roughness = 1 })
@@ -51,6 +53,8 @@ return ka.model({
 /// The names of before.
 const OLD_LAMP: &str = "lamp.luau";
 const OLD_YARD: &str = "yard.luau";
+/// That of a lamp that a variant is kept of.
+const OLD_NAME: &str = "old.kasset";
 
 /// A project whose models have their new names, and a home where the trials are.
 struct Project {
@@ -95,6 +99,29 @@ impl Project {
         opened.unwrap().changes
     }
 
+    /// The lamp when it had the name of before, with a variant, and something tried on it.
+    fn blue(&self, kept: &Changes, tried: &Changes) -> Variant {
+        let old = self.path(OLD_NAME);
+        fs::copy(self.path("lamp.kasset"), &old).unwrap();
+        let blue = Variants::of(&self.opened()).unwrap();
+        let blue = blue.keep(&old, "Blue", kept).unwrap();
+        let trial = self.trials().open_on(&self.opened(), &blue).unwrap();
+        trial.file.give(tried.clone());
+        trial.file.write().unwrap();
+        fs::remove_file(&old).unwrap();
+        blue
+    }
+
+    /// What is tried on a variant, which is the one that the trial began on.
+    #[track_caller]
+    fn tried_on(&self, variant: &Variant) -> Changes {
+        let variant = Variants::of(&self.opened()).unwrap().open(&variant.file);
+        let opened = self.trials().open_on(&self.opened(), &variant.unwrap());
+        let opened = opened.unwrap();
+        assert!(!opened.has_moved);
+        opened.changes
+    }
+
     fn give<S: AsRef<OsStr>>(&self, args: &[S]) -> Output {
         let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
         let mut command = command(binary, &self.path(""), &self.home);
@@ -109,6 +136,16 @@ impl Project {
         assert_eq!(output.stderr, b"", "{}", text(&output.stderr));
         assert_eq!(output.status.code(), Some(0));
         text(&output.stdout).lines().map(str::to_owned).collect()
+    }
+
+    /// The same with a warning: the lines of what it says, and the warnings.
+    #[track_caller]
+    fn warned(&self, args: &[&str]) -> (Vec<String>, Vec<String>) {
+        let output = self.give(args);
+        let warned = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{warned}");
+        let lines = |text: &str| text.lines().map(str::to_owned).collect();
+        (lines(&text(&output.stdout)), lines(&warned))
     }
 
     /// Why the command is refused, with this code. No trial is written.
@@ -194,22 +231,24 @@ fn what_is_tried_on_a_model_follows_it_to_its_new_name() {
 }
 
 #[test]
-fn what_the_model_does_not_take_is_said_and_stays() {
+fn what_the_model_does_not_take_waits_in_a_trial_that_goes_whole() {
     let project = Project::new();
-    let left = [
+    let changes = [
         ("high", Given::Number(9.0)),
         ("arm", Given::Number(1.0)),
         ("wide", Given::Number(2.0)),
     ];
-    let left = tinted(settings(&left), object("lamp/shade"));
-    project.tries(OLD_LAMP, &tinted(left.clone(), red()));
+    let changes = tinted(settings(&changes), object("lamp/shade"));
+    let changes = tinted(changes, red());
+    project.tries(OLD_LAMP, &changes);
+    let (_, before) = project.files().pop_first().unwrap();
 
     let told = document(&project.give(&[OLD_LAMP, "lamp.kasset", "--json"]));
     assert_eq!(
-        (&told["action"], &told["trials"]),
-        (&json!("written"), &json!(1))
+        (&told["action"], &told["trials"], &told["has_stayed"]),
+        (&json!("written"), &json!(1), &json!(false))
     );
-    let all: Vec<&Value> = told["tried"].as_array().unwrap().iter().collect();
+    let all = told["tried"].as_array().unwrap();
     let expected = [
         ("material `red`: tint #010203", None),
         (
@@ -220,85 +259,97 @@ fn what_the_model_does_not_take_is_said_and_stays() {
         ("wide = 2", Some("there is no setting \"wide\"")),
         (
             "object `lamp/shade`: tint #010203",
-            Some("the model does not have it"),
+            Some("it is not there with these settings"),
         ),
     ];
     assert_eq!(all.len(), expected.len(), "{all:?}");
-    for (it, (what, why)) in all.into_iter().zip(expected) {
-        assert_eq!((&it["what"], &it["variant"]), (&json!(what), &Value::Null));
-        let stays = it["stays"].as_str();
-        assert_eq!(stays.is_some(), why.is_some(), "{it}");
-        assert!(
-            stays
-                .unwrap_or_default()
-                .starts_with(why.unwrap_or_default()),
-            "{it}"
-        );
+    for (what, why) in expected {
+        let it = all.iter().find(|it| it["what"] == what);
+        let it = it.unwrap_or_else(|| panic!("{what}: {all:?}"));
+        assert!(it["variant"].is_null(), "{it}");
+        let waits = it["waits"].as_str();
+        assert_eq!(waits.is_some(), why.is_some(), "{it}");
+        let why = why.unwrap_or_default();
+        assert!(waits.unwrap_or_default().starts_with(why), "{it}");
     }
-    assert_eq!(
-        project.tried("lamp.kasset"),
-        tinted(Changes::default(), red())
-    );
-    // The old one keeps those alone.
-    assert_eq!(project.tried(OLD_LAMP), left);
-
-    // Nothing of what is left goes: it is said again, and nothing is written.
-    let before = project.files();
-    let said = project.said(&[OLD_LAMP, "lamp.kasset"]);
-    assert_eq!(said[0], "lamp.kasset: nothing goes to it");
-    assert!(said[1..].iter().all(|line| line.starts_with("stays: ")));
-    assert_eq!(project.files(), before);
+    assert_eq!(project.tried("lamp.kasset"), changes);
+    let files = project.files();
+    assert_eq!(files.len(), 1);
+    let now = files.values().next().unwrap();
+    assert_eq!(*now, before.replace("lamp.luau", "lamp.kasset"));
 }
 
+/// Put out, its tint only sleeps: it is not said to be gone.
 #[test]
-fn a_part_that_another_setting_brings_back_goes() {
+fn a_part_that_another_setting_brings_back_waits() {
     let project = Project::new();
     let changes = settings(&[("arm", Given::Switch(false))]);
     let changes = tinted(changes, object("lamp/arm"));
     project.tries(OLD_LAMP, &changes);
-    project.said(&[OLD_LAMP, "lamp.kasset"]);
+    let said = project.said(&[OLD_LAMP, "lamp.kasset"]);
+    assert_eq!(said[1], "given: arm = false");
+    let waits = "waits: object `lamp/arm`: tint #010203: it is not there with these settings";
+    assert!(said[2].starts_with(waits), "{said:?}");
     assert_eq!(project.tried("lamp.kasset"), changes);
 }
 
 #[test]
-fn what_is_tried_on_the_pieces_of_an_assembly_goes_piece_by_piece() {
+fn what_is_tried_on_the_pieces_of_an_assembly_is_said_one_by_one() {
     let project = Project::new();
-    let worn = TriedVariant::Named("worn-2k4p".to_owned());
-    let tried = |names: &[&str], variant: &TriedVariant| {
+    let tried = |names: &[&str], variant: TriedVariant| {
         let all: Vec<_> = names.iter().map(|it| (*it, Given::Number(4.0))).collect();
         let mut tried = PieceTried::from(choices(&all));
-        tried.variant = variant.clone();
+        tried.variant = variant;
         tried
     };
-    let none = TriedVariant::AsPlaced;
+    let worn = TriedVariant::Named("worn-2k4p".to_owned());
     let mut changes = Changes::default();
-    changes.put_placed("yard/lamp_1", tried(&["high", "wide"], &worn));
-    changes.put_placed("yard/ground", tried(&["high"], &none));
-    changes.put_placed("yard/lamp_9", tried(&["high"], &none));
+    changes.put_placed("yard/lamp_1", tried(&["high", "wide"], worn));
+    changes.put_placed("yard/ground", tried(&["high"], TriedVariant::AsPlaced));
+    changes.put_placed("yard/lamp_9", tried(&["high"], TriedVariant::AsPlaced));
     project.tries(OLD_YARD, &changes);
 
     let said = project.said(&[OLD_YARD, "yard.kasset"]);
-    assert_eq!(
-        said[..2],
-        ["yard.kasset: 1 trial", "given: yard/lamp_1: high = 4"]
-    );
-    let stays = |what: &str| {
-        let start = format!("stays: {what}: ");
-        said.iter().any(|line| line.starts_with(&start))
-    };
+    assert_eq!((said.len(), &*said[0]), (6, "yard.kasset: 1 trial"));
+    let given = "given: yard/lamp_1: high = 4";
+    assert!(said.iter().any(|line| line == given), "{said:?}");
     for what in [
         "yard/lamp_1: wide = 4",
         "yard/lamp_1: variant worn-2k4p",
         "yard/ground: high = 4",
         "yard/lamp_9: high = 4",
     ] {
-        assert!(stays(what), "{what}: {said:?}");
+        let start = format!("waits: {what}: ");
+        let is_said = said.iter().any(|line| line.starts_with(&start));
+        assert!(is_said, "{what}: {said:?}");
     }
-    let mut goes = Changes::default();
-    goes.put_placed("yard/lamp_1", tried(&["high"], &none));
-    assert_eq!(project.tried("yard.kasset"), goes);
-    changes.put_placed("yard/lamp_1", tried(&["wide"], &worn));
-    assert_eq!(project.tried(OLD_YARD), changes);
+    assert_eq!(project.tried("yard.kasset"), changes);
+}
+
+#[test]
+fn a_file_takes_no_setting() {
+    let project = Project::new();
+    let lamp = gltf(json!([{"name": "lamp", "mesh": 0}]), json!({}));
+    fs::write(project.path("lamp.gltf"), lamp).unwrap();
+    let changes = settings(&[("high", Given::Number(4.0))]);
+    let mut changes = tinted(tinted(changes, object("lamp")), object("lamp/shade"));
+    let piece = PieceTried::from(choices(&[("high", Given::Number(4.0))]));
+    changes.put_placed("lamp/arm", piece);
+    project.tries(OLD_LAMP, &changes);
+
+    let said = project.said(&[OLD_LAMP, "lamp.gltf"]);
+    let expected = [
+        "lamp.gltf: 1 trial",
+        "waits: high = 4: a file has no setting",
+        "waits: lamp/arm: high = 4: a file has no part that is made with other settings",
+        "given: object `lamp`: tint #010203",
+        "waits: object `lamp/shade`: tint #010203: the model does not have it",
+    ];
+    assert_eq!(said.len(), expected.len(), "{said:?}");
+    for (line, expected) in said.iter().zip(expected) {
+        assert!(line.starts_with(expected), "{line}");
+    }
+    assert_eq!(project.tried("lamp.gltf"), changes);
 }
 
 #[test]
@@ -315,29 +366,192 @@ fn a_trial_that_is_there_already_is_not_written_over() {
 #[test]
 fn what_is_tried_on_a_variant_follows_it() {
     let project = Project::new();
-    let old = project.path("old.kasset");
-    fs::rename(project.path("lamp.kasset"), &old).unwrap();
-    let variants = Variants::of(&project.opened()).unwrap();
-    let blue = variants.keep(&old, "Blue", &tinted(Changes::default(), red()));
-    let blue = blue.unwrap();
-    let trial = project.trials().open_on(&project.opened(), &blue).unwrap();
     let changes = tinted(settings(&[("high", Given::Number(4.0))]), red());
-    trial.file.give(changes.clone());
-    trial.file.write().unwrap();
-    fs::rename(&old, project.path("lamp.kasset")).unwrap();
-    let file = project
-        .path("kassets/variants")
-        .join(format!("{}.toml", blue.file));
+    let blue = project.blue(&tinted(Changes::default(), red()), &changes);
+    let file = format!("kassets/variants/{}.toml", blue.file);
+    let file = project.path(&file);
     let kept = fs::read_to_string(&file).unwrap();
-    fs::write(&file, kept.replace("old.kasset", "lamp.kasset")).unwrap();
+    fs::write(&file, kept.replace(OLD_NAME, "lamp.kasset")).unwrap();
 
-    let said = project.said(&["old.kasset", "lamp.kasset"]);
+    let said = project.said(&[OLD_NAME, "lamp.kasset"]);
     let line = format!("given: {}.toml: high = 4", blue.file);
     assert!(said.contains(&line), "{said:?}");
-    let blue = variants.open(&blue.file).unwrap();
-    let opened = project.trials().open_on(&project.opened(), &blue).unwrap();
-    assert_eq!(opened.changes, changes);
-    assert!(!opened.has_moved);
+    assert_eq!(project.tried_on(&blue), changes);
+}
+
+/// It is all that is seen: what would not be in it would be taken away from the variant by `Keep`.
+#[test]
+fn the_trial_of_a_variant_keeps_what_the_variant_says() {
+    let project = Project::new();
+    let kept = |all: &[(&str, Given)]| tinted(settings(all), object("lamp/shade"));
+    let arm = ("arm", Given::Number(1.0));
+    let changes = kept(&[arm.clone(), ("high", Given::Number(4.0))]);
+    let blue = project.blue(&kept(&[arm]), &changes);
+
+    let said = project.said(&[OLD_NAME, "lamp.kasset"]);
+    assert_eq!(said[0], "lamp.kasset: 1 variant, 1 trial");
+    for what in ["arm = 1", "object `lamp/shade`: tint #010203"] {
+        let start = format!("waits: {}.toml: {what}: ", blue.file);
+        let is_said = said.iter().any(|line| line.starts_with(&start));
+        assert!(is_said, "{what}: {said:?}");
+    }
+    assert_eq!(project.tried_on(&blue), changes);
+}
+
+#[test]
+fn a_trial_that_makes_the_script_fail_stops_nothing() {
+    let project = Project::new();
+    let make = "make = function(s)\n";
+    let fails = format!("{make}\t\tif s.high == 5 then error('no lamp is so high') end\n");
+    fs::write(project.path("lamp.kasset"), LAMP.replace(make, &fails)).unwrap();
+    let high = |high: f64| settings(&[("high", Given::Number(high))]);
+    let blue = project.blue(&tinted(Changes::default(), red()), &high(4.0));
+    project.tries(OLD_NAME, &high(5.0));
+
+    let (said, warned) = project.warned(&[OLD_NAME, "lamp.kasset"]);
+    assert_eq!(said[0], "lamp.kasset: 1 variant, 2 trials");
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    let what = "what waits of what is tried on it cannot be told";
+    assert!(warned[0].contains(what), "{warned:?}");
+    assert!(warned[0].contains("no lamp is so high"), "{warned:?}");
+    assert_eq!(project.tried("lamp.kasset"), high(5.0));
+    assert_eq!(project.tried_on(&blue), high(4.0));
+
+    // One that never runs takes it too.
+    fs::write(project.path("broken.kasset"), "return ka.model(").unwrap();
+    project.tries(OLD_LAMP, &high(4.0));
+    let (_, warned) = project.warned(&[OLD_LAMP, "broken.kasset"]);
+    assert!(warned[0].contains("cannot be told"), "{warned:?}");
+    assert_eq!(project.tried("broken.kasset"), high(4.0));
+}
+
+#[test]
+fn a_script_that_is_not_named_takes_all_and_does_not_run() {
+    let project = Project::new();
+    fs::write(project.path("lamp.kasset"), "error('it ran')").unwrap();
+    let changes = settings(&[("high", Given::Number(4.0))]);
+    let blue = project.blue(&tinted(Changes::default(), red()), &changes);
+    let (said, warned) = project.warned(&[OLD_NAME]);
+    assert_eq!(said[0], "lamp.kasset: 1 variant, 1 trial");
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    let how = "`ka inspect lamp.kasset --trial` tells it";
+    assert!(warned[0].contains(how), "{warned:?}");
+    assert!(!warned[0].contains("it ran"), "{warned:?}");
+    assert_eq!(project.tried_on(&blue), changes);
+}
+
+#[test]
+fn the_variants_go_when_the_model_has_a_trial_of_its_own() {
+    let project = Project::new();
+    let high = |high: f64| settings(&[("high", Given::Number(high))]);
+    let blue = project.blue(&tinted(Changes::default(), red()), &high(4.0));
+    project.tries(OLD_NAME, &high(3.5));
+    project.tries("lamp.kasset", &high(5.0));
+
+    let output = project.give(&[OLD_NAME, "lamp.kasset", "--json"]);
+    let (told, warned) = (document(&output), text(&output.stderr));
+    assert_eq!(
+        (&told["has_stayed"], &told["trials"]),
+        (&json!(true), &json!(1))
+    );
+    let tried = json!([{"variant": blue.file, "what": "high = 4", "waits": null}]);
+    assert_eq!(told["tried"], tried);
+    let stays = "what was tried on it stays with the one that is gone";
+    assert!(warned.contains(stays), "{warned}");
+    assert_eq!(project.tried(OLD_NAME), high(3.5));
+    assert_eq!(project.tried("lamp.kasset"), high(5.0));
+    assert_eq!(project.tried_on(&blue), high(4.0));
+}
+
+#[test]
+fn a_machine_that_stopped_in_between_is_ended_by_the_same_command() {
+    let project = Project::new();
+    let changes = settings(&[("high", Given::Number(4.0)), ("wide", Given::Number(2.0))]);
+    project.tries(OLD_LAMP, &changes);
+    let (old, text) = project.files().pop_first().unwrap();
+    let said = project.said(&[OLD_LAMP, "lamp.kasset"]);
+    let after = project.files();
+    // The new one is written, and the old one is there still.
+    fs::write(&old, text).unwrap();
+    assert_eq!(project.said(&[OLD_LAMP, "lamp.kasset"]), said);
+    assert_eq!(project.files(), after);
+}
+
+#[test]
+fn a_wrong_value_goes_with_the_rest_and_is_said() {
+    let project = Project::new();
+    let changes = tinted(settings(&[("wide", Given::Number(2.0))]), red());
+    project.tries(OLD_LAMP, &changes);
+    let (file, text) = project.files().pop_first().unwrap();
+    let tint = "tint = \"#010203\"\n";
+    assert!(text.contains(tint), "{text}");
+    let text = text.replace(tint, &format!("{tint}metallic = 7\n"));
+    fs::write(&file, &text).unwrap();
+
+    let (_, warned) = project.warned(&[OLD_LAMP, "lamp.kasset"]);
+    let (file, now) = project.files().pop_first().unwrap();
+    assert_eq!(now, text.replace("lamp.luau", "lamp.kasset"));
+    // By the file that has it now.
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(warned[0].contains(file.to_str().unwrap()), "{warned:?}");
+}
+
+#[test]
+fn a_picture_that_is_not_found_from_the_new_place_is_said() {
+    let project = Project::new();
+    let worn = |picture: &str| {
+        let picture = TextureFile::inside(Path::new(picture)).unwrap();
+        let worn = Worn::new(BTreeMap::from([(Role::Colour, picture)]));
+        let settings = Settings {
+            texture: Some(Said::To(worn.unwrap())),
+            ..Settings::default()
+        };
+        let mut changes = Changes::default();
+        changes.put(red(), settings);
+        changes
+    };
+    fs::write(project.path("wood.png"), "wood").unwrap();
+    project.tries(OLD_LAMP, &worn("wood.png"));
+    // It is there: nothing is said of it.
+    project.said(&[OLD_LAMP, "lamp.kasset"]);
+
+    // The whole folder has another name, and the trial has the paths of before.
+    fs::create_dir(project.path("before")).unwrap();
+    fs::write(project.path("before/lamp.luau"), LAMP).unwrap();
+    fs::write(project.path("before/wood.png"), "wood").unwrap();
+    let before = Folder::open(&project.path("before")).unwrap();
+    let trial = project.trials();
+    let trial = trial.open(&before, &project.path("before/lamp.luau"));
+    let trial = trial.unwrap().file;
+    trial.give(worn("wood.png"));
+    trial.write().unwrap();
+    fs::rename(project.path("before"), project.path("after")).unwrap();
+    let new = project.path("after/lamp.kasset");
+    fs::rename(project.path("after/lamp.luau"), new).unwrap();
+    let (_, warned) = project.warned(&["before/lamp.luau", "after/lamp.kasset"]);
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    let what = "a picture that is tried is not there: before/wood.png";
+    assert!(warned[0].contains(what), "{warned:?}");
+}
+
+/// A script is run for each.
+#[test]
+fn no_more_than_twenty_trials_are_looked_at_and_all_go() {
+    let project = Project::new();
+    let (trials, opened) = (project.trials(), project.opened());
+    for variant in 0..21 {
+        let old = project.path(OLD_LAMP);
+        let trial = trials.open_left(&opened, &old, &format!("blue-{variant}"));
+        let trial = trial.unwrap().file;
+        trial.give(settings(&[("wide", Given::Number(2.0))]));
+        trial.write().unwrap();
+    }
+    let (said, warned) = project.warned(&[OLD_LAMP, "lamp.kasset"]);
+    assert_eq!(said[0], "lamp.kasset: 21 trials");
+    let waits = said.iter().filter(|line| line.starts_with("waits: "));
+    assert_eq!((waits.count(), said.len()), (20, 22));
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(warned[0].contains("20 of the 21 trials"), "{warned:?}");
 }
 
 #[test]
@@ -355,11 +569,6 @@ fn what_cannot_be_given_is_refused() {
     project.tries("yard.kasset", &changes);
     let why = project.refused(&["yard.kasset", "lamp.kasset"], 2);
     assert!(why.contains("it is there"), "{why}");
-
-    // One that does not run says nothing of what goes with it.
-    fs::write(project.path("broken.kasset"), "return ka.model(").unwrap();
-    let why = project.refused(&[OLD_LAMP, "broken.kasset"], 1);
-    assert!(why.contains("broken.kasset"), "{why}");
 }
 
 #[cfg(target_os = "linux")]
@@ -376,7 +585,7 @@ fn a_path_that_leads_out_or_that_is_no_text_is_refused() {
     std::os::unix::fs::symlink(&outside, project.path("link.kasset")).unwrap();
     for to in [outside.to_str().unwrap(), "link.kasset"] {
         let why = project.refused(&[OLD_LAMP, to], 2);
-        assert!(why.contains("not in the project"), "{why}");
+        assert!(why.contains("outside"), "{why}");
     }
     let odd = OsStr::from_bytes(b"lamp-\xff.luau");
     project.refused(&[odd, OsStr::new("lamp.kasset")], 3);

@@ -86,7 +86,6 @@ while read -r file; do
   grep -rlF "\"$file\"" kassets.toml kassets/ 2>/dev/null |
     xargs -r sed -i "s#\"$file\"#\"${file%.luau}.kasset\"#g"
 done <models.txt
-rm models.txt
 ```
 
 **Every export is then out of date**: a record has the paths of the scripts in the number that tells it. `ka export
@@ -96,13 +95,18 @@ that is committed.
 
 ### What is tried on the models
 
-A model whose trial was not ended is given it, by the path that it had and the one that it has:
+**Before the window is opened again**: a gesture on a model there begins a trial at its new path, which is never written
+over. Each trial is given to the new path of its model:
 
 ```sh
-ka variants give seats/chair.luau seats/chair.kasset
+while read -r file; do
+  ka variants give "$file" "${file%.luau}.kasset" </dev/null || true
+done <models.txt
+rm models.txt
 ```
 
-It says [what goes and what stays](cli.md#a-model-with-another-name), one model at a time.
+`nothing is tried on it` is said of the models that had no trial. For the others, all goes, and
+[what waits](cli.md#a-model-with-another-name) is said with why. It runs the scripts that something is tried on.
 
 ## 4. The check
 

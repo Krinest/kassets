@@ -27,7 +27,7 @@ use crate::{Folder, content, project, toml_text, trials};
 pub use crate::kept::{Deleted, LONGEST_NAME, folded, matching, name_of};
 pub use copies::{Copied, TEXTURES};
 pub(crate) use copies::{CopyError, Shelf, is_copy, write_made};
-pub use given::{AllChanges, GiveError, Given, Holder, Losses, Staying};
+pub use given::{AllChanges, GiveError, Given, Holder, Losses};
 pub use moved::Found;
 pub use placed::Placed;
 

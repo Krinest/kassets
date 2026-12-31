@@ -2,21 +2,21 @@
 //! more go to another one with what is tried on it, or what was set on a part that is gone goes to one that
 //! is there.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::slice;
 
 use clap::Args;
-use kassets_core::changes::{
-    Changes, Choices, Giving, Known, PieceTried, Places, Target, TriedVariant,
-};
+use kassets_core::changes::{Changes, Giving, Known, PieceTried, Places, Target};
 use kassets_core::exports::Numbers;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::grouped;
 use kassets_core::trials::Trials;
-use kassets_core::variants::{GiveError, Given, Holder, Staying, VARIANTS, VariantError};
+use kassets_core::variants::{GiveError, Given, Holder, VARIANTS, VariantError};
 use kassets_core::{Limits, Model, is_model};
-use kassets_script::{Instead, Setting, Sleeping, Unmet, Untried};
+use kassets_script::{Instead, Made, Setting, Sleeping, Unmet, Untried};
 use serde::Serialize;
 
 use crate::asked::{Asked, Making};
@@ -55,10 +55,9 @@ struct Done {
     files: Vec<String>,
     /// How many trials were.
     trials: usize,
-    /// Whether what was tried on the model as opened stays with the one that is gone: the other has its
-    /// own.
+    /// Whether a trial stays with the model that is gone: the other has its own.
     has_stayed: bool,
-    /// What became of each thing that was tried on the model that is gone.
+    /// Each thing that was tried on the model that is gone and that went to the other one.
     tried: Vec<Became>,
     /// The files that are not understood, and were left.
     left: Vec<Unread>,
@@ -66,14 +65,14 @@ struct Done {
     listing: Listing,
 }
 
-/// One thing that was tried on a model that is gone.
+/// One thing that was tried on a model that is gone, and that went to the other one.
 #[derive(Serialize)]
 struct Became {
     /// The file of the variant that it was tried on, without `.toml`. None for the model as opened.
     variant: Option<String>,
     what: String,
-    /// Why it stays with the model that is gone. None for what went to the other one.
-    stays: Option<String>,
+    /// Why the other one does not take it as it is now. None when it does, and when it could not be told.
+    waits: Option<String>,
 }
 
 pub fn run(asked: &Give, project: &Project, json: bool) -> Result<Code, Failure> {
@@ -111,9 +110,11 @@ pub fn run(asked: &Give, project: &Project, json: bool) -> Result<Code, Failure>
         listing,
     };
     if done.has_stayed {
-        let what = "what was tried on the model as opened stays with the one that is gone: this one has \
-                    its own";
-        output::message_line("warning", Some(&done.model), Some("trial"), what);
+        let what = format!(
+            "what was tried on {} stays with the one that is gone: this one has its own",
+            on(&given.stayed)
+        );
+        output::message_line("warning", Some(&done.model), Some("trial"), &what);
     }
     if json {
         return Ok(output::print_document(&done, Code::Done));
@@ -138,7 +139,7 @@ impl Give {
             Holder::Trial(variant) => Some((variant, changes)),
             Holder::Variant(_) => None,
         });
-        let tried: Vec<(Option<String>, Changes)> = tried.collect();
+        let mut tried: Vec<Tried> = tried.collect();
         let kept = project.variants.root().join(VARIANTS);
         let is_trial = |file: &Path| !file.starts_with(&kept);
         if one.is_none() && tried.is_empty() {
@@ -181,45 +182,13 @@ impl Give {
             }
         };
 
-        // Before it runs: a link may lead anywhere.
-        if !to.starts_with(project.variants.root()) {
-            let what = "the model that takes them is not in the project";
-            return Err(Failure::usage_of(&to, what));
-        }
-        let (mut became, mut staying) = (Vec::new(), Staying::new());
-        if !tried.is_empty() {
-            // Only a script that is named may run.
-            if self.to.is_none() && is_script(&to) {
-                let to = project.by_folder(to);
-                let what = format!(
-                    "something is tried on it, and {to} has to run to say what goes with it: name it too"
-                );
-                return Err(Failure::usage_of(&self.model, what));
-            }
-            let taker = Taker::open(self.to.as_deref().unwrap_or(&to))?;
-            for (variant, changes) in tried {
-                let (left, told) = taker.judge(&changes)?;
-                became.extend(told.into_iter().map(|(what, stays)| Became {
-                    variant: variant.clone(),
-                    what,
-                    stays,
-                }));
-                if !left.is_empty() {
-                    staying.insert(variant, left);
-                }
-            }
-        }
-        let given = project.variants.give_model(trials, &from, &to, &staying);
+        let given = project.variants.give_model(trials, &from, &to);
         let given = given.map_err(refused)?;
         if given.holders.is_empty() && !given.stayed.is_empty() {
-            let on = given.stayed.iter().map(|variant| match variant {
-                None => "it".to_owned(),
-                Some(file) => format!("its variant {file}{ENDING}"),
-            });
             let what = format!(
                 "something is tried on {} already: end it in the window, with `Keep` or by undoing it, \
                  then give again",
-                on.collect::<Vec<_>>().join(" and on ")
+                on(&given.stayed)
             );
             let to = project.by_folder(to);
             return Err(Failure::usage_of(Path::new(&to), what));
@@ -228,15 +197,79 @@ impl Give {
             let file = file.to_string_lossy();
             output::message_line("warning", Some(&file), Some("trial"), &why.to_string());
         }
-        for wrong in given.wrong.iter().flat_map(|(_, wrong)| wrong) {
-            let file = self.model.to_string_lossy();
-            output::message_line("warning", Some(&file), Some("trial"), &wrong.to_string());
+        for (file, wrong) in &given.wrong {
+            let file = file.to_string_lossy();
+            for wrong in wrong {
+                output::message_line("warning", Some(&file), Some("trial"), &wrong.to_string());
+            }
         }
-        became.retain(|it| match it.stays {
-            None => given.holders.contains(&Holder::Trial(it.variant.clone())),
-            Some(_) => !given.stayed.contains(&it.variant),
-        });
+        tried.retain(|(variant, _)| given.holders.contains(&Holder::Trial(variant.clone())));
+        let became = self.became(project, &to, &tried);
         Ok((given, to, became))
+    }
+
+    /// What is said of each thing that was tried, once it is given. What cannot be told is a warning, as
+    /// nothing depends on it.
+    fn became(&self, project: &Project, to: &Path, tried: &[Tried]) -> Vec<Became> {
+        if tried.is_empty() {
+            return Vec::new();
+        }
+        let said = project.by_folder(to.to_owned());
+        let warn = |what: &str| output::message_line("warning", Some(&said), Some("trial"), what);
+
+        let pictures = tried.iter().flat_map(|(_, changes)| changes.pictures());
+        for picture in pictures.collect::<BTreeSet<_>>() {
+            if picture.locate(&project.folder).is_err() {
+                let file = project.by_folder(project.folder.root().join(picture.path()));
+                warn(&format!("a picture that is tried is not there: {file}"));
+            }
+        }
+
+        let taker = match &self.to {
+            // Only a script that is named may run.
+            None if is_script(to) => {
+                warn(&format!(
+                    "a script that is not named is not run, so what waits is not told: \
+                     `ka inspect {said} --trial` tells it, with `--variant` for a variant"
+                ));
+                None
+            }
+            named => match Taker::open(named.as_deref().unwrap_or(to)) {
+                Ok(taker) => Some(taker),
+                Err(why) => {
+                    warn(&format!("what waits cannot be told: {}", in_a_line(why)));
+                    None
+                }
+            },
+        };
+        if taker.is_some() && tried.len() > MOST_JUDGED {
+            warn(&format!(
+                "{MOST_JUDGED} of the {} trials were looked at: what waits in the others is not told",
+                grouped(tried.len() as u64)
+            ));
+        }
+        let mut became = Vec::new();
+        for (rank, (variant, changes)) in tried.iter().enumerate() {
+            let waits = match &taker {
+                Some(taker) if rank < MOST_JUDGED => taker.judge(changes),
+                _ => Ok(Waits::default()),
+            };
+            let waits = waits.unwrap_or_else(|why| {
+                let on = on(slice::from_ref(variant));
+                let why = in_a_line(why);
+                warn(&format!(
+                    "what waits of what is tried on {on} cannot be told: {why}"
+                ));
+                Waits::default()
+            });
+            let told = in_words(changes, &waits).into_iter();
+            became.extend(told.map(|(what, waits)| Became {
+                variant: variant.clone(),
+                what,
+                waits,
+            }));
+        }
+        became
     }
 
     /// The one model that is the same. It is never chosen among several.
@@ -317,17 +350,31 @@ impl Give {
     }
 }
 
+/// What is tried on a variant, by the name of its file without `.toml`, or on the model as opened.
+type Tried = (Option<String>, Changes);
+
+/// How many trials are judged: a script is run for each.
+const MOST_JUDGED: usize = 20;
+
+/// Of a part that a script does not give: other settings may bring it back.
+const NOT_THERE: &str = "it is not there with these settings";
+
 /// The model that takes what was tried on another one.
 enum Taker {
     File(Box<Model>),
     Script(Box<Script>),
 }
 
-/// Some of what is tried, and why a model does not take it. Only the names count.
-type Refused = (Changes, String);
-
-/// A thing that is tried, in words, and why it stays when it does.
-type Told = (String, Option<String>);
+/// Why a model does not take some of what is tried on it.
+#[derive(Default)]
+struct Waits {
+    settings: BTreeMap<String, String>,
+    /// All that is tried on a piece, by its key.
+    pieces: BTreeMap<String, String>,
+    /// One setting of a piece, or its variant for None.
+    of_pieces: BTreeMap<(String, Option<String>), String>,
+    places: BTreeMap<Target, String>,
+}
 
 impl Taker {
     /// `model` was named: when it is a script, it is asked to run.
@@ -340,113 +387,81 @@ impl Taker {
         Ok(Self::File(Box::new(reading.model)))
     }
 
-    /// What it does not take of what is tried, and what is said of each thing.
-    fn judge(&self, changes: &Changes) -> Result<(Changes, Vec<Told>), Failure> {
-        let mut goes = changes.clone();
-        let mut stays: Vec<Told> = Vec::new();
-        // Without a setting that stays, a script makes another model, which may miss other parts.
-        loop {
-            let refused = match self {
-                Self::File(model) => refused_by_file(model, &goes),
-                Self::Script(script) => refused_by_script(script, &goes)?,
+    /// A script is run once, with these changes.
+    fn judge(&self, changes: &Changes) -> Result<Waits, Failure> {
+        let mut waits = Waits::default();
+        match self {
+            Self::File(model) => {
+                for (name, _) in changes.choices().iter() {
+                    let why = "a file has no setting".to_owned();
+                    waits.settings.insert(name.to_owned(), why);
+                }
+                waits.add_lost(model, changes, "the model does not have it");
+                for key in changes.placed().keys() {
+                    let why = "a file has no part that is made with other settings".to_owned();
+                    waits.pieces.insert(key.clone(), why);
+                }
+            }
+            Self::Script(script) => {
+                let asked = kassets_script::Asked {
+                    kept: changes.choices().clone(),
+                    placed: Instead::of_trial(changes.placed()),
+                    ..kassets_script::Asked::default()
+                };
+                let made = script.run(&asked);
+                let (made, _) = made.map_err(|error| script.failure(error))?;
+                waits.add_unmet(&made);
+                waits.add_lost(&made.reading.model, changes, NOT_THERE);
+            }
+        }
+        Ok(waits)
+    }
+}
+
+impl Waits {
+    /// What the scripts do not take of the settings, and of what is tried on the pieces.
+    fn add_unmet(&mut self, made: &Made) {
+        for unmet in &made.unmet {
+            let settings = made.settings.iter().map(|it| &it.setting);
+            let why = why_unmet(settings, unmet);
+            self.settings.insert(unmet.name.clone(), why);
+        }
+        for (key, came) in &made.tried {
+            let why = match came {
+                Ok(again) => {
+                    for unmet in &again.unmet {
+                        let why = why_unmet(again.tried.settings.iter(), unmet);
+                        let setting = (key.clone(), Some(unmet.name.clone()));
+                        self.of_pieces.insert(setting, why);
+                    }
+                    if let Some(why) = &again.unworn {
+                        self.of_pieces.insert((key.clone(), None), why.clone());
+                    }
+                    continue;
+                }
+                Err(Untried::Itself) => "it is the model itself",
+                Err(Untried::NotGiven) => "it was not given by :make",
+                Err(Untried::NotThere(_)) => NOT_THERE,
             };
-            if refused.is_empty() {
-                break;
-            }
-            for (names, why) in refused {
-                let out = goes.take_out(&names);
-                let out = in_words(&out).into_iter();
-                stays.extend(out.map(|what| (what, Some(why.clone()))));
-            }
-        }
-        let mut left = changes.clone();
-        left.take_out(&goes);
-        let goes = in_words(&goes).into_iter().map(|what| (what, None));
-        Ok((left, goes.chain(stays).collect()))
-    }
-}
-
-/// A file has no setting, and no piece that `:make` gave.
-fn refused_by_file(model: &Model, changes: &Changes) -> Vec<Refused> {
-    let mut refused = Vec::new();
-    if !changes.choices().is_empty() {
-        let mut names = Changes::default();
-        names.put_choices(changes.choices().clone());
-        refused.push((names, "a file has no setting".to_owned()));
-    }
-    if !changes.placed().is_empty() {
-        let names = Changes::default().with_placed(changes.placed());
-        let why = "a file has no part that is made with other settings";
-        refused.push((names, why.to_owned()));
-    }
-    let places = Places::of(model);
-    refused.extend(refused_parts(model, &places, &Known::default(), changes));
-    refused
-}
-
-fn refused_by_script(script: &Script, changes: &Changes) -> Result<Vec<Refused>, Failure> {
-    let asked = kassets_script::Asked {
-        kept: changes.choices().clone(),
-        placed: Instead::of_trial(changes.placed()),
-        ..kassets_script::Asked::default()
-    };
-    let made = script.run(&asked);
-    let (made, _) = made.map_err(|error| script.failure(error))?;
-    let mut refused = Vec::new();
-    for unmet in &made.unmet {
-        let mut names = Changes::default();
-        names.put_choices(choice_of(unmet));
-        let settings = made.settings.iter().map(|it| &it.setting);
-        refused.push((names, why_unmet(settings, unmet)));
-    }
-    for (key, came) in &made.tried {
-        let mut stays = |tried: PieceTried, why: String| {
-            let mut names = Changes::default();
-            names.put_placed(key, tried);
-            refused.push((names, why));
-        };
-        let all = || changes.placed().get(key).cloned().unwrap_or_default();
-        match came {
-            Ok(again) => {
-                for unmet in &again.unmet {
-                    let why = why_unmet(again.tried.settings.iter(), unmet);
-                    stays(choice_of(unmet).into(), why);
-                }
-                if let Some(why) = &again.unworn {
-                    // Whichever it is: only that there is one counts.
-                    stays(TriedVariant::Without.into(), why.clone());
-                }
-            }
-            Err(Untried::Itself) => stays(all(), "it is the model itself".to_owned()),
-            Err(Untried::NotGiven) => stays(all(), "it was not given by :make".to_owned()),
-            // It is told with the parts, unless other settings bring it back.
-            Err(Untried::NotThere(_)) => {}
+            self.pieces.insert(key.clone(), why.to_owned());
         }
     }
-    let model = &made.reading.model;
-    let places = Places::of(model);
-    let known = script.known(&mut Sleeping::default(), &places, changes);
-    refused.extend(refused_parts(model, &places, &known, changes));
-    Ok(refused)
-}
 
-/// What is set on parts that the model does not have.
-fn refused_parts(model: &Model, places: &Places, known: &Known, changes: &Changes) -> Vec<Refused> {
-    let lost = lost_of(model, places, known, changes).into_iter();
-    let refused = lost.map(|mut lost| {
-        let mut why = "the model does not have it".to_owned();
-        if let Some(likely) = lost.likely.first() {
-            why.push_str(&format!("; it may be {}", Part::from(&likely.part).words()));
+    /// What is tried on parts that the model does not have.
+    fn add_lost(&mut self, model: &Model, changes: &Changes, why: &str) {
+        for lost in lost_of(model, &Places::of(model), &Known::default(), changes) {
+            let mut why = why.to_owned();
+            if let Some(likely) = lost.likely.first() {
+                why.push_str(&format!("; it may be {}", Part::from(&likely.part).words()));
+            }
+            for set in lost.set.values() {
+                let places = set.iter().map(|(target, _)| (target.clone(), why.clone()));
+                self.places.extend(places);
+                let pieces = set.placed().keys().map(|key| (key.clone(), why.clone()));
+                self.pieces.extend(pieces);
+            }
         }
-        (lost.set.remove(&0).unwrap_or_default(), why)
-    });
-    refused.collect()
-}
-
-fn choice_of(unmet: &Unmet) -> Choices {
-    let mut choices = Choices::default();
-    choices.put(&unmet.name, Some(unmet.value.clone()), &[]);
-    choices
+    }
 }
 
 /// Without the value that is used in its place, which is of no use here.
@@ -456,20 +471,55 @@ fn why_unmet<'a>(mut settings: impl Iterator<Item = &'a Setting>, unmet: &Unmet)
     why.unwrap_or_else(|| unmet.what.clone())
 }
 
-/// Each thing that is tried, as `inspect` and `place` tell them.
-fn in_words(changes: &Changes) -> Vec<String> {
-    let settings = changes.choices().iter();
-    let settings = settings.map(|(name, value)| format!("{name} = {}", typed(value)));
-    let pieces = changes.placed().iter();
-    let pieces = pieces.map(|(key, tried)| format!("{key}: {}", kept_in_words(tried)));
-    let places = changes.iter().map(|(target, set)| {
+/// Each thing that is tried, as `inspect` and `place` tell them, and why it waits when it does.
+fn in_words(changes: &Changes, waits: &Waits) -> Vec<(String, Option<String>)> {
+    let mut all = Vec::new();
+    for (name, value) in changes.choices().iter() {
+        let what = format!("{name} = {}", typed(value));
+        all.push((what, waits.settings.get(name).cloned()));
+    }
+    for (key, tried) in changes.placed() {
+        let mut add = |what: String, setting: Option<&str>| {
+            let of_it = (key.clone(), setting.map(str::to_owned));
+            let why = waits.of_pieces.get(&of_it);
+            let why = why.or_else(|| waits.pieces.get(key));
+            all.push((format!("{key}: {what}"), why.cloned()));
+        };
+        for (name, value) in tried.settings.iter() {
+            add(format!("{name} = {}", typed(value)), Some(name));
+        }
+        let variant = kept_in_words(&PieceTried::from(tried.variant.clone()));
+        if !variant.is_empty() {
+            add(variant, None);
+        }
+    }
+    for (target, set) in changes.iter() {
         let place = Part::from(target).words();
-        match set_in_words(set, &changes.layers(target)).as_str() {
+        let what = match set_in_words(set, &changes.layers(target)).as_str() {
             "" => place,
             set => format!("{place}: {set}"),
-        }
+        };
+        all.push((what, waits.places.get(target).cloned()));
+    }
+    all
+}
+
+/// What some trials are on, in words.
+fn on(trials: &[Option<String>]) -> String {
+    let all = trials.iter().map(|variant| match variant {
+        None => "it".to_owned(),
+        Some(file) => format!("its variant {file}{ENDING}"),
     });
-    settings.chain(pieces).chain(places).collect()
+    all.collect::<Vec<_>>().join(" and on ")
+}
+
+/// Why something could not be done, with where it is, for the line of a warning.
+fn in_a_line(why: Failure) -> String {
+    let why = why.into_error();
+    match why.place().as_str() {
+        "" => why.message().to_owned(),
+        place => format!("{place}: {}", why.message()),
+    }
 }
 
 /// How many models a message says.
@@ -514,7 +564,7 @@ fn refused(why: GiveError) -> Failure {
 }
 
 fn text(done: &Done) -> String {
-    if done.action == "unchanged" && done.tried.is_empty() {
+    if done.action == "unchanged" {
         return "nothing to change\n".to_owned();
     }
     let count = |count: usize, what: &str| match count {
@@ -527,18 +577,14 @@ fn text(done: &Done) -> String {
         count(done.trials, "trial"),
     ];
     let counts: Vec<String> = counts.into_iter().flatten().collect();
-    let counts = match counts.is_empty() {
-        true => "nothing goes to it".to_owned(),
-        false => counts.join(", "),
-    };
-    let mut text = format!("{}: {counts}\n", shown(&done.model));
+    let mut text = format!("{}: {}\n", shown(&done.model), counts.join(", "));
     for file in &done.files {
         text.push_str(&format!("{}: {}\n", done.action, shown(file)));
     }
     for it in &done.tried {
-        let word = if it.stays.is_some() { "stays" } else { "given" };
+        let word = if it.waits.is_some() { "waits" } else { "given" };
         let on = it.variant.iter().map(|file| format!("{file}{ENDING}"));
-        let said = on.chain([it.what.clone()]).chain(it.stays.clone());
+        let said = on.chain([it.what.clone()]).chain(it.waits.clone());
         let said = said.collect::<Vec<_>>().join(": ");
         text.push_str(&format!("{word}: {}\n", shown(&said)));
     }

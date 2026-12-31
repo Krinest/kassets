@@ -2000,7 +2000,7 @@ Nothing goes anywhere before a click. What was tried on the model itself goes wi
 tried on the other one: it then waits, and it is said.
 
 A script whose text was edited is still at its path: it is no other model. `ka variants give` does
-[the same](cli.md#variants), but that what the other model does not take of the trials stays with the one that is gone.
+[the same](cli.md#variants).
 
 ## What is tried is not lost
 
