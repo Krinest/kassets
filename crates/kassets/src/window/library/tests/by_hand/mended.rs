@@ -317,7 +317,8 @@ fn a_click_after_the_wheel_puts_it_under_the_pointer(cx: &mut TestAppContext) {
     let under = eye + way * (-eye.y / way.y);
     let away = in_window(&bench, there) - at;
     let away = f32::from(away.x).hypot(f32::from(away.y));
-    let said = format!("{there}, as {before}; the picture has {under} under the pointer");
+    let text = unsaved(&bench, &folder).unwrap_or_default();
+    let said = format!("{there}, as {before}; the picture has {under} under the pointer: {text}");
     assert!(
         there.distance(under) < 0.01 && away < 2.0,
         "{away} pixels aside: {said}"

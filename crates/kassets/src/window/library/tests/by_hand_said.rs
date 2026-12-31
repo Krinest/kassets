@@ -141,8 +141,12 @@ fn tabs_to(bench: &mut Bench, id: &str) {
             found.is_some_and(|it| it.try_focused() == Ok(Some(true)))
         })
     });
-    let is_seen = bench.sees(id);
-    assert!(is_there, "Tab never goes to {id}, which is seen: {is_seen}");
+    let name = SharedString::from(id.to_owned());
+    let focus = bench.cx.update(|window, _| {
+        let found = window.try_find(name);
+        found.map(|it| format!("{:?}", it.try_focused()))
+    });
+    assert!(is_there, "Tab never goes to {id}, whose focus is {focus:?}");
 }
 
 /// The colour that the picture gives to a piece.
