@@ -12,7 +12,7 @@ use kassets_core::exports::{
 use kassets_core::facts::{self, Facts};
 use kassets_core::glb::{self, WriteError};
 use kassets_core::motions::Clip;
-use kassets_core::scripts::is_script;
+use kassets_core::scripts::{SCRIPT, is_script};
 use kassets_core::trust::Trusted;
 use kassets_core::{Finding, Folder, Limits, changes::Places, fbx, is_fbx, is_model, zones};
 use kassets_script::Shown;
@@ -538,16 +538,49 @@ struct Entry {
     error: Option<output::Error>,
     #[serde(skip)]
     is_unreadable: bool,
+    /// Whether its script has the name of before of a model: it is not made again.
+    #[serde(skip)]
+    is_renamed: bool,
+}
+
+/// What is to be done for an export whose script is a model by its name of before 1.4. Nothing for another.
+fn renamed(root: &Path, export: &Export) -> Option<String> {
+    let script = &export.script;
+    let path = root.join(script);
+    if is_script(&path) {
+        return None;
+    }
+    let right = Path::new(script).with_extension(SCRIPT);
+    let is_there = root.join(&right).is_file();
+    let right = right.to_string_lossy();
+    if is_there {
+        Some(format!(
+            "its record says {script}, and a model is a .kasset file: write {right} in {}",
+            export.record_path()
+        ))
+    } else {
+        path.is_file().then(|| {
+            format!(
+                "its script is {script}, and a model is a .kasset file: rename it to {right}, then say so in {}",
+                export.record_path()
+            )
+        })
+    }
 }
 
 impl Entry {
-    fn of(export: &Export, checked: &Checked) -> Self {
-        let mut problems = Vec::new();
+    fn of(root: &Path, export: &Export, checked: &Checked) -> Self {
+        let renamed = renamed(root, export);
+        let is_renamed = renamed.is_some();
+        let mut problems = Vec::from_iter(renamed);
         let state = match &checked.is_current {
             Ok(true) => State::UpToDate,
             Ok(false) => State::OutOfDate,
             Err(why) => {
-                problems.push(format!("nobody can tell whether it is up to date: {why}"));
+                // The new name says it all.
+                if !is_renamed {
+                    problems.push(format!("nobody can tell whether it is up to date: {why}"));
+                }
                 State::Unknown
             }
         };
@@ -578,6 +611,7 @@ impl Entry {
             parts_gone: Vec::new(),
             error: None,
             is_unreadable: false,
+            is_renamed,
         }
     }
 
@@ -633,19 +667,22 @@ fn all(options: &Options, json: bool) -> Result<Code, Failure> {
     let listed = exports.list().map_err(of_records)?;
     let checked = exports.check(&listed);
     let both = || listed.exports.iter().zip(&checked);
-    let mut entries: Vec<Entry> = both().map(|(it, checked)| Entry::of(it, checked)).collect();
+    let entries = both().map(|(it, checked)| Entry::of(exports.root(), it, checked));
+    let mut entries: Vec<Entry> = entries.collect();
 
     let mut not_run = None;
     if !options.check {
         // One that is not as it was written may be what a cut left: made again, it is the same.
-        let is_to_make = |checked: &Checked| {
+        let is_to_make = |checked: &Checked, entry: &Entry| {
             let place = &checked.place;
-            checked.is_current == Ok(false)
+            !entry.is_renamed
+                && checked.is_current == Ok(false)
                 && matches!(place, Place::There | Place::Moved(_) | Place::Changed)
         };
         let to_make: Vec<&Export> = both()
-            .filter(|(_, checked)| is_to_make(checked))
-            .map(|(export, _)| export)
+            .zip(&entries)
+            .filter(|((_, checked), entry)| is_to_make(checked, entry))
+            .map(|((export, _), _)| export)
             .collect();
         let has_scripts = !to_make.is_empty();
         match has_scripts.then(|| trust::of_folder(&folder, options.trust)) {
@@ -653,7 +690,7 @@ fn all(options: &Options, json: bool) -> Result<Code, Failure> {
             trusted => {
                 let trusted = trusted.and_then(Result::ok);
                 for ((export, checked), entry) in both().zip(&mut entries) {
-                    if let Some(trusted) = trusted.as_ref().filter(|_| is_to_make(checked)) {
+                    if let Some(trusted) = trusted.as_ref().filter(|_| is_to_make(checked, entry)) {
                         write_again(&exports, trusted, &folder, path, export, entry);
                     } else if entry.moved_from.is_some() && entry.state == State::UpToDate {
                         let followed = exports.follow(export, &entry.file);

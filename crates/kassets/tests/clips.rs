@@ -21,7 +21,7 @@ use kassets_core::variants::Variants;
 use kassets_render::{COLOR_FORMAT, Driver, Gpu, Prepared, Renderer};
 use kassets_script::motions::note;
 use kassets_script::{Asked, Files, Limits, Made, Stop, model};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use common::{command, document, text};
@@ -821,6 +821,17 @@ fn a_model_that_exports_no_movement_still_plays_it() {
         pixels(&workshop.at("end.png")),
     );
     assert_ne!(start, end, "the door did not move");
+}
+
+#[test]
+fn an_export_with_clips_is_right_for_a_check() {
+    let workshop = Workshop::new(&[("door.kasset", &door(true, true))]);
+    for file in ["door.glb", "door.fbx"] {
+        ended(&workshop.run(&["export", "door.kasset", "--to", file]), 0);
+        let output = workshop.run(&["inspect", file, "--json"]);
+        ended(&output, 0);
+        assert_eq!(document(&output)["findings"], json!([]), "{file}");
+    }
 }
 
 #[test]

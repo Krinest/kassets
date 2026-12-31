@@ -596,6 +596,41 @@ fn check_only_says_and_ends_with_1() {
     assert_eq!(text(&output.stdout), "no export in the project\n");
 }
 
+/// A project of before 1.4: its record was written when a model was a `.luau` file.
+#[test]
+fn all_says_the_new_name_of_a_model_of_before() {
+    let workshop = Workshop::exported();
+    let (old, new) = ("furniture/stool.luau", "furniture/stool.kasset");
+    for (path, bytes) in workshop.files() {
+        if path.starts_with(workshop.at("kassets/exports")) {
+            fs::write(&path, text(&bytes).replace(new, old)).unwrap();
+        }
+    }
+    let says = |what: &str| {
+        let before = workshop.files();
+        for args in [&["export", "--all"][..], &["export", "--all", "--check"]] {
+            let output = workshop.run(args);
+            ended(&output, 3);
+            let said = text(&output.stdout);
+            assert!(said.contains("furniture/stool.glb: ") && said.contains(what));
+            assert!(!said.contains("--detail") && !said.contains("nobody can tell whether"));
+            let output = workshop.run(&[args, &["--json"]].concat());
+            ended(&output, 3);
+            let problem = &document(&output)["exports"][0]["problem"];
+            assert!(problem.as_str().unwrap().contains(what), "{problem}");
+        }
+        assert_eq!(workshop.files(), before);
+    };
+    fs::rename(workshop.at(new), workshop.at(old)).unwrap();
+    says(
+        "its script is furniture/stool.luau, and a model is a .kasset file: rename it to furniture/stool.kasset",
+    );
+    fs::rename(workshop.at(old), workshop.at(new)).unwrap();
+    says(
+        "its record says furniture/stool.luau, and a model is a .kasset file: write furniture/stool.kasset in kassets/exports/",
+    );
+}
+
 #[test]
 fn all_writes_again_what_is_out_of_date() {
     let workshop = Workshop::exported();

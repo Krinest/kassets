@@ -169,6 +169,8 @@ its movements are not written: clips = "file" in ka.model writes them in the fil
   1080 degrees, and nothing flips by half a turn near a quarter turn around Y, where only the angle around Z is kept
   from the key before. More than 100,000 keys refuse the movement, with a sentence: it is never written with turns that
   are not its own.
+- **Kassets does not play the clips of a file**: they are read in the script. It says that the animations of a file are
+  not read, but for those that it wrote itself.
 - **The model in the file is at rest**, as without clips. In a GLB, the nodes that move say their places as a move, a
   turn and a size, which glTF asks of them, and give the same model; in an FBX, nothing of the model changes, to the
   byte. A clip starts where its movement starts.
