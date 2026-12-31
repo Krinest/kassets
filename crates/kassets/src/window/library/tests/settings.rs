@@ -967,14 +967,17 @@ impl Bench {
     }
 }
 
-#[gpui_kit::test]
-fn what_is_said_of_a_model_waits_for_the_hand_to_rest(cx: &mut TestAppContext) {
-    // Two legs of one name: what is checked of the stool says it.
+/// Two legs of one name: what is checked of the stool says it.
+fn legged() -> String {
     let legs = "table.insert(parts, ka.part('leg', { ka.box(0.1, 0.4, 0.1):move(-0.3, -0.2, 0) }))\n\
                 table.insert(parts, ka.part('leg', { ka.box(0.1, 0.4, 0.1):move(0.3, -0.2, 0) }))\n\
                 return ka.part('stool', parts)";
-    let legged = STOOL.replace("return ka.part('stool', parts)", legs);
-    let (mut bench, _) = stool(&legged, cx);
+    STOOL.replace("return ka.part('stool', parts)", legs)
+}
+
+#[gpui_kit::test]
+fn what_is_said_of_a_model_waits_for_the_hand_to_rest(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(&legged(), cx);
     bench.wait("the legs", |bench| bench.to_know() > 0);
     let (known, said) = (bench.to_know(), bench.findings());
     assert!(!said.is_empty());
@@ -1006,4 +1009,77 @@ fn what_is_said_of_a_model_waits_for_the_hand_to_rest(cx: &mut TestAppContext) {
     assert_eq!(bench.findings(), said);
     assert_eq!(bench.to_know(), known);
     assert_eq!(bench.label("findings"), words);
+}
+
+impl Bench {
+    /// What was read of the model that is shown.
+    fn read_of_it(&self) -> Loaded {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            let read = view.shown().and_then(|shown| shown.read.clone());
+            read.expect("a model that was read")
+        })
+    }
+
+    /// Waits for what is checked of the model that is shown, which did not come with it.
+    fn is_judged_after(&mut self) -> Vec<String> {
+        let read = self.read_of_it();
+        assert!(read.judging.is_some() && read.facts.findings.is_empty());
+        self.wait("the findings", |bench| !bench.findings().is_empty());
+        self.settle();
+        assert_eq!(self.read_of_it().prepared.id, read.prepared.id);
+        self.findings()
+    }
+}
+
+#[gpui_kit::test]
+fn a_letter_is_seen_before_what_takes_time_is_judged(cx: &mut TestAppContext) {
+    let wide = legged().replace("s.width", "s.width * wide");
+    let (mut bench, _) = super::typing::typing(&format!("local wide = 1\n{wide}"), cx);
+    // The one that is opened, then the one of the letter.
+    let said = bench.is_judged_after();
+    let known = bench.to_know();
+    let mut first = None;
+    for (letter, width) in [("2", 2.0), ("3", 3.0)] {
+        bench.types(letter);
+        bench.wait_for_width_of_typed(width);
+        assert_eq!(bench.is_judged_after(), said);
+        assert_eq!(bench.to_know(), known);
+        first.get_or_insert_with(|| bench.read_of_it().prepared.id);
+    }
+
+    // One that comes back was judged.
+    bench.types("2");
+    bench.wait_for_width_of_typed(2.0);
+    let back = bench.read_of_it();
+    assert_eq!(Some(back.prepared.id), first);
+    assert!(back.judged().is_some());
+    assert_eq!((bench.findings(), bench.to_know()), (said, known));
+
+    // What is refused does not wait.
+    bench.types("=");
+    bench.wait("the error", |bench| bench.wrong().is_some());
+}
+
+#[gpui_kit::test]
+fn what_is_judged_comes_once_nothing_moves(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(&legged(), cx);
+    let said = bench.is_judged_after();
+    // Under the hand, however long it stays there.
+    bench.stays(0.5);
+    let left = bench.read_of_it();
+    assert!(left.judged().is_none(), "judged under the hand");
+    bench.moves("width", 0.6);
+    bench.rests();
+    let last = bench.read_of_it();
+    assert!(last.prepared.id != left.prepared.id);
+    assert!(last.judged().is_none(), "judged under the hand");
+
+    // Then the model that is there, and not the one that was left.
+    bench.lets_go("width", 0.6);
+    bench.wait("the findings", |bench| !bench.findings().is_empty());
+    bench.rests();
+    assert_eq!(bench.findings(), said);
+    assert!(last.judged().is_some());
+    assert!(left.judged().is_none(), "judged for nobody");
 }

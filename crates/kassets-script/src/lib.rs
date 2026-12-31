@@ -50,6 +50,7 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use mlua::InterruptHandle;
 
+pub use assemble::Inside;
 pub use by_hand::{PlacesText, PutByHand};
 pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
@@ -227,6 +228,9 @@ pub struct Made {
     /// The [number](kassets_core::model::Mesh::number) of each mesh of the model, in their order: two runs
     /// that give the same one give the same mesh.
     pub mesh_numbers: Vec<String>,
+    /// Where its textures that are inside a file that it places come from, by their places in the model. Those
+    /// after the last one of them are not there.
+    pub inside: Vec<Option<Inside>>,
     /// The movements it declares, in their order, checked against its settings: they are noted only
     /// when it is asked, by [`motions::note`].
     pub motions: Vec<Motion>,
@@ -612,7 +616,7 @@ impl Ran<'_> {
         let is_trying = !asked.placed.is_empty();
         let mut tries =
             is_trying.then(|| Tries::new(Rc::clone(self.scripts), asked.placed, &part.content));
-        let (model, leads, noted, parts, numbers, signs, looks, matters, mesh_numbers) =
+        let (model, leads, noted, parts, numbers, signs, looks, matters, mesh_numbers, inside) =
             assemble::model(&part, self.bench, asked.breaks, tries.as_mut())?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
@@ -692,6 +696,7 @@ impl Ran<'_> {
             sharing: making.sharing.clone(),
             numbers,
             mesh_numbers,
+            inside,
             motions: making.motions.clone(),
             clips: making.clips,
             signs,

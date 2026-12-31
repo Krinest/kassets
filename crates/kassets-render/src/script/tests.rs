@@ -649,7 +649,7 @@ fn a_door_is_timed_alone_and_in_its_building() {
             let compared = ms(start.elapsed());
             let start = Instant::now();
             let judging = loaded.judging.as_ref().expect("it is judged at rest");
-            let (_, measures) = judging(&|| true).expect("it is wanted");
+            let (_, measures) = judging.judge(&|| true).expect("it is wanted");
             assert!(measures.is_measured_apart());
             let judged = ms(start.elapsed());
             println!(
@@ -916,8 +916,12 @@ fn a_model_that_follows_a_hand_is_judged_once_it_rests() {
     assert!(held.facts.findings.is_empty());
     assert_eq!(held.spent.measures + held.spent.gaps, Duration::ZERO);
     let judging = held.judging.as_ref().expect("it is judged at rest");
-    assert!(judging(&|| false).is_none(), "judged for nobody");
-    let (facts, measures) = judging(&|| true).expect("it is wanted");
+    assert!(judging.judge(&|| false).is_none(), "judged for nobody");
+    assert!(held.judged().is_none());
+    let (facts, measures) = judging.judge(&|| true).expect("it is wanted");
+    // Once: it comes back with the model.
+    let again = held.judged().expect("it was judged");
+    assert!(Arc::ptr_eq(&again.0, &facts) && Arc::ptr_eq(&again.1, &measures));
 
     let beside = bench.loader.beside().unwrap();
     beside.ask(&bench.folder, &path, &opened(30.0));

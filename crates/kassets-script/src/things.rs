@@ -232,6 +232,8 @@ pub struct FileModel {
     pub model: FileShapes,
     /// Its real path.
     pub path: Arc<Path>,
+    /// The real paths of all that it was read from, itself first.
+    pub files: Arc<[PathBuf]>,
     /// The name of the file without its extension, which its materials are named after.
     pub stem: String,
 }

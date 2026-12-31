@@ -20,9 +20,8 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Task, TestSupportExt, Transformation, Window, canvas, div,
     px, radians,
 };
-use kassets_core::facts::Facts;
-use kassets_core::limits::{Kind, Line as Limit, Measures};
-use kassets_render::PieceKey;
+use kassets_core::limits::{Kind, Line as Limit};
+use kassets_render::{Judged, PieceKey};
 
 use super::{Model, ModelView, OnLimits, moment};
 use crate::window::known::{Known, LimitOf, Line, Spot, Words};
@@ -34,11 +33,8 @@ const LEAST: f32 = 120.0;
 const SHARE: f32 = 0.4;
 /// The most of the words of the one that is chosen: past that, they scroll.
 const WORDS: f32 = 90.0;
-/// The line while what is said of a model waits for the hand that moves it.
+/// The line while what is said is of the model before: it is judged once nothing moves.
 const AWAITED: &str = "Things to know once the hand rests";
-
-/// What is judged of a reading once nothing moves.
-type Judged = (Arc<Facts>, Arc<Measures>);
 
 pub struct Knowing {
     /// It stays as it was left, from a model to the next.
@@ -137,6 +133,7 @@ impl Knowing {
     pub fn leave(&mut self) {
         self.known = None;
         self._finding = None;
+        self.judge_no_more();
         self.mended.clear();
         self.unfolded.clear();
         self.chosen = None;
@@ -144,6 +141,13 @@ impl Knowing {
         self.holding = Rc::default();
         self.over = Rc::default();
         self.arrange();
+    }
+
+    /// What is judged of a reading that is not there any more is of no use.
+    fn judge_no_more(&mut self) {
+        self.gaps = None;
+        self._measuring = None;
+        self._wanted = None;
     }
 
     pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
@@ -207,12 +211,9 @@ impl ModelView {
         if !is_same {
             self.knowing.leave();
         }
-        // What is judged of a reading that is not there any more is of no use.
         let read = self.shown.as_ref().map(Model::read_id);
         if matches!(self.knowing.gaps, Some((it, None)) if Some(it) != read) {
-            self.knowing.gaps = None;
-            self.knowing._measuring = None;
-            self.knowing._wanted = None;
+            self.knowing.judge_no_more();
         }
         self.put_gaps();
         self.knowing.awaits = self.shown.as_ref().is_some_and(Model::waits_for_facts);
@@ -279,7 +280,7 @@ impl ModelView {
     }
 
     /// Checks and measures the model that is there once nothing moves, how far its pieces are from each
-    /// other too, and judges it again: it was left out of what a hand asked for, as it may take seconds.
+    /// other too, and judges it again: its picture did not wait for it, as it may take seconds.
     /// The model is not made again for it.
     pub(super) fn settle_gaps(&mut self, cx: &mut Context<Self>) {
         let is_other = self.waiting.is_some() || self.coming.is_some() || self.next.is_some();
@@ -305,8 +306,7 @@ impl ModelView {
         let measured = cx.background_spawn(async move {
             let still_wanted = || wanted.load(Ordering::Relaxed);
             if let Some(judging) = &loaded.judging {
-                let (facts, measures) = judging(&still_wanted)?;
-                return Some((Arc::new(facts), Arc::new(measures)));
+                return judging.judge(&still_wanted);
             }
             let mut measures = (*loaded.measures).clone();
             measures.measure_apart(&loaded.model, &loaded.facts);
@@ -440,7 +440,8 @@ impl ModelView {
         let colors = palette(cx);
         let is_open = self.knowing.is_open;
         let words = match self.knowing.count {
-            _ if self.knowing.awaits => AWAITED.to_owned(),
+            // One that goes away is of another model.
+            _ if self.knowing.awaits && self.knowing.known.is_some() => AWAITED.to_owned(),
             1 => "1 thing to know".to_owned(),
             many => format!("{many} things to know"),
         };

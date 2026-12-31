@@ -101,11 +101,15 @@ impl Model {
     pub fn of(name: SharedString, file: SharedString, loaded: Loaded) -> Self {
         let parts = Tree::of(&name, &loaded.facts);
         let opened = Opened::of(loaded.places.clone(), &loaded.facts);
+        // One that comes back was judged already.
+        let judged = loaded.judged();
+        let (facts, measures) =
+            judged.unwrap_or_else(|| (loaded.facts.clone(), loaded.measures.clone()));
         Self {
             name,
             file,
-            facts: loaded.facts.clone(),
-            measures: loaded.measures.clone(),
+            facts,
+            measures,
             correction: loaded.correction.clone(),
             settings: Arc::new(Settings::of(&loaded.script)),
             lines: loaded.script.lines.clone(),
@@ -135,8 +139,8 @@ impl Model {
         read.is_some_and(|read| read.gaps_wait) && !self.measures.is_measured_apart()
     }
 
-    /// It follows a hand, and only what its picture needs was counted of it: what is checked of it, its
-    /// measures and its gaps wait for the hand to rest.
+    /// Only what its picture needs was counted of it: what is checked of it, its measures and its gaps come
+    /// once nothing moves.
     pub fn waits_for_facts(&self) -> bool {
         let read = self.read.as_ref();
         read.is_some_and(|read| read.judging.is_some() && Arc::ptr_eq(&read.facts, &self.facts))

@@ -61,7 +61,8 @@ Only the window does so.
 A model whose settings are under a hand is lit from one direction of four, or of eight when it is very large,
 the exact ones among them, until the hand rests, and until the model of the last value is there. While the others are
 drawn, the picture is not: the light that is seen is the same until they are all there. Its textures are those of the model before, on the card too, when their files
-did not change.
+did not change, or the files that hold them. What is checked and measured of the model that is looked at never
+stands before its picture: it is judged once nothing moves, and given up when another one is shown.
 A picture draws the pieces of one mesh and one material together too, and leaves out those that the camera
 does not see: it asks no more of the card for what is beside it or behind it. A piece with a texture or
 layers of its own is drawn alone, and so is what is seen through, the farthest first.

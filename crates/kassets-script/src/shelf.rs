@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::iter;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -486,6 +487,7 @@ impl Shelf {
         let file = Rc::new(FileModel {
             model,
             path: Arc::from(path),
+            files: iter::once(path.to_owned()).chain(sources.files).collect(),
             stem: stem.to_string_lossy().into_owned(),
         });
         let (part, holder) = part_of_file(bench, &file, &name, calls)?;

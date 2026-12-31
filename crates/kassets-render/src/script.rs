@@ -26,7 +26,7 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{
-    Again, Asked, Chosen, Files, Inscribed, Instead, Lines, Made, PlacesText, Remembered,
+    Again, Asked, Chosen, Files, Inscribed, Inside, Instead, Lines, Made, PlacesText, Remembered,
     ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet, Untried, inscribe, model,
     model_after,
 };
@@ -225,6 +225,9 @@ pub(crate) struct Given {
     pub signs: Signs,
     /// What its script asks of one picture. None when it asks none.
     pub picture: Option<layout::Asked>,
+    /// See [`Made::mesh_numbers`] and [`Made::inside`]. Both empty for a file.
+    pub numbers: Vec<String>,
+    pub inside: Vec<Option<Inside>>,
 }
 
 /// A model that was made to be written in a file.
@@ -338,6 +341,8 @@ impl Scripts {
                 standalone: false,
                 signs: Signs::new(),
                 picture: None,
+                numbers: Vec::new(),
+                inside: Vec::new(),
             });
             return Some(given.map_err(Unread::File));
         }
@@ -378,6 +383,8 @@ impl Scripts {
             standalone: made.standalone,
             signs: made.signs,
             picture: made.picture,
+            numbers: made.mesh_numbers,
+            inside: made.inside,
         });
         Some(given.map_err(Unread::Script))
     }

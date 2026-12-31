@@ -27,7 +27,7 @@ use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, io, mem, thread};
 
@@ -35,6 +35,7 @@ use kassets_core::by_hand::is_by_hand;
 use kassets_core::changes::{Given as Value, Places};
 use kassets_core::facts::Facts;
 use kassets_core::limits::{Kind, Measures};
+use kassets_core::model::TextureSource;
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::{self, LeftOut, Modules};
 use kassets_core::scripts::{is_luau, is_script};
@@ -47,7 +48,7 @@ use crate::decoded::Decoded;
 use crate::freed;
 use crate::packed::Packed;
 use crate::pixels::Pixels;
-use crate::prepared::Shape;
+use crate::prepared::{Already, Shape};
 use crate::script::{Given, How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
 use crate::{Prepared, Scripted, Scripts, Unread, With, with_signs_shown};
@@ -85,22 +86,52 @@ pub struct Ready {
     pub correction: Option<Correction>,
     pub script: Scripted,
     /// What its zones are put on, away from who draws. Without its textures, whose pictures are in what is
-    /// prepared.
+    /// prepared, but for one that is judged after: what is judged reads them.
     pub model: Arc<Model>,
     /// Where the time of the reading went, after that of its script.
     pub spent: Spent,
     /// The project asks how far its pieces are from each other, and that was left to whoever shows it:
-    /// it may take seconds, and a hand that moves a setting does not wait for it.
+    /// it may take seconds, and its picture does not wait for it.
     pub gaps_wait: bool,
-    /// What is judged of a model that follows a hand, which waits for it to rest: its facts once
-    /// [checked](Facts::check), and its measures, with its gaps when the project asks. Whoever shows it
-    /// asks, and the answer is that of a model read at rest. None is given once the argument says it is
-    /// not wanted any more. None when its facts and measures are whole.
-    pub judging: Option<Box<Judging>>,
+    /// What is judged of a model that is looked at, which comes after its picture, once nothing moves.
+    /// None when its facts and measures are whole.
+    pub judging: Option<Judging>,
 }
 
-/// See [`Ready::judging`].
-pub type Judging = dyn Fn(&dyn Fn() -> bool) -> Option<(Facts, Measures)> + Send + Sync;
+/// The facts of a model once [checked](Facts::check), and its measures, with its gaps when the project
+/// asks. They are found by whoever shows it, once: a model that comes back has them.
+pub struct Judging {
+    judged: OnceLock<Judged>,
+    judge: Box<Judge>,
+}
+
+/// What was judged of a model.
+pub type Judged = (Arc<Facts>, Arc<Measures>);
+
+/// None once the argument says that it is not wanted any more.
+type Judge = dyn Fn(&dyn Fn() -> bool) -> Option<(Facts, Measures)> + Send + Sync;
+
+impl Judging {
+    /// It may take seconds: away from the window. None once `still_wanted` says no.
+    pub fn judge(&self, still_wanted: &dyn Fn() -> bool) -> Option<Judged> {
+        if let Some(judged) = self.judged.get() {
+            return Some(judged.clone());
+        }
+        let (facts, measures) = (self.judge)(still_wanted)?;
+        let judged = (Arc::new(facts), Arc::new(measures));
+        Some(self.judged.get_or_init(|| judged).clone())
+    }
+}
+
+impl Ready {
+    /// Its facts and its measures, whole. None as long as they are to be judged.
+    pub fn judged(&self) -> Option<Judged> {
+        match &self.judging {
+            Some(judging) => judging.judged.get().cloned(),
+            None => Some((self.facts.clone(), self.measures.clone())),
+        }
+    }
+}
 
 /// Where the time of a reading goes once its script has given its model: see [`Scripted::took`] for
 /// that of the script.
@@ -110,12 +141,13 @@ pub struct Spent {
     pub meshes: Duration,
     /// The pictures read and decoded, those that were not already.
     pub pictures: Duration,
-    /// Only what is counted, for a model that follows a hand: what is checked waits for it to rest.
+    /// With its box. Only what is counted, for a model that is looked at: what is checked comes after its
+    /// picture.
     pub facts: Duration,
-    /// What the limits ask of it beside its facts. Nothing for a model that follows a hand.
+    /// What the limits ask of it beside its facts. Nothing for a model that is looked at.
     pub measures: Duration,
-    /// How far its pieces are from each other, when the project asks. Nothing for a model that
-    /// follows a hand.
+    /// How far its pieces are from each other, when the project asks. Nothing for a model that is looked
+    /// at.
     pub gaps: Duration,
 }
 
@@ -233,8 +265,8 @@ type Read = dyn Fn(
 struct Asked {
     /// The project asks how far its pieces are from each other.
     apart: bool,
-    /// A hand moves it.
-    is_held: bool,
+    /// Its picture comes first: what is only judged of it is left to [`Ready::judging`].
+    waits: bool,
     /// The shapes of what is broken of it are kept, for [`Loader::shatter`].
     breaks: bool,
 }
@@ -314,8 +346,6 @@ struct Ask {
     with: With,
     /// Something changed on the disk, maybe not for this model.
     is_again: bool,
-    /// A hand moves a setting, or it is played: what is only judged of the model waits.
-    is_held: bool,
 }
 
 /// What makes two readings the same.
@@ -509,7 +539,6 @@ impl Loader {
             path: path.to_owned(),
             with: with.clone(),
             is_again: false,
-            is_held: true,
         };
         let mut state = self.shared.lock();
         state.asked += 1;
@@ -562,7 +591,6 @@ impl Loader {
             path: path.to_owned(),
             with: with.clone(),
             is_again,
-            is_held: false,
         };
         let mut state = self.shared.lock();
         state.asked += 1;
@@ -670,7 +698,7 @@ fn read(
 ) -> Option<Result<Ready, Unread>> {
     let Asked {
         apart,
-        is_held,
+        waits,
         breaks,
     } = asked;
     let how = How {
@@ -679,6 +707,7 @@ fn read(
         is_stopped,
         breaks,
     };
+    let began = SystemTime::now();
     let read = scripts.read(folder, path, limits, how, sources, still_wanted)?;
     let Given {
         mut reading,
@@ -686,6 +715,8 @@ fn read(
         script,
         signs,
         picture,
+        numbers,
+        inside,
         ..
     } = match read {
         Ok(given) => given,
@@ -705,14 +736,13 @@ fn read(
         let now = Instant::now();
         now - mem::replace(&mut start, now)
     };
-    // What is only judged of a model that follows a hand is not on the way to its picture: it waits
-    // for the hand to rest.
-    let waits = is_held && is_script(path);
-    let facts = match (is_script(path), waits) {
-        (true, true) => Facts::counted_of_script(path, &reading.model, folder, &script.made_of),
-        (true, false) => Facts::of_script(path, &reading, folder, &script.made_of),
-        (false, _) => Facts::of(path, &reading, folder),
-    };
+    let boxes = decoded.boxes(&reading.model, &numbers);
+    let made_of = is_script(path).then_some(&*script.made_of);
+    let mut facts = Facts::counted(path, &reading.model, folder, made_of, &boxes);
+    // What is only judged of a model that is looked at is not on the way to its picture.
+    if !waits && let Ok(facts) = &mut facts {
+        facts.check(&reading.model, reading.findings.clone(), folder);
+    }
     let mut spent = Spent {
         facts: lap(),
         ..Spent::default()
@@ -720,7 +750,13 @@ fn read(
     Some(facts.map_err(Unread::File).map(|facts| {
         let shown = (picture, &signs);
         let (prepared, pictures) = with_signs_shown(&mut reading.model, shown, limits, |model| {
-            Prepared::after(&textures, model, limits, decoded)
+            let already = Already {
+                bounds: boxes.model,
+                numbers: &numbers,
+                inside: &inside,
+                began,
+            };
+            Prepared::after(&textures, model, already, limits, decoded)
         });
         spent.meshes = lap().saturating_sub(pictures);
         spent.pictures = pictures;
@@ -752,7 +788,10 @@ fn read(
                 }
                 still_wanted().then_some((facts, measures))
             };
-            Box::new(judging) as Box<Judging>
+            Judging {
+                judged: OnceLock::new(),
+                judge: Box::new(judging),
+            }
         });
         Ready {
             prepared,
@@ -840,7 +879,8 @@ impl Shared {
             };
             let asked = Asked {
                 apart: key.apart,
-                is_held: ask.is_held,
+                // One that is only beside it is not judged by whoever shows it.
+                waits: self.who == Who::Looked,
                 breaks: false,
             };
             loop {
@@ -943,7 +983,7 @@ impl Shared {
             }
         });
         Loaded(Arc::new(Held {
-            memory: ready.prepared.lasting() + geometry(&ready.model),
+            memory: ready.prepared.lasting() + held_by(&ready.model),
             ready: Some((ready, made_of)),
             freed: self.freed.clone(),
             from: (key.clone(), path.to_owned()),
@@ -1320,8 +1360,8 @@ fn held(seen: &VecDeque<(Key, Loaded)>) -> u64 {
     held
 }
 
-/// The bytes of the geometry of a model.
-fn geometry(model: &Model) -> u64 {
+/// The bytes of the geometry of a model, and of the pictures inside it, which stay for what is judged.
+fn held_by(model: &Model) -> u64 {
     let surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
     let bytes = surfaces.map(|it| {
         let uvs = it.uv_sets.iter().map(|uvs| size_of_val(&**uvs));
@@ -1332,7 +1372,11 @@ fn geometry(model: &Model) -> u64 {
             + size_of_val(&*it.colours)
             + size_of_val(&*it.triangles)
     });
-    bytes.sum::<usize>() as u64
+    let pictures = model.textures.iter().map(|it| match &it.source {
+        TextureSource::Embedded(bytes) => bytes.len(),
+        TextureSource::File(_) | TextureSource::Missing(_) => 0,
+    });
+    (bytes.sum::<usize>() + pictures.sum::<usize>()) as u64
 }
 
 impl Prepared {

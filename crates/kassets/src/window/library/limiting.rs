@@ -308,16 +308,16 @@ impl Library {
     /// A model was read.
     pub(super) fn knows_model(&mut self, path: &Path, name: SharedString, loaded: &Loaded) {
         self.scaling.knows(path, loaded);
-        // What a hand moved is kept once it is judged.
-        if loaded.judging.is_some() {
+        // It is kept once it is judged.
+        let Some((facts, measures)) = loaded.judged() else {
             return;
-        }
+        };
         self.limiting.keep(Known {
             path: path.to_owned(),
             name,
-            weight: weight(&loaded.facts),
-            facts: loaded.facts.clone(),
-            measures: loaded.measures.clone(),
+            weight: weight(&facts),
+            facts,
+            measures,
         });
     }
 

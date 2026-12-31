@@ -1,6 +1,7 @@
 //! No time decides of a result: the reader stops at each model until the test lets it go. The
 //! delays are only there for a test that fails to end.
 
+mod again;
 mod large;
 
 use std::collections::HashMap;
@@ -543,7 +544,6 @@ fn a_model_that_nobody_holds_is_freed_by_another_thread() {
         path: home.path().to_owned(),
         with: With::default(),
         is_again: false,
-        is_held: false,
     });
     let loaded = Loaded(Arc::new(Held {
         ready: Some((ready(&folder, "chair", 0), made_of)),
@@ -627,7 +627,9 @@ fn a_model_is_read_again_when_its_correction_changes() {
     kept("[scale]\n\"./\" = 0\n");
     let damaged = read();
     assert_eq!(height(&damaged), height(&as_said));
-    let mut findings = damaged.facts.findings.iter();
+    let judging = damaged.judging.as_ref().expect("its picture comes first");
+    let (facts, _) = judging.judge(&|| true).expect("it is wanted");
+    let mut findings = facts.findings.iter();
     assert!(findings.any(|finding| finding.kind == FindingKind::NotCorrected));
 }
 
@@ -654,11 +656,8 @@ const STOOL: &str = r#"{
     "buffers": [{ "byteLength": 104, "uri": "stool.bin" }]
 }"#;
 
-/// The model read by a loader, with a picture of this side.
-fn stool(home: &Path, side: u32) -> Loaded {
-    let pixel = |x: u32, y: u32| image::Rgb([(x % 256) as u8, (y % 256) as u8, 60]);
-    let picture = image::RgbImage::from_fn(side, side, pixel);
-    picture.save(home.join("wood.png")).unwrap();
+/// The corners of the square, their coordinates and its triangles.
+fn square() -> Vec<u8> {
     let corners = [
         0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0,
     ];
@@ -670,7 +669,15 @@ fn stool(home: &Path, side: u32) -> Loaded {
             .iter()
             .flat_map(|at| at.to_le_bytes()),
     );
-    fs::write(home.join("stool.bin"), bytes).unwrap();
+    bytes
+}
+
+/// The model read by a loader, with a picture of this side.
+fn stool(home: &Path, side: u32) -> Loaded {
+    let pixel = |x: u32, y: u32| image::Rgb([(x % 256) as u8, (y % 256) as u8, 60]);
+    let picture = image::RgbImage::from_fn(side, side, pixel);
+    picture.save(home.join("wood.png")).unwrap();
+    fs::write(home.join("stool.bin"), square()).unwrap();
     fs::write(home.join("stool.gltf"), STOOL).unwrap();
     let folder = Folder::open(home).unwrap();
     let (wake, woken) = mpsc::channel();
@@ -807,11 +814,16 @@ fn a_model_is_measured_apart_once_its_project_asks() {
     let own = ModelLimits::default();
 
     kept("[limits]\nparts = 100\n");
+    let has_apart = |loaded: &Loaded| {
+        let judging = loaded.judging.as_ref().expect("its picture comes first");
+        let (facts, measures) = judging.judge(&|| true).expect("it is wanted");
+        has(&own, &facts, &measures).contains_key(&Kind::Apart)
+    };
     let first = read();
-    assert!(!has(&own, &first.facts, &first.measures).contains_key(&Kind::Apart));
+    assert!(!has_apart(&first));
     // A line for a category is enough: the category of the model is not asked.
     kept("[limits.categories.\"Lamps\"]\napart = 0.002\n");
     let second = read();
     assert!(!Arc::ptr_eq(&second.0, &first.0));
-    assert!(has(&own, &second.facts, &second.measures).contains_key(&Kind::Apart));
+    assert!(has_apart(&second));
 }

@@ -65,6 +65,7 @@ pub fn model(
         file_ranks: HashMap::new(),
         file_meshes: HashMap::new(),
         pictures_of_files: HashMap::new(),
+        inside: Vec::new(),
         names: HashMap::new(),
         leads: Vec::new(),
         noted: Vec::new(),
@@ -112,12 +113,14 @@ pub fn model(
             .zip(assembly.matters_at)
             .collect(),
         numbers,
+        assembly.inside,
     ))
 }
 
 /// A model, what led to each part, what is noted of each, where each stands, the numbers for the engine,
 /// the images laid with `:sign`, by their materials, what is noted of each material, the matters of the
-/// parts, each with the script and the line that said it first, and the [number](Mesh::number) of each mesh.
+/// parts, each with the script and the line that said it first, the [number](Mesh::number) of each mesh, and
+/// [where the textures inside a file come from](crate::Made::inside).
 pub type Assembled = (
     Model,
     Vec<Lead>,
@@ -128,7 +131,18 @@ pub type Assembled = (
     Vec<NotedLook>,
     Vec<(Matter, Option<(usize, u32)>)>,
     Vec<String>,
+    Vec<Option<Inside>>,
 );
+
+/// Where a picture that is inside a file that is placed comes from.
+#[derive(Clone, Debug)]
+pub struct Inside {
+    /// The real paths of all that the file was read from, itself first. As long as none of them changes, the
+    /// picture is the same.
+    pub files: Arc<[PathBuf]>,
+    /// The place of its texture in that file.
+    pub at: usize,
+}
 
 /// What is said of a material, and that the model does not hold.
 #[derive(Clone, Default)]
@@ -174,6 +188,9 @@ struct Assembly<'a> {
     /// The meshes of the files, and whether they are mirrored: several nodes of a file may share one.
     file_meshes: HashMap<(*const FileModel, usize, bool), usize>,
     pictures_of_files: HashMap<(*const FileModel, usize), usize>,
+    /// Where the textures that are inside a file come from, by their places: those after the last one of
+    /// them are not there.
+    inside: Vec<Option<Inside>>,
     /// How many materials have each name: those of a file may have the name of another.
     names: HashMap<String, usize>,
     leads: Vec<Lead>,
@@ -847,7 +864,15 @@ impl Assembly<'_> {
             return known;
         }
         let index = self.model.textures.len();
-        self.model.textures.push(file.model.textures[at].clone());
+        let texture = file.model.textures[at].clone();
+        if matches!(texture.source, TextureSource::Embedded(_)) {
+            self.inside.resize(index, None);
+            self.inside.push(Some(Inside {
+                files: Arc::clone(&file.files),
+                at,
+            }));
+        }
+        self.model.textures.push(texture);
         self.pictures_of_files.insert(key, index);
         index
     }

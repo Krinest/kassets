@@ -472,9 +472,11 @@ control that its limits allow. Nothing chosen is the whole model: they are in si
   the hand is on the control. They step back at the end, only if the model left the picture. The exact light and
   the layers on the edges and in the hollows come once the hand rests; nothing else moves then. So does what is
   checked and measured of the model, and how far each piece is from the others, when [the project asks
-  it](kassets-toml.md#pieces-that-touch-nothing): until then, the line of what there is to know stays in its place
-  and says `Things to know once the hand rests`, the limits say `once the hand rests`, and no number nor part is
-  marked by what was judged of the model before. Its size, its parts and its numbers are counted at once.
+  it](kassets-toml.md#pieces-that-touch-nothing), as for a model that is opened and for each text that is typed:
+  its picture comes first, and it is judged once nothing moves. Until then, the line of what there is to know
+  stays in its place and says `Things to know once the hand rests`, the limits say `once the hand rests`, and no
+  number nor part is marked by what was judged of the model before. Its size, its parts and its numbers are
+  counted at once.
 - **A hand on the setting of a [movement](#the-movements) runs no script** while its value is between the two ends
   of that movement and the movement is noted: the model takes the moment of that value, from the places that were
   noted, at each image. Of several movements along one setting, the first whose ends hold the value is taken. The
@@ -2219,8 +2221,8 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
   first picture, and where that time went: the script and its shapes, what is prepared for the card, what is
   judged of the model, and the sending. One that was made before says 0 for what it did not make again. Only
   the name of the script is said, never its folder: the line can be sent as it is with an issue. What is
-  checked of a model, its measures and its gaps are not on the way to its picture and wait for the hand to
-  rest: they are not in the line. `facts` is only what is counted of it for the panel, and `measures` and
+  checked of a model, its measures and its gaps are not on the way to its picture and come once nothing
+  moves: they are not in the line. `facts` is only what is counted of it for the panel, and `measures` and
   `gaps` say 0.
 - `moment: door.kasset: places 0.01, light 1.20, picture 0.40, in all 1.61 ms`: each image of a
   [movement](movements.md#a-moment-without-the-script) that is played without its script, on the processor: the

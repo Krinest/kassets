@@ -475,9 +475,7 @@ impl Model {
     /// The box around what a part shows, in the space of the model, without the parts under it.
     pub fn part_bounds(&self, part: usize) -> Option<Bounds> {
         let part = &self.parts[part];
-        let mesh = &self.meshes[part.mesh?];
-        let points = mesh.corners();
-        Bounds::around(points.map(|p| part.world.transform_point3(p)))
+        self.meshes[part.mesh?].bounds_at(&part.world)
     }
 
     /// The box around the whole model. None when it shows nothing.
@@ -538,6 +536,11 @@ impl Mesh {
     /// The box around what it shows, in its own space.
     pub fn bounds(&self) -> Option<Bounds> {
         Bounds::around(self.corners())
+    }
+
+    /// The same where a part puts it, in the space of the model.
+    pub(crate) fn bounds_at(&self, world: &Mat4) -> Option<Bounds> {
+        Bounds::around(self.corners().map(|p| world.transform_point3(p)))
     }
 
     /// By the triangles: a file may keep the vertices of several meshes in one list.
