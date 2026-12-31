@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use gpui_design_system::{Toast, toast};
 use gpui_kit::{Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString};
-use kassets_core::by_hand::carrying::{Load, Taken};
+use kassets_core::by_hand::carrying::{Load, Taken, around};
 use kassets_core::by_hand::lining::{Line, Near};
 use kassets_core::by_hand::sliding::{Slide, Trees, Under};
 use kassets_core::by_hand::standing::{Placer, Puts};
@@ -21,7 +21,7 @@ use kassets_script::Fixed;
 
 use super::super::{ModelView, moment};
 use super::beside::{Along, bounds_of};
-use super::{Stood, does, name_of, stood, turn_said, turned, with_piece};
+use super::{Stood, does, name_of, stood, turn_said, with_piece};
 use crate::window::choice::How;
 use crate::window::controls::STILL;
 use crate::window::parts::last_step;
@@ -116,7 +116,7 @@ impl Held {
                     return;
                 };
                 let turn = (turn / RING).round() * RING;
-                self.now.1 = turned(if *is_mirrored { -turn } else { turn });
+                self.now.1 = around(if *is_mirrored { -turn } else { turn });
                 if let Some(load) = &self.load {
                     self.now.0 = load.turned(self.now.1);
                 }
@@ -718,7 +718,7 @@ impl ModelView {
             "delete" => self.take_chosen_away(cx),
             "r" => {
                 let by = if held.alt { -TURN } else { TURN };
-                let to = (None, Some(turned(turn + by)));
+                let to = (None, Some(around(turn + by)));
                 self.place_piece((part, &piece), to, (event.is_held, false), cx);
             }
             _ => {

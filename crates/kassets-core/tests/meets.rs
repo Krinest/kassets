@@ -709,6 +709,45 @@ fn the_way_of_a_part_goes_from_its_start_to_its_end() {
 }
 
 #[test]
+fn the_way_of_a_part_is_that_of_what_a_hand_left_in_it() {
+    // A gate that a hand moved and turned. Its leaf holds a bell, which the hand moved in it, and a flag, which
+    // it took away.
+    let mut gate = model(vec![("leaf", vec![around(0.5)], Mat4::IDENTITY)]);
+    let [root, leaf] = holding(0, "gate", "leaf", Mat4::IDENTITY);
+    let held = |name: &str, x: f32| Part {
+        parent: Some(1),
+        ..part(name, 0, at(x, 0.0, 0.0))
+    };
+    gate.parts = vec![root, leaf, held("bell", 3.0), held("flag", 9.0)];
+    let there = at(0.0, 0.0, 5.0) * Mat4::from_rotation_y(FRAC_PI_4);
+    let put = |part: usize, local: Mat4, world: Mat4| standing::Put { part, local, world };
+    let bell = at(1.0, 0.0, 0.0);
+    let by_hand = Puts {
+        moved: vec![
+            put(0, there, there),
+            put(1, Mat4::IDENTITY, there),
+            put(2, bell, there * bell),
+        ],
+        gone: vec![3],
+    };
+    let ends = [Vec3::ZERO, Vec3::X * 2.0];
+    let moves = slid(gate.parts.clone(), 1, ends, vec![Vec3::ONE]);
+    let moved = itself(&moves);
+    let boxes = moved.sweeps(&gate, &by_hand, ("slide", 1), 2).unwrap();
+    for (step, corners) in boxes.iter().enumerate() {
+        // As the moment that is shown has it.
+        let puts = moved.puts(&gate, &by_hand, "slide", step as f32 / 2.0);
+        let puts = puts.unwrap().moved;
+        let leaf = puts.iter().find(|put| put.part == 1).unwrap().world;
+        // From its own side to the far one of the bell.
+        for (corner, own) in [(0, Vec3::splat(-0.5)), (7, Vec3::new(1.5, 0.5, 0.5))] {
+            let (found, expected) = (corners[corner], leaf.transform_point3(own));
+            assert!(found.distance(expected) < 1e-4, "{found}, not {expected}");
+        }
+    }
+}
+
+#[test]
 fn what_is_meant_for_nothing_is_left_to_the_check() {
     let reading = Reading {
         model: model(vec![

@@ -11,6 +11,7 @@ use gpui_kit::{
     App, Context, Div, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
+use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::standing::Placer;
 use kassets_core::by_hand::writing::to_millimetre;
 use kassets_core::by_hand::{Does, Piece};
@@ -20,7 +21,11 @@ use super::super::ModelView;
 use super::super::script::{NOT_SAVED, Save};
 use super::super::sections::{Drawn, Section};
 use super::super::setting::SIDE;
+<<<<<<< ours
 use super::{ByHand, Stood, name_of, stood, turned};
+=======
+use super::{ByHand, Stood, does, name_of, stood};
+>>>>>>> theirs
 use crate::window::parts::last_step;
 use crate::window::said::MOST_LINES;
 
@@ -281,7 +286,7 @@ impl ModelView {
         self.by_hand.stepped = matches!(to, NumberChange::Changing(_)).then_some(axis);
         let to = to.value();
         let to = match axis {
-            Axis::Turn => (None, Some(turned(to))),
+            Axis::Turn => (None, Some(around(to))),
             _ => {
                 at[axis as usize] = to;
                 (Some(to_millimetre(at)), None)

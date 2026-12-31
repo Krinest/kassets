@@ -4,7 +4,7 @@
 //! again stops it.
 //!
 //! The movements of the models that are placed are noted from their scripts alone, once for a reading. Until
-//! they are known, what is known already is said.
+//! they are known, what is known already is said, and when that is nothing, that they are awaited.
 
 use std::collections::{HashMap, HashSet};
 use std::iter;
@@ -26,20 +26,25 @@ use kassets_core::by_hand::{Does, Piece};
 use kassets_core::changes::{Looks, Tint};
 use kassets_core::engine::{Moves, Moving};
 use kassets_core::meets::{Looked, Moved, OnTheWay, Put, once_put};
-use kassets_core::motions::Noted;
+use kassets_core::motions::{Motion, Noted};
 use kassets_core::{Finding, FindingKind};
 use kassets_render::{Loaded, Noting, Scripts};
 use kassets_script::Stop;
 
 use super::super::{ModelView, moment};
 use super::name_of;
-use super::swept::Swept;
+use super::swept::{Swept, Ways, ways_of};
 use crate::script::Script;
 use crate::tries::{LONGEST, OfPlacedModels};
+use crate::window::parts::last_step;
 use crate::window::said::floating;
 
 /// How long nothing changes before the pieces are looked at: a key that is held down goes on.
 const REST: Duration = Duration::from_millis(100);
+
+/// How long nothing is said before the movements that are not known yet are.
+const QUIET: Duration = Duration::from_secs(1);
+const AWAITED: &str = "The movements around it are still being looked at.";
 
 /// The most that the line takes of the width.
 const WIDTH: f32 = 560.0;
@@ -65,15 +70,21 @@ pub struct Met {
     /// The model that is looked at, by the number of its reading: it keeps what the next look needs.
     looked: Option<(u64, Kept)>,
     looking: Option<Looking>,
+    /// The last pieces that could not be put on the model: they are not tried again.
+    not_put: Option<Of>,
     found: Option<Found>,
     /// The movements of the models that are placed, by the number of the reading.
     placed: Option<(u64, PlacedMoves)>,
     seen: Option<Seen>,
+    quiet: Option<Quiet>,
     /// The way of what the line speaks of.
     pub(super) swept: Swept,
     worn: Option<Worn>,
     /// What the line says, still read while it goes away.
     line: Option<Line>,
+    /// How many times the pieces were put on the model to be looked at.
+    #[cfg(test)]
+    tries: usize,
 }
 
 impl Met {
@@ -95,12 +106,24 @@ struct Worn {
 }
 
 /// What a look is about.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Of {
     read: u64,
     pieces: Arc<[Piece]>,
-    /// How many of the movements were known. They only come.
+    /// How many of the movements were noted, or refused. They only come.
     known: usize,
+}
+
+impl PartialEq for Of {
+    fn eq(&self, other: &Self) -> bool {
+        let is_same = (self.read, self.known) == (other.read, other.known);
+        is_same && are_same(&self.pieces, &other.pieces)
+    }
+}
+
+/// It is asked at each image, nearly always of one list: its pieces are then not gone through.
+fn are_same(one: &Arc<[Piece]>, other: &Arc<[Piece]>) -> bool {
+    Arc::ptr_eq(one, other) || one == other
 }
 
 /// A look on its way. Dropped, it stops.
@@ -119,29 +142,64 @@ impl Drop for Looking {
 pub(super) struct Found {
     of: Of,
     findings: Vec<Finding>,
-    pub(super) moves: Arc<OfMoves>,
+    pub(super) ways: Ways,
+    moves: Arc<OfMoves>,
 }
 
-impl Found {
-    /// The pieces that it was found with.
-    pub(super) fn pieces(&self) -> &Arc<[Piece]> {
-        &self.of.pieces
-    }
+/// Nothing is said, and movements are not known yet.
+struct Quiet {
+    is_long: bool,
+    _timer: Task<()>,
 }
+
+/// The movements of a model that were noted.
+type AllNoted = Vec<(Motion, Arc<Noted>)>;
 
 /// All that moves in a model, as far as it is known.
-pub(super) struct OfMoves {
+struct OfMoves {
     own: Option<Moves>,
     has_unknown: bool,
     placed: Arc<OfPlacedModels>,
-    /// Why those of the models that are placed could not be asked for.
-    refused: Option<String>,
+    /// Those that are not looked at, and why: a sentence for each.
+    left_out: Vec<String>,
 }
 
 impl OfMoves {
     /// Without what is `gone`: the parts that a hand took away, in their order.
-    pub(super) fn all(&self, gone: &[usize]) -> Vec<Moved<'_>> {
+    fn all(&self, gone: &[usize]) -> Vec<Moved<'_>> {
         self.placed.moved(self.own.as_ref(), self.has_unknown, gone)
+    }
+
+    /// Adds those of the model itself, as they are with these pieces. It copies the parts of the model: it is
+    /// for the background.
+    fn add_own(
+        &mut self,
+        noted: AllNoted,
+        (placer, read): (&Placer, &Loaded),
+        (pieces, puts): (&[Piece], &Puts),
+    ) {
+        if noted.is_empty() {
+            return;
+        }
+        let movements = noted.into_iter().map(|(motion, noted)| Moving {
+            name: motion.name,
+            seconds: motion.seconds,
+            noted: Noted::clone(&noted),
+        });
+        let mut own = Moves {
+            rest: read.model.parts.clone(),
+            movements: movements.collect(),
+        };
+        let has_at = |piece: &&Piece| match &piece.does {
+            Does::Moves(moved) => moved.at.is_some(),
+            Does::Adds(added) => added.at.is_some(),
+            Does::TakesAway => false,
+        };
+        let fixed = pieces.iter().filter(has_at);
+        let fixed = fixed.filter_map(|piece| Some(placer.at(&piece.key, &[])?.0));
+        let fixed: HashSet<usize> = fixed.collect();
+        once_put(&mut own, puts, &fixed);
+        self.own = Some(own);
     }
 }
 
@@ -168,8 +226,9 @@ impl Drop for Coming {
 
 /// A movement that is played up to the moment when a piece is in its way, and that stays there.
 struct Seen {
-    /// The number of the reading that it is of.
+    /// The number of the reading that it is of, and the pieces that were there.
     read: u64,
+    pieces: Arc<[Piece]>,
     way: OnTheWay,
     moves: Arc<OfMoves>,
     since: Instant,
@@ -198,8 +257,27 @@ struct Line {
     how: SharedString,
     /// What makes it right: a piece, and the word of its table.
     right: Option<(String, String)>,
+    /// The words of its button.
+    is_right: SharedString,
     /// It is of a movement, that can be seen.
     has_way: bool,
+    /// Nothing is to be mended.
+    is_quiet: bool,
+}
+
+/// What the line is about.
+pub(super) struct Worst {
+    pub(super) finding: Finding,
+    /// Whether several pieces are chosen, and how many of them touch nothing, of how many: when that is more
+    /// than what the finding says.
+    is_of_several: bool,
+    hanging: Option<(usize, usize)>,
+    /// How many more there are, that none of this says.
+    others: usize,
+}
+
+fn on_the_way(finding: &Finding) -> Option<&OnTheWay> {
+    finding.meeting.as_ref()?.on_the_way.as_ref()
 }
 
 /// The worst first.
@@ -267,10 +345,8 @@ fn judged(
         return Some(Vec::new());
     }
     let mut found = moves.placed.found(&read.model, &puts.gone);
-    found.extend(moves.refused.as_ref().map(|why| {
-        let what = format!("the movements of the models that are placed are not looked at: {why}");
-        Finding::new(FindingKind::NotTried, "", what)
-    }));
+    let left_out = moves.left_out.iter();
+    found.extend(left_out.map(|what| Finding::new(FindingKind::NotTried, "", what.as_str())));
     let of_text = (&*read.facts, &put[..]);
     found.extend(looked.look(puts, of_text, &moves.all(&puts.gone), wanted)?);
     Some(found)
@@ -286,27 +362,91 @@ impl ModelView {
             return;
         }
         if self.is_piece_held() || self.is_setting_moved() {
-            self.by_hand.met.looking = None;
-            self.by_hand.met.seen = None;
+            let read = self.shown.as_ref().map(|shown| shown.read_id());
+            let met = &mut self.by_hand.met;
+            met.looking = None;
+            met.seen = None;
+            met.quiet = None;
+            // The scripts that run for a model that is gone do not wait for the hand to stop.
+            if met.placed.as_ref().is_some_and(|(of, _)| Some(*of) != read) {
+                met.placed = None;
+            }
             return;
         }
         self.ask_for_moves(cx);
         let Some(of) = self.to_look_at() else { return };
-        let is_moved = self.moved_by().is_some();
+        self.settle_seen(&of);
         let met = &mut self.by_hand.met;
-        let is_known = met.found.as_ref().is_some_and(|found| found.of == of);
-        if !is_known || is_moved {
-            met.seen = None;
-        }
-        if is_known {
+        if met.found.as_ref().is_some_and(|found| found.of == of) {
             met.looking = None;
-        } else if met.looking.as_ref().is_none_or(|looking| looking.of != of) {
+        } else if met.looking.as_ref().is_none_or(|looking| looking.of != of)
+            && met.not_put.as_ref() != Some(&of)
+        {
             self.look_at_pieces(of, cx);
         }
+        self.settle_quiet(cx);
         if self.is_met_played(moment(cx).now) {
             // The last image has the exact light.
             window.request_animation_frame();
         }
+    }
+
+    /// The movement that is seen goes back to rest once a piece is elsewhere, or once the line is about something
+    /// else: nothing would say any more how to close it. It stays while a run is awaited, or failed.
+    fn settle_seen(&mut self, of: &Of) {
+        let Some(seen) = self.by_hand.met.seen.take() else {
+            return;
+        };
+        let worst = self.worst_met();
+        let way = worst.as_ref().and_then(|worst| on_the_way(&worst.finding));
+        let is_there = seen.read == of.read && are_same(&seen.pieces, &of.pieces);
+        if is_there && way == Some(&seen.way) {
+            self.by_hand.met.seen = Some(seen);
+        }
+    }
+
+    /// Notes since when nothing is said though movements are awaited, for the line to say it once it lasts.
+    fn settle_quiet(&mut self, cx: &mut Context<Self>) {
+        if !(self.is_awaiting_moves() && self.met_now().is_empty()) {
+            self.by_hand.met.quiet = None;
+        } else if self.by_hand.met.quiet.is_none() {
+            let timer = cx.spawn(async move |view, cx| {
+                cx.background_executor().timer(QUIET).await;
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| {
+                    if let Some(quiet) = &mut view.by_hand.met.quiet {
+                        quiet.is_long = true;
+                    }
+                    cx.notify();
+                });
+            });
+            self.by_hand.met.quiet = Some(Quiet {
+                is_long: false,
+                _timer: timer,
+            });
+        }
+    }
+
+    /// Whether a movement of the model, or of one that it places, is still to be noted, for a piece that a hand
+    /// placed. Never while a movement is played.
+    fn is_awaiting_moves(&self) -> bool {
+        let there = self.by_hand.there.as_ref();
+        let has_pieces =
+            there.is_some_and(|there| there.iter().any(|it| it.does != Does::TakesAway));
+        let shown = self.shown.as_ref().filter(|_| has_pieces);
+        let shown = shown.and_then(|shown| Some((shown.read_id(), shown.read.as_ref()?)));
+        let Some((id, read)) = shown.filter(|_| self.is_placing() && self.moved_by().is_none())
+        else {
+            return false;
+        };
+        let is_awaited = |motion: &Motion| {
+            let noting = read.noting(&motion.name);
+            matches!(noting, Some(Noting::Waits | Noting::Coming))
+        };
+        let placed = self.by_hand.met.placed.as_ref();
+        let of_placed =
+            placed.is_some_and(|(of, moves)| *of == id && !matches!(moves, PlacedMoves::Known(_)));
+        of_placed || read.script.motions.iter().any(is_awaited)
     }
 
     /// What there is to look at now. None while the places are not known.
@@ -314,7 +454,10 @@ impl ModelView {
         let shown = self.shown.as_ref()?;
         let (id, read) = (shown.read_id(), shown.read.as_ref()?);
         let own = read.script.motions.iter();
-        let own = own.filter(|it| matches!(read.noting(&it.name), Some(Noting::Noted(_))));
+        let own = own.filter(|it| {
+            let noting = read.noting(&it.name);
+            matches!(noting, Some(Noting::Noted(_) | Noting::Refused(_)))
+        });
         let placed = self.placed_moves(id).is_some();
         Some(Of {
             read: id,
@@ -337,11 +480,16 @@ impl ModelView {
         let Some(placer) = self.placer() else { return };
         let read = self.shown.as_ref().and_then(|shown| shown.read.clone());
         let Some(read) = read else { return };
+        #[cfg(test)]
+        {
+            self.by_hand.met.tries += 1;
+        }
         // The script is to run again for them, or a place is refused: what was found before stays.
         let Ok(puts) = placer.put(&of.pieces) else {
+            self.by_hand.met.not_put = Some(of);
             return;
         };
-        let moves = Arc::new(self.moves_of((of.read, &read), &placer, (&*of.pieces, &puts)));
+        let (noted, mut moves) = self.known_moves(of.read, &read);
         let file = self.places_file().map(|file| name_of(&file));
         let known = self.by_hand.met.looked.as_ref();
         let known = known.filter(|(id, _)| *id == of.read);
@@ -350,19 +498,24 @@ impl ModelView {
 
         let wanted = Arc::new(AtomicBool::new(true));
         let (still_wanted, executor) = (wanted.clone(), cx.background_executor().clone());
-        let (pieces, moving) = (of.pieces.clone(), moves.clone());
+        let pieces = of.pieces.clone();
         let look = cx.background_spawn(async move {
             executor.timer(REST).await;
             // One that was stopped may still be on its way out.
             let mut looked = looked.lock().unwrap_or_else(PoisonError::into_inner);
             let looked = looked.get_or_insert_with(|| Looked::new(&read.model));
             let file = file.unwrap_or_default();
+            moves.add_own(noted, (&*placer, &read), (&*pieces, &puts));
             let of_text = (&*pieces, &puts, &*file);
-            judged(looked, (&*placer, &read), of_text, &moving, &still_wanted)
+            let found = judged(looked, (&*placer, &read), of_text, &moves, &still_wanted)?;
+            let ways = ways_of(&found, (&*read.model, &puts), &moves.all(&[]));
+            Some((found, ways, Arc::new(moves)))
         });
         let task = cx.spawn(async move |view, cx| {
             // None once it is not wanted any more.
-            let Some(findings) = look.await else { return };
+            let Some((findings, ways, moves)) = look.await else {
+                return;
+            };
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
                 let met = &mut view.by_hand.met;
@@ -370,6 +523,7 @@ impl ModelView {
                     met.found = Some(Found {
                         of: looking.of.clone(),
                         findings,
+                        ways,
                         moves,
                     });
                     cx.notify();
@@ -383,54 +537,37 @@ impl ModelView {
         });
     }
 
-    /// Those of the model that is shown, which its last run noted, as they are with these pieces, and those of
-    /// what it places.
-    fn moves_of(
-        &self,
-        (id, read): (u64, &Loaded),
-        placer: &Placer,
-        (pieces, puts): (&[Piece], &Puts),
-    ) -> OfMoves {
+    /// The movements of the model that is shown, which its last run noted, then what is known beside them.
+    fn known_moves(&self, id: u64, read: &Loaded) -> (AllNoted, OfMoves) {
         let motions = &read.script.motions;
-        let noted = motions.iter().filter_map(|motion| {
-            let Some(Noting::Noted(noted)) = read.noting(&motion.name) else {
-                return None;
-            };
-            Some(Moving {
-                name: motion.name.clone(),
-                seconds: motion.seconds,
-                noted: Noted::clone(&noted),
-            })
-        });
-        let movements: Vec<Moving> = noted.collect();
-        let (placed, refused) = match self.placed_moves(id) {
-            Some(Ok(placed)) => (Some(placed.clone()), None),
-            Some(Err(why)) => (None, Some(why.clone())),
-            None => (None, None),
-        };
-        let has_unknown = movements.len() < motions.len() || placed.is_none();
-        let own = (!movements.is_empty()).then(|| {
-            let mut own = Moves {
-                rest: read.model.parts.clone(),
-                movements,
-            };
-            let has_at = |piece: &&Piece| match &piece.does {
-                Does::Moves(moved) => moved.at.is_some(),
-                Does::Adds(added) => added.at.is_some(),
-                Does::TakesAway => false,
-            };
-            let fixed = pieces.iter().filter(has_at);
-            let fixed = fixed.filter_map(|piece| Some(placer.at(&piece.key, &[])?.0));
-            let fixed: HashSet<usize> = fixed.collect();
-            once_put(&mut own, puts, &fixed);
-            own
-        });
-        OfMoves {
-            own,
-            has_unknown,
-            placed: placed.unwrap_or_default(),
-            refused,
+        let (mut noted, mut left_out) = (Vec::new(), Vec::new());
+        for motion in motions {
+            match read.noting(&motion.name) {
+                Some(Noting::Noted(it)) => noted.push((motion.clone(), it)),
+                Some(Noting::Refused(why)) => {
+                    let name = &motion.name;
+                    left_out.push(format!("the movement {name} is not looked at: {why}"));
+                }
+                Some(Noting::Waits | Noting::Coming) | None => {}
+            }
         }
+        let placed = match self.placed_moves(id) {
+            Some(Ok(placed)) => Some(placed.clone()),
+            Some(Err(why)) => {
+                left_out.push(format!(
+                    "the movements of the models that are placed are not looked at: {why}"
+                ));
+                None
+            }
+            None => None,
+        };
+        let moves = OfMoves {
+            own: None,
+            has_unknown: noted.len() < motions.len() || placed.is_none(),
+            placed: placed.unwrap_or_default(),
+            left_out,
+        };
+        (noted, moves)
     }
 
     /// Asks once for the movements of the models that are placed, from the first piece that a hand placed.
@@ -528,45 +665,85 @@ impl ModelView {
         }
     }
 
-    /// The finding that the line is about: the worst one of the piece that is chosen, or of all when nothing is
-    /// said of it. With how many there are.
-    pub(super) fn worst_met(&mut self) -> Option<(Finding, usize)> {
+    /// What the line is about: the worst finding of the pieces that are chosen, or of all when nothing is said
+    /// of those.
+    pub(super) fn worst_met(&mut self) -> Option<Worst> {
         self.by_hand.met.found.as_ref()?;
-        let chosen = self.chosen_piece().map(|(_, key)| key);
+        let chosen = self.chosen_to_place();
+        let chosen = chosen.iter().flat_map(|chosen| &chosen.pieces);
+        let chosen: HashSet<&str> = chosen.map(|(_, key)| key.as_str()).collect();
+        let is_chosen = |it: &Finding| {
+            let key = it.object.as_deref();
+            key.is_some_and(|key| chosen.contains(key))
+        };
+        let hangs = |it: &Finding| it.kind == FindingKind::TouchesNothing && is_chosen(it);
         let all = self.met_now();
-        let order = |it: &&&Finding| (it.object.is_none() || it.object != chosen, rank(it.kind));
-        let worst = all.iter().min_by_key(order)?;
-        Some(((*worst).clone(), all.len()))
+        let worst = *all
+            .iter()
+            .min_by_key(|it| (!is_chosen(it), rank(it.kind)))?;
+        let hanging = all.iter().filter(|it| hangs(it)).count();
+        // Of one alone, the finding says it.
+        let of_hanging = usize::from(hangs(worst));
+        let is_of_several = chosen.len() > 1;
+        let is_told = is_of_several && hanging > of_hanging;
+        let said = if is_told { 1 + hanging - of_hanging } else { 1 };
+        Some(Worst {
+            finding: worst.clone(),
+            is_of_several,
+            hanging: is_told.then_some((hanging, chosen.len())),
+            others: all.len() - said,
+        })
     }
 
     fn line_of_met(&mut self) -> Option<Line> {
-        let (finding, count) = self.worst_met()?;
-        let way = finding
-            .meeting
-            .as_ref()
-            .and_then(|it| it.on_the_way.as_ref());
-        let mut how = match (finding.kind, way) {
-            (FindingKind::GoesThrough, _) => "It stays where it was put.".to_owned(),
+        let worst = self.worst_met()?;
+        let finding = worst.finding;
+        let way = on_the_way(&finding);
+        let mut how = Vec::new();
+        match (finding.kind, way) {
+            (FindingKind::GoesThrough, _) => how.push("It stays where it was put.".to_owned()),
             (FindingKind::TouchesNothing, _) => {
-                "Drag it, and it rests on what is under it.".to_owned()
+                how.push("Drag it, and it rests on what is under it.".to_owned());
             }
             (_, Some(way)) => {
                 let script = self.script_of(way.of);
-                format!("The movement is one that {script} declares.")
+                how.push(format!("The movement is one that {script} declares."));
             }
-            _ => String::new(),
-        };
-        if count > 1 {
-            let space = if how.is_empty() { "" } else { " " };
-            how.push_str(&format!("{space}{} more to know.", count - 1));
+            _ => {}
+        }
+        how.extend(worst.hanging.map(|(hanging, all)| match hanging {
+            1 => format!("1 of the {all} that are chosen hangs over nothing."),
+            many if many == all => format!("The {all} that are chosen hang over nothing."),
+            many => format!("{many} of the {all} that are chosen hang over nothing."),
+        }));
+        if worst.others > 0 {
+            how.push(format!("{} more to know.", worst.others));
         }
         let has_way = way.is_some();
+        // Of several that are chosen, it is for one alone.
+        let one = finding.object.as_deref().filter(|_| worst.is_of_several);
+        let is_right = one.map(|key| format!("{} is right so", last_step(key)));
         let word = finding.meeting.map(|meeting| meeting.word);
         Some(Line {
             what: finding.what.into(),
-            how: how.into(),
+            how: how.join(" ").into(),
             right: finding.object.zip(word),
+            is_right: is_right.map_or("It is right so".into(), SharedString::from),
             has_way,
+            is_quiet: false,
+        })
+    }
+
+    /// What is said when nothing else is, once that lasted.
+    fn line_of_wait(&self) -> Option<Line> {
+        let quiet = self.by_hand.met.quiet.as_ref();
+        quiet.filter(|quiet| quiet.is_long).map(|_| Line {
+            what: AWAITED.into(),
+            how: "".into(),
+            right: None,
+            is_right: "".into(),
+            has_way: false,
+            is_quiet: true,
         })
     }
 
@@ -638,12 +815,12 @@ impl ModelView {
         if self.leave_met(cx) {
             return;
         }
-        let finding = self.worst_met().map(|(finding, _)| finding);
-        let meeting = finding.and_then(|it| it.meeting);
+        let meeting = self.worst_met().and_then(|worst| worst.finding.meeting);
         let way = meeting.and_then(|it| it.on_the_way);
+        let pieces = self.by_hand.there.clone();
         let found = self.found_there();
         let found = found.map(|found| (found.of.read, found.moves.clone()));
-        let (Some(way), Some((read, moves))) = (way, found) else {
+        let (Some(way), Some((read, moves)), Some(pieces)) = (way, found, pieces) else {
             return;
         };
         self.stop_playing(cx);
@@ -651,6 +828,7 @@ impl ModelView {
         let at = moment(cx);
         self.by_hand.met.seen = Some(Seen {
             read,
+            pieces,
             way,
             moves,
             since: at.now,
@@ -700,7 +878,9 @@ impl ModelView {
 
     /// `It is right so`: the word goes in the table of the piece, in one step of the history.
     fn mean_met(&mut self, cx: &mut Context<Self>) {
-        if let Some((key, word)) = self.line_of_met().and_then(|line| line.right) {
+        // As the line that was read has it: a look may have ended since.
+        let line = self.by_hand.met.line.as_ref();
+        if let Some((key, word)) = line.and_then(|line| line.right.clone()) {
             self.write_gestures(&[(key, Gesture::Means(word))], None, false, cx);
         }
     }
@@ -712,7 +892,7 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         self.settle_swept(window, cx);
-        let line = self.line_of_met();
+        let line = self.line_of_met().or_else(|| self.line_of_wait());
         let is_there = line.is_some();
         if is_there {
             self.by_hand.met.line = line;
@@ -728,10 +908,15 @@ impl ModelView {
             Button::secondary("met-see", name)
                 .tooltip(what)
                 .disabled(!is_there)
-                .on_click(cx.listener(|view, _, _, cx| view.see_met(cx)))
+                .on_click(cx.listener(|view, event: &ClickEvent, _, cx| {
+                    // The second one of two that are fast would close it at once.
+                    if event.click_count() < 2 {
+                        view.see_met(cx);
+                    }
+                }))
         });
         let right = line.right.is_some().then(|| {
-            Button::secondary("met-right", "It is right so")
+            Button::secondary("met-right", line.is_right.clone())
                 .tooltip("It is not said again. Ctrl Z takes it back")
                 .disabled(!is_there)
                 .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
@@ -762,9 +947,15 @@ impl ModelView {
             .flex()
             .flex_col()
             .child(line.what.clone())
-            .children(how)
-            .test_support();
-        let mark = icon(Icon::Warning).flex_none().size(px(13.0));
+            .children(how);
+        let words = match line.is_quiet {
+            true => words.text_color(colors.mute),
+            false => words,
+        };
+        let mark = (!line.is_quiet).then(|| {
+            let mark = icon(Icon::Warning).flex_none().size(px(13.0));
+            mark.text_color(colors.wait)
+        });
         let card = floating(cx)
             .id("met")
             .role(Role::Status)
@@ -778,8 +969,8 @@ impl ModelView {
             .pr(px(9.0))
             // What is done on it is not done on the picture.
             .occlude()
-            .child(mark.text_color(colors.wait))
-            .child(words)
+            .children(mark)
+            .child(words.test_support())
             .children(see)
             .children(right)
             .test_support();
@@ -813,7 +1004,22 @@ impl ModelView {
         };
         let is_empty = of.pieces.is_empty();
         let has_moves = is_empty || self.placed_moves(of.read).is_some();
-        has_moves && self.found_there().is_some_and(|found| found.of == of)
+        let is_known = has_moves && !self.is_awaiting_moves();
+        is_known && self.found_there().is_some_and(|found| found.of == of)
+    }
+
+    /// How many times the pieces were put on the model to be looked at.
+    #[cfg(test)]
+    pub fn tries_to_look(&self) -> usize {
+        self.by_hand.met.tries
+    }
+
+    /// Whether the movements of a model that is not shown any more are still kept, or awaited.
+    #[cfg(test)]
+    pub fn has_moves_of_before(&self) -> bool {
+        let id = self.shown.as_ref().map(|shown| shown.read_id());
+        let placed = self.by_hand.met.placed.as_ref();
+        placed.is_some_and(|(of, _)| Some(*of) != id)
     }
 
     /// Whether the movements of what the model that is shown places were asked for.

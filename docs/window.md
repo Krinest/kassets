@@ -1417,11 +1417,15 @@ stays where it was put.
 |---|---|---|
 | Play the movement up to the moment that is said | `See it` | Tab to it, Enter |
 | Back at rest | `Back at rest`, in its place | Escape, before it leaves the mode |
-| It is right, and is not said again | `It is right so` | Tab to it, Enter |
+| It is right, and is not said again | `It is right so`, or `crate_4 is right so` when several pieces are chosen | Tab to it, Enter |
 
 - **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, then what
-  could not be looked at. When something is said of the piece that is chosen, the line is about it, whatever the others
-  have. `2 more to know.` says that there are others.
+  could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
+  whatever the others have. `2 more to know.` says that there are others.
+- **Of several that are chosen, those that hang over nothing are counted**: `2 of the 4 that are chosen hang over nothing.`
+  `It is right so` is for the one piece that the line names.
+- **It is said of the model that is seen**, with its settings, its variant and what is tried on it. `ka validate` looks at the
+  script as it is written, and may say something else: a gate that is tried open has another way to go.
 - **The piece has a colour**: red when it goes through another one, amber for the rest. It is a way of looking, and not a
   change: nothing is to be kept, and the model as it was opened is seen without it.
 - **It is said soon after a gesture**, a drag, a key, a number or a step of the history, and never while a piece is held: a
@@ -1432,10 +1436,13 @@ stays where it was put.
   while a movement is played: the pieces are then where the last run had them.
 - When a gesture needs a run, as one more piece does, what was found before stays until the script has run, or if it fails.
 - **The movements are those that the last run noted, and those of the models that are placed**, whose scripts run alone, once
-  for each run of the assembly. Until they are known, the line says what it knows.
-- **The way of a door is drawn in amber** while the line speaks of it: the box around the part that moves, at its start, at
-  its end and at two moments between them, and the ways that its corners go.
-- **`See it` stays on the moment**, with the pieces where the hand has them. A gesture gives the gate back its place.
+  for each run of the assembly. Until they are known, the line says what it knows. When that is nothing for a second, it is
+  `The movements around it are still being looked at.`, until they are.
+- A movement of the assembly that is refused is said too, with why: `the movement open is not looked at: …`.
+- **The way of a door is drawn in amber** while the line speaks of it: the ground that the box around the part that moves
+  covers from its start to its end, with one outline.
+- **`See it` stays on the moment**, with the pieces where the hand has them, also while a run is awaited or once it failed.
+  A gesture gives the gate back its place, and so does a line that is about something else.
 - **`It is right so` writes it in [`meant`](assemblies.md#what-a-piece-put-by-hand-meets)**, in the table of the piece, for that
   thing and not for the others. It is one step of the history. A word that changes nothing any more, as the piece is
   elsewhere, is said by `ka validate`, and not here.

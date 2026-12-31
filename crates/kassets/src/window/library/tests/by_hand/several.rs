@@ -35,7 +35,7 @@ end })
 ";
 
 /// Chooses all of these, the first of which leads.
-fn picks_all(bench: &mut Bench, keys: &[&str]) {
+pub(super) fn picks_all(bench: &mut Bench, keys: &[&str]) {
     let targets = keys.iter().map(|key| Target::Object((*key).to_owned()));
     let targets: Vec<Target> = targets.collect();
     bench.library.update(&mut bench.cx, |library, cx| {

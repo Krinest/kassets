@@ -199,6 +199,19 @@ fn what_is_under_a_thin_one_does_not_hold_what_is_on_it() {
 }
 
 #[test]
+fn a_turn_is_written_the_shorter_way_around() {
+    let all = [0.0, 15.0, 180.0, -180.0, 195.0, -195.0, 360.0, 12.34, -0.0];
+    let expected = [0.0, 15.0, 180.0, 180.0, -165.0, 165.0, 0.0, 12.3, 0.0];
+    assert_eq!(all.map(around), expected);
+    assert!(around(-0.0).is_sign_positive());
+    // What is just past half a turn is half a turn, and twice is once.
+    for near in [-179.97, 180.03, -180.04, 179.96] {
+        assert_eq!(around(near), 180.0, "{near}");
+        assert_eq!(around(around(near)), 180.0, "{near}");
+    }
+}
+
+#[test]
 fn a_turn_stays_the_shorter_way_around() {
     let mut yard = yard();
     put(&mut yard, "low", [0.0, 0.0, 0.0]);

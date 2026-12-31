@@ -82,6 +82,23 @@ impl Moved<'_> {
         movement: &str,
         seconds: f32,
     ) -> Option<Puts> {
+        let all = self.part..end_of(model, self.part);
+        let places = self.places(model, by_hand, (movement, seconds), all)?;
+        Some(Puts {
+            moved: places.into_values().collect(),
+            gone: by_hand.gone.clone(),
+        })
+    }
+
+    /// Where these parts are at that moment, each after the one that holds it, with all that a hand put
+    /// elsewhere.
+    fn places(
+        &self,
+        model: &Model,
+        by_hand: &Puts,
+        (movement, seconds): (&str, f32),
+        parts: impl IntoIterator<Item = usize>,
+    ) -> Option<BTreeMap<usize, Put>> {
         let moves = self.moves?;
         let mut movements = moves.movements.iter();
         let noted = &movements.find(|it| it.name == movement)?.noted;
@@ -96,7 +113,7 @@ impl Moved<'_> {
         let mut places: BTreeMap<usize, Put> = moved.collect();
         // The parts that the movement has elsewhere. A part comes after the one that holds it.
         let mut follow = HashSet::new();
-        for part in self.part..end_of(model, self.part) {
+        for part in parts {
             let own = &model.parts[part];
             let track = tracks.get(&(part - self.part));
             let is_held = own.parent.is_some_and(|parent| follow.contains(&parent));
@@ -120,15 +137,13 @@ impl Moved<'_> {
             places.insert(part, Put { part, local, world });
             follow.insert(part);
         }
-        Some(Puts {
-            moved: places.into_values().collect(),
-            gone: by_hand.gone.clone(),
-        })
+        Some(places)
     }
 
     /// The way of a part along one of its movements: the corners of a box around it with all it holds, at
     /// its start, at its end and at moments between them, `steps` in all after the first. In the order of
-    /// their bits: along X, along Y, then along Z. None when it draws nothing, or is not moved.
+    /// their bits: along X, along Y, then along Z. What a hand took away is not in it. None when it draws
+    /// nothing, or is not moved.
     pub fn sweeps(
         &self,
         model: &Model,
@@ -136,14 +151,25 @@ impl Moved<'_> {
         (movement, part): (&str, usize),
         steps: usize,
     ) -> Option<Vec<[Vec3; 8]>> {
-        let back = model.parts.get(part)?.world.as_dmat4().inverse();
+        model.parts.get(part)?;
+        let put = by_hand.moved.iter().map(|put| (put.part, put.world));
+        let put: HashMap<usize, Mat4> = put.collect();
+        let world = |part: usize| {
+            let world = put.get(&part).unwrap_or(&model.parts[part].world);
+            world.as_dmat4()
+        };
+        let back = world(part).inverse();
         let (mut low, mut high) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
-        for own in &model.parts[part..end_of(model, part)] {
+        for inside in part..end_of(model, part) {
+            if by_hand.gone.binary_search(&inside).is_ok() {
+                continue;
+            }
+            let own = &model.parts[inside];
             let bounds = own.mesh.and_then(|mesh| model.meshes[mesh].bounds());
             let Some(Bounds { min, max }) = bounds else {
                 continue;
             };
-            let to_own = back * own.world.as_dmat4();
+            let to_own = back * world(inside);
             for corner in corners_of([min.as_dvec3(), max.as_dvec3()]) {
                 let place = to_own.transform_point3(corner);
                 (low, high) = (low.min(place), high.max(place));
@@ -155,10 +181,15 @@ impl Moved<'_> {
         let corners = corners_of([low, high]).map(|corner| corner.as_vec3());
         let mut movements = self.moves?.movements.iter();
         let length = movements.find(|it| it.name == movement)?.noted.seconds();
+        // Where it is, only what holds it says.
+        let holding = holders(model, part).take_while(|it| *it >= self.part);
+        let mut holding: Vec<usize> = holding.collect();
+        holding.reverse();
         let at = |step: usize| {
             let seconds = length * step as f32 / steps as f32;
-            let puts = self.puts(model, by_hand, movement, seconds)?;
-            let put = puts.moved.iter().find(|put| put.part == part)?;
+            let parts = holding.iter().copied();
+            let places = self.places(model, by_hand, (movement, seconds), parts)?;
+            let put = places.get(&part)?;
             Some(corners.map(|corner| put.world.transform_point3(corner)))
         };
         (0..=steps).map(at).collect()

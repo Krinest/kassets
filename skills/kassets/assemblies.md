@@ -81,4 +81,6 @@ Of a pile, move only the lowest one: moving each crate in its turn moves those a
 `--turn` counts from what the script says, not from the last turn: the same command twice changes nothing.
 `ka place` also turns a piece, takes it away, puts one more down on another, and gives a piece back to its
 script: `ka place --help` says how.
+Then run `ka validate meeting_place.kasset`: it says what the piece goes through, or that it touches nothing. When that is
+right, write `meant = ["meeting_place/tub"]` in its table of `meeting_place.placed.toml`, with the path that the warning says.
 In the window, `Alone` (O) shows one occurrence by itself, with the settings the assembly gave it.
