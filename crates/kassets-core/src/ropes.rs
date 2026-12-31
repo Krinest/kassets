@@ -387,6 +387,75 @@ mod tests {
     }
 
     #[test]
+    fn a_steep_rope_hangs_across_its_line_and_not_under_it() {
+        let hung = |from: [f64; 3], to: [f64; 3], length: f64| {
+            let points = [from, to];
+            let asked = RopeAsked {
+                points: &points,
+                width: 0.012,
+                lengths: &[length],
+            };
+            let shape = made(&asked, Detail::Fine, &mut Budget::default()).unwrap();
+            shape.rope().unwrap()
+        };
+        let stays = [
+            // 10 m up and 1 m across, with 1 cm of slack.
+            (hung([0.0, 0.0, 0.0], [1.0, 10.0, 0.0], 10.06), 0.183),
+            // 5.8 m up and 0.3 m across, with 5 mm.
+            (
+                hung([0.0, 0.0, 0.0], [0.3, 5.8, 0.0], 0.3_f64.hypot(5.8) + 0.005),
+                0.087,
+            ),
+            // The mast of docs/ropes.md, 6.51 m long.
+            (hung([0.06, 5.8, 0.0], [3.0, 0.0, 0.0], 6.51), 0.134),
+            // It goes that far under its lower end.
+            (hung([0.0, 2.0, 0.0], [0.02, 0.0, 0.0], 2.4), 0.197),
+        ];
+        for (rope, wanted) in stays {
+            let under = hangs(&rope, &Mat4::IDENTITY);
+            assert!((under - wanted).abs() < 2e-3, "{under}, and not {wanted}");
+        }
+        // Taut, and 1 m to the side of its ends: a fifth of a millimetre at one end changes nothing.
+        for x in [0.0011, 0.0009] {
+            let aside = rope(&[[0.0, 4.0, 0.0], [-1.0, 2.0, 0.0], [x, 1.0, 0.0]]);
+            assert_eq!(hangs(&aside, &Mat4::IDENTITY), 0.0, "{x}");
+        }
+    }
+
+    #[test]
+    fn a_closed_rope_tied_where_it_closes_is_not_free() {
+        let closed = rope(&[
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0],
+        ]);
+        let length = closed.line.last().unwrap()[3];
+        let knot = along(&closed, [0.0, 0.0, 0.0]);
+        assert_eq!(knot.metres, 0.0);
+        assert!((knot.also.unwrap() - length).abs() < 1e-9, "{knot:?}");
+        let tie = TieFacts {
+            fixing: "loop/knot".to_owned(),
+            along: knot.metres,
+            also: knot.also,
+            other: None,
+            what: None,
+            row: 0,
+            end: 0,
+            at: knot.at,
+        };
+        let cord = RopeFacts {
+            path: "loop/cord".to_owned(),
+            width: closed.width,
+            length,
+            line: closed.line.clone(),
+            ties: vec![tie],
+            unseen: false,
+        };
+        assert_eq!(cord.free(), [false, false]);
+    }
+
+    #[test]
     fn a_rope_whose_fixings_are_not_looked_at_is_not_said_to_be_free() {
         // Its two ends are held to what is outside, and nothing of it is drawn: each is as far as can be.
         let part = |name: &str, parent: Option<usize>| Part {
