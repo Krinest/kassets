@@ -133,14 +133,19 @@ fn the_file_of_a_variant_makes_it_again() {
     fs::write(variants.join("red.toml"), red("#aa3322")).unwrap();
     settled();
     let memory = Mutex::new(Memory::default());
-    let before = kept(&folder, &memory).build.files;
+    kept(&folder, &memory).write().unwrap();
     assert_eq!(ran(&memory), 2, "the yard, and the kiosk in red");
     fs::write(variants.join("red.toml"), red("#cc3322")).unwrap();
     settled();
-    let after = kept(&folder, &memory).build.files;
+    let again = kept(&folder, &memory);
     assert_eq!(ran(&memory), 1, "the yard is kept");
-    assert!(after != before);
-    assert!(after == from_nothing(&folder).build.files);
+    assert!(
+        !again.write().unwrap().written.is_empty(),
+        "the tint is not the same"
+    );
+    // What a build made from nothing would write is there already.
+    let written = from_nothing(&folder).write().unwrap().written;
+    assert_eq!(written, Vec::<String>::new());
 }
 
 #[test]
