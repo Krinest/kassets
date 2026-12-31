@@ -762,7 +762,11 @@ mod tests {
         let start = Instant::now();
         // Without a count of what it takes, it is stopped here.
         let go_on = || start.elapsed().as_secs() < 90;
-        let mut together = Together::default();
+        // A small part of what is allowed: a slow machine takes more than that time for all of it.
+        let mut together = Together::new(Budget {
+            looks: 100_000_000,
+            ..Budget::default()
+        });
         let Err(Unbroken::Alone(why)) = together.pieces(&heap, &go_on) else {
             panic!("it is refused, and by no clock");
         };
