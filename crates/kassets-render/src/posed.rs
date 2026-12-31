@@ -248,6 +248,12 @@ impl Posed {
         true
     }
 
+    /// The places of its pieces in the scene, in their order.
+    pub(crate) fn moving(&self) -> Arc<[u32]> {
+        let pieces = self.pieces.iter();
+        pieces.map(|moved| moved.piece as u32).collect()
+    }
+
     /// Writes the places of its pieces, those that follow each other at once.
     fn write(&mut self, queue: &wgpu::Queue, places: &wgpu::Buffer) {
         let stride = PLACE_FLOATS * size_of::<f32>();

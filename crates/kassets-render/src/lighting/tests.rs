@@ -113,7 +113,11 @@ impl Studio {
 }
 
 /// An image of a window, and whether it is the last one it needs.
-fn followed(renderer: &mut Renderer, scene: &Scene, request: &Request) -> (Picture, bool) {
+pub(super) fn followed(
+    renderer: &mut Renderer,
+    scene: &Scene,
+    request: &Request,
+) -> (Picture, bool) {
     let common = renderer.common.clone();
     let texture = common.device.create_texture(&wgpu::TextureDescriptor {
         label: None,

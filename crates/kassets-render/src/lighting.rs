@@ -4,9 +4,12 @@
 //! Each model has its own, so that the next one is lit while the last is still drawn, and one that
 //! comes back is lit already.
 
+mod still;
+
 use std::cell::RefCell;
 use std::mem::offset_of;
 use std::ops::Range;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable, bytes_of};
 use kassets_core::glam::Vec3;
@@ -19,6 +22,7 @@ use crate::prepared::{LookKind, Prepared};
 use crate::renderer::{Common, FrameValues, depth, one, whole_pass};
 use crate::scene::{Piece, Scene, bind};
 use crate::studio::{self, AROUND, MAIN, RAYS, Ray};
+use still::Still;
 
 /// The pixels along a side of a depth map.
 pub(crate) const MAP_SIDE: u32 = 512;
@@ -70,6 +74,13 @@ pub(crate) fn few(triangles: usize, draws: usize, most: usize) -> usize {
     }
 }
 
+/// How many more maps such a model has, for what does not move while the rest does: as many as its `few`
+/// directions when they are too much for one image, and none when they fit. See `still.rs`.
+pub(crate) fn kept(few: usize, triangles: usize, draws: usize, most: usize) -> usize {
+    let fits = triangles.saturating_mul(few) <= most && draws.saturating_mul(few) <= DRAWS_AN_IMAGE;
+    if fits { 0 } else { few }
+}
+
 /// The pieces whose shadows are drawn, in the order of their maps: by mesh, then by material for
 /// those the light goes through, then as in the model. What a zone is over hides the light already.
 /// What the pieces are made of decides it, never where they are: what moves keeps it. Then the draws
@@ -90,15 +101,18 @@ pub(crate) fn casters(prepared: &Prepared) -> (Vec<u32>, usize) {
 
 /// The bytes it takes on the card with maps of this side, of 16 bits a pixel, then the ground, of 64
 /// and of 16.
-pub(crate) const fn memory(side: u32, few: usize) -> u64 {
-    side as u64 * side as u64 * (RAYS + 2 * few) as u64 * 2
+pub(crate) const fn memory(side: u32, few: usize, kept: usize) -> u64 {
+    side as u64 * side as u64 * (RAYS + 2 * few + kept) as u64 * 2
         + GROUND_SIDE as u64 * GROUND_SIDE as u64 * 10
 }
 
 pub(crate) struct Lighting {
     /// The pixels along a side of a depth map.
     side: u32,
-    /// One view for each depth map.
+    /// All the depth maps: those of the exact light, those of two lights that move, then those of what
+    /// does not move.
+    texture: wgpu::Texture,
+    /// One view for each of them.
     maps: Vec<wgpu::TextureView>,
     rays: wgpu::Buffer,
     rays_group: wgpu::BindGroup,
@@ -112,6 +126,8 @@ pub(crate) struct Lighting {
     pub frame_group: wgpu::BindGroup,
     /// The directions of a main light that moves. None for a small model.
     few: usize,
+    /// See [`kept`].
+    kept: usize,
     state: RefCell<State>,
     /// The triangles that were asked for its maps.
     #[cfg(test)]
@@ -145,6 +161,7 @@ struct State {
     /// Whether its maps were drawn before a piece was hidden, or shown again.
     is_old: bool,
     making: Option<Making>,
+    still: Option<Still>,
     /// The one a picture gave it, else its own.
     ground: Option<f32>,
 }
@@ -158,9 +175,23 @@ struct Making {
     /// The place of the piece among the casters of the scene.
     caster: usize,
     triangle: usize,
+    /// The pieces that are drawn, by their places in the scene, over a copy of the maps of what does not
+    /// move. None when all of them are, over nothing.
+    over: Option<Arc<[u32]>>,
 }
 
 impl Making {
+    fn new(maps: Vec<usize>, main: Main) -> Self {
+        Self {
+            main,
+            maps,
+            map: 0,
+            caster: 0,
+            triangle: 0,
+            over: None,
+        }
+    }
+
     fn is_drawn(&self) -> bool {
         self.map == self.maps.len()
     }
@@ -180,6 +211,9 @@ pub(crate) struct Followed {
     /// The model is not lit as it was: a picture of before is another one.
     pub is_changed: bool,
 }
+
+/// What each map is drawn with, besides its direction: see [`Scene::seen_by_maps`].
+type SeenByMaps = ([f32; 4], f32);
 
 /// The same as `Ray` in `lights.wgsl`.
 #[repr(C)]
@@ -221,14 +255,14 @@ impl Lighting {
     pub fn new(
         common: &Common,
         side: u32,
-        few: usize,
+        [few, kept]: [usize; 2],
         [changes, places]: [&wgpu::Buffer; 2],
         colours: &wgpu::TextureView,
     ) -> Self {
-        let layers = (RAYS + 2 * few) as u32;
+        let layers = (RAYS + 2 * few + kept) as u32;
         let device = &common.device;
         let layouts = &common.layouts;
-        let texture = |label, side, layers, format| {
+        let texture = |label, side, layers, format, more| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
@@ -240,14 +274,20 @@ impl Lighting {
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | more,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             })
         };
-        let maps = texture("depth maps", side, layers, MAP_FORMAT);
+        let no_more = wgpu::TextureUsages::empty();
+        let copied = match kept {
+            0 => no_more,
+            _ => wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+        };
+        let maps = texture("depth maps", side, layers, MAP_FORMAT, copied);
         let [hidden, ground] = [LIGHT_FORMAT, GROUND_FORMAT].map(|format| {
-            let ground = texture("ground", GROUND_SIDE, 1, format);
+            let ground = texture("ground", GROUND_SIDE, 1, format, no_more);
             ground.create_view(&Default::default())
         });
         let resources = vec![wgpu::BindingResource::TextureView(&hidden)];
@@ -292,6 +332,7 @@ impl Lighting {
         Self {
             side,
             maps: (0..layers).map(|layer| one(&maps, layer, 0)).collect(),
+            texture: maps,
             rays,
             rays_group,
             lights,
@@ -302,6 +343,7 @@ impl Lighting {
             frame,
             frame_group,
             few,
+            kept,
             state: RefCell::default(),
             #[cfg(test)]
             asked: Default::default(),
@@ -358,7 +400,7 @@ impl Lighting {
     fn make<'a>(
         &self,
         common: &Common,
-        (half, apart): ([f32; 4], f32),
+        seen: SeenByMaps,
         state: &'a mut State,
         main: Main,
     ) -> &'a mut Making {
@@ -384,19 +426,7 @@ impl Lighting {
             } else {
                 0
             };
-            let rays = main.rays(1);
-            let rays = rays.iter().filter(|(map, _)| *map >= first);
-            let mut bytes = Vec::with_capacity(RAY_STRIDE * RAYS);
-            for (_, ray) in rays {
-                let start = bytes.len();
-                bytes.extend(bytes_of(&half));
-                let mut ray = RayValues::of(ray);
-                ray.to_light[3] = apart;
-                bytes.extend(bytes_of(&ray));
-                bytes.resize(start + RAY_STRIDE, 0);
-            }
-            let place = (first * RAY_STRIDE) as u64;
-            common.queue.write_buffer(&self.rays, place, &bytes);
+            self.write_rays(common, seen, &main, first);
             let is_wanted = |map: &usize| {
                 let there = if *map < AROUND {
                     (*known > 0).then_some(*known)
@@ -407,16 +437,32 @@ impl Lighting {
                 *map >= first && is_among(*map, main.step) && !is_there
             };
             let maps = (0..AROUND).chain(main.maps.clone()).filter(is_wanted);
-            *making = Some(Making {
-                maps: maps.collect(),
-                main,
-                map: 0,
-                caster: 0,
-                triangle: 0,
-            });
+            *making = Some(Making::new(maps.collect(), main));
         }
         making.as_mut().expect("it was just made")
     }
+
+    /// Writes what the maps of a light are drawn with, from the map `first` on.
+    fn write_rays(&self, common: &Common, (half, apart): SeenByMaps, main: &Main, first: usize) {
+        let rays = main.rays(1);
+        let rays = rays.iter().filter(|(map, _)| *map >= first);
+        let mut bytes = Vec::with_capacity(RAY_STRIDE * RAYS);
+        for (_, ray) in rays {
+            let start = bytes.len();
+            bytes.extend(bytes_of(&half));
+            let mut ray = RayValues::of(ray);
+            ray.to_light[3] = apart;
+            bytes.extend(bytes_of(&ray));
+            bytes.resize(start + RAY_STRIDE, 0);
+        }
+        let place = (first * RAY_STRIDE) as u64;
+        common.queue.write_buffer(&self.rays, place, &bytes);
+    }
+}
+
+/// Whether something may still be asked of the card, of so many triangles and so many draws.
+fn has_room(left: [usize; 2]) -> bool {
+    left.iter().all(|left| *left > 0)
 }
 
 /// Whether a map is one of those of a light that has one direction of `step`.
@@ -538,8 +584,10 @@ impl Scene {
             return true;
         }
         let making = self.lighting.make(common, self.seen_by_maps(), state, main);
+        let runs = self.casting(|_| true);
         while !making.is_drawn() {
-            let (step, _) = self.draw_maps(common, making, [TRIANGLES_AT_ONCE, usize::MAX]);
+            let most = [TRIANGLES_AT_ONCE, usize::MAX];
+            let (step, _) = self.draw_maps(common, making, &runs, most);
             if !go_on(step) {
                 return false;
             }
@@ -555,6 +603,8 @@ impl Scene {
     ///
     /// The same goes for a piece that is hidden: its main shadow leaves first, then what it hid of
     /// the light around, a direction after the other.
+    ///
+    /// Of a large model that a movement moves, what stays is only drawn once: see `still.rs`.
     ///
     /// Under a hand that changes the model, the light it came with is enough. The directions that it
     /// lacks are drawn over the images that follow.
@@ -593,6 +643,8 @@ impl Scene {
         // A few that are half way are finished, even if the light has moved since: else the one of
         // a huge model would not move before the hand stops.
         let is_half_way = (state.making.as_ref()).is_some_and(|making| making.main.maps != EXACT);
+        let mut left = [common.triangles_an_image, DRAWS_AN_IMAGE];
+        let mut over = None;
         let next = match &state.making {
             _ if shown.light == light && !is_old => exact.clone(),
             Some(making) if is_half_way => making.main.clone(),
@@ -600,6 +652,21 @@ impl Scene {
                 // Not where the ones that are seen are.
                 let start = RAYS + if shown.maps.start == RAYS { few } else { 0 };
                 let maps = start..start + few;
+                let mut light = light;
+                if let Some(moving) = self.moving() {
+                    let still = &mut state.still;
+                    let there = self.keep_still(common, still, &moving, light, &mut left);
+                    let Some(there) = there else {
+                        // The shadows stay where they were until then, as those of all of it would.
+                        return Followed {
+                            light: shown.light,
+                            is_exact: false,
+                            is_changed: false,
+                        };
+                    };
+                    light = there;
+                    over = Some(moving);
+                }
                 Main {
                     light,
                     maps,
@@ -608,13 +675,16 @@ impl Scene {
             }
         };
         let making = self.lighting.make(common, self.seen_by_maps(), state, next);
+        if over.is_some() {
+            making.over = over;
+        }
+        let runs = match &making.over {
+            Some(moving) => self.casting(|piece| moving.binary_search(&piece).is_ok()),
+            None => self.casting(|_| true),
+        };
         let first = making.map;
-        let [mut left, mut draws] = [common.triangles_an_image, DRAWS_AN_IMAGE];
-        while left > 0 && draws > 0 && !making.is_drawn() {
-            let most = [left.min(TRIANGLES_AT_ONCE), draws];
-            let (_, [drawn, drawn_draws]) = self.draw_maps(common, making, most);
-            left -= drawn;
-            draws -= drawn_draws;
+        while has_room(left) && !making.is_drawn() {
+            self.draw_some(common, making, &runs, &mut left);
             if is_begun {
                 // A hand was just let go: the window does not stop for it.
                 break;
@@ -638,8 +708,9 @@ impl Scene {
         }
     }
 
-    /// What each map is drawn with, besides its direction.
-    fn seen_by_maps(&self) -> ([f32; 4], f32) {
+    /// The middle of the maps and half of their side, then how far the pieces of a broken model are from
+    /// each other.
+    fn seen_by_maps(&self) -> SeenByMaps {
         (self.half_map(), self.breaking().apart)
     }
 
@@ -708,12 +779,13 @@ impl Scene {
 
     /// The draws a map of its light asks for.
     pub(crate) fn shadow_draws(&self) -> usize {
-        self.runs().len()
+        self.casting(|_| true).len()
     }
 
     /// The pieces whose shadows are drawn together, as places among the casters: shown, of one mesh,
-    /// and of one material unless it is solid, whose maps read none.
-    fn runs(&self) -> Vec<Range<usize>> {
+    /// and of one material unless it is solid, whose maps read none. Only those that `is_cast` says of
+    /// their number.
+    fn casting(&self, is_cast: impl Fn(u32) -> bool) -> Vec<Range<usize>> {
         let is_solid = |piece: &Piece| self.materials[piece.material].kind == LookKind::Opaque;
         let is_together = |one: &Piece, next: &Piece| {
             one.shape == next.shape
@@ -727,7 +799,7 @@ impl Scene {
         let mut last: Option<&Piece> = None;
         for (at, index) in self.casters.iter().enumerate() {
             let piece = &self.pieces[*index as usize];
-            if !self.is_shown(piece) || self.triangles(piece) == 0 {
+            if !self.is_shown(piece) || self.triangles(piece) == 0 || !is_cast(*index) {
                 last = None;
                 continue;
             }
@@ -743,19 +815,38 @@ impl Scene {
         runs
     }
 
+    /// Draws the next maps once, and takes what that asked of the card from what is left of an image.
+    fn draw_some(
+        &self,
+        common: &Common,
+        making: &mut Making,
+        runs: &[Range<usize>],
+        left: &mut [usize; 2],
+    ) {
+        let most = [left[0].min(TRIANGLES_AT_ONCE), left[1]];
+        let (_, drawn) = self.draw_maps(common, making, runs, most);
+        for (left, drawn) in left.iter_mut().zip(drawn) {
+            *left -= drawn;
+        }
+    }
+
     /// Draws the next maps, up to so many triangles and so many draws: a map of a huge model takes
-    /// several goes. Gives how many there were of each.
+    /// several goes. `runs` are those of [`Self::casting`], the same until all are drawn. Gives how many
+    /// there were of each.
     fn draw_maps(
         &self,
         common: &Common,
         making: &mut Making,
+        runs: &[Range<usize>],
         most: [usize; 2],
     ) -> (Option<wgpu::SubmissionIndex>, [usize; 2]) {
         let lighting = &self.lighting;
-        let runs = self.runs();
         let pipelines = self.pipelines(common);
         let [mut left, mut draws] = most;
         let mut encoder = common.device.create_command_encoder(&Default::default());
+        if making.over.is_some() && making.started() == 0 {
+            lighting.copy_still(&mut encoder, &making.main.maps);
+        }
         for _ in 0..MAPS_AT_ONCE {
             if left == 0 || draws == 0 || making.is_drawn() {
                 break;
@@ -766,7 +857,7 @@ impl Scene {
                 label: Some("depth map"),
                 depth_stencil_attachment: Some(depth(
                     &lighting.maps[map],
-                    if is_new {
+                    if is_new && making.over.is_none() {
                         wgpu::LoadOp::Clear(1.0)
                     } else {
                         wgpu::LoadOp::Load

@@ -251,7 +251,11 @@ the byte.
   moments reaches further. So the light, its shadows on the ground and the near side of the camera do not move with
   each image; at rest they are those of the model again. The ground that the window gives goes on being its own.
 - **The light** is drawn again at each moment: from one direction of four while the scene is held, as under a hand,
-  from a few for a very large model; then the exact one once it is let go.
+  from a few for a very large model; then the exact one once it is let go. When even these few are too much for one
+  image, what does not move is drawn once for them, over the first images of the movement, and kept: each image then
+  copies it and draws only what moves, so the main shadow is the one of the place that is seen. The softer shadow of
+  what comes from around waits for the end, as before. It is drawn again when the light turns, when a piece that does
+  not move is hidden, shown or has other holes, or when other pieces move.
 - **What waits for the hand to rest**: the masks of the layers on the edges and in the hollows, which are looked for
   again for the moment where it stops, and are those of the model again at rest; how far the pieces are from each
   other, which the window measures on the model. The patches of a layer keep the size of the model at rest.

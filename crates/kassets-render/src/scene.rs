@@ -285,8 +285,10 @@ impl Scene {
         let limits = device.limits();
         let mut findings = Vec::new();
         let (casters, draws) = lighting::casters(prepared);
-        let few = lighting::few(prepared.triangles_drawn(), draws, common.triangles_an_image);
-        let mut memory = lighting::memory(map_side, few);
+        let (triangles, most) = (prepared.triangles_drawn(), common.triangles_an_image);
+        let few = lighting::few(triangles, draws, most);
+        let kept = lighting::kept(few, triangles, draws, most);
+        let mut memory = lighting::memory(map_side, few, kept);
         let count = prepared.pieces.len();
         let changes = vec![Change::NONE; count.max(1)];
         let changes_size = size_of_val(changes.as_slice()) as u64;
@@ -478,7 +480,8 @@ impl Scene {
         common.shapes().keep(new_shapes);
         let colours = colours.as_ref().unwrap_or(&common.no_colours);
         let lighting = with_memory(device, || {
-            Lighting::new(common, map_side, few, [&buffer, &places], colours)
+            let maps = [few, kept];
+            Lighting::new(common, map_side, maps, [&buffer, &places], colours)
         })?;
         let pieces = (0..).zip(&prepared.pieces).zip(over).zip(first_faces);
         let pieces = pieces.map(|(((index, piece), over), first_face)| Piece {
