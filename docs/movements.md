@@ -59,7 +59,8 @@ the movement "on" goes along "lit", a switch: a movement goes along a length, an
 
 **When it is noted, only places change.** The parts, their names, their order and who holds whom, their meshes, their
 materials and what they carry are the same at each value as at rest, to the last bit. The first that is not stops it,
-with the value where it is seen:
+with the value where it is seen, to three decimals, or to a thousandth of a movement shorter than 1, and an end as it
+was typed:
 
 ```text
 the movement open changes the shape of frame/lock at open = 22.5
@@ -104,6 +105,21 @@ the movement fast moves cart/wheel too fast to be noted: more than 1000 moments 
 the movement open makes frame/lid jump at open = 45
 ```
 
+**A pivot far from its axis costs moments.** A part that turns around a point away from its own origin has a place that
+goes along a circle, and a clip only knows straight lines: a turn at 3 m from it takes some 270 moments. What mends it
+is a part around it, whose origin is on the axis, that turns in its place: 5 moments are enough.
+
+```lua
+drum:move(0, -3, 0):turn("x", s.turn):move(0, 3, 0)                         -- 270 moments
+ka.part("axle", { drum:move(0, -3, 0) }):turn("x", s.turn):move(0, 3, 0)    -- 5 moments
+```
+
+It is said of a movement of 200 moments or more, a fifth of the most there may be, when four times fewer would do with
+such a part. What was noted tells it, and the script is not run for it: the axis is the place of the part that stays
+where it is while it turns, and the moments are counted again with that place instead of its origin. One part is
+named, the one that costs the most. A wheel that takes many moments for its turns alone is right, and so is a part
+that would take as many around its axis.
+
 **What is noted**, in the form that a clip of a GLB takes: the moments in seconds, from 0 to the length of the
 movement, with the value of the setting at each; and for each part that moves, its place relative to the part that
 holds it: a translation, a turn as a quaternion, and a size, written once when it does not change. Each turn is on the
@@ -126,8 +142,12 @@ movements (2)
   close  open from 110 to 0  1 s    1 part in 5 moments
 ```
 
+A movement that is long for [the pivot of a part](#how-the-places-are-noted) is a warning, `far_pivot`, that names the
+part and what mends it.
+
 [`ka validate`](cli.md#validate) notes each one of the script as written. One that is refused is an error of the model,
-`motion_refused`.
+`motion_refused`. One that is long for the pivot of a part is the same warning, and one that moves no part is another,
+`moves_nothing`, in the words of [the export](#the-clips-of-an-export), which writes no clip for it.
 
 [`ka render`](cli.md#a-moment-of-a-movement) draws a moment: `ka render door.kasset --motion open --at 0.7`, in seconds
 from its start. The model is put at the places that are noted, by `Noted::at`, and drawn as one at rest is, with the

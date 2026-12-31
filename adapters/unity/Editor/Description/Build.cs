@@ -15,14 +15,22 @@ namespace Kassets
         // The path of its node in the FBX of the output, and its materials in the order of that file.
         public string MeshNode;
         public List<string> Materials;
-        // A volume that is a box or a mesh: its shape is not made yet (#584).
-        public bool Shaped;
+        // The shape of a volume: the sides of its box, around its place, or the path of its mesh in the FBX.
+        public double[] Box;
+        public string ShapeNode;
+    }
+
+    // A movement of an output: the clip of its FBX that plays it, under its name.
+    public sealed class Movement
+    {
+        public string Name, Clip;
     }
 
     public sealed class Output
     {
         public string Id, Name, File, Model;
         public List<Node> Nodes = new List<Node>();
+        public List<Movement> Movements = new List<Movement>();
 
         // The nodes, each after its parent, the children in the order of the description.
         public IEnumerable<Node> Ordered()
@@ -77,7 +85,7 @@ namespace Kassets
         {
             var index = Path.Combine(folder, "index.json");
             if (!System.IO.File.Exists(index))
-                throw new Error(index + " is not there: no build was made there, or the last one was stopped before its end. Run ka export again");
+                throw new Error(index + " is not there: no build was made there, or not on this computer, since Git does not keep it. Run ka export --all --engine in the project of Kassets");
             var build = new Build { Folder = folder };
             var root = Object(Parse(index), "index.json");
             CheckVersion(root, "index.json");
@@ -197,7 +205,17 @@ namespace Kassets
                     case "point":
                         break;
                     case "volume":
-                        node.Shaped = e.TryGetValue("box", out var box) && box != null || e.TryGetValue("mesh", out var shape) && shape != null;
+                        if (e.TryGetValue("box", out var box) && box != null)
+                        {
+                            node.Box = Numbers(e, "box", 3, at);
+                            if (node.Box.Any(side => side <= 0)) throw new Error(at + ": a side of its box is not above 0");
+                        }
+                        else if (e.TryGetValue("mesh", out var shape) && shape != null)
+                        {
+                            node.ShapeNode = Text(Object(shape, at + ", its mesh"), "node", at + ", its mesh");
+                            if (output.Model == null) throw new Error(at + ": it has a mesh, and the output has no model");
+                        }
+                        else throw new Error(at + ": it is a volume, and has neither a box nor a mesh");
                         break;
                     default:
                         throw new Error(at + ": its kind \"" + node.Kind + "\" is none of part, point, volume and occurrence");
@@ -218,6 +236,16 @@ namespace Kassets
             foreach (var node in output.Nodes.Where(x => x.Parent != null))
                 if (byId[node.Parent].Kind == "occurrence")
                     throw new Error(where + ": \"" + node.Id + "\" is under an occurrence, which holds nothing of this output");
+            if (root.TryGetValue("movements", out var movements) && movements != null)
+                foreach (var m in List(root, "movements", where))
+                {
+                    var e = Object(m, where + ": a movement");
+                    var movement = new Movement { Name = Text(e, "name", where + ": a movement") };
+                    var at = where + ": the movement \"" + movement.Name + "\"";
+                    movement.Clip = Text(e, "clip", at);
+                    if (output.Model == null) throw new Error(at + ": it has a clip, and the output has no model");
+                    output.Movements.Add(movement);
+                }
         }
 
         // A file that the build names is copied in the project of Unity, which compiles a script it finds

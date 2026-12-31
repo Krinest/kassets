@@ -423,6 +423,25 @@ fn a_luau_that_makes_a_model_says_to_rename_it() {
     assert!(said.starts_with(line), "{said}");
 }
 
+/// Whatever is asked of it: it would be said as of a file that is not read.
+#[test]
+fn inspect_of_a_helper_says_it_gives_no_model() {
+    let folder = project(&[("common.luau", "return { width = 1 }\n")]);
+    for command in [
+        &["inspect", "common.luau"][..],
+        &["inspect", "common.luau", "--set", "width=1"],
+        &["validate", "common.luau"],
+    ] {
+        let said = refused(folder.path(), command, 2);
+        let wanted = "error: common.luau: a .luau file is a helper, which gives no model: a model \
+            is a .kasset file\n";
+        assert_eq!(said, wanted, "{command:?}");
+    }
+    // One that is not there is no helper.
+    let said = refused(folder.path(), &["inspect", "gone.luau"], 3);
+    assert!(!said.contains("helper"), "{said}");
+}
+
 #[test]
 fn a_file_named_kassets_is_said() {
     let folder = project(&[("chair.kassets", &*right())]);

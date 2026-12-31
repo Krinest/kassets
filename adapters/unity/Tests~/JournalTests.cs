@@ -575,6 +575,29 @@ namespace Kassets.Tests
             }
         }
 
+        // A power cut may leave the end of what was not flushed without what comes before it: zeros are there.
+        public static void lines_that_the_disk_lost_were_not_written()
+        {
+            var length = 0;
+            for (var from = 1; ; from += 7)
+            {
+                With(root =>
+                {
+                    var before = All(root);
+                    using (var journal = new Journal(root)) journal.Before(Model, Model + ".meta");
+                    var bytes = File.ReadAllBytes(JournalOf(root));
+                    length = bytes.Length;
+                    for (var i = from; i < Math.Min(from + 40, length - 1); i++) bytes[i] = 0;
+                    File.WriteAllBytes(JournalOf(root), bytes);
+
+                    Journal.Recover(root);
+
+                    Check.Equal(before, All(root), "zeros from byte " + from + ": the project");
+                });
+                if (from + 7 >= length - 1) return;
+            }
+        }
+
         // Another program holds the journal when the export takes it away, or the power goes just before.
         public static void an_export_that_went_to_its_end_is_not_put_back()
         {

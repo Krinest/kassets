@@ -13,10 +13,6 @@ use crate::report::quoted;
 /// What glTF calls the straight line between two keys, and a turn by the shortest way.
 const LINEAR: &str = "LINEAR";
 
-/// What a place made again from a matrix may differ by in its last bits, and is no change: the size
-/// of a part that only turns is 0.99999994 at a moment and 1 at another.
-const NOISE: f32 = 1e-6;
-
 /// The animations of the clips, in their order, and what is not written of them. The nodes that they
 /// move say their places as a move, a turn and a size, the same that their keys are made of: glTF
 /// moves no node that has a matrix.
@@ -58,39 +54,20 @@ pub(super) fn animations(
             let rotations = track.rotations.iter().map(|it| it.to_array());
             let scales = (0..count).map(|at| track.scales[at.min(track.scales.len() - 1)]);
             let scales = scales.map(|it| it.to_array());
+            let [moved, turned, sized] = track.changes(&rest);
             let paths: [(&str, Vec<f32>, &str, bool); 3] = [
                 (
                     "translation",
                     translations.flatten().collect(),
                     "VEC3",
-                    track
-                        .translations
-                        .iter()
-                        .all(|it| it.abs_diff_eq(rest.translation, NOISE)),
+                    moved,
                 ),
-                (
-                    "rotation",
-                    rotations.flatten().collect(),
-                    "VEC4",
-                    track.rotations.iter().all(|it| {
-                        // Both are one turn.
-                        it.abs_diff_eq(rest.rotation, NOISE)
-                            || (-*it).abs_diff_eq(rest.rotation, NOISE)
-                    }),
-                ),
-                (
-                    "scale",
-                    scales.flatten().collect(),
-                    "VEC3",
-                    track
-                        .scales
-                        .iter()
-                        .all(|it| it.abs_diff_eq(rest.scale, NOISE)),
-                ),
+                ("rotation", rotations.flatten().collect(), "VEC4", turned),
+                ("scale", scales.flatten().collect(), "VEC3", sized),
             ];
             let mut is_moved = false;
-            for (path, values, kind, is_still) in paths {
-                if is_still {
+            for (path, values, kind, is_changed) in paths {
+                if !is_changed {
                     continue;
                 }
                 let input = match times {
