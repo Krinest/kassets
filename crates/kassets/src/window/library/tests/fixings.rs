@@ -553,8 +553,9 @@ end })
     let mut bench = gate(text, ON, cx);
     assert_eq!(bench.label("fixings"), "Fixings, 4000");
     bench.click("fixings");
-    let why = "The fixings are not looked at: its 4,000 fixings take too long to look at: hold parts of \
-               fewer triangles, or say fewer fixings on them.";
+    let why = "Its 4,000 fixings are not looked at, as that takes too long, and a build that has them is \
+               refused: hold parts of fewer triangles, or say fewer fixings on them. The heaviest is \
+               \"stack\", of 12,000 triangles.";
     assert_eq!(bench.label("fixings-unseen"), why);
     assert_eq!(bench.fixing_said(0), "pin_1, stack, outside");
 }

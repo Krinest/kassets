@@ -262,7 +262,8 @@ all, and not how wide a weld is.
 - It is the same for a whole part and for a broken one: another size of the pieces never undoes a fixing.
 - It is counted to the micrometre, which is what the numbers of a mesh are worth.
 - An open shape has no inside, and only its surface counts. A part of several shapes is as near as the nearest. Triangles
-  are of one shape when they share a side: a closed one keeps its inside, whatever touches it at a corner.
+  are of one shape when they share a side: a closed one keeps its inside, whatever touches it at a corner. An open skin
+  that shares a whole side with it opens it, and a closed room that looks inward undoes a shape that is in it.
 
 ### Which piece carries it
 
@@ -308,7 +309,7 @@ broken for it:
 | Too far from one part | Error, `holds_nothing` | `the fixing "hinge_top" is 0.034 m from the part "leaf": 0.01 m at most. Move the point, or name the part that it is on` |
 | From both | Error, `holds_nothing` | `the fixing "hinge_top" is on neither of its parts: 0.034 m from "post" and 0.41 m from "leaf", 0.01 m at most` |
 | A part of a file that has none | Error, `holds_nothing` | `the fixing "hinge_top" holds the part "leaf", which has no triangle` |
-| [Too much to look at](hostile-files.md#what-bounds-a-reading) | Warning, `not_read` | `the fixings are not looked at: its 5,000 fixings take too long to look at: hold parts of fewer triangles, or say fewer fixings on them` |
+| [Too much to look at](hostile-files.md#what-bounds-a-reading) | Warning, `not_read` | `its 5,000 fixings are not looked at, as that takes too long, and a build that has them is refused: hold parts of fewer triangles, or say fewer fixings on them. The heaviest is "wall", of 1,000,000 triangles` |
 
 They are errors, as a script that [is not what it says](assemblies.md#what-a-script-says-it-is): the author wrote that it
 holds. They do not stop a build, which [leaves the fixing out](#what-is-left-out) and says it. Without a line for the
@@ -325,9 +326,15 @@ module, `ka validate` says `module_not_said`, and a build stops, as for [pieces]
 | The point is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: a variant hides its point` |
 | `destruction = false`, for a build | `2 fixings, "hinge_top" first, are left out, as kassets.toml says destruction = false` |
 
-**Fixings that take too long to look at stop a build and its plan**, with the sentence above from `its` on: one that was not
-looked at is never said to be too far. `ka inspect` has none of them then, says it as `ka validate` does, and goes on with
-the rest. With `--pieces`, when it is the pieces that take too long, it has the fixings without their pieces, and says so.
+**Fixings that take too long to look at stop a build and its plan**: `its 5,000 fixings take too long to look at`, with what
+mends it as above. One that was not looked at is never said to be too far. The limit is that of each model for its own
+fixings, in a build as in the commands: what one of them refuses, the other does. A model that is placed is named, `the 40
+fixings of "yard/gate" are not looked at`, and ten occurrences of it are looked at once.
+
+`ka inspect` has none of them then, says it as `ka validate` does, and goes on with the rest. With `--pieces`, when it is the
+pieces that take too long, it has the fixings without their pieces, and says so: that limit is one for the whole model there,
+and one for each output in a build, which may be refused or not. **`ka validate` never looks for the pieces**, and says nothing
+of it.
 
 An end on a part that [cannot be broken](pieces.md#what-is-not-broken) has its place and no `piece`: nothing more is said.
 

@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use super::cut::Cut;
+use super::pieces::OfFile;
 use super::text::{EndLine, Field, FixingLine, NotHeldLine, line, numbers};
-use super::{Building, Cutting, EngineError, MOST_TEXT, one_way, pieces};
+use super::{Building, Cutting, EngineError, MOST_TEXT, one_way};
 use crate::fixings::{
     Judge, LeftOut, Near, between, names, path_to, too_long, turned_off, work_on,
 };
@@ -76,8 +77,8 @@ impl<'a> Held<'a> {
             }
             let id = cutting.identities[fixing.point].clone();
             let judged = judge.of(fixing).map_err(|_| {
-                let count = of_output(cutting, cut, at).count();
-                EngineError::Model(format!("{whose}{}", too_long(count)))
+                let what = judge.too_long(fixing);
+                EngineError::Model(format!("{whose}{what}"))
             })?;
             if let Some(left_out) = judged.left_out {
                 take(&mut left, left_out.what.len(), whose)?;
@@ -171,6 +172,8 @@ impl<'a> Held<'a> {
         // By the output, None for this one, and the identity of the part there: its place in the list.
         let mut known: HashMap<(Option<String>, String), usize> = HashMap::new();
         let mut parts: Vec<OfPart> = Vec::new();
+        // The files that they are in, by their outputs, None for this one.
+        let mut files: HashMap<Option<&str>, OfFile> = HashMap::new();
         // For each end, that of its part.
         let mut on: Vec<Option<usize>> = Vec::new();
         for line in self.fixings.iter().flat_map(|one| &one.ends) {
@@ -197,7 +200,19 @@ impl<'a> Held<'a> {
             on.push(Some(match known.entry(key) {
                 Entry::Occupied(known) => *known.get(),
                 Entry::Vacant(place) => {
-                    parts.push(read(file, output, part)?);
+                    parts.push(match file {
+                        Some(file) => {
+                            let file = match files.entry(output) {
+                                Entry::Occupied(known) => known.into_mut(),
+                                Entry::Vacant(place) => {
+                                    let file = OfFile::open(file);
+                                    place.insert(file.map_err(|why| not_read_back(output, &why))?)
+                                }
+                            };
+                            read(file, output, part)?
+                        }
+                        None => None,
+                    });
                     *place.insert(parts.len() - 1)
                 }
             }));
@@ -232,16 +247,16 @@ impl<'a> Held<'a> {
     }
 }
 
+fn not_read_back(output: Option<&str>, why: &str) -> EngineError {
+    let of = output.map(|output| format!(" of {}", quoted(output)));
+    let of = of.unwrap_or_default();
+    EngineError::Model(format!("the pieces{of} cannot be read back: {why}"))
+}
+
 /// The pieces of a part, from the file of its output.
-fn read(file: Option<&[u8]>, output: Option<&str>, part: &str) -> Result<OfPart, EngineError> {
-    let Some(file) = file else {
-        return Ok(None);
-    };
-    let of_part = pieces::part_of(file, part).map_err(|why| {
-        let of = output.map(|output| format!(" of {}", quoted(output)));
-        let of = of.unwrap_or_default();
-        EngineError::Model(format!("the pieces{of} cannot be read back: {why}"))
-    })?;
+fn read(file: &OfFile, output: Option<&str>, part: &str) -> Result<OfPart, EngineError> {
+    let of_part = file.part(part);
+    let of_part = of_part.map_err(|why| not_read_back(output, &why))?;
     Ok(of_part.map(|it| {
         let digits = it.from.iter().map(|byte| format!("{byte:02x}"));
         (Near::of_pieces(it.triangles), digits.collect())

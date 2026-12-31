@@ -27,7 +27,6 @@ use kassets_render::{Loaded, PieceKey, Prepared, Told};
 use super::breaking::{Drawing, says, to_write, wrong};
 use super::sections::{Drawn, Section};
 use super::{Model, ModelView, moment};
-use crate::inspect::no_carriers;
 use crate::output::shown;
 use crate::window::said::sentence;
 use crate::window::zoned::{Way, Wish};
@@ -878,7 +877,7 @@ fn look_at(
             for end in facts.iter_mut().flat_map(|facts| &mut facts.ends) {
                 (end.piece, end.beside) = (None, None);
             }
-            (Vec::new(), Some(no_carriers(facts.len())))
+            (Vec::new(), Some(fixings::no_carriers(facts.len())))
         }
         None => (Vec::new(), None),
     };

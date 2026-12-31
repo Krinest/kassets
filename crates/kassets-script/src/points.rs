@@ -294,3 +294,54 @@ impl Points {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::OnceCell;
+    use std::sync::Arc;
+
+    use kassets_core::solids::{Budget, Detail};
+
+    use super::*;
+
+    /// Many points of one part may ask whether it draws: the answer is the one that was noted, and what the part holds
+    /// is not gone through again.
+    #[test]
+    fn a_part_is_gone_through_once_for_all_its_points() {
+        let wall = |draws: Option<bool>| Content {
+            name: "wall".into(),
+            things: Vec::new(),
+            calls: Arc::from([]),
+            parts: 1,
+            triangles: 0,
+            deep: 1,
+            rank: None,
+            volume: None,
+            is_point: false,
+            role: None,
+            points: match draws {
+                Some(draws) => OnceCell::from(Points {
+                    draws,
+                    ..Points::default()
+                }),
+                None => OnceCell::new(),
+            },
+        };
+        let bench = Bench::new(Budget::default(), 0, Detail::Fine, Arc::default());
+        let anchor = Holding {
+            one: None,
+            other: Other::Outside,
+            at: None,
+        };
+        let ends = |wall: &Content| ends(wall, &anchor, "pin", &bench);
+        // It holds nothing: only what was noted says that it draws.
+        let known = wall(Some(true));
+        for _ in 0..3 {
+            assert!(matches!(ends(&known), Ok((0, None))));
+        }
+        // The first one that asks notes it.
+        let fresh = wall(None);
+        assert!(ends(&fresh).is_err());
+        assert!(fresh.points.get().is_some_and(|points| !points.draws));
+    }
+}
