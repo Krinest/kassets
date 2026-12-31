@@ -2129,18 +2129,19 @@ end })";
     let half = (0.5_f64.sqrt() * 1e6).round() / 1e6;
     let quarter = json!([0.0, half, 0.0, half]);
     let none = json!([0.0, 0.0, 0.0, 1.0]);
-    for (path, position, rotation, across) in [
-        ("yard", json!([0.0, 0.0, 0.0]), &none, 1.0),
-        ("yard/pipe", json!([0.5, 2.0, 0.0]), &quarter, 1.0),
-        ("yard/pipe/out", json!([1.5, 2.0, 0.0]), &quarter, 1.0),
-        ("yard/tap", json!([1.5, 2.1, 0.0]), &quarter, 1.0),
-        ("yard/tap/in", json!([1.5, 2.0, 0.0]), &quarter, 1.0),
-        ("yard/post", json!([-1.0, 0.0, 0.0]), &none, -1.0),
+    for (path, position, rotation) in [
+        ("yard", json!([0.0, 0.0, 0.0]), &none),
+        ("yard/pipe", json!([0.5, 2.0, 0.0]), &quarter),
+        ("yard/pipe/out", json!([1.5, 2.0, 0.0]), &quarter),
+        ("yard/tap", json!([1.5, 2.1, 0.0]), &quarter),
+        ("yard/tap/in", json!([1.5, 2.0, 0.0]), &quarter),
+        // The mirror is in its shapes, not in its place.
+        ("yard/post", json!([-1.0, 0.0, 0.0]), &none),
     ] {
         let part = parts.iter().find(|it| it["path"] == path).unwrap();
         assert_eq!(part["position"], position, "{path}");
         assert_eq!(&part["rotation"], rotation, "{path}");
-        assert_eq!(part["scale"], json!([across, 1.0, 1.0]), "{path}");
+        assert_eq!(part["scale"], json!([1.0, 1.0, 1.0]), "{path}");
     }
 
     // In text, those of the points alone.
