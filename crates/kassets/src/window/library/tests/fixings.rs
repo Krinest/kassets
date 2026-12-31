@@ -180,6 +180,12 @@ impl Bench {
     fn goes_away(&mut self) {
         self.goes_over("points");
     }
+
+    /// Whether a line is said to be chosen. None when that is not said of it.
+    fn selected(&mut self, id: &str) -> Option<bool> {
+        let id = SharedString::from(id.to_owned());
+        self.cx.update(|window, _| window.find(id).selected())
+    }
 }
 
 #[gpui_kit::test]
@@ -1033,4 +1039,114 @@ fn the_mark_of_a_fixing_on_a_rope_is_on_its_line(cx: &mut TestAppContext) {
     let away = skin - line;
     let away = f32::from(away.x).hypot(f32::from(away.y));
     assert!(away < 0.5, "{away} px from its line");
+}
+
+#[gpui_kit::test]
+fn an_end_is_not_said_to_be_free_of_the_model_before(cx: &mut TestAppContext) {
+    let loose = MAST.replace("foot:anchors('stay')", "foot");
+    let (mut bench, folder) = gate_in(&loose, ON, cx);
+    assert!(bench.of_fixings(ModelView::fixings_found)[0] > 0);
+    // Its foot is tied in the model that is read again, and nothing is known of it yet.
+    let held = bench.holds_fixings();
+    bench.reads_again(&folder, MAST);
+    bench.click_row(STAY);
+    assert_eq!(bench.label("rope-length"), "Length: 6.503 m");
+    assert!(!bench.sees("rope-free-start") && !bench.sees("rope-free-end"));
+    drop(held);
+    bench.settle();
+    assert!(bench.sees("rope-tie-1") && !bench.sees("rope-free-end"));
+}
+
+#[gpui_kit::test]
+fn with_points_the_dot_of_a_fixing_beside_its_rope_takes_a_click(cx: &mut TestAppContext) {
+    // A ring on the skin of a thick rope, 15 cm over its line.
+    let quay = "\
+return ka.model({ version = 1, make = function()
+return ka.part('quay', {
+ka.part('line', { ka.rope({ { 0, 1, 0 }, { 4, 1, 0 } }, { width = 0.3 }) }),
+ka.point('ring'):move(2, 1.15, 0):anchors('line') })
+end })
+";
+    let mut bench = gate(quay, OFF, cx);
+    bench.click("points");
+    bench.settle();
+    let marks = bench.fixings_marked();
+    let [ring] = &marks[..] else {
+        panic!("{} marks", marks.len())
+    };
+    let away = ring.dot - ring.at;
+    let away = f32::from(away.x).hypot(f32::from(away.y));
+    assert!(away > 12.0, "its dot is {away} px from its frame");
+    bench.cx.simulate_click(ring.dot, Modifiers::none());
+    bench.settle();
+    bench.goes_away();
+    // Its fixing is chosen, and not the rope behind the dot.
+    assert_eq!(bench.fixing_lit().0, [1]);
+    let chosen = bench.of_fixings(|view| view.parts.chosen().to_vec());
+    assert!(chosen.is_empty(), "{chosen:?}");
+}
+
+#[gpui_kit::test]
+fn a_rope_that_is_shown_again_is_said_to_be_free(cx: &mut TestAppContext) {
+    // A cord that nothing holds, beside the gate.
+    let lamp = "ka.part('lamp', { ka.box(0.1, 0.5, 0.1):move(5, 0.25, 0) }) })";
+    let cord = "ka.part('lamp', { ka.box(0.1, 0.5, 0.1):move(5, 0.25, 0) }),\n\
+                ka.part('cord', { ka.rope({ { 2, 1, 0 }, { 4, 1, 0 } }, { width = 0.012, length = 2.2 }) }) })";
+    let text = GATE.replace(lamp, cord);
+    assert_ne!(text, GATE);
+    const LOOSE: usize = 7;
+    let mut bench = gate(&text, ON, cx);
+    // Hidden, then the leaf, which asks again without the cord, then shown again.
+    for row in [LOOSE, LEAF, LOOSE] {
+        bench.click_row(row);
+        bench.press("h");
+        bench.press("escape");
+        bench.settle();
+    }
+    bench.click_row(LOOSE);
+    bench.settle();
+    assert_eq!(bench.label("rope-length"), "Length: 2.20 m");
+    assert!(bench.sees("rope-free-start") && bench.sees("rope-free-end"));
+}
+
+#[gpui_kit::test]
+fn the_mark_of_a_fixing_between_two_ropes_is_on_the_one_that_is_chosen(cx: &mut TestAppContext) {
+    // Two thick ropes that touch, a knot between them, and a ring on the line of each.
+    let quay = "\
+return ka.model({ version = 1, make = function()
+return ka.part('quay', {
+ka.part('lower', { ka.rope({ { 0, 1, 0 }, { 4, 1, 0 } }, { width = 0.3 }) }),
+ka.part('upper', { ka.rope({ { 0, 1.3, 0 }, { 4, 1.3, 0 } }, { width = 0.3 }) }),
+ka.point('knot'):move(2, 1.15, 0):holds('lower', 'upper'),
+ka.point('low'):move(2, 1, 0):anchors('lower'),
+ka.point('high'):move(2, 1.3, 0):anchors('upper') })
+end })
+";
+    const KNOT: usize = 3;
+    let mut bench = gate(quay, OFF, cx);
+    // The rope that is chosen, and the ring on its line.
+    for (rope, ring) in [(2, 5), (1, 4)] {
+        bench.click_row(rope);
+        bench.settle();
+        let marks = bench.fixings_marked();
+        let at = |row: usize| {
+            let mark = marks.iter().find(|it| it.row == row);
+            mark.unwrap_or_else(|| panic!("no mark of {row}")).at
+        };
+        let away = at(KNOT) - at(ring);
+        let away = f32::from(away.x).hypot(f32::from(away.y));
+        assert!(away < 0.5, "{away} px from the line of {rope}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_tie_that_is_pressed_is_said_to_be_chosen(cx: &mut TestAppContext) {
+    let mut bench = gate(STREET, ON, cx);
+    bench.click_row(CORD);
+    assert_eq!(bench.selected("rope-tie-1"), Some(false));
+    bench.click("rope-tie-1");
+    assert_eq!(bench.selected("rope-tie-1"), Some(true));
+    assert_eq!(bench.selected("rope-tie-0"), Some(false));
+    bench.press("escape");
+    assert_eq!(bench.selected("rope-tie-1"), Some(false));
 }

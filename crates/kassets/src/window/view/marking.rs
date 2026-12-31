@@ -131,8 +131,10 @@ pub struct DrawnPoint {
     pub row: usize,
     /// None when it is not read.
     pub name: Option<String>,
-    /// In the window, with the end of each of its axes.
+    /// In the window, with the end of each of its axes. That of what holds a rope is on its line.
     pub at: Point<Pixels>,
+    /// Where its dot is, which may be beside its line.
+    pub dot: Point<Pixels>,
     pub axes: [Option<Point<Pixels>>; 3],
     /// None for a volume.
     pub face: Option<Face>,
@@ -474,6 +476,7 @@ impl ModelView {
                 row: *row,
                 name: part.map(|part| part.read_shortly().to_string()),
                 at: in_window(*at),
+                dot: in_window(one.0.at),
                 axes: one.0.axes.map(|end| end.map(in_window)),
                 face: one.0.face.map(|face| face.drawn(in_window(one.0.at))),
                 is_held: frames.iter().any(|(place, _)| place == at),

@@ -600,3 +600,48 @@ end }})
     let free = row("");
     assert!(free.ends_with("  free"), "{free}");
 }
+
+#[test]
+fn a_rope_whose_material_is_hidden_is_not_said() {
+    let yard_script = "\
+local mast = require('./mast.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', { mast:make({}, { variant = 'bare' }) })
+end })
+";
+    let bare = "version = 1\nname = \"Bare\"\nmodel = \"mast.kasset\"\n\n[[change]]\non = { object = \"mast/stay\", material = \"grey\" }\nhidden = true\n";
+    let files = [
+        ("mast.kasset", MAST),
+        ("yard.kasset", yard_script),
+        ("kassets/variants/bare.toml", bare),
+    ];
+    let yard = Yard::new(OFF, &files);
+    // No build has it.
+    yard.builds("yard.kasset");
+    let output = yard.output("mast~bare");
+    assert!(list(&output["ropes"]).is_empty(), "{output:#}");
+    // Nor is it free.
+    let args = ["inspect", "mast.kasset", "--variant", "bare"];
+    let found = document(&yard.run(&[&args[..], &["--json"][..]].concat()));
+    assert!(list(&found["ropes"]).is_empty(), "{found:#}");
+    let page = text(&yard.run(&args).stdout);
+    assert!(
+        !page.contains("ropes (") && !page.contains("free"),
+        "{page}"
+    );
+}
+
+#[test]
+fn ka_inspect_says_how_far_a_rope_hangs() {
+    let yard = Yard::new(OFF, &[("street.kasset", STREET), ("mast.kasset", MAST)]);
+    let found = yard.says(&["inspect", "street.kasset", "--json"], 0);
+    let hangs = number(&found["ropes"][0]["hangs"]);
+    assert!((hangs - 0.425).abs() < 2e-3, "{hangs}");
+    let page = text(&yard.run(&["inspect", "street.kasset"]).stdout);
+    assert!(page.contains("6.1 m long  hangs 42.5 cm  "), "{page}");
+    // A taut one does not hang.
+    let found = yard.says(&["inspect", "mast.kasset", "--json"], 0);
+    assert_eq!(found["ropes"][0]["hangs"], json!(0.0));
+    let page = text(&yard.run(&["inspect", "mast.kasset"]).stdout);
+    assert!(!page.contains("hangs"), "{page}");
+}
