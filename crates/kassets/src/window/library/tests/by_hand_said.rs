@@ -88,7 +88,7 @@ fn says(bench: &mut Bench, count: usize) -> Vec<String> {
 fn checked(folder: &Path) -> Vec<String> {
     let script = Script::named(&folder.join("yard.kasset"), None).unwrap();
     let (none, mut variants) = (ModelLimits::default(), OfFolder::default());
-    let tried = tries::check(&script, &none, &mut variants, tries::LONGEST).unwrap();
+    let tried = tries::check(&script, &none, None, &mut variants, tries::LONGEST).unwrap();
     let met = tried.findings.into_iter();
     let met = met.filter(|it| it.meeting.is_some() || it.kind == FindingKind::NotTried);
     met.map(|it| it.what).collect()
