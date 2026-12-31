@@ -137,6 +137,11 @@ impl ForEngine {
         };
     }
 
+    /// The page is left: what the plans made is let go.
+    pub fn forget(&mut self) {
+        self.memory = Arc::default();
+    }
+
     /// What is beside the name of the page. Nothing as long as it is not known, or not any more.
     /// The page is left: what the plans made is let go.
     pub fn forget(&mut self) {
