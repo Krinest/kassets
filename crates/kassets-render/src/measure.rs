@@ -640,17 +640,17 @@ fn calls(common: &Common, scene: &Scene, request: &Request) -> (Calls, Duration)
     recorder.pass(scene);
     let cull = |piece| scene.cull(piece);
     for piece in of_kind(LookKind::Opaque) {
-        recorder.put_with(scene, piece, pipelines.depth.get(cull(piece)));
+        recorder.put_with(scene, piece, pipelines.model.depth.get(cull(piece)));
     }
     recorder.pass(scene);
     for piece in of_kind(LookKind::Opaque) {
-        recorder.put_with(scene, piece, pipelines.lit.solid.get(cull(piece)));
+        recorder.put_with(scene, piece, pipelines.model.lit.solid.get(cull(piece)));
     }
     recorder.pipeline(&pipelines.background);
     recorder.group(1, &scene.materials[0].values);
     recorder.calls.draws += 1;
     for piece in of_kind(LookKind::Cutout) {
-        recorder.put_with(scene, piece, pipelines.lit.cutout.get(cull(piece)));
+        recorder.put_with(scene, piece, pipelines.model.lit.cutout.get(cull(piece)));
     }
     for piece in sorted() {
         let inside = scene.materials[piece.material].double_sided;
@@ -659,8 +659,8 @@ fn calls(common: &Common, scene: &Scene, request: &Request) -> (Calls, Duration)
             Some(piece.hidden(false)),
         ];
         for faces in faces.into_iter().flatten() {
-            recorder.put_with(scene, piece, pipelines.lit.dimmed.get(faces));
-            recorder.put_with(scene, piece, pipelines.lit.added.get(faces));
+            recorder.put_with(scene, piece, pipelines.model.lit.dimmed.get(faces));
+            recorder.put_with(scene, piece, pipelines.model.lit.added.get(faces));
         }
     }
     // The tone of the picture, from its light, which is its only binding.
