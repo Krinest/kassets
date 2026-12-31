@@ -1088,7 +1088,7 @@ impl ModelView {
             drawn.extend(self.settings_section(window, cx));
             drawn.extend(self.motions_section(window, cx));
         } else if let Some(placed) = self.panel.said.placed.clone() {
-            drawn.push(self.placed_section(&placed, cx));
+            drawn.extend(self.placed_section(&placed, window, cx));
         }
         drawn.push(self.look_section(is_whole, window, cx));
         if !is_whole {

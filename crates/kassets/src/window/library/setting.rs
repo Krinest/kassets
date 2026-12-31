@@ -139,6 +139,9 @@ impl Library {
             kept: changes
                 .map(|changes| changes.choices().clone())
                 .unwrap_or_default(),
+            placed: changes
+                .map(|changes| changes.placed().clone())
+                .unwrap_or_default(),
             detail: Detail::Fine,
             typed: view.typed(),
         }
@@ -309,7 +312,9 @@ impl Library {
     /// The script gives nothing with what was tried on it, and no model of it is known: it is run as
     /// it is written, for there to be something to go back from. Whether it is.
     pub(super) fn ask_as_written(&mut self, error: &Unread, cx: &mut Context<Self>) -> bool {
-        let is_tried = matches!(&self.making.asked, Some((_, with)) if !with.kept.is_empty());
+        let asked = self.making.asked.as_ref();
+        let is_tried =
+            asked.is_some_and(|(_, with)| !(with.kept.is_empty() && with.placed.is_empty()));
         if !is_tried || self.making.refused.is_some() || !matches!(error, Unread::Script(_)) {
             return false;
         }
@@ -335,6 +340,11 @@ impl Library {
             return;
         }
         let view = self.view.read(cx);
+        // The one that is still in the picture may be of the text of before: its parts are not known to
+        // be in the new one.
+        if view.is_another_coming() {
+            return;
+        }
         let Some(shown) = view.shown() else { return };
         let is_made = is_script(Path::new(&*shown.file));
         let waiting = view.trials.waiting();
@@ -377,7 +387,7 @@ impl Library {
         let task = cx.spawn(async move |library, cx| {
             // The light one may lack parts that the script gives.
             if is_made && with.detail == Detail::Fine {
-                sleeping.saw(&with.kept, &places);
+                sleeping.saw(&with.kept, &with.placed, &places);
             }
             let mut lost = None;
             if looked.waiting.is_empty() {

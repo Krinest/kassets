@@ -1,4 +1,4 @@
-use kassets_core::changes::Given;
+use kassets_core::changes::{Choices, Given};
 use kassets_core::declared::SettingKind;
 use kassets_core::facts::{MaterialFacts, PartFacts, Roles, SourceFacts};
 use kassets_core::made_of::{MadeValue, PartKind};
@@ -570,6 +570,7 @@ fn street_and(lamps: usize, more: &[(&str, &[&str], Option<usize>)]) -> Arc<Tree
             settings,
             by: (at > 0).then_some(0),
             occurrences: count(at),
+            part: None,
             detail: Detail::Fine,
         };
     let given = vec![
@@ -741,4 +742,51 @@ fn a_part_of_the_script_itself_says_none() {
     parts.choose(3, How::Alone);
     parts.choose(1, How::Also);
     assert_eq!(around(&parts), None);
+}
+
+#[test]
+fn what_is_tried_on_pieces_is_counted_by_their_names() {
+    let tried = |names: &[&str]| {
+        let mut changes = Changes::default();
+        for name in names {
+            let mut choices = Choices::default();
+            choices.put("high", Some(Given::Number(4.0)), &[]);
+            choices.put("lit", Some(Given::Switch(false)), &[]);
+            changes.put_placed(&format!("yard/{name}"), choices.into());
+        }
+        let mut unkept = Unkept::default();
+        Tree::default().say_tried(changes.placed(), &mut unkept);
+        (changes, unkept)
+    };
+    let (one, unkept) = tried(&["lamp_2"]);
+    assert_eq!(unkept.counted().as_deref(), Some("2 settings of lamp_2"));
+    let listed: Vec<String> = unkept.listed().iter().map(ToString::to_string).collect();
+    assert_eq!(listed, ["lamp_2: High, Lit"]);
+    let said = "lamp_2 is still tried: only yard.kasset can keep it.";
+    assert_eq!(
+        still_tried(&one, Some("yard.kasset")).as_deref(),
+        Some(said)
+    );
+    let (two, unkept) = tried(&["gate", "lamp_2"]);
+    let said = "2 settings of gate, 2 settings of lamp_2";
+    assert_eq!(unkept.counted().as_deref(), Some(said));
+    let said = "gate, lamp_2 are still tried: only the script that places them can keep them.";
+    assert_eq!(still_tried(&two, None).as_deref(), Some(said));
+    // The variant is one of what is tried.
+    let mut changes = one.clone();
+    let mut worn = changes.placed()["yard/lamp_2"].clone();
+    worn.variant = TriedVariant::Named("worn-2k4p".to_owned());
+    changes.put_placed("yard/lamp_2", worn);
+    changes.put_placed("yard/gate", TriedVariant::Without.into());
+    let mut unkept = Unkept::default();
+    Tree::default().say_tried(changes.placed(), &mut unkept);
+    let said = "the variant of gate, 2 settings and the variant of lamp_2";
+    assert_eq!(unkept.counted().as_deref(), Some(said));
+    let listed: Vec<String> = unkept.listed().iter().map(ToString::to_string).collect();
+    assert_eq!(listed, ["gate: Variant", "lamp_2: Variant, High, Lit"]);
+    // Many are not named one by one.
+    let (many, unkept) = tried(&["a", "b", "c", "d"]);
+    assert_eq!(unkept.counted().as_deref(), Some("8 settings of 4 pieces"));
+    assert_eq!(pieces_said(&many), Some(("4 pieces".to_owned(), true)));
+    assert_eq!(pieces_said(&Changes::default()), None);
 }

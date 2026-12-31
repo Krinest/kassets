@@ -24,7 +24,7 @@ use crate::kept::{self, Files, HEAD, KeptError};
 use crate::own_file::refusal;
 use crate::{Folder, content, project, toml_text, trials};
 
-pub use crate::kept::{Deleted, LONGEST_NAME, folded, name_of};
+pub use crate::kept::{Deleted, LONGEST_NAME, folded, matching, name_of};
 pub use copies::{Copied, TEXTURES};
 pub(crate) use copies::{CopyError, Shelf, is_copy, write_made};
 pub use given::{AllChanges, GiveError, Given, Holder, Losses};
@@ -260,12 +260,21 @@ impl Variants {
 
     /// All those of the project. No model is read, and only the first lines of each file are.
     pub fn list(&self) -> Result<Listed, VariantError> {
+        self.list_while(&|| true)
+    }
+
+    /// The same, as long as `still_wanted` says so. Stopped, it is cut, and of no use.
+    pub fn list_while(&self, still_wanted: &dyn Fn() -> bool) -> Result<Listed, VariantError> {
         let (paths, cut) = self.files.paths()?;
         let mut listed = Listed {
             cut,
             ..Listed::default()
         };
         for path in paths {
+            if !still_wanted() {
+                listed.cut = true;
+                break;
+            }
             match self.summary(&path) {
                 Ok(summary) => listed.variants.push(summary),
                 // Removed meanwhile.
@@ -487,6 +496,8 @@ impl Variants {
     ) -> Result<Variant, VariantError> {
         let made = kept::not_there(self.root(), &FOLDERS);
         let mut copied = Vec::new();
+        // What is tried on single pieces of an assembly stays in the trial.
+        let changes = changes.without_placed();
         let changes = changes.rebased(&self.opened, &self.root);
         let shelf = Shelf(&self.project);
         let inside = shelf.with_copies(&changes, &mut copied);

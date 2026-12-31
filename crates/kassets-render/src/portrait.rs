@@ -45,6 +45,7 @@ impl Portrait<'_> {
     ) -> Option<Result<Picture, String>> {
         let with = With {
             kept: changes.choices().clone(),
+            placed: changes.placed().clone(),
             detail: Detail::Light,
             typed: typed.clone(),
         };

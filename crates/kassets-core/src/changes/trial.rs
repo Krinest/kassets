@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use super::layers::Stacks;
 use super::looks::Place;
 use super::{
-    Appearance, Changes, Choices, Given, Layer, LayerChange, LayerId, Layers, Piece, Places,
-    Setting, Settings, Target, Whole,
+    Appearance, Changes, Choices, Given, Layer, LayerChange, LayerId, Layers, Piece, PieceTried,
+    Places, Setting, Settings, Target, TriedVariant, Whole,
 };
 use crate::zones::Steps;
 
@@ -21,17 +21,20 @@ const MOST_CHANGED: usize = 100_000;
 struct Step {
     places: BTreeMap<Target, (Whole, Whole)>,
     choices: Option<(Choices, Choices)>,
+    /// Of the pieces of an assembly, by their keys.
+    placed: BTreeMap<String, (PieceTried, PieceTried)>,
 }
 
 impl Step {
     fn is_empty(&self) -> bool {
-        self.places.is_empty() && self.choices.is_none()
+        self.places.is_empty() && self.choices.is_none() && self.placed.is_empty()
     }
 
     /// What it holds.
     fn len(&self) -> usize {
-        let choices = self.choices.as_ref();
-        self.places.len() + choices.map_or(0, |(was, is)| was.len() + is.len())
+        let choices = self.choices.iter().map(|(was, is)| was.len() + is.len());
+        let placed = self.placed.values().map(|(was, is)| was.len() + is.len());
+        self.places.len() + choices.chain(placed).sum::<usize>()
     }
 }
 
@@ -40,6 +43,7 @@ impl Step {
 struct Gesture {
     places: BTreeMap<Target, Whole>,
     choices: Option<Choices>,
+    placed: BTreeMap<String, PieceTried>,
 }
 
 /// The changes of a model while they are made, and their history. It goes by names: it holds on
@@ -95,9 +99,14 @@ impl Trial {
         });
         let is = &self.changes.choices;
         let choices = before.choices.filter(|was| was != is);
+        let placed = before.placed.into_iter().filter_map(|(key, was)| {
+            let is = self.changes.placed.get(&key).cloned().unwrap_or_default();
+            (was != is).then_some((key, (was, is)))
+        });
         let step = Step {
             places: places.collect(),
             choices: choices.map(|was| (was, is.clone())),
+            placed: placed.collect(),
         };
         if step.is_empty() {
             return;
@@ -122,6 +131,9 @@ impl Trial {
         if let Some(was) = before.choices {
             self.changes.choices = was;
         }
+        for (key, was) in before.placed {
+            self.changes.put_placed(&key, was);
+        }
     }
 
     /// Gives a setting to some places, and to all that is inside: what was said there of that
@@ -141,6 +153,45 @@ impl Trial {
         let mut choices = self.changes.choices.clone();
         choices.put(name, value, order);
         self.in_one_step(|trial| trial.put_choices(choices));
+    }
+
+    /// The same for one piece of an assembly, by its key: with none, the assembly says the value. Of no
+    /// effect on one more piece than [there is room for](Changes::has_room_for).
+    pub fn choose_placed(&mut self, key: &str, name: &str, value: Option<Given>, order: &[&str]) {
+        if !self.changes.has_room_for(key) {
+            return;
+        }
+        let mut tried = self.changes.placed.get(key).cloned().unwrap_or_default();
+        tried.settings.put(name, value, order);
+        self.in_one_step(|trial| trial.put_placed(key, tried));
+    }
+
+    /// Tries another variant on a piece, or none, or leaves the one that the assembly gave. What is tried
+    /// on its settings stays. Of no effect where [`Self::choose_placed`] has none.
+    pub fn wear_placed(&mut self, key: &str, variant: TriedVariant) {
+        if !self.changes.has_room_for(key) {
+            return;
+        }
+        let mut tried = self.changes.placed.get(key).cloned().unwrap_or_default();
+        tried.variant = variant;
+        self.in_one_step(|trial| trial.put_placed(key, tried));
+    }
+
+    /// Takes away all that is tried on a piece, there or not: it is as the assembly placed it.
+    pub fn leave_placed(&mut self, key: &str) {
+        self.in_one_step(|trial| trial.put_placed(key, PieceTried::default()));
+    }
+
+    /// What is tried on a piece comes from another trial, or goes to one when nothing is given. It is no
+    /// gesture, and those that were on this piece are forgotten: they would bring it back here.
+    pub fn bring_placed(&mut self, key: &str, tried: PieceTried) {
+        self.end();
+        self.changes.put_placed(key, tried);
+        for step in self.done.iter_mut().chain(&mut self.undone) {
+            step.placed.remove(key);
+        }
+        self.done.retain(|step| !step.is_empty());
+        self.undone.retain(|step| !step.is_empty());
     }
 
     /// Puts one setting back as the model says it.
@@ -314,6 +365,7 @@ impl Trial {
                 trial.put_whole(target, whole);
             }
             trial.put_choices(kept.choices.clone());
+            trial.put_all_placed(&kept.placed);
         });
     }
 
@@ -337,6 +389,9 @@ impl Trial {
         if let Some((was, _)) = &step.choices {
             self.changes.choices = was.clone();
         }
+        for (key, (was, _)) in &step.placed {
+            self.changes.put_placed(key, was.clone());
+        }
         self.undone.push(step);
         true
     }
@@ -352,6 +407,9 @@ impl Trial {
         }
         if let Some((_, is)) = &step.choices {
             self.changes.choices = is.clone();
+        }
+        for (key, (_, is)) in &step.placed {
+            self.changes.put_placed(key, is.clone());
         }
         self.done.push_back(step);
         true
@@ -388,6 +446,33 @@ impl Trial {
         let was = std::mem::replace(&mut self.changes.choices, choices);
         if let Some(before) = &mut self.gesture {
             before.choices.get_or_insert(was);
+        }
+    }
+
+    /// The only way what is tried on a piece is written during a gesture.
+    fn put_placed(&mut self, key: &str, tried: PieceTried) {
+        let was = self.changes.placed.get(key).cloned().unwrap_or_default();
+        if was == tried {
+            return;
+        }
+        if let Some(before) = &mut self.gesture {
+            before.placed.entry(key.to_owned()).or_insert(was);
+        }
+        self.changes.put_placed(key, tried);
+    }
+
+    /// The same for all of them: nothing is tried on the others any more.
+    pub(super) fn put_all_placed(&mut self, all: &BTreeMap<String, PieceTried>) {
+        let gone = self
+            .changes
+            .placed
+            .keys()
+            .filter(|key| !all.contains_key(*key));
+        for key in gone.cloned().collect::<Vec<_>>() {
+            self.put_placed(&key, PieceTried::default());
+        }
+        for (key, tried) in all {
+            self.put_placed(key, tried.clone());
         }
     }
 

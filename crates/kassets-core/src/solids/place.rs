@@ -95,6 +95,26 @@ impl Place {
         Ok(Self { turn, at }.without_noise())
     }
 
+    /// The place of what takes the place of a thing that is here. The thing was made at `from`: what
+    /// was done with it since is done to the other, which is made at `by`. None when the first was made
+    /// flat, as nothing then tells what was done with it.
+    pub fn instead(&self, from: &Self, by: &Self) -> Option<Self> {
+        // To the last bit: nearly every model leaves its root where it is.
+        if from == by {
+            return Some(*self);
+        }
+        if from.turn.determinant() == 0.0 {
+            return None;
+        }
+        let turn = self.turn * from.turn.inverse();
+        let since = Self {
+            turn,
+            at: self.at - turn * from.at,
+        };
+        let place = by.inside(&since).without_noise();
+        (place.turn.is_finite() && place.at.is_finite()).then_some(place)
+    }
+
     pub fn at(&self) -> [f64; 3] {
         self.at.to_array()
     }
@@ -197,5 +217,26 @@ mod tests {
         assert_eq!(place.matrix().w_axis, Vec4::new(1.0, 2.0, 3.0, 1.0));
         matrix.x_axis.w = 1e-3;
         assert!(Place::of_matrix(matrix).is_none());
+    }
+
+    #[test]
+    fn what_takes_a_place_is_moved_and_mirrored_as_the_first_was() {
+        let raised = |y: f64| Place::HERE.moved([0.0, y, 0.0]).unwrap();
+        let done = |from: Place| {
+            let turned = from.turned(Axis::Y, 37.0).unwrap().mirrored(Axis::X);
+            turned.moved([4.1, 0.3, -2.7]).unwrap()
+        };
+        let (from, by) = (raised(0.1), raised(0.35));
+        // At the same place, nothing is counted again: no bit changes.
+        assert_eq!(done(from).instead(&from, &from), Some(done(from)));
+
+        let place = done(from).instead(&from, &by).unwrap();
+        assert!(place.is_mirrored());
+        let far = place.matrix().to_cols_array().into_iter();
+        let far = far.zip(done(by).matrix().to_cols_array());
+        assert!(far.clone().all(|(a, b)| (a - b).abs() < 1e-6), "{place:?}");
+
+        let flat = Place::of_matrix(Mat4::from_scale(Vec3::new(1.0, 0.0, 1.0))).unwrap();
+        assert_eq!(flat.instead(&flat, &by), None);
     }
 }

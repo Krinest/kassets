@@ -20,7 +20,7 @@ use crate::given;
 use crate::library::{self, Desk};
 use crate::lines::RanScript;
 use crate::shelf::Shelf;
-use crate::things::{Making, Model, Placed, held};
+use crate::things::{Making, Model, Noted, Placed, held};
 use crate::words::{self, quoted};
 
 /// How a script asks for another one, by its path from the folder it is in.
@@ -107,9 +107,29 @@ impl Scripts {
         self.shelf.variant(bench, making, file)
     }
 
-    /// What the variants that were placed say, and that is not in the model.
-    pub fn left(&self) -> Vec<Finding> {
-        self.shelf.left()
+    /// The same, that a trial asks for: one that is not there is said alone.
+    pub fn tried_variant(
+        &self,
+        bench: &Bench,
+        making: &Making,
+        file: &str,
+    ) -> std::result::Result<Rc<Placed>, Said> {
+        self.shelf.tried_variant(bench, making, file)
+    }
+
+    /// The same, by its name or by its file, as someone types it.
+    pub fn variant_named(
+        &self,
+        bench: &Bench,
+        making: &Making,
+        given: &str,
+    ) -> std::result::Result<Rc<Placed>, Said> {
+        self.shelf.variant_named(bench, making, given)
+    }
+
+    /// What the variants that were placed say, and that is not in the model. `noted` is of its parts.
+    pub fn left(&self, noted: &[Noted]) -> Vec<Finding> {
+        self.shelf.left(noted)
     }
 
     /// An error with the names of the scripts. `first` is the one that was run, as it was asked for:

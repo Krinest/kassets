@@ -5,10 +5,7 @@ use std::ops::Range;
 
 use gpui_design_system::{Coloured, Ink, LineState};
 
-const KEYWORDS: [&str; 18] = [
-    "and", "break", "do", "else", "elseif", "end", "for", "function", "if", "in", "local", "not",
-    "or", "repeat", "return", "then", "until", "while",
-];
+use crate::script::RESERVED;
 
 /// Those of Luau itself. The others are known by where they are written.
 const TYPES: [&str; 7] = [
@@ -300,7 +297,7 @@ fn ink_of(name: &str, before: Before, after: &[u8]) -> Option<Ink> {
         "continue" if is_before_name || matches!(next, None | Some(b';' | b'-')) => {
             return Some(Ink::Keyword);
         }
-        _ if KEYWORDS.contains(&name) => return Some(Ink::Keyword),
+        _ if RESERVED.contains(&name) => return Some(Ink::Keyword),
         _ => {}
     }
     match before {

@@ -18,6 +18,7 @@ use kassets_core::solids::{Axis, Budget, Place, sign_of};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
+use crate::instead::Tries;
 use crate::lines::{Lead, Shaped};
 use crate::things::{
     Carried, Content, FileModel, Grafted, Held, Image, Look, Noted, Part, Placed, Shape, Sign,
@@ -30,10 +31,12 @@ const MOST_DRESSED: u64 = 2_000_000;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
 /// it. With what led to each part and what is noted of it, in the same order, and the numbers that its
-/// materials give the engine, by their keys.
-pub fn model(root: &Part, bench: &Bench) -> Result<Assembled, Said> {
+/// materials give the engine, by their keys. `tries` makes again the occurrences that something is tried
+/// on.
+pub fn model(root: &Part, bench: &Bench, tries: Option<&mut Tries>) -> Result<Assembled, Said> {
     let mut assembly = Assembly {
         bench,
+        tries,
         // Those of the shapes were counted as they were made, and what a model shows is counted with
         // its parts: this is for the copies of them that the model holds. One shape in many parts is
         // as many of them, so they are bounded as what is made, and not as what is shown.
@@ -106,6 +109,8 @@ pub struct NotedLook {
 
 struct Assembly<'a> {
     bench: &'a Bench,
+    /// None when nothing is tried on an occurrence.
+    tries: Option<&'a mut Tries>,
     budget: Budget,
     model: Model,
     ranks: Ranks,
@@ -160,6 +165,19 @@ impl Assembly<'_> {
         mirrored: bool,
     ) -> Result<(), Said> {
         self.bench.go_on()?;
+        let parent = holder.map(|(index, _)| index);
+        // A name of a file has no end, and it is copied for each part.
+        self.bench.keep(part.name.len().saturating_mul(2))?;
+        let rank = match part.content.rank {
+            Some(rank) => rank,
+            None => self.ranks.next(parent, &part.name),
+        };
+        let given = part;
+        let again = match self.tries.as_deref_mut() {
+            Some(tries) => tries.again(given, (parent, rank), &self.model, self.bench)?,
+            None => None,
+        };
+        let part = again.as_ref().unwrap_or(given);
         let local = if mirrored {
             part.place.mirrored(Axis::X)
         } else {
@@ -172,16 +190,9 @@ impl Assembly<'_> {
             local
         };
         let world = holder.map_or(local, |(_, holder)| local.inside(&holder));
-        let parent = holder.map(|(index, _)| index);
         let index = self.model.parts.len();
         let mesh = self.mesh(&part.content, mirrored)?;
         let volume = self.volume(&part.content, mirrored)?;
-        // A name of a file has no end, and it is copied for each part.
-        self.bench.keep(part.name.len().saturating_mul(2))?;
-        let rank = match part.content.rank {
-            Some(rank) => rank,
-            None => self.ranks.next(parent, &part.name),
-        };
         self.model.parts.push(ModelPart {
             name: part.name.to_string(),
             rank,
@@ -192,6 +203,8 @@ impl Assembly<'_> {
             volume,
         });
         let own = part.named.iter().chain([&part.content.calls]);
+        // One that is made again is called by no line: those of the assembly led to the first.
+        let own = own.chain(again.as_ref().map(|_| &given.content.calls));
         let lead = Lead {
             own: own.cloned().collect(),
             shapes: self.shaped(&part.content),
@@ -255,8 +268,15 @@ impl Assembly<'_> {
             }
         }
         let weights = self.dressed.iter();
-        let weights = weights.map(|(it, by, _)| by.places + shown[it.part] * (1 + by.layers));
-        if weights.sum::<u64>() > MOST_DRESSED {
+        let weights = weights.map(|(it, by, _)| {
+            let weight = by.places + shown[it.part] * (1 + by.layers);
+            (it.part, weight)
+        });
+        let weights: Vec<(usize, u64)> = weights.collect();
+        if weights.iter().map(|(_, weight)| weight).sum::<u64>() > MOST_DRESSED {
+            if let Some(tries) = self.tries.as_deref() {
+                tries.blame(&weights, MOST_DRESSED, &self.model, self.bench);
+            }
             return Err(Said {
                 kind: ScriptErrorKind::TooMuchMemory,
                 ..Said::failed("the variants that are placed change too many parts")

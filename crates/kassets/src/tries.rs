@@ -1,6 +1,7 @@
 //! What `ka validate` does of a script: it is run as it is written, with the settings of each of its
 //! variants, then with each setting at its limits, each choice and each switch, one at a time.
 
+use std::collections::BTreeMap;
 use std::mem;
 use std::time::{Duration, Instant};
 
@@ -110,7 +111,7 @@ pub fn check(
     let model = &made.reading.model;
     let places = Places::of(model);
     let mut sleeping = Sleeping::default();
-    sleeping.saw(&Choices::default(), &places);
+    sleeping.saw(&Choices::default(), &BTreeMap::new(), &places);
     let mut left = 0;
     for (summary, variant) in &variants {
         let name = variants::called(summary, variant);
@@ -123,7 +124,7 @@ pub fn check(
             let with = format!("in the variant {name}");
             match tries.run(&asked, &with) {
                 Some(Ok(made)) => {
-                    sleeping.saw(kept, &Places::of(&made.reading.model));
+                    sleeping.saw(kept, &BTreeMap::new(), &Places::of(&made.reading.model));
                     let unmet = made.unmet.iter().map(|unmet| {
                         let what = format!("{with}, {}", shown(&unmet.to_string()));
                         Finding::new(FindingKind::SettingUnmet, "", what)
