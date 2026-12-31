@@ -1,12 +1,14 @@
 //! What is checked of a mesh alone, kept from a model to the next by the [number](Mesh::number) of the mesh: a
 //! script that runs again gives most meshes again, and their triangles are not gone through again. What is
-//! checked of a part where it stands, or of the whole model, is looked for each time.
+//! checked of a part where it stands is kept beside, in [`KnownParts`]. What is checked of the whole model is looked
+//! for each time.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::faces::{self, Steps, Turned};
+use crate::known_parts::KnownParts;
 use crate::model::Mesh;
 
 /// The most meshes that are known, from a model to the next. It is some megabytes.
@@ -16,6 +18,8 @@ const MOST: usize = 40_000;
 pub struct Checking<'a> {
     /// What was checked of the models before.
     pub known: &'a KnownMeshes,
+    /// What was found of the parts of the one before.
+    pub parts: &'a KnownParts,
     /// The [numbers](Mesh::number) of the meshes of the model, in their order. None of them for a file, of which
     /// nothing is kept.
     pub numbers: &'a [String],
@@ -68,6 +72,26 @@ impl KnownMeshes {
 }
 
 impl Checking<'_> {
+    /// Checks something with nothing known, and nothing kept, that nobody gives up.
+    pub(crate) fn from_nothing<T>(check: impl FnOnce(&Checking) -> T) -> T {
+        check(&Checking {
+            known: &KnownMeshes::default(),
+            parts: &KnownParts::default(),
+            numbers: &[],
+            still_wanted: &|| true,
+        })
+    }
+
+    /// Whether what is found serves another check.
+    pub(crate) fn keeps(&self) -> bool {
+        !self.numbers.is_empty()
+    }
+
+    /// See [`Self::numbers`]. `at` is the place of the mesh in the model.
+    pub(crate) fn number_of(&self, at: usize) -> Option<String> {
+        self.numbers.get(at).cloned()
+    }
+
     /// None once it is not wanted any more.
     pub(crate) fn go_on(&self) -> Option<()> {
         (self.still_wanted)().then_some(())
@@ -170,6 +194,7 @@ mod tests {
         let known = KnownMeshes::default();
         let checking = Checking {
             known: &known,
+            parts: &KnownParts::default(),
             numbers: &numbers,
             still_wanted: &|| true,
         };
@@ -204,6 +229,7 @@ mod tests {
         let checking = Checking {
             known: &known,
             numbers: &numbers,
+            parts: &KnownParts::default(),
             still_wanted: &|| true,
         };
         let judge = || {

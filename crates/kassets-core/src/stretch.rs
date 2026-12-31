@@ -6,18 +6,20 @@
 //! face is put on one colour, or along one gradient. What tells them from a mistake is written over
 //! each constant, and in `docs/cli.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use glam::{DMat3, DVec2, DVec3, Vec2};
+use glam::{DMat3, DVec2, DVec3, Mat3, Vec2};
 
+use crate::checking::Checking;
 use crate::checks::maps;
 use crate::facts::PartFacts;
+use crate::known_parts::{Holds, Kept, OfParts};
 use crate::layout::Picture;
 use crate::limits::size_in_pixels;
-use crate::model::{Material, Model, Texture};
+use crate::model::{Material, Mesh, Model, Part, Texture};
 use crate::project::{self, LeftOut};
 use crate::{Finding, FindingKind, Folder};
 
@@ -117,9 +119,9 @@ pub(crate) struct Laid {
     /// Of the material on the part, in square metres.
     area: f64,
     /// Where the picture is seen: the surface that has each density.
-    seen: Vec<Spread>,
+    seen: Arc<[Spread]>,
     /// The same surface, by how many times it is stretched, the fewest first.
-    times: Vec<Spread>,
+    times: Arc<[Spread]>,
 }
 
 impl Laid {
@@ -127,7 +129,7 @@ impl Laid {
     /// there are too few in one place and too many in another, those of the larger one.
     pub fn outside(&self, [from, to]: [f64; 2]) -> Option<(f64, f64)> {
         let [mut sparse, mut dense] = [Spread::default(); 2];
-        for spread in &self.seen {
+        for spread in self.seen.iter() {
             let mean = spread.mean();
             if mean < from * (1.0 - ROUNDING) {
                 sparse.add_all(spread);
@@ -178,7 +180,7 @@ impl Laid {
 
     fn beyond(&self, most: f64) -> Spread {
         let mut over = Spread::default();
-        for step in &self.times {
+        for step in self.times.iter() {
             if step.mean() > most * (1.0 + ROUNDING) {
                 over.add_all(step);
             }
@@ -200,10 +202,10 @@ fn is_drawing(seen: &Spread, area: f64) -> bool {
 }
 
 /// How the picture lies on a triangle.
-enum Lies {
-    AtOnePoint,
+enum On {
+    OnePoint,
     /// With its pixels by metre along the line.
-    OnALine(f64),
+    ALine(f64),
     Seen {
         times: f64,
         /// Pixels by metre, the mean of all ways.
@@ -228,12 +230,12 @@ impl Worn {
         is_said.then(|| self.lines.area / self.area)
     }
 
-    fn add(&mut self, area: f64, lies: Option<Lies>) {
+    fn add(&mut self, area: f64, on_it: Option<On>) {
         self.area += area;
-        match lies {
-            None | Some(Lies::AtOnePoint) => {}
-            Some(Lies::OnALine(density)) => self.lines.add(area, density),
-            Some(Lies::Seen { times, density }) => {
+        match on_it {
+            None | Some(On::OnePoint) => {}
+            Some(On::ALine(density)) => self.lines.add(area, density),
+            Some(On::Seen { times, density }) => {
                 self.seen.add(area, density);
                 if times >= STRETCHED {
                     self.stretched.add(area, times);
@@ -244,10 +246,10 @@ impl Worn {
 }
 
 /// Two sides of a triangle in metres and the same two in pixels. `twice` is twice its area, over 0.
-fn lies([e, f]: [DVec3; 2], twice: f64, [p, q]: [DVec2; 2]) -> Lies {
+fn on([e, f]: [DVec3; 2], twice: f64, [p, q]: [DVec2; 2]) -> On {
     let longest = p.length().max(q.length()).max((q - p).length());
     if longest < POINT {
-        return Lies::AtOnePoint;
+        return On::OnePoint;
     }
     // The pixels of a metre along the first side, then across it.
     let side = e.length();
@@ -261,9 +263,9 @@ fn lies([e, f]: [DVec3; 2], twice: f64, [p, q]: [DVec2; 2]) -> Lies {
     let half = (squares / (2.0 * product)).max(1.0);
     let times = (half + (half * half - 1.0).sqrt()).min(MOST_TIMES);
     if times >= LINE && covered / longest < ACROSS {
-        Lies::OnALine(squares.sqrt())
+        On::ALine(squares.sqrt())
     } else {
-        Lies::Seen {
+        On::Seen {
             times,
             density: product.sqrt(),
         }
@@ -314,53 +316,178 @@ pub(crate) struct Found {
     pub not_left_out: Option<String>,
 }
 
-/// What `say` finds in the way the picture of each material lies on each part, given with the path of
-/// that part.
-pub(crate) fn find(
+/// What is known of the parts of the model before.
+pub(crate) type Known = OfParts<Key, Vec<Lies>, ()>;
+
+/// What the way the pictures lie on a part goes by. Where the part is does not count, but how it is turned and
+/// how large it is.
+#[derive(PartialEq, Eq, Hash)]
+pub(crate) struct Key {
+    /// The number of its mesh, which has the material of each surface by its place in the model.
+    mesh: String,
+    axes: [u32; 9],
+    /// Of each surface, from its coordinates to the pixels of its picture: see [`Onto`].
+    onto: Vec<Option<(usize, [u64; 4])>>,
+}
+
+/// How the picture of a material lies on a part, for all that is asked of it: what is said of it, and its numbers.
+pub(crate) struct Lies {
+    /// Its rank in the model.
+    material: usize,
+    worn: Worn,
+    /// See [`Laid`].
+    seen: Arc<[Spread]>,
+    times: Arc<[Spread]>,
+}
+
+impl Holds for Key {
+    fn held(&self) -> usize {
+        self.mesh.len() + size_of_val(&*self.onto)
+    }
+}
+
+impl Holds for Vec<Lies> {
+    fn held(&self) -> usize {
+        let of_lies = |it: &Lies| size_of_val(&*it.seen) + size_of_val(&*it.times);
+        size_of_val(&**self) + self.iter().map(of_lies).sum::<usize>()
+    }
+}
+
+/// How the pictures lie on each part, in the order of the parts, in one look for all that is asked of it. None
+/// once it is given up.
+fn known_or_found(
     model: &Model,
     folder: &Folder,
+    checking: &Checking,
+    known: &mut Known,
+) -> Option<Vec<Arc<Vec<Lies>>>> {
+    let mut onto = of_materials(model, folder);
+    let mut worn = vec![(Worn::default(), Steps::default()); model.materials.len()];
+    let add = |(worn, steps): &mut (Worn, Steps), area: f64, on_it: Option<On>| {
+        steps.add(area, on_it.as_ref());
+        worn.add(area, on_it);
+    };
+    known.begin();
+    let mut found = Vec::with_capacity(model.parts.len());
+    for part in &model.parts {
+        checking.go_on()?;
+        let Some(at) = part.mesh else {
+            found.push(Arc::default());
+            continue;
+        };
+        let mesh = &model.meshes[at];
+        let surfaces = mesh.surfaces.iter().enumerate();
+        let onto = surfaces.map(|(rank, surface)| onto(at, rank, surface.material?));
+        let onto: Vec<Onto> = onto.collect();
+        let key = checking.number_of(at).map(|mesh| Key {
+            mesh,
+            axes: Mat3::from_mat4(part.world)
+                .to_cols_array()
+                .map(f32::to_bits),
+            onto: onto.iter().map(|onto| onto.map(bits)).collect(),
+        });
+        let (_, lies) = known.part(key, || {
+            let mut used = wear(part, mesh, |rank, _| onto[rank], &add, &mut worn);
+            // A material that comes twice is all there the first time.
+            let mut once = BTreeSet::new();
+            used.retain(|material| once.insert(*material));
+            let all = used.into_iter().map(|material| {
+                let (worn, steps) = mem::take(&mut worn[material]);
+                Lies {
+                    material,
+                    worn,
+                    seen: steps.seen.into_values().collect(),
+                    times: steps.times.into_values().collect(),
+                }
+            });
+            all.collect()
+        });
+        found.push(lies);
+    }
+    known.end();
+    Some(found)
+}
+
+fn bits((set, [right, down]): (usize, [DVec2; 2])) -> (usize, [u64; 4]) {
+    let sides = [right.x, right.y, down.x, down.y];
+    (set, sides.map(f64::to_bits))
+}
+
+/// What `say` finds in the way the picture of each material lies on each part, given with the path of
+/// that part. None once it is given up.
+pub(crate) fn find(
+    model: &Model,
+    (folder, checking): (&Folder, &Checking),
     parts: &[PartFacts],
     say: impl Fn(&Worn, &str, &Material) -> Vec<Finding>,
-) -> Found {
+) -> Option<Found> {
     let mut listed = Listed::new();
     let mut not_left_out = None;
     let mut left_out: Option<LeftOut> = None;
-    each(
-        model,
-        of_materials(model, folder),
-        Worn::add,
-        |worn, part, material| {
-            let part = &parts[part].path;
-            let material = &model.materials[material];
-            let said = say(&worn, part, material);
-            if said.is_empty() {
-                return ControlFlow::Continue(());
-            }
-            // Read only when it matters: most models are right.
-            let left_out = left_out.get_or_insert_with(|| {
-                project::left_out(folder).unwrap_or_else(|error| {
-                    not_left_out = Some(error.to_string());
-                    LeftOut::default()
-                })
-            });
-            if left_out.has(material) {
-                return ControlFlow::Continue(());
-            }
-            let key = material.key();
-            let mut said = said.into_iter();
-            said.try_for_each(|finding| listed.add(finding, part, &key))
-        },
-    );
-    Found {
+    let mut found = |worn: &Worn, part: usize, material: usize| {
+        let part = &parts[part].path;
+        let material = &model.materials[material];
+        let said = say(worn, part, material);
+        if said.is_empty() {
+            return ControlFlow::Continue(());
+        }
+        // Read only when it matters: most models are right.
+        let left_out = left_out.get_or_insert_with(|| {
+            project::left_out(folder).unwrap_or_else(|error| {
+                not_left_out = Some(error.to_string());
+                LeftOut::default()
+            })
+        });
+        if left_out.has(material) {
+            return ControlFlow::Continue(());
+        }
+        let key = material.key();
+        let mut said = said.into_iter();
+        said.try_for_each(|finding| listed.add(finding, part, &key))
+    };
+    if checking.keeps() {
+        let look = |kept: &mut Kept| known_or_found(model, folder, checking, &mut kept.pictures);
+        let all = checking.parts.with(look)?;
+        let mut all = all.iter().enumerate().flat_map(|(at, lies)| {
+            let lies = lies.iter();
+            lies.map(move |it| (at, it))
+        });
+        // It breaks once there is no room to say more.
+        let _ = all.try_for_each(|(at, it)| found(&it.worn, at, it.material));
+    } else {
+        // What nobody asks for is not looked for.
+        let onto = of_materials(model, folder);
+        each(model, onto, Worn::add, |worn, part, material| {
+            found(&worn, part, material)
+        });
+    }
+    Some(Found {
         findings: listed.findings,
         not_left_out,
-    }
+    })
 }
 
 /// How the picture of each material lies on each part, but for the materials that the project leaves
 /// out. When they are not known, all are there: it is said with the warnings.
 pub(crate) fn laid(model: &Model, folder: &Folder) -> Vec<Laid> {
     laid_onto(model, folder, of_materials(model, folder))
+}
+
+/// The same, of what is known of the parts. None once it is given up.
+pub(crate) fn laid_after(model: &Model, folder: &Folder, checking: &Checking) -> Option<Vec<Laid>> {
+    if !checking.keeps() {
+        return Some(laid(model, folder));
+    }
+    let look = |kept: &mut Kept| known_or_found(model, folder, checking, &mut kept.pictures);
+    let all = checking.parts.with(look)?;
+    let mut listed = ToList::new(model, folder);
+    for (part, lies) in all.iter().enumerate() {
+        for it in lies.iter() {
+            let steps = [it.seen.clone(), it.times.clone()];
+            listed.add((part, it.material), it.worn.area, steps);
+        }
+    }
+    Some(listed.laid)
 }
 
 /// The same for the one picture that its script asks for, in place of those of its materials: a
@@ -379,38 +506,77 @@ fn laid_onto(
     folder: &Folder,
     onto: impl FnMut(usize, usize, usize) -> Onto,
 ) -> Vec<Laid> {
-    type Steps = BTreeMap<i32, Spread>;
-    let mut found = Vec::new();
-    let mut left_out: Option<LeftOut> = None;
-    let mut keys: Vec<Option<Arc<str>>> = vec![None; model.materials.len()];
-    let in_step = |steps: &mut Steps, area: f64, value: f64| {
-        let step = (value.ln() / STEP).round() as i32;
-        steps.entry(step).or_default().add(area, value);
-    };
-    let add = |all: &mut (f64, [Steps; 2]), more: f64, lies: Option<Lies>| {
-        let (area, [seen, stretched]) = all;
+    let mut listed = ToList::new(model, folder);
+    let add = |(area, steps): &mut (f64, Steps), more: f64, on_it: Option<On>| {
         *area += more;
-        if let Some(Lies::Seen { times, density }) = lies {
-            in_step(seen, more, density);
-            in_step(stretched, more, times);
-        }
+        steps.add(more, on_it.as_ref());
     };
-    each(model, onto, add, |(area, [seen, times]), part, material| {
-        let left_out =
-            left_out.get_or_insert_with(|| project::left_out(folder).unwrap_or_default());
-        if !seen.is_empty() && !left_out.has(&model.materials[material]) {
-            let key = || model.materials[material].key().into();
-            found.push(Laid {
-                part,
-                material: keys[material].get_or_insert_with(key).clone(),
-                area,
-                seen: seen.into_values().collect(),
-                times: times.into_values().collect(),
-            });
-        }
+    each(model, onto, add, |(area, steps), part, material| {
+        let steps = [steps.seen, steps.times].map(|steps| steps.into_values().collect());
+        listed.add((part, material), area, steps);
         ControlFlow::Continue(())
     });
-    found
+    listed.laid
+}
+
+/// The surface where a picture is seen, by its pixels by metre and by how many times it is stretched.
+#[derive(Clone, Debug, Default)]
+struct Steps {
+    seen: BTreeMap<i32, Spread>,
+    times: BTreeMap<i32, Spread>,
+}
+
+impl Steps {
+    fn add(&mut self, area: f64, on_it: Option<&On>) {
+        let in_step = |steps: &mut BTreeMap<i32, Spread>, value: f64| {
+            let step = (value.ln() / STEP).round() as i32;
+            steps.entry(step).or_default().add(area, value);
+        };
+        if let Some(On::Seen { times, density }) = on_it {
+            in_step(&mut self.seen, *density);
+            in_step(&mut self.times, *times);
+        }
+    }
+}
+
+/// The pictures that lie on the parts, but for those of the materials that the project leaves out.
+struct ToList<'a> {
+    model: &'a Model,
+    folder: &'a Folder,
+    /// Read once something is there.
+    left_out: Option<LeftOut>,
+    keys: Vec<Option<Arc<str>>>,
+    laid: Vec<Laid>,
+}
+
+impl<'a> ToList<'a> {
+    fn new(model: &'a Model, folder: &'a Folder) -> Self {
+        Self {
+            model,
+            folder,
+            left_out: None,
+            keys: vec![None; model.materials.len()],
+            laid: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, (part, at): (usize, usize), area: f64, [seen, times]: [Arc<[Spread]>; 2]) {
+        let folder = self.folder;
+        let left_out = self
+            .left_out
+            .get_or_insert_with(|| project::left_out(folder).unwrap_or_default());
+        let material = &self.model.materials[at];
+        if !seen.is_empty() && !left_out.has(material) {
+            let key = || material.key().into();
+            self.laid.push(Laid {
+                part,
+                material: self.keys[at].get_or_insert_with(key).clone(),
+                area,
+                seen,
+                times,
+            });
+        }
+    }
 }
 
 /// From the coordinates of a surface to the pixels of its picture: the set of coordinates, and the
@@ -437,50 +603,64 @@ fn of_materials(model: &Model, folder: &Folder) -> impl FnMut(usize, usize, usiz
 fn each<T: Clone + Default>(
     model: &Model,
     mut onto: impl FnMut(usize, usize, usize) -> Onto,
-    add: impl Fn(&mut T, f64, Option<Lies>),
+    add: impl Fn(&mut T, f64, Option<On>),
     mut found: impl FnMut(T, usize, usize) -> ControlFlow<()>,
 ) {
     // By material, for one part at a time.
     let mut worn = vec![T::default(); model.materials.len()];
-    let mut used = Vec::new();
     for (at, part) in model.parts.iter().enumerate() {
         let Some(mesh) = part.mesh else { continue };
-        let world = DMat3::from_mat4(part.world.as_dmat4());
-        for (rank, surface) in model.meshes[mesh].surfaces.iter().enumerate() {
-            let Some(material) = surface.material else {
-                continue;
-            };
-            let Some((set, [right, down])) = onto(mesh, rank, material) else {
-                continue;
-            };
-            let Some(spots) = surface.uv_sets.get(set) else {
-                continue;
-            };
-            used.push(material);
-            let worn = &mut worn[material];
-            for triangle in &surface.triangles {
-                let [a, b, c] = triangle.map(|at| surface.positions[at as usize].as_dvec3());
-                let sides = [world * (b - a), world * (c - a)];
-                let twice = sides[0].cross(sides[1]).length();
-                if !(twice > 0.0 && twice.is_finite()) {
-                    continue;
-                }
-                let spots = triangle.map(|at| spots[at as usize]);
-                let is_near = |spot: &Vec2| spot.abs().cmple(Vec2::splat(FARTHEST)).all();
-                let on_picture = spots.iter().all(is_near).then(|| {
-                    let [a, b, c] = spots.map(|spot| spot.as_dvec2());
-                    [b - a, c - a].map(|step| right * step.x + down * step.y)
-                });
-                let on_picture = on_picture.filter(|it| it.iter().all(|side| side.is_finite()));
-                let lies = on_picture.map(|on_picture| lies(sides, twice, on_picture));
-                add(worn, twice / 2.0, lies);
-            }
-        }
-        for material in used.drain(..) {
+        let surfaces = &model.meshes[mesh];
+        let onto = |rank: usize, material: usize| onto(mesh, rank, material);
+        for material in wear(part, surfaces, onto, &add, &mut worn) {
             // A material that comes twice has nothing left the second time.
             if found(mem::take(&mut worn[material]), at, material).is_break() {
                 return;
             }
         }
     }
+}
+
+/// Adds the triangles of a part to its materials in `worn`, and gives these materials, by the surface. `onto` is
+/// asked for the rank of a surface and its material.
+fn wear<T>(
+    part: &Part,
+    mesh: &Mesh,
+    mut onto: impl FnMut(usize, usize) -> Onto,
+    add: &impl Fn(&mut T, f64, Option<On>),
+    worn: &mut [T],
+) -> Vec<usize> {
+    let mut used = Vec::new();
+    let world = DMat3::from_mat4(part.world.as_dmat4());
+    for (rank, surface) in mesh.surfaces.iter().enumerate() {
+        let Some(material) = surface.material else {
+            continue;
+        };
+        let Some((set, [right, down])) = onto(rank, material) else {
+            continue;
+        };
+        let Some(spots) = surface.uv_sets.get(set) else {
+            continue;
+        };
+        used.push(material);
+        let worn = &mut worn[material];
+        for triangle in &surface.triangles {
+            let [a, b, c] = triangle.map(|at| surface.positions[at as usize].as_dvec3());
+            let sides = [world * (b - a), world * (c - a)];
+            let twice = sides[0].cross(sides[1]).length();
+            if !(twice > 0.0 && twice.is_finite()) {
+                continue;
+            }
+            let spots = triangle.map(|at| spots[at as usize]);
+            let is_near = |spot: &Vec2| spot.abs().cmple(Vec2::splat(FARTHEST)).all();
+            let on_picture = spots.iter().all(is_near).then(|| {
+                let [a, b, c] = spots.map(|spot| spot.as_dvec2());
+                [b - a, c - a].map(|step| right * step.x + down * step.y)
+            });
+            let on_picture = on_picture.filter(|it| it.iter().all(|side| side.is_finite()));
+            let on_it = on_picture.map(|on_picture| on(sides, twice, on_picture));
+            add(worn, twice / 2.0, on_it);
+        }
+    }
+    used
 }
