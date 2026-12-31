@@ -146,6 +146,9 @@ struct Swapped {
     was: Rc<Occurrence>,
     now: Rc<Occurrence>,
     left: Left,
+    /// Held for as long as what is known of each content by its address: another one made after it would
+    /// be given that address, and be taken for it.
+    _content: Rc<Content>,
 }
 
 /// What was kept, and that an occurrence does not have.
@@ -202,6 +205,7 @@ impl Tries {
                 was: Rc::clone(was),
                 now: Rc::clone(now),
                 left,
+                _content: Rc::clone(&new.content),
             });
         }
         Ok(Some(new))
@@ -283,6 +287,7 @@ impl Tries {
             was,
             now,
             left,
+            ..
         } in self.made
         {
             let ranks = made_of.parts.get(part).and_then(Option::as_ref);
