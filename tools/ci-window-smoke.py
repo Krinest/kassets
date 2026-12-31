@@ -4966,10 +4966,11 @@ def met(binary, folder, home, environment, mouse, theme=""):
         window.key("6")
         window.key("g")
         before = window.shot(f"met-mode{theme}")
-        crate, shed = middle(before, 2), middle(before, 1)
-        if not crate or not shed:
+        crate, shed = middle(before, 2), coloured(before, 1)
+        if not crate or len(shed) < 400:
             fail("the crate or the shed is not seen")
-        metre = (shed[0] - crate[0]) / 2.4
+        # The shed goes past the place of the panel, where nothing is looked at: by its top, which is whole.
+        metre = (max(y for _, y in shed) - min(y for _, y in shed)) / 1.2
 
         def alt():
             """Alt, held for a few seconds: the crate lines up with nothing, and goes where it is let go."""
