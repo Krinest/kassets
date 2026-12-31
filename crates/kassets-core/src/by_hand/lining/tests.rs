@@ -115,6 +115,21 @@ fn what_goes_with_a_piece_is_not_what_it_lines_up_with() {
 }
 
 #[test]
+fn what_a_piece_is_sunk_in_gives_no_line() {
+    let mut yard = yard(at([0.0, -0.4, 0.0]));
+    // The slab, whose middle is as near, is over the foot of the piece.
+    let there = [0.02, -0.4, 0.0];
+    let lined = near(&yard, "yard/crate").sunk(0.4).line_up(there, WITHIN);
+    assert_eq!((lined.at, lined.lines), (there, [None, None]));
+    // The line to another one is over the slab.
+    yard.put("next", Some(0), at([0.0, 0.0, 2.5]), Some([1.0; 3]));
+    let lined = near(&yard, "yard/crate").sunk(0.4).line_up(there, WITHIN);
+    assert_eq!(lined.at, [0.0, -0.4, 0.0]);
+    let line = lined.lines[0].as_ref().expect("a line");
+    assert!(line.from.y.abs() < 1e-6, "{line:?}");
+}
+
+#[test]
 fn a_shed_on_the_same_floor_gives_no_line() {
     // Heights that 32 bits make higher, or lower, than they are.
     for height in [0.0, 0.1, 0.3, 0.7, 0.9] {

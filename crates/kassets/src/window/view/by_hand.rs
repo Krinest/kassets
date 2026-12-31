@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_design_system::motion::{Motion, PANEL};
-use gpui_kit::{AppContext, Context, FocusHandle, Pixels, Point, SharedString, Task, Window};
+use gpui_kit::{App, AppContext, Context, FocusHandle, Pixels, Point, SharedString, Task, Window};
 use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::sliding::{Trees, Under};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
@@ -112,6 +112,8 @@ pub struct ByHand {
     focuses: [FocusHandle; 2],
     /// `See it` and the word that it is right so, on the line over the picture: the keyboard reaches them.
     stops: [FocusHandle; 2],
+    /// The other buttons that have no key: the keyboard reaches them too.
+    buttons: HashMap<String, FocusHandle>,
     /// How many times what stands on a piece was looked for, for a key or a number.
     #[cfg(test)]
     loads: usize,
@@ -165,7 +167,18 @@ impl ByHand {
 
     /// Another model is there, or none.
     pub fn leave(&mut self) {
+        let buttons = std::mem::take(&mut self.buttons);
         *self = Self::around(self.focuses.clone(), self.stops.clone());
+        // One of them may have the keyboard.
+        self.buttons = buttons;
+    }
+
+    /// The stop of a button, by its id: the kit makes one only of a button that is given its focus.
+    fn button(&mut self, id: &str, cx: &App) -> FocusHandle {
+        let button = self.buttons.entry(id.to_owned());
+        button
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
     }
 
     /// What the disk has is to be read once more, whatever is being read: that may be from before.
@@ -212,6 +225,7 @@ impl ByHand {
             repeating: Repeating::default(),
             focuses,
             stops,
+            buttons: HashMap::new(),
             #[cfg(test)]
             loads: 0,
             #[cfg(test)]

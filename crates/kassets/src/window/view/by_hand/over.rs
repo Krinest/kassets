@@ -400,7 +400,9 @@ impl ModelView {
         let file = file.filter(|_| there > 0.0)?;
         let title = SharedString::from(format!("{} changed on the disk", name_of(&file)));
         let taken = file.clone();
+        let stops = ["places-take", "places-mine"].map(|id| self.by_hand.button(id, cx));
         let take = Button::secondary("places-take", "Take it")
+            .track_focus(&stops[0])
             .tooltip("What was placed here comes back with Ctrl Z")
             .disabled(!is_asked)
             .on_click(cx.listener(move |view, _, window, cx| {
@@ -409,6 +411,7 @@ impl ModelView {
                 window.focus(&view.focus, cx);
             }));
         let mine = Button::secondary("places-mine", "Keep mine")
+            .track_focus(&stops[1])
             .disabled(!is_asked)
             .on_click(cx.listener(move |view, _, window, cx| {
                 view.keep_mine_of(&file, cx);

@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_design_system::{Toast, toast};
-use gpui_kit::{Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString};
+use gpui_kit::{
+    Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString, Window,
+};
 use kassets_core::by_hand::carrying::{Load, Taken, around};
 use kassets_core::by_hand::lining::{Line, Near};
 use kassets_core::by_hand::sliding::{Slide, Trees, Under, Worlds};
@@ -137,6 +139,19 @@ impl Held {
                 }
             }
         }
+        self.show();
+    }
+
+    /// Puts it there, on what is under it, whatever it was lined up with.
+    pub(super) fn put(&mut self, at: [f64; 3]) {
+        if let By::Itself(sliding) = &self.by {
+            (self.now.0, self.lines) = (sliding.slide.settle(at), [None, None]);
+            self.show();
+        }
+    }
+
+    /// All the pieces follow where it is now.
+    fn show(&mut self) {
         let pieces = with_piece(self.before.to_vec(), &self.key, self.now);
         self.pieces = match &self.load {
             Some(load) => load.pieces(self.now.0, self.now.1, &pieces).into(),
@@ -273,7 +288,7 @@ impl ModelView {
             return false;
         }
         if self.by_hand.new.is_some() {
-            return !is_alone && self.press_new(at, is_free, cx);
+            return !is_alone && self.press_new(Some((at, is_free)), cx);
         }
         self.by_hand.told.hush();
         let (Some(line), Some(placer)) = (self.line_under(at), self.placer()) else {
@@ -370,6 +385,7 @@ impl ModelView {
             let (load, near) = Near::with_load(trees, placer, said, taken)?;
             let load = goes(load);
             let slide = Slide::new(trees.clone(), placer, said, &key, line, load.as_ref())?;
+            let near = near.map(|near| near.sunk(slide.depth()));
             (By::Itself(Box::new(Sliding { slide, near })), load)
         };
         Some(Held {
@@ -491,8 +507,8 @@ impl ModelView {
         let Some(held) = self.by_hand.held.as_ref().filter(|held| held.is_far) else {
             return false;
         };
-        // The hand has the camera, and the piece comes after.
-        if held.is_new && self.hand.is_holding() {
+        // The hand has the camera, and the piece comes after. One that no pointer leads stays where it is.
+        if held.is_new && (self.hand.is_holding() || self.by_hand.pointer.is_none()) {
             return false;
         }
         let (at, is_free, before) = (held.at, held.is_free, held.line);
@@ -512,8 +528,10 @@ impl ModelView {
         is_free: bool,
         cx: &mut Context<Self>,
     ) {
-        // One that no button holds stays where it is beside the picture, and while the camera moves.
+        // One that no button holds stays where it is beside the picture, while the camera moves, and once the
+        // keys moved it.
         let is_beside = self.hand.is_holding() || !self.hand.picture.contains(&at);
+        let is_beside = is_beside || self.by_hand.pointer.is_none();
         let is_left = self.is_new_held() && is_beside;
         let held = self.by_hand.held.as_ref();
         let is_other = held.is_some_and(|held| held.is_free != is_free);
@@ -733,6 +751,7 @@ impl ModelView {
     pub(in crate::window::view) fn place_key(
         &mut self,
         event: &KeyDownEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         let pressed = &event.keystroke;
@@ -757,7 +776,8 @@ impl ModelView {
             return false;
         }
         if key == "escape" {
-            if !self.give_piece_back(cx) && !self.leave_met(cx) {
+            let is_done = self.give_piece_back(cx) || self.leave_met(cx);
+            if !is_done && !self.leaves_panel(window, cx) {
                 self.turn_place(cx);
             }
             return true;
@@ -765,7 +785,7 @@ impl ModelView {
         if key == "enter" && !held.alt && self.by_hand.new.is_some() {
             // The press that chose it in the list may not have ended.
             if !event.is_held {
-                self.put_in_the_middle(cx);
+                self.press_new(None, cx);
             }
             return true;
         }
@@ -773,11 +793,16 @@ impl ModelView {
             key,
             "left" | "right" | "up" | "down" | "pageup" | "pagedown" | "r" | "delete"
         );
-        // With nothing chosen, the arrows are for the camera.
-        if !is_known || !self.has_part_chosen() {
+        // With nothing chosen, the arrows are for the camera, but for one more piece that is not put down yet.
+        let is_new = self.by_hand.new.is_some();
+        if !is_known || !(is_new || self.has_part_chosen()) {
             return false;
         }
-        if self.by_hand.new.is_some() {
+        let by = if held.alt { NUDGE } else { PUSH };
+        if is_new {
+            if matches!(key, "left" | "right" | "up" | "down") {
+                self.push_new(self.way_of(key) * by, cx);
+            }
             return true;
         }
         // A key that is held goes on: what was said at first is still so.
@@ -801,7 +826,6 @@ impl ModelView {
                 self.place_piece((part, &piece), to, (event.is_held, false), cx);
             }
             _ => {
-                let by = if held.alt { NUDGE } else { PUSH };
                 let Some(at) = self.pushed(part, at, self.way_of(key) * by) else {
                     return true;
                 };
@@ -810,6 +834,27 @@ impl ModelView {
             }
         }
         true
+    }
+
+    /// An arrow moves one more piece before it is put down: it rests on what is under it, as under a pointer.
+    /// It is then where the keys left it, until the pointer moves.
+    fn push_new(&mut self, way: Vec3, cx: &mut Context<Self>) {
+        let held = self.by_hand.held.as_ref();
+        let held = held.map(|held| (held.key.clone(), held.before.clone(), held.now.0));
+        let to = held.and_then(|(key, before, at)| {
+            let part = self.placer()?.at(&key, &before)?.0;
+            self.pushed(part, at, way)
+        });
+        let Some((held, to)) = self.by_hand.held.as_mut().zip(to) else {
+            return;
+        };
+        held.put(to);
+        let there = held.now.0;
+        self.by_hand.pointer = None;
+        if let Some(new) = &mut self.by_hand.new {
+            new.leave_at(there);
+        }
+        cx.notify();
     }
 
     /// Ctrl D: one more beside what is chosen, against it. Whether the key was one of the mode.

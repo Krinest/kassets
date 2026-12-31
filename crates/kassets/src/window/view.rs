@@ -1092,7 +1092,7 @@ impl ModelView {
         if !self.is_typed(window, cx) && self.paste_reference(&event.keystroke, cx) {
             return cx.stop_propagation();
         }
-        if !self.is_typed(window, cx) && self.place_key(event, cx) {
+        if !self.is_typed(window, cx) && self.place_key(event, window, cx) {
             return cx.stop_propagation();
         }
         if self.panel_key(&event.keystroke, window, cx) {

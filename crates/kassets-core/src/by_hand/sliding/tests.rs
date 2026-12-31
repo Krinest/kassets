@@ -279,6 +279,86 @@ fn a_table_over_a_stool_goes_on_it_only_once_it_comes_back() {
 }
 
 #[test]
+fn a_piece_that_is_sunk_goes_as_deep_in_what_it_goes_on() {
+    // In the slab, which is 10 cm thick, then through it: the ground is then at the foot of the piece, or under
+    // it when another one is longer.
+    for (deep, longest) in [(0.02, None), (0.4, None), (0.4, Some(-0.6))] {
+        let mut yard = Yard::new();
+        yard.put("crate", Some(0), at([-2.0, -deep, 0.0]), Some([1.0; 3]));
+        yard.put("other", Some(0), at([2.0, 0.0, 0.0]), Some([1.0, 0.8, 1.0]));
+        if let Some(low) = longest {
+            yard.put(
+                "post",
+                Some(0),
+                at([-3.5, low, -3.0]),
+                Some([0.1, 1.0, 0.1]),
+            );
+        }
+        let mut slide = yard.take(Vec3::new(-2.0, -deep as f32, 0.0));
+        assert_near([slide.depth(), 0.0, 0.0], [deep, 0.0, 0.0], 1e-6);
+        // The first pixel moves it aside only.
+        let there = Vec3::new(-1.99, -deep as f32, 1.0);
+        assert_eq!(slide.follow(to(there)), [-1.99, -deep, 1.0], "{longest:?}");
+        // On the lid of another one, and past its edge.
+        let on_lid = slide.follow(to(Vec3::new(2.45, 0.8 - deep as f32, 0.0)));
+        assert_eq!(on_lid, [2.45, to_millimetre([0.8 - deep; 3])[0], 0.0]);
+        assert_eq!(slide.settle(on_lid), on_lid);
+        let past = [2.55, on_lid[1], 0.0];
+        assert_eq!(slide.settle(past), [2.55, -deep, 0.0]);
+    }
+}
+
+#[test]
+fn a_piece_leaves_its_pot_as_deep_as_it_was() {
+    let mut yard = Yard::new();
+    // The pot is on the slab, and so is what the piece goes on next.
+    yard.put("pot", Some(0), Place::HERE, Some([2.0, 0.5, 2.0]));
+    yard.put("crate", Some(0), at([0.0, 0.3, 0.0]), Some([1.0; 3]));
+    let mut slide = yard.take(Vec3::new(0.0, 0.3, 0.0));
+    assert_eq!(slide.follow(to(Vec3::new(0.2, 0.3, 0.1))), [0.2, 0.3, 0.1]);
+    assert_eq!(
+        slide.follow(to(Vec3::new(3.0, -0.2, 0.0))),
+        [3.0, -0.2, 0.0]
+    );
+}
+
+#[test]
+fn a_piece_in_the_earth_under_a_paving_is_as_deep_as_both() {
+    let mut yard = Yard::new();
+    yard.put(
+        "earth",
+        Some(0),
+        at([0.0, -1.1, 0.0]),
+        Some([8.0, 1.0, 8.0]),
+    );
+    // A wall that is higher than the piece stands around it: it is not in what holds it.
+    yard.put("wall", Some(0), Place::HERE, Some([0.4, 3.0, 0.4]));
+    yard.put("crate", Some(0), at([0.0, -0.4, 0.0]), Some([1.0; 3]));
+    assert_near(
+        [yard.take(Vec3::new(0.0, -0.4, 0.0)).depth(), 0.0, 0.0],
+        [0.4, 0.0, 0.0],
+        1e-6,
+    );
+}
+
+#[test]
+fn a_piece_that_floats_or_only_meets_another_rests() {
+    // Over the slab, with a beam through it, then on the slab, with a lower crate through it.
+    let beam = ([0.0, 0.9, 0.0], [6.0, 0.1, 0.2]);
+    let low = ([0.3, 0.0, 0.0], [1.0, 0.5, 1.0]);
+    for (height, (other, size)) in [(0.6, beam), (0.0, low)] {
+        let mut yard = Yard::new();
+        yard.put("crate", Some(0), at([0.0, height, 0.0]), Some([1.0; 3]));
+        yard.put("other", Some(0), at(other), Some(size));
+        let mut slide = yard.take(Vec3::new(0.0, height as f32, 0.0));
+        assert_eq!(slide.depth(), 0.0, "{size:?}");
+        let there = Vec3::new(-2.0, 0.0, 2.0);
+        assert_eq!(slide.follow(to(there))[1], 0.0, "{size:?}");
+        assert_eq!(slide.settle([-2.0, 0.0, 2.0])[1], 0.0, "{size:?}");
+    }
+}
+
+#[test]
 fn a_piece_lined_up_past_an_edge_goes_down() {
     let mut yard = Yard::new();
     yard.put("crate", Some(0), at([-2.0, 0.0, 0.0]), Some([1.0; 3]));

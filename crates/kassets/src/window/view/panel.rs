@@ -224,6 +224,19 @@ impl ModelView {
             || self.changing.has_keys(window, cx)
     }
 
+    /// Escape in the mode `Place`, from what is on the panel: the keyboard goes to the list, and from there to the
+    /// picture, where the arrows move what was chosen. Whether it was on the panel.
+    pub(super) fn leaves_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.has_parts_keys(window, cx) {
+            return false;
+        }
+        match self.panel.focus.is_focused(window) {
+            true => window.focus(&self.focus, cx),
+            false => self.panel.focus(window, cx),
+        }
+        true
+    }
+
     /// Whether it shows its other side since the last image.
     pub(super) fn has_turned(&mut self) -> bool {
         let is_script = self.is_script_side();
@@ -368,8 +381,8 @@ impl ModelView {
         }
         let is_shift = pressed.modifiers.shift;
         let is_escape = pressed.key == "escape" && !is_shift;
-        if self.panel.is_typed(window, cx) {
-            // The field keeps the first one, as long as it holds something.
+        if self.panel.is_typed(window, cx) || self.by_hand.is_typed(window, cx) {
+            // The field keeps the first one, as long as it holds something, or as a number is typed.
             if is_escape {
                 window.focus(&self.panel.focus, cx);
             }

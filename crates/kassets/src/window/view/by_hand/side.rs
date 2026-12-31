@@ -8,8 +8,8 @@ use gpui_design_system::{
     Button, Icon, NumberChange, NumberField, Toast, Type, fade, palette, space, toast,
 };
 use gpui_kit::{
-    App, Context, Div, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    App, Context, Div, FocusHandle, InteractiveElement, IntoElement, ParentElement, Role,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::standing::Placer;
@@ -65,7 +65,7 @@ impl Axis {
 
 impl ByHand {
     pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
-        let mut focuses = self.focuses.iter();
+        let mut focuses = self.focuses.iter().chain(self.buttons.values());
         focuses.any(|focus| focus.contains_focused(window, cx))
     }
 
@@ -192,19 +192,24 @@ impl ModelView {
                     _ => "Taken away by hand. The script still gives them.",
                 };
                 let gone = chosen.gone.iter().map(|(_, key)| key.clone());
-                let back = put_back("place-back".into(), gone.collect(), cx);
+                let stop = self.by_hand.button("place-back", cx);
+                let back = put_back("place-back".into(), gone.collect(), &stop, cx);
                 body = body.child(note("place-gone", what, cx)).child(acts(back));
             }
         }
         let dot = fade("place-dot-there", chosen.is_by_hand, HOVER, window, cx);
+        let stop = self.by_hand.button("place-as-script", cx);
         let as_script = (!chosen.of_script.is_empty()).then(|| {
             let button = Button::icon(
                 "place-as-script",
                 Icon::Lucide("undo-2"),
                 "As the script says",
             );
-            let button = button.on_click(cx.listener(move |view, _, _, cx| {
+            let button = button.track_focus(&stop);
+            let button = button.on_click(cx.listener(move |view, _, window, cx| {
                 view.leave_pieces(&chosen.of_script, cx);
+                // The button goes away: the keys are for the picture again.
+                window.focus(&view.focus, cx);
             }));
             div().flex_none().child(button).into_any_element()
         });
@@ -334,6 +339,7 @@ impl ModelView {
         let gone = gone.map(|(rank, piece)| {
             let id = SharedString::from(format!("by-hand-back-{rank}"));
             let words = format!("{} taken away", last_step(&piece.key));
+            let stop = self.by_hand.button(&id, cx);
             div()
                 .flex()
                 .items_center()
@@ -342,7 +348,7 @@ impl ModelView {
                 .px(px(SIDE))
                 .text_size(px(12.0))
                 .child(div().flex_1().min_w_0().truncate().child(words))
-                .child(put_back(id, vec![piece.key.clone()], cx))
+                .child(put_back(id, vec![piece.key.clone()], &stop, cx))
         });
         let gone: Vec<Div> = gone.collect();
         let body = div()
@@ -410,14 +416,17 @@ impl ModelView {
                     .child(count),
             )
             .test_support();
+        let stop = self.by_hand.button("places-give-up", cx);
         let give_up = Button::secondary("places-give-up", "Give up")
+            .track_focus(&stop)
             .tooltip("The places as they were saved. Ctrl Z takes it back")
             .disabled(!is_there)
-            .on_click(cx.listener(|view, _, _, cx| {
+            .on_click(cx.listener(|view, _, window, cx| {
                 let file = view.places_file();
                 if file.is_some_and(|file| view.give_up_places(&file, cx)) {
                     let said = Toast::notice("The places are those that were saved");
                     toast(said.detail("Ctrl Z takes it back."), cx);
+                    window.focus(&view.focus, cx);
                 }
             }));
         let what = match is_disputed {
@@ -488,12 +497,20 @@ fn acts(button: impl IntoElement) -> Div {
 }
 
 /// Gives pieces that were taken away back to their script.
-fn put_back(id: SharedString, keys: Vec<String>, cx: &mut Context<ModelView>) -> Button {
+fn put_back(
+    id: SharedString,
+    keys: Vec<String>,
+    stop: &FocusHandle,
+    cx: &mut Context<ModelView>,
+) -> Button {
     let what = match keys.len() {
         1 => "Put it back",
         _ => "Put them back",
     };
-    Button::secondary(id, what).on_click(cx.listener(move |view, _, _, cx| {
+    let button = Button::secondary(id, what).track_focus(stop);
+    button.on_click(cx.listener(move |view, _, window, cx| {
         view.leave_pieces(&keys, cx);
+        // The button goes away: the keys are for the picture again.
+        window.focus(&view.focus, cx);
     }))
 }

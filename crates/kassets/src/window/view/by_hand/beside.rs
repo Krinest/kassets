@@ -119,6 +119,7 @@ impl ModelView {
                     cx.notify();
                 });
             });
+        let [x, z] = ["repeat-x", "repeat-z"].map(|id| self.by_hand.button(id, cx));
         let line = || div().flex().items_center().gap(px(10.0)).px(px(SIDE));
         let fields = line()
             .h(px(LINE))
@@ -133,8 +134,8 @@ impl ModelView {
             .child(
                 line()
                     .py(px(4.0))
-                    .child(along("repeat-x", "Along X", Along::X, cx))
-                    .child(along("repeat-z", "Along Z", Along::Z, cx)),
+                    .child(along("repeat-x", "Along X", Along::X, cx).track_focus(&x))
+                    .child(along("repeat-z", "Along Z", Along::Z, cx).track_focus(&z)),
             );
         Some(Drawn {
             section: Section::Repeat,
