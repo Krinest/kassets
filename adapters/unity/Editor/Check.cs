@@ -47,7 +47,8 @@ namespace Kassets
         HashSet<string> Derived() =>
             derived ??= new HashSet<string>(build.Outputs.SelectMany(o => new[] { Ids.Guid("model", o.Id), Ids.Guid("base", o.Id) })
                 .Concat(build.Materials.SelectMany(m => new[] { Ids.Guid("material", m.Id), Ids.Guid("metal", m.Id) }))
-                .Concat(build.Pictures.Select(p => Ids.Guid("picture", p.Id))));
+                .Concat(build.Pictures.Select(p => Ids.Guid("picture", p.Id)))
+                .Concat(build.Outputs.Where(o => o.Pieces != null).Select(o => Ids.Guid("pieces", o.Id))));
 
         // A file of the generated folder that the package made: its guid is one of the build, or its .meta
         // holds what the package writes. Another is the project's, which the package never writes.
@@ -103,6 +104,8 @@ namespace Kassets
             public HashSet<string> Moves = new HashSet<string>();
             // Its shape goes elsewhere in the piece, or has another size.
             public bool Shifts;
+            // What keeps it, when that is not said in its script.
+            public string Keep;
             // Of a part that has other materials now: the properties of its renderer that change, as a variant names them.
             public HashSet<string> Materials;
         }
@@ -121,6 +124,8 @@ namespace Kassets
                         + "Once nothing needs it, take it away by hand with its .meta");
                 if (!bases.TryGetValue(output.Id, out var path)) continue;
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (output.Pieces == null && PiecesOn(asset) is Component named)
+                    pieces.Add(new Piece { Base = path, Path = asset.name, Object = asset, Goes = true, Only = new UnityEngine.Object[] { named }, Name = "the " + named.GetType().Name + " of " + asset.name, Keep = "have Kassets break it again" });
                 var objects = Objects(output, path, asset);
                 var nodes = output.Nodes.ToDictionary(n => n.Id);
                 foreach (var pair in objects.OrderBy(p => p.Key, StringComparer.Ordinal))
@@ -203,9 +208,9 @@ namespace Kassets
 
         // What keeps in the script a piece that goes, which a new name is enough to lose.
         static string Kept(Piece piece) =>
-            piece.Object == null ? "give it back its name in the script"
+            piece.Keep ?? (piece.Object == null ? "give it back its name in the script"
             : piece.Only == null && !piece.Again ? "keep the piece in the script: when it only has another name, give it the identity it had, id = \"" + piece.Id + "\""
-            : "keep it in the script";
+            : "keep it in the script");
 
         // What changes in the list of the materials of a renderer, as Unity names it in what a variant changes.
         static HashSet<string> Changed(Material[] before, List<string> after)
@@ -398,6 +403,7 @@ namespace Kassets
                 // The collider that a volume had when its shape was of the other kind. It has one again, which what
                 // the project took away there would not take away.
                 var others = new HashSet<long>();
+                if (HoldsPieces && output.Pieces != null) kept.Add(Ids.FileId(owner, "", PiecesComponent));
                 foreach (var node in output.Nodes)
                 {
                     if (node.Kind != "occurrence")

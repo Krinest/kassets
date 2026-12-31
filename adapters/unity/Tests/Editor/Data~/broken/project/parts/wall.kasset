@@ -1,0 +1,13 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- wall.kasset: a wall that goes to one side, with a picture that has a left and a right: its mirror is another one.
+local concrete = require("../concrete.luau")
+local plaster = ka.material("plaster", { texture = { normal = "../textures/bump_normal.png" }, tint = "#d8d2c4", roughness = 0.9 })
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("wall", {
+			ka.part("body", { ka.box(2, 1.5, 0.2):move(0.4, 0.75, 0):paint(plaster) }, { matter = concrete }),
+		})
+	end,
+})

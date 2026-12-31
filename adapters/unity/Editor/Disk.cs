@@ -344,16 +344,31 @@ namespace Kassets
             After();
         }
 
-        // A new material, its text written whole: AssetDatabase.CreateAsset would give it a guid of its own.
+        // A new material, its text written whole.
         public void NewMaterial(Material material, string path, string guid)
         {
             Meta(path, guid);
-            Before(path);
-            InternalEditorUtility.SaveToSerializedFileAndForget(new Object[] { material }, path, true);
-            Wrote(path);
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            Save(material, path, true);
             HaveSharedIds(path, guid);
             After();
+        }
+
+        // An asset that the package alone writes, from an object in memory, new or over the one that is there: that one
+        // keeps its guid, and nothing of it is changed in memory before its file is.
+        public void Whole(Object asset, string path, string guid, bool text)
+        {
+            if (!System.IO.File.Exists(path)) Meta(path, guid);
+            Save(asset, path, text);
+            After();
+        }
+
+        // The file written whole: AssetDatabase.CreateAsset would give it a guid of its own.
+        void Save(Object asset, string path, bool text)
+        {
+            Before(path);
+            InternalEditorUtility.SaveToSerializedFileAndForget(new[] { asset }, path, text);
+            Wrote(path);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
         }
 
         // URP adds the version of its shaders to a material that it imports for the first time: an object with

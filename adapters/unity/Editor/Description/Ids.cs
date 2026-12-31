@@ -10,7 +10,7 @@ namespace Kassets
     // identities: two clones that export the same new model make the same files (docs/unity.md).
     public static class Ids
     {
-        // kind: model, picture, material, metal (the picture made for a material), base, variant, folder.
+        // kind: model, picture, material, metal (the picture made for a material), pieces, base, variant, folder.
         public static string Guid(string kind, string identity)
         {
             using (var md5 = MD5.Create())

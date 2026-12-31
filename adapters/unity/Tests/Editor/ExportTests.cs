@@ -14,7 +14,7 @@ namespace Kassets.Tests
     // The scenarios of the package, on builds written by hand (Data~): a lamp with a point, a yard that
     // places two of them on a slab, a place that holds two yards, a gate of two leaves. Each test has
     // its own folders in the project and its own copy of the build.
-    public sealed class ExportTests
+    public sealed partial class ExportTests
     {
         const string Root = "Assets/KassetsTests";
         string build;
@@ -635,6 +635,7 @@ namespace Kassets.Tests
             var target = EditorUserBuildSettings.activeBuildTarget;
             Assume.That(target == BuildTarget.StandaloneLinux64 || target == BuildTarget.StandaloneWindows64 || target == BuildTarget.StandaloneOSX, "a player of the editor's own system");
             Assume.That(BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, target), "its build support is installed");
+            Assume.That(!HoldsPieces, "a project without the package that holds the pieces, which is for a player");
             Export.Run(folders);
             // Its path is in the player: it is not the word that is looked for.
             var scene = "Assets/PlayerOfTheTests.unity";

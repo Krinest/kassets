@@ -157,6 +157,17 @@ namespace Kassets.Tests
             return writer.Bytes();
         }
 
+        // A cube in one piece, for a build that has one part to break.
+        internal static byte[] Crate(string part, string material)
+        {
+            var writer = new Writer();
+            writer.Material(material);
+            Run(writer, 0, 0, Outside, 0, 1, 2, 3, 4, 5);
+            Cube(writer, 0);
+            writer.Part(part, 1);
+            return writer.Bytes();
+        }
+
         static PiecesFile Read(byte[] file) => PiecesFile.Read(file, "yard.pieces");
 
         // The file with one number changed, by its table, its row and its column.
@@ -214,7 +225,8 @@ namespace Kassets.Tests
         // Each side of a triangle is that of another one, the other way, by the places of its ends.
         static void Closed(float[] points, int[] triangles, string what)
         {
-            string Place(int corner) => string.Join(" ", Corner(points, triangles[corner]));
+            // With 0 added, -0 is written as 0.
+            string Place(int corner) => string.Join(" ", Corner(points, triangles[corner]).Select(n => n + 0.0));
             var sides = new Dictionary<string, int>();
             for (var i = 0; i < triangles.Length; i++)
             {
@@ -280,6 +292,47 @@ namespace Kassets.Tests
             finally
             {
                 File.Delete(path);
+            }
+        }
+
+        // What is expected is what the scripts of broken/project say. It is made by Data~/make.sh.
+        public static void pieces_that_kassets_made_are_read()
+        {
+            var folder = Path.Combine(BuildTests.Data(""), "broken", "build");
+            if (!Directory.Exists(folder))
+            {
+                Console.WriteLine("     passed over: " + folder + " is not there. KA=<kassets> make.sh broken makes it");
+                return;
+            }
+            var build = Build.Read(folder);
+            Check.Equal("parts/wall,parts/wall~mirrored,yard", string.Join(",", build.Outputs.Where(o => o.Pieces != null).Select(o => o.Id).OrderBy(id => id, StringComparer.Ordinal)), "the outputs that have pieces");
+            var yard = build.Outputs.Single(o => o.Id == "yard");
+            Check.Equal("steps", string.Join(",", yard.NotBroken), "what could not be broken");
+            Check.Equal("bench,post/column", string.Join(",", build.PiecesOf(yard).Parts.Select(p => p.Id).OrderBy(id => id, StringComparer.Ordinal)), "the parts of the yard that break");
+            foreach (var output in build.Outputs.Where(o => o.Pieces != null))
+            {
+                var file = build.PiecesOf(output);
+                foreach (var part in file.Parts)
+                {
+                    var what = output.Id + ", " + part.Id;
+                    Check.Equal("concrete", output.Nodes.Single(n => n.Id == part.Id).Matter, what + ": its matter");
+                    var volume = 0.0;
+                    for (var number = 0; number < part.Pieces.Count; number++)
+                    {
+                        var one = file.MeshOf(part, new[] { number });
+                        Closed(one.Points, All(one), what + ", the piece " + number);
+                        var said = file.Pieces[part.Pieces.First + number].Volume;
+                        Near(said, Volume(one.Points, All(one)), 1e-5, what + ", the volume of the piece " + number);
+                        volume += said;
+                        var envelope = file.EnvelopeOf(part, number);
+                        Check.That(envelope.Triangles.Length / 3 <= Envelope.MostOfUnity, what + ": the form around the piece " + number + " has too many triangles");
+                    }
+                    var whole = file.MeshOf(part, Enumerable.Range(0, part.Pieces.Count));
+                    Near(volume, Volume(whole.Points, All(whole)), 1e-4, what + ": the volume of all the pieces together");
+                    // The sides of the boxes, as the scripts write them.
+                    if (part.Id == "body") Near(2 * 1.5 * 0.2, volume, 1e-4, what + ": its volume");
+                    if (part.Id == "bench") Near(1.2 * 0.4 * 0.5, volume, 1e-4, what + ": its volume");
+                }
             }
         }
 
