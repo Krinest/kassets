@@ -985,3 +985,83 @@ fn place_says_once_that_the_piece_may_leave_a_movement() {
     let places = fs::read_to_string(folder.path().join("yard.placed.toml")).unwrap();
     assert!(places.contains("meant = [\"push\"]"), "{places}");
 }
+
+/// A frame of two posts, and a leaf between them that a setting lifts.
+const DOOR: &str = "\
+return ka.model({ version = 1, settings = { ka.switch('leaf', true), ka.length('lift', 0, { min = 0, max = 2 }) }, make = function(s)
+	local t = { ka.part('frame', { ka.box(0.4, 2.2, 0.4):move(-1.3, 1.1, 0), ka.box(0.4, 2.2, 0.4):move(1.3, 1.1, 0) }) }
+	if s.leaf then table.insert(t, ka.part('leaf', { ka.box(2, 2, 0.05):move(0, 1 + s.lift, 0) })) end
+	return ka.part('door', t)
+end })
+";
+
+/// The walls of the yard on each side of the door, and over it.
+const WALLS: &str = "ka.box(3, 3, 0.4):move(-2.7, 1.5, 0), ka.box(3, 3, 0.4):move(2.7, 1.5, 0), ka.box(2.4, 0.8, 0.4):move(0, 2.6, 0)";
+
+/// A yard with these boxes as its wall and the door, a variant of the door, and nothing placed by hand yet. With
+/// [`WALLS`], its script puts the posts of the door 300 mm into the wall on each side, and 400 mm through it.
+fn door_yard(wall: &str) -> TempDir {
+    let folder = TempDir::new().unwrap();
+    let variants = folder.path().join("kassets/variants");
+    fs::create_dir_all(&variants).unwrap();
+    let open = "version = 1\nname = \"Open\"\nmodel = \"door.kasset\"\n\n[settings]\nlift = 1\n";
+    fs::write(variants.join("open-2k4p.toml"), open).unwrap();
+    let yard = format!(
+        "\
+local door = require('./door.kasset')
+return ka.model({{ version = 1, placed = './yard.placed.toml', make = function()
+	local wall = ka.part('wall', {{ {wall} }})
+	return ka.part('yard', {{ wall, door:make({{ leaf = false }}):named('door_1') }})
+end }})
+"
+    );
+    for (name, content) in [
+        ("kassets.toml", ""),
+        ("door.kasset", DOOR),
+        ("yard.kasset", yard.as_str()),
+        ("yard.placed.toml", "version = 1\n"),
+    ] {
+        fs::write(folder.path().join(name), content).unwrap();
+    }
+    folder
+}
+
+/// What `ka place` does to the door, then what `ka validate` says of the yard.
+fn said_of_door(folder: &TempDir, more: &[&str]) -> Vec<String> {
+    let args = [&["place", "yard.kasset", "yard/door_1"][..], more].concat();
+    let output = run(folder.path(), &args[..]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let output = run(folder.path(), &["validate", "yard.kasset", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    findings.map(|it| word_of(it, "message")).collect()
+}
+
+#[test]
+fn a_piece_whose_settings_are_kept_is_not_told_what_its_script_does() {
+    let folder = door_yard(WALLS);
+    assert!(said_of_door(&folder, &["--setting", "lift=1"]).is_empty());
+    // What a setting alone adds is not said: the leaf that it brings, lifted into the wall over the door, is as deep
+    // there where the script puts the door, made so.
+    assert!(said_of_door(&folder, &["--setting", "leaf=true"]).is_empty());
+}
+
+#[test]
+fn a_piece_whose_variant_alone_is_kept_is_not_told_what_its_script_does() {
+    let folder = door_yard(WALLS);
+    assert!(said_of_door(&folder, &["--variant", "open-2k4p"]).is_empty());
+}
+
+#[test]
+fn a_piece_whose_settings_are_kept_is_told_what_its_move_adds() {
+    // A wall on one side alone: the left post is 300 mm in it along X, less than through it.
+    let folder = door_yard("ka.box(3, 3, 0.4):move(-2.7, 1.5, 0)");
+    let without = said_of_door(&folder, &["--setting", "lift=1"]);
+    assert!(without.is_empty(), "{without:?}");
+    let more = ["--at", "-0.02,0,0", "--setting", "lift=1"];
+    let said = said_of_door(&folder, &more);
+    let what = "door_1 goes through \"yard/wall\" by 320 mm";
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with(what), "{said:?}");
+}

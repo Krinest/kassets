@@ -337,6 +337,36 @@ turn = 10
 }
 
 #[gpui_kit::test]
+fn a_piece_whose_settings_are_kept_is_not_told_what_its_script_does_in_the_window(
+    cx: &mut TestAppContext,
+) {
+    // The script puts the posts of the door in the walls on each side of it.
+    let door = "\
+return ka.model({ version = 1, settings = { ka.switch('leaf', true), ka.length('lift', 0, { min = 0, max = 2 }) }, make = function(s)
+local t = { ka.part('frame', { ka.box(0.4, 2.2, 0.4):move(-1.3, 1.1, 0), ka.box(0.4, 2.2, 0.4):move(1.3, 1.1, 0) }) }
+if s.leaf then table.insert(t, ka.part('leaf', { ka.box(2, 2, 0.05):move(0, 1 + s.lift, 0) })) end
+return ka.part('door', t)
+end })
+";
+    let yard = "\
+local door = require('./yard_door.kasset')
+return ka.model({ version = 1, placed = './yard.placed.toml', make = function()
+local wall = ka.part('wall', { ka.box(3, 3, 0.4):move(-2.7, 1.5, 0), ka.box(3, 3, 0.4):move(2.7, 1.5, 0) })
+return ka.part('yard', { wall, door:make({ leaf = false }):named('door_1') })
+end })
+";
+    let places = "version = 1\n\n[[placed]]\nkey = \"yard/door_1\"\nsettings = { lift = 1 }\n";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_door.kasset", door),
+        ("yard.placed.toml", places),
+    ];
+    let (mut bench, folder) = placing_in(&files, cx);
+    says(&mut bench, 0);
+    assert!(checked(&folder).is_empty());
+}
+
+#[gpui_kit::test]
 fn a_piece_in_the_way_of_a_door_shows_the_moment(cx: &mut TestAppContext) {
     let (mut bench, _) = gated(None, cx);
     drags_by_the_gate(&mut bench);

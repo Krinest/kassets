@@ -1311,7 +1311,7 @@ fn a_piece_stays_where_it_is_as_its_settings_are_kept() {
     assert!(is_on_the_ground("yard/crate_2"));
     let text = placed(&project).unwrap();
     assert!(
-        text.contains("key = \"yard/crate_2\"\nsettings = { high = 2 }\nwas = [4, 1, 0]\n\n"),
+        text.contains("key = \"yard/crate_2\"\nsettings = { high = 2 }\nwas = [4, 0.35, 0]\n\n"),
         "{text}"
     );
 }
@@ -1332,6 +1332,38 @@ fn a_piece_that_its_settings_raise_is_not_moved_by_its_script() {
             assert!(moved_since(&project).is_empty(), "{after:?}");
         }
     }
+}
+
+/// What `ka validate` says of the pieces that the script moved since.
+#[track_caller]
+fn validated_moved_since(project: &TempDir) -> Vec<String> {
+    let output = run(project.path(), &["validate", "yard.kasset", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    let moved = findings.filter(|it| it["kind"] == json!("moved_since"));
+    moved
+        .map(|it| it["message"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_table_of_settings_alone_says_where_the_script_itself_puts_its_piece() {
+    let project = project();
+    with_roots_at_half(&project);
+    done(&project, &["yard/crate_3", "--setting", "high=2"]);
+    let text = placed(&project).unwrap();
+    let table = "key = \"yard/crate_3\"\nsettings = { high = 2 }\nwas = [6, 0.35, 0]\n";
+    assert!(text.contains(table), "{text}");
+    // A value typed in the text raises it otherwise, and its script did not move it.
+    let typed = text.replace("high = 2", "high = 1.5");
+    write(&project, "yard.placed.toml", &typed);
+    assert_eq!(height(&project, "yard/crate_3"), 1.5);
+    assert!(validated_moved_since(&project).is_empty());
+    // A text written before, with where the script put it made so, goes on without a word.
+    let before = typed.replace("was = [6, 0.35, 0]", "was = [6, 0.75, 0]");
+    write(&project, "yard.placed.toml", &before);
+    assert!(validated_moved_since(&project).is_empty());
 }
 
 #[test]
@@ -1396,7 +1428,7 @@ fn a_piece_that_comes_back_home_with_other_settings_has_no_place() {
     let said: Value = serde_json::from_str(&done(&project, &more)).unwrap();
     assert_eq!(said["at"], json!([6.0, 1.0, 0.0]));
     assert_eq!(said["given"], said["at"]);
-    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nwas = [6, 1, 0]\n\
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nwas = [6, 0.35, 0]\n\
                  settings = { high = 2 }\n";
     assert_eq!(placed(&project).as_deref(), Some(table));
 }
@@ -1464,6 +1496,100 @@ fn a_setting_that_the_piece_does_not_take_is_not_written() {
     done(&project, &["yard/crate_3", "--away"]);
     let said = refused(&project, 2, &["yard/crate_3", "--setting", "high=1"]);
     assert!(said.contains("crate_3 is taken away"), "{said}");
+}
+
+/// What `ka validate` says of the settings that the pieces are kept with.
+#[track_caller]
+fn unmet(project: &TempDir) -> Vec<String> {
+    let output = run(project.path(), &["validate", "yard.kasset", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    let unmet = findings.filter(|it| it["kind"] == json!("setting_unmet"));
+    unmet
+        .map(|it| it["message"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_setting_without_a_value_leaves_the_table() {
+    let project = project();
+    with_heights(&project);
+    done(&project, &["yard/crate_3", "--setting", "high=1.5"]);
+    // The script calls it another way since.
+    let renamed = read(&project, "crate.kasset")
+        .unwrap()
+        .replace("'high'", "'height'")
+        .replace("s.high", "s.height");
+    write(&project, "crate.kasset", &renamed);
+    let said = unmet(&project);
+    assert_eq!(said.len(), 1, "{said:?}");
+    let command = ". ka place yard.kasset yard/crate_3 --setting high= takes it out";
+    assert!(
+        said[0].starts_with("crate_3: there is no setting \"high\"") && said[0].ends_with(command),
+        "{said:?}"
+    );
+
+    // Another value of another setting leaves it there.
+    done(&project, &["yard/crate_3", "--setting", "height=2"]);
+    assert!(placed(&project).unwrap().contains("high = 1.5"));
+    let said = done(&project, &["yard/crate_3", "--setting", "high="]);
+    assert_eq!(
+        said,
+        "yard.placed.toml: yard/crate_3 high is as the script says\n"
+    );
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { height = 2 }\n\
+                 was = [6, 0, 0]\n";
+    assert_eq!(placed(&project).as_deref(), Some(table));
+    assert!(unmet(&project).is_empty());
+    assert_eq!(height(&project, "yard/crate_3"), 2.0);
+
+    // One that its model has goes too, and a table that has nothing left goes, as with --as-script.
+    let said = done(
+        &project,
+        &["yard/crate_3", "--setting", "height=", "--json"],
+    );
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(
+        (&said["gesture"], &said["action"]),
+        (&json!("kept"), &json!("written"))
+    );
+    assert_eq!(placed(&project).as_deref(), Some("version = 1\n"));
+    assert_eq!(height(&project, "yard/crate_3"), 0.7);
+    let said = done(&project, &["yard/crate_3", "--setting", "height="]);
+    assert_eq!(
+        said,
+        "yard.placed.toml: yard/crate_3 is so already, nothing to change\n"
+    );
+}
+
+#[test]
+fn a_table_that_says_more_stays_once_its_settings_go() {
+    let project = project();
+    with_heights(&project);
+    let meant = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 1.5 }\n\
+                 meant = [\"yard/slab\"]\n";
+    write(&project, "yard.placed.toml", meant);
+    write(
+        &project,
+        "yard.kasset",
+        &YARD.replace(
+            "version = 1, -- of ka\n",
+            &format!("version = 1, -- of ka\n{LINE}"),
+        ),
+    );
+    done(&project, &["yard/crate_3", "--setting", "high="]);
+    // It is read still, and moves nothing.
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nmeant = [\"yard/slab\"]\n\
+                 turn = 0\n";
+    assert_eq!(placed(&project).as_deref(), Some(table));
+    // With a place, the place stays.
+    let more = ["yard/crate_2", "--at", "4,0,1", "--setting", "high=1.5"];
+    done(&project, &more);
+    done(&project, &["yard/crate_2", "--setting", "high="]);
+    let text = placed(&project).unwrap();
+    let is_there = text.contains("at = [4, 0, 1]\n") && text.contains("was = [4, 0, 0]\n");
+    assert!(is_there && !text.contains("high"), "{text}");
 }
 
 #[test]

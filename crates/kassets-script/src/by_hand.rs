@@ -15,7 +15,7 @@ use kassets_core::changes::{PieceTried, TriedVariant};
 use kassets_core::folder::FolderError;
 use kassets_core::is_model;
 use kassets_core::model::{Ranks, key};
-use kassets_core::report::{Finding, FindingKind};
+use kassets_core::report::{DeadSetting, Finding, FindingKind};
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
 use mlua::Lua;
@@ -27,7 +27,7 @@ use crate::instead::{Instead, made as made_again};
 use crate::library::{DEEPEST, Desk, ONE, filed, identified_at, one_identity_each, part_of_model};
 use crate::library::{weighed, why_not};
 use crate::lines::Calls;
-use crate::settings::{Given, Setting, met};
+use crate::settings::{Given, Setting, Unmet, met};
 use crate::shelf::{Shelf, Told};
 use crate::things::{Content, DETAIL, Held, Home, Making, Model, Occurrence, Part, held, word_of};
 use crate::words::{nearest, quoted};
@@ -91,6 +91,9 @@ pub struct PutByHand {
     pub turn: f64,
     /// Where the script puts it. None for one that a hand put down.
     pub given: Option<[f64; 3]>,
+    /// Where the script itself puts it, which no setting that the text keeps moves: what `was` says of a table
+    /// without a place. None for one that a hand put down.
+    pub by_script: Option<[f64; 3]>,
     /// The model of one that a hand put down, by its path as it is written.
     pub model: Option<String>,
     /// What it is made with that this text says, as its model takes it: what it lost is not there.
@@ -470,6 +473,7 @@ impl ByHand {
                         at: Some(place.at()),
                         turn: moved.turn,
                         given: Some(given),
+                        by_script: Some(there.place.at()),
                         with,
                         ..PutByHand::of(piece, &self.file)
                     });
@@ -485,6 +489,7 @@ impl ByHand {
                 _ => {
                     put.push(PutByHand {
                         given: Some(there.place.at()),
+                        by_script: Some(there.place.at()),
                         ..PutByHand::of(piece, &self.file)
                     });
                     Edit::Gone
@@ -545,7 +550,8 @@ impl ByHand {
         let mut with = with.clone();
         for unmet in left.unmet {
             let what = format!("{name}: {unmet}");
-            self.say(FindingKind::SettingUnmet, piece.line, what, bench)?;
+            let dead = self.dead(piece, &unmet);
+            self.say_of(FindingKind::SettingUnmet, (piece.line, what), dead, bench)?;
             with.settings.put(&unmet.name, unmet.used, &[]);
         }
         if let Some(why) = left.unworn {
@@ -599,7 +605,8 @@ impl ByHand {
         let mut with = PieceTried::from(choices);
         for unmet in unmet {
             let what = format!("{}: {unmet}", last(&piece.key));
-            self.say(FindingKind::SettingUnmet, piece.line, what, bench)?;
+            let dead = self.dead(piece, &unmet);
+            self.say_of(FindingKind::SettingUnmet, (piece.line, what), dead, bench)?;
             with.settings.put(&unmet.name, unmet.used, &[]);
         }
         if let Some(detail) = detail {
@@ -642,6 +649,15 @@ impl ByHand {
         Ok((part, with))
     }
 
+    /// The setting that the table of a piece keeps for nothing, when its model does not have it.
+    fn dead(&self, piece: &Piece, unmet: &Unmet) -> Option<DeadSetting> {
+        unmet.used.is_none().then(|| DeadSetting {
+            script: self.text.script.clone(),
+            key: piece.key.clone(),
+            name: unmet.name.clone(),
+        })
+    }
+
     /// Says that a piece is in another model, which has places of its own.
     fn is_inside(&self, piece: &str, holder: &str, home: &Home) -> String {
         if let Some(file) = &home.file {
@@ -661,7 +677,17 @@ impl ByHand {
     }
 
     fn say(&self, kind: FindingKind, line: usize, what: String, bench: &Bench) -> Result<(), Said> {
-        let said = (line, what);
+        self.say_of(kind, (line, what), None, bench)
+    }
+
+    /// The same, of a setting that the text keeps for nothing when there is one.
+    fn say_of(
+        &self,
+        kind: FindingKind,
+        said: (usize, String),
+        dead: Option<DeadSetting>,
+        bench: &Bench,
+    ) -> Result<(), Said> {
         let count = {
             let told = self.told.borrow();
             if told.said.contains(&said) {
@@ -673,10 +699,13 @@ impl ByHand {
             self.count(1);
             return Ok(());
         }
-        let (_, what) = &said;
+        let (line, what) = &said;
         bench.keep(ONE + what.len().saturating_mul(2))?;
         let place = format!("{}:{line}", self.file);
-        self.shelf.say(Finding::new(kind, place, what.as_str()));
+        self.shelf.say(Finding {
+            dead: dead.map(Box::new),
+            ..Finding::new(kind, place, what.as_str())
+        });
         self.told.borrow_mut().said.insert(said);
         Ok(())
     }
@@ -763,6 +792,7 @@ impl PutByHand {
             at: None,
             turn: 0.0,
             given: None,
+            by_script: None,
             model: None,
             with: PieceTried::default(),
             meant: Arc::clone(&piece.meant),

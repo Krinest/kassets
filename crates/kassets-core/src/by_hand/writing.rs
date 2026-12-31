@@ -50,7 +50,8 @@ pub enum Gesture {
     /// alone. A piece without a table gets one that moves nothing.
     Keeps {
         with: PieceTried,
-        /// Where the script puts it with them. A table that has a place keeps what it says of that.
+        /// Where the script itself puts it, which nothing that is kept moves. A table that has a place keeps what
+        /// it says of that.
         was: Option<[f64; 3]>,
     },
     /// It is right that it meets this, a path or [`AIR`](super::AIR): one word more in
@@ -58,10 +59,13 @@ pub enum Gesture {
     Means(String),
     /// It is not right any more that it meets this: the word leaves [`meant`](super::Piece::meant).
     TakesBack(String),
+    /// The setting of this name is as the script says, whether its model has it or not: it leaves `settings`.
+    /// A table that then puts its piece where its script does, made as it says, goes as with [`Gesture::Returns`].
+    GivesBack(String),
     /// A gesture brought it back where its script puts it, and as turned: its table goes, unless it says
     /// something else than a place. That stays, in a table that moves nothing.
     Returns {
-        /// Where the script puts it. It stays beside what the piece is made with.
+        /// Where the script itself puts it. It stays beside what the piece is made with.
         was: Option<[f64; 3]>,
     },
     /// Nothing is said of it any more: a piece of the script is where it puts it, and one that a hand
@@ -127,9 +131,23 @@ fn write(
 ) -> bool {
     let is_it = |table: &Table| is_of(table, key);
     match (gesture, table_of(tables, key)) {
-        (Gesture::Leaves | Gesture::Returns { .. } | Gesture::TakesBack(_), None) => return false,
+        (
+            Gesture::Leaves
+            | Gesture::Returns { .. }
+            | Gesture::TakesBack(_)
+            | Gesture::GivesBack(_),
+            None,
+        ) => return false,
         (Gesture::Means(word), Some(at)) => return means(&mut tables[at], word),
         (Gesture::TakesBack(word), Some(at)) => return takes_back(&mut tables[at], word),
+        (Gesture::GivesBack(name), Some(at)) => {
+            if !gives_back(&mut tables[at], name) {
+                return false;
+            }
+            if is_home(&tables[at]) {
+                write(document, tables, key, &Gesture::Returns { was: None });
+            }
+        }
         (Gesture::Returns { .. }, Some(at)) if says_more(&tables[at]) => {
             change(&mut tables[at], gesture);
         }
@@ -274,8 +292,8 @@ fn change(table: &mut Table, gesture: &Gesture) {
             means(table, word);
             return;
         }
-        // Neither is of a place.
-        Gesture::Leaves | Gesture::TakesBack(_) => return,
+        // None is of a place.
+        Gesture::Leaves | Gesture::TakesBack(_) | Gesture::GivesBack(_) => return,
     };
     table.remove(GONE);
     put_place(table, AT, at);
@@ -335,6 +353,30 @@ fn keeps(table: &mut Table, with: &PieceTried) {
         TriedVariant::Without if table.contains_key(MODEL) => drop(table.remove(VARIANT)),
         _ => put_tried_variant(table, &with.variant),
     }
+}
+
+/// Takes a setting out of a table. Whether it was there. Settings that say nothing more go.
+fn gives_back(table: &mut Table, name: &str) -> bool {
+    let settings = table.get_mut(SETTINGS).and_then(Item::as_table_like_mut);
+    let Some(settings) = settings else {
+        return false;
+    };
+    if settings.remove(name).is_none() {
+        return false;
+    }
+    if settings.is_empty() {
+        table.remove(SETTINGS);
+    }
+    true
+}
+
+/// Whether a table puts its piece where its script does, made as it says.
+fn is_home(table: &Table) -> bool {
+    let is_turned = table
+        .get(TURN)
+        .is_some_and(|turn| number(turn.as_value()) != Some(0.0));
+    let mut says = [AT, SETTINGS, VARIANT, GONE, MODEL].iter();
+    !is_turned && !says.any(|name| table.contains_key(name))
 }
 
 /// Adds a word to what a piece may meet. Whether something changed. What is no word leaves its list, which
@@ -793,6 +835,32 @@ turn = 1.50e1
         // A piece that is only kept as it is made is said to meet something without a turn.
         let air = done(&first, "yard/lamp_2", &Gesture::Means("air".to_owned()));
         assert_eq!(air, format!("{first}meant = [\"air\"]\n"));
+    }
+
+    #[test]
+    fn a_setting_that_is_given_back_leaves_its_table() {
+        let table = "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\n";
+        let both = format!("{table}settings = {{ high = 4, wide = 0.5 }}\nwas = [2, 0, 0]\n");
+        let back = |text: &str, name: &str| {
+            done(text, "yard/lamp_2", &Gesture::GivesBack(name.to_owned()))
+        };
+        let wide = back(&both, "high");
+        assert_eq!(
+            wide,
+            format!("{table}settings = {{ wide = 0.5 }}\nwas = [2, 0, 0]\n")
+        );
+        assert_eq!(back(&wide, "high"), wide);
+        // Nothing is left of it: the piece is where its script puts it.
+        assert_eq!(back(&wide, "wide"), "version = 1\n");
+        // What else the table says stays, read.
+        let meant = wide.replace("was = [2, 0, 0]\n", "meant = [\"air\"]\n");
+        let read = format!("{table}meant = [\"air\"]\nturn = 0\n");
+        assert_eq!(back(&meant, "wide"), read);
+        let at = format!("{wide}at = [1, 0, 0]\n");
+        assert_eq!(
+            back(&at, "wide"),
+            format!("{table}was = [2, 0, 0]\nat = [1, 0, 0]\n")
+        );
     }
 
     #[test]

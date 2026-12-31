@@ -47,6 +47,20 @@ pub struct Finding {
     /// ends the sentence with it. Empty for any other kind.
     #[serde(skip)]
     pub gives_back: Vec<String>,
+    /// A setting that the text of the places keeps for a piece and that its model does not have: `ka place --setting
+    /// NAME=` takes it out, and the command line ends the sentence with it. None for anything else.
+    #[serde(skip)]
+    pub dead: Option<Box<DeadSetting>>,
+}
+
+/// A setting that the text of the places keeps for a piece, and that its model does not have any more.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeadSetting {
+    /// The script that asks for that text, as the errors say it: the one that `ka place` is given.
+    pub script: String,
+    /// The path of the piece.
+    pub key: String,
+    pub name: String,
 }
 
 /// A material of a part, by their places in the model.
@@ -95,6 +109,7 @@ impl Finding {
             conflict: None,
             meeting: None,
             gives_back: Vec::new(),
+            dead: None,
         }
     }
 

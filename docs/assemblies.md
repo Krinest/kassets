@@ -366,7 +366,7 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 | `key` | The path of the piece from the root of the model, as `ka inspect` says it: `yard/crate_7`. Of one more, the path of what holds it, `/`, and a name of its own |
 | `at` | Where its pivot is, in metres, in what holds it: `[x, y, z]`, as `:xyz` says it. Without it, a piece stays where the script puts it, and one more is where its model leaves it |
 | `turn` | Degrees around the vertical of what holds it, the same way as `:turn("y", …)`, over the turn that the script gave: a crate that lies on its side stays on its side. Its pivot does not move |
-| `was` | Where the script put it when it was moved, turned, taken away, or given `settings` or a `variant`. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards, or gives its key to another one. Without it, nothing is said. It is where the script put it with the settings of then: `settings` typed by hand, on a piece whose root they move, may then have `moved since` said though the script did not move it, and `ka place` with the same settings writes it again |
+| `was` | Where the script put it when it was moved, turned, taken away, or given `settings` or a `variant`. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards, or gives its key to another one. Without it, nothing is said. Of a table with neither `at` nor `turn`, it is where the script itself puts it, which no setting that the table keeps moves |
 | `gone` | `true`: the piece is not there. It goes with neither `at`, `turn` nor `model`. `settings` and `variant` change nothing beside it |
 | `model` | One more piece: the path of its model from the folder of the script, with its extension. A `.kasset`, as `require` takes it, or a `.glb`, a `.gltf` or a `.fbx`, as `ka.file` does |
 | `settings`, `variant` | Those of its model, written as for `:make`: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"`. Without `model`, they are for the piece that the script places: see [below](#its-settings-and-its-variant). A setting that the model does not have, or a value that it does not take, is no error here as it is with `:make`: it is said, and the nearest value is used |
@@ -436,7 +436,7 @@ several times, that is the most that one of them had.
 | `` `meant` is not a list of paths, as ["yard/slab"], so it changes nothing `` | So it is for an empty list. The rest of the table is put on. With `gone`, `meant` changes nothing and is not said: it is there for when the piece comes back |
 | `` `settings` is for a piece that is there: with `gone`, it changes nothing `` | So it is for `variant`. The piece stays away |
 | `` `label` goes with `model`: on a piece that the script places, it changes nothing `` | So it is for `id`. The rest of the table is put on |
-| `lamp_2: the setting "high" is 9: from 2 to 6 is asked for. 6 is used` | A value that its model does not take. So it is for a setting that it does not have, `lamp_2: there is no setting "wide"`, which is left out |
+| `lamp_2: the setting "high" is 9: from 2 to 6 is asked for. 6 is used` | A value that its model does not take. So it is for a setting that it does not have, `lamp_2: there is no setting "wide"`, which is left out: `ka validate` ends it with `ka place yard.kasset yard/lamp_2 --setting wide= takes it out` |
 | `lamp_2: it has no variant, as in the assembly: …` | A variant that is not there, or that cannot be read, with why. When the script gives one, `its variant is the one of the assembly` |
 | `` `variant` is neither a name nor false, so it changes nothing `` | Without `model`. The rest of the table is put on |
 
@@ -486,8 +486,8 @@ without.
 
 `Keep beside its place`, in [the window](window.md#trying-other-settings-on-one), writes there what is tried, and so does
 `ka place yard.kasset yard/lamp_2 --setting high=4 --variant worn-2k4p`. The piece stays where it is seen: when a setting moves
-its root, `at` is written again with it. `was` is where the script puts it, made so. Typed by hand, `at` is where its pivot is, whatever the settings. `--as-script` takes
-the whole table back.
+its root, `at` is written again with it. With a place, `was` is where the script puts it, made so; without, where the script itself puts it. Typed by hand, `at` is where its pivot is, whatever the settings. `--as-script` takes
+the whole table back, and `--setting high=` that setting alone.
 
 ### What a piece put by hand meets
 
@@ -506,7 +506,9 @@ go. These are warnings, never errors: the piece stays where it was put.
 - **A piece is only told of what its new place adds**: what its script has it go through as deep, leaves as high over
   nothing, or puts in the way of a movement is not said. So a crate that its script sinks in the floor by 10 mm is turned, or
   pushed along a wall, without a word, and is said once it is more than 5 mm deeper. Both of the two that meet are compared
-  where the script puts them: a crate that stays while the table under it goes is said to hang. Of one more piece, what
+  where the script puts them: a crate that stays while the table under it goes is said to hang. A piece whose settings
+  or variant are kept is compared with itself as it is made now, where the script puts it: what a setting alone adds,
+  as a leaf that it lifts into a wall, is not said, as the model without it would take another run. Of one more piece, what
   another one of the same model, with the same settings, does by the script in the same thing is not said either, but it is
   told that it touches nothing. What was taken away is not looked at: what it left over nothing is said by
   [`ka place`](cli.md#place), when it goes.

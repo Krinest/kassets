@@ -186,13 +186,14 @@ pub struct Going {
 }
 
 /// What the text is to say once a piece goes from `start` to `now`: of itself, then of what goes with it.
-/// `pieces` are those of the start.
+/// `pieces` are those of the start, and `by_script` where the script itself puts a piece, by its key.
 fn gestures(
     placer: &Placer,
     (part, key): (usize, &str),
     (start, now): (Stood, Stood),
     pieces: &[Piece],
     load: Option<&Load>,
+    by_script: &dyn Fn(&str) -> Option<[f64; 3]>,
 ) -> Vec<(String, Gesture)> {
     let given = placer.before(part).filter(|before| !before.is_added);
     let given = given.map(|before| to_millimetre(before.place.at()));
@@ -204,7 +205,9 @@ fn gestures(
     }
     // Back where its script puts it, and as turned, nothing is said of the place of a piece any more.
     let own = match given == Some(there) && now.1 == 0.0 {
-        true => Gesture::Returns { was: given },
+        true => Gesture::Returns {
+            was: by_script(key),
+        },
         false => Gesture::Moves {
             at,
             turn,
@@ -218,7 +221,9 @@ fn gestures(
             Gesture::Moves { at, turn, was }
                 if at.is_some() && at == was && turn.unwrap_or(before) == 0.0 =>
             {
-                Gesture::Returns { was }
+                Gesture::Returns {
+                    was: by_script(&key),
+                }
             }
             other => other,
         };
@@ -615,7 +620,9 @@ impl ModelView {
             Some((placer, (part, _))) => {
                 let ways = (held.start, held.now);
                 let piece = (part, &*held.key);
-                let mut done = gestures(&placer, piece, ways, &held.before, held.load.as_ref());
+                let by_script = |key: &str| self.by_script_at(&placer, key);
+                let load = held.load.as_ref();
+                let mut done = gestures(&placer, piece, ways, &held.before, load, &by_script);
                 done.retain(|(key, _)| placer.at(key, &held.before).is_some());
                 if !done.is_empty() {
                     // With nothing unsaved, another tool may have written since it was taken: the gesture is
@@ -1103,7 +1110,8 @@ impl ModelView {
         // With others, it goes around the mean of their pivots as it turns.
         let at = at.unwrap_or_else(|| load.map_or(going.start.0, |load| load.turned(turn)));
         let ways = (going.start, (at, turn));
-        let done = gestures(&placer, (part, key), ways, &going.pieces, load);
+        let by_script = |key: &str| self.by_script_at(&placer, key);
+        let done = gestures(&placer, (part, key), ways, &going.pieces, load, &by_script);
         if let Some(to) = self.write_gestures(&done, Some(&going.from), goes_on, cx) {
             self.say_hanging(going.left.as_ref(), &to, cx);
             going.to = to;
@@ -1218,7 +1226,9 @@ impl ModelView {
         }
         let there = self.by_hand.there.clone();
         let placer = self.placer();
-        let was = placer.as_ref().and_then(|placer| placer.given_with(key));
+        let was = placer
+            .as_ref()
+            .and_then(|placer| self.by_script_at(placer, key));
         let stays = there.and_then(|there| placer.as_ref()?.stays(key, &there));
         let keeps = Gesture::Keeps { with: tried, was };
         let gestures = [Some(keeps), stays].into_iter().flatten();
@@ -1233,6 +1243,17 @@ impl ModelView {
             self.by_hand.asks = Some(text);
         }
         cx.notify();
+    }
+
+    /// Where the script itself puts a piece, whatever the text keeps of its settings: what `was` says of a table
+    /// without a place, as `ka place` writes it. None for one that a hand put down.
+    fn by_script_at(&self, placer: &Placer, key: &str) -> Option<[f64; 3]> {
+        let script = &self.shown.as_ref()?.read.as_ref()?.script;
+        let at = match script.placed.iter().find(|it| it.key == key) {
+            Some(put) => put.by_script?,
+            None => placer.at(key, &[])?.1,
+        };
+        Some(to_millimetre(at))
     }
 
     /// Whether what is tried on a piece can go in the text of the places: a hand can move it.

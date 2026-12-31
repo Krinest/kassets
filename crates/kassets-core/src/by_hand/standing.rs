@@ -12,7 +12,7 @@ use std::sync::Arc;
 use glam::{DMat3, DVec3, Mat4};
 
 use super::writing::{Gesture, to_millimetre};
-use super::{Added, Does, Piece};
+use super::{Added, Does, Moved, Piece};
 use crate::Model;
 use crate::changes::PieceTried;
 use crate::model::key;
@@ -237,11 +237,23 @@ impl Placer {
     }
 
     /// What a text changes in the model as it was made, but for the pieces that it moves: they are where the
-    /// script puts them. None when the script has to run for the rest of it.
+    /// script puts them, made with what the text keeps of their settings and their variant. None when the script
+    /// has to run for the rest of it.
     pub fn by_script(&self, pieces: &[Piece]) -> Option<Puts> {
-        let rest = pieces.iter();
-        let rest = rest.filter(|it| !matches!(it.does, Does::Moves(_)));
-        let rest: Vec<Piece> = rest.cloned().collect();
+        // What is kept is in the model as it was made: without it, the script would have to run again.
+        let home = |piece: &Piece| match &piece.does {
+            Does::Moves(moved) if moved.with.is_empty() => None,
+            Does::Moves(moved) => Some(Piece {
+                does: Does::Moves(Moved {
+                    at: None,
+                    turn: 0.0,
+                    ..moved.clone()
+                }),
+                ..piece.clone()
+            }),
+            Does::TakesAway { .. } | Does::Adds(_) => Some(piece.clone()),
+        };
+        let rest: Vec<Piece> = pieces.iter().filter_map(home).collect();
         self.put(&rest).ok()
     }
 
