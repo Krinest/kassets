@@ -271,6 +271,17 @@ pub struct Fixing {
     pub ends: Ends,
     /// The real path of the script and the line that said it.
     pub line: Option<(Arc<Path>, u32)>,
+    /// What a hand changed of it. None when it moved nothing of it.
+    pub by_hand: Option<Box<MovedByHand>>,
+}
+
+/// What a hand changed of a fixing by moving pieces.
+#[derive(Clone, Debug)]
+pub struct MovedByHand {
+    /// Those that it moved: they have an end, or the point.
+    pub pieces: Vec<usize>,
+    /// The ends as the script alone has them.
+    pub ends: Ends,
 }
 
 #[derive(Clone, Debug)]
@@ -338,7 +349,7 @@ impl Ends {
     }
 
     /// With each end as `now` says it. None when it says none for one.
-    pub(crate) fn put(&self, now: impl Fn(&End) -> Option<End>) -> Option<Self> {
+    pub fn put(&self, now: impl Fn(&End) -> Option<End>) -> Option<Self> {
         Some(match self {
             Self::Between([one, other]) => Self::Between([now(one)?, now(other)?]),
             Self::Anchored(end) => Self::Anchored(now(end)?),
@@ -366,10 +377,18 @@ impl Fixing {
 
     /// With the point and each part as `now` says them. None when one of them is not there.
     pub(crate) fn moved(&self, now: impl Fn(usize) -> Option<usize>) -> Option<Self> {
+        let by_hand = self.by_hand.as_deref().and_then(|by_hand| {
+            let pieces = by_hand.pieces.iter().map(|&piece| now(piece));
+            Some(Box::new(MovedByHand {
+                pieces: pieces.collect::<Option<_>>()?,
+                ends: by_hand.ends.moved(&now)?,
+            }))
+        });
         Some(Self {
             point: now(self.point)?,
             ends: self.ends.moved(&now)?,
             line: self.line.clone(),
+            by_hand,
         })
     }
 }
@@ -627,6 +646,20 @@ impl MadeOf {
     pub fn is_on_rope(&self, fixing: &Fixing) -> bool {
         matches!(fixing.ends, Ends::Undone { was_rope: true, .. })
             || fixing.ends.all().iter().any(|end| self.is_rope(end.part))
+    }
+
+    /// Whether a part is a point that holds two parts, or one to the outside, and nothing else: it may go while a
+    /// movement plays, as nothing is noted along it. What a rope is tied to is told with the metres of the rope at rest,
+    /// and has to be there all along.
+    pub fn only_holds(&self, model: &Model, part: usize) -> bool {
+        let holds = match self.fixing_of(part) {
+            Some(fixing) => !self.is_on_rope(fixing),
+            None => self.emptied.contains(&part),
+        };
+        let is_bare = |it: &crate::model::Part| it.mesh.is_none() && it.volume.is_none();
+        holds
+            && model.parts.get(part).is_some_and(is_bare)
+            && model.parts.iter().all(|it| it.parent != Some(part))
     }
 
     /// What a point holds.

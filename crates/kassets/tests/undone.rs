@@ -140,7 +140,7 @@ fn of_kind<'a>(findings: &'a Value, kind: &str) -> Vec<&'a str> {
 fn a_fixing_that_a_hand_put_too_far_is_said_at_once() {
     let far = |name: &str| {
         format!(
-            "yard.placed.toml: the fixing \"{name}\" is 1 m from the part \"crate_1\": 0.01 m at most"
+            "yard.placed.toml: the fixing \"{name}\" is left out, as a hand moved \"crate_1\": it is 1 m from the part \"crate_1\", 0.01 m at most. Move it in the script, or put it back: ka place yard.kasset yard/crate_1 --as-script"
         )
     };
     let yard = project(ON, "");
@@ -154,8 +154,7 @@ fn a_fixing_that_a_hand_put_too_far_is_said_at_once() {
         let [strap, start] = held[..] else {
             panic!("{said}")
         };
-        assert!(strap.starts_with(&far("strap")), "{said}");
-        assert!(start.starts_with(&far("start")), "{said}");
+        assert_eq!([strap, start], [far("strap"), far("start")]);
     }
     // They held nothing before this one.
     let said = says_json(&yard, &place(&["--by", "0,0,1", "--json"]), 0);
@@ -173,7 +172,7 @@ fn a_fixing_that_a_hand_put_too_far_is_said_at_once() {
     assert_eq!(undone, ["yard/strap", "yard/start"]);
     let what = said["undone"][0]["what"].as_str().unwrap();
     assert!(
-        what.starts_with("the fixing \"strap\" is 1 m from"),
+        what.starts_with("the fixing \"strap\" is left out, as a hand moved \"crate_1\""),
         "{what}"
     );
 
@@ -356,15 +355,98 @@ fn a_crate_and_its_post_moved_together_are_said_alike_by_all() {
     let paths: Vec<&str> = undone.iter().map(|(path, _)| *path).collect();
     assert_eq!(paths, ["yard/strap", "yard/start"]);
     let words: Vec<&str> = undone.iter().map(|(_, what)| *what).collect();
-    let strap = "the fixing \"strap\" is on neither of its parts: 1 m from \"crate_1\" and 1.45 m from \"post\"";
-    assert!(words[0].starts_with(strap), "{words:?}");
-    let start = "the fixing \"start\" is 1 m from the part \"crate_1\"";
+    let strap = "the fixing \"strap\" is left out, as a hand moved \"crate_1\" and \"post\": it is on neither of its parts, 1 m from \"crate_1\" and 1.45 m from \"post\", 0.01 m at most. Move them in the script, or put them back: ka place yard.kasset yard/crate_1 yard/post --as-script";
+    assert_eq!(words[0], strap);
+    let start = "the fixing \"start\" is left out, as a hand moved \"crate_1\": it is 1 m from the part \"crate_1\"";
     assert!(words[1].starts_with(start), "{words:?}");
 
-    let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 1);
+    let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 0);
     let findings = &checked["models"][0]["findings"];
-    assert_eq!(of_kind(findings, "holds_nothing"), words);
+    assert_eq!(of_kind(findings, "fixing_left_out"), words);
+    assert!(of_kind(findings, "holds_nothing").is_empty());
+    // A build proposes no command.
+    let words: Vec<&str> = words
+        .iter()
+        .filter_map(|it| Some(it.split_once(": ka place")?.0))
+        .collect();
     assert_lost(&yard, &words);
+}
+
+#[test]
+fn a_piece_that_a_fixing_holds_does_not_touch_nothing() {
+    // 9 mm from the post: a fixing holds it, and it is farther than what touches.
+    let yard = project(
+        ON,
+        "[[placed]]\nkey = 'yard/crate_1'\nat = [-0.009, 0, 0]\n",
+    );
+    let holds = "ka.point('hinge'):move(0.5, 0.5, 0):holds('crate_1', 'post'),";
+    let things = |more: &str| {
+        format!(
+            "local crate = require('./crate.kasset')
+return ka.model({{ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {{
+		crate:make():named('crate_1'),
+		ka.part('post', {{ ka.box(0.1, 1, 0.1) }}):move(0.55, 0.5, 0),
+		{more}
+	}})
+end }})
+"
+        )
+    };
+    let said = |more: &str| {
+        put(&yard, "yard.kasset", &things(more));
+        let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 0);
+        of_kind(&checked["models"][0]["findings"], "touches_nothing").len()
+    };
+    assert_eq!((said(holds), said("")), (0, 1));
+}
+
+/// A boat and its quay, with a rope between them.
+const TIED: &str = "\
+local crate = require('./crate.kasset')
+return ka.model({ version = 1, make = function()
+	local quay, boat = crate:make():named('quay'), crate:make():move(3, 0, 0):named('boat')
+	local line = ka.rope({ { 0.5, 0.5, 0 }, { 2.5, 0.5, 0 } }, { width = 0.02, length = 2.2 })
+	return ka.part('yard', {
+		quay, boat,
+		ka.part('line', { line }),
+		ka.point('tie_quay'):move(0.5, 0.5, 0):holds('quay', 'line'),
+		ka.point('tie_boat'):move(2.5, 0.5, 0):holds('boat', 'line'),
+	})
+end })
+";
+
+#[test]
+fn what_a_rope_is_tied_to_is_moved_by_hand_and_given_back() {
+    let yard = project(ON, "");
+    put(&yard, "yard.kasset", TIED);
+    let both = ["place", "yard.kasset", "yard/quay", "yard/boat"];
+    says(&yard, &[&both[..], &["--by", "0,0,1.5"]].concat(), 0);
+    let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 0);
+    let findings = &checked["models"][0]["findings"];
+    let ties = of_kind(findings, "fixing_left_out");
+    let tie = |name: &str| {
+        format!(
+            "the fixing \"tie_{name}\" is left out, as a hand moved \"{name}\": it is 1 m from the part \"{name}\", 0.01 m at most. Move it in the script, or put it back: ka place yard.kasset yard/{name} --as-script"
+        )
+    };
+    assert_eq!(ties, [tie("quay"), tie("boat")]);
+
+    // The build is made without them, and says it.
+    says_json(&yard, &["export", "yard.kasset", "--engine", "--json"], 0);
+    let output = output_of(&yard);
+    assert!(list(&output["ties"]).is_empty());
+    let left_out = list(&output["fixings_left_out"]).iter();
+    let left_out: Vec<_> = left_out.map(|it| (&it["id"], &it["reason"])).collect();
+    let reason = &json!("moved_by_hand");
+    let ids = [&json!("tie_quay"), &json!("tie_boat")];
+    assert_eq!(left_out, ids.map(|id| (id, reason)));
+
+    // The command that is said gives it back.
+    says(&yard, &[&both[..], &["--as-script"]].concat(), 0);
+    let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 0);
+    let findings = &checked["models"][0]["findings"];
+    assert!(of_kind(findings, "fixing_left_out").is_empty());
 }
 
 /// What holds a rope waits for no module, and that rope is the only thing that said so.

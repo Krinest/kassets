@@ -111,6 +111,7 @@ pub fn note(
         spent: Duration::ZERO,
         corners: corners(model),
         worst: None,
+        gone: BTreeSet::new(),
         kept: 0,
         placed: placed(rest),
     };
@@ -194,6 +195,8 @@ struct Noting<'a, F> {
     corners: Vec<Vec<Vec3>>,
     /// The part that last left its way, and the value of the setting there.
     worst: Option<(usize, f64)>,
+    /// The points that only hold and that a run has not: nothing is noted of them.
+    gone: BTreeSet<usize>,
     /// The places that the runs gave, of parts that are not where they are at rest.
     kept: usize,
     placed: Vec<Placed>,
@@ -250,21 +253,26 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
             _ => Unnoted::Run { with, error },
         })?;
         self.spent += made.took.script + made.took.shapes;
-        if let Some(path) = pulled_rope(self.rest, &made) {
+        let alike = alike(self.rest, &made);
+        if let Some(path) = pulled_rope(self.rest, &made, &alike) {
             let (name, with) = (&self.motion.name, self.with(value));
             return Err(Unnoted::Refused(format!(
                 "the movement {name} pulls the rope {path} at {with}: a movement that changes a rope is not noted yet. Hold the rope to parts that it does not move"
             )));
         }
-        if let Some(what) = differs(self.rest, &made) {
+        if let Some(what) = differs(self.rest, &made, &alike) {
             return Err(self.refused(&what, value));
         }
         let (rest, model) = (&self.rest.reading.model, &made.reading.model);
+        let [were, are] = &alike;
+        let is_there = |part: &usize| were.binary_search_by_key(part, |(it, _)| *it).is_ok();
+        let gone = (0..rest.parts.len()).filter(|part| !is_there(part));
+        self.gone.extend(gone);
         let mut moved = Vec::new();
-        for (part, (now, before)) in model.parts.iter().zip(&rest.parts).enumerate() {
-            if now.local != before.local {
+        for ((part, path), (now, _)) in were.iter().zip(are) {
+            let (part, now) = (*part, &model.parts[*now]);
+            if now.local != rest.parts[part].local {
                 if Place::of(&now.local).is_none() {
-                    let path = rest.part_path(part);
                     let what = format!("gives {path} a place that no move, turn and size give");
                     return Err(self.refused(&what, value));
                 }
@@ -291,7 +299,7 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
     }
 
     /// Notes what is between the last moment that is noted and `next`, then `next`.
-    fn between(&mut self, noted: &mut Vec<Moment>, next: Moment) -> Result<(), Unnoted> {
+    fn between(&mut self, noted: &mut Vec<Moment>, mut next: Moment) -> Result<(), Unnoted> {
         let last = noted.last().map_or(0.0, |it| it.share);
         if noted.len() >= MOST_MOMENTS || next.share - last < CLOSEST {
             let (part, value) = self.worst.unwrap_or((0, next.value));
@@ -309,6 +317,11 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
         let mut looks = Vec::with_capacity(LOOKS.len());
         for share in LOOKS {
             looks.push(self.moment(last + (next.share - last) * share)?);
+        }
+        // A point that goes may have moved before: it does not jump back.
+        let all = noted.last_mut().into_iter().chain([&mut next]);
+        for moment in all.chain(&mut looks) {
+            moment.moved.retain(|(part, _)| !self.gone.contains(part));
         }
         let start = noted
             .last()
@@ -340,6 +353,7 @@ impl<F: FnMut(&Asked) -> Result<Made, ScriptError>> Noting<'_, F> {
         let moving: BTreeSet<usize> = moments
             .iter()
             .flat_map(|it| it.moved.iter().map(|(part, _)| *part))
+            .filter(|part| !self.gone.contains(part))
             .collect();
         let parts = &self.rest.reading.model.parts;
         let mut tracks = Vec::with_capacity(moving.len());
@@ -566,28 +580,46 @@ fn axis_of(track: &Track) -> Option<(Vec3, f64)> {
     is_axis.then(|| (own.as_vec3(), far))
 }
 
+/// Some parts of a model, by their places and their paths.
+type Paths = Vec<(usize, String)>;
+
+/// The parts of the model at rest and those of a run, without the points that only hold and that the other one has
+/// not: a latch is there while the door is closed.
+fn alike(rest: &Made, made: &Made) -> [Paths; 2] {
+    let paths = |made: &Made| -> Paths {
+        let model = &made.reading.model;
+        let parts = 0..model.parts.len();
+        parts.map(|part| (part, model.part_path(part))).collect()
+    };
+    let (mut were, mut are) = (paths(rest), paths(made));
+    if were != are {
+        let set = |all: &Paths| -> HashSet<String> { all.iter().map(|it| it.1.clone()).collect() };
+        let (were_set, are_set) = (set(&were), set(&are));
+        let only_holds = |made: &Made, part| made.made_of.only_holds(&made.reading.model, part);
+        were.retain(|(part, path)| are_set.contains(path) || !only_holds(rest, *part));
+        are.retain(|(part, path)| were_set.contains(path) || !only_holds(made, *part));
+    }
+    [were, are]
+}
+
 /// The first rope whose line a run changes, by its path: only the line at rest is written. Another part in its
 /// place is no change of it: [`differs`] says which one came or went.
-fn pulled_rope(rest: &Made, made: &Made) -> Option<String> {
-    let (were, are) = (&rest.made_of.ropes, &made.made_of.ropes);
-    let changed = were.iter().zip(are).enumerate();
-    let mut changed = changed.filter(|(_, (was, is))| was.is_some() && was != is);
-    changed.find_map(|(part, _)| {
-        let path = rest.reading.model.part_path(part);
-        (made.reading.model.part_path(part) == path).then_some(path)
-    })
+fn pulled_rope(rest: &Made, made: &Made, [were, are]: &[Paths; 2]) -> Option<String> {
+    let line = |made: &Made, part: usize| made.made_of.ropes.get(part).cloned().flatten();
+    let mut both = were.iter().zip(are).filter(|(was, is)| was.1 == is.1);
+    let pulled = both.find(|((was, _), (is, _))| {
+        let was = line(rest, *was);
+        was.is_some() && was != line(made, *is)
+    });
+    pulled.map(|((_, path), _)| path.clone())
 }
 
 /// What a run changes of the model at rest, other than places, in a few words. None when it changes
 /// only places.
-fn differs(rest: &Made, made: &Made) -> Option<String> {
+fn differs(rest: &Made, made: &Made, [rest_parts, parts]: &[Paths; 2]) -> Option<String> {
     let (one, other) = (&rest.reading.model, &made.reading.model);
-    let paths = |model: &Model| -> Vec<String> {
-        (0..model.parts.len())
-            .map(|part| model.part_path(part))
-            .collect()
-    };
-    let (were, are) = (paths(one), paths(other));
+    let paths = |all: &Paths| -> Vec<String> { all.iter().map(|it| it.1.clone()).collect() };
+    let (were, are) = (paths(rest_parts), paths(parts));
     if were != are {
         let (were_set, are_set): (HashSet<&String>, HashSet<&String>) =
             (were.iter().collect(), are.iter().collect());
@@ -610,12 +642,12 @@ fn differs(rest: &Made, made: &Made) -> Option<String> {
         return Some(format!("changes the order of the parts, from {first}"));
     }
     let mut compared = HashSet::new();
-    for (part, (was, is)) in one.parts.iter().zip(&other.parts).enumerate() {
-        let path = &were[part];
+    for ((rest_part, path), (part, _)) in rest_parts.iter().zip(parts) {
+        let (was, is) = (&one.parts[*rest_part], &other.parts[*part]);
         if was.volume != is.volume {
             return Some(format!("changes what {path} carries"));
         }
-        if rest.made_of.matter(part) != made.made_of.matter(part) {
+        if rest.made_of.matter(*rest_part) != made.made_of.matter(*part) {
             return Some(format!("changes the matter of {path}"));
         }
         let (was, is) = match (was.mesh, is.mesh) {
@@ -725,7 +757,7 @@ mod tests {
         assert_eq!(rest.reading.model.meshes.len(), 2);
         let compared = |made: &Made| {
             COMPARED.set(0);
-            assert_eq!(differs(&rest, made), None);
+            assert_eq!(differs(&rest, made, &alike(&rest, made)), None);
             COMPARED.get()
         };
         // The number of a mesh says that it is the same.

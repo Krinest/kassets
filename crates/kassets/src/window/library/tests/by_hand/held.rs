@@ -49,7 +49,8 @@ fn a_piece_put_too_far_from_its_fixing_is_said_once_it_is_let_go(cx: &mut TestAp
     drags_second(&mut bench, SECOND - Vec3::Z * 1.5);
     let all = met(&bench);
     let [said] = &all[..] else { panic!("{all:?}") };
-    assert!(said.starts_with("the fixing \"strap\" is 1.") && said.contains("\"crate_2\""));
+    let what = "the fixing \"strap\" is left out, as a hand moved \"crate_2\": it is 1.";
+    assert!(said.starts_with(what), "{said}");
     assert!(bench.label("met").starts_with(&**said));
     // Nothing makes it right but another place.
     assert!(!bench.sees("met-right"));
@@ -84,7 +85,7 @@ fn the_fixings_follow_a_hand_before_the_next_run(cx: &mut TestAppContext) {
     let [said] = &all[..] else { panic!("{all:?}") };
     let far = format!("{holds}, {}", sentence(said));
     assert_eq!(bench.label(line), far);
-    assert_eq!(bench.label("fixings"), "Fixings, 1, 1 holds nothing");
+    assert_eq!(bench.label("fixings"), "Fixings, 1, 1 left out");
     bench.press("ctrl-z");
     assert_eq!(bench.label(line), holds);
     assert_eq!(bench.label("fixings"), "Fixings, 1");
@@ -152,7 +153,7 @@ ka.point('strap'):move(2.4, 0.2, -1.5):holds('two', 'post'),
     let (met, far) = said_of(&mut bench, line);
     let [said] = &met[..] else { panic!("{met:?}") };
     let metres = said
-        .split_once(" is ")
+        .split_once(": it is ")
         .and_then(|(_, it)| it.split_once(" m from"));
     let metres: f64 = metres.expect("how far it is").0.parse().unwrap();
     assert!((0.05..0.35).contains(&metres), "{said}");

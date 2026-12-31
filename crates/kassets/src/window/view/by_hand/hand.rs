@@ -198,7 +198,7 @@ fn gestures(
     }
     // Back where its script puts it, and as turned, nothing is said of the place of a piece any more.
     let own = match given == Some(there) && now.1 == 0.0 {
-        true => Gesture::Returns,
+        true => Gesture::Returns { was: given },
         false => Gesture::Moves {
             at,
             turn,
@@ -208,9 +208,15 @@ fn gestures(
     let others = load.map(|load| load.follow(now.0, now.1));
     let others = others.into_iter().flatten().map(|(key, gesture)| {
         let before = turn_said(does(pieces, &key));
-        let is_home = matches!(gesture, Gesture::Moves { at, turn, was }
-            if at.is_some() && at == was && turn.unwrap_or(before) == 0.0);
-        (key, if is_home { Gesture::Returns } else { gesture })
+        let gesture = match gesture {
+            Gesture::Moves { at, turn, was }
+                if at.is_some() && at == was && turn.unwrap_or(before) == 0.0 =>
+            {
+                Gesture::Returns { was }
+            }
+            other => other,
+        };
+        (key, gesture)
     });
     [(key.to_owned(), own)].into_iter().chain(others).collect()
 }
@@ -226,7 +232,7 @@ fn not_taken(said: &ByHand, gestures: &[(String, Gesture)], from: &str) -> Optio
             Gesture::Moves { .. }
                 | Gesture::Adds { .. }
                 | Gesture::TakesAway { .. }
-                | Gesture::Keeps(_)
+                | Gesture::Keeps { .. }
         )
     };
     let mut gestures = gestures.iter();
@@ -1125,8 +1131,11 @@ impl ModelView {
             return;
         }
         let there = self.by_hand.there.clone();
-        let stays = there.and_then(|there| self.placer()?.stays(key, &there));
-        let gestures = [Some(Gesture::Keeps(tried)), stays].into_iter().flatten();
+        let placer = self.placer();
+        let was = placer.as_ref().and_then(|placer| placer.given_with(key));
+        let stays = there.and_then(|there| placer.as_ref()?.stays(key, &there));
+        let keeps = Gesture::Keeps { with: tried, was };
+        let gestures = [Some(keeps), stays].into_iter().flatten();
         let gestures: Vec<_> = gestures.map(|it| (key.to_owned(), it)).collect();
         let Some((was, text)) = self.text_once_done(&gestures, None, cx) else {
             return;

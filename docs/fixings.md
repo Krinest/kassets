@@ -114,8 +114,8 @@ other one is still right.
 | A size, of a file that the project [corrected](kassets-toml.md#scale) | The place is in the space of the node, before that size, as its mesh is. The turn has no size |
 | A variant that hides one of the two parts | The fixing [is left out](#what-is-left-out), and it is said. The point stays, as a point, when it is seen |
 | A setting that opens the door | Another configuration, with its places. For a point on the axis of the hinge, only its turn on the leaf is another one. A latch is there only while the door is closed: `if s.open == 0 then table.insert(things, latch) end` |
-| [A movement](movements.md) | Nothing is noted along it: the two places are those of the model at rest, and they part when a leaf slides |
-| A piece that [a hand moved](assemblies.md#places-given-by-hand), in the window or with `ka place` | The point stays where the script put it: its place on the piece is another one. Too far, the fixing is left out as above. `ka place` and the window say it at once, or that they could not look |
+| [A movement](movements.md) | Nothing is noted along it: the two places are those of the model at rest, and they part when a leaf slides. A latch that is there only while the door is closed goes as the movement plays, and is no error: the build has it when the model at rest has it, and the game lets it go. So for all but what holds [a rope](ropes.md) |
+| A piece that [a hand moved](assemblies.md#places-given-by-hand), in the window or with `ka place` | The point stays where the script put it: its place on the piece is another one. Too far, the fixing [is left out](#what-is-left-out) as above, and it is a warning: the script moves the piece, and what it computes from it follows, or `--as-script` puts it back. `ka place` and the window say it at once, or that they could not look |
 | A piece that a hand took away | Its fixings [are left out](#what-is-left-out), and it is said once for each. When both ends went, or the only one, or the point with its piece, nothing is said: there is nothing left to hold |
 | A piece that a hand put down | Changes nothing: a name of the script of that model never means it. A model that places it sees it as any other part: a name alone may then have two, which is an error. Write the path |
 | [Other settings tried](assemblies.md#other-settings-tried-on-one) on a piece | The names are followed in the piece as it is then. When it has no such part any more, that trial is refused, with the sentence of the script. When two are tried at once, a name alone that one has no more may be found in the other: write the path |
@@ -204,6 +204,7 @@ The numbers of the pieces are only an example. The bolt of the trolley has `["de
 |---|---|
 | `too_far` | The point is [too far](#how-far-a-part-may-be) from one of its parts, or from both, or one of them has no triangle, as a mesh of a file that is made of lines |
 | `hidden` | A variant hides one of its parts, or the point itself, whose `id` is then no node of the output |
+| `moved_by_hand` | The same distance, when the script alone has it hold: a hand moved a part of it, or its point |
 | `taken_away` | A hand took one of its two parts away, and the other is there |
 
 - **It never holds, whether its part is broken or not**: it would look like a good one in the game, and nobody would know.
@@ -304,6 +305,7 @@ broken for it:
 | From both | Error, `holds_nothing` | `the fixing "hinge_top" is on neither of its parts: 0.034 m from "post" and 0.41 m from "leaf", 0.01 m at most` |
 | A part of a file that has none | Error, `holds_nothing` | `the fixing "hinge_top" holds the part "leaf", which has no triangle` |
 | A hand took a part away | Warning, `fixing_left_out` | `the fixing "strap" is left out: a hand took "crate_7" away` |
+| A hand moved a part too far | Warning, `fixing_left_out` | `the fixing "strap" is left out, as a hand moved "crate_7": it is 1 m from the part "crate_7", 0.01 m at most. Move it in the script, or put it back: ka place yard.kasset yard/crate_7 --as-script` |
 | [Too much to look at](hostile-files.md#what-bounds-a-reading) | Warning, `not_read` | `its 5,000 fixings are not looked at, as that takes too long, and a build that has them is refused: hold parts of fewer triangles, or say fewer fixings on them. The heaviest is "wall", of 1,000,000 triangles` |
 | The same, for all the models together | Warning, `not_read` | `the fixings are not looked at, as those of all that is placed take too long together, and a build may be refused: check the models one by one, or run ka export --all --plan in their project` |
 
@@ -321,7 +323,7 @@ whatever the module says.
 | Between two pieces | `between_pieces`: `the fixing "hinge_top" is between the pieces 4 and 9 of the part "leaf", and goes with 4: move the point, or give the matter another seed`. Where two shapes of a part go into each other, no seed helps: move the point into one of them |
 | A part is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: the part "leaf" is hidden` |
 | The point is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: its point is hidden` |
-| A hand took a part away | `fixing_left_out`: `the fixing "strap" is left out: a hand took "crate_7" away` |
+| A hand took a part away, or moved it too far | `fixing_left_out`: `the fixing "strap" is left out: a hand took "crate_7" away`, or that it moved it, without the command |
 | `destruction = false`, for a build | `2 fixings, "hinge_top" first, are left out, as kassets.toml says destruction = false` |
 
 **Fixings that take too long to look at stop a build and its plan**: `its 5,000 fixings take too long to look at`, with what

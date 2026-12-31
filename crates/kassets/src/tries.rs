@@ -3,15 +3,16 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use kassets_core::by_hand::is_word;
-use kassets_core::by_hand::standing::Placer;
+use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::changes::{Choices, Places};
 use kassets_core::distances;
 use kassets_core::engine::{self, Moves, Moving, plan};
 use kassets_core::facts::{Facts, Memory};
-use kassets_core::fixings;
+use kassets_core::fixings::{self, GoOn, held_once_put, without_held};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
 use kassets_core::made_of::{MadeOf, PartKind, Source};
@@ -247,6 +248,15 @@ fn of_hand(
     let placer = Placer::new(model, made.stands.clone());
     let by_script = placer.by_script(&made.stands.pieces);
     found.extend(meets::of(model, facts, &put, by_script.as_ref(), &moved));
+    let touches_nothing = |it: &Finding| it.kind == FindingKind::TouchesNothing;
+    if found.iter().any(touches_nothing) {
+        let pieces = put.iter().filter_map(|it| model.part_at(it.key));
+        let pieces: Vec<usize> = pieces.collect();
+        // The places of the hand are in the model already, and a command waits to the end.
+        let go_on: GoOn = Rc::new(|| true);
+        let held = held_once_put(model, made_of, &Puts::default(), &pieces, &go_on);
+        without_held(&mut found, (model, made_of), &held.unwrap_or_default());
+    }
     found
 }
 

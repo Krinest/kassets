@@ -43,6 +43,10 @@ pub struct Finding {
     /// for any other kind.
     #[serde(skip)]
     pub meeting: Option<Box<Meeting>>,
+    /// The pieces that `--as-script` gives back for this not to be said any more, by their paths: the command line
+    /// ends the sentence with it. Empty for any other kind.
+    #[serde(skip)]
+    pub gives_back: Vec<String>,
 }
 
 /// A material of a part, by their places in the model.
@@ -90,6 +94,7 @@ impl Finding {
             limit: None,
             conflict: None,
             meeting: None,
+            gives_back: Vec::new(),
         }
     }
 
@@ -210,7 +215,7 @@ pub enum FindingKind {
     HoldsNothing,
     /// A fixing is as near to two pieces of a part, or nearly: a hair decides which one it goes with.
     BetweenPieces,
-    /// A fixing is left out, as what it holds is hidden, or its point, or as a hand took a part of it away.
+    /// A fixing is left out, as what it holds is hidden, or its point, or as a hand moved a part of it or took it away.
     FixingLeftOut,
     /// A fixing is as near to two bits of a rope that comes back on itself: the first is taken.
     TwoPlaces,

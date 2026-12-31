@@ -37,6 +37,7 @@ use serde::Serialize;
 
 use crate::asked::{Asked, Making, setting};
 use crate::inspect::not_misnamed;
+use crate::named::giving_back;
 use crate::output::{self, Code, Failure, shown};
 use crate::script::Script;
 use crate::tried::{KeptFacts, kept_in_words};
@@ -112,7 +113,7 @@ pub struct Options {
     /// It is not right any more that it meets this: it is warned again
     #[arg(long, value_name = "PATH", conflicts_with_all = ["away", "as_script", "model", "repeat"])]
     not_meant: Vec<String>,
-    /// Write nothing, and say what would be done
+    /// Write nothing, and say what would be done. A new piece has another name once it is written
     #[arg(long = "try")]
     is_try: bool,
     /// The folder files may be read from [default: the project of the script]
@@ -367,10 +368,14 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             if options.at.is_none() {
                 assembly.hold(&mut planned, &tried)?;
             }
-            Some(kept)
+            let placer = Placer::new(&tried.reading.model, Arc::clone(&tried.stands));
+            let was = placer.given_with(&planned.key);
+            Some((kept, was))
         }
         false => None,
     };
+    let (kept, kept_was) = kept.unzip();
+    let kept_was = kept_was.flatten();
     // The place that is asked with settings is written as it is: they may move its root.
     planned.goes_home(!keeps || options.at.is_none());
     let before = assembly.text();
@@ -392,7 +397,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     planned.words = words.collect::<Vec<_>>().join(", ");
     let key = &planned.key;
     // What is kept comes first, as in the window.
-    let keeping = kept.clone().map(|kept| (key.clone(), Gesture::Keeps(kept)));
+    let keeping = kept.clone().map(|kept| {
+        let was = kept_was;
+        (key.clone(), Gesture::Keeps { with: kept, was })
+    });
     let mut gestures: Vec<(String, Gesture)> = keeping.into_iter().collect();
     let placing = planned.all();
     gestures.extend(placing.filter_map(|it| Some((it.key.clone(), it.gesture.clone()?))));
@@ -442,7 +450,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             assembly.is_kept(&now, &planned.key, (kept, with.as_ref()))?;
         }
         not_known = assembly.met(&script, &now, &planned.key, &options.meant)?;
-        (undone, fixings_not_read) = assembly.undone(&planned, &now);
+        (undone, fixings_not_read) = assembly.undone(&planned, &now, options.folder.as_deref());
         // What is kept may have moved its root.
         let there = now.placed.iter().find(|it| it.key == planned.key);
         if let Some(there) = there.filter(|_| keeps) {
@@ -624,7 +632,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         ));
     }
     if options.is_try {
-        said.push_str("nothing is written\n");
+        let is_new = |it: &Planned| matches!(it.gesture, Some(Gesture::Adds { .. }));
+        said.push_str(match planned.all().any(is_new) {
+            true => "nothing is written, and a new piece will have another name\n",
+            false => "nothing is written\n",
+        });
     }
     Ok(output::print(&said, Code::Done))
 }
@@ -1520,7 +1532,12 @@ impl<'a> Assembly<'a> {
 
     /// The fixings that the gesture undoes, which held before it: those of the pieces that it moves, too far from a part
     /// `now`, and those that it takes a part from. Then why some of them were not looked at.
-    fn undone(&self, planned: &Planned, now: &Made) -> (Vec<Undone>, Vec<String>) {
+    fn undone(
+        &self,
+        planned: &Planned,
+        now: &Made,
+        folder: Option<&Path>,
+    ) -> (Vec<Undone>, Vec<String>) {
         // One that is only meant, or repeated, stays as it is. Another setting may take a part from its fixing.
         let moved = planned.all();
         let moved = moved.filter(|it| it.gesture.is_some() || it.name == "kept");
@@ -1533,9 +1550,16 @@ impl<'a> Assembly<'a> {
         let found = fixings::undone(was, now, &moved, is_on).into_iter();
         let (not_read, undone): (Vec<Finding>, Vec<Finding>) =
             found.partition(|finding| finding.kind == FindingKind::NotRead);
-        let undone = undone.into_iter().map(|finding| Undone {
-            fixing: finding.object.unwrap_or_default(),
-            what: finding.what,
+        let undone = undone.into_iter().map(|finding| {
+            let mut what = finding.what;
+            if !finding.gives_back.is_empty() {
+                let command = giving_back(self.script.given(), folder, &finding.gives_back);
+                what.push_str(&format!(": {command}"));
+            }
+            Undone {
+                fixing: finding.object.unwrap_or_default(),
+                what,
+            }
         });
         let not_read = not_read.into_iter().map(|finding| finding.what);
         (undone.collect(), not_read.collect())
@@ -1718,7 +1742,8 @@ impl<'a> Assembly<'a> {
         planned: &Planned,
         says_more: bool,
     ) -> Result<Option<(String, Change)>, Failure> {
-        let is_home = |it: &Planned| matches!(it.gesture, Some(Gesture::Leaves | Gesture::Returns));
+        let is_home =
+            |it: &Planned| matches!(it.gesture, Some(Gesture::Leaves | Gesture::Returns { .. }));
         if self.is_asked || (!says_more && planned.all().all(is_home)) {
             return Ok(None);
         }
@@ -1863,11 +1888,13 @@ impl Planned {
                 && both.is_some_and(|(at, given)| to_millimetre(at) == to_millimetre(given))
         };
         if is_known && is_home(self) {
-            self.gesture = Some(Gesture::Returns);
+            let was = self.given.map(to_millimetre);
+            self.gesture = Some(Gesture::Returns { was });
         }
         for it in &mut self.beside.also {
             if is_home(it) {
-                it.gesture = Some(Gesture::Returns);
+                let was = it.given.map(to_millimetre);
+                it.gesture = Some(Gesture::Returns { was });
             }
         }
     }
@@ -1889,12 +1916,12 @@ impl Planned {
         match gesture {
             Gesture::Leaves => put.is_none(),
             // What else its table says may leave it one.
-            Gesture::Returns => put.is_none_or(|it| {
+            Gesture::Returns { .. } => put.is_none_or(|it| {
                 let both = it.at.zip(it.given);
                 it.turn == 0.0 && both.is_some_and(|(at, given)| is_near(at, given))
             }),
             // What its model takes of it is judged apart: see [`Assembly::is_kept`].
-            Gesture::Keeps(_) => put.is_some(),
+            Gesture::Keeps { .. } => put.is_some(),
             Gesture::Means(word) => put.is_some_and(|it| it.meant.contains(word)),
             Gesture::TakesBack(word) => put.is_none_or(|it| !it.meant.contains(word)),
             Gesture::TakesAway { .. } => put.is_some_and(|it| it.at.is_none()),

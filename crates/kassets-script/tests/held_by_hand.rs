@@ -126,9 +126,53 @@ fn a_piece_that_is_moved_keeps_its_fixings() {
     let [finding] = &all[..] else {
         panic!("{all:?}")
     };
-    assert_eq!(finding.kind, FindingKind::HoldsNothing);
-    let what = "the fixing \"strap\" is 1 m from the part \"crate_1\": 0.01 m at most";
+    assert_eq!(finding.kind, FindingKind::FixingLeftOut);
+    let what = "the fixing \"strap\" is left out, as a hand moved \"crate_1\": it is 1 m from the part \"crate_1\", 0.01 m at most. Move it in the script, or put it back";
+    assert_eq!(finding.what, what);
+    assert_eq!(finding.gives_back, ["yard/crate_1"]);
+}
+
+/// What the script has wrong is not of the hand.
+#[test]
+fn a_fixing_that_the_script_puts_too_far_is_an_error_whatever_a_hand_moved() {
+    let wrong = STRAP.replace("(0.5, 0.5, 0)", "(0.5, 0.5, 3)");
+    let away = "[[placed]]\nkey = 'yard/crate_1'\nat = [-1, 0, 0]\n";
+    let other = away.replace("crate_1", "crate_2");
+    for tables in ["", away, other.as_str()] {
+        let made = yard(&wrong, tables);
+        let all = said(&made, true);
+        let kinds: Vec<FindingKind> = all.iter().map(|it| it.kind).collect();
+        assert_eq!(kinds, [FindingKind::HoldsNothing], "{tables}: {all:?}");
+        assert!(
+            all[0]
+                .what
+                .starts_with("the fixing \"strap\" is on neither")
+        );
+        assert!(all[0].gives_back.is_empty());
+    }
+}
+
+#[test]
+fn a_piece_that_a_yard_moved_is_put_back_there() {
+    let project = project(
+        &format!("{PIECES}{STRAP}"),
+        "[[placed]]\nkey = 'yard/crate_1'\nat = [-1, 0, 0]\n",
+    );
+    let town = "\
+local yard = require('./yard.kasset')
+return ka.model({ version = 1, make = function() return ka.part('town', { yard:make():mirror('x') }) end })
+";
+    project.write("town.kasset", town.as_bytes());
+    let made = right(project.model("town.kasset"));
+    let all = said(&made, true);
+    let [finding] = &all[..] else {
+        panic!("{all:?}")
+    };
+    assert_eq!(finding.kind, FindingKind::FixingLeftOut);
+    let what = "the fixing \"strap\" is left out, as a hand moved \"crate_1\": it is 1 m from";
     assert!(finding.what.starts_with(what), "{}", finding.what);
+    // The town cannot move it.
+    assert!(finding.gives_back.is_empty());
 }
 
 #[test]
@@ -318,7 +362,8 @@ ka.point('end'):move(-3, 0.9, 0):holds('pole', 'cord'),";
         panic!("{all:?}")
     };
     assert_eq!(finding.object.as_deref(), Some("yard/start"));
-    let what = "the fixing \"start\" is 0.5 m from the part \"crate_1\": 0.01 m at most";
+    assert_eq!(finding.kind, FindingKind::FixingLeftOut);
+    let what = "the fixing \"start\" is left out, as a hand moved \"crate_1\": it is 0.5 m from the part \"crate_1\"";
     assert!(finding.what.starts_with(what), "{}", finding.what);
     // It is as the script made it.
     assert_eq!(line(&moved), line(&plain));

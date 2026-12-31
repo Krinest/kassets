@@ -12,6 +12,7 @@ use std::sync::Arc;
 use kassets_core::by_hand::standing::{Before, put_by_hand};
 use kassets_core::by_hand::{Added, Does, ENDING, MOST_BYTES, MOST_SAID, Piece, is_by_hand, read};
 use kassets_core::changes::{PieceTried, TriedVariant};
+use kassets_core::folder::FolderError;
 use kassets_core::is_model;
 use kassets_core::model::{Ranks, key};
 use kassets_core::report::{Finding, FindingKind};
@@ -29,7 +30,7 @@ use crate::lines::Calls;
 use crate::settings::{Given, Setting, met};
 use crate::shelf::{Shelf, Told};
 use crate::things::{Content, DETAIL, Held, Home, Making, Model, Occurrence, Part, held, word_of};
-use crate::words::quoted;
+use crate::words::{nearest, quoted};
 
 /// What a text takes once it is read, for each of its bytes, by excess.
 const FOR_A_BYTE: usize = 16;
@@ -299,7 +300,8 @@ impl ByHand {
                 continue;
             };
             if !by_hand.models.contains_key(&added.model) {
-                let making = asked(lua, desk, &added.model);
+                let gone = by_hand.not_there(desk, &added.model);
+                let making = gone.map_or_else(|| asked(lua, desk, &added.model), Err);
                 let making = making.map_err(|said| by_hand.about(piece.line, said))?;
                 by_hand.models.insert(added.model.clone(), making);
             }
@@ -441,6 +443,10 @@ impl ByHand {
                 Does::Moves(moved) if moved.at.is_some() => {
                     (moved.was, "since: it stays where it was put by hand")
                 }
+                Does::Moves(moved) if moved.turn == 0.0 && !moved.with.is_empty() => (
+                    moved.was,
+                    "since it was changed by hand: it may be another piece",
+                ),
                 Does::Moves(moved) => (
                     moved.was,
                     "since it was turned by hand: it may be another piece",
@@ -682,6 +688,36 @@ impl ByHand {
         told.more = told.more.max(self.over.get());
     }
 
+    /// What is said of a model that is not there: no command writes its new name, and it is seldom near the one before.
+    /// None for one that is there, or that is wrong otherwise.
+    fn not_there(&self, desk: &Desk, written: &str) -> Option<Said> {
+        let path = Path::new(written);
+        let refused = desk.folder.find(&desk.from, written).err();
+        let is_gone = matches!(refused, Some(FolderError::NotFound));
+        if !is_gone || !(is_script(path) || is_model(path)) {
+            return None;
+        }
+        // The text is right once it comes.
+        if let Some(whole) = desk.folder.whole(&desk.from, written) {
+            desk.used.missing(&whole);
+        }
+        let script = self.calls.first().map(|line| line.script as usize);
+        let required = script.map(|script| desk.scripts.required_by(script));
+        let now = required.and_then(|all| renamed(written, &all));
+        let now = now.map(|now| format!(": {} requires {}", self.text.script, quoted(&now)));
+        let what = format!(
+            "{}: the file is not found. If it was renamed, change the line model = {} in {}{}",
+            quoted(written),
+            quoted(written),
+            self.file,
+            now.unwrap_or_default()
+        );
+        Some(Said {
+            kind: ScriptErrorKind::Unreadable,
+            ..Said::failed(what)
+        })
+    }
+
     /// An error with the line of the text that led to it, but for one that is of a line of a script.
     fn about(&self, line: usize, said: Said) -> Said {
         if said.at.is_some() {
@@ -715,6 +751,21 @@ impl PutByHand {
 fn is_elsewhere(was: [f64; 3], given: [f64; 3]) -> bool {
     let mut both = was.iter().zip(given);
     both.any(|(was, now)| (was - now).abs() >= SAME_PLACE)
+}
+
+/// Which of the models that a script requires may be the one of before, by its new name: one that has nearly its name,
+/// or the only one.
+fn renamed(written: &str, required: &[String]) -> Option<String> {
+    let stem = |path: &str| Some(Path::new(path).file_stem()?.to_str()?.to_owned());
+    let all: Vec<&String> = match is_script(Path::new(written)) {
+        true => required.iter().collect(),
+        false => Vec::new(),
+    };
+    let stems: Vec<String> = all.iter().filter_map(|it| stem(it)).collect();
+    let near = nearest(&stem(written)?, stems.iter().map(String::as_str));
+    let near = near.and_then(|near| all.iter().find(|it| stem(it).as_deref() == Some(near)));
+    let only = all.first().filter(|_| all.len() == 1);
+    near.or(only).map(|it| (*it).clone())
 }
 
 /// The model of a script, or of a file, by the path that is written of it.

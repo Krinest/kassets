@@ -261,6 +261,7 @@ fn a_piece_taken_away_or_turned_that_may_be_another_one_since_is_said() {
     for (does, since) in [
         ("gone = true", "was taken away"),
         ("turn = 15", "was turned by hand"),
+        ("settings = { high = 2 }", "was changed by hand"),
     ] {
         let placed = |was: &str| {
             let table = "[[placed]]\nkey = \"yard/crate_3\"\n";
@@ -280,6 +281,23 @@ fn a_piece_taken_away_or_turned_that_may_be_another_one_since_is_said() {
             assert!(said(&yard(&placed(was))).is_empty(), "{does}, {was}");
         }
     }
+}
+
+#[test]
+fn settings_that_go_to_another_piece_with_its_name_are_said() {
+    let names = |first: &str, second: &str| {
+        let second = format!("crate:make():move(2, 0, 0):named('{second}')");
+        format!("crate:make():named('{first}'), {second}")
+    };
+    let table = "[[placed]]\nkey = \"yard/post_2\"\nsettings = { high = 2 }\nwas = [2, 0, 0]\n";
+    let made = yard(&holding(&names("post_1", "post_2"), table));
+    assert_eq!(said(&made), []);
+    let made = yard(&holding(&names("post_2", "post_1"), table));
+    let what = "yard.kasset moved post_2 since it was changed by hand: it may be another piece";
+    let expected = (FindingKind::MovedSince, "yard.placed.toml:3", what);
+    assert_eq!(said(&made), [expected]);
+    // The rest of the table is put on, and `was` is no place.
+    assert_eq!(pivot(&made.reading.model, "yard/post_2"), Vec3::ZERO);
 }
 
 #[test]
@@ -640,7 +658,7 @@ fn a_text_that_cannot_be_put_on_is_an_error() {
     assert_error(&given, ScriptErrorKind::Failed, Some(2), what);
 
     let gone = error(&format!("{table}\"./crat.kasset\"\n"));
-    let what = "yard.placed.toml:3: \"./crat.kasset\": the file is not found: \"crate.kasset\"?";
+    let what = "yard.placed.toml:3: \"./crat.kasset\": the file is not found. If it was renamed, change the line model = \"./crat.kasset\" in yard.placed.toml: yard.kasset requires \"./crate.kasset\"";
     assert_eq!(
         (gone.kind, &*gone.what),
         (ScriptErrorKind::Unreadable, what)
@@ -659,6 +677,45 @@ fn a_text_that_cannot_be_put_on_is_an_error() {
     assert_eq!(torn.kind, ScriptErrorKind::Unreadable);
     let start = "\"./yard.placed.toml\": line 3: ";
     assert!(torn.what.starts_with(start), "{torn}");
+}
+
+#[test]
+fn a_model_put_by_hand_that_was_renamed_has_the_name_that_the_script_requires() {
+    let table =
+        "[[placed]]\nkey = \"yard/block_k7m2\"\nmodel = \"./block.kasset\"\nat = [0, 0, 5]\n";
+    let project = project(table);
+    // Near by its name, and nothing asks for it.
+    project.write("blok2.kasset", CRATE.as_bytes());
+    project.write("gate.kasset", CRATE.as_bytes());
+    let start = "yard.placed.toml:3: \"./block.kasset\": the file is not found. If it was renamed, change the line model = \"./block.kasset\" in yard.placed.toml";
+    let error = |project: &Project| project.model("yard.kasset").unwrap_err().what;
+    let now = format!("{start}: yard.kasset requires \"./crate.kasset\"");
+    assert_eq!(error(&project), now);
+    // Of two, one that is not near is not said.
+    let first = "local crate = require('./crate.kasset')";
+    let two = YARD.replace(
+        first,
+        &format!("{first}\nlocal gate = require('./gate.kasset')"),
+    );
+    assert_ne!(two, YARD);
+    project.write("yard.kasset", two.as_bytes());
+    assert_eq!(error(&project), start);
+    // Moved to another folder, it has its name still.
+    project.write("parts/block.kasset", CRATE.as_bytes());
+    let moved = two.replace("./gate.kasset", "./parts/block.kasset");
+    project.write("yard.kasset", moved.as_bytes());
+    let now = format!("{start}: yard.kasset requires \"./parts/block.kasset\"");
+    assert_eq!(error(&project), now);
+    // The line that is said mends it.
+    let mended = table.replace("./block.kasset", "./parts/block.kasset");
+    project.write("yard.placed.toml", text(&mended).as_bytes());
+    assert!(
+        yard(&project)
+            .reading
+            .model
+            .part_at("yard/block_k7m2")
+            .is_some()
+    );
 }
 
 #[test]

@@ -282,13 +282,26 @@ impl Placer {
         };
         let is_moved = seen != kept;
         // One that is only turned stays by itself as its root goes up, and its `was` is another one all the same.
-        let has_was = was.is_some() && before != given;
+        // That of a piece without a place comes with what is kept.
+        let has_was = was.is_some() && (at.is_some() || turn != 0.0) && before != given;
         let was = (is_followed && !is_added && (is_moved || has_was)).then_some(given);
         (is_moved || was.is_some()).then(|| Gesture::Moves {
             at: is_moved.then_some(seen),
             turn: None,
             was,
         })
+    }
+
+    /// Where the script puts a piece with what is tried on it. None for what is not there, or is no piece of
+    /// the script.
+    pub fn given_with(&self, key: &str) -> Option<[f64; 3]> {
+        let (_, _, given) = self.piece(key)?;
+        let Before { place, is_added } = given.before;
+        let place = match &given.remade {
+            Some([from, by]) => place.instead(from, by)?,
+            None => place,
+        };
+        (!is_added).then(|| to_millimetre(place.at()))
     }
 
     /// From a way in the model to the same one in `at` of a piece. None in a holder that is flat.

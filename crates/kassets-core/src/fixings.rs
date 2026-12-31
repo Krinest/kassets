@@ -22,7 +22,7 @@ use crate::apart::{Node, RAYS, build, crosses, meets};
 use crate::by_hand::standing::Puts;
 use crate::changes::{Changes, Looks, Piece, Places};
 use crate::engine::breaks::is_gone;
-use crate::made_of::{End, Ends, Fixing, MadeOf};
+use crate::made_of::{End, Ends, Fixing, MadeOf, MovedByHand};
 use crate::masks::space::{Triangle, to_segment};
 use crate::project;
 use crate::report::{Finding, FindingKind, LONGEST_NAME, quoted};
@@ -379,6 +379,8 @@ pub enum Reason {
     Hidden,
     /// A hand took one of its parts away.
     TakenAway,
+    /// It is too far, and would not be if no hand had moved a piece.
+    MovedByHand,
     /// Those of its model take too long to look at. Never in a build, which is refused then.
     NotLookedAt,
 }
@@ -587,6 +589,17 @@ impl<'a> Judge<'a> {
         let said_by = said_by(self.model, self.made_of, fixing);
         let far = ends.iter().map(|end| self.far(end, said_by));
         let far = far.collect::<Result<Vec<Option<f64>>, Cut>>()?;
+        let is_far = |far: f64| far > REACH + ROUNDING;
+        // Whether the script alone has it hold, where a hand put a part too far.
+        let mut by_hand = fixing.by_hand.as_deref();
+        if let Some(moved) = by_hand {
+            for (end, far) in moved.ends.all().iter().zip(&far) {
+                let is_undone = far.is_some_and(is_far);
+                if is_undone && self.far(end, said_by)?.is_none_or(is_far) {
+                    by_hand = None;
+                }
+            }
+        }
         let root = root_of(self.model, self.made_of, fixing.point);
         let name = |part: usize| {
             quoted(&called(
@@ -613,13 +626,14 @@ impl<'a> Judge<'a> {
         } else {
             let far = ends.iter().zip(far.iter().flatten());
             let far: Vec<(usize, f64)> = (far.map(|(end, far)| (end.part, *far)))
-                .filter(|(_, far)| *far > REACH + ROUNDING)
+                .filter(|(_, far)| is_far(*far))
                 .collect();
             // One without a triangle is farther than any.
             let bare = far.iter().find(|(_, far)| far.is_infinite()).copied();
             let far = bare.map_or(far, |bare| vec![bare]);
             let what = match far[..] {
                 [] => None,
+                _ if by_hand.is_some() => None,
                 [(part, far)] if far.is_infinite() => Some(format!(
                     "{who} holds the part {}, which has no triangle",
                     name(part)
@@ -637,7 +651,29 @@ impl<'a> Judge<'a> {
                     name(other)
                 )),
             };
-            what.map(|what| (Reason::TooFar, what))
+            let moved = by_hand.filter(|_| !far.is_empty());
+            let moved = moved.map(|moved| {
+                let place = match far[..] {
+                    [(one, first), (other, second), ..] => format!(
+                        "on neither of its parts, {} m from {} and {} m from {}",
+                        metres(first),
+                        name(one),
+                        metres(second),
+                        name(other)
+                    ),
+                    _ => (far.iter())
+                        .map(|(part, far)| format!("{} m from the part {}", metres(*far), name(*part)))
+                        .collect(),
+                };
+                let pieces: Vec<String> = moved.pieces.iter().map(|&piece| name(piece)).collect();
+                let it = if pieces.len() == 1 { "it" } else { "them" };
+                let what = format!(
+                    "{who} is left out, as a hand moved {}: it is {place}, {REACH} m at most. Move {it} in the script, or put {it} back",
+                    pieces.join(" and ")
+                );
+                (Reason::MovedByHand, what)
+            });
+            moved.or(what.map(|what| (Reason::TooFar, what)))
         };
         Ok(Judged {
             far,
@@ -931,9 +967,7 @@ pub fn undone(
     let is_undone = |finding: &Finding| finding.kind != FindingKind::NotRead;
     if found.iter().any(is_undone) {
         let before = said_of(was, &out_of(was, pieces, all), &waited_for());
-        let far = before
-            .iter()
-            .filter(|it| it.kind == FindingKind::HoldsNothing);
+        let far = before.iter().filter(|&it| is_undone(it));
         let far: HashSet<Option<&str>> = far.map(|it| it.object.as_deref()).collect();
         found.retain(|finding| !is_undone(finding) || !far.contains(&finding.object.as_deref()));
     }
@@ -1038,10 +1072,36 @@ impl<'a> OnModel<'a> {
                 ..end.clone()
             })
         });
+        let mut by_hand = match &fixing.by_hand {
+            Some(by_hand) => by_hand.clone(),
+            // The last run had it as its script does.
+            None => Box::new(MovedByHand {
+                pieces: Vec::new(),
+                ends: fixing.ends.clone(),
+            }),
+        };
+        let parts = fixing.ends.all().iter().map(|end| end.part);
+        for piece in parts
+            .chain([fixing.point])
+            .filter_map(|part| self.piece(part))
+        {
+            if !by_hand.pieces.contains(&piece) {
+                by_hand.pieces.push(piece);
+            }
+        }
         Some(Fixing {
             ends: ends?,
+            by_hand: Some(by_hand),
             ..fixing.clone()
         })
+    }
+
+    /// The piece that moved with a part: the last one around it that did, or itself. None when it did not.
+    fn piece(&self, part: usize) -> Option<usize> {
+        let holders = iter::successors(Some(part), |&part| self.model.parts[part].parent);
+        holders
+            .take_while(|part| self.moved.contains_key(part))
+            .last()
     }
 
     /// One whose part is gone, as a run gives it: with the path of the piece that went, from the part that the point is
@@ -1172,6 +1232,42 @@ pub fn undone_once_put(
     Some(found)
 }
 
+/// Takes out of what is found that a piece touches nothing, when a fixing that holds has it: a leaf is a little farther
+/// from its frame, on its hinge, than what touches. `held` is what [`held_once_put`] gives.
+pub fn without_held(
+    found: &mut Vec<Finding>,
+    (model, made_of): (&Model, &MadeOf),
+    held: &HashMap<usize, OncePut>,
+) {
+    let part_of = |finding: &Finding| {
+        let key = finding.object.as_deref();
+        let key = key.filter(|_| finding.kind == FindingKind::TouchesNothing);
+        model.part_at(key?)
+    };
+    let pieces: HashSet<usize> = found.iter().filter_map(part_of).collect();
+    if pieces.is_empty() {
+        return;
+    }
+    let around = |part: usize| {
+        let mut holders = iter::successors(Some(part), |&part| model.parts[part].parent);
+        holders.find(|part| pieces.contains(part))
+    };
+    let mut hanging: HashSet<usize> = HashSet::new();
+    let fixings = made_of.fixings.iter();
+    for fixing in fixings.filter(|it| held.get(&it.point) == Some(&OncePut::Holds)) {
+        let mut sides: Vec<Option<usize>> = Vec::new();
+        sides.extend(fixing.ends.all().iter().map(|end| around(end.part)));
+        // What a model anchors itself says nothing of where a hand put it.
+        if sides.len() == 1 {
+            sides.push(around(fixing.point));
+        }
+        if sides.iter().any(|side| *side != sides[0]) {
+            hanging.extend(sides.into_iter().flatten());
+        }
+    }
+    found.retain(|finding| part_of(finding).is_none_or(|part| !hanging.contains(&part)));
+}
+
 /// With what is said of the models that are refused, first. An error is the sentence that says that none is looked at.
 fn hold_nothing(
     (model, made_of): (&Model, &MadeOf),
@@ -1191,7 +1287,15 @@ fn hold_nothing(
         if let Some(mut left_out) = judge.known(fixing)?.left_out {
             left_out.what = kept(left_out.what, &mut left)?;
             let path = kept(model.part_path(fixing.point), &mut left)?;
-            found.extend(finding_of(&left_out, path, false).map(|it| (fixing, it)));
+            let Some(mut finding) = finding_of(&left_out, path, false) else {
+                continue;
+            };
+            if left_out.reason == Reason::MovedByHand {
+                let keys = given_back((model, made_of), fixing);
+                let keys = keys.into_iter().map(|key| kept(key, &mut left));
+                finding.gives_back = keys.collect::<Result<_, _>>()?;
+            }
+            found.push((fixing, finding));
         }
     }
     let mut findings = judge.refusals(&mut left)?;
@@ -1199,6 +1303,28 @@ fn hold_nothing(
     let known = known.filter(|(fixing, _)| !judge.is_refused(fixing));
     findings.extend(known.map(|(_, finding)| finding));
     Ok(findings)
+}
+
+/// The pieces that a hand moved from a fixing, by their paths. None when one is in a model that is placed: it is moved
+/// there.
+fn given_back((model, made_of): (&Model, &MadeOf), fixing: &Fixing) -> Vec<String> {
+    let by_hand = fixing.by_hand.iter();
+    let pieces: Vec<usize> = by_hand.flat_map(|it| it.pieces.clone()).collect();
+    let is_own = |piece: &usize| {
+        let holder = model.parts[*piece].parent;
+        holder.is_some_and(|holder| {
+            model.parts[root_of(model, made_of, holder)]
+                .parent
+                .is_none()
+        })
+    };
+    if !pieces.iter().all(is_own) {
+        return Vec::new();
+    }
+    pieces
+        .into_iter()
+        .map(|piece| model.part_path(piece))
+        .collect()
 }
 
 /// A text that is said of the fixings, taken from the bytes that are left for all of them: a file may have a name of
@@ -1219,7 +1345,7 @@ fn kept(text: String, left: &mut usize) -> Result<String, String> {
 fn finding_of(left_out: &LeftOut, path: String, all: bool) -> Option<Finding> {
     let kind = match left_out.reason {
         Reason::TooFar => FindingKind::HoldsNothing,
-        Reason::TakenAway => FindingKind::FixingLeftOut,
+        Reason::TakenAway | Reason::MovedByHand => FindingKind::FixingLeftOut,
         Reason::Hidden if all => FindingKind::FixingLeftOut,
         // Its model says it, once for all of them.
         Reason::Hidden | Reason::NotLookedAt => return None,
@@ -1593,6 +1719,7 @@ mod tests {
             point: at + 2,
             ends: Ends::Anchored(End::of(1, &place, &Place::HERE).unwrap()),
             line: None,
+            by_hand: None,
         });
         let made_of = MadeOf {
             roles: vec![None; parts.len()],
@@ -1645,6 +1772,7 @@ mod tests {
                 point: index + 1,
                 ends: Ends::Anchored(End::of(index, &Place::HERE, &Place::HERE).unwrap()),
                 line: None,
+                by_hand: None,
             });
         }
         let start = Instant::now();
@@ -1653,7 +1781,7 @@ mod tests {
         let found = found.expect("nobody stopped it");
         assert_eq!(found.len(), COUNT);
         for (at, finding) in found.iter().enumerate() {
-            assert_eq!(finding.kind, FindingKind::HoldsNothing);
+            assert_eq!(finding.kind, FindingKind::FixingLeftOut);
             assert_eq!(finding.object, Some(format!("yard/crate_{at}")));
         }
         assert!(took.as_secs() < 10, "{took:?}");
@@ -1744,6 +1872,7 @@ mod tests {
             point,
             ends: Ends::Anchored(end),
             line: None,
+            by_hand: None,
         }
     }
 

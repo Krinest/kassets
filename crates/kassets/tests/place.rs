@@ -752,6 +752,23 @@ fn alone_leaves_what_stands_on_it() {
 }
 
 #[test]
+fn a_try_says_that_a_new_piece_will_have_another_name() {
+    let project = project();
+    let more = ["--model", "crate.kasset", "--at", "0,0,1"];
+    let again = ["yard/crate_2", "--by", "0,0,1.5", "--repeat", "2"];
+    for gesture in [&more[..], &again] {
+        let said = done(&project, &[gesture, &["--try"]].concat());
+        let end = "\nnothing is written, and a new piece will have another name\n";
+        assert!(said.ends_with(end), "{said}");
+        assert_eq!(placed(&project), None);
+        let written = done(&project, gesture);
+        assert!(!written.contains("another name"), "{written}");
+        fs::remove_file(project.path().join("yard.placed.toml")).unwrap();
+        write(&project, "yard.kasset", YARD);
+    }
+}
+
+#[test]
 fn a_piece_taken_away_says_what_stood_on_it() {
     let project = project();
     let more = pile(&project);
@@ -1190,7 +1207,8 @@ fn the_script_gives_its_settings_back() {
     let line = "yard.kasset: placed = \"./yard.placed.toml\" is added to its ka.model\n";
     let made_with = "yard.placed.toml: yard/crate_3 made with";
     assert_eq!(said, format!("{made_with} high = 1.5\n{line}"));
-    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 1.5 }\n";
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 1.5 }\n\
+                 was = [6, 0, 0]\n";
     assert_eq!(placed(&project).as_deref(), Some(table));
     // It is no move, and the others stay as they are.
     assert_pivots(&project, &[("yard/crate_3", Some([6.0, 0.0, 0.0]))]);
@@ -1285,7 +1303,7 @@ fn a_piece_stays_where_it_is_as_its_settings_are_kept() {
     assert!(is_on_the_ground("yard/crate_2"));
     let text = placed(&project).unwrap();
     assert!(
-        text.contains("key = \"yard/crate_2\"\nsettings = { high = 2 }\n\n"),
+        text.contains("key = \"yard/crate_2\"\nsettings = { high = 2 }\nwas = [4, 1, 0]\n\n"),
         "{text}"
     );
 }
@@ -1296,6 +1314,9 @@ fn a_piece_that_its_settings_raise_is_not_moved_by_its_script() {
         let project = project();
         with_roots_at_half(&project);
         done(&project, &["yard/crate_3", "--setting", "high=2"]);
+        assert!(moved_since(&project).is_empty(), "{after:?}");
+        done(&project, &["yard/crate_3", "--setting", "high=1.5"]);
+        assert!(moved_since(&project).is_empty(), "{after:?}");
         done(&project, &[&["yard/crate_3"][..], after].concat());
         assert!(moved_since(&project).is_empty(), "{after:?}");
         if after[0] == "--turn" {
@@ -1303,6 +1324,42 @@ fn a_piece_that_its_settings_raise_is_not_moved_by_its_script() {
             assert!(moved_since(&project).is_empty(), "{after:?}");
         }
     }
+}
+
+#[test]
+fn what_is_kept_on_a_piece_says_where_its_script_had_it() {
+    let project = project();
+    with_heights(&project);
+    let gestures = [
+        &["yard/crate_3", "--setting", "high=2"][..],
+        &["yard/crate_4", "--variant", "tall-2k4p"],
+    ];
+    gestures.iter().for_each(|it| drop(done(&project, it)));
+    assert!(moved_since(&project).is_empty());
+
+    // Each key is now that of what was the one after it.
+    let script = read(&project, "yard.kasset").unwrap();
+    write(
+        &project,
+        "yard.kasset",
+        &script.replace("2 * i", "2 * i + 2"),
+    );
+    let said = ["crate_3", "crate_4"].map(|name| {
+        format!("yard.kasset moved {name} since it was changed by hand: it may be another piece")
+    });
+    assert_eq!(moved_since(&project), said);
+    // The same gesture again says that it is right so, and the script has the other one back.
+    done(&project, gestures[0]);
+    done(&project, &["yard/crate_4", "--as-script"]);
+    assert!(moved_since(&project).is_empty());
+
+    // A text of before says nothing of where it was.
+    let text = placed(&project).unwrap();
+    let without = text.replace("was = [8, 0, 0]\n", "");
+    assert_ne!(without, text);
+    write(&project, "yard.placed.toml", &without);
+    write(&project, "yard.kasset", &script);
+    assert!(moved_since(&project).is_empty());
 }
 
 #[test]
@@ -1321,7 +1378,8 @@ fn a_piece_that_comes_back_home_with_other_settings_has_no_place() {
     let said: Value = serde_json::from_str(&done(&project, &more)).unwrap();
     assert_eq!(said["at"], json!([6.0, 1.0, 0.0]));
     assert_eq!(said["given"], said["at"]);
-    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 2 }\n";
+    let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_3\"\nwas = [6, 1, 0]\n\
+                 settings = { high = 2 }\n";
     assert_eq!(placed(&project).as_deref(), Some(table));
 }
 

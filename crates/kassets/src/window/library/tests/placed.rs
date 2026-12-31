@@ -482,7 +482,8 @@ fn what_is_tried_on_a_piece_is_kept_without_the_script(cx: &mut TestAppContext) 
     assert!(bench.tried().is_empty());
     assert_eq!(bench.highs(), [3.0, high, 3.0]);
     let kept = format!(
-        "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nsettings = {{ high = {high} }}\n"
+        "version = 1\n\n[[placed]]\nkey = \"yard/lamp_2\"\nsettings = {{ high = {high} }}\n\
+         was = [0, 0, 0]\n"
     );
     assert_eq!(unsaved(&bench, &folder).as_ref(), Some(&kept));
     assert_eq!(content(&folder), before);
@@ -600,8 +601,8 @@ fn a_piece_that_goes_home_is_still_made_with_what_was_kept(cx: &mut TestAppConte
         view.update(cx, |view, cx| view.steps_x(KEY, 0.0, cx));
     });
     bench.rests();
-    // Its place is that of its script again: only what it is made with is left.
-    let home = places.replace("at = [1, 0, 0]\nwas = [0, 0, 0]\n", "");
+    // Its place is that of its script again: what it is made with is left, and where that was.
+    let home = places.replace("at = [1, 0, 0]\n", "");
     assert_eq!(unsaved(&bench, &folder), Some(home));
     assert_eq!(bench.highs(), [3.0, 4.0, 3.0]);
 }

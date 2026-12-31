@@ -313,6 +313,9 @@ end })
     };
     assert!(message.contains("pieces of 3 m are too large for it"));
     assert!(message.contains("Write a smaller size"));
+    // A lid of one board in the matter of its crate is to stay whole.
+    let whole = "or ka.matter(\"…\") without \"pieces\", to keep it whole";
+    assert!(message.contains(whole), "{message}");
     let mut all = findings.as_array().unwrap().iter();
     let posts = all.find(|it| it["kind"] == "cannot_break").unwrap();
     assert_eq!(posts["count"], 12);

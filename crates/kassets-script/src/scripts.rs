@@ -42,6 +42,8 @@ pub struct Scripts {
     ran: Rc<RefCell<Vec<RanScript>>>,
     /// The rank of those that gave their value. None while one runs.
     known: RefCell<HashMap<PathBuf, Option<usize>>>,
+    /// The models that each script asked for with `require`, by the path of that script and as it wrote them.
+    required: RefCell<Vec<(PathBuf, String)>>,
     bench: Rc<Bench>,
     used: Used,
     /// The models that were made.
@@ -66,6 +68,7 @@ impl Scripts {
             typed,
             ran,
             known: RefCell::default(),
+            required: RefCell::default(),
             bench,
             used,
             models: Rc::default(),
@@ -153,7 +156,27 @@ impl Scripts {
             return Err(Said::failed(what).into());
         };
         let folder = from.parent().unwrap_or(from);
-        self.given_by(lua, folder, &written.to_string_lossy())
+        let written = written.to_string_lossy();
+        let value = self.given_by(lua, folder, &written)?;
+        let mut required = self.required.borrow_mut();
+        let is_it = |(by, it): &(PathBuf, String)| by == from && *it == *written;
+        // No more than there are scripts, however many ways each is written.
+        if is_script(Path::new(&*written))
+            && required.len() < MOST_SCRIPTS
+            && !required.iter().any(is_it)
+        {
+            required.push((from.to_owned(), written.to_string()));
+        }
+        Ok(value)
+    }
+
+    /// The models that the script of this rank asked for so far with `require`, as it wrote them.
+    pub fn required_by(&self, rank: usize) -> Vec<String> {
+        let ran = self.ran.borrow();
+        let required = self.required.borrow();
+        let own = required.iter();
+        let own = own.filter(|(by, _)| ran.get(rank).is_some_and(|ran| ran.path == *by));
+        own.map(|(_, written)| written.clone()).collect()
     }
 
     /// What a script gives back, by the path that is written of it from this folder.

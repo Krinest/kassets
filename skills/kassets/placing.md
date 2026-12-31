@@ -25,11 +25,19 @@ the text. It changes the table of that piece, and leaves what a hand did to the 
   `--at` puts it there and the others keep their distances, `--turn` is its own turn and they all go around the mean of their pivots.
   One that cannot be moved stops them all, and each is said. A plank on two crates goes only when both go.
 - `--by 1.5,0,0 --repeat 3` puts down three more, each 1.5 m farther, from pivot to pivot.
+- **A rope, and what holds, stay where the script made them**: a boat that is moved leaves its rope, and it is said. Move it
+  in the script when its rope is to follow, as the rope reads its points there with `:xyz()`; `--as-script` puts it back.
+  A part that the script draws, as the rope itself, is no piece: only its script moves it.
 - `ka place --help` has the rest: take one away, put one more down on another, give one back to its script.
 
 **Moved in the window, and not in the text? It is not saved.** Ask for `Save` before you write. **The script asks for a text
 that is not there**: Git may have it. Without it, take the line `placed` out of the script, and each piece is where the
 script puts it.
+
+**A conflict of Git in it**: to keep both sides, take the three marks out, and give each its own line `[[placed]]`, above its
+`key`. `duplicate key` says that one is missing. Of one piece moved on both sides, keep one table.
+
+**A model was renamed**: change `model` in the table of each piece that a hand put down of it. The error says the line.
 
 ## What `ka validate` says of it
 
@@ -40,6 +48,7 @@ It judges only the pieces that a hand put: what the script itself puts in front 
 | It goes through a thing, or is in the way of it | Move it. When it is right, run the command that ends the warning: `ka place` on the piece with `--meant` and the path that is said. `--not-meant` takes it back |
 | It touches nothing | Lower it, or `--meant air` |
 | It does not follow a movement any more | `--as-script` gives it back to the script, or `--meant` and the name of the movement |
+| A fixing is left out, as a hand moved a piece | Run the command that it says, or move the piece in the script. A build is made without it |
 | The script moved it since | Look. `--as-script` follows the script, `--at` puts it again. When it says that it may be another piece, do the same gesture again if it is right; else `--as-script`, which takes the settings that were kept too |
 | It is not there: this place waits | The script has no piece of that name any more: correct `key`, or take the table away |
 

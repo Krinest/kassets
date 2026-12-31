@@ -283,7 +283,7 @@ When the script has [a rope](ropes.md), a list says it after the fixings: its pa
 from the straight line between its ends when it does, as [the window](window.md#what-only-pulls) says it, and each fixing
 that holds it at so many metres of its line. An end that nothing holds is said `free`, and is no warning. A fixing that is
 as near to two bits of the line has both, and a warning, `two_places`. One that is left out is said without `--pieces` too:
-an error, `holds_nothing`, when it is too far, or a warning, `fixing_left_out`, when a variant hides what it holds or a hand took it away.
+an error, `holds_nothing`, when it is too far, or a warning, `fixing_left_out`, when a variant hides what it holds or a hand moved it too far or took it away.
 
 ```text
 ropes (1)
@@ -576,7 +576,8 @@ error: chair.kasset
   `holds_nothing`, in a project that turns `destruction` on: how far it is, and from which. The code is 1, and a build
   is made all the same, without it. A script that says a fixing asks for the module as one that asks for pieces does.
   What holds [a rope](ropes.md#what-is-checked) asks for nothing, and is said whatever the module says.
-  One whose part [a hand took away](fixings.md#the-place-from-each-side) is a warning in its place, `fixing_left_out`.
+  One whose part [a hand moved too far or took away](fixings.md#the-place-from-each-side) is a warning in its place,
+  `fixing_left_out`: moved, it ends with the command that puts the piece back.
   Fixings that take [too long to look at](hostile-files.md#what-bounds-a-reading) have one warning for each model that says
   them, `not_read` at `fixings`, whose `object` is that model when it is placed. By itself it leaves the code at 0, and **a
   build that has them is refused**, or may be when it is all the models together that take too long. What is known of the
@@ -948,7 +949,7 @@ yard.placed.toml: yard/lamp_2 made with high = 4, variant worn-2k4p
 | `--variant <name, file or none>` | The variant of its model, by its name or by its file, as `--set-variant` finds it, in place of the one that the script gives it. `none` is without any. The same way |
 | `--meant <path>` | It is right that the piece meets this, and `ka validate` does not say it again: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets), by the path that the warning says, `yard/shed`, or `air` for one that touches nothing, or the name of a movement that it does not follow any more. Again for more. With `--at`, `--by` or `--turn` too, where it goes. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
 | `--not-meant <path>` | Takes it back: it is warned again. A path that is not there is said, and nothing is taken back. Alone, it never writes in the script. The same way |
-| `--try` | Writes nothing, and says what would be done, or why it would be refused: the assembly is run in the same way |
+| `--try` | Writes nothing, and says what would be done, or why it would be refused: the assembly is run in the same way. The name of a new piece is drawn each time: it has another one when it is written |
 
 **Several pieces go together**, as [under a hand](window.md#placing-the-pieces-by-hand), with what stands on any of them,
 once: a plank on two crates goes when both go. A piece that is named twice, or that stands on another one that is named,
@@ -1007,7 +1008,7 @@ moves once, and a part of one that is named goes with it.
   `turn = 0`, beside its `meant`. From then on `ka validate` judges that piece, also once the word is taken back:
   `--as-script` takes its table away. What `meant` had that is no path is taken out of it, and is said.
 - **A [fixing](fixings.md) that held, and that the gesture undoes, is said**, in the words of `ka validate`, and nothing is
-  refused. What moves, or what another setting makes smaller, is now too far: `the fixing "strap" is 1 m from the part "crate_7": 0.01 m at most`. With `--away`, it
+  refused. What moves is now too far: `the fixing "strap" is left out, as a hand moved "crate_7": it is 1 m from the part "crate_7", 0.01 m at most. Move it in the script, or put it back: ka place yard.kasset yard/crate_7 --as-script`. So may be what another setting makes smaller, as an error of the script: `the fixing "strap" is 0.2 m from the part "crate_7": 0.01 m at most`. With `--away`, it
   has lost a part: `the fixing "strap" is left out: a hand took "crate_7" away`. An anchor whose part went holds nothing
   any more, and is not said. It goes by the module, as there: without `destruction`, only what holds a rope is said. When they [take too long to look
   at](hostile-files.md#what-bounds-a-reading), that is said in their place: nobody knows then what is undone.
@@ -1611,7 +1612,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
 | `destruction` | Whether the project turns on [the module](kassets-toml.md#modules) that breaks its parts into pieces: `false` with a line that says so, and without one. `null` when no part asks for pieces and no point holds anything but a rope |
-| `fixings` | What [the points of a script hold](fixings.md), in their order, whether the module is on or not: `path` and `id` of the point, `role`, `ends`, `outside` (`true` for an anchor, which has one end) and `left_out` (`too_far`, `hidden`, `taken_away`, `not_looked_at` when those of its model take too long, or `null` for one that holds). Empty for a file, and when `not_read` says that none is looked at |
+| `fixings` | What [the points of a script hold](fixings.md), in their order, whether the module is on or not: `path` and `id` of the point, `role`, `ends`, `outside` (`true` for an anchor, which has one end) and `left_out` (`too_far`, `hidden`, `taken_away`, `moved_by_hand`, `not_looked_at` when those of its model take too long, or `null` for one that holds). Empty for a file, and when `not_read` says that none is looked at |
 | `ropes` | [Its ropes](ropes.md), in the order of their parts, whether the module is on or not: `path`, `width`, `length` and `line`, as in [the build](ropes.md#in-the-build), `hangs`, in metres, 0 for one that is taut, and `ties`, the fixings that hold it: `fixing`, the path of the point, `along`, in metres, `also`, another place as near or `null`, and `other`, the part at the other end or `null` for an anchor. Only there when there is one |
 | `fixings[].taken_away` | The path of the piece that a hand took away, as the text of its places has it: the part that is not among `ends`, or what held it. Only there with that `left_out` |
 | `fixings[].ends` | Its parts, in the order of the script: `path`, `distance` (in metres, to the micrometre, 0 when the point is in it, `null` for a part that is hidden, that has no triangle, or that is not looked at, as when the other one was taken away), and with `--pieces`, `piece` (the number, in its part, of the piece that carries it) and `beside` (another piece less than 1 mm farther), or `null` |
@@ -1666,7 +1667,7 @@ The `place` of a file of places that no script asks for is empty.
 
 With `--pieces`, `inspect` says of [the fixings](fixings.md#what-is-checked) `holds_nothing`, which is an error there too,
 `between_pieces` (a hair decides which piece carries one) and
-`fixing_left_out` (what it holds is hidden, or its point, or a hand took a part away): the `object` is the point. Without it, the first and the last of these for what holds a rope, and `two_places`: a fixing is as near
+`fixing_left_out` (what it holds is hidden, or its point, or a hand moved a part too far or took it away): the `object` is the point. Without it, the first and the last of these for what holds a rope, and `two_places`: a fixing is as near
 to two bits of [a rope](ropes.md#what-a-rope-is-tied-to) that comes back on itself, and takes the first.
 It also says `in_several`, a warning whose `object` is a part: its pieces are in groups that touch nowhere, and a game has nothing
 that holds them together. It is said once for all that are in as many groups: `count` is how many parts, and the `object` is the

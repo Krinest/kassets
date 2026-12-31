@@ -33,6 +33,8 @@ pub struct Along {
     pub metres: f64,
     /// The metres of another place as near, on another bit of the line.
     pub also: Option<f64>,
+    /// Whether these two are one: the two ends of a closed rope.
+    pub is_closed: bool,
     /// The nearest place, in the space of the line.
     pub at: [f64; 3],
 }
@@ -78,9 +80,14 @@ pub fn along(rope: &Rope, point: [f64; 3]) -> Along {
     }
     // A line has a bit at least.
     let (_, metres, near) = places.first().copied().unwrap_or((0.0, 0.0, point));
+    let length = rope.line.last().map_or(0.0, |it| it[3]);
+    let is_end = |other: &(f64, f64, DVec3)| {
+        other.2.distance(near) <= ALIKE && metres <= ALIKE && other.1 >= length - ALIKE
+    };
     Along {
         metres,
         also: places.get(1).map(|it| it.1),
+        is_closed: places.len() == 2 && places.get(1).is_some_and(is_end),
         at: near.to_array(),
     }
 }
@@ -117,9 +124,10 @@ pub fn hangs(rope: &Rope, world: &Mat4) -> f64 {
     if under < LEAST { 0.0 } else { under }
 }
 
-/// What is said of a place that is as near to two bits of a rope. None when there is one.
+/// What is said of a place that is as near to two bits of a rope. None when there is one, or when both are one place:
+/// there is nowhere to move it.
 pub fn doubt(who: &str, rope: &str, along: &Along) -> Option<String> {
-    let also = along.also?;
+    let also = along.also.filter(|_| !along.is_closed)?;
     let (first, also) = (metres(along.metres), metres(also));
     Some(format!(
         "{who} is as near to the rope {rope} at {first} m and at {also} m, and takes {first} m: move the point to one of them"
@@ -252,7 +260,7 @@ pub fn facts(
 
 impl RopeFacts {
     /// Whether nothing holds its start, and its end. An end is held by what is as near to it, along the line, as a
-    /// point may be to its part: at either of two places, as where a closed rope is tied, which is said of it already.
+    /// point may be to its part: at either of two places, as where a closed rope is tied.
     pub fn free(&self) -> [bool; 2] {
         [0.0, self.length].map(|end| {
             let places = self.ties.iter().flat_map(|tie| [Some(tie.along), tie.also]);
@@ -353,6 +361,7 @@ mod tests {
             Along {
                 metres: 1.0,
                 also: None,
+                is_closed: false,
                 at: [1.0, 0.0, 0.0]
             }
         );
@@ -457,6 +466,16 @@ mod tests {
         let knot = along(&closed, [0.0, 0.0, 0.0]);
         assert_eq!(knot.metres, 0.0);
         assert!((knot.also.unwrap() - length).abs() < 1e-9, "{knot:?}");
+        // They are one place: nothing is said of it, though it is of where a rope crosses itself.
+        assert_eq!(doubt("the fixing \"knot\"", "\"cord\"", &knot), None);
+        let crossed = rope(&[
+            [-1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, -1.0, 0.0],
+        ]);
+        let cross = along(&crossed, [0.0, 0.0, 0.0]);
+        assert!(doubt("the fixing \"knot\"", "\"cord\"", &cross).is_some());
         let tie = TieFacts {
             fixing: "loop/knot".to_owned(),
             along: knot.metres,
@@ -506,6 +525,7 @@ mod tests {
                 point,
                 ends: Ends::Anchored(End::of(1, &place, &Place::HERE).unwrap()),
                 line: None,
+                by_hand: None,
             }
         });
         let cord = Arc::new(rope(&[[0.0, 0.0, 0.0], [4.0, 0.0, 0.0]]));

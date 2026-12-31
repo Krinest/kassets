@@ -70,6 +70,21 @@ pub fn listing(command: &str, root: &Path) -> String {
     }
 }
 
+/// What gives these pieces of a script back to it, as it is typed in a shell. `folder` is the one to give it.
+pub fn giving_back(script: &Path, folder: Option<&Path>, pieces: &[String]) -> String {
+    let script = typed(&script.to_string_lossy());
+    let folder = folder.map(|it| format!(" --folder {}", typed(&it.to_string_lossy())));
+    let folder = folder.unwrap_or_default();
+    // What begins with a dash would be taken for an option.
+    let is_dashed = pieces.iter().any(|it| it.starts_with('-'));
+    let pieces: Vec<String> = pieces.iter().map(|it| typed(it)).collect();
+    let pieces = pieces.join(" ");
+    match is_dashed {
+        true => format!("ka place {script} --as-script{folder} -- {pieces}"),
+        false => format!("ka place {script} {pieces} --as-script{folder}"),
+    }
+}
+
 /// A text as it is typed in a shell.
 pub fn typed(text: &str) -> String {
     let is_plain = |c: char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '/');

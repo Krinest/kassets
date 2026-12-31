@@ -1,6 +1,7 @@
 //! Makes the model of `kassets-core` from the part a script gave.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,7 +11,7 @@ use kassets_core::Role;
 use kassets_core::by_hand::standing::{Before, Given, Stand};
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::layout::{Signed, Signs};
-use kassets_core::made_of::{End, Ends};
+use kassets_core::made_of::{End, Ends, MovedByHand};
 use kassets_core::matters::{Breakable, Faces, Matter, NotBroken, Painted, cover};
 use kassets_core::model::{
     BYTES_A_POINT, Channel, Dressed, Found, MOST_CORNERS, Map, Material, Mesh, NotConvex,
@@ -85,6 +86,7 @@ pub fn model(
         insides: Vec::new(),
         to_break: breaks.then(Vec::new),
         fixings: Vec::new(),
+        by_script: HashMap::new(),
         ropes: HashMap::new(),
     };
     // One that gives back the part of another model holds the pieces of that one.
@@ -152,6 +154,7 @@ pub struct Fixed {
     pub ends: Option<Ends>,
     /// The script and the line that said it.
     pub at: Option<(usize, u32)>,
+    pub by_hand: Option<Box<MovedByHand>>,
 }
 
 /// Where a picture that is inside a file that is placed comes from.
@@ -243,6 +246,8 @@ struct Assembly<'a> {
     /// The parts that are broken, each with what it holds and whether it is mirrored. None when nobody asks.
     to_break: Option<Vec<(usize, Rc<Content>, bool)>>,
     fixings: Vec<Fixed>,
+    /// Where the script alone puts each piece that a hand moved, in what holds it.
+    by_script: HashMap<usize, Place>,
     /// The lines of the ropes, as the meshes are kept: the copies of a part share one.
     ropes: HashMap<(*const Content, bool), Option<Arc<Rope>>>,
 }
@@ -291,6 +296,16 @@ impl Assembly<'_> {
         };
         let mirrored = stand.mirrored;
         let index = self.model.parts.len();
+        let before = given.before.as_deref().filter(|before| !before.is_added);
+        if let Some(before) = before.filter(|before| before.place != given.place) {
+            // With what is tried on it, as it is.
+            let place = match &again {
+                Some(again) => before.place.instead(&again.made_at[0], &again.made_at[1]),
+                None => Some(before.place),
+            };
+            let place = place.map(|place| Stand::of(&place, holder).local);
+            self.by_script.extend(place.map(|place| (index, place)));
+        }
         let mesh = self.mesh(&part.content, mirrored)?;
         let volume = self.volume(&part.content, mirrored)?;
         self.model.parts.push(ModelPart {
@@ -459,19 +474,64 @@ impl Assembly<'_> {
             }
             (Side::Gone { .. }, None | Some(Side::Gone { .. })) => None,
         };
+        let by_hand = ends
+            .as_ref()
+            .and_then(|ends| self.by_hand(ends, at, holder));
         self.fixings.push(Fixed {
             point: at,
             ends,
             at: holding.at,
+            by_hand,
         });
         Ok(())
     }
 
+    /// What a hand changed of what a point holds in `holder`, by the pieces that it moved. None when it moved none.
+    fn by_hand(&self, ends: &Ends, point: usize, holder: usize) -> Option<Box<MovedByHand>> {
+        if self.by_script.is_empty() {
+            return None;
+        }
+        let mut pieces = Vec::new();
+        for part in ends.all().iter().map(|end| end.part).chain([point]) {
+            let holders = iter::successors(Some(part), |&part| self.model.parts[part].parent);
+            let holders = holders.take_while(|&part| part != holder);
+            for piece in holders.filter(|part| self.by_script.contains_key(part)) {
+                if !pieces.contains(&piece) {
+                    pieces.push(piece);
+                }
+            }
+        }
+        if pieces.is_empty() {
+            return None;
+        }
+        let place = |part: usize| {
+            let local = |part: usize| {
+                self.by_script
+                    .get(&part)
+                    .unwrap_or(&self.stands[part].local)
+            };
+            self.place_by(part, holder, local)
+        };
+        let point = place(point);
+        let ends = ends.put(|end| End::of(end.part, &point, &place(end.part)))?;
+        Some(Box::new(MovedByHand { pieces, ends }))
+    }
+
     /// Where a part is in one that is around it, or that is itself.
     fn place_in(&self, part: usize, around: usize) -> Place {
+        self.place_by(part, around, |part| &self.stands[part].local)
+    }
+
+    /// The same, when each part is there in what holds it.
+    fn place_by<'a>(
+        &self,
+        part: usize,
+        around: usize,
+        local: impl Fn(usize) -> &'a Place,
+    ) -> Place {
         let (mut place, mut at) = (Place::HERE, part);
         while at != around {
-            place = place.inside(&self.stands[at].local);
+            place = place.inside(local(at));
             match self.model.parts[at].parent {
                 Some(parent) => at = parent,
                 None => break,

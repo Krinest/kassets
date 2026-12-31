@@ -1069,7 +1069,8 @@ impl Shared {
             };
             let values: Vec<_> = motions.iter().map(value_of).collect();
             let motions = motions.iter().zip(&values).map(|(motion, value)| {
-                let known = state.noting_of(key, &made_of, (motion, *value));
+                let known =
+                    state.noting_of(key, (ready.model.as_ref(), &made_of), (motion, *value));
                 (
                     motion.clone(),
                     known.unwrap_or_else(|| Arc::new(Mutex::new(Noting::Waits))),
@@ -1149,6 +1150,13 @@ impl Shared {
         let mut all = first.chain(others);
         all.find(|at| *lock(&motions[*at].1) == Noting::Waits)
     }
+}
+
+/// Whether two models have the same parts at the same places among them.
+fn has_same_parts(one: &Model, other: &Model) -> bool {
+    let mut both = one.parts.iter().zip(&other.parts);
+    one.parts.len() == other.parts.len()
+        && both.all(|(a, b)| (&a.name, a.rank, a.parent) == (&b.name, b.rank, b.parent))
 }
 
 /// Whether a value of the setting of a movement is between its ends.
@@ -1232,11 +1240,12 @@ impl State {
 
     /// What became of a movement of the same model that differs at most by the value of its setting,
     /// read from the same files, when both values are between the ends of the movement: a part that
-    /// moves only past an end is not where the other value has it. None when there is none.
+    /// moves only past an end is not where the other value has it. Neither when one has a latch that the other
+    /// has not: what is noted says the parts by their places. None when there is none.
     fn noting_of(
         &self,
         key: &Key,
-        made_of: &MadeOf,
+        (model, made_of): (&Model, &MadeOf),
         (motion, value): (&Motion, Option<f64>),
     ) -> Option<Arc<Mutex<Noting>>> {
         if !is_within(motion, value) {
@@ -1247,9 +1256,10 @@ impl State {
         let mut known = seen.chain(given.as_ref());
         known.find_map(|held| {
             let notes = held.notes.as_ref()?;
-            let (_, other) = held.ready.as_ref()?;
-            let is_same =
-                notes.key.is_same_but(key, &motion.setting) && other.files == made_of.files;
+            let (ready, other) = held.ready.as_ref()?;
+            let is_same = notes.key.is_same_but(key, &motion.setting)
+                && other.files == made_of.files
+                && has_same_parts(&ready.model, model);
             let mut motions = (notes.motions.iter().zip(&notes.values)).filter(|_| is_same);
             let ((_, noting), _) =
                 motions.find(|((it, _), value)| it == motion && is_within(it, **value))?;

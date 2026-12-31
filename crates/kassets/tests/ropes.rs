@@ -373,6 +373,22 @@ fn the_ties_of_a_rope_are_there_without_the_module() {
 }
 
 #[test]
+fn a_closed_rope_tied_where_it_closes_has_one_place() {
+    let line = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('line', {
+		ka.part('cord', { ka.rope({ { 0, 1, 0 }, { 2, 1, 0 }, { 2, 1, 1 }, { 0, 1, 0 } }, { width = 0.02 }) }),
+		ka.point('knot'):move(0, 1, 0):anchors('cord'),
+	})
+end })
+";
+    let yard = Yard::new(OFF, &[("line.kasset", line)]);
+    let report = yard.builds("line.kasset");
+    assert!(lost(&report).is_empty(), "{report:#}");
+    assert_eq!(along(&yard.output("line"), "knot"), 0.0);
+}
+
+#[test]
 fn a_place_on_two_bits_of_a_rope_is_said() {
     // A cord that goes, turns and comes back beside itself, 3 cm away, with a ring between the two ways.
     let line = "\

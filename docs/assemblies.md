@@ -353,6 +353,7 @@ at = [-5.4, 0.85, 0]
 [[placed]]
 key = "yard/lamp_2"
 settings = { high = 4 }
+was = [2, 0.05, 0]
 ```
 
 **The places are put on once `make` has given its part**, by the [key](#the-key) of each piece. The script runs as
@@ -365,7 +366,7 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 | `key` | The path of the piece from the root of the model, as `ka inspect` says it: `yard/crate_7`. Of one more, the path of what holds it, `/`, and a name of its own |
 | `at` | Where its pivot is, in metres, in what holds it: `[x, y, z]`, as `:xyz` says it. Without it, a piece stays where the script puts it, and one more is where its model leaves it |
 | `turn` | Degrees around the vertical of what holds it, the same way as `:turn("y", …)`, over the turn that the script gave: a crate that lies on its side stays on its side. Its pivot does not move |
-| `was` | Where the script put it when it was moved, turned or taken away. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards, or gives its key to another one. Without it, nothing is said |
+| `was` | Where the script put it when it was moved, turned, taken away, or given `settings` or a `variant`. It changes nothing: it is there for Kassets to say when the script moves the piece afterwards, or gives its key to another one. Without it, nothing is said |
 | `gone` | `true`: the piece is not there. It goes with neither `at`, `turn` nor `model`. `settings` and `variant` change nothing beside it |
 | `model` | One more piece: the path of its model from the folder of the script, with its extension. A `.kasset`, as `require` takes it, or a `.glb`, a `.gltf` or a `.fbx`, as `ka.file` does |
 | `settings`, `variant` | Those of its model, written as for `:make`: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"`. Without `model`, they are for the piece that the script places: see [below](#its-settings-and-its-variant). A setting that the model does not have, or a value that it does not take, is no error here as it is with `:make`: it is said, and the nearest value is used |
@@ -381,7 +382,7 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 - **A piece that is moved is the same one**: its key, its source, its label, the changes that a variant has on it and what
   an engine attached to it.
 - **What [holds two parts](fixings.md#the-place-from-each-side) stays where the script put it**: a fixing holds a piece that
-  was moved as long as its point is on it. It goes with a piece that is taken away, and it is said when the other part is
+  was moved as long as its point is on it. Farther, it is left out, and it is a warning. It goes with a piece that is taken away, and it is said when the other part is
   still there.
 - **Those that are added come after those of the script**, in the order of the file. Give each a name that nothing had, and
   that no loop will give: four letters or digits of chance, as `crate_k7m2`, and not `crate_13`.
@@ -405,8 +406,9 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
   one says something else, as `settings`, `variant`, `meant`, a key that is not known or a comment: it then stays, without a
   place, and with `turn = 0` when it needs it to be read. The tables are
   put in the order of their keys. Two branches that move two pieces merge without a conflict when each piece has a table, or
-  when another table is between the two that are new; two new ones side by side conflict, and both are kept: until then, the
-  line of the conflict is said.
+  when another table is between the two that are new; two new ones side by side conflict, and both are kept: the marks of
+  Git go, and each has its own line `[[placed]]`, which the two sides may have had in common. Until then, the line of the
+  conflict is said.
 - **A text that something else changed meanwhile is not written over**, and it is said; the window [joins
   both](window.md#placing-the-pieces-by-hand), piece by piece. Only two that are written in the very same instant are not
   told apart: the last one stays.
@@ -426,6 +428,7 @@ several times, that is the most that one of them had.
 | `yard.kasset moved crate_7 since: it stays where it was put by hand` | The table has `at`, and its `was` is a millimetre or more from where the script puts it now, with every setting as it writes it |
 | `yard.kasset moved crate_9 since it was taken away: it may be another piece` | The same with `gone`: a loop that starts sooner, or one more piece of that name before it, gives its key to another one, which is then the one that is not there |
 | `yard.kasset moved crate_7 since it was turned by hand: it may be another piece` | The same with `turn` and no `at` |
+| `yard.kasset moved lamp_2 since it was changed by hand: it may be another piece` | The same with `settings` or `variant` alone: a script that exchanges two names gives what was kept to the other piece |
 | `` `at` holds what is not a number, so this table changes nothing `` | So it is for a number farther than 1,000 km, for `gone` with a place, and for a second table of one key |
 | `"onto" is not known here, so it is kept and changes nothing` | A key that this version does not know. The rest of the table is put on |
 | `` `meant` is not a list of paths, as ["yard/slab"], so it changes nothing `` | So it is for an empty list. The rest of the table is put on. With `gone`, `meant` changes nothing and is not said: it is there for when the piece comes back |
@@ -451,6 +454,10 @@ down is not there, when a model fails with the settings that are kept, which are
 piece has the key of a part of the script, with every setting as it writes it:
 `yard.placed.toml:14: "yard/crate_2" is given at yard.kasset:9 too: one of them needs another key`.
 
+**A model that a hand put down and that is renamed since** is looked for under its old name, and no command writes the new one:
+`"./block.kasset": the file is not found. If it was renamed, change the line model = "./block.kasset" in yard.placed.toml: yard.kasset requires "./box.kasset"`.
+The name at the end is one that the script requires now, when it is near or alone.
+
 `ka inspect` lists [what is placed by hand](cli.md#inspect), and where the script puts each.
 
 ### Its settings and its variant
@@ -475,7 +482,7 @@ without.
 
 `Keep beside its place`, in [the window](window.md#trying-other-settings-on-one), writes there what is tried, and so does
 `ka place yard.kasset yard/lamp_2 --setting high=4 --variant worn-2k4p`. The piece stays where it is seen: when a setting moves
-its root, `at` is written again with it. Typed by hand, `at` is where its pivot is, whatever the settings. `--as-script` takes
+its root, `at` is written again with it. `was` is where the script puts it, made so. Typed by hand, `at` is where its pivot is, whatever the settings. `--as-script` takes
 the whole table back.
 
 ### What a piece put by hand meets
@@ -486,7 +493,7 @@ go. These are warnings, never errors: the piece stays where it was put.
 | Said | When |
 |---|---|
 | `crate_7 goes through "yard/shed" by 240 mm` | Some of its triangles go through those of the shed, or it is whole inside a full shape |
-| `crate_9 touches nothing: 800 mm over "yard/slab"` | Nothing at all is 5 mm away or less. The nearest is named, with how far it is, and whether the piece is `over` it, `under` it or `beside` it. Of a piece that is alone in its model, nothing is said |
+| `crate_9 touches nothing: 800 mm over "yard/slab"` | Nothing at all is 5 mm away or less. The nearest is named, with how far it is, and whether the piece is `over` it, `under` it or `beside` it. Of a piece that is alone in its model, nothing is said, nor of one that [a fixing](fixings.md) holds to another thing, which may be 10 mm away |
 | `crate_3 is in the way of "yard/gate/leaf", from 0.6 s of open` | It stands where [a movement](movements.md) moves a part: the part that comes first is named, and when it comes, to a tenth of a second from the start |
 
 - **Only the pieces of the text are judged**, each against all the rest: the parts that are drawn, the other pieces, and

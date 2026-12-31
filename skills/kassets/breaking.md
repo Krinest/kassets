@@ -60,7 +60,8 @@ return ka.model({
 
 - **Two parts are held by a point that says it**, `:holds("frame", "leaf")`, one for each place, each `:named`. It is in both
   parts, or 0.01 m from them at most, and not on the joint of two boards: one piece carries it. A latch
-  goes in the `if` of the closed door.
+  goes in the `if` of the closed door, `if s.open == 0`, also when the door has a movement. A gate that slides
+  is held to its rail by a point that goes with it, `{ role = "slider" }`.
 - **What stands in the ground, or on a wall that is not in the model, is anchored**: `ka.point("foot"):anchors("post")`. An anchor
   holds one piece: give a wall one for each half metre.
 - What gives way is for the game.
