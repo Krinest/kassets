@@ -4812,9 +4812,9 @@ def piling(binary, folder, home, environment, mouse, theme=""):
         return tuple(round(sum(one) / len(found)) for one in zip(*found))
 
     def bright(picture, x, rows):
-        """How many pixels are nearly white around a column."""
+        """How many pixels are nearly white in a narrow column: the label beside a line is white too."""
         wide, pixels = picture
-        all_of = (pixels[3 * (y * wide + at) :][:3] for y in rows for at in range(x - 12, x + 13))
+        all_of = (pixels[3 * (y * wide + at) :][:3] for y in rows for at in range(x - 3, x + 4))
         return sum(min(one) > 225 for one in all_of)
 
     mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -4849,9 +4849,11 @@ def piling(binary, folder, home, environment, mouse, theme=""):
         carry(mouse, start, end)
         held = window.now(f"piling-lined-up{theme}")
         between = range(round(blue[1] + 0.5 * metre), round(blue[1] + 0.9 * metre))
-        line = bright(held, blue[0], between) - bright(before, blue[0], between)
-        print(f"the line between the two crates: {line} pixels")
-        if line < 8:
+        # The two crates are as wide: their sides line up with their middles, and the line goes by one of them.
+        columns = [round(blue[0] + side * 0.4 * metre) for side in (-1, 0, 1)]
+        lines = [bright(held, x, between) - bright(before, x, between) for x in columns]
+        print(f"the line between the two crates, by the left, the middle and the right: {lines} pixels")
+        if max(lines) < 8:
             fail("no line is seen between the two crates")
         mouse.left(0)
         mouse.move(WIDTH - 1, HEIGHT - 1)
