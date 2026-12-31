@@ -753,6 +753,7 @@ impl<'a> Space<'a> {
             looks,
             end: LOOKS_TO_MEASURE.min(looks + LOOKS_OF_A_MEASURE),
             wanted: self.work.wanted.clone(),
+            go_on: None,
         };
         let deep = one.way_free(two, most, &mut work).ok();
         self.measuring = work.looks;
