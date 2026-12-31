@@ -293,6 +293,9 @@ impl Library {
         self.back.first = None;
         self.back.is_brought = false;
         let was = self.column.chosen;
+        if was == Entry::Engine {
+            self.engine.forget();
+        }
         self.column.chosen = entry;
         let is_searched = self.rows.query().is_some();
         if !is_searched {

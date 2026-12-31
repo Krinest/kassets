@@ -752,6 +752,7 @@ impl Layer<'_> {
                     normal: s.normal.lerp(t.normal, share).normalize_or(s.normal),
                     uv: s.uv.lerp(t.uv, share),
                     around: s.around + (t.around - s.around) * share,
+                    piece: s.piece,
                 });
                 *new.insert(self.vertices.len() as u32 - 1)
             }
@@ -858,6 +859,7 @@ impl Layer<'_> {
                     normal,
                     uv,
                     around,
+                    piece: corners[0].piece,
                 });
                 let (point, spot) = (self.points.len() as u32 - 1, self.vertices.len() as u32 - 1);
                 self.nodes.insert(Node::Corner(corner), point);

@@ -73,6 +73,8 @@ return ka.model({
 - **A material is what the thing is made of**, by its name: `oak`, not `brown`. Use those of the project when they
   exist, written in the same words: two materials of one name that say other things are an error.
 - **A picture on a surface is in metres**: `pattern` is how long it is in reality.
+- **Planks keep their joints at a corner**, however long a tray or a bench becomes: `:lay({ at = corner })` starts the
+  pattern there, and `turn = 90` makes the grain go the other way. `ka api lay` has a bench.
 
 ## Parts and names
 

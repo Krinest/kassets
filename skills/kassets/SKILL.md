@@ -47,6 +47,7 @@ ka new stool.kasset
 
 It writes a small one that runs, to change. [Writing a script](writing.md) has a whole example, and what makes a model
 look made rather than drawn. For an object made of other objects, read [assemblies](assemblies.md).
+A piece goes on a point of another one, wherever that one is: `tap:make():onto("in", one:point("out"))`.
 
 Start with the large shapes and the right size. Look. Then the details.
 
