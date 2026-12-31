@@ -1348,6 +1348,39 @@ What does not move says why, where the hand is:
 | `crate.kasset says it is an asset, which places nothing` | Its script says `kind = "asset"`: nothing is put down |
 | `yard.kasset is in town.kasset already: it would hold itself` | A model that places the one that is shown is chosen |
 
+#### What a placed piece meets
+
+Once the hand lets go, the window says [what `ka validate` would](assemblies.md#what-a-piece-put-by-hand-meets), in the same
+words: that a piece goes through another one, touches nothing, or is in the way of a door. **Nothing is refused**: the piece
+stays where it was put.
+
+| | Mouse | Keys |
+|---|---|---|
+| Play the movement up to the moment that is said | `See it` | Tab to it, Enter |
+| Back at rest | `Back at rest`, in its place | Escape, before it leaves the mode |
+| It is right, and is not said again | `It is right so` | Tab to it, Enter |
+
+- **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, then what
+  could not be looked at. When something is said of the piece that is chosen, the line is about it, whatever the others
+  have. `2 more to know.` says that there are others.
+- **The piece has a colour**: red when it goes through another one, amber for the rest. It is a way of looking, and not a
+  change: nothing is to be kept, and the model as it was opened is seen without it.
+- **It is said soon after a gesture**, a drag, a key, a number or a step of the history, and never while a piece is held: a
+  hand that takes one again stops what was looked at. What was said of a piece goes as soon as it moves, and all of it once
+  another model is read, until that one is looked at. The script does not run for it. When the mode is entered, what is
+  there already is looked at.
+- **A hand on a setting is waited for**: the pieces are looked at once it lets go. Nothing is said, and nothing has a colour,
+  while a movement is played: the pieces are then where the last run had them.
+- When a gesture needs a run, as one more piece does, what was found before stays until the script has run, or if it fails.
+- **The movements are those that the last run noted, and those of the models that are placed**, whose scripts run alone, once
+  for each run of the assembly. Until they are known, the line says what it knows.
+- **The way of a door is drawn in amber** while the line speaks of it: the box around the part that moves, at its start, at
+  its end and at two moments between them, and the ways that its corners go.
+- **`See it` stays on the moment**, with the pieces where the hand has them. A gesture gives the gate back its place.
+- **`It is right so` writes it in [`meant`](assemblies.md#what-a-piece-put-by-hand-meets)**, in the table of the piece, for that
+  thing and not for the others. It is one step of the history. A word that changes nothing any more, as the piece is
+  elsewhere, is said by `ka validate`, and not here.
+
 ### Beside the list
 
 A model that is whole in the picture and that the list would cut glides to the left, no more than it

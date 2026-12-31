@@ -28,6 +28,8 @@
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::mem;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use glam::{DVec3, Vec3};
 
@@ -444,10 +446,7 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
         roots: Vec::with_capacity(count),
         touch,
     };
-    let mut work = Work {
-        looks: 0,
-        end: LOOKS + LOOKS_BY_TRIANGLE * space.order.len(),
-    };
+    let mut work = Work::of(LOOKS + LOOKS_BY_TRIANGLE * space.order.len());
     let of_piece: Vec<u32> = pieces.iter().map(|piece| piece.object).collect();
     match space.join(&starts, &of_piece, &mut work) {
         Ok((ways, own)) => Apart {
@@ -466,30 +465,46 @@ pub(crate) struct Cut;
 pub(crate) struct Work {
     pub looks: usize,
     pub end: usize,
+    /// It is over too once this says no. None when nobody stops it.
+    pub wanted: Option<Arc<AtomicBool>>,
 }
 
+/// How many looks go by before it is asked again whether the work is wanted.
+const ASKED: usize = 1024;
+
 impl Work {
-    /// Of what was bounded already.
-    pub fn without_end() -> Self {
+    /// Of so many looks at most.
+    pub fn of(end: usize) -> Self {
         Self {
             looks: 0,
-            end: usize::MAX,
+            end,
+            wanted: None,
         }
+    }
+
+    /// Of what was bounded already.
+    pub fn without_end() -> Self {
+        Self::of(usize::MAX)
     }
 
     pub fn look(&mut self) -> Result<(), Cut> {
         self.looks += 1;
-        if self.looks > self.end {
+        if self.looks > self.end || (self.looks.is_multiple_of(ASKED) && !self.is_wanted()) {
             return Err(Cut);
         }
         Ok(())
+    }
+
+    pub fn is_wanted(&self) -> bool {
+        let wanted = self.wanted.as_ref();
+        wanted.is_none_or(|wanted| wanted.load(Ordering::Relaxed))
     }
 }
 
 /// A box around some faces, or some pieces, in a tree.
 pub(crate) struct Node {
-    min: Vec3,
-    max: Vec3,
+    pub min: Vec3,
+    pub max: Vec3,
     /// Where they are in the order.
     pub items: [u32; 2],
     /// The two boxes inside, unless it is one of the last.
@@ -888,7 +903,7 @@ impl Space<'_> {
 
 /// How far two triangles are: the nearest place is on a side of one of them, which may go through the
 /// other.
-fn between(one: &Triangle, other: &Triangle) -> f64 {
+pub(crate) fn between(one: &Triangle, other: &Triangle) -> f64 {
     let sides = (0..3).map(|side| other.to_segment(one.side(side)));
     let other_sides = (0..3).map(|side| one.to_segment(other.side(side)));
     sides.chain(other_sides).fold(f64::INFINITY, f64::min)

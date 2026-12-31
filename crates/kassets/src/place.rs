@@ -1017,6 +1017,7 @@ impl Planned {
         };
         match gesture {
             Gesture::Leaves => put.is_none(),
+            Gesture::Means(word) => put.is_some_and(|it| it.meant.contains(word)),
             Gesture::TakesAway => put.is_some_and(|it| it.at.is_none()),
             Gesture::Moves { at, turn, .. } => is_at(*at, *turn),
             Gesture::Adds {

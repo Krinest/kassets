@@ -285,6 +285,14 @@ impl Library {
         }
     }
 
+    /// A hand placed a piece beside models that move: their scripts run alone for it, by the turns of those
+    /// of the window.
+    pub(super) fn find_moves(&mut self, cx: &mut Context<Self>) {
+        let scripts = self.loader.scripts().clone();
+        self.view
+            .update(cx, |view, cx| view.find_moves(scripts, cx));
+    }
+
     /// The script gives nothing with a value that is played: it stops, and the model is made again
     /// where it was, with why over it. Whether that is asked.
     pub(super) fn refuse_played(&mut self, error: &Unread, cx: &mut Context<Self>) -> bool {

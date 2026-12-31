@@ -69,8 +69,8 @@ use super::trials::Trials;
 use super::variants::Of;
 use crate::output::message_line;
 use alone::Lonely;
-use by_hand::{ByHand, Guides, Ring};
-pub use by_hand::{Found, PutDown};
+use by_hand::{ByHand, Guides, Ring, Sweep};
+pub use by_hand::{FindMoves, Found, PutDown};
 use changing::Changing;
 use choosing::Choosing;
 use eyes::Eyeing;
@@ -141,7 +141,13 @@ const LEAST_WORDS: f32 = 240.0;
 pub type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
 
 /// What is over the picture, laid out before it is painted.
-type Laid = (Vec<Overlay>, Option<Marks>, Option<Ring>, Option<Guides>);
+type Laid = (
+    Vec<Overlay>,
+    Option<Marks>,
+    Option<Sweep>,
+    Option<Ring>,
+    Option<Guides>,
+);
 
 /// The user wants the model that is not shown to be read again.
 pub struct Retry;
@@ -1230,9 +1236,10 @@ impl ModelView {
             [own].into_iter().chain(guest).collect()
         });
         let marks = self.lay_marks(bounds, window, cx);
+        let sweep = self.lay_swept(bounds, window);
         let ring = self.lay_ring(bounds, window);
         let guides = self.lay_guides(bounds, window, cx);
-        (overlay.unwrap_or_default(), marks, ring, guides)
+        (overlay.unwrap_or_default(), marks, sweep, ring, guides)
     }
 
     /// Shows the picture, drawn first if it is not the one that is there.
@@ -1265,6 +1272,10 @@ impl ModelView {
         };
         let looks = looks.filter(|_| !self.zoning.is_worn_still).cloned();
         let looks = looks.map(|looks| self.seen_alone(looks));
+        let looks = looks.map(|looks| match self.comparing.is_on() {
+            true => looks,
+            false => self.met_looks(looks),
+        });
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;
         };
@@ -1439,7 +1450,12 @@ impl Render for ModelView {
         let strange = self.strange_card(window, cx);
         let moved = self.moved_card(window, cx);
         let disputed = self.disputed_card(window, cx);
-        let told_over = self.told_over(window, cx);
+        // Where the pointer is, or among the messages.
+        let (told_over, told) = match self.told_over(window, cx) {
+            Some((true, told)) => (None, Some(told)),
+            told => (told.map(|(_, told)| told), None),
+        };
+        let met = self.met_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
         let before = self.before_button(window, cx);
         let reference_over = self.reference_over(window, cx);
@@ -1474,7 +1490,7 @@ impl Render for ModelView {
         let picture = canvas(prepare, {
             let view = view.clone();
             move |bounds, laid: Laid, window, cx| {
-                let (overlays, marks, ring, guides) = laid;
+                let (overlays, marks, sweep, ring, guides) = laid;
                 view.update(cx, |this, cx| {
                     this.paint(bounds, window, cx);
                     this.wait_for_layers(window, cx);
@@ -1489,6 +1505,9 @@ impl Render for ModelView {
                 }
                 if let Some(marks) = marks {
                     marks.paint(bounds, window, cx);
+                }
+                if let Some(sweep) = sweep {
+                    sweep.paint(bounds, window);
                 }
                 if let Some(ring) = ring {
                     ring.paint(bounds, window);
@@ -1554,15 +1573,29 @@ impl Render for ModelView {
                 .children(not_there)
                 .children(unmet)
                 .children(strange);
-            div()
-                .absolute()
-                .top(space::MD)
-                .left(space::MD)
-                .right(space::MD)
-                .flex()
-                .items_start()
-                .child(cards)
+            let line = div().flex().items_start();
+            line.opacity(1.0 - late).child(cards)
         });
+        let met = met.map(|met| div().max_w_full().opacity(1.0 - late).child(met));
+        let in_the_middle = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(space::SM)
+            .children(alone)
+            .children(told)
+            .children(met);
+        // One under the other, however tall each is: none of them is over another one.
+        let messages = div()
+            .absolute()
+            .top(space::MD)
+            .left(space::MD)
+            .right(space::MD)
+            .flex()
+            .flex_col()
+            .gap(space::SM)
+            .children(notices)
+            .child(in_the_middle);
         let picture = div()
             .relative()
             .flex_1()
@@ -1619,10 +1652,9 @@ impl Render for ModelView {
                     .right(px(covered))
                     .children(page)
                     .children(lost)
-                    .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
                     .children(gone)
                     .children(hidden)
-                    .children(alone)
+                    .child(messages)
                     .children((said > 0.0).then(|| {
                         let coming = said::coming(&self.name, id.is_some(), cx);
                         div().absolute().inset_0().opacity(said).child(coming)

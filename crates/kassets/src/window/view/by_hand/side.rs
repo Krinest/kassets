@@ -80,7 +80,11 @@ impl ByHand {
 fn differing(one: &[Piece], other: &[Piece]) -> usize {
     let keys = one.iter().chain(other).map(|piece| &*piece.key);
     let keys: BTreeSet<&str> = keys.collect();
-    let is_other = |key: &&str| does(one, key) != does(other, key);
+    let said = |pieces: &[Piece], key: &str| {
+        let piece = pieces.iter().find(|it| it.key == key);
+        piece.map(|it| (it.does.clone(), it.meant.clone()))
+    };
+    let is_other = |key: &&str| said(one, key) != said(other, key);
     keys.into_iter().filter(is_other).count()
 }
 

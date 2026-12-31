@@ -316,6 +316,7 @@ fn a_piece_in_a_group_goes_where_the_pointer_is() {
             line: 1,
             key: key.to_owned(),
             does,
+            meant: Arc::default(),
         };
         let puts = placer.put(&[text]).unwrap();
         let pivot = puts.moved[0].world.w_axis.truncate();

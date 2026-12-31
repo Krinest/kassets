@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{Button, CutText, Toast, fade, palette, space, toast};
+use gpui_design_system::{Button, CutText, Toast, fade, palette, toast};
 use gpui_kit::{
     Context, Div, InteractiveElement, ParentElement, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
@@ -262,13 +262,6 @@ impl ModelView {
             .occlude()
             .child(said)
             .child(back);
-        let line = div()
-            .absolute()
-            .top(space::MD)
-            .left(space::MD)
-            .right(space::MD)
-            .flex()
-            .justify_center();
-        Some(line.opacity(shown).child(card))
+        Some(div().max_w_full().opacity(shown).child(card))
     }
 }

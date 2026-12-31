@@ -48,7 +48,7 @@ pub(super) fn piles(cx: &mut TestAppContext) -> (Bench, PathBuf) {
 }
 
 /// Drags the lowest crate by its front, for its pivot to go so far.
-fn drags_low(bench: &mut Bench, by: Vec3, held: Modifiers) {
+pub(super) fn drags_low(bench: &mut Bench, by: Vec3, held: Modifiers) {
     let [from, to] = [FRONT, FRONT + by].map(|place| in_window(bench, place));
     leads(bench, from, to, held);
     (bench.cx).simulate_mouse_up(to, MouseButton::Left, held);

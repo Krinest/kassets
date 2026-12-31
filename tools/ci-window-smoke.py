@@ -37,7 +37,8 @@ one, hides them and takes that back, in both themes. Looks at a model that is ma
 one of its occurrences, what it is made of, and a narrow window, in both themes. Chooses a part inside an occurrence,
 which says it, in both themes. Drags a crate of a yard onto another one, turns it, saves it and reads
 the text of its place, in both themes. Drags a pile beside another crate, with which it lines up, puts a box
-down beside them and repeats it, in both themes. Looks at the models that place others, in the list, the grid, their entry
+down beside them and repeats it, in both themes. Drags a crate in a shed, which says it, then in front of a
+gate, which opens up to it, in both themes. Looks at the models that place others, in the list, the grid, their entry
 and the panel of what they place, and in a narrow list, in both themes. Reads what there is to know about a model, goes to
 several parts from one line and to the line of a script, in both themes. Types a limit of the project,
 saves it, reads which model goes over it, and looks at the page of a category and at a file that is not
@@ -823,6 +824,17 @@ def piling_dark(binary, folder, home, environment, mouse):
 def piling_light(binary, folder, home, environment, mouse):
     with light(home):
         piling(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def met_dark(binary, folder, home, environment, mouse):
+    met(binary, folder, home, environment, mouse)
+
+
+@scene
+def met_light(binary, folder, home, environment, mouse):
+    with light(home):
+        met(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -4488,7 +4500,7 @@ return ka.model({
 	version = 1,
 	settings = { ka.choice("colour", "grey", { "grey", "red", "blue" }) },
 	make = function(s)
-		local paint = ka.material(s.colour, { tint = TINTS[s.colour] })
+		local paint = ka.material("paint", { tint = TINTS[s.colour] })
 		return ka.part("crate", { ka.box(0.8, 0.8, 0.8):move(0, 0.4, 0):paint(paint) })
 	end,
 })
@@ -4689,6 +4701,168 @@ def piling(binary, folder, home, environment, mouse, theme=""):
         if crate[1] != "1.6" or box[1] != "1.6" or box[2] != "0.8" or crate[3] != box[3]:
             fail("the pile is not in line with the blue crate")
         window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+# A blue crate between a green shed and a gate whose leaf opens over the place beside it.
+MET = """\
+local crate = require("./yard_crate.kasset")
+local gate = require("./yard_gate.kasset")
+local shed = require("./yard_shed.kasset")
+
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("yard", {
+			ka.part("slab", { ka.box(7, 0.1, 4):move(0, -0.05, 0) }),
+			gate:make():move(-2.6, 0, -0.9):named("gate"),
+			crate:make({ colour = "blue" }):named("crate"),
+			shed:make():move(2.4, 0, 0):named("shed"),
+		})
+	end,
+})
+"""
+GATE_OF_MET = """\
+return ka.model({
+	version = 1,
+	settings = { ka.angle("open", 0, { min = 0, max = 90 }) },
+	motions = { ka.motion("open", "open", 0, 90, { seconds = 1 }) },
+	make = function(s)
+		local leaf = ka.part("leaf", { ka.box(1.2, 1, 0.06):move(0.6, 0.6, 0) })
+		return ka.part("gate", {
+			ka.part("post", { ka.box(0.1, 1.2, 0.1):move(-0.05, 0.6, 0) }),
+			leaf:turn("y", -s.open),
+		})
+	end,
+})
+"""
+SHED_OF_MET = """\
+return ka.model({
+	version = 1,
+	make = function()
+		local paint = ka.material("paint", { tint = "#18a030" })
+		return ka.part("shed", { ka.box(1.2, 0.7, 1.2):move(0, 0.35, 0):paint(paint) })
+	end,
+})
+"""
+
+
+def met(binary, folder, home, environment, mouse, theme=""):
+    """A crate that is dragged in a shed is red, and said. Dragged in front of a gate it is amber, and the gate
+    opens up to it."""
+    opened = pathlib.Path(home, "yard")
+    opened.mkdir()
+    for name, text in [
+        ("yard", MET),
+        ("yard_crate", CRATE_OF_THREE),
+        ("yard_gate", GATE_OF_MET),
+        ("yard_shed", SHED_OF_MET),
+    ]:
+        (opened / f"{name}.kasset").write_text(text)
+    trust = [binary, "trust", opened]
+    subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
+
+    def middle(picture, colour):
+        """The middle of what has this colour in the picture of the model. None when there is too little."""
+        wide, pixels = picture
+        found = []
+        for y in range(TABS + LINE + 80, HEIGHT - BAR):
+            for x in range(1, WIDTH - PANEL):
+                at = 3 * (y * wide + x)
+                others = max(pixels[at + other] for other in range(3) if other != colour)
+                if pixels[at + colour] > others + 50:
+                    found.append((x, y))
+        print(f"{len(found)} pixels of the colour {colour}")
+        if len(found) < 400:
+            return None
+        return tuple(round(sum(one) / len(found)) for one in zip(*found))
+
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"met-none{theme}")
+        window.key("Return")
+        # From above: a metre is as long everywhere on the lids.
+        window.key("6")
+        window.key("g")
+        before = window.shot(f"met-mode{theme}")
+        crate, shed = middle(before, 2), middle(before, 1)
+        if not crate or not shed:
+            fail("the crate or the shed is not seen")
+        metre = (shed[0] - crate[0]) / 2.4
+
+        carry(mouse, crate, (round(crate[0] + 1.6 * metre), crate[1]))
+        if middle(window.now(f"met-held{theme}"), 2) is None:
+            fail("the crate has another colour while it is held")
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+
+        def is_red():
+            picture = window.now(f"met-through{theme}")
+            return middle(picture, 0) and not middle(picture, 2)
+
+        until("the crate that goes through the shed is red", 30, is_red)
+        red = middle(window.shot(f"met-through{theme}"), 0)
+
+        beside = (round(crate[0] - 1.9 * metre), crate[1])
+        carry(mouse, red, beside)
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+
+        def is_amber():
+            wide, pixels = window.now(f"met-in-the-way{theme}")
+            at = 3 * (beside[1] * wide + beside[0])
+            colour = tuple(pixels[at : at + 3])
+            print(f"the crate in front of the gate is {colour}")
+            return colour[0] > colour[1] > colour[2] and colour[0] >= colour[2] + 60
+
+        # The script of the gate runs alone for its movement.
+        until("the crate in the way of the gate is amber", 60, is_amber)
+        wide, pixels = window.shot(f"met-in-the-way{theme}")
+
+        def moved(picture):
+            """How many pixels around the gate are not as when it is closed."""
+            count = 0
+            for y in range(round(crate[1] - metre), round(crate[1] + metre)):
+                for x in range(round(crate[0] - 2.6 * metre), round(crate[0] - 1.3 * metre)):
+                    at = 3 * (y * wide + x)
+                    count += abs(picture[1][at] - pixels[at]) > 40
+            print(f"around the gate: {count} pixels changed")
+            return count
+
+        def middle_of_line():
+            """The middle of the line, by what it has at the left of its words: one colour from top to bottom."""
+            x, top = (WIDTH - PANEL) // 2 - 272, TABS + LINE + 30
+            of = [pixels[3 * (y * wide + x) :][:3] for y in range(HEIGHT // 2)]
+            first = next(y for y in range(top, 0, -1) if of[y - 1] != of[top])
+            last = next(y for y in range(top, HEIGHT // 2 - 1) if of[y + 1] != of[top])
+            print(f"the line is from {first} to {last}")
+            return (first + last) // 2
+
+        def opens():
+            """Whether the gate opens, in the second that its movement takes."""
+            end = time.monotonic() + 1.5
+            while time.monotonic() < end:
+                if moved(window.now(f"met-seen{theme}")) > 200:
+                    return True
+            return False
+
+        # `See it` is the first button at the right of the words. Its colours are those of the theme, so it is
+        # looked for by what it does.
+        high = middle_of_line()
+        for x in range(550, 880, 14):
+            click(mouse, x, high)
+            if opens():
+                break
+        else:
+            fail("the gate does not open")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        # It stays there.
+        if moved(window.shot(f"met-seen{theme}")) < 200:
+            fail("the gate does not stay where it meets the crate")
+        window.is_idle()
+        window.key("Escape")
+        if moved(window.shot(f"met-closed{theme}")) > 200:
+            fail("the gate does not close")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -6071,6 +6245,7 @@ GROUPS = {
         occurrence_around_dark,
         placing_dark,
         piling_dark,
+        met_dark,
         objects_dark,
         points_dark,
         volumes_dark,
@@ -6090,6 +6265,7 @@ GROUPS = {
         occurrence_around_light,
         placing_light,
         piling_light,
+        met_light,
         objects_light,
         points_light,
         volumes_light,

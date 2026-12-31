@@ -544,8 +544,10 @@ impl ModelView {
     fn part_under(&mut self, trees: &Arc<Trees>, line: (Vec3, Vec3)) -> Option<usize> {
         // While a movement plays, the pieces are seen where the last run had them.
         let is_moving = self.moment_now().is_some();
-        let puts = self.by_hand.put.as_ref().filter(|_| !is_moving);
-        let puts = puts.map(|put| put.puts.clone()).unwrap_or_default();
+        // The gate that `See it` opens is taken where it is seen.
+        let seen = self.seen_met();
+        let puts = self.by_hand.put.as_ref().map(|put| put.puts.clone());
+        let puts = seen.or(puts).filter(|_| !is_moving).unwrap_or_default();
         let known = self
             .by_hand
             .under
@@ -677,7 +679,7 @@ impl ModelView {
             return false;
         }
         if key == "escape" {
-            if !self.give_piece_back(cx) {
+            if !self.give_piece_back(cx) && !self.leave_met(cx) {
                 self.turn_place(cx);
             }
             return true;

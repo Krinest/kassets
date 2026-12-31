@@ -16,6 +16,10 @@ use super::scripts::trusted;
 use super::typing::kept_texts;
 use super::*;
 
+/// What the pieces meet is told in a file of its own.
+#[path = "by_hand_said.rs"]
+mod said;
+
 /// A slab, a shed with its door, and a row of crates that one line places.
 pub(super) const YARD: &str = "\
 local crate = require('./yard_crate.kasset')

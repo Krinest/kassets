@@ -197,6 +197,8 @@ says is not exported again until Kassets is updated.
 - `made` is the same on another machine: it holds no whole path. The name of a variant does not count, only
   what it changes. When Git changes the ends of the lines of a script on another system, it is another file, and
   its exports are out of date there: `*.kasset text eol=lf` and `*.luau text eol=lf` in `.gitattributes` avoid it.
+- What the [places given by hand](assemblies.md#places-given-by-hand) say is `meant` does not count: it changes nothing
+  in the model.
 - Two things are not seen: a texture of a variant that is out of the project, which is said when it is
   exported, and a link of the project that now leads to another file.
 - **It is never written again by itself.** It is said, and one click or `ka export --all` does it.

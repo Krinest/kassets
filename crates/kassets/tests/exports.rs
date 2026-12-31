@@ -605,6 +605,25 @@ fn a_place_changes_the_number_of_an_export() {
 }
 
 #[test]
+fn what_is_meant_leaves_the_number_of_an_export() {
+    let workshop = Workshop::new();
+    let file = "furniture/yard.placed.toml";
+    workshop.put("furniture/yard.kasset", YARD);
+    workshop.put(file, places(15));
+    ended(&workshop.run(&["export", "furniture/yard.kasset"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    let meant = |turn| {
+        let is_right = "was = [1, 0, 0]\nmeant = [\"air\"]\n";
+        places(turn).replace("was = [1, 0, 0]\n", is_right)
+    };
+    workshop.put(file, meant(15));
+    workshop.assert_state("up_to_date", 0);
+    // The rest of the text still counts.
+    workshop.put(file, meant(20));
+    workshop.assert_state("out_of_date", 1);
+}
+
+#[test]
 fn an_export_follows_a_model_that_its_places_alone_name() {
     let workshop = Workshop::new();
     let (places, post) = ("furniture/yard.placed.toml", "furniture/post.kasset");

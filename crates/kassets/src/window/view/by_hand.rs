@@ -9,7 +9,9 @@ mod hand;
 mod lines;
 mod new;
 mod over;
+mod said;
 mod side;
+mod swept;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -40,6 +42,9 @@ pub use new::{Found, PutDown};
 use new::{New, Offered};
 pub use over::Ring;
 use over::{Grip, Told};
+pub use said::FindMoves;
+use said::Met;
+pub use swept::Sweep;
 
 /// A text, and the pieces that it says.
 type Said = (Arc<str>, Arc<[Piece]>);
@@ -96,6 +101,8 @@ pub struct ByHand {
     grip: Grip,
     lined: Lined,
     told: Told,
+    /// What the pieces meet, once the hand let go.
+    met: Met,
     /// What `Repeat` asks for.
     repeating: Repeating,
     /// Around the numbers of the panel: those of the piece, and those of `Repeat`.
@@ -192,6 +199,7 @@ impl ByHand {
             grip: Grip::default(),
             lined: Lined::default(),
             told: Told::default(),
+            met: Met::default(),
             repeating: Repeating::default(),
             focuses,
             #[cfg(test)]
@@ -287,6 +295,7 @@ fn with_piece(mut pieces: Vec<Piece>, key: &str, (at, turn): Stood) -> Vec<Piece
                     line: 0,
                     key: key.to_owned(),
                     does,
+                    meant: Arc::default(),
                 }),
             }
         }
@@ -506,7 +515,9 @@ impl ModelView {
 
     /// Whether pieces move now: the light is that of a hand meanwhile.
     pub(super) fn is_piece_moved(&self) -> bool {
-        self.by_hand.held.as_ref().is_some_and(|held| held.is_far) || self.by_hand.glide.is_some()
+        self.by_hand.held.as_ref().is_some_and(|held| held.is_far)
+            || self.by_hand.glide.is_some()
+            || self.is_met_played(self.now)
     }
 
     pub(super) fn is_piece_held(&self) -> bool {
@@ -602,6 +613,7 @@ impl ModelView {
             // The last image has the exact light.
             window.request_animation_frame();
         }
+        self.settle_met(window, cx);
         self.settle_repeated(cx);
         self.settle_grip(window, cx);
         self.settle_guides(window, cx);

@@ -108,9 +108,9 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, NoteMotions, OnLimits,
-    OnReference, OnSizes, OnView, OpenPlaced, OpenSource, PutDown, Resize, Retry, RunScripts, Save,
-    StopRun, TakeBack, Trouble, WriteSettings, size_keys,
+    AboutLook, Ask, FindMoves, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, NoteMotions,
+    OnLimits, OnReference, OnSizes, OnView, OpenPlaced, OpenSource, PutDown, Resize, Retry,
+    RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings, size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -236,6 +236,7 @@ pub struct Library {
     _run: Subscription,
     _stop: Subscription,
     _note: Subscription,
+    _find_moves: Subscription,
     _room: Subscription,
     _source: Subscription,
     _placed: Subscription,
@@ -479,6 +480,7 @@ impl Library {
             this.stop_run(asked, cx);
         });
         let note = cx.subscribe(&view, |this, _, _: &NoteMotions, cx| this.note_motions(cx));
+        let find_moves = cx.subscribe(&view, |this, _, _: &FindMoves, cx| this.find_moves(cx));
         // Less is left to the view beside the list than in a tab of its own.
         let room = cx.subscribe_in(&view, window, |this, _, _: &NeedsRoom, window, cx| {
             this.open_chosen(window, cx);
@@ -584,6 +586,7 @@ impl Library {
             _run: run,
             _stop: stop,
             _note: note,
+            _find_moves: find_moves,
             _room: room,
             _source: source,
             _placed: placed,
