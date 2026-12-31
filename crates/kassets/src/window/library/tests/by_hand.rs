@@ -9,7 +9,7 @@ use kassets_core::glam::{Mat4, Vec3};
 use super::again::saved;
 use super::kept::copy_all;
 use super::scripts::trusted;
-use super::typing::{kept_texts, state_in};
+use super::typing::kept_texts;
 use super::*;
 
 /// A slab, a shed with its door, and a row of crates that one line places.
