@@ -96,6 +96,10 @@ impl Marking {
         self.spots.clear();
     }
 
+    pub fn is_on(&self) -> bool {
+        self.is_on
+    }
+
     /// The row of the point whose mark or name is there.
     fn at(&self, at: Point<Pixels>) -> Option<usize> {
         let mut spots = self.spots.iter().rev();
@@ -265,6 +269,26 @@ impl ModelView {
         self.marking.at(at)
     }
 
+    /// The picture as what is over it falls in it, and what may be painted of it.
+    pub(super) fn seen_over(
+        &self,
+        bounds: Bounds<Pixels>,
+        window: &Window,
+    ) -> (Seen, Bounds<Pixels>) {
+        let (camera, across) = self.pose.seen(self.now);
+        let cut = self.cut();
+        let across = across + cut.map_or(0.0, |cut| cut.host);
+        let taken = self.taken(window);
+        let seen = Seen::new(&Framing::new((camera, across), bounds.size, taken));
+        // The model only has the columns that it does not leave to another one.
+        let last = cut.map_or(1.0, |cut| cut.line);
+        let mask = Bounds {
+            origin: bounds.origin,
+            size: size(bounds.size.width * last, bounds.size.height),
+        };
+        (seen, mask)
+    }
+
     /// Lays them out over a picture that is there in the window.
     pub(super) fn lay_marks(
         &mut self,
@@ -285,19 +309,10 @@ impl ModelView {
         let read = model.read.as_ref()?.model.clone();
 
         let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-        let (camera, across) = self.pose.seen(self.now);
-        let cut = self.cut();
-        let across = across + cut.map_or(0.0, |cut| cut.host);
-        let taken = self.taken(window);
-        let seen = Seen::new(&Framing::new((camera, across), bounds.size, taken));
-        // The model only has the columns that it does not leave to another one.
-        let last = cut.map_or(width, |cut| width * cut.line);
+        let (seen, mask) = self.seen_over(bounds, window);
+        let last = f32::from(mask.size.width);
         // What the panel covers is not under the pointer.
-        let free = last.min(width - taken);
-        let mask = Bounds {
-            origin: bounds.origin,
-            size: size(px(last), bounds.size.height),
-        };
+        let free = last.min(width - self.taken(window));
         let growth = self.growth(self.now);
         let grown = |place: Vec3| growth.to + (place - growth.from) * growth.by;
         // A part that a movement moved is where the picture shows it.

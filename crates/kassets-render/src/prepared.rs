@@ -665,7 +665,9 @@ impl Prepared {
                         let material = joined.surface.material;
                         let look = &materials[material.unwrap_or(model.materials.len())];
                         let shape = Shape::new(&joined.surface, look.normal_map.as_ref());
-                        apart.corners.push(Some(joined.corners(&shape)));
+                        let (corners, numbers) = joined.corners(&shape);
+                        apart.corners.push(Some(corners));
+                        apart.numbers.push(Some(numbers));
                         worn.push((material, joined.is_inside));
                         shapes.push(Arc::new(shape));
                     }
@@ -747,6 +749,17 @@ impl Prepared {
         });
         let points = corners.map(|at| Bounds { min: at, max: at });
         points.reduce(Bounds::and)
+    }
+
+    /// From the space of a part to where one of its pieces is drawn, by the centre of that piece, when they
+    /// are so far from each other, as [`Breaking::apart`](crate::Breaking::apart) says it.
+    pub fn piece_apart(&self, part: usize, centre: [f64; 3], apart: f32) -> Mat4 {
+        let world = self.world(part);
+        let Some(own) = &self.apart else {
+            return world;
+        };
+        let centre = world.transform_point3(Vec3::from(centre.map(|it| it as f32)));
+        Mat4::from_translation((centre - own.foot) * apart) * world
     }
 
     /// One surface that no file holds, with a material without pictures.

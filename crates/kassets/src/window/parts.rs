@@ -531,7 +531,8 @@ impl Tree {
         self.at(piece).map(|at| &self.parts[at].target)
     }
 
-    fn at(&self, piece: PieceKey) -> Option<usize> {
+    /// The row of a piece.
+    pub fn at(&self, piece: PieceKey) -> Option<usize> {
         let mut parts = self.parts.iter();
         parts.position(|part| part.own().any(|own| own == piece))
     }

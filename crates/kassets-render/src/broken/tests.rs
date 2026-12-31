@@ -13,8 +13,8 @@ use kassets_core::{Folder, Limits, Model};
 use super::*;
 use crate::renderer::view_projection;
 use crate::{
-    Background, COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Picture, PieceKey, Prepared,
-    Renderer, Request, View,
+    Answer, Background, COLOR_FORMAT, Camera, Driver, FIELD_OF_VIEW, Gpu, Picture, PieceKey,
+    Prepared, Renderer, Request, View,
 };
 
 const PAINT: usize = 0;
@@ -564,6 +564,18 @@ fn no_change_is_on_the_inside_that_a_matter_says() {
     assert_eq!(reds(false, &blue), 0);
 }
 
+/// What is said to be where a point of the model is seen.
+fn under(renderer: &Renderer, scene: &Scene, request: &Request, point: Vec3) -> Answer {
+    let question = renderer.ask(scene, request, seen_at(scene, request, point));
+    let question = question.unwrap();
+    loop {
+        match question.answer() {
+            Some(answer) => break answer.unwrap(),
+            None => std::thread::yield_now(),
+        }
+    }
+}
+
 #[test]
 fn what_is_under_the_pointer_is_the_piece_that_is_seen_there() {
     let mut renderer = renderer();
@@ -576,16 +588,7 @@ fn what_is_under_the_pointer_is_the_piece_that_is_seen_there() {
     let bounds = prepared.bounds_apart(0.5).unwrap();
     request.camera = Camera::named(View::Front, &bounds, 4.0 / 3.0);
     let foot = foot(&prepared.bounds.unwrap());
-    let asked = |point: Vec3| {
-        let question = renderer.ask(&scene, &request, seen_at(&scene, &request, point));
-        let question = question.unwrap();
-        loop {
-            match question.answer() {
-                Some(answer) => break answer.unwrap().piece,
-                None => std::thread::yield_now(),
-            }
-        }
-    };
+    let asked = |point: Vec3| under(&renderer, &scene, &request, point).piece;
     // Before any picture: what is asked is where the picture would show it.
     let fronts = given.broken.pieces.iter().map(|piece| {
         let middle = middle(piece) + Vec3::Y * 0.75;
@@ -610,4 +613,39 @@ fn what_is_under_the_pointer_is_the_piece_that_is_seen_there() {
     }
     assert!(seen >= 8, "{seen}");
     assert_eq!(lamp, of(1, IRON));
+}
+
+#[test]
+fn the_number_under_the_pointer_is_that_of_the_piece_that_is_seen_there() {
+    let renderer = renderer();
+    let model = yard();
+    let given = Arc::new(without_cracks());
+    let whole = prepare(&model);
+    let prepared = whole.with_pieces(&model, &[(0, given.clone())]).unwrap();
+    let scene = renderer.upload(&prepared).unwrap();
+    let mut request = at(&in_front(), 0.5, 0.0);
+    let bounds = prepared.bounds_apart(0.5).unwrap();
+    request.camera = Camera::named(View::Front, &bounds, 4.0 / 3.0);
+    // The wall is one piece thick: from the front, nothing is before the middle of any of them.
+    for (number, piece) in given.broken.pieces.iter().enumerate() {
+        let place = prepared.piece_apart(0, piece.centre, 0.5);
+        let answer = under(
+            &renderer,
+            &scene,
+            &request,
+            place.transform_point3(middle(piece)),
+        );
+        assert_eq!(answer.piece.map(|piece| piece.part), Some(0), "{number}");
+        assert_eq!(answer.broken, Some(number as u32));
+    }
+    // What is not broken has none, in this model and in the whole one.
+    let foot = foot(&prepared.bounds.unwrap());
+    let lamp = LAMP + (LAMP.with_y(0.0) - foot) * 0.5;
+    let answer = under(&renderer, &scene, &request, lamp);
+    assert_eq!(answer.piece.map(|piece| piece.part), Some(1));
+    assert_eq!(answer.broken, None);
+    let scene = renderer.upload(&whole).unwrap();
+    let answer = under(&renderer, &scene, &in_front(), Vec3::Y * 0.75);
+    assert_eq!(answer.piece.map(|piece| piece.part), Some(0));
+    assert_eq!(answer.broken, None);
 }

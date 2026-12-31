@@ -66,6 +66,7 @@ so on. A group is what `try` runs together: a new scene goes in one of GROUPS, a
 import base64
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -2790,7 +2791,7 @@ end })
 
 def pieces(binary, folder, home, environment, mouse, theme=""):
     """Draws the pieces of a wall apart by the slider of `Pieces`, tells them apart by their colours,
-    brings them back together, and has the whole model again with the key."""
+    chooses one, brings them back together, and has the whole model again with the key."""
     opened = pathlib.Path(home, "pieces")
     opened.mkdir()
     (opened / "yard.kasset").write_text(BREAKABLE)
@@ -2825,7 +2826,16 @@ def pieces(binary, folder, home, environment, mouse, theme=""):
             fail("what is looked at is tried: the tab has its dot")
         click(mouse, left + 107, line + 34)
         mouse.move(WIDTH - 1, HEIGHT - 1)
-        seen("the colours of the pieces", "pieces-colours", apart, 0.01)
+        colours = seen("the colours of the pieces", "pieces-colours", apart, 0.01)
+
+        # A click on one of them, which alone have a colour: it has its lines, and so do those that it touches.
+        click(mouse, *amid_a_colour(colours))
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        seen("a piece chosen", "pieces-chosen", colours, 0.002)
+        # The piece, then its part: the panel is of the whole model again.
+        window.key("Escape")
+        window.key("Escape")
+        window.is_idle()
 
         # Side by side again: the colours and the cracks are still there. Then the model itself.
         click(mouse, left + 2, line)
@@ -2851,6 +2861,26 @@ def in_picture(one, other):
     _, others = other
     places = [(y * wide + x) * 3 for y in range(TABS + LINE, HEIGHT - BAR, 5) for x in range(COLUMN + 1, WIDTH - PANEL, 5)]
     return sum(abs(pixels[at] - others[at]) > 8 for at in places) / len(places)
+
+
+def amid_a_colour(picture):
+    """A place of the picture with the same colour all around, which is no grey: the nearest to the middle."""
+    wide, pixels = picture
+    middle = ((COLUMN + WIDTH - PANEL) // 2, (TABS + LINE + HEIGHT - BAR) // 2)
+
+    def is_coloured(x, y):
+        for near_y in range(y - 12, y + 13, 6):
+            for near_x in range(x - 12, x + 13, 6):
+                at = (near_y * wide + near_x) * 3
+                if max(pixels[at : at + 3]) - min(pixels[at : at + 3]) < 24:
+                    return False
+        return True
+
+    across = range(COLUMN + 20, WIDTH - PANEL - 20, 6)
+    down = range(TABS + LINE + 20, HEIGHT - BAR - 20, 6)
+    places = sorted(((x, y) for y in down for x in across), key=lambda at: math.dist(at, middle))
+    found = next((at for at in places if is_coloured(*at)), None)
+    return found or fail("no piece has a colour in the picture")
 
 
 def settings_top(height, rows):

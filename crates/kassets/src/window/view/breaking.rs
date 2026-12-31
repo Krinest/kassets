@@ -5,7 +5,7 @@
 //! The model that is shown does not change. Its pieces are another scene of it, made by the loader once
 //! they are asked for, and drawn in its place as long as something is seen of them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -15,17 +15,22 @@ use gpui_design_system::{
     Button, CutText, Icon, NumberChange, ProgressRing, Segmented, Slider, Toast, Tooltip, Type,
     fade, hoverable, icon, palette, presence, toast,
 };
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, Div, EventEmitter, Hsla, InteractiveElement, IntoElement,
-    Keystroke, Modifiers, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Transformation, Window, div, px, radians,
+    AnyElement, Bounds, ClipboardItem, ContentMask, Context, Div, EventEmitter, FontWeight, Hsla,
+    InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers, ParentElement,
+    PathBuilder, Pixels, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
+    Transformation, Window, div, point, px, radians, rgb, white,
 };
 use kassets_core::changes::{Changes, Looks};
+use kassets_core::glam::{Vec2, Vec3};
 use kassets_core::made_of::MadeOf;
 use kassets_core::matters::NotBroken;
 use kassets_core::project;
-use kassets_core::solids::grouped;
-use kassets_render::{Breaking as Asked, Error, InPieces, Loaded, Prepared, Shards, Told};
+use kassets_core::solids::{self, grouped};
+use kassets_render::{
+    Breaking as Asked, Error, InPieces, Loaded, PieceKey, Prepared, Shards, Told,
+};
 
 use super::changing::control_line;
 use super::sections::{Drawn, Section};
@@ -50,6 +55,13 @@ const TOGETHER: f32 = 0.001;
 const TO_WRITE: &str = "[modules]\ndestruction = true\n";
 /// With Shift: alone, it shows the model as it was opened.
 const KEY: &str = "b";
+/// The lines of the piece that is chosen, of those that touch it, and of its envelope, in pixels of the
+/// interface, with how much of each is there.
+const LINES: [(f32, f32); 3] = [(3.0, 1.0), (1.2, 0.75), (1.2, 1.0)];
+/// That of an envelope. Not a colour of the theme: the background of the picture never changes.
+const ENVELOPE: u32 = 0x0026_5c96;
+/// The lines of those that touch a piece, at most: a shape that is finely round has many.
+const MOST_TOUCHING: usize = 20_000;
 const WAYS: [(&str, &str); 2] = [("materials", "Materials"), ("colours", "Colours")];
 
 /// The pieces of a model are to be made, with what is changed on it.
@@ -145,6 +157,68 @@ struct Lines {
     whole: Vec<Line>,
 }
 
+/// A piece that is chosen, and what is drawn and said of it. It is a place in what a part breaks into, and
+/// no identity: it goes with the pieces it is one of.
+struct OnePiece {
+    /// The model in its pieces, by its number.
+    of: u64,
+    part: usize,
+    number: u32,
+    /// In metres, along the axes of its part.
+    size: Vec3,
+    /// In cubic metres.
+    volume: f64,
+    own: Drawing,
+    envelope: Vec<[Vec3; 2]>,
+    touching: Vec<Drawing>,
+}
+
+/// The lines of a piece, in the space of its part, and its centre, which says how far it goes.
+struct Drawing {
+    centre: [f64; 3],
+    lines: Vec<[Vec3; 2]>,
+}
+
+impl OnePiece {
+    fn new(of: u64, part: usize, number: u32, made: &InPieces) -> Option<Self> {
+        let pieces = &made.broken.pieces;
+        let own = pieces.get(number as usize)?;
+        let drawing = |piece: &solids::Piece| Drawing {
+            centre: piece.centre,
+            lines: piece.outline(made.inside),
+        };
+        // Two that meet in several places have a contact for each.
+        let contacts = made.broken.contacts.iter();
+        let others = contacts.filter_map(|contact| match contact.pieces {
+            [one, other] if one == number => Some(other),
+            [one, other] if other == number => Some(one),
+            _ => None,
+        });
+        let others: BTreeSet<u32> = others.collect();
+        let touching = others.iter().map(|other| drawing(&pieces[*other as usize]));
+        Some(Self {
+            of,
+            part,
+            number,
+            size: own.size(),
+            volume: own.volume,
+            own: drawing(own),
+            envelope: own.envelope_outline(),
+            touching: touching.collect(),
+        })
+    }
+}
+
+/// The lines of a piece where they are in the window, ready to be painted: its own, those of what touches
+/// it, then those of its envelope.
+pub struct PieceLines {
+    lines: [Vec<[Vec2; 2]>; 3],
+    /// How much of each is there.
+    shown: [f32; 3],
+    /// What may be painted of it.
+    mask: Bounds<Pixels>,
+}
+
 /// The model, and how many times more was known of its pieces, for the lines that were found.
 type LinesOf = (u64, usize);
 
@@ -168,6 +242,13 @@ pub struct Breaking {
     lines: Option<(LinesOf, Rc<Lines>)>,
     /// What nothing asks to break is listed.
     has_whole: bool,
+    /// The piece that is chosen, or was: its lines go away after it.
+    piece: Option<OnePiece>,
+    has_piece: bool,
+    /// How much of its lines is there, and of its envelope.
+    piece_shown: [f32; 2],
+    /// The part and the piece of the last click, or of the last choice by the keys.
+    clicked: Option<(usize, u32)>,
 }
 
 impl Default for Breaking {
@@ -187,6 +268,10 @@ impl Default for Breaking {
             changed: None,
             lines: None,
             has_whole: false,
+            piece: None,
+            has_piece: false,
+            piece_shown: [0.0; 2],
+            clicked: None,
         }
     }
 }
@@ -229,6 +314,16 @@ impl Breaking {
     /// Whether the parts are not where the model has them.
     pub fn is_apart(&self, now: Instant) -> bool {
         self.is_seen(now) && self.asked(now).apart > TOGETHER
+    }
+
+    /// Whether one of the pieces is chosen.
+    pub fn has_piece(&self) -> bool {
+        self.has_piece
+    }
+
+    /// The one that is chosen.
+    fn chosen(&self) -> Option<&OnePiece> {
+        self.piece.as_ref().filter(|_| self.has_piece)
     }
 
     fn is_moving(&self, now: Instant) -> bool {
@@ -275,6 +370,144 @@ fn count_in(lines: &mut Vec<Line>, line: Line) {
 }
 
 impl ModelView {
+    /// The part that is chosen alone. None for a zone.
+    fn part_chosen(&self) -> Option<usize> {
+        let [row] = self.parts.chosen() else {
+            return None;
+        };
+        let tree = self.parts.tree();
+        let part = tree.get(*row).filter(|part| !part.is_zone());
+        part.and_then(|_| tree.object_of(*row))
+    }
+
+    /// A click on a part that is in its pieces: it chooses the part, and the piece in it.
+    pub(super) fn click_piece(&mut self, piece: PieceKey, number: u32, cx: &mut Context<Self>) {
+        let there = Some((piece.part, number));
+        let row = self.parts.tree().at(piece);
+        match row.filter(|_| self.breaking.clicked != there) {
+            Some(row) => {
+                self.parts.choose(row, How::Alone);
+                self.parts.reveal();
+            }
+            // Again at the same place: what holds the part, as for one that is whole.
+            None => self.parts.click(Some(piece), How::Alone),
+        }
+        self.breaking.has_piece = false;
+        self.breaking.clicked = there;
+        if self.part_chosen() == Some(piece.part) {
+            self.choose_piece(piece.part, number, cx);
+        }
+    }
+
+    /// Whether these are the pieces that are in the picture, and are looked at.
+    pub(super) fn is_in_pieces(&self, id: u64) -> bool {
+        self.pieces_framed()
+            .is_some_and(|(prepared, _)| prepared.id == id)
+    }
+
+    fn choose_piece(&mut self, part: usize, number: u32, cx: &mut Context<Self>) {
+        let made = self.pieces_framed().and_then(|(prepared, _)| {
+            let told = self.breaking.work.as_ref()?.0.told();
+            let at = *told.parts.get(part)?.as_ref()?.as_ref().ok()?;
+            let made = told.breaks.get(at)?.as_ref()?.as_ref().ok()?;
+            OnePiece::new(prepared.id, part, number, made)
+        });
+        if made.is_some() {
+            self.breaking.piece = made;
+            self.breaking.has_piece = true;
+            self.breaking.clicked = Some((part, number));
+            cx.notify();
+        }
+    }
+
+    /// Whether there was one to let go of, in the picture.
+    pub(super) fn let_go_of_piece(&mut self, cx: &mut Context<Self>) -> bool {
+        let breaking = &mut self.breaking;
+        if !breaking.has_piece || breaking.look.target() == 0.0 {
+            return false;
+        }
+        breaking.has_piece = false;
+        breaking.clicked = None;
+        cx.notify();
+        true
+    }
+
+    /// The keys, on the line of the piece: the next one or the one before, among so many.
+    fn step_piece(&mut self, is_next: bool, count: usize, cx: &mut Context<Self>) {
+        let (Some(part), Some(last)) = (self.part_chosen(), count.checked_sub(1)) else {
+            return;
+        };
+        let last = last as u32;
+        let to = match (self.breaking.chosen().map(|piece| piece.number), is_next) {
+            (Some(at), true) => (at + 1).min(last),
+            (Some(at), false) => at.saturating_sub(1),
+            (None, true) => 0,
+            (None, false) => last,
+        };
+        self.choose_piece(part, to, cx);
+    }
+
+    /// Lets go of the piece once it is not one of those that are looked at, or its part is not chosen any
+    /// more, and says how much of its lines is there.
+    pub(super) fn settle_piece(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let of = self.prepared_pieces().filter(|_| self.breaking.is_on);
+        let of = of.map(|prepared| prepared.id);
+        let part = self.part_chosen();
+        let piece = self.breaking.piece.as_ref();
+        let is_of_these = of.is_some() && piece.map(|piece| piece.of) == of;
+        let is_there = is_of_these && piece.map(|piece| piece.part) == part;
+        self.breaking.has_piece &= is_there;
+        if !is_of_these {
+            self.breaking.clicked = None;
+        }
+        // Nothing is around what is compared.
+        let is_seen = self.breaking.has_piece && !self.comparing.is_on();
+        let has_envelope = is_seen && self.marking.is_on();
+        self.breaking.piece_shown = [
+            fade("piece-there", is_seen, HOVER, window, cx),
+            fade("piece-envelope", has_envelope, HOVER, window, cx),
+        ];
+    }
+
+    /// Lays out the lines of the piece over a picture that is there in the window.
+    pub(super) fn lay_piece(&self, bounds: Bounds<Pixels>, window: &Window) -> Option<PieceLines> {
+        let breaking = &self.breaking;
+        let piece = breaking.piece.as_ref()?;
+        let look = breaking.look.value(self.now);
+        let [shown, envelope] = breaking.piece_shown.map(|shown| shown * look);
+        let prepared = self.prepared_pieces().filter(|it| it.id == piece.of)?;
+        if shown <= 0.0 || self.scene_drawn() != Some(piece.of) {
+            return None;
+        }
+        let (seen, mask) = self.seen_over(bounds, window);
+        let growth = self.growth(self.now);
+        let apart = breaking.asked(self.now).apart;
+        let lines_of = |centre: [f64; 3], lines: &[[Vec3; 2]]| {
+            let place = prepared.piece_apart(piece.part, centre, apart);
+            let at =
+                |end: Vec3| growth.to + (place.transform_point3(end) - growth.from) * growth.by;
+            let lines = lines.iter();
+            let lines = lines.filter_map(|[from, to]| seen.line(at(*from), at(*to)));
+            lines.collect::<Vec<_>>()
+        };
+        let own = &piece.own;
+        let mut touching = Vec::new();
+        for other in &piece.touching {
+            if touching.len() < MOST_TOUCHING {
+                touching.extend(lines_of(other.centre, &other.lines));
+            }
+        }
+        let around = match envelope > 0.0 {
+            true => lines_of(own.centre, &piece.envelope),
+            false => Vec::new(),
+        };
+        Some(PieceLines {
+            lines: [lines_of(own.centre, &own.lines), touching, around],
+            shown: [shown, shown, envelope],
+            mask,
+        })
+    }
+
     /// What its script says of the parts of the model that is shown, when it asks for pieces.
     fn made_to_break(&self) -> Option<&Loaded> {
         let read = self.shown.as_ref()?.read.as_ref()?;
@@ -1001,13 +1234,7 @@ impl ModelView {
         read: &Loaded,
         cx: &mut Context<Self>,
     ) -> Option<(Option<SharedString>, Div)> {
-        let [row] = self.parts.chosen() else {
-            return None;
-        };
-        let tree = self.parts.tree();
-        let part = tree
-            .object_of(*row)
-            .filter(|_| tree.get(*row).is_some_and(|part| !part.is_zone()))?;
+        let part = self.part_chosen()?;
         let made_of = &read.script.made_of;
         let known = &self.breaking.known;
         let facts = &self.shown.as_ref()?.facts.parts;
@@ -1042,12 +1269,16 @@ impl ModelView {
             let said = pair("pieces-matter", "Matter", name, cx);
             return Some((Some("Not to be broken".into()), div().child(said)));
         };
-        let note = count
-            .and_then(|count| count.as_ref().ok())
-            .map(|(count, mean)| {
-                let count = grouped(*count as u64);
-                SharedString::from(format!("{count}, {mean:.2} m on average"))
-            });
+        let count = count.and_then(|count| count.as_ref().ok());
+        let one = presence(
+            "piece-line-there",
+            count.is_some() && self.breaking.is_on,
+            self.one_piece(count.map_or(0, |(count, _)| *count), cx),
+        );
+        let note = count.map(|(count, mean)| {
+            let count = grouped(*count as u64);
+            SharedString::from(format!("{count}, {mean:.2} m on average"))
+        });
         let inside = match &matter.inside {
             Some(inside) => shown(inside),
             None => "As outside".to_owned(),
@@ -1058,9 +1289,88 @@ impl ModelView {
             .flex_col()
             .child(self.pieces_controls(cx))
             .children(self.wrong_lines(cx))
+            .child(one)
             .child(pair("pieces-matter", "Matter", asked, cx))
             .child(pair("pieces-inside", "Inside", inside, cx));
         Some((note, body))
+    }
+
+    /// The piece that is chosen among so many, and what is known of it. The keyboard goes from one to the
+    /// next on its line, as in the list of the parts.
+    fn one_piece(&self, count: usize, cx: &mut Context<Self>) -> Div {
+        let colors = palette(cx);
+        let has_piece = self.breaking.has_piece;
+        let name = match self.breaking.chosen() {
+            Some(piece) => SharedString::from(format!("Piece {}", piece.number)),
+            None => "No piece chosen".into(),
+        };
+        let drop = has_piece.then(|| {
+            Button::icon("piece-drop", Icon::Lucide("x"), "Let go of it (Escape)").on_click(
+                cx.listener(|view, _, _, cx| {
+                    view.let_go_of_piece(cx);
+                }),
+            )
+        });
+        let line = div()
+            .id("piece")
+            .role(Role::Group)
+            .aria_label(name.clone())
+            .tab_index(0)
+            .flex()
+            .items_center()
+            .h(px(LINE))
+            .px(px(SIDE))
+            .text_size(px(12.5))
+            .text_color(if has_piece { colors.text } else { colors.faint })
+            .focus_visible(|line| line.bg(colors.hover))
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
+                let pressed = &event.keystroke;
+                let is_next = match pressed.key.as_str() {
+                    "down" => true,
+                    "up" => false,
+                    _ => return,
+                };
+                if !pressed.modifiers.modified() {
+                    view.step_piece(is_next, count, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when(has_piece, |name| name.font_weight(FontWeight::SEMIBOLD))
+                    .child(name),
+            )
+            .children(drop)
+            .test_support();
+        // It is still read while its lines go away.
+        let said = self.breaking.piece.as_ref().map(|piece| {
+            let [width, height, depth] = piece.size.to_array();
+            let size = format!("{width:.2} × {height:.2} × {depth:.2} m");
+            let touching = piece.touching.len().to_string();
+            div()
+                .child(pair("piece-size", "Size", size, cx))
+                .child(pair("piece-volume", "Volume", cubic(piece.volume), cx))
+                .child(pair("piece-touching", "Neighbours", touching, cx))
+        });
+        div()
+            .child(line)
+            .child(presence("piece-said", has_piece, div().children(said)))
+    }
+
+    /// The part and the number of the piece that is chosen, and how many it touches.
+    #[cfg(test)]
+    pub fn piece_chosen(&self) -> Option<(usize, u32, usize)> {
+        let piece = self.breaking.chosen()?;
+        Some((piece.part, piece.number, piece.touching.len()))
+    }
+
+    /// How many lines of it are over the picture, of what touches it, and of its envelope.
+    #[cfg(test)]
+    pub fn piece_lines_drawn(&self, window: &Window) -> [usize; 3] {
+        let laid = self.lay_piece(self.picture(), window);
+        laid.map_or([0; 3], |laid| laid.lines.map(|lines| lines.len()))
     }
 
     /// How the pieces were in the last picture. None for a model that was whole in it.
@@ -1069,6 +1379,34 @@ impl ModelView {
         let is_whole = self.scene_drawn() == self.shown.as_ref().map(Model::id);
         (!is_whole).then(|| self.breaking.asked(self.now))
     }
+}
+
+impl PieceLines {
+    pub fn paint(&self, picture: Bounds<Pixels>, window: &mut Window) {
+        let colours = [white(), white(), Hsla::from(rgb(ENVELOPE))];
+        let mask = ContentMask { bounds: self.mask };
+        window.with_content_mask(Some(mask), |window| {
+            // Its own are over those of what touches it.
+            for at in [1, 0, 2] {
+                let (width, most) = LINES[at];
+                let mut path = PathBuilder::stroke(px(width));
+                for [from, to] in &self.lines[at] {
+                    path.move_to(picture.origin + point(px(from.x), px(from.y)));
+                    path.line_to(picture.origin + point(px(to.x), px(to.y)));
+                }
+                // A line without a length is not one.
+                if let Some(path) = path.build().ok().filter(|_| !self.lines[at].is_empty()) {
+                    window.paint_path(path, colours[at].opacity(most * self.shown[at]));
+                }
+            }
+        });
+    }
+}
+
+/// So many cubic metres, with three figures: a piece may be a crumb or a block.
+fn cubic(volume: f64) -> String {
+    let digits = (2.0 - volume.log10().floor()).clamp(0.0, 9.0) as usize;
+    format!("{volume:.digits$} m³")
 }
 
 /// A sentence of the section.

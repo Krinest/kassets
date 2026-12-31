@@ -1,6 +1,8 @@
 //! What a model breaks into, in the window: `Pieces` in the panel and in the bar. The script and the
 //! breaking run for real.
 
+use std::collections::BTreeSet;
+
 use kassets_core::watch::Changes;
 use kassets_render::{Breaking, InPieces, Noting, Shards};
 
@@ -30,7 +32,7 @@ ka.part('lamp', { ka.box(0.1, s.high, 0.1):move(1.5, s.high / 2, 0.3) }, { matte
 end })
 ";
 
-/// The rows of the list: under the whole model, in the order of the script.
+/// The rows of the list, which are the parts too: under the whole model, in the order of the script.
 const WALL: usize = 1;
 const STEPS: usize = 3;
 const LAMP: usize = 4;
@@ -89,6 +91,65 @@ impl Bench {
         assert!(matches!(told.end, Some(Ok(_))), "they are not there");
         let made = told.breaks.into_iter().flatten().map(Result::unwrap);
         made.collect()
+    }
+
+    /// The model in its pieces.
+    fn in_pieces(&self) -> Arc<Prepared> {
+        let told = self.shards().expect("they were asked for").told();
+        told.end.expect("they are there").expect("they are made")
+    }
+
+    /// Seen from the front with its pieces apart. Gives the pieces of the wall, the highest first: nothing is
+    /// before them.
+    fn is_apart(&mut self) -> Vec<u32> {
+        self.press("2");
+        self.breaks();
+        self.slides("pieces-apart", &[0.2, 0.5]);
+        let wall = self.pieces_made()[0].clone();
+        let height = |piece: &u32| wall.broken.pieces[*piece as usize].centre[1];
+        let mut all: Vec<u32> = (0..wall.broken.pieces.len() as u32).collect();
+        all.sort_by(|one, other| height(other).total_cmp(&height(one)));
+        all
+    }
+
+    /// Clicks in the picture on a place of the model, until the card has said what is there.
+    fn clicks_at(&mut self, place: Vec3) {
+        let at = self.on_model(place);
+        self.cx.simulate_click(at, Modifiers::none());
+        self.settle();
+        self.wait("what is there", |bench| {
+            bench.sees_in(|view| view.card().is_some_and(|card| !card.is_asked()))
+        });
+        self.settle();
+    }
+
+    /// Clicks on a piece of the wall, where it is.
+    fn clicks_piece(&mut self, number: u32) {
+        let centre = self.pieces_made()[0].broken.pieces[number as usize].centre;
+        let apart = self.pieces_drawn().expect("the pieces").apart;
+        let place = self.in_pieces().piece_apart(WALL, centre, apart);
+        self.clicks_at(place.transform_point3(Vec3::from(centre.map(|it| it as f32))));
+    }
+
+    /// The part and the number of the piece that is chosen.
+    fn piece(&self) -> Option<(usize, u32)> {
+        let piece = self.sees_in(ModelView::piece_chosen);
+        piece.map(|(part, number, _)| (part, number))
+    }
+
+    /// The lines over the picture: of the piece, of what touches it, and of its envelope.
+    fn piece_lines(&mut self) -> [usize; 3] {
+        let library = self.library.clone();
+        self.cx.update(|window, cx| {
+            let view = library.read(cx).view.read(cx);
+            view.piece_lines_drawn(window)
+        })
+    }
+
+    /// The parts of what is chosen.
+    fn parts_of_choice(&self) -> Vec<usize> {
+        let pieces = self.chosen_pieces();
+        pieces.iter().map(|piece| piece.part).collect()
     }
 
     fn chooses_whole(&mut self) {
@@ -321,4 +382,155 @@ fn a_movement_puts_the_pieces_together_first(cx: &mut TestAppContext) {
     assert!(bench.pieces_drawn().is_none() && bench.is_whole_drawn());
     let moved = bench.sees_in(|view| view.moved_by().map(str::to_owned));
     assert_eq!(moved.as_deref(), Some("rise"));
+}
+
+#[gpui_kit::test]
+fn a_click_on_a_piece_that_is_apart_chooses_it(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(ON, cx);
+    let before = content(&folder);
+    let all = bench.is_apart();
+    let (one, other) = (all[0], all[1]);
+    bench.clicks_piece(one);
+    assert_eq!(bench.parts_of_choice(), [WALL]);
+    assert_eq!(bench.piece(), Some((WALL, one)));
+    // What is said of it, and nothing that Kassets does not know.
+    assert_eq!(bench.label("piece"), format!("Piece {one}"));
+    let size = bench.label("piece-size");
+    assert!(
+        size.starts_with("Size: 0.") && size.ends_with(" × 0.20 m"),
+        "{size}"
+    );
+    let volume = bench.label("piece-volume");
+    assert!(
+        volume.starts_with("Volume: 0.") && volume.ends_with(" m³"),
+        "{volume}"
+    );
+    // Another one of the same part.
+    bench.clicks_piece(other);
+    assert_eq!(bench.parts_of_choice(), [WALL]);
+    assert_eq!(bench.piece(), Some((WALL, other)));
+    // Another part, which is not broken.
+    let lamp = Vec3::new(1.5, 0.45, 0.3);
+    let foot = bench.in_pieces().bounds.expect("a model");
+    let foot = ((foot.min + foot.max) / 2.0).with_y(foot.min.y);
+    let apart = bench.pieces_drawn().expect("the pieces").apart;
+    bench.clicks_at(lamp + (lamp.with_y(0.0) - foot) * apart);
+    assert_eq!((bench.parts_of_choice(), bench.piece()), (vec![LAMP], None));
+
+    // It goes with the look, and nothing is tried nor written.
+    bench.clicks_piece(one);
+    assert!(bench.piece().is_some());
+    bench.press("shift-b");
+    assert_eq!((bench.parts_of_choice(), bench.piece()), (vec![WALL], None));
+    assert!(!bench.sees("piece"));
+    assert!(bench.choices().is_empty() && !bench.can_undo());
+    assert_eq!(content(&folder), before);
+}
+
+#[gpui_kit::test]
+fn the_pieces_that_a_piece_touches_are_seen(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    let one = bench.is_apart()[0];
+    assert_eq!(bench.piece_lines(), [0; 3]);
+    bench.clicks_piece(one);
+    let wall = bench.pieces_made()[0].clone();
+    let contacts = wall.broken.contacts.iter().map(|it| it.pieces);
+    let contacts = contacts.filter(|pieces| pieces.contains(&one));
+    let touching: BTreeSet<u32> = contacts.flatten().filter(|it| *it != one).collect();
+    assert!(!touching.is_empty());
+    let said = format!("Neighbours: {}", touching.len());
+    assert_eq!(bench.label("piece-touching"), said);
+    let lines_of = |number: &u32| {
+        wall.broken.pieces[*number as usize]
+            .outline(wall.inside)
+            .len()
+    };
+    let [own, others, envelope] = bench.piece_lines();
+    assert_eq!(own, lines_of(&one));
+    assert_eq!(others, touching.iter().map(lines_of).sum::<usize>());
+
+    // Its envelope is there with the points alone.
+    assert_eq!(envelope, 0);
+    bench.press("shift-p");
+    assert!(bench.piece_lines()[2] >= 6);
+    bench.press("shift-p");
+    assert_eq!(bench.piece_lines(), [own, others, 0]);
+}
+
+#[gpui_kit::test]
+fn escape_lets_go_of_the_piece_first(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    let one = bench.is_apart()[0];
+    bench.clicks_piece(one);
+    assert!(bench.piece().is_some());
+    bench.press("escape");
+    assert_eq!((bench.parts_of_choice(), bench.piece()), (vec![WALL], None));
+    assert_eq!(bench.piece_lines(), [0; 3]);
+    assert!(bench.pieces_drawn().is_some());
+    // The same one again: it was let go of.
+    bench.clicks_piece(one);
+    assert_eq!(bench.piece(), Some((WALL, one)));
+    bench.press("escape");
+    bench.press("escape");
+    assert!(bench.parts_of_choice().is_empty());
+    assert!(bench.pieces_drawn().is_some());
+}
+
+#[gpui_kit::test]
+fn a_piece_is_let_go_of_when_its_part_breaks_otherwise(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(ON, cx);
+    let one = bench.is_apart()[0];
+    bench.clicks_piece(one);
+    assert!(bench.piece().is_some());
+    let first = bench.pieces_made()[0].clone();
+    let larger = YARD.replace("ka.length('piece', 0.5,", "ka.length('piece', 0.9,");
+    bench.save(&folder.join("yard.kasset"), &larger);
+    bench.wait("other pieces", |bench| {
+        let told = bench.shards().map(|shards| shards.told());
+        let made = told.filter(|told| matches!(told.end, Some(Ok(_))));
+        let wall = made.and_then(|told| told.breaks.into_iter().next()??.ok());
+        wall.is_some_and(|wall| !Arc::ptr_eq(&wall, &first))
+    });
+    bench.waits_for_pieces();
+    // Its number is that of another piece now, or of none.
+    assert_eq!((bench.parts_of_choice(), bench.piece()), (vec![WALL], None));
+    assert_eq!(bench.piece_lines(), [0; 3]);
+    assert_eq!(bench.label("piece"), "No piece chosen");
+}
+
+#[gpui_kit::test]
+fn a_click_on_a_whole_model_is_as_before(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    bench.press("2");
+    let on_the_wall = Vec3::new(0.5, 1.2, 0.1);
+    bench.clicks_at(on_the_wall);
+    assert_eq!((bench.parts_of_choice(), bench.piece()), (vec![WALL], None));
+    assert!(!bench.sees("piece"));
+    assert!(bench.shards().is_none());
+    // The same once its pieces were seen and let go of.
+    bench.chooses_whole();
+    bench.breaks();
+    bench.press("shift-b");
+    bench.clicks_at(on_the_wall);
+    assert_eq!((bench.parts_of_choice(), bench.piece()), (vec![WALL], None));
+}
+
+#[gpui_kit::test]
+fn the_keys_go_from_a_piece_to_another(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(ON, cx);
+    bench.chooses_row(WALL);
+    assert!(!bench.sees("piece"));
+    bench.breaks();
+    assert_eq!(bench.label("piece"), "No piece chosen");
+    // A click on its line gives it the keys, as Tab does.
+    bench.click("piece");
+    let last = bench.pieces_made()[0].broken.pieces.len() as u32 - 1;
+    for (key, number) in [("down", 0), ("down", 1), ("up", 0), ("up", 0)] {
+        bench.press(key);
+        assert_eq!(bench.piece(), Some((WALL, number)), "{key}");
+    }
+    bench.press("escape");
+    assert_eq!((bench.parts_of_choice(), bench.piece()), (vec![WALL], None));
+    bench.press("up");
+    assert_eq!(bench.piece(), Some((WALL, last)));
 }

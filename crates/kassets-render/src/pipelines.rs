@@ -10,8 +10,8 @@ use crate::{DEPTH_FORMAT, SAMPLES};
 pub const LIGHT_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 pub const MAP_FORMAT: TextureFormat = TextureFormat::Depth16Unorm;
 pub const GROUND_FORMAT: TextureFormat = TextureFormat::R16Float;
-/// The number of a piece, from 1.
-pub const NUMBER_FORMAT: TextureFormat = TextureFormat::R32Uint;
+/// The number of a piece, from 1, then that of a corner of the triangle that is seen.
+pub const NUMBER_FORMAT: TextureFormat = TextureFormat::Rg32Uint;
 /// What the colours of the corners are in, two pixels for each: see `scene.rs`.
 pub const COLOURS_FORMAT: TextureFormat = TextureFormat::R32Uint;
 pub const MARK_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;

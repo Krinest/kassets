@@ -11,6 +11,7 @@ use bytemuck::bytes_of;
 use kassets_core::glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
+use crate::broken::{Numbers, number_of};
 use crate::gpu::with_memory;
 use crate::lighting::frame_group;
 use crate::offscreen::extent;
@@ -91,8 +92,8 @@ struct Reading {
     device: wgpu::Device,
     buffer: wgpu::Buffer,
     told: Receiver<Result<(), wgpu::BufferAsyncError>>,
-    /// The pieces that may be there, by their number.
-    pieces: Vec<(u32, PieceKey)>,
+    /// The pieces that may be there, by their number, with what says which one of a broken part is seen.
+    pieces: Vec<(u32, PieceKey, Option<Numbers>)>,
 }
 
 /// What was at a point, and all that was asked: the camera or the model may have changed since.
@@ -104,6 +105,9 @@ pub struct Answer {
     pub at: [f32; 2],
     /// None for the background, the ground and what is beside the model.
     pub piece: Option<PieceKey>,
+    /// Of a part that is [in its pieces](crate::Prepared::with_pieces), the number of the one that is there:
+    /// its place among those of [`InPieces::broken`](crate::InPieces::broken).
+    pub broken: Option<u32>,
 }
 
 impl Question {
@@ -123,10 +127,14 @@ impl Question {
             Err(error) => failed(&error),
             Ok(Err(error)) => failed(&error),
             Ok(Ok(())) => match reading.buffer.get_mapped_range(..) {
-                Ok(mapped) => Some(Ok(Answer {
-                    piece: reading.piece(&mapped),
-                    ..self.asked
-                })),
+                Ok(mapped) => {
+                    let there = reading.piece(&mapped);
+                    Some(Ok(Answer {
+                        piece: there.map(|(piece, _)| piece),
+                        broken: there.and_then(|(_, broken)| broken),
+                        ..self.asked
+                    }))
+                }
                 Err(error) => failed(&error),
             },
         }
@@ -134,15 +142,24 @@ impl Question {
 }
 
 impl Reading {
-    fn piece(&self, mapped: &[u8]) -> Option<PieceKey> {
+    fn piece(&self, mapped: &[u8]) -> Option<(PieceKey, Option<u32>)> {
         let rows = mapped.chunks(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
-        let numbers = rows.flat_map(|row| row[..FINER * 4].as_chunks::<4>().0);
-        let numbers: Vec<_> = numbers.map(|bytes| u32::from_le_bytes(*bytes)).collect();
+        let samples = rows.flat_map(|row| row[..FINER * 8].as_chunks::<4>().0.as_chunks::<2>().0);
+        let samples: Vec<[u32; 2]> = samples.map(|it| it.map(u32::from_le_bytes)).collect();
+        let numbers: Vec<u32> = samples.iter().map(|[number, _]| *number).collect();
         let number = seen(&numbers)?;
         let mut pieces = self.pieces.iter();
-        pieces
-            .find(|(index, _)| index + 1 == number)
-            .map(|(_, key)| *key)
+        let (_, key, broken) = pieces.find(|(index, ..)| index + 1 == number)?;
+        let broken = broken.as_ref().and_then(|broken| {
+            // Among the samples of that one alone, from 1 too.
+            let own = samples.iter().map(|[of, corner]| {
+                let there = number_of(broken, *corner).filter(|_| *of == number);
+                there.map_or(0, |there| there + 1)
+            });
+            let own: Vec<u32> = own.collect();
+            seen(&own).map(|there| there - 1)
+        });
+        Some((*key, broken))
     }
 }
 
@@ -171,6 +188,7 @@ impl Renderer {
                 request: *request,
                 at,
                 piece: None,
+                broken: None,
             },
             reading: None,
             #[cfg(test)]
@@ -316,7 +334,7 @@ impl Common {
             told,
             pieces: pieces
                 .iter()
-                .map(|piece| (piece.index, piece.key))
+                .map(|piece| (piece.index, piece.key, scene.numbers(piece)))
                 .collect(),
         }
     }

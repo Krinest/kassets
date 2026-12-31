@@ -164,8 +164,18 @@ impl Shattered {
 pub(crate) struct Joined {
     pub surface: Surface,
     pub is_inside: bool,
-    /// What each of its vertices has of its piece.
-    of: Vec<Corner>,
+    /// What each of its vertices has of its piece, and the number of that piece.
+    of: Vec<(Corner, u32)>,
+}
+
+/// Which piece each vertex of a shape is of: the first vertex of each run of them that are of one, in
+/// their order, with its number.
+pub(crate) type Numbers = Arc<[(u32, u32)]>;
+
+/// The number of the piece that a vertex is of.
+pub(crate) fn number_of(numbers: &[(u32, u32)], vertex: u32) -> Option<u32> {
+    let after = numbers.partition_point(|(first, _)| *first <= vertex);
+    Some(numbers.get(after.checked_sub(1)?)?.1)
 }
 
 /// What a corner has of its piece, on the card. The same as `Broken` in `broken.wgsl`.
@@ -269,8 +279,8 @@ impl InPieces {
         };
         let mut joined = Vec::new();
         let pieces = self.broken.pieces.iter().zip(colours(&self.broken));
-        for (piece, colour) in pieces {
-            let corner = Corner::new(middle(piece), HUES[colour]);
+        for (number, (piece, colour)) in pieces.enumerate() {
+            let corner = (Corner::new(middle(piece), HUES[colour]), number as u32);
             // That of the faces under a sign, which may hide all of them.
             let pattern = |under: u32| {
                 let mut faces = self.faces.iter();
@@ -311,7 +321,7 @@ fn middle(piece: &solids::Piece) -> Vec3 {
 }
 
 /// Puts the faces of a piece with those that show the same.
-fn join(joined: &mut Vec<Joined>, surface: Surface, is_inside: bool, corner: Corner) {
+fn join(joined: &mut Vec<Joined>, surface: Surface, is_inside: bool, corner: (Corner, u32)) {
     let of = vec![corner; surface.positions.len()];
     // The faces of a sign have a set of coordinates more than others.
     let same = joined.iter_mut().find(|own| {
@@ -341,15 +351,22 @@ fn join(joined: &mut Vec<Joined>, surface: Surface, is_inside: bool, corner: Cor
 }
 
 impl Joined {
-    /// What each vertex of the shape that was made from its surface has of its piece.
-    pub fn corners(&self, shape: &Shape) -> Vec<Corner> {
-        let mut corners = vec![Corner::zeroed(); shape.vertices.len()];
+    /// What each vertex of the shape that was made from its surface has of its piece, and which one it is.
+    pub fn corners(&self, shape: &Shape) -> (Vec<Corner>, Numbers) {
+        let mut corners = vec![(Corner::zeroed(), 0); shape.vertices.len()];
         for (laid, own) in shape.triangles.iter().zip(&self.surface.triangles) {
             for (to, from) in laid.iter().zip(own) {
                 corners[*to as usize] = self.of[*from as usize];
             }
         }
-        corners
+        let mut numbers: Vec<(u32, u32)> = Vec::new();
+        for (vertex, (_, number)) in corners.iter().enumerate() {
+            if numbers.last().is_none_or(|(_, last)| last != number) {
+                numbers.push((vertex as u32, *number));
+            }
+        }
+        let corners = corners.into_iter().map(|(corner, _)| corner);
+        (corners.collect(), numbers.into())
     }
 }
 
@@ -384,6 +401,8 @@ pub(crate) struct Apart {
     pub ways: Vec<Way>,
     /// Of each vertex of each shape. None for a shape that is whole.
     pub corners: Vec<Option<Vec<Corner>>>,
+    /// The same.
+    pub numbers: Vec<Option<Numbers>>,
     pub cracks: Vec<Cracks>,
 }
 
@@ -415,6 +434,7 @@ impl Apart {
             foot,
             ways,
             corners: (0..shapes).map(|_| None).collect(),
+            numbers: vec![None; shapes],
             cracks: Vec::new(),
         }
     }
@@ -458,6 +478,8 @@ pub(crate) struct Pieces {
     ways: Vec<Way>,
     /// Of each shape. None for one that is whole.
     corners: Vec<Option<wgpu::Buffer>>,
+    /// The same: the card never has them.
+    numbers: Vec<Option<Numbers>>,
     /// The corners of all of these: they do not move, and are grey.
     whole: Option<wgpu::Buffer>,
     /// With how many ends there are, and the pieces of [`Cracks`].
@@ -522,6 +544,7 @@ impl Pieces {
             foot: apart.foot,
             ways: apart.ways.clone(),
             corners,
+            numbers: apart.numbers.clone(),
             whole,
             cracks,
             shown: Cell::default(),
@@ -628,6 +651,11 @@ impl Scene {
     pub(crate) fn third(&self, piece: &Piece) -> Option<&wgpu::Buffer> {
         let own = self.apart.as_ref()?;
         own.corners[piece.shape].as_ref().or(own.whole.as_ref())
+    }
+
+    /// Which of the broken pieces each vertex of a piece is of. None for one that is whole.
+    pub(crate) fn numbers(&self, piece: &Piece) -> Option<Numbers> {
+        self.apart.as_ref()?.numbers[piece.shape].clone()
     }
 
     /// Draws the cracks over what is there.

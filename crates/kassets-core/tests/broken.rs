@@ -420,6 +420,27 @@ fn an_envelope_holds_its_piece() {
 }
 
 #[test]
+fn a_piece_is_outlined_where_its_faces_meet() {
+    let slab = cuboid([2.0, 1.5, 0.2], 0.0, Detail::Fine, &mut Budget::default());
+    // One piece in its depth.
+    for piece in &broken(&slab.unwrap(), 0.5, 1).pieces {
+        let lines = piece.outline(INSIDE);
+        // The sides that are inside of a flat face are left out.
+        let all = piece.shape.triangle_count() * 3 / 2;
+        assert!((6..all).contains(&lines.len()), "{} of {all}", lines.len());
+        // The lines go all around: none ends alone.
+        let mut ends: HashMap<Place, usize> = HashMap::new();
+        for end in lines.iter().flatten() {
+            *ends.entry(name(*end)).or_default() += 1;
+        }
+        assert!(ends.values().all(|count| *count >= 2), "{ends:?}");
+        assert!(piece.envelope_outline().len() >= 6);
+        let size = piece.size();
+        assert!((size.z - 0.2).abs() < 1e-3 && size.x < 2.0, "{size}");
+    }
+}
+
+#[test]
 fn a_shape_that_is_not_closed_is_not_broken() {
     let square = |y: f64| vec![[0.0, y, 0.0], [0.0, y, 1.0], [1.0, y, 1.0], [1.0, y, 0.0]];
     let rings = [square(0.0), square(1.0)];

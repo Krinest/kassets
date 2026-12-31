@@ -83,6 +83,7 @@ fn broken_pointed(
         in.uvs,
         index,
         lacking(corner_colours, index, in.index),
+        in.index,
     );
 }
 

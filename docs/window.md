@@ -586,6 +586,8 @@ They are drawn in place of the model: with its cracks, then away from each other
 | Draw them apart, and back together | `Apart` | ← →, with the keyboard in the slider |
 | See what is inside, or tell each from its neighbours | `Show`: `Materials` or `Colours` | |
 | Choose a part of the list | Its line | |
+| Choose a piece, with its part | Click on it in the picture | ↑ ↓, with the keyboard in the line of the piece |
+| Let go of the piece | The cross of its line | Escape |
 
 - **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
   hand is off, the camera steps back if they left the picture, and comes near again with them unless it was moved
@@ -594,6 +596,14 @@ They are drawn in place of the model: with its cracks, then away from each other
 - **For the whole model, the section says how many pieces there are**, then each thing that is broken once, with how many
   times it is there, its pieces and their mean size. After them comes what cannot be broken, with why, then, folded, what
   nothing asks to break. For a part it says its own, its matter and what it has inside, or why it is not broken.
+- **A click on a piece chooses its part, and the piece in it.** The piece has a thick line around it, and those that
+  touch it a thin one, over the picture and seen through the model; no colour changes. The section of the part says its
+  number, [as a build has it](pieces.md), from 0, its size along the axes of the part, its volume and how many pieces it
+  touches. Its weight and its strength are not said: Kassets knows none. With [`Points`](#points-and-pivots) its
+  envelope is drawn too, the form that a game collides with. A click on the same piece again goes to what holds the
+  part, as it does on a whole model.
+- **A piece is a place, and no identity**: it is let go of with the look, with its part, and once the pieces are made
+  again. Escape lets go of it before anything else, then does what it does without one.
 - **Nothing is broken before somebody asks to see it.** Which parts there are to break, and why some cannot be, is known
   without it. The script then runs once more, away from the window, and the section says how far the breaking is. It
   stops, between two shapes, once nobody waits for it: when they are let go of, a hand takes a setting, or another model

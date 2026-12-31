@@ -23,7 +23,7 @@ use self::flats::{FLAT, Flats};
 use super::mesh::{Loop, MOST_CUT, Mesh, ON, Unfilled, filled, rings};
 use super::skin::{Face, Plane, Sets, Source, Vertex};
 use super::{Budget, Made, Refusal, Said, Solid, grouped, rounded};
-use crate::model::{self, MOST_CORNERS, NotConvex, Surface, convex};
+use crate::model::{self, MOST_CORNERS, NotConvex, SHARP_DEGREES, Surface, convex, edges};
 
 /// The smallest size of the pieces, in metres: points nearer than a hundredth of it are made one.
 const LEAST: f64 = 0.001;
@@ -33,6 +33,9 @@ const LEAST: f64 = 0.001;
 const TRIALS: u32 = 8;
 /// Under this, in cubic metres, a bit is nothing: points that are one hold it.
 const NOTHING: f64 = 1e-15;
+/// Two faces of an envelope that meet at less than this angle, in degrees, are one: it is found with some
+/// rounding.
+const ONE_FACE: f32 = 5.0;
 
 /// How shapes are broken. It goes up when the same shape, size and number give other pieces, so that what
 /// noted some of them is not matched with others: see [`Solid::broken_from`].
@@ -88,6 +91,45 @@ impl Broken {
     pub fn mean_size(&self) -> f64 {
         let whole: f64 = self.pieces.iter().map(|piece| piece.volume).sum();
         (whole / self.pieces.len() as f64).cbrt()
+    }
+}
+
+impl Piece {
+    /// Its width, height and depth, along the axes of its part.
+    pub fn size(&self) -> Vec3 {
+        let corners = || self.envelope.positions.iter().copied();
+        let ends = corners().reduce(Vec3::max).zip(corners().reduce(Vec3::min));
+        ends.map_or(Vec3::ZERO, |(high, low)| high - low)
+    }
+
+    /// The edges that are drawn of it: the sides of its contacts, and what is not smooth of its outside.
+    /// `inside` is the mark that the faces inside were given.
+    pub fn outline(&self, inside: u32) -> Vec<[Vec3; 2]> {
+        // A piece is less than the shape, which was in such a budget.
+        let surfaces = self.shape.surfaces(|_| None, &mut Budget::default());
+        let surfaces = surfaces.unwrap_or_default();
+        let triangles = surfaces.iter().flat_map(move |(mark, surface)| {
+            let triangles = surface.triangles.iter().enumerate();
+            triangles.map(move |(at, triangle)| {
+                let contact = self.contacts.get(at).copied().flatten();
+                let contact = contact.filter(|_| *mark == inside);
+                let corners = triangle.map(|index| surface.positions[index as usize]);
+                (corners, contact.map_or(0, |contact| contact + 1))
+            })
+        });
+        edges(triangles, Some(SHARP_DEGREES))
+    }
+
+    /// The edges of its envelope.
+    pub fn envelope_outline(&self) -> Vec<[Vec3; 2]> {
+        let Surface {
+            positions,
+            triangles,
+            ..
+        } = &self.envelope;
+        let triangles = triangles.iter();
+        let triangles = triangles.map(|it| (it.map(|index| positions[index as usize]), 0));
+        edges(triangles, Some(ONE_FACE))
     }
 }
 

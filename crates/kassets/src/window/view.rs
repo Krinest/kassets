@@ -70,7 +70,7 @@ use super::variants::Of;
 use crate::output::message_line;
 use alone::Lonely;
 pub use breaking::BreakUp;
-use breaking::Breaking;
+use breaking::{Breaking, PieceLines};
 use changing::Changing;
 use choosing::Choosing;
 use eyes::Eyeing;
@@ -1003,6 +1003,9 @@ impl ModelView {
             return cx.stop_propagation();
         }
         let is_escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
+        if is_escape && !self.is_typed(window, cx) && self.let_go_of_piece(cx) {
+            return cx.stop_propagation();
+        }
         if is_escape && self.giving.is_taking() && !self.is_typed(window, cx) {
             self.take_nothing(cx);
             return cx.stop_propagation();
@@ -1130,7 +1133,14 @@ impl ModelView {
         if piece.is_none() && click.is_double && click.how == How::Alone {
             return self.act(Act::Centre, cx);
         }
-        self.parts.click(piece, click.how);
+        let broken = piece.zip(answer.broken).filter(|_| {
+            let is_alone = click.how == How::Alone;
+            is_alone && self.is_in_pieces(answer.model)
+        });
+        match broken {
+            Some((piece, number)) => self.click_piece(piece, number, cx),
+            None => self.parts.click(piece, click.how),
+        }
         self.chose_by_hand(cx);
     }
 
@@ -1159,7 +1169,7 @@ impl ModelView {
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Vec<Overlay>, Option<Marks>) {
+    ) -> (Vec<Overlay>, Option<PieceLines>, Option<Marks>) {
         // What the panel holds was laid out by the height the picture had.
         let is_as_high = bounds.size.height == self.hand.picture.size.height;
         if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
@@ -1223,7 +1233,8 @@ impl ModelView {
             [own].into_iter().chain(guest).collect()
         });
         let marks = self.lay_marks(bounds, window, cx);
-        (overlay.unwrap_or_default(), marks)
+        let piece = self.lay_piece(bounds, window);
+        (overlay.unwrap_or_default(), piece, marks)
     }
 
     /// Shows the picture, drawn first if it is not the one that is there.
@@ -1400,6 +1411,7 @@ impl Render for ModelView {
         self.trials.settle();
         self.settle_zones(cx);
         self.settle_pieces(window, cx);
+        self.settle_piece(window, cx);
         self.settle_gaps(cx);
         self.pose.end_growth(moment(cx));
         self.settle_known();
@@ -1409,7 +1421,7 @@ impl Render for ModelView {
         }
         let is_outlined = self.parts.on().is_some() && !self.changing.is_judged;
         // What is taken is not judged with a line around it.
-        let is_outlined = is_outlined && !self.choosing.is_open();
+        let is_outlined = is_outlined && !self.choosing.is_open() && !self.breaking.has_piece();
         self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
         let is_pointed =
             self.point_taker() || self.point(window) || self.point_from_text(window, cx);
@@ -1460,7 +1472,8 @@ impl Render for ModelView {
         };
         let picture = canvas(prepare, {
             let view = view.clone();
-            move |bounds, (overlays, marks): (Vec<Overlay>, Option<Marks>), window, cx| {
+            type Over = (Vec<Overlay>, Option<PieceLines>, Option<Marks>);
+            move |bounds, (overlays, piece, marks): Over, window, cx| {
                 view.update(cx, |this, cx| {
                     this.paint(bounds, window, cx);
                     this.wait_for_layers(window, cx);
@@ -1472,6 +1485,9 @@ impl Render for ModelView {
                 });
                 for overlay in overlays {
                     overlay.paint(bounds, window, cx);
+                }
+                if let Some(piece) = piece {
+                    piece.paint(bounds, window);
                 }
                 if let Some(marks) = marks {
                     marks.paint(bounds, window, cx);
