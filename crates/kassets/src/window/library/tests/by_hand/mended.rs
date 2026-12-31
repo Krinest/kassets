@@ -295,6 +295,7 @@ fn a_click_after_the_wheel_puts_it_under_the_pointer(cx: &mut TestAppContext) {
             view.pose.seen(cx.background_executor().now()).0.distance
         })
     };
+    let before = pivot(&bench, &names[0]);
     let far = distance(&bench);
     bench.cx.simulate_event(ScrollEvent {
         position: at,
@@ -308,12 +309,15 @@ fn a_click_after_the_wheel_puts_it_under_the_pointer(cx: &mut TestAppContext) {
     // The click comes where the pointer was already, with Alt still held.
     (bench.cx).simulate_mouse_down(at, MouseButton::Left, Modifiers::alt());
     bench.cx.run_until_parked();
-    lets_go(&mut bench, at);
-    assert!(unsaved(&bench, &folder).is_some());
+    (bench.cx).simulate_mouse_up(at, MouseButton::Left, Modifiers::alt());
+    bench.cx.run_until_parked();
+    // Where it is put down, before the panel that comes for it slides the picture.
     let there = pivot(&bench, &names[0]);
     let away = in_window(&bench, there) - at;
     let away = f32::from(away.x).hypot(f32::from(away.y));
-    assert!(away < 2.0, "{away} pixels aside");
+    assert!(away < 2.0, "{away} pixels aside: {there}, as {before}");
+    bench.settle();
+    assert!(unsaved(&bench, &folder).is_some());
 }
 
 #[gpui_kit::test]
