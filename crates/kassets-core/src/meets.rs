@@ -1227,8 +1227,13 @@ impl Shape {
         let slack = self.slack(other);
         let (half, by) = (self.frame.half, 3.0 * slack);
         let (mut most, mut found) = (most, None);
-        // As to be freed: one that is drawn in closes on what it is around.
-        for size in [Nudge::less(half, by), Nudge::more(half, by)] {
+        // As to be freed: one that is drawn in closes on what it is around. The second of each is changed a
+        // little more.
+        let farther = by + slack;
+        for [size, looser] in [
+            [Nudge::less(half, by), Nudge::less(half, farther)],
+            [Nudge::more(half, by), Nudge::more(half, farther)],
+        ] {
             let changed = |far: f64| Nudge {
                 size,
                 shift: self.frame.inside(from + along * far),
@@ -1252,9 +1257,13 @@ impl Shape {
                 // Nothing crosses from one end to the other: all of it is inside, or none.
                 let middle = changed((way[0] + way[1]) / 2.0);
                 // But for what is told to cross only a little farther: a round piece that has a ring of its
-                // corners right in a face.
+                // corners right in a face. The looser one, as `from` may leave it right against another face.
                 let against = (along, AGAINST, -AGAINST);
-                let is_across = !self.ways_through(&middle, other, against, work)?.is_empty();
+                let looser = Nudge {
+                    size: looser,
+                    ..middle
+                };
+                let is_across = !self.ways_through(&looser, other, against, work)?.is_empty();
                 if !is_across && !self.is_inside(&middle, other, work)? {
                     let far = nearest(way);
                     most = far.abs();
