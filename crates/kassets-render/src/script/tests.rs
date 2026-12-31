@@ -666,6 +666,29 @@ fn a_door_is_timed_alone_and_in_its_building() {
     }
 }
 
+/// What is written in a file is made from nothing, and leaves nothing.
+#[test]
+fn a_hand_takes_the_shapes_of_the_pose_before() {
+    let bench = Bench::trusted(&[("door.kasset", DOOR)]);
+    let path = bench.path("door.kasset");
+    let made = || bench.scripts.0.remembered.made();
+    let written = bench
+        .scripts
+        .make(&bench.folder, &path, &Asked::default(), &|| true);
+    assert!(matches!(written, Some(Ok(_))));
+    assert_eq!(made(), 0);
+    let follow = |degrees| {
+        let with = opened(degrees);
+        bench.loader.follow(&bench.folder, &path, &with);
+        bench.answer().unwrap_or_else(|error| panic!("{error}"));
+    };
+    follow(0.0);
+    let first = made();
+    assert!(first > 0);
+    follow(30.0);
+    assert_eq!(made(), first, "the door turns, and no shape changed");
+}
+
 /// Whether two lists hold the same values, and not only equal ones.
 fn all_shared<T>(one: &[Arc<T>], other: &[Arc<T>]) -> bool {
     one.len() == other.len()

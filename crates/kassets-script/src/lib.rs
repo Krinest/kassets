@@ -14,6 +14,7 @@ mod lines;
 mod maths;
 pub mod motions;
 mod points;
+mod remembered;
 mod scripts;
 mod settings;
 mod shared;
@@ -50,6 +51,7 @@ pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
 pub use instead::{Again, Instead, Untried};
 pub use lines::{Calls, Line, Lines, RanScript};
+pub use remembered::Remembered;
 pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose, choose_placed, put_placed};
 pub use shared::{InPicture, Shared, Shown};
 pub use sleeping::Sleeping;
@@ -249,10 +251,35 @@ pub fn model(
     stop: &Stop,
     files: &mut Files,
 ) -> Result<Made, ScriptError> {
+    model_of(script, asked, (limits, stop), files, None)
+}
+
+/// The same model, sooner: the shapes that the runs before made from the same numbers are not made again,
+/// and those of this one are left for the next.
+pub fn model_after(
+    script: &Runnable,
+    asked: &Asked,
+    limits: &Limits,
+    stop: &Stop,
+    files: &mut Files,
+    remembered: &Remembered,
+) -> Result<Made, ScriptError> {
+    let remembered = Some(remembered.clone());
+    model_of(script, asked, (limits, stop), files, remembered)
+}
+
+fn model_of(
+    script: &Runnable,
+    asked: &Asked,
+    (limits, stop): (&Limits, &Stop),
+    files: &mut Files,
+    remembered: Option<Remembered>,
+) -> Result<Made, ScriptError> {
     let used = Used::default();
     let work = Work {
         on_grid: asked.on_grid,
         is_trying: !asked.placed.is_empty(),
+        remembered,
         ..Work::new(script, limits, asked.detail, used.clone())
     };
     let asked = asked.clone();
@@ -421,6 +448,7 @@ struct Work {
     on_grid: bool,
     /// Whether something is tried on an occurrence.
     is_trying: bool,
+    remembered: Option<Remembered>,
     used: Used,
     is_over: Arc<AtomicBool>,
 }
@@ -448,6 +476,7 @@ impl Work {
             detail,
             on_grid: false,
             is_trying: false,
+            remembered: None,
             used,
             is_over: Arc::default(),
         }
@@ -472,6 +501,7 @@ impl Work {
         bench.until.set(start.checked_add(self.time));
         bench.on_grid.set(self.on_grid);
         bench.trying = self.is_trying.then(Trying::default);
+        bench.remembered = self.remembered;
         let bench = Rc::new(bench);
         // The functions that it keeps go before the machine, whatever way this ends.
         let _emptied = self.is_trying.then(|| Emptied(Rc::clone(&bench)));

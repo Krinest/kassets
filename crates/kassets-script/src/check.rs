@@ -18,6 +18,7 @@ use crate::api::{Function, Kind, On, Unit};
 use crate::error::{Said, ScriptErrorKind};
 use crate::instead::Trying;
 use crate::lines::{self, Calls};
+use crate::remembered::Remembered;
 use crate::things::{Look, Part, Substance, held};
 use crate::words::{key, kind_of, or_which, plain, quoted};
 
@@ -64,6 +65,8 @@ pub struct Bench {
     pub signs: Cell<usize>,
     /// None when nothing is tried on an occurrence: nothing is then noted for it.
     pub trying: Option<Trying>,
+    /// The shapes of the runs before. None when all of them are to be made.
+    pub remembered: Option<Remembered>,
 }
 
 impl Bench {
@@ -87,6 +90,7 @@ impl Bench {
             warnings: RefCell::default(),
             signs: Cell::default(),
             trying: None,
+            remembered: None,
         }
     }
 
@@ -282,6 +286,11 @@ impl Call {
         debug_assert!(is_said, "{} has no {name}", self.of.called());
         let found = self.taken.iter().find(|(known, _)| *known == name);
         found.map(|(_, taken)| taken)
+    }
+
+    /// All that it was given, by its names: what was left out is not there.
+    pub fn taken(&self) -> &[(&'static str, Taken)] {
+        &self.taken
     }
 
     /// None when it was left out, as for the others.

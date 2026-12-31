@@ -21,6 +21,7 @@ use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::instead::Tries;
 use crate::lines::{Lead, Shaped};
+use crate::remembered::{LaidFrom, MeshKey, Numbered};
 use crate::things::{
     Carried, Content, FileModel, Grafted, Held, Image, Look, Noted, Part, Placed, Shape, Sign,
     Substance,
@@ -487,24 +488,23 @@ impl Assembly<'_> {
             self.meshes.insert(key, known);
             return Ok(Some(known));
         }
-        let (name, surfaces) = match grafted {
-            Some(grafted) => {
-                let name = grafted.file.model.meshes[grafted.mesh].name.clone();
-                (name, self.grafted(grafted, mirrored)?)
-            }
-            None => (content.name.to_string(), self.surfaces(content, mirrored)?),
+        let mesh = match grafted {
+            Some(grafted) => Numbered::of(Mesh {
+                name: grafted.file.model.meshes[grafted.mesh].name.clone(),
+                surfaces: self.grafted(grafted, mirrored)?,
+            }),
+            None => self.laid_mesh(content, mirrored)?,
         };
-        if surfaces.is_empty() {
+        let Some(mesh) = mesh else {
             return Ok(None);
-        }
-        let mesh = Mesh { name, surfaces };
+        };
         let next = self.model.meshes.len();
         let index = *self
             .numbers
-            .entry((mesh.number(), mirrored))
+            .entry((mesh.number.clone(), mirrored))
             .or_insert(next);
         if index == next {
-            self.model.meshes.push(mesh);
+            self.model.meshes.push(Arc::unwrap_or_clone(mesh).mesh);
         }
         self.meshes.insert(key, index);
         if let Some(of_file) = of_file {
@@ -618,6 +618,54 @@ impl Assembly<'_> {
     fn keep(&mut self, key: (*const Content, bool), volume: &Volume) -> Volume {
         self.volumes.insert(key, volume.clone());
         volume.clone()
+    }
+
+    /// That of the shapes of a part: the one that was laid from the same shapes before, when it is known. None
+    /// when the part has none.
+    fn laid_mesh(
+        &mut self,
+        content: &Content,
+        mirrored: bool,
+    ) -> Result<Option<Arc<Numbered>>, Said> {
+        let remembered = self.bench.remembered.as_ref();
+        let known = remembered.and_then(|it| Some((it, self.mesh_key(content, mirrored)?)));
+        if let Some((remembered, key)) = &known
+            && let Some(mesh) = remembered.mesh(key, &mut self.budget)
+        {
+            return Ok(Some(mesh));
+        }
+        let before = self.budget.clone();
+        let mesh = Numbered::of(Mesh {
+            name: content.name.to_string(),
+            surfaces: self.surfaces(content, mirrored)?,
+        });
+        if let (Some((remembered, key)), Some(mesh)) = (known, &mesh) {
+            remembered.keep_mesh(key, mesh, (&before, &self.budget));
+        }
+        Ok(mesh)
+    }
+
+    /// All that the mesh of a part is laid from. None when it has no shape, or one that no run finds again.
+    fn mesh_key(&mut self, content: &Content, mirrored: bool) -> Option<MeshKey> {
+        let mut shapes = Vec::new();
+        for thing in &content.things {
+            let Held::Shape(shape) = thing else {
+                continue;
+            };
+            // One that is told has no cut and no sign: all its faces are of the mark 0. Its material takes
+            // its place in the model here, in the order that laying the shapes gives them.
+            shapes.push(LaidFrom {
+                told: shape.solid.told()?,
+                material: self.material_of(shape, 0),
+                pattern: pattern_on(shape, 0).map(f64::to_bits),
+            });
+        }
+        shapes.shrink_to_fit();
+        (!shapes.is_empty()).then(|| MeshKey {
+            name: content.name.to_string(),
+            mirrored,
+            shapes,
+        })
     }
 
     /// Those of the shapes of a part, one for each material.
@@ -1021,6 +1069,14 @@ fn covering(look: &Look) -> f32 {
         true => 1.0,
         false => pattern_of(look) as f32,
     }
+}
+
+/// The length of the pattern that the faces of a mark are laid with. None without a picture: their
+/// coordinates are metres, as they are.
+fn pattern_on(shape: &Shape, mark: u32) -> Option<f64> {
+    let look = look_of(shape, mark);
+    let look = look.filter(|look| !look.said.textures.is_empty());
+    look.map(pattern_of)
 }
 
 /// How long the pictures of a material are, in metres.

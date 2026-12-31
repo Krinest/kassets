@@ -27,6 +27,7 @@ use crate::check::{Bench, Call, each_of, number_of, text_of};
 use crate::error::{Said, ScriptErrorKind, place_in};
 use crate::files::Used;
 use crate::points;
+use crate::remembered::Key;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
@@ -157,6 +158,8 @@ fn give<T: mlua::UserData + 'static>(lua: &Lua, value: T) -> Answer {
 
 // The shapes.
 
+/// `make` reads what `call` was given, the detail, and nothing else: a shape that another run made from the
+/// same is taken as it is.
 fn shape(
     lua: &Lua,
     desk: &Desk,
@@ -166,7 +169,15 @@ fn shape(
         Detail,
     ) -> std::result::Result<solids::Solid, solids::Refusal>,
 ) -> Answer {
-    let solid = desk.bench.shape(|budget, detail| Ok(make(budget, detail)?));
+    let solid = desk.bench.shape(|budget, detail| {
+        let remembered = desk.bench.remembered.as_ref();
+        let known = remembered.and_then(|it| Some((it, Key::of(call, detail)?)));
+        let solid = match known {
+            Some((remembered, key)) => remembered.shape(key, budget, |budget| make(budget, detail)),
+            None => make(budget, detail),
+        };
+        Ok(solid?)
+    });
     let solid = solid.map_err(|said| call.failed(said))?;
     let calls = desk.bench.calls(lua)?;
     let paint = None;
@@ -232,17 +243,15 @@ pub fn skin(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         _ => Open::None,
     };
     let flip = call.value("flip").as_boolean();
-    let is_sure = Cell::new(true);
     let made = shape(lua, desk, &call, |budget, _| {
         let rings = call.rings("rings");
-        let made = match flip {
+        match flip {
             None => solids::skin(rings, open, budget),
             Some(flip) => solids::flipped_skin(rings, open, flip, budget),
-        };
-        is_sure.set(made.as_ref().is_ok_and(solids::Solid::is_side_sure));
-        made
+        }
     })?;
-    if !is_sure.get() {
+    // Asked of the shape, and not as it is made: one that is remembered says it too.
+    if held::<Shape>(&made).is_some_and(|it| !it.solid.is_side_sure()) {
         let kind = FindingKind::SideNotSure;
         desk.bench.warn(kind, Said {
             at: place_in(lua),
