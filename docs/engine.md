@@ -293,6 +293,8 @@ It passes over a field that it does not know: one that is added does not make an
 | `movements` | [Those](movements.md) that the model declares: `name`, `seconds`, `clip` (the name of its animation in the FBX) and `nodes` (the `id` of those that it moves) |
 | `fixings` | [What the points of its script hold together](fixings.md#in-the-build), and where, with the pieces that carry it. Only there when `destruction` is on and the script says one: an empty list when none holds |
 | `fixings_left_out` | [Those that do not hold](fixings.md#what-is-left-out): `id`, `reason` (`too_far` or `hidden`) and `what`, a sentence. Only there when there is one |
+| `ropes` | [The ropes](ropes.md#in-the-build) that its parts draw, in the order of the nodes: `id`, `width`, and `line`, its points in the space of that node, each with the metres of rope before it. Only there when there is one, whatever `destruction` says |
+| `ties` | [What the ropes are tied to](ropes.md#what-a-rope-is-tied-to), by the fixings that this output says: `id` of the point, `rope` (`path` and `along`, in metres), and `other` (`path`, `position`, `rotation`) or `to`, `"outside"`. Only there when there is one, whatever `destruction` says |
 
 - **The FBX has all the nodes of its output**, an occurrence being an empty one: [as any that Kassets
   writes](scripts.md#what-an-fbx-asks), without a picture. Its materials are there by their names, for a tool that opens
@@ -313,7 +315,8 @@ It is said, a sentence each: the place of a root that is asked for by itself, th
 occlusion that is not whole, a picture that is not repeated past its edges, [the one picture](one-picture.md) of a
 script and its numbers for the engine, the pieces of a part that [cannot be broken](pieces.md#what-is-not-broken), a
 [fixing](fixings.md#what-is-left-out) that is too far from its part or whose part is hidden, and all the pieces and the
-fixings of an output when `destruction` is `false`. A fixing between two pieces is said too, and is there.
+fixings of an output when `destruction` is `false`. A fixing between two pieces is said too, and is there, and so is one that is
+[as near to two bits of a rope](ropes.md#what-a-rope-is-tied-to).
 
 So is what a variant changes on a part that is not in its model any more, in the words of `ka export --variant`:
 `the variant old.toml of parts/lamp.kasset: gone: object …; it may be …`. It is said once for each variant, wherever it is

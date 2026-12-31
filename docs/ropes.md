@@ -258,6 +258,7 @@ one line for each end of a fixing that is on a rope.
 | Too short in a stretch | `ka.rope: it is 2.9 m long from point 1 to point 2, which are 3.03 m apart: a rope only pulls, and is never shorter than its way` |
 | Lengths that are not as many | `ka.rope: it has 3 points and 3 lengths: give one for the whole, or 2, one from each point to the next` |
 | A fold tighter than its width | `ka.rope: from point 1 to point 2 it hangs in a fold narrower than itself: put them farther apart across, or say a point at the bottom` |
+| Two points at one place | `ka.rope: points 1 and 2 are 0.0004 m apart: a rope goes from one place to another, 1 mm at least` |
 | Bent, cut or divided | `:warp is not for a rope, whose shape is that of its line: give its points and its length to ka.rope` |
 | Something beside it in its part | `the part "stay" holds a rope and another shape: give each its own part` |
 

@@ -239,6 +239,15 @@ fixings (3)
   gate/foot       footing  gate/post               outside
 ```
 
+When the script has [a rope](ropes.md), a list says it after the fixings: its path, its width, its length, and each fixing
+that holds it at so many metres of its line. An end that nothing holds is said `free`, and is no warning. A fixing that is
+as near to two bits of the line has both, and a warning, `two_places`.
+
+```text
+ropes (1)
+  mast/stay  1.2 cm wide  6.503 m long  mast/stay_top at 0 cm  mast/stay_foot at 6.503 m
+```
+
 With `--pieces`, in a project that turns it on, the parts are [broken](broken.md), which may take seconds: how many pieces
 each one gives and their mean size, or why it is not broken. They are those of [the build](pieces.md): the same count, of the
 same pieces. The script is run once more for it. Without the line in `kassets.toml`, it is refused as a build is, with the
@@ -1334,6 +1343,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `trial` | `true` with `--trial` |
 | `destruction` | Whether the project turns on [the module](kassets-toml.md#modules) that breaks its parts into pieces: `false` with a line that says so, and without one. `null` when no part asks for pieces and no point holds anything |
 | `fixings` | What [the points of a script hold](fixings.md), in their order, whether the module is on or not: `path` and `id` of the point, `role`, `ends`, `outside` (`true` for an anchor, which has one end) and `left_out` (`too_far`, `hidden`, or `null` for one that holds). Empty for a file |
+| `ropes` | [Its ropes](ropes.md), in the order of their parts, whether the module is on or not: `path`, `width`, `length` and `line`, as in [the build](ropes.md#in-the-build), and `ties`, the fixings that hold it: `fixing`, the path of the point, `along`, in metres, `also`, another place as near or `null`, and `other`, the part at the other end or `null` for an anchor. Only there when there is one |
 | `fixings[].ends` | Its parts, in the order of the script: `path`, `distance` (in metres, to the micrometre, 0 when the point is in it, `null` for a part that is hidden), and with `--pieces`, `piece` (the number, in its part, of the piece that carries it) and `beside` (another piece less than 1 mm farther), or `null` |
 | `pieces_stopped` | With `--pieces`, when all the parts together are more than [the limit](pieces.md#what-is-not-broken): `at` (the `path` of the part where it stopped) and `why`. The counts are then not all there. `null` otherwise |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
@@ -1373,7 +1383,8 @@ something is said of the pictures of the model), `animation_only` (the file hold
 the part that is its `object`), which `inspect` says with `--motions` only, and `module_not_said` (a part asks for pieces, or a point holds something, and
 `kassets.toml` has no line for `destruction`, or for `inspect` its modules are not understood). With `--pieces`, `inspect` says of [the fixings](fixings.md#what-is-checked)
 `holds_nothing`, which is an error there too, `between_pieces` (a hair decides which piece carries one) and
-`fixing_left_out` (a variant hides what it holds): the `object` is the point.
+`fixing_left_out` (a variant hides what it holds): the `object` is the point. Without it, `two_places`: a fixing is as near
+to two bits of [a rope](ropes.md#what-a-rope-is-tied-to) that comes back on itself, and takes the first.
 
 `inspect` also has:
 

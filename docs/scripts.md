@@ -279,6 +279,7 @@ two. What is done is done in the order it is written.
 | `ka.box(width, height, depth, { round })` | A box around its middle, with round edges |
 | `ka.turned(points, { sides })` | A line of `{ radius, height }`, turned around Y |
 | `ka.swept(points, { side, width, height, round, ends })` | A bar along a line. `side` is the way its width goes. `width` and `height` are numbers, or lists of them along the line |
+| `ka.rope(points, { width, length })` | [A rope](ropes.md): a round tube along a line that hangs through its points, and only pulls. Without `length` it is taut; `length` is one number for the whole, or one from each point to the next |
 | `ka.extruded(ring, height, { holes, round })` | A flat outline, made thick, with its holes |
 | `ka.skin(rings, { open, flip })` | A skin over rings of as many points. `flip` takes the other side of [an open one](#the-outside-of-an-open-skin) as its outside |
 | `ka.ring(width, depth, y, { soft, taper, sides })` | The points of a ring: an ellipse when `soft` is 2, a square with round corners above |
@@ -401,6 +402,7 @@ triangles, that keep what the skin gave them.
 | Ends | `turned`, `swept`, `extruded` and `skin` are closed flat. `open` leaves the `"start"`, the `"end"` or `"both"`. A skin whose last ring is its first one, or a `turned` line that comes back to where it starts, has no end |
 | `turned` | `sides` is found from the largest radius: at least 8, by fours. When it is written, the angle tells whether its sides are seen: 6 of them are a nut |
 | `swept` | The section stays across the line, its width towards `side`, which cannot be the way of the line. A corner without a radius is cut as the corner of a picture frame, up to 150 degrees. The lists go from the start to the end by regular steps. `ends` rounds both ends, which go past the line by as much |
+| `rope` | A catenary between two points, along -Y, in even steps of its length: as many as bring each to 0.25 mm from the curve, 1 mm in light, from 16 to 256. It goes through each point, and a ring of at least 8 sides, by fours, is on each point of its line. Its ends are flat. Shorter than its way, or in a fold narrower than itself, it is refused, and so are `:warp`, `:cut` and `:divided` on it, and another shape in its part. Its matter never breaks it into pieces |
 | `extruded` | From the height of the outline up. It may turn in on itself, as an L does. `holes` are rings in its plane, whichever way they turn, that go through it: a hole is 0.01 mm at least from the outline and from the others, and in no other one. `round` rounds their rims too, so a hole is wider at its ends. An outline that turns in on itself has 1,000 points at most, and one with holes as many, its holes included |
 | `ring` | 64 points, 20 in light, closer to each other in the corners: rings of any size match. `soft` goes from 1 to 100. `taper` is the share by which it is wider in front |
 | Size | A side is 0.01 mm at least, a number 1,000 km at most. Points of a ring under 0.002 mm apart are one |
