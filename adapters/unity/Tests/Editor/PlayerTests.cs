@@ -24,8 +24,7 @@ namespace Kassets.Tests
             var target = EditorUserBuildSettings.activeBuildTarget;
             Assume.That(target == BuildTarget.StandaloneLinux64 || target == BuildTarget.StandaloneWindows64, "a player of the editor's own system, that the test starts");
             Assume.That(BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, target), "its build support is installed");
-            Broken();
-            Export.Run(folders);
+            ExportHeld();
             var names = new[] { "yard", "wall", "wall, mirrored" };
             // What the player reads by itself, to measure it apart from the scene.
             var measured = new[] { "yard", "wall" };
@@ -69,6 +68,7 @@ namespace Kassets.Tests
                 var said = File.ReadAllText(log);
                 foreach (var line in said.Split('\n').Where(l => l.StartsWith("measured "))) Debug.Log(line);
                 Assert.That(said, Does.Not.Contain("Exception"));
+                Assert.That(said, Does.Contain(ReadsThePieces.FixingsLine("yard", (PiecesAndFixings)Pieces("yard"))), "the same fixings as in the editor");
                 foreach (var name in names)
                     foreach (var part in Pieces(name).parts)
                     {
@@ -99,13 +99,10 @@ namespace Kassets.Tests
 
         // Compiled from where the package has it, as it is given, and loaded beside the tests: no asset is added to the
         // project, which would compile it again and reload everything.
-        [UnityTest]
-        public IEnumerator the_sample_breaks_a_part()
+        static IEnumerator Compile(string name, Action<System.Reflection.Assembly> does)
         {
-            Broken();
-            Export.Run(folders);
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(PiecesOfOutput).Assembly).resolvedPath;
-            var sample = JsonUtility.FromJson<PackageOfPieces>(File.ReadAllText(Path.Combine(package, "package.json"))).samples.Single(s => s.displayName == "Break a part");
+            var sample = JsonUtility.FromJson<PackageOfPieces>(File.ReadAllText(Path.Combine(package, "package.json"))).samples.Single(s => s.displayName == name);
             var dll = Path.Combine(Path.GetTempPath(), "sample-" + Guid.NewGuid().ToString("N") + ".dll");
             var builder = new AssemblyBuilder(dll, Directory.GetFiles(Path.Combine(package, sample.path), "*.cs", SearchOption.AllDirectories))
             {
@@ -117,8 +114,17 @@ namespace Kassets.Tests
             Assert.That(builder.Build(), "the compilation starts");
             while (builder.status != AssemblyBuilderStatus.Finished) yield return null;
             Assert.That(messages.Where(m => m.type == CompilerMessageType.Error).Select(m => m.message), Is.Empty, "it compiles");
-            var type = System.Reflection.Assembly.Load(File.ReadAllBytes(dll)).GetType("BrokenPart");
+            does(System.Reflection.Assembly.Load(File.ReadAllBytes(dll)));
             File.Delete(dll);
+        }
+
+        [UnityTest]
+        public IEnumerator the_sample_breaks_a_part()
+        {
+            Broken();
+            Export.Run(folders);
+            Type type = null;
+            for (var compiling = Compile("Break a part", a => type = a.GetType("BrokenPart")); compiling.MoveNext();) yield return null;
             T Method<T>(string name) where T : Delegate => (T)Delegate.CreateDelegate(typeof(T), type.GetMethod(name));
             var hold = Method<Action<PartInPieces, ICollection<int>, GameObject, Material[]>>("Hold");
             var takeOff = Method<Func<PartInPieces, ICollection<int>, GameObject, Material[], GameObject>>("TakeOff");
@@ -164,6 +170,28 @@ namespace Kassets.Tests
                 // The piece is in the wall: it goes first.
                 made.AsEnumerable().Reverse().ToList().ForEach(Object.DestroyImmediate);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator the_sample_frees_a_part()
+        {
+            ExportHeld();
+            Type type = null;
+            for (var compiling = Compile("Free a part", a => type = a.GetType("HeldPart")); compiling.MoveNext();) yield return null;
+            var takeOff = (Action<PiecesAndFixings, string, ICollection<int>, ICollection<string>>)Delegate.CreateDelegate(typeof(Action<PiecesAndFixings, string, ICollection<int>, ICollection<string>>), type.GetMethod("TakeOff"));
+            var isFree = (Func<PiecesAndFixings, string, ICollection<string>, bool>)Delegate.CreateDelegate(typeof(Func<PiecesAndFixings, string, ICollection<string>, bool>), type.GetMethod("IsFree"));
+            var held = (PiecesAndFixings)Pieces("yard");
+            var gone = new HashSet<string>();
+
+            takeOff(held, "wall/body", new[] { 0, 1 }, gone);
+            Assert.That(gone, Is.Empty, "these pieces carry nothing");
+            Assert.That(isFree(held, "wall/body", gone), Is.False, "the wall is still bolted");
+            takeOff(held, "wall/body", new[] { 2 }, gone);
+            Assert.That(gone, Is.EqualTo(new[] { "bolt_wall" }));
+            Assert.That(isFree(held, "wall/body", gone), Is.True, "nothing holds the wall any more");
+            Assert.That(isFree(held, "floor", gone), Is.False, "the floor has two other bolts");
+            takeOff(held, "post/column", new[] { 0 }, gone);
+            Assert.That(isFree(held, "post/column", gone), Is.True, "its bolt and its anchor went with one piece");
         }
     }
 }

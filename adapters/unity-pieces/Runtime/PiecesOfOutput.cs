@@ -9,9 +9,10 @@ namespace Kassets
     // and never writes it.
     //
     // A file in binary is a quarter of the same one in text, that nobody would read. The export follows this
-    // attribute: without it, the file is in text, once something else has it written again.
+    // attribute: without it, the file is in text, once something else has it written again. An output whose parts are held
+    // by fixings has a PiecesAndFixings.
     [PreferBinarySerialization]
-    public sealed class PiecesOfOutput : ScriptableObject
+    public class PiecesOfOutput : ScriptableObject
     {
         public PartInPieces[] parts;
     }

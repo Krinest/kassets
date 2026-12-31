@@ -31,30 +31,21 @@ namespace Kassets
         // What the asset of an output is made from, kept by its importer: when it is the same, the asset is not written,
         // and the file of the build is not read. The number is that of the form of the asset. Whether it is in text or in
         // binary is not in it: an asset changes to the other when something else has it written.
-        static string PiecesMadeOf(Output output)
+        string PiecesMadeOf(Output output)
         {
-            var nodes = output.Nodes.ToDictionary(n => n.Id);
             var parts = new StringBuilder();
             foreach (var node in output.Nodes.Where(n => n.MeshNode != null && n.Matter != null))
-                parts.Append(node.Id).Append('\n').Append(PathOf(nodes, node)).Append('\n').Append(node.Matter).Append('\n').Append(string.Join("\n", node.Materials)).Append("\n\n");
-            return "kassets pieces 1\n" + output.PiecesContent + "\n" + Hash(Encoding.UTF8.GetBytes(parts.ToString()));
+                parts.Append(node.Id).Append('\n').Append(output.PathOf(node)).Append('\n').Append(node.Matter).Append('\n').Append(string.Join("\n", node.Materials)).Append("\n\n");
+            return "kassets pieces 1\n" + output.PiecesContent + "\n" + Hash(Encoding.UTF8.GetBytes(parts.ToString())) + FixingsMadeOf(output);
         }
 
-        // The names from the root, which has none: those of the objects of the base.
-        static string PathOf(Dictionary<string, Node> nodes, Node node)
-        {
-            var steps = new List<string>();
-            for (; node.Parent != null; node = nodes[node.Parent]) steps.Insert(0, node.Name);
-            return string.Join("/", steps);
-        }
-
-        static bool ArePieces(string path, Output output) => Fingerprint.Get(AssetImporter.GetAtPath(path)?.userData, MadeOf) == PiecesMadeOf(output);
+        bool ArePieces(string path, Output output) => Fingerprint.Get(AssetImporter.GetAtPath(path)?.userData, MadeOf) == PiecesMadeOf(output);
 
         static Component PiecesOn(GameObject root) => root.TryGetComponent<HasPieces>(out var has) ? has : null;
 
-        // The parts in pieces that the base of an output names, none when it names none. A base that was lost named the
-        // asset that has the guid of the output.
-        PartInPieces[] PartsBefore(Output output)
+        // The asset that the base of an output names, null when it names none. A base that was lost named the one that has
+        // the guid of the output.
+        PiecesOfOutput PiecesBefore(Output output)
         {
             PiecesOfOutput asset = null;
             if (bases.TryGetValue(output.Id, out var path))
@@ -62,7 +53,7 @@ namespace Kassets
                 if (AssetDatabase.LoadAssetAtPath<GameObject>(path).TryGetComponent<HasPieces>(out var has)) asset = has.pieces;
             }
             else if (variants.ContainsKey(output.Id)) asset = AssetDatabase.LoadAssetAtPath<PiecesOfOutput>(AssetDatabase.GUIDToAssetPath(Ids.Guid("pieces", output.Id)));
-            return asset == null ? new PartInPieces[0] : asset.parts;
+            return asset;
         }
 
         // The base of an output, or its variant when that base was lost.
@@ -75,28 +66,30 @@ namespace Kassets
         {
             foreach (var output in build.Outputs.Where(o => !broken.Contains(o.Id)))
             {
-                var path = output.Pieces == null ? null : Existing(Ids.Guid("pieces", output.Id));
+                CheckFixings(found, output);
+                var path = output.IsForGame ? Existing(Ids.Guid("pieces", output.Id)) : null;
                 if (path != null && ArePieces(path, output)) continue;
-                var before = PartsBefore(output);
+                var asset = PiecesBefore(output);
+                var before = asset == null ? new PartInPieces[0] : asset.parts;
                 if (build.LeftOut.Contains(output.Id) && output.Pieces == null && before.Length > 0)
                     found.Going.Add(Shown(output) + ": the pieces of " + Counted(before.Length, "part") + ": the project of Kassets has destruction = false");
                 else if (output.Pieces == null)
                     foreach (var part in before) found.Going.Add(Gone(output, part));
-                if (output.Pieces == null && bases.TryGetValue(output.Id, out var named) && AssetDatabase.LoadAssetAtPath<GameObject>(named).TryGetComponent<HasPieces>(out var has) && has.pieces == null)
+                if (!output.IsForGame && bases.TryGetValue(output.Id, out var named) && AssetDatabase.LoadAssetAtPath<GameObject>(named).TryGetComponent<HasPieces>(out var has) && has.pieces == null)
                     found.Going.Add(named + ": the pieces that it names, whose file is not there any more: the build has none for it");
                 if (output.Pieces == null) continue;
 
                 try
                 {
-                    var now = build.PiecesOf(output).Parts.ToDictionary(p => p.Id, p => p.MadeFrom);
+                    var now = BrokenInto(output);
                     foreach (var part in before)
-                        if (!now.TryGetValue(part.id, out var madeFrom)) found.Going.Add(Gone(output, part));
-                        else if (madeFrom != part.madeFrom)
+                        if (!now.TryGetValue(part.id, out var other)) found.Going.Add(Gone(output, part));
+                        else if (other.MadeFrom != part.madeFrom)
                             found.Said.Add(Shown(output) + ": " + Called(part) + " breaks into other pieces now. What a game saved of them, by their numbers, is of the ones before");
                 }
                 catch (Build.Error e)
                 {
-                    found.Stops.Add(e.Message);
+                    if (!found.Stops.Contains(e.Message)) found.Stops.Add(e.Message);
                 }
             }
         }
@@ -110,17 +103,19 @@ namespace Kassets
         // Before the base of the output, which names it.
         void MakePieces(Output output, string name)
         {
-            if (output.Pieces == null) return;
+            if (!output.IsForGame) return;
             var guid = Ids.Guid("pieces", output.Id);
             var path = Existing(guid);
             if (path == null || !ArePieces(path, output))
             {
                 path ??= NewPath(PiecesFolder, name, ".asset");
-                var made = ScriptableObject.CreateInstance<PiecesOfOutput>();
+                // Without a fixing, the file is what it was before there were any.
+                var made = output.Fixings.Count == 0 ? ScriptableObject.CreateInstance<PiecesOfOutput>() : ScriptableObject.CreateInstance<PiecesAndFixings>();
                 try
                 {
                     made.name = Path.GetFileNameWithoutExtension(path);
-                    made.parts = PartsOf(output, path);
+                    made.parts = output.Pieces == null ? new PartInPieces[0] : PartsOf(output, path);
+                    if (made is PiecesAndFixings held) held.fixings = FixingsOf(output);
                     disk.Whole(made, path, guid, !Attribute.IsDefined(typeof(PiecesOfOutput), typeof(PreferBinarySerialization)));
                 }
                 finally
@@ -139,10 +134,9 @@ namespace Kassets
         PartInPieces[] PartsOf(Output output, string path)
         {
             var file = build.PiecesOf(output);
-            var nodes = output.Nodes.ToDictionary(n => n.Id);
             var simpler = 0;
             var beyond = 0.0;
-            var parts = file.Parts.Select(part => InPieces(file, part, nodes[part.Id], PathOf(nodes, nodes[part.Id]), envelope =>
+            var parts = file.Parts.Select(part => InPieces(file, part, output.ById[part.Id], output.PathOf(output.ById[part.Id]), envelope =>
             {
                 if (envelope.Before == 0) return;
                 simpler++;
@@ -272,9 +266,8 @@ namespace Kassets
         // when it saves the base.
         void CheckPieces(Export.Findings found)
         {
-            var count = build.Outputs.Count(o => o.Pieces != null);
-            if (count > 0)
-                found.Said.Add(Counted(count, "output") + (count == 1 ? " has" : " have") + " pieces of what breaks in this build, and nothing is made of them: the package " + PiecesPackage
+            foreach (var (count, what) in new[] { (build.Outputs.Count(o => o.Pieces != null), "pieces of what breaks"), (build.Outputs.Count(o => o.Fixings.Count > 0), "fixings") }.Where(p => p.Item1 > 0))
+                found.Said.Add(Counted(count, "output") + (count == 1 ? " has" : " have") + " " + what + " in this build, and nothing is made of them: the package " + PiecesPackage
                     + " is not there, or is of a version that this one does not know. For a game to have them, install the one that goes with this one: " + PiecesInstall);
             foreach (var pair in bases.OrderBy(p => p.Value, StringComparer.Ordinal))
                 if (File.ReadAllText(pair.Value).Contains("guid: " + Ids.Guid("pieces", pair.Key)))

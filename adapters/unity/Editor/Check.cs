@@ -48,7 +48,7 @@ namespace Kassets
             derived ??= new HashSet<string>(build.Outputs.SelectMany(o => new[] { Ids.Guid("model", o.Id), Ids.Guid("base", o.Id) })
                 .Concat(build.Materials.SelectMany(m => new[] { Ids.Guid("material", m.Id), Ids.Guid("metal", m.Id) }))
                 .Concat(build.Pictures.Select(p => Ids.Guid("picture", p.Id)))
-                .Concat(build.Outputs.Where(o => o.Pieces != null).Select(o => Ids.Guid("pieces", o.Id))));
+                .Concat(build.Outputs.Where(o => o.IsForGame).Select(o => Ids.Guid("pieces", o.Id))));
 
         // A file of the generated folder that the package made: its guid is one of the build, or its .meta
         // holds what the package writes. Another is the project's, which the package never writes.
@@ -129,7 +129,7 @@ namespace Kassets
                         + "Once nothing needs it, take it away by hand with its .meta");
                 if (!bases.TryGetValue(output.Id, out var path)) continue;
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-                if (output.Pieces == null && PiecesOn(asset) is Component named)
+                if (!output.IsForGame && PiecesOn(asset) is Component named)
                     pieces.Add(new Piece { Base = path, Path = asset.name, Object = asset, Goes = true, Only = new UnityEngine.Object[] { named }, Name = "the " + named.GetType().Name + " of " + asset.name, Keep = "have Kassets break it again" });
                 var objects = Objects(output, path, asset);
                 var nodes = output.Nodes.ToDictionary(n => n.Id);
@@ -408,7 +408,7 @@ namespace Kassets
                 // The collider that a volume had when its shape was of the other kind. It has one again, which what
                 // the project took away there would not take away.
                 var others = new HashSet<long>();
-                if (HoldsPieces && output.Pieces != null) kept.Add(Ids.FileId(owner, "", PiecesComponent));
+                if (HoldsPieces && output.IsForGame) kept.Add(Ids.FileId(owner, "", PiecesComponent));
                 foreach (var node in output.Nodes)
                 {
                     if (node.Kind != "occurrence")

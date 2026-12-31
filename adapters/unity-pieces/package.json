@@ -2,7 +2,7 @@
   "name": "com.kassets.unity.pieces",
   "version": "0.1.0",
   "displayName": "Kassets, the pieces",
-  "description": "A trial. The pieces of what Kassets broke before the game runs, as data that a game reads. The package com.kassets.unity makes them in the editor, once this one is installed. It breaks nothing by itself.",
+  "description": "A trial. The pieces of what Kassets broke before the game runs, and what holds the parts together, as data that a game reads. The package com.kassets.unity makes them in the editor, once this one is installed. It breaks nothing by itself.",
   "unity": "6000.7",
   "license": "MIT",
   "documentationUrl": "https://github.com/Krinest/kassets/blob/main/docs/unity.md",
@@ -12,6 +12,11 @@
       "displayName": "Break a part",
       "description": "The mesh of the pieces that hold together, the object of those that come off, and the lines of the cracks. It decides nothing of what gives way.",
       "path": "Samples~/Break"
+    },
+    {
+      "displayName": "Free a part",
+      "description": "Which fixings go with the pieces that come off, and whether something still holds a part. It decides nothing of what falls.",
+      "path": "Samples~/Free"
     }
   ]
 }

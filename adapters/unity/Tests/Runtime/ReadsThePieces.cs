@@ -19,6 +19,8 @@ namespace Kassets.Tests
         void Start()
         {
             foreach (var has in FindObjectsByType<HasPieces>(FindObjectsSortMode.None))
+            {
+                if (has.pieces is PiecesAndFixings held) Debug.Log(FixingsLine(has.name, held));
                 foreach (var part in has.pieces.parts)
                 {
                     Debug.Log(Line(has.name, part));
@@ -27,6 +29,7 @@ namespace Kassets.Tests
                     for (var s = 0; s < mesh.subMeshCount; s++) triangles += mesh.GetIndexCount(s) / 3;
                     Debug.Log(MeshLine(has.name, part, mesh.vertexCount, triangles));
                 }
+            }
             foreach (var name in measured) Measure(name);
             Application.Quit();
         }
@@ -83,6 +86,15 @@ namespace Kassets.Tests
             }
             mesh.RecalculateTangents();
             return mesh;
+        }
+
+        // Each fixing, whole: the editor makes the same line from its own asset.
+        public static string FixingsLine(string name, PiecesAndFixings held)
+        {
+            string Bits(params float[] all) => string.Join(" ", Array.ConvertAll(all, n => BitConverter.SingleToInt32Bits(n).ToString("x8")));
+            string End(EndOfFixing e) => $"{string.Join(",", e.ids)} at {e.path}, {Bits(e.position.x, e.position.y, e.position.z, e.rotation.x, e.rotation.y, e.rotation.z, e.rotation.w)}, {e.piece} of {e.madeFrom}";
+            string Ends(EndOfFixing[] ends) => string.Join(" and ", Array.ConvertAll(ends, End));
+            return $"fixings of {name}: " + string.Join("; ", Array.ConvertAll(held.fixings, f => $"{f.id} at {f.path}, {f.role}, between [{Ends(f.between)}], anchored [{Ends(f.anchored)}]"));
         }
 
         // Every number of the part, to the bit, as one: the editor makes the same line from its own asset.

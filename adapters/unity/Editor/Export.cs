@@ -27,7 +27,7 @@ namespace Kassets
         public sealed class Findings
         {
             public readonly List<string> Stops = new List<string>(), Said = new List<string>(), Asked = new List<string>();
-            // Asked too, with a head of its own: the pieces of what breaks that a game has, and the build no more.
+            // Asked too, with a head of its own: the pieces of what breaks and what holds them, that a game has, and the build no more.
             public readonly List<string> Going = new List<string>();
 
             public bool Asks => Asked.Count + Going.Count > 0;
@@ -97,7 +97,7 @@ namespace Kassets
             else if (found.Code == 0) Debug.Log(Trial + ": the check has nothing to say.");
             if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
             if (found.Asked.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks first, and without a window it stops, unless " + YesOption + " is given:", found.Asked));
-            if (found.Going.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks before these pieces of what breaks go, and without a window it stops, unless " + YesOption + " is given:", found.Going));
+            if (found.Going.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks before these pieces of what breaks, or what holds them, go, and without a window it stops, unless " + YesOption + " is given:", found.Going));
         }
 
         static string Lines(string head, List<string> lines) => head + "\n" + string.Join("\n", lines.Select(line => "- " + line));
@@ -209,7 +209,7 @@ namespace Kassets
             {
                 var questions = new List<string>();
                 if (found.Asked.Count > 0) questions.Add(Lines("what the project added does not follow these pieces:", found.Asked));
-                if (found.Going.Count > 0) questions.Add(Lines("a game that breaks these parts has nothing to break them into any more:", found.Going));
+                if (found.Going.Count > 0) questions.Add(Lines("a game that uses these has nothing of them any more:", found.Going));
                 var question = string.Join("\n", questions);
                 if (!(ask ?? Ask)(question))
                     throw new Build.Error("nothing was written, since " + question + "\n" + (Application.isBatchMode
@@ -376,7 +376,7 @@ namespace Kassets
                     + ", and does not follow the script. " + BuildAll + "Otherwise nobody asks for it any more");
             }
             // Those of an output that the build has, whole now, are said below.
-            var whole = new HashSet<string>(build.Outputs.Where(o => o.Pieces == null).Select(o => Ids.Guid("pieces", o.Id)));
+            var whole = new HashSet<string>(build.Outputs.Where(o => !o.IsForGame).Select(o => Ids.Guid("pieces", o.Id)));
             foreach (var path in Own().Where(p => new[] { folders.Generated + "/Materials", folders.Generated + "/Pictures", PiecesFolder }.Any(f => p.StartsWith(f + "/", StringComparison.Ordinal))
                 && Made(p) && !Derived().Contains(AssetDatabase.AssetPathToGUID(p)) && !whole.Contains(AssetDatabase.AssetPathToGUID(p))))
             {
@@ -387,7 +387,7 @@ namespace Kassets
                         + "Otherwise put there the one that its script gives now, then take this one away by hand, with its .meta");
             }
             // A base names it no more, and nothing is ever taken away.
-            foreach (var output in build.Outputs.Where(o => o.Pieces == null))
+            foreach (var output in build.Outputs.Where(o => !o.IsForGame))
             {
                 var path = Existing(Ids.Guid("pieces", output.Id));
                 if (path != null)
@@ -423,7 +423,7 @@ namespace Kassets
             foreach (var folder in new[] { "Models", "Pictures", "Materials", "Bases" })
                 disk.Folder(folders.Generated + "/" + folder, Ids.Guid("folder", folders.Generated + "/" + folder));
             // A project that breaks nothing has no such folder.
-            if (HoldsPieces && build.Outputs.Any(o => o.Pieces != null)) disk.Folder(PiecesFolder, Ids.Guid("folder", PiecesFolder));
+            if (HoldsPieces && build.Outputs.Any(o => o.IsForGame)) disk.Folder(PiecesFolder, Ids.Guid("folder", PiecesFolder));
             disk.Folder(folders.Variants, Ids.Guid("folder", folders.Variants));
             // The orm picture is read by neither shader: one is made for each material that has it.
             var read = new HashSet<string>(build.Materials.SelectMany(m => new[] { m.ColorMap, m.NormalMap, m.EmissiveMap }).Where(id => id != null));
@@ -914,9 +914,13 @@ namespace Kassets
         }
 
         // 0 less a number, so that 0 does not become -0, which a variant would hold as a value of its own.
-        static Vector3 PositionOf(Node node) => new Vector3(0f - (float)node.Position[0], (float)node.Position[1], (float)node.Position[2]);
+        static Vector3 PositionOf(double[] place) => new Vector3(0f - (float)place[0], (float)place[1], (float)place[2]);
 
-        static Quaternion RotationOf(Node node) => new Quaternion((float)node.Rotation[0], 0f - (float)node.Rotation[1], 0f - (float)node.Rotation[2], (float)node.Rotation[3]);
+        static Vector3 PositionOf(Node node) => PositionOf(node.Position);
+
+        static Quaternion RotationOf(double[] turn) => new Quaternion((float)turn[0], 0f - (float)turn[1], 0f - (float)turn[2], (float)turn[3]);
+
+        static Quaternion RotationOf(Node node) => RotationOf(node.Rotation);
 
         static Vector3 ScaleOf(Node node) => new Vector3((float)node.Scale[0], (float)node.Scale[1], (float)node.Scale[2]);
 

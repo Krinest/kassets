@@ -8,7 +8,7 @@ and look at the diff.
 
 It follows [the contract of #394](https://github.com/Krinest/kassets/issues/394): **Kassets computes the shapes and
 the places, the package makes the files of the engine, and what is built holds nothing of Kassets**, but
-[the pieces of what breaks](#the-pieces-of-what-is-broken) for a game that asks for them.
+[the pieces of what breaks and what holds them](#the-pieces-of-what-is-broken) for a game that asks for them.
 
 ## Install and use
 
@@ -71,7 +71,7 @@ For each output of the build, one model, one base and one variant:
 | `<generated>/Pictures/<name>.png` | Kassets | Copied when its bytes change: the same file, the same `guid`. Only those that a material reads as its colour, normal or emission |
 | `<generated>/Pictures/<material> metal.png` | Kassets | [Made by Unity](#the-metal-the-roughness-and-the-occlusion) for a material that has an `orm` picture, again only when what it is made from changes |
 | `<generated>/Materials/<name>.mat` | Kassets | Made from the description, changed only where it changed |
-| `<generated>/Pieces/<name>.asset` | Kassets | Only for an output [that has pieces](#the-pieces-of-what-is-broken), with the second package: written when they change |
+| `<generated>/Pieces/<name>.asset` | Kassets | Only for an output that has [pieces](#the-pieces-of-what-is-broken) or [fixings](#what-holds-two-parts), with the second package: written when they change |
 | `<generated>/Bases/<name>.base.prefab`, **the base** | Kassets | Opened with `PrefabUtility.LoadPrefabContents`, changed in place, saved only when something changed |
 | `<variants>/<name>.prefab`, **the variant** | The project | **Made once, right after the first base, empty. Never written again, never made a second time, never taken away** |
 
@@ -82,7 +82,7 @@ its `.meta`.
 - **The base is a native prefab**, not a variant of the model: its objects refer to the meshes of the FBX and to the
   materials of the package. A part is an object with its mesh, a point or a volume an empty object, each with its name
   and its place, and [a volume for collisions](#movements-points-and-volumes) has a collider. No component of the
-  package is on any object, but one on the root of an output [that has pieces](#the-pieces-of-what-is-broken).
+  package is on any object, but one on the root of an output that has [pieces](#the-pieces-of-what-is-broken) or [fixings](#what-holds-two-parts).
 - **An assembly places variants.** The base of a yard holds an instance of the variant of the lamp for each lamp, at
   its place, in the order of the build; a place holds the variants of its yards, which hold their lamps. What the
   project puts on the variant of the lamp is on every lamp, in every yard, but [in a mirror](engine.md#in-a-mirror).
@@ -174,8 +174,10 @@ Unity first reads again what changed on the disk, by Git or by another program.
 | A base whose output is not in the build | Said. It stays, with its variant. The build may be of some scripts only: `ka export --all --engine` builds all |
 | A material or a picture of the package that is not in the build | Said, with the files that refer to it. Its file stays, and they do not follow the script: put the new one there. When nothing refers to it, it can be taken away by hand, with its `.meta`. A material whose script gives it [the `id` it had](assemblies.md#the-identity) keeps its file when it is renamed |
 | A piece that places another output now, because two configurations parted or became one | **Asked, once**: both variants are named, with what the project added on the one of before, which is not on the new one. **The variant of before stays**, and is not written |
-| Pieces of a part that breaks, which the build has no more | **Asked, once**, [with the reason](#the-pieces-of-what-is-broken). **Stops** what refers to the component that names them. Their file stays, and is said |
+| Pieces of a part that breaks, or [a fixing](#what-holds-two-parts), which the build has no more | **Asked, once**, [with the reason](#the-pieces-of-what-is-broken). **Stops** what refers to the component that names them. Their file stays, and is said |
 | A part that breaks into other pieces than before | Said: the numbers that a game saved of its pieces are of the ones before |
+| A fixing of the script that does not hold | Said at each export, with its reason: the game does not have it |
+| A fixing that names a piece of another build | **Stops**, for all of them: [what was there stays](#what-holds-two-parts) |
 
 - **A piece is known by its identity**, which is the path of its identities in the build: two pieces of one name under
   two holders are two, and a piece put under another holder is one that goes and one that comes.
@@ -385,7 +387,7 @@ over.
 
 What [a build holds of what breaks](pieces.md) is for a game, so it is in a player. **It asks for a second package**,
 `com.kassets.unity.pieces`, installed beside the first one in the same way, with
-`https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`: it has the two types below, a sample, and nothing for
+`https://github.com/Krinest/kassets.git?path=adapters/unity-pieces`: it has the types below, two samples, and nothing for
 the editor. The first package sees that it is there, and the next export makes the files. A version that the
 first one does not know is as if it were not there.
 
@@ -396,7 +398,7 @@ first one does not know is as if it were not there.
 
 | | |
 |---|---|
-| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, the matter or the name of a part, and otherwise it is not written, and the file of the build is not read |
+| `<generated>/Pieces/<name>.asset`, a `PiecesOfOutput` | The pieces of one output, whatever places it. Its `guid` is derived from its output. It is written whole when they change, or the materials, the matter or the name of a part, or [what holds two](#what-holds-two-parts), and otherwise it is not written, and the file of the build is not read |
 | `HasPieces`, on the root of the base | It names that file, brings it in the player, and does nothing. The variant shows it, and is not written |
 
 A game reads `GetComponent<HasPieces>().pieces.parts`, one entry for each part that breaks: `path` finds its object with
@@ -436,6 +438,35 @@ was lost, its variant is named. Without a window it stops, unless `-kassetsYes` 
 the base names them no more, and **their file stays**, said at each export until it is taken away by hand. When another part of
 the output still breaks, the file is written without the one that goes.
 
+### What holds two parts
+
+A script says [what holds two parts together](fixings.md), and where. It is in the same file, whose type is then
+`PiecesAndFixings`: a `PiecesOfOutput` with one list more. **An output without a fixing has the file that it had**, to the
+byte. One that has fixings and no piece, as a trolley with its casters, has a file too, whose `parts` is empty.
+
+```csharp
+if (GetComponent<HasPieces>().pieces is PiecesAndFixings held)
+    foreach (var fixing in held.fixings) …
+```
+
+| | |
+|---|---|
+| `id`, `path`, `role` | What a game saves of it, the object of its point, and the word of the script, as `hinge` |
+| `between` | The two ends of a fixing, in the order of the script. **Empty for an anchor**: to ask for the second end of one is an error, and never a wrong part |
+| `anchored` | The one end of an anchor, which holds a part to what is outside, as the ground. Empty for a fixing |
+| `ids`, `path` of an end | The part. `path` finds its object from the root with `Transform.Find`, in what is placed there too, and `ids` is what a game saves of that end. **Never its rank in `between`**: an author may write the two names the other way round |
+| `position`, `rotation` of an end | The place on that part, in the space of its object, in the axes of Unity: as the points of its pieces, in a mirror too. The place on the other part says the same until one of them moves |
+| `piece`, `madeFrom` of an end | The piece that carries it once the part is broken, `-1` when that part does not break. For a part of what is placed, the pieces are those that the closest `HasPieces` names, from its object up |
+
+- **The game decides all the rest**: the package puts no joint, no body and no component for it on any object, and says
+  nothing of what a fixing bears nor of what falls. The sample **Free a part** says which fixings go with the pieces that
+  come off, and whether something still holds a part.
+- **What names a piece of another build is refused whole**, before anything is written: the number would be that of another
+  piece. It is so when the pieces of a wall are of one build, and the yard that bolts it of another.
+- **A fixing that does not hold is not there**, and each export says it with [the reason that the build
+  gives](fixings.md#what-is-left-out). One that a game has, and that the build has no more, is asked for as [pieces that
+  go](#the-pieces-of-what-is-broken).
+
 ### In a player
 
 A player reads the pieces as the editor does, to the bit, and makes their meshes: `a_player_reads_the_pieces` builds one,
@@ -453,10 +484,10 @@ desktop processor of 8 cores of 2021, on the yard of the tests made again by Kas
 
 The assembly of the package adds 6.5 KB, once.
 
-**IL2CPP was not run.** What it could break was looked for in what goes into a player, the two types and the sample: no
+**IL2CPP was not run.** What it could break was looked for in what goes into a player, the types and the samples: no
 reflection, no generic type made while the game runs, no `unsafe`, no `Marshal`, and no byte read by the package, since
 Unity reads the asset. One case is left: a game that has the pieces in asset bundles alone, with a stripping above
-`Minimal`, may have to keep `HasPieces` and `PiecesOfOutput` with a `link.xml`. That was not tried.
+`Minimal`, may have to keep `HasPieces`, `PiecesOfOutput` and `PiecesAndFixings` with a `link.xml`. That was not tried.
 
 ## Not there yet
 
@@ -524,7 +555,8 @@ From the trials of the first package, in Unity 6000.5 and 6000.7, with the built
   system of the editor, Linux with Mono there, and the test is passed over without its build support. Those of
   #624, on the pieces, are on `Data~/broken`, which Kassets makes by `Data~/make.sh broken`, and want a project that has both
   packages; `pieces_without_their_package_are_said` and `a_player_holds_nothing_of_kassets` want one that has the first
-  alone. They ran in 6000.7.1f1, with the built-in pipeline for the project of the first package alone, and with URP 17.7
-  for the one that has both. The
+  alone. Those of #646, on what holds two parts, are on the same yard with the description of `Data~/held`, written by hand,
+  which `Data~/make.sh held` makes again to compare. They did not run yet. Those of #624 ran in 6000.7.1f1, with the
+  built-in pipeline for the project of the first package alone, and with URP 17.7 for the one that has both. The
   editor was killed by hand on Linux at four moments of a first export of 520 outputs, and at four of a second one: each
   time it started again, every file was as before, to the byte. Nothing was run on Windows or macOS, nor with a power cut.

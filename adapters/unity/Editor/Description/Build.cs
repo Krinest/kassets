@@ -39,6 +39,21 @@ namespace Kassets
         public string Pieces, PiecesContent;
         // The id of each part that asks for pieces, and that Kassets could not break.
         public List<string> NotBroken = new List<string>();
+        // What its points hold together, and what is said of each that does not hold, by its id (Fixings.cs).
+        public List<Fixing> Fixings = new List<Fixing>();
+        public Dictionary<string, string> FixingsLeftOut = new Dictionary<string, string>();
+        public Dictionary<string, Node> ById = new Dictionary<string, Node>();
+
+        // Whether something of it is for a game to read.
+        public bool IsForGame => Pieces != null || Fixings.Count > 0;
+
+        // The names from the root, which has none: those of the objects of the base.
+        public string PathOf(Node node)
+        {
+            var steps = new List<string>();
+            for (; node.Parent != null; node = ById[node.Parent]) steps.Insert(0, node.Name);
+            return string.Join("/", steps);
+        }
 
         // The nodes, each after its parent, the children in the order of the description.
         public IEnumerable<Node> Ordered()
@@ -73,7 +88,7 @@ namespace Kassets
     // The neutral description of a build, as `ka export` writes it: index.json, then a file for each
     // output. It is a file from elsewhere: whatever is wrong in it is said in one sentence, and nothing
     // of it is used. A field that is not known is passed over.
-    public sealed class Build
+    public sealed partial class Build
     {
         public const int Version = 1;
         public const long MaxBytes = 64L << 20;
@@ -151,7 +166,10 @@ namespace Kassets
                     if (map != null && !pictures.Contains(map))
                         throw new Error("index.json: the material \"" + m.Id + "\" uses the picture \"" + map + "\", which is not in the build");
             if (root.TryGetValue("left_out", out var leftOut) && leftOut != null)
+            {
                 build.LeftOut = OptionalTexts(Object(leftOut, "index.json: \"left_out\""), "destruction", "index.json: \"left_out\"");
+                build.FixingsLeftOut = OptionalTexts(Object(leftOut, "index.json: \"left_out\""), "fixings", "index.json: \"left_out\"");
+            }
             var seen = new HashSet<string>();
             foreach (var output in build.Outputs)
             {
@@ -161,6 +179,8 @@ namespace Kassets
                         throw new Error(output.File + ": \"" + node.Id + "\" places \"" + node.Output + "\", which "
                             + (node.Output == output.Id ? "is its own output"
                                 : outputs.Contains(node.Output) ? "comes after it in index.json" : "is not in the build"));
+                foreach (var fixing in output.Fixings)
+                    foreach (var end in fixing.Ends) build.PartOf(output, fixing, end);
                 seen.Add(output.Id);
             }
             return build;
@@ -202,7 +222,7 @@ namespace Kassets
             output.NotBroken = OptionalTexts(root, "not_broken", where);
             var nodes = List(root, "nodes", where);
             if (nodes.Count > MaxNodes) throw new Error(where + ": more than " + MaxNodes + " nodes");
-            var byId = new Dictionary<string, Node>();
+            var byId = output.ById;
             foreach (var n in nodes)
             {
                 var e = Object(n, where + ": a node");
@@ -285,6 +305,7 @@ namespace Kassets
                     if (output.Model == null) throw new Error(at + ": it has a clip, and the output has no model");
                     output.Movements.Add(movement);
                 }
+            ReadFixings(root, output, where);
         }
 
         // A file that the build names is copied in the project of Unity, which compiles a script it finds

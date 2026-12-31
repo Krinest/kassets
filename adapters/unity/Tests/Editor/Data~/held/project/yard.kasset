@@ -1,0 +1,33 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- yard.kasset: the same, whose column and two walls are bolted to the floor. The hook is too far from it to hold.
+local concrete = require("./concrete.luau")
+local wall = require("./parts/wall.kasset")
+local stone = ka.material("stone", { tint = "#9a9a94", roughness = 0.8 })
+return ka.model({
+	version = 1,
+	make = function()
+		local bolt = ka.point("bolt", { role = "bolt" })
+		return ka.part("yard", {
+			-- Of no matter: it does not break.
+			ka.part("floor", { ka.box(8, 0.2, 4):move(0, -0.1, 0):paint(stone) }),
+			ka.part("post", {
+				-- Its sides are more than the triangles that an engine takes around a piece.
+				ka.part("column", { ka.turned({ { 0.2, 0 }, { 0.2, 2 } }, { sides = 80 }):paint(stone) }, { matter = concrete }),
+				ka.point("foot", { role = "footing" }):anchors("column"):move(0.1, 0, 0),
+			}):move(-3, 0, 1),
+			ka.part("bench", { ka.box(1.2, 0.4, 0.5):move(0, 0.2, 0):paint(stone) }, { matter = concrete }):move(0, 0, 1),
+			-- Of two shapes: Kassets cannot break it.
+			ka.part("steps", {
+				ka.box(1, 0.2, 1):move(0, 0.1, 0):paint(stone),
+				ka.box(1, 0.2, 0.5):move(0, 0.3, -0.25):paint(stone),
+			}, { matter = concrete }):move(3, 0, 1),
+			wall:make():move(-1.5, 0, -1):named("wall"),
+			wall:make():mirror("x"):move(1.5, 0, -1):named("wall_mirrored"),
+			bolt:move(-3.1, 0, 1.05):named("bolt_column"):holds("floor", "post/column"),
+			bolt:turn("z", 90):move(-1, 0, -0.95):named("bolt_wall"):holds("floor", "wall/body"),
+			bolt:turn("y", 90):move(1, 0, -0.95):named("bolt_mirrored"):holds("floor", "wall_mirrored/body"),
+			ka.point("hook", { role = "hook" }):move(0.5, 0.4, 1):holds("floor", "bench"),
+		})
+	end,
+})
