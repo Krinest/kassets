@@ -153,7 +153,7 @@ jobs:
     needs: quick
     if: needs.quick.outputs.build == 'true'
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,14 +183,15 @@ jobs:
         with:
           name: tests
           path: ${{ runner.temp }}/tests.tar.zst
-          retention-days: 1
+          # A share that failed is run again from it, a day or two later too.
+          retention-days: 3
           compression-level: 0
           overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kassets
           path: ${{ runner.temp }}/kassets.tar.zst
-          retention-days: 1
+          retention-days: 3
           compression-level: 0
           overwrite: true
 

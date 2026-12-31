@@ -36,8 +36,10 @@ case "${1:-}" in
     # what is given to it.
     while IFS=$'\t' read -r -u 3 package source binary; do
       echo "     Running $source ($binary)" >&2
-      (cd "$root/$package" && CARGO_MANIFEST_DIR=$PWD CARGO_MANIFEST_PATH=$PWD/Cargo.toml \
-        "$root/$binary" "$@") || status=$?
+      (cd "$root/$package" && CARGO_MANIFEST_DIR=$PWD "$root/$binary" "$@") || {
+        status=$?
+        echo "::error::$package/$source failed" >&2
+      }
     done 3<"$root/$list"
     exit "$status"
     ;;

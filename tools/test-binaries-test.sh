@@ -83,7 +83,7 @@ check 'each test runs from its package' from_its_package
 check 'what runs is said' grep -qF 'Running tests/crate.rs (target/debug/deps/crate-3)' "$tmp/ran"
 check 'the binary of the package is not run as a test' eval '! grep -q "^trolley " "$tmp/ran"'
 all_after_a_failure() {
-  FAILS=crate-3 refused 'yard-2 in yard' run || return 1
+  FAILS=trolley-1 refused 'crate-3 in yard' run || return 1
 }
 check 'a test that fails is red, and the others still run' all_after_a_failure
 READS=1 check 'a test that reads what is given to it does not take the list' eval \

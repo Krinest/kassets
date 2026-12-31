@@ -66,7 +66,7 @@ check 'a share that is not one of the shares is refused' refused 'the share 4-of
 every_kind() {
   local kind
   for kind in --bins --lib "--test '\*'" --doc; do
-    job build | grep -q "^        run: cargo test .*--exclude kassets-core.* $kind\( \|$\)" || { echo "$kind"; return 1; }
+    job build | grep -q "^        run: cargo test .*--workspace .*--exclude kassets-core.* $kind\( \|$\)" || { echo "$kind"; return 1; }
   done
   job window | grep -qxF '        run: tools/crash.sh tools/test-share.sh "$SHARE" tools/test-binaries.sh run'
 }
