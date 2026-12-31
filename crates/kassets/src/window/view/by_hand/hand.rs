@@ -298,7 +298,7 @@ impl ModelView {
             (ring, Load::new(trees, placer, said, &key)?)
         } else {
             let (load, near) = Near::with_load(trees, placer, said, &key)?;
-            let goes = Some(&load).filter(|_| !is_alone);
+            let goes = (!is_alone).then_some(&load);
             let slide = Slide::new(trees.clone(), placer, said, &key, line, goes)?;
             (By::Itself(Box::new(Sliding { slide, near })), load)
         };
@@ -315,7 +315,7 @@ impl ModelView {
             read: self.shown.as_ref()?.read_id(),
             is_free: false,
             by,
-            load: Some(load).filter(|_| !is_alone),
+            load: (!is_alone).then_some(load),
             click,
             lines: [None, None],
             pieces: before.clone(),
