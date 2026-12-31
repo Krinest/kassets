@@ -14,9 +14,11 @@ mod worn;
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::{fmt, io};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{fmt, fs, io};
 
 use glam::{Mat4, Quat, Vec3};
 
@@ -128,7 +130,10 @@ pub struct Moving {
 }
 
 /// Runs a source alone, and notes its movements. None when it cannot be run alone.
-type Note<'a> = Box<dyn FnMut(&Source) -> Result<Option<Moves>, String> + 'a>;
+type Note<'a> = Arc<dyn Fn(&Source) -> Result<Option<Moves>, String> + Send + Sync + 'a>;
+
+/// The movements that were noted, by key: a model that many place is run alone once.
+type MovesByKey = Arc<Mutex<HashMap<String, Option<Arc<Moves>>>>>;
 
 /// An output of a build, for whoever says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -179,6 +184,7 @@ pub struct Build {
 }
 
 /// An output that was made.
+#[derive(Clone, PartialEq)]
 struct Made {
     name: String,
     text: String,
@@ -198,6 +204,138 @@ struct Made {
     is_folded: bool,
     /// The script and the line it is from, for an error.
     from: String,
+    /// What it does not say as its model does, a sentence each, once it is in the build.
+    lost: Vec<String>,
+}
+
+/// What making a piece did to its build, in its order: what is done again to another one.
+#[derive(Clone)]
+enum Event {
+    Made(String, Arc<Made>),
+    /// A material, with its pictures and where it is said.
+    Kept(text::Material, Vec<Arc<Picture>>, String),
+    Lost(String),
+}
+
+/// What a model that is asked for adds to a build, with all that it places. It is made away from the
+/// others, and is added again as it is, to another build too, while nothing that it was made from
+/// changed: the build is then the one that adding the model would make, to the byte.
+pub struct Piece {
+    events: Vec<Event>,
+    /// The output of the model.
+    asked: String,
+}
+
+/// What some pieces hold, each once: an output that two models place, or a picture that two materials
+/// wear, is held by one of them for all.
+#[derive(Default)]
+pub struct Common {
+    outputs: HashMap<String, Vec<Arc<Made>>>,
+    pictures: HashMap<String, Vec<Arc<Picture>>>,
+}
+
+impl Common {
+    /// Notes what a piece holds, and has it hold what was noted before in its place.
+    pub fn take(&mut self, piece: &mut Piece) {
+        for event in &mut piece.events {
+            match event {
+                Event::Made(id, made) => one_of(self.outputs.entry(id.clone()).or_default(), made),
+                Event::Kept(_, pictures, _) => {
+                    for picture in pictures {
+                        let all = self.pictures.entry(picture.id.clone()).or_default();
+                        one_of(all, picture);
+                    }
+                }
+                Event::Lost(_) => {}
+            }
+        }
+    }
+
+    /// Notes what a piece that others hold already holds.
+    pub fn hold(&mut self, piece: &Piece) {
+        for event in &piece.events {
+            match event {
+                Event::Made(id, made) => {
+                    let all = self.outputs.entry(id.clone()).or_default();
+                    if !all.iter().any(|known| Arc::ptr_eq(known, made)) {
+                        all.push(Arc::clone(made));
+                    }
+                }
+                Event::Kept(_, pictures, _) => {
+                    for picture in pictures {
+                        let all = self.pictures.entry(picture.id.clone()).or_default();
+                        if !all.iter().any(|known| Arc::ptr_eq(known, picture)) {
+                            all.push(Arc::clone(picture));
+                        }
+                    }
+                }
+                Event::Lost(_) => {}
+            }
+        }
+    }
+
+    /// The bytes that are held.
+    pub fn bytes(&self) -> u64 {
+        let outputs = self.outputs.values().flatten();
+        let outputs = outputs.map(|made| made.text.len() + made.fbx.as_ref().map_or(0, Vec::len));
+        let pictures = self.pictures.values().flatten();
+        let pictures = pictures.map(|picture| picture.bytes.len());
+        outputs.chain(pictures).map(|bytes| bytes as u64).sum()
+    }
+}
+
+/// The files that a piece was made from, by what they hold: while each holds the same, the piece is the
+/// same. A date says nothing when a file is put back as it was, nor a size when it changes in place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeFrom(Vec<(PathBuf, Option<String>)>);
+
+impl MadeFrom {
+    /// Of these files, which were read after `began`. None when one of them changed since then: which of
+    /// the two was read is not known.
+    pub fn of<'p>(files: impl IntoIterator<Item = &'p PathBuf>, began: SystemTime) -> Option<Self> {
+        let mut all: Vec<(PathBuf, Option<String>)> = Vec::new();
+        for path in files {
+            if all.iter().any(|(known, _)| known == path) {
+                continue;
+            }
+            // One that is not there now holds nothing: it is made again once it comes.
+            let number = content::of_file(path).ok();
+            if is_changed_since(path, began) {
+                return None;
+            }
+            all.push((path.clone(), number));
+        }
+        Some(Self(all))
+    }
+
+    /// Whether each file holds what it held.
+    pub fn is_current(&self) -> bool {
+        let mut files = self.0.iter();
+        files.all(|(path, number)| content::of_file(path).ok() == *number)
+    }
+}
+
+/// Whether a file changed in any way, or was put in the place of another one, after `began`, or just
+/// before: the clock of the files may be late.
+fn is_changed_since(path: &Path, began: SystemTime) -> bool {
+    const LATE: Duration = Duration::from_millis(20);
+    let Ok(about) = fs::metadata(path) else {
+        return false;
+    };
+    let changed = Duration::new(
+        about.ctime().max(0) as u64,
+        about.ctime_nsec().max(0) as u32,
+    );
+    let began = began.duration_since(UNIX_EPOCH).unwrap_or_default();
+    changed + LATE >= began
+}
+
+/// Has `one` be the one of `all` that is the same, or adds it there.
+fn one_of<T: PartialEq>(all: &mut Vec<Arc<T>>, one: &mut Arc<T>) {
+    match all.iter().find(|known| **known == **one) {
+        Some(known) => *one = Arc::clone(known),
+        None => all.push(Arc::clone(one)),
+    }
 }
 
 /// The outputs of a project, as its models are given.
@@ -205,18 +343,20 @@ pub struct Building<'a> {
     /// The root of the project: the paths go from it.
     root: PathBuf,
     note: Note<'a>,
-    outputs: HashMap<String, Made>,
+    outputs: HashMap<String, Arc<Made>>,
     /// With where each is said.
     materials: BTreeMap<String, (text::Material, String)>,
-    pictures: BTreeMap<String, Picture>,
-    /// By key.
-    moves: HashMap<String, Option<Rc<Moves>>>,
+    pictures: BTreeMap<String, Arc<Picture>>,
+    /// Shared with the pieces that it makes.
+    moves: MovesByKey,
     asked: BTreeSet<String>,
     lost: Vec<String>,
     /// The same, to find one: there may be one for each output.
     said_lost: BTreeSet<String>,
     /// The bytes that its files may still take.
     left: u64,
+    /// What was done, while a piece is made.
+    events: Vec<Event>,
 }
 
 /// One model while it is cut.
@@ -250,24 +390,81 @@ impl<'a> Building<'a> {
     /// of it is a sentence, and stops the build.
     pub fn new(
         root: &Path,
-        note: impl FnMut(&Source) -> Result<Option<Moves>, String> + 'a,
+        note: impl Fn(&Source) -> Result<Option<Moves>, String> + Send + Sync + 'a,
     ) -> Self {
+        Self::with(root.to_owned(), Arc::new(note), MovesByKey::default())
+    }
+
+    fn with(root: PathBuf, note: Note<'a>, moves: MovesByKey) -> Self {
         Self {
-            root: root.to_owned(),
-            note: Box::new(note),
+            root,
+            note,
             outputs: HashMap::new(),
             materials: BTreeMap::new(),
             pictures: BTreeMap::new(),
-            moves: HashMap::new(),
+            moves,
             asked: BTreeSet::new(),
             lost: Vec::new(),
             said_lost: BTreeSet::new(),
             left: Limits::default().memory,
+            events: Vec::new(),
         }
     }
 
     /// Adds a model that is asked for, with all that it places.
     pub fn add(&mut self, ran: &Ran) -> Result<(), EngineError> {
+        let piece = self.piece(ran)?;
+        self.put(&piece)
+    }
+
+    /// What a model that is asked for adds, with all that it places, made away from what was added
+    /// already: pieces of several models may be made at once.
+    pub fn piece(&self, ran: &Ran) -> Result<Piece, EngineError> {
+        let (note, moves) = (Arc::clone(&self.note), Arc::clone(&self.moves));
+        let mut alone = Self::with(self.root.clone(), note, moves);
+        let asked = alone.cut_asked(ran)?;
+        Ok(Piece {
+            events: alone.events,
+            asked,
+        })
+    }
+
+    /// Adds a piece, as adding its model would.
+    pub fn put(&mut self, piece: &Piece) -> Result<(), EngineError> {
+        for event in &piece.events {
+            match event {
+                Event::Made(id, made) => self.put_output(id, made)?,
+                Event::Kept(material, pictures, place) => {
+                    self.hold(material.clone(), pictures, place.clone())?;
+                }
+                Event::Lost(what) => self.lose(what.clone()),
+            }
+        }
+        self.asked.insert(piece.asked.clone());
+        Ok(())
+    }
+
+    /// Adds an output that was made, unless one of its identity is there: the plain one is taken once
+    /// it is there.
+    fn put_output(&mut self, id: &str, made: &Arc<Made>) -> Result<(), EngineError> {
+        if let Some(known) = self.outputs.get(id) {
+            if known.number != made.number {
+                return Err(two_of(id, &known.from, &made.from));
+            }
+            if !known.is_folded || made.is_folded {
+                return Ok(());
+            }
+        }
+        self.take(made.text.len() + made.fbx.as_ref().map_or(0, Vec::len))?;
+        for what in &made.lost {
+            self.lose(what.clone());
+        }
+        self.outputs.insert(id.to_owned(), Arc::clone(made));
+        Ok(())
+    }
+
+    /// Cuts the model of a piece. Gives the identity of its output.
+    fn cut_asked(&mut self, ran: &Ran) -> Result<String, EngineError> {
         let mut left = MOST_NAMES;
         let identities = ran.made_of.identities(ran.model, &mut left);
         let identities = identities.ok_or_else(|| {
@@ -288,12 +485,14 @@ impl<'a> Building<'a> {
         let id = self.output(&mut cutting, 0)?;
         let place = ran.model.parts[0].local;
         if !place.abs_diff_eq(Mat4::IDENTITY, ROUNDING) {
-            self.lose(format!(
+            let what = format!(
                 "{id}: its script moves or turns its root, and the root of an output is at the origin. That is left out: hold what is moved in a part"
-            ));
+            );
+            self.events.push(Event::Lost(what.clone()));
+            self.lose(what);
         }
-        self.asked.insert(id);
-        Ok(())
+        self.asked.insert(id.clone());
+        Ok(id)
     }
 
     /// Makes the output of a part that `:make` gave, and those that it places. Gives its identity.
@@ -402,10 +601,8 @@ impl<'a> Building<'a> {
         } else {
             None
         };
-        self.take(text.len() + fbx.as_ref().map_or(0, Vec::len))?;
-        for what in shown.lost {
-            self.lose(format!("{id}: {what}"));
-        }
+        let lost = shown.lost.iter().map(|what| format!("{id}: {what}"));
+        let lost = lost.collect();
         // An assembly may place thousands of them.
         let mut places: Vec<String> = Vec::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -431,8 +628,11 @@ impl<'a> Building<'a> {
             is_symmetric,
             is_folded,
             from,
+            lost,
         };
-        self.outputs.insert(id.clone(), made);
+        let made = Arc::new(made);
+        self.events.push(Event::Made(id.clone(), Arc::clone(&made)));
+        self.put_output(&id, &made)?;
         if let Some(number) = number {
             cutting.known.insert(number, id.clone());
         }
@@ -664,6 +864,19 @@ impl<'a> Building<'a> {
         pictures: Vec<Picture>,
         place: String,
     ) -> Result<(), EngineError> {
+        let pictures: Vec<Arc<Picture>> = pictures.into_iter().map(Arc::new).collect();
+        let event = Event::Kept(material.clone(), pictures.clone(), place.clone());
+        self.events.push(event);
+        self.hold(material, &pictures, place)
+    }
+
+    /// The same, of a material that was noted for a piece.
+    fn hold(
+        &mut self,
+        material: text::Material,
+        pictures: &[Arc<Picture>],
+        place: String,
+    ) -> Result<(), EngineError> {
         let mut is_same = true;
         for picture in pictures {
             match self.pictures.get(&picture.id) {
@@ -676,7 +889,8 @@ impl<'a> Building<'a> {
                 Some(known) => is_same &= known.bytes == picture.bytes,
                 None => {
                     self.take(picture.bytes.len())?;
-                    self.pictures.insert(picture.id.clone(), picture);
+                    self.pictures
+                        .insert(picture.id.clone(), Arc::clone(picture));
                 }
             }
         }
@@ -726,12 +940,18 @@ impl<'a> Building<'a> {
         if source.motions == 0 {
             return Ok(nothing);
         }
-        let moves = match self.moves.get(key) {
-            Some(known) => known.clone(),
+        let known = (self.moves.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key)
+            .cloned();
+        let moves = match known {
+            Some(known) => known,
             None => {
+                // Two pieces that are made at once may both run it: it gives the same.
                 let noted = (self.note)(source).map_err(EngineError::Movement)?;
-                let noted = noted.map(Rc::new);
-                self.moves.insert(key.to_owned(), noted.clone());
+                let noted = noted.map(Arc::new);
+                let mut known = self.moves.lock().unwrap_or_else(PoisonError::into_inner);
+                known.insert(key.to_owned(), noted.clone());
                 noted
             }
         };
@@ -862,6 +1082,8 @@ impl<'a> Building<'a> {
             let Some(made) = self.outputs.remove(&id) else {
                 continue;
             };
+            // A piece that is kept holds it too.
+            let made = Arc::try_unwrap(made).unwrap_or_else(|made| (*made).clone());
             let mut number = content::Number::default();
             number.add(made.text.as_bytes());
             number.add(made.fbx.as_deref().unwrap_or_default());
@@ -902,6 +1124,7 @@ impl<'a> Building<'a> {
         let mut one_for: HashMap<String, String> = HashMap::new();
         let mut picture_lines = Vec::new();
         for (id, picture) in std::mem::take(&mut self.pictures) {
+            let picture = Arc::try_unwrap(picture).unwrap_or_else(|picture| (*picture).clone());
             let mut number = content::Number::default();
             number.add(&picture.bytes);
             let content = number.digits();

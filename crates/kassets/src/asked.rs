@@ -297,6 +297,16 @@ impl Asked<'_> {
 
     /// The same for the script that `model` names, when it is known already.
     pub fn open_script(&self, script: &Script) -> Result<Opened, Failure> {
+        let (opened, unmet) = self.open_script_unsaid(script)?;
+        for unmet in &unmet {
+            self.warn(unmet);
+        }
+        Ok(opened)
+    }
+
+    /// The same, with what a variant says and the script does not take, which is not said yet: see
+    /// [`Self::warn`].
+    pub fn open_script_unsaid(&self, script: &Script) -> Result<(Opened, Vec<String>), Failure> {
         self.making.check(self.model)?;
         let (folder, real) = (script.folder().clone(), script.path().to_owned());
         let (variant, mut changes) = self.changes(&folder, &real)?;
@@ -312,12 +322,10 @@ impl Asked<'_> {
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;
         let run_with = Some(asked);
-        for unmet in &made.unmet {
-            self.warn(&unmet.to_string());
-        }
+        let unmet = made.unmet.iter().map(ToString::to_string).collect();
         let places = Places::of(&made.reading.model);
         let known = script.known(&mut Sleeping::default(), &places, &changes);
-        Ok(Opened {
+        let opened = Opened {
             folder,
             real,
             reading: made.reading,
@@ -340,7 +348,8 @@ impl Asked<'_> {
             clips: made.clips,
             run_with,
             signs: made.signs,
-        })
+        };
+        Ok((opened, unmet))
     }
 
     /// Of the variant, of the trial, or of the trial of the variant.
