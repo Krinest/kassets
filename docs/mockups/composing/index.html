@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassets mockup: a scene is composed by hand</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;background:#3b3f46;color:#f2f3f5;font:13px/1.5 Geist,system-ui,sans-serif;font-feature-settings:"tnum";overflow:hidden}
+button,input{font:inherit;color:inherit}
+/* ---- outside of the window: the switch of the mockup, and what is decided */
+.mock{flex:none;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding:8px 14px;background:#2c2f35;font-size:12px}
+.mock div{display:flex;flex-wrap:wrap;gap:2px;align-items:center}
+.mock button{border:0;background:none;padding:3px 8px;border-radius:5px;cursor:pointer;color:#d3d6db}
+.mock button:hover{background:#41454d}.mock button[aria-pressed=true]{background:#f2f3f5;color:#17181a}
+.mock button:focus-visible,.said summary:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.said{flex:none;background:#2c2f35;border-top:1px solid #41454d;padding:6px 18px 8px;font-size:12px;color:#d3d6db}
+.said summary{cursor:pointer}.said ol{padding:4px 0 0 20px}.said code,.same code{font:11.5px "Geist Mono",ui-monospace,monospace;color:#fff}
+.same{flex:none;padding:5px 18px;background:#2c2f35;border-top:1px solid #41454d;font-size:12px;color:#a9aeb7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stage{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;padding:14px}
+/* ---- the window: every colour is a token of the kit */
+.win{--bg:#141414;--rail:#101010;--side:#121212;--card:#1b1b1b;--line:#262626;--line2:#303030;--hover:#212121;--sel:#262626;--text:#ececec;--mute:#a3a3a3;--faint:#8a8a8a;--acc:#ececec;--on-acc:#111;--field:#121212;--field-line:#2a2a2a;--focus-line:#3a3a3a;--wait:#f5a524;--fail:#f87171;--shadow:#000;
+--ease:cubic-bezier(.215,.61,.355,1);--panel:280ms;--hov:140ms;
+position:relative;width:1280px;height:800px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font-size:13.5px;box-shadow:0 12px 40px #0005;user-select:none}
+.win.small{width:1100px;height:700px}
+.win[data-theme=light]{--bg:#fbfbfa;--rail:#f2f2f1;--side:#f5f5f4;--card:#f4f4f3;--line:#e2e2e0;--line2:#d4d4d2;--hover:#ededec;--sel:#e5e5e3;--text:#171717;--mute:#4f4f4e;--faint:#636362;--acc:#1c1c1c;--on-acc:#fafafa;--field:#fdfdfd;--field-line:#dadad8;--focus-line:#b8b8b6;--wait:#8f5200;--fail:#b3261e;--shadow:#0000004d}
+.win :focus{outline:none}.win :focus-visible{outline:2px solid var(--text);outline-offset:1px}
+.pic canvas:focus-visible{outline-offset:-3px}
+svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:11.5px}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--text);opacity:0;transform:scale(.4);transition:opacity var(--hov),transform var(--hov) var(--ease),background var(--hov)}.dot.on{opacity:1;transform:none}.dot.wrong{background:var(--wait)}
+.tabs{flex:none;display:flex;height:40px;padding:0 8px;background:var(--rail);border-bottom:1px solid var(--line)}
+.tabs span{display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:2px solid transparent;color:var(--faint);font-size:12.5px}.tabs .here{color:var(--text);border-color:var(--acc)}.tabs .dot{padding:0;border:0}
+.who{flex:none;display:flex;align-items:center;gap:8px;height:46px;padding:0 10px 0 16px;border-bottom:1px solid var(--line)}
+.who>div{flex:1;min-width:0;line-height:17px}.who b{font-weight:600}.who .mono{display:block;color:var(--faint);font-size:11px}
+.btn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--line2);background:transparent;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background var(--hov),opacity var(--hov)}
+.btn:hover{background:var(--hover)}.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.icon{flex:none;width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer;transition:background var(--hov),color var(--hov),opacity var(--hov)}
+.icon:hover{background:var(--hover);color:var(--text)}.icon:disabled{opacity:.35;cursor:default;background:none;color:var(--mute)}
+.two{flex:1;min-height:0;display:flex}
+.list,.rest,.text{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+/* the picture: its colours never change with the theme */
+.pic{position:relative;flex:1;min-width:0;overflow:hidden;background:#b0b2b5}
+.pic canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.pic.placing canvas.on{cursor:move}.pic.holds canvas{cursor:grabbing}.pic.puts canvas{cursor:copy}
+.pic svg.over{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.over .edge{fill:none;stroke:#fff;stroke-width:1.5}.over .guide{stroke:#fff;stroke-width:1;stroke-dasharray:4 3}.over .sweep{fill:#f5a52433;stroke:#8f5200;stroke-width:1}
+.over .ring{fill:none;stroke:#fff;stroke-width:2;opacity:.75}.over .grip{fill:#fff;stroke:#17181a;stroke-width:1.5;pointer-events:auto;cursor:grab}
+.over text{font:11px "Geist Mono",ui-monospace,monospace;fill:#17181a;paint-order:stroke;stroke:#ffffffd0;stroke-width:3px}
+.bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:2px;padding:4px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px #0004}
+.bar button{display:flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--mute);font-size:12.5px;cursor:pointer;white-space:nowrap;transition:background var(--hov),color var(--hov)}
+.bar button:hover{background:var(--hover);color:var(--text)}.bar button[aria-pressed=true],.bar button[aria-expanded=true]{background:var(--acc);color:var(--on-acc)}
+.bar i{width:1px;height:18px;margin:0 3px;background:var(--line2)}
+.bar .only{display:flex;overflow:hidden;max-width:0;opacity:0;visibility:hidden;transition:max-width var(--panel) var(--ease),opacity var(--hov),visibility 0s var(--panel)}.placing .bar .only{max-width:260px;opacity:1;visibility:visible;transition-delay:0s}
+.over-pic{position:absolute;left:50%;top:14px;width:min(560px,calc(100% - 28px));display:flex;align-items:flex-start;gap:10px;padding:8px 10px 8px 13px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px #0004;font-size:13px;opacity:0;visibility:hidden;transform:translate(-50%,-6px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.over-pic.on{opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s}
+.over-pic svg.i{margin-top:6px;color:var(--wait)}.over-pic div{flex:1;min-width:0}.over-pic b{display:block;font-weight:500;padding-top:4px}.over-pic p{color:var(--mute);font-size:12.5px;user-select:text}
+.list-put{position:absolute;left:50%;bottom:58px;width:236px;padding:4px;transform:translate(-50%,6px);background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 12px 30px #0006;opacity:0;visibility:hidden;transition:opacity var(--hov),transform var(--hov) var(--ease),visibility 0s var(--hov)}
+.list-put.on{opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s}
+.list-put button{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 10px;border:0;border-radius:6px;background:none;text-align:left;font-size:12.5px;cursor:pointer}.list-put button:hover,.list-put button:focus-visible{background:var(--hover)}.list-put .mono{margin-left:auto;color:var(--faint)}
+/* the panel */
+.panel{flex:none;width:300px;display:flex;flex-direction:column;min-height:0;background:var(--side);border-left:1px solid var(--line);transition:width var(--panel) var(--ease)}
+.panel.script{width:42%}
+.sides{flex:none;display:flex;gap:2px;height:38px;padding:5px 10px;border-bottom:1px solid var(--line)}
+.sides button{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--mute);font-size:12.5px;cursor:pointer}.sides [aria-selected=true]{background:var(--sel);color:var(--text)}
+.body{flex:1;min-height:0;display:flex;flex-direction:column}
+.list{flex:none;height:38%;overflow:auto;padding:5px 6px;border-bottom:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:6px;width:100%;height:28px;padding:0 8px;border:0;border-radius:6px;background:none;text-align:left;font-size:12.5px;cursor:pointer;transition:background var(--hov)}
+.row:hover{background:var(--hover)}.row[aria-selected=true]{background:var(--sel)}.row svg.i{width:13px;height:13px;color:var(--faint)}.row .src{color:var(--faint);font-size:11.5px;margin-left:auto}.row.away{color:var(--faint);text-decoration:line-through}
+.what{flex:none;padding:9px 14px 8px;border-bottom:1px solid var(--line)}.what h2{font-size:13.5px;font-weight:600;line-height:20px}.what div{color:var(--faint);font-size:12px;line-height:17px}
+.rest{flex:1;min-height:0;overflow:auto;padding-bottom:10px}
+.sec h3{display:flex;align-items:center;gap:8px;height:36px;padding:0 8px 0 14px;font-size:12.5px;font-weight:600}.sec h3 .dot{margin-right:auto}.sec+.sec{border-top:1px solid var(--line)}
+.sec .icon{opacity:0;visibility:hidden}.sec .icon.on{opacity:1;visibility:visible}
+.note{margin:0 14px 6px;font-size:11.5px;line-height:16px;color:var(--mute)}
+.xyz{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0 14px 8px}
+.xyz label{display:flex;align-items:center;height:28px;padding:0 8px;border:1px solid var(--field-line);border-radius:7px;background:var(--field);color:var(--faint);font-size:12px}.xyz label:focus-within{border-color:var(--focus-line)}
+.xyz input{flex:1;width:0;min-width:0;border:0;background:none;text-align:right;color:var(--text);user-select:text}
+.acts{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+.foot{flex:none;display:flex;align-items:center;gap:2px;height:46px;padding:0 9px;background:var(--rail);border-top:1px solid var(--line)}
+.unsaved{flex:1;min-width:0;margin-left:4px;font-size:12px;line-height:14px;opacity:0;transition:opacity var(--hov)}.unsaved.on{opacity:1}.unsaved small{display:block;font-size:11px;color:var(--mute)}
+.foot .btn{margin-left:4px;opacity:0;visibility:hidden}.foot.on .btn{opacity:1;visibility:visible}
+.files{flex:none;display:flex;gap:2px;height:34px;padding:4px 8px;border-bottom:1px solid var(--line)}
+.files button{display:flex;align-items:center;gap:6px;height:26px;padding:0 9px;border:0;border-radius:6px;background:none;color:var(--mute);font-size:12px;cursor:pointer}.files [aria-selected=true]{background:var(--sel);color:var(--text)}
+.text{flex:1;min-height:0;overflow:auto;padding:8px 0;background:var(--field);font:12px/19px "Geist Mono",ui-monospace,monospace;tab-size:3;user-select:text}
+.text div{display:flex;white-space:pre;padding-right:12px;width:max-content;min-width:100%}.text div::before{content:attr(data-n);flex:none;width:40px;padding-right:12px;text-align:right;color:var(--faint);user-select:none}
+.text .lit{background:var(--sel)}.text .new{animation:lit 1.2s var(--ease)}@keyframes lit{from{background:var(--focus-line)}}
+.only-read{flex:none;padding:5px 14px;border-top:1px solid var(--line);color:var(--mute);font-size:11.5px}
+.toast{position:absolute;left:16px;bottom:16px;z-index:11;width:310px;display:flex;align-items:center;gap:10px;padding:10px 8px 10px 13px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.toast.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}.toast div{flex:1}.toast b{display:block;font-weight:500;font-size:13px}.toast span{display:block;color:var(--mute);font-size:12px;line-height:17px}
+@media (prefers-reduced-motion:reduce){.win *,.win *::before,.win *::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="mock"><div id="states"></div><div id="themes"></div><div id="sizes"></div></div>
+<details class="said"><summary>What is decided, and what to try</summary>
+<ol>
+<li>Drag <code>crate_7</code>: it is one of twelve that a loop places. The loop is not touched, and <code>yard.placed.toml</code> has one table more. Hold Alt, and it lines up with nothing.</li>
+<li>Drag it over another crate: it stands on it. Move the one below: both go. Push it in the shed: it is said, and it stays.</li>
+<li>Out of <code>Place</code> (G), a drag turns the camera, on a crate too.</li>
+<li>Nothing is written before <code>Save</code>. A gesture is one step of Ctrl Z. <code>Give up</code> gives the places as they were saved.</li>
+<li>No script runs while a piece moves, nor when it is let go: only places change.</li>
+</ol></details>
+<div class="same">The same by the command line: <code id="same"></code></div>
+<div class="stage"><div class="win" id="win" data-theme="dark"></div></div>
+<script>
+'use strict';
+const I={
+ sign:'<path d="m5.500 8.500 3.500 3.500-3.500 3.500L2 12zM12 2l3.500 3.500L12 9 8.500 5.500zM18.500 8.500 22 12l-3.500 3.500L15 12zM12 15l3.500 3.500L12 22l-3.500-3.500z"/>',
+ back:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.500a5.500 5.500 0 0 1 0 11H11"/>',
+ again:'<path d="m15 14 5-5-5-5"/><path d="M20 9H9.500a5.500 5.500 0 0 0 0 11H13"/>',
+ move:'<path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ warn:'<path d="m21.700 18-8-14a2 2 0 0 0-3.500 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.700-3M12 9v4M12 17h.010"/>'};
+const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+const copyOf=o=>JSON.parse(JSON.stringify(o)),isSame=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)];
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const RAD=Math.PI/180,mm=v=>Math.round(v*1000)/1000,num=v=>String(mm(v)===0?0:mm(v));
+const far=v=>v<1?`${Math.round(v*1000)} mm`:`${v.toFixed(2)} m`;
+
+/* ---- the models of the project. A box is [middle, sides, colour, turn around X]; `solid` is what is met,
+   [middle x, z, half sides, from, to], and `lid` says that something can stand on it */
+const crate=()=>{const w='#c39a66',d='#a67f4f',all=[[[0,.4,0],[.76,.76,.76],w]];
+ for(const y of[.05,.75])for(const z of[-.38,.38])all.push([[0,y,z],[.8,.1,.04],d]);
+ for(const y of[.05,.75])for(const x of[-.38,.38])all.push([[x,y,0],[.04,.1,.8],d]);
+ for(const x of[-.37,.37])for(const z of[-.37,.37])all.push([[x,.4,z],[.06,.8,.06],d]);return all};
+const fence=()=>{const all=[[[-1,.7,0],[.1,1.4,.1],'#6d5f50'],[[0,.4,0],[2,.08,.05],'#6d5f50'],[[0,1.1,0],[2,.08,.05],'#6d5f50']];
+ for(let i=0;i<8;i++)all.push([[-.82+i*.235,.72,.04],[.15,1.2,.025],'#8a7a66']);return all};
+const KIND={
+ crate:{boxes:crate(),solid:[[0,0,.4,.4,0,.8]],lid:true},
+ bench:{boxes:[[[0,.44,0],[1.5,.06,.4],'#a88a66'],[[-.6,.21,0],[.08,.42,.36],'#4a4038'],[[.6,.21,0],[.08,.42,.36],'#4a4038']],solid:[[0,0,.75,.2,0,.47]],lid:true},
+ barrel:{boxes:[0,30,60].map(t=>[[0,.45,0],[.56,.9,.16],'#7a5a45',0,t]).concat([90,120,150].map(t=>[[0,.45,0],[.56,.9,.16],'#6d503d',0,t])),solid:[[0,0,.27,.27,0,.9]],lid:true},
+ lamp:{boxes:[[[0,.05,0],[.4,.1,.4],'#4a5058'],[[0,1.5,0],[.08,3,.08],'#3b4046'],[[0,2.98,.25],[.06,.06,.5],'#3b4046'],[[0,2.9,.5],[.26,.12,.26],'#ffd992']],solid:[[0,0,.2,.2,0,3]]},
+ shed:{boxes:[[[0,1,0],[4,2,3],'#9a8f80'],[[0,2.1,0],[3.99,.2,2.4],'#9a8f80'],[[0,2.3,0],[3.98,.2,1.5],'#9a8f80'],[[0,2.42,.86],[4.3,.08,1.98],'#6b4b41',25],[[0,2.42,-.86],[4.3,.08,1.98],'#6b4b41',-25],[[0,2.5,0],[3.97,.2,.6],'#9a8f80'],[[.8,.95,1.51],[.9,1.9,.04],'#6d5f50'],[[-1,1.3,1.51],[.8,.7,.04],'#59646e']],solid:[[0,0,2,1.5,0,2.2]]},
+ fence:{boxes:fence(),solid:[[0,0,1.02,.05,0,1.4]]},
+ gate:{boxes:[[[0,.85,-1.5],[.14,1.7,.14],'#4a5058'],[[0,.85,1.5],[.14,1.7,.14],'#4a5058']],solid:[[0,-1.5,.07,.07,0,1.7],[0,1.5,.07,.07,0,1.7]]}};
+const LEAF=[[[0,.25,1.42],[.06,.06,2.8],'#7d8894'],[[0,1.45,1.42],[.06,.06,2.8],'#7d8894'],...Array.from({length:9},(_,i)=>[[0,.85,.08+i*.335],[.04,1.2,.04],'#7d8894'])];
+const LONG=2.82,SECONDS=1.5;
+
+/* ---- the invented yard: what its script gives, and its text */
+const text=()=>`--!strict
+-- yard.kasset: a yard, its fence, its shed, and crates.
+local crate = require("./crate.kasset")
+local fence = require("./fence.kasset")
+local gate = require("./gate.kasset")
+local lamp = require("./lamp.kasset")
+local shed = require("./shed.kasset")
+local stone = ka.material("stone", { tint = "#8f8b84" })
+local GAP = ${s.gap.toFixed(1)}
+
+return ka.model({
+	version = 1,${s.asks?'\n	placed = "./yard.placed.toml",':''}
+	settings = { ka.whole("crates", 12, { min = 0, max = 40 }) },
+	make = function(s)
+		local one, panel = crate:make(), fence:make()
+		local slab = ka.box(18, 0.1, 13):move(0.5, -0.05, 0):paint(stone)
+		local things = {
+			ka.part("slab", { slab }),
+			shed:make():move(-5.2, 0, -3):named("shed"),
+			gate:make():move(8.5, 0, 0):named("gate"),
+			lamp:make():move(5.8, 0, -4):named("lamp"),
+		}
+		for i = 1, s.crates do
+			local row, rank = (i - 1) // 6, (i - 1) % 6
+			table.insert(things, one:move(rank * GAP - 1.5, 0, row * GAP):named("crate_" .. i))
+		end
+		for i = 1, 8 do
+			table.insert(things, panel:move(2 * i - 8.4, 0, -5.8):named("fence_" .. i))
+		end
+		return ka.part("yard", things)
+	end,
+})`.split('\n');
+function made(){
+ const all={shed:['shed',-5.2,-3],gate:['gate',8.5,0],lamp:['lamp',5.8,-4]};
+ for(let i=0;i<12;i++)all['crate_'+(i+1)]=['crate',i%6*s.gap-1.5,Math.floor(i/6)*s.gap];
+ for(let i=1;i<9;i++)all['fence_'+i]=['fence',2*i-8.4,-5.8];
+ return Object.fromEntries(Object.entries(all).map(([k,[kind,x,z]])=>[k,{kind,x:mm(x),y:0,z:mm(z),turn:0}]))}
+const wordsOf=k=>k.startsWith('crate_')?'named("crate_"':k.startsWith('fence_')?'named("fence_"':`named("${k}")`;
+const lineOf=k=>text().findIndex(l=>l.includes(wordsOf(k)))+1;
+
+/* ---- what a hand placed, over what the script gives. By key: { at, turn, was, gone, model, meant } */
+let s,theme='dark',size='wide',state='loop';
+const fresh=()=>({hand:{},saved:{},asks:true,asked:true,gap:1.2,sel:'',side:'parts',file:'placed',mode:true,done:[],undone:[],held:null,put:null,puts:false,guides:[],plays:0});
+function pieces(){
+ const all=made();
+ for(const[k,h]of Object.entries(s.hand)){
+  if(h.gone){delete all[k];continue}
+  const from=all[k]||(h.model?{kind:h.model,turn:0}:null);if(!from)continue;
+  all[k]={kind:from.kind,x:h.at[0],y:h.at[1],z:h.at[2],turn:h.turn||0,isHand:true}}
+ return all}
+function setPlace(k,p){
+ const first=made()[k],h=s.hand[k]||{};
+ const next={...h,at:[mm(p.x),mm(p.y),mm(p.z)]};
+ const turn=Math.round(((p.turn%360)+360)%360*10)/10;if(turn)next.turn=turn;else delete next.turn;
+ if(first){next.was=h.was||[first.x,first.y,first.z];
+  if(isSame(next.at,[first.x,first.y,first.z])&&!turn){delete s.hand[k];return}}
+ s.hand[k]=next}
+const CHANCE='abcdefghjkmnpqrstuvwxyz23456789';
+function newKey(kind){let k;do k=kind+'_'+Array.from({length:4},()=>CHANCE[Math.floor(Math.random()*CHANCE.length)]).join('');while(s.hand[k]);return k}
+function toml(hand){
+ const out=['version = 1'];
+ for(const k of Object.keys(hand).sort()){const h=hand[k];out.push('','[[placed]]',`key = "yard/${k}"`);
+  if(h.gone){out.push('gone = true');continue}
+  if(h.model)out.push(`model = "./${h.model}.kasset"`);
+  out.push(`at = [${h.at.map(num).join(', ')}]`);if(h.turn)out.push(`turn = ${h.turn}`);
+  if(h.was)out.push(`was = [${h.was.map(num).join(', ')}]`);
+  if(h.meant)out.push(`meant = [${h.meant.map(m=>m==='air'?'"air"':`"yard/${m}"`).join(', ')}]`)}
+ return out}
+const isUnsaved=()=>!isSame(s.hand,s.saved)||s.asks!==s.asked;
+function changed(){return [...new Set([...Object.keys(s.hand),...Object.keys(s.saved)])].filter(k=>!isSame(s.hand[k],s.saved[k]))}
+const snap=()=>copyOf({hand:s.hand,asks:s.asks});
+function step(doing){const was=snap();doing();if(Object.keys(s.hand).length)s.asks=true;if(!isSame(was,snap())){s.done.push(was);s.undone=[]}sync()}
+function travel(from,to){if(!from.length)return;to.push(snap());Object.assign(s,copyOf(from.pop()));if(s.sel&&!pieces()[s.sel]&&!s.hand[s.sel])s.sel='';side();sync()}
+
+/* ---- what a place meets. A solid is a box that is turned around the vertical */
+const turned=(x,z,t)=>[x*Math.cos(t*RAD)+z*Math.sin(t*RAD),-x*Math.sin(t*RAD)+z*Math.cos(t*RAD)];
+function solids(p){return KIND[p.kind].solid.map(([x,z,w,d,y0,y1])=>{const[a,b]=turned(x,z,p.turn);return{x:p.x+a,z:p.z+b,w,d,t:p.turn,y0:p.y+y0,y1:p.y+y1}})}
+function axes(b){return[turned(1,0,b.t),turned(0,1,b.t)]}
+const reach=(b,[x,z])=>{const[u,v]=axes(b);return b.w*Math.abs(u[0]*x+u[1]*z)+b.d*Math.abs(v[0]*x+v[1]*z)};
+function deep(a,b){
+ let least=Math.min(a.y1,b.y1)-Math.max(a.y0,b.y0);
+ for(const n of[...axes(a),...axes(b)])least=Math.min(least,reach(a,n)+reach(b,n)-Math.abs((a.x-b.x)*n[0]+(a.z-b.z)*n[1]));
+ return least}
+const holds=(b,x,z)=>{const[u,v]=axes(b),dx=x-b.x,dz=z-b.z;return Math.abs(dx*u[0]+dz*u[1])<=b.w&&Math.abs(dx*v[0]+dz*v[1])<=b.d};
+/* how high something rests there: the lid under its middle, or the slab */
+function restsAt(x,z,all,but){let high=0;for(const[k,p]of Object.entries(all)){if(but.includes(k)||!KIND[p.kind].lid)continue;const b=solids(p)[0];if(holds(b,x,z))high=Math.max(high,b.y1)}return mm(high)}
+function carried(k,all){const b=solids(all[k])[0],out=[];if(!KIND[all[k].kind].lid)return out;
+ for(const[q,p]of Object.entries(all))if(q!==k&&Math.abs(p.y-b.y1)<.005&&holds(b,p.x,p.z))out.push(q,...carried(q,all));return[...new Set(out)]}
+const leafAt=(g,a)=>{const[hx,hz]=turned(0,-1.5,g.turn),t=g.turn-a,[x,z]=turned(0,LONG/2,t);return{x:g.x+hx+x,z:g.z+hz+z,w:.03,d:LONG/2,t,y0:g.y+.2,y1:g.y+1.5}};
+function findings(all=pieces()){
+ const out=[],first=made();
+ for(const[k,p]of Object.entries(all)){
+  if(!p.isHand)continue;const own=solids(p),h=s.hand[k],isMeant=q=>h.meant&&h.meant.includes(q);
+  for(const[q,other]of Object.entries(all)){
+   if(q===k||isMeant(q)||(other.isHand&&q<k))continue;
+   let most=0;for(const a of own)for(const b of solids(other))most=Math.max(most,deep(a,b));
+   if(most>.005)out.push({k,q,isDeep:true,what:`${k} goes through ${q} by ${far(most)}`,how:'It stays where it was put.'})}
+  if(all.gate&&k!=='gate'&&!isMeant('gate'))for(let a=0;a<=90;a+=3)if(own.some(b=>deep(b,leafAt(all.gate,a))>.005)){out.push({k,q:'gate',isGate:true,what:`${k} is in the way of gate, from ${(a/90*SECONDS).toFixed(1)} s of open`,how:'The movement is the one that gate.kasset declares.'});break}
+  const under=restsAt(p.x,p.z,all,[k]);
+  if(p.kind!=='gate'&&p.y-under>.005&&!isMeant('air'))out.push({k,q:'air',what:`${k} touches nothing: ${far(p.y-under)} over ${under?'what is under it':'slab'}`,how:'Drag it, and it rests on what is under it.',isAir:true});
+  const f=first[k];
+  if(f&&h.was&&!isSame(h.was,[f.x,f.y,f.z]))out.push({k,isMoved:true,what:`yard.kasset moved ${k} since`,how:'It stays where it was put by hand.'})}
+ return out}
+
+/* ---- the picture: WebGL, as shapes that go through each other have to be seen so */
+let gl,prog,loc,mesh={},cam,shown={},canvas;
+const hex=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255);
+function build(boxes){
+ const out=[];
+ for(const[m,z,c,tx=0,ty=0]of boxes){const col=hex(c),cx=Math.cos(tx*RAD),sx=Math.sin(tx*RAD),cy=Math.cos(ty*RAD),sy=Math.sin(ty*RAD);
+  const spin=([x,y,w])=>{const y1=y*cx-w*sx,z1=y*sx+w*cx;return[x*cy+z1*sy,y1,-x*sy+z1*cy]};
+  for(let a=0;a<3;a++)for(const d of[-1,1]){const n=[0,0,0];n[a]=d;const u=(a+1)%3,v=(a+2)%3,q=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>{const p=[0,0,0];p[a]=d*z[a]/2;p[u]=i*z[u]/2;p[v]=j*z[v]/2;const r=spin(p);return[r[0]+m[0],r[1]+m[1],r[2]+m[2]]});
+   for(const i of[0,1,2,0,2,3])out.push(...q[i],...spin(n),...col)}}
+ const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.STATIC_DRAW);return{b,n:out.length/9}}
+function start(){
+ canvas=$('#pic canvas');gl=canvas.getContext('webgl',{antialias:true,stencil:true});mesh={};
+ if(!gl){$('#pic').insertAdjacentHTML('beforeend','<p style="position:absolute;inset:0;display:grid;place-items:center;color:#17181a">This browser has no WebGL: the yard cannot be drawn.</p>');return}
+ const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o));gl.attachShader(prog,o)};
+ prog=gl.createProgram();
+ sh(gl.VERTEX_SHADER,`attribute vec3 p,n,c;uniform mat4 view;uniform vec4 at;uniform float grow,flat_;varying vec3 vn,vc;
+ void main(){float k=cos(at.w),l=sin(at.w);vec3 q=p*grow;q=vec3(q.x*k+q.z*l,q.y,-q.x*l+q.z*k)+at.xyz;vn=vec3(n.x*k+n.z*l,n.y,-n.x*l+n.z*k);
+ if(flat_>.5)q=vec3(q.x+q.y*.45,.004,q.z+q.y*.3);vc=c;gl_Position=view*vec4(q,1.);}`);
+ sh(gl.FRAGMENT_SHADER,`precision highp float;varying vec3 vn,vc;uniform vec4 tint;uniform float flat_;
+ void main(){if(flat_>.5){gl_FragColor=vec4(.06,.07,.08,.3);return;}vec3 n=normalize(vn);float d=max(dot(n,normalize(vec3(-.5,1.,.55))),0.);
+ gl_FragColor=vec4(mix(vc*(.5+.14*n.y+.5*d),tint.rgb,tint.a),1.);}`);
+ gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));gl.useProgram(prog);
+ loc=Object.fromEntries(['view','at','grow','flat_','tint'].map(n=>[n,gl.getUniformLocation(prog,n)]));
+ for(const[k,v]of Object.entries(KIND))mesh[k]=build(v.boxes);
+ mesh.leaf=build(LEAF);mesh.slab=build([[[.5,-.05,0],[18,.1,13],'#a19d95']]);
+ gl.enable(gl.DEPTH_TEST);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)}
+const THREE={target:[1.2,.4,-.6],yaw:28,pitch:32,far:21},TOP={target:[.5,0,-.2],yaw:0,pitch:89.9,far:25};
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+/* further when the panel leaves less room */
+const off=()=>cam.far*Math.max(1,1.3*canvas.clientHeight/canvas.clientWidth);
+function eyes(){const y=cam.yaw*RAD,p=cam.pitch*RAD,back=[Math.sin(y)*Math.cos(p),Math.sin(p),Math.cos(y)*Math.cos(p)],right=[Math.cos(y),0,-Math.sin(y)];
+ const up=[back[1]*right[2]-back[2]*right[1],back[2]*right[0]-back[0]*right[2],back[0]*right[1]-back[1]*right[0]];
+ return{right,up,back,eye:cam.target.map((t,i)=>t+back[i]*off())}}
+const HIGH=Math.tan(16*RAD);
+function matrix(){const{right:r,up:u,back:b,eye:e}=eyes(),w=canvas.clientWidth/canvas.clientHeight,n=.1,f=200,x=1/(HIGH*w),y=1/HIGH,A=-(f+n)/(f-n),B=-2*f*n/(f-n),er=dot(r,e),eu=dot(u,e),eb=dot(b,e);
+ return new Float32Array([x*r[0],y*u[0],A*b[0],-b[0],x*r[1],y*u[1],A*b[1],-b[1],x*r[2],y*u[2],A*b[2],-b[2],-x*er,-y*eu,-A*eb+B,eb])}
+function onScreen(p){const m=matrix(),v=i=>m[i]*p[0]+m[i+4]*p[1]+m[i+8]*p[2]+m[i+12],w=v(3);return[(v(0)/w+1)/2*canvas.clientWidth,(1-v(1)/w)/2*canvas.clientHeight]}
+function ray(x,y){const{right,up,back,eye}=eyes(),a=(x/canvas.clientWidth*2-1)*HIGH*canvas.clientWidth/canvas.clientHeight,b=(1-y/canvas.clientHeight*2)*HIGH;return{eye,way:[0,1,2].map(i=>right[i]*a+up[i]*b-back[i])}}
+const plane=(r,y)=>{const t=(y-r.eye[1])/r.way[1];return t>0&&t<120?[r.eye[0]+r.way[0]*t,y,r.eye[2]+r.way[2]*t]:null};
+function hit(r,b){/* in the space of the box */
+ const back=(x,z)=>turned(x,z,-b.t),[ox,oz]=back(r.eye[0]-b.x,r.eye[2]-b.z),[wx,wz]=back(r.way[0],r.way[2]);let from=0,to=1e9;
+ for(const[o,w,lo,hi]of[[ox,wx,-b.w,b.w],[r.eye[1],r.way[1],b.y0,b.y1],[oz,wz,-b.d,b.d]]){if(Math.abs(w)<1e-9){if(o<lo||o>hi)return null;continue}const a=(lo-o)/w,c=(hi-o)/w;from=Math.max(from,Math.min(a,c));to=Math.min(to,Math.max(a,c))}
+ return from<=to?from:null}
+function under(x,y,but=[]){const r=ray(x,y);let best=null;
+ for(const[k,p]of Object.entries(pieces())){if(but.includes(k))continue;const all=solids(p);if(p.kind==='gate')all.push(leafAt(p,0));for(const b of all){const t=hit(r,b);if(t!==null&&(!best||t<best.t))best={k,t,b,at:r.eye.map((e,i)=>e+r.way[i]*t)}}}
+ return best}
+let frame=0;const again=()=>{if(!frame)frame=requestAnimationFrame(draw)};
+function draw(){
+ frame=0;if(!canvas||!canvas.isConnected||!gl)return;
+ const wide=canvas.clientWidth,high=canvas.clientHeight,by=devicePixelRatio||1;
+ if(canvas.width!==Math.round(wide*by)||canvas.height!==Math.round(high*by)){canvas.width=Math.round(wide*by);canvas.height=Math.round(high*by)}
+ const all=pieces(),bad=findings(all);let moves=false;
+ if(s.put&&s.put.at)all[' put']={kind:s.put.kind,...s.put.at};
+ for(const k in shown)if(!all[k])delete shown[k];
+ for(const[k,p]of Object.entries(all)){const v=shown[k];
+  if(!v){shown[k]={x:p.x,y:p.y,z:p.z,turn:p.turn,grow:still||!s.ready?1:.6};moves=true;continue}
+  const isHeld=s.held&&s.held.all.includes(k)||k===' put';
+  for(const n of['x','y','z','turn']){let d=p[n]-v[n];if(n==='turn')d=((d+540)%360)-180;if(still||isHeld&&n!=='y'||Math.abs(d)<.0005)v[n]=p[n];else{v[n]+=d*.28;moves=true}}
+  if(v.grow<1){v.grow=Math.min(1,v.grow+.08);moves=true}}
+ s.ready=true;
+ gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.69,.698,.71,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);
+ gl.uniformMatrix4fv(loc.view,false,matrix());
+ const one=(m,x,y,z,t,grow,tint=[0,0,0,0])=>{gl.bindBuffer(gl.ARRAY_BUFFER,m.b);['p','n','c'].forEach((n,i)=>{const a=gl.getAttribLocation(prog,n);if(a<0)return;gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,36,i*12)});gl.uniform4f(loc.at,x,y,z,t*RAD);gl.uniform1f(loc.grow,grow);gl.uniform4fv(loc.tint,tint);gl.drawArrays(gl.TRIANGLES,0,m.n)};
+ const yard=isFlat=>{for(const[k,p]of Object.entries(all)){const v=shown[k],b=bad.find(b=>b.k===k&&!b.isMoved);
+   const tint=isFlat?undefined:b?(b.isDeep?[.85,.2,.15,.38]:[.95,.62,.1,.34]):k===' put'?[1,1,1,.25]:undefined;
+   one(mesh[p.kind],v.x,v.y,v.z,v.turn,v.grow,tint);
+   if(p.kind==='gate'){const[x,z]=turned(0,-1.5,v.turn);one(mesh.leaf,v.x+x,v.y,v.z+z,v.turn-open(),v.grow)}}};
+ gl.uniform1f(loc.flat_,0);gl.enable(gl.STENCIL_TEST);gl.stencilFunc(gl.ALWAYS,1,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);one(mesh.slab,0,0,0,0,1);
+ gl.stencilFunc(gl.EQUAL,1,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.INCR);gl.uniform1f(loc.flat_,1);gl.enable(gl.BLEND);gl.depthMask(false);yard(true);
+ gl.disable(gl.BLEND);gl.depthMask(true);gl.disable(gl.STENCIL_TEST);gl.uniform1f(loc.flat_,0);yard(false);
+ over(all,bad);if(moves||s.plays)again()}
+/* there and back, evenly */
+function open(){if(!s.plays)return 0;const t=(performance.now()-s.plays)/1000;if(t>2*SECONDS+.4){s.plays=0;return 0}return 90*Math.min(1,Math.max(0,t<SECONDS+.4?t/SECONDS:2+.4/SECONDS-t/SECONDS))}
+function over(all,bad){
+ let out='';const line=(a,b,c)=>{const[p,q]=[onScreen(a),onScreen(b)];return`<line class="${c}" x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`};
+ const way=pts=>'M'+pts.map(p=>onScreen(p).map(v=>v.toFixed(1)).join(' ')).join('L')+'Z';
+ if(bad.some(b=>b.isGate)&&all.gate){const g=all.gate,[hx,hz]=turned(0,-1.5,g.turn),pts=[[g.x+hx,.01,g.z+hz]];for(let a=0;a<=90;a+=6){const[x,z]=turned(0,LONG,g.turn-a);pts.push([g.x+hx+x,.01,g.z+hz+z])}out+=`<path class="sweep" d="${way(pts)}"/>`}
+ const v=shown[s.sel];
+ if(v&&all[s.sel]){const p={...all[s.sel],...v};
+  for(const b of solids(p)){const c=(i,j,y)=>{const[x,z]=turned(i*b.w,j*b.d,b.t);return[b.x+x,y,b.z+z]},q=y=>[c(-1,-1,y),c(1,-1,y),c(1,1,y),c(-1,1,y)];
+   out+=`<path class="edge" d="${way(q(b.y0))}${way(q(b.y1))}"/>`+[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>line(c(i,j,b.y0),c(i,j,b.y1),'edge')).join('')}
+  if(s.mode&&(!s.held||s.held.isTurn)){const r=ringOf(p),pts=Array.from({length:36},(_,i)=>{const[x,z]=turned(0,r,i*10);return[p.x+x,p.y+.01,p.z+z]}),[gx,gz]=turned(0,r,p.turn),[a,b]=onScreen([p.x+gx,p.y+.01,p.z+gz]);
+   out+=`<path class="ring" d="${way(pts)}"/><circle class="grip" cx="${a}" cy="${b}" r="6"><title>Turn (R)</title></circle>`}}
+ for(const g of s.guides){out+=line(g.from,g.to,'guide');const m=onScreen(g.from.map((a,i)=>(a+g.to[i])/2));out+=`<text x="${m[0]+6}" y="${m[1]-5}">${esc(g.says)}</text>`}
+ $('#over').innerHTML=out;
+ const grip=$('#over .grip');if(grip)grip.onpointerdown=turnBy}
+const ringOf=p=>Math.max(...KIND[p.kind].solid.map(b=>Math.hypot(b[0],b[1])+Math.hypot(b[2],b[3])))+.12;
+
+/* ---- the hand */
+function linedUp(k,p,all,but){
+ s.guides=[];const box=q=>{const b=solids(q)[0];return{x:[b.x,reach(b,[1,0])],z:[b.z,reach(b,[0,1])]}},own=box(p),best={};
+ for(const[q,other]of Object.entries(all)){if(but.includes(q)||other.kind==='gate')continue;const o=box(other);
+  for(const[n,m]of[['x','z'],['z','x']]){const apart=Math.abs(own[m][0]-o[m][0])-own[m][1]-o[m][1];if(apart>3)continue;
+   const kinds=[o[n][0]-own[n][0],o[n][0]-o[n][1]-(own[n][0]-own[n][1]),o[n][0]+o[n][1]-(own[n][0]+own[n][1])];
+   if(apart<-.05)kinds.push(o[n][0]+o[n][1]-(own[n][0]-own[n][1]),o[n][0]-o[n][1]-(own[n][0]+own[n][1]));
+   for(const d of kinds)if(Math.abs(d)<.09&&(!best[n]||Math.abs(d)<Math.abs(best[n].d)-.001))best[n]={d,q,apart}}}
+ for(const n of['x','z'])if(best[n]){p[n]+=best[n].d;const o=all[best[n].q],y=p.y+.02,from=[p.x,y,p.z],to=[o.x,y,o.z];to[n==='x'?0:2]=p[n];
+  s.guides.push({from,to,says:best[n].apart>0?`${best[n].q}, ${far(best[n].apart)}`:best[n].q})}}
+function moveTo(x,z,isFree){
+ const h=s.held,all=pieces(),p={...h.from[h.k],x,z};
+ if(isFree)s.guides=[];else linedUp(h.k,p,all,h.all);
+ p.y=restsAt(p.x,p.z,all,h.all);
+ const was=h.from[h.k];for(const k of h.all){const f=h.from[k];setPlace(k,{...f,x:f.x+p.x-was.x,y:f.y+p.y-was.y,z:f.z+p.z-was.z})}
+ if(Object.keys(s.hand).length)s.asks=true;sync()}
+function take(k){const all=pieces(),up=[k,...carried(k,all)];s.sel=k;return{k,all:up,from:Object.fromEntries(up.map(q=>[q,copyOf(all[q])])),was:snap()}}
+function letGo(){const h=s.held;s.held=null;s.guides=[];$('#pic').classList.remove('holds');if(h&&!isSame(h.was,snap())){s.done.push(h.was);s.undone=[]}side();sync()}
+function giveBack(){Object.assign(s,copyOf(s.held.was));s.held=null;s.guides=[];$('#pic').classList.remove('holds');side();sync()}
+function turnPiece(k,by){const all=pieces();step(()=>{for(const q of[k,...carried(k,all)]){const p=all[q],[x,z]=turned(p.x-all[k].x,p.z-all[k].z,by);setPlace(q,{...p,x:all[k].x+x,z:all[k].z+z,turn:p.turn+by})}});side()}
+function turnBy(e){
+ e.preventDefault();e.stopPropagation();const h=s.held={...take(s.sel),isTurn:true};canvas.setPointerCapture(e.pointerId);$('#pic').classList.add('holds');
+ h.follow=(x,y)=>{const f=h.from[h.k],at=plane(ray(x,y),f.y);if(!at)return;const t=Math.round(Math.atan2(at[0]-f.x,at[2]-f.z)/RAD/5)*5,by=t-f.turn;
+  for(const q of h.all){const p=h.from[q],[a,b]=turned(p.x-f.x,p.z-f.z,by);setPlace(q,{...p,x:f.x+a,z:f.z+b,turn:p.turn+by})}
+  if(Object.keys(s.hand).length)s.asks=true;sync()}}
+const place=e=>{const r=canvas.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+function putAt(x,y,isFree){const b=under(x,y),r=ray(x,y);let at=null;
+ if(b&&KIND[pieces()[b.k].kind].lid)at=plane(r,b.b.y1)&&b.at;at=at||plane(r,0);if(!at)return;
+ const p={kind:s.put.kind,x:at[0],y:0,z:at[2],turn:0},all=pieces();if(isFree)s.guides=[];else linedUp(' put',p,all,[]);
+ s.put.at={x:mm(p.x),z:mm(p.z),y:restsAt(p.x,p.z,all,[]),turn:0};again()}
+function putDown(){const{kind,at}=s.put;if(!at)return;const k=newKey(kind);s.put=null;s.guides=[];step(()=>{s.hand[k]={model:kind,at:[at.x,at.y,at.z]};s.sel=k});side();sync()}
+function listen(){
+ let drag=null;
+ canvas.onpointerdown=e=>{
+  canvas.focus({preventScroll:true});s.puts=false;const[x,y]=place(e);
+  if(s.put){if(!e.button){putAt(x,y,e.altKey);putDown()}return}
+  canvas.setPointerCapture(e.pointerId);
+  const on=under(x,y);drag={x,y,cam:{...cam,target:[...cam.target]},isPan:e.shiftKey||e.button>0,on,isFar:false};
+  if(on&&s.mode&&!drag.isPan){s.held=take(on.k);const p=s.held.from[on.k],grab=on.at;s.held.follow=(x,y,free)=>{const at=plane(ray(x,y),grab[1]);if(at)moveTo(p.x+at[0]-grab[0],p.z+at[2]-grab[2],free)};side();sync()}};
+ canvas.onpointermove=e=>{const[x,y]=place(e);
+  if(s.put){putAt(x,y,e.altKey);return}
+  if(s.held){if(!drag||drag.isFar||Math.hypot(x-drag.x,y-drag.y)>4){if(drag)drag.isFar=true;$('#pic').classList.add('holds');s.held.follow(x,y,e.altKey)}return}
+  if(!drag){canvas.classList.toggle('on',!!under(x,y));return}
+  if(!drag.isFar&&Math.hypot(x-drag.x,y-drag.y)<4)return;drag.isFar=true;const c=drag.cam,dx=x-drag.x,dy=y-drag.y;
+  if(drag.isPan){const by=2*HIGH*off()/canvas.clientHeight,{right}=eyes(),f=[-Math.sin(c.yaw*RAD),0,-Math.cos(c.yaw*RAD)];cam.target=c.target.map((t,i)=>t-right[i]*dx*by+f[i]*dy*by)}
+  else{cam.yaw=c.yaw-dx*.4;cam.pitch=Math.max(3,Math.min(89.9,c.pitch+dy*.3))}again()};
+ canvas.onpointerup=canvas.onpointercancel=()=>{const d=drag;drag=null;if(s.held){letGo();return}if(d&&!d.isFar){s.sel=d.on?d.on.k:'';side();sync()}};
+ canvas.onwheel=e=>{e.preventDefault();cam.far=Math.max(4,Math.min(45,cam.far*Math.exp(e.deltaY*.001)));again()};
+ canvas.oncontextmenu=e=>e.preventDefault()}
+addEventListener('keydown',e=>{
+ if(e.target.tagName==='INPUT'){if(e.key==='Escape')e.target.blur();return}
+ const c=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
+ if(c){if(key==='z'){e.preventDefault();e.shiftKey?travel(s.undone,s.done):travel(s.done,s.undone)}else if(key==='y'){e.preventDefault();travel(s.undone,s.done)}else if(key==='s'){e.preventDefault();save()}else if(key==='e'){e.preventDefault();s.side=s.side==='parts'?'script':'parts';side();sync()}else if(key==='d'&&s.mode&&pieces()[s.sel]){e.preventDefault();repeat(1,0,'x')}return}
+ if(key==='escape'){if(s.held)giveBack();else if(s.put){s.put=null;s.guides=[];sync()}else if(s.puts){s.puts=false;sync()}else if(s.mode){s.mode=false;sync()}else{s.sel='';side();sync()}return}
+ if(key==='g'){s.mode=!s.mode;s.put=null;sync();return}
+ if(key==='1'||key==='6'){look(key==='6'?TOP:THREE);return}
+ if(e.target!==canvas&&e.target!==document.body)return;
+ if(s.put&&key==='enter'){putAt(canvas.clientWidth/2,canvas.clientHeight/2);putDown();return}
+ const p=s.mode&&pieces()[s.sel];if(!p)return;
+ const by=e.altKey?.01:.1,{right}=eyes(),isX=Math.abs(right[0])>Math.abs(right[2]),r=isX?[Math.sign(right[0]),0]:[0,Math.sign(right[2])],up=[r[1],-r[0]];
+ const go=(x,z,y=0)=>{e.preventDefault();const h=take(s.sel);step(()=>{for(const k of h.all){const f=h.from[k];setPlace(k,{...f,x:f.x+x*by,z:f.z+z*by,y:Math.max(0,f.y+y*by)})}});side()};
+ if(e.shiftKey)return;
+ if(key==='arrowright')go(...r);else if(key==='arrowleft')go(-r[0],-r[1]);else if(key==='arrowup')go(...up);else if(key==='arrowdown')go(-up[0],-up[1]);
+ else if(key==='pageup')go(0,0,1);else if(key==='pagedown')go(0,0,-1);else if(key==='r'){e.preventDefault();turnPiece(s.sel,e.altKey?-15:15)}else if(key==='delete')away(s.sel)});
+function look(to){const from={...cam,target:[...cam.target]},t0=performance.now();const go=()=>{const t=still?1:Math.min(1,(performance.now()-t0)/320),e=1-(1-t)**3,mix=(a,b)=>a+(b-a)*e;cam={yaw:mix(from.yaw,to.yaw),pitch:mix(from.pitch,to.pitch),far:mix(from.far,to.far),target:from.target.map((v,i)=>mix(v,to.target[i]))};again();if(t<1)requestAnimationFrame(go)};go()}
+
+/* ---- what is done with a piece that is chosen */
+function away(k){step(()=>{if(s.hand[k]&&s.hand[k].model)delete s.hand[k];else s.hand[k]={gone:true}});s.sel=s.hand[k]?k:'';toast(`${k} is taken away`,s.hand[k]?'The script still gives it, and the file says that it is gone.':'','Undo',()=>travel(s.done,s.undone));side();sync()}
+function asScript(k){step(()=>{delete s.hand[k]});side();sync()}
+function repeat(n,gap,way){const all=pieces(),p=all[s.sel],b=solids(p)[0],long=2*reach(b,way==='x'?[1,0]:[0,1]);let last=s.sel;
+ step(()=>{for(let i=1;i<=n;i++){const k=newKey(p.kind);s.hand[k]={model:p.kind,at:[p.x,p.y,p.z]};setPlace(k,{...p,[way]:p[way]+i*(long+gap)});last=k}s.sel=last});side();sync()}
+function meant(f){step(()=>{const h=s.hand[f.k];h.meant=[...(h.meant||[]),f.q].sort()});side();sync()}
+function save(){if(!isUnsaved())return;const was={saved:s.saved,asked:s.asked},isBoth=s.asks!==s.asked;s.saved=copyOf(s.hand);s.asked=s.asks;sync();
+ toast('Saved',isBoth?'yard.placed.toml, and the line of yard.kasset that asks for it.':'yard.placed.toml. yard.kasset is not touched.','Undo',()=>{Object.assign(s,was);sync()})}
+function giveUp(){step(()=>{s.hand=copyOf(s.saved);s.asks=s.asked});if(!pieces()[s.sel]&&!s.hand[s.sel])s.sel='';side();sync();toast('The places are those that were saved','','Undo',()=>travel(s.done,s.undone))}
+let gone;function toast(what,more,button,run){const t=$('#toast');t.innerHTML=`<div><b>${esc(what)}</b>${more?`<span>${esc(more)}</span>`:''}</div>${button?`<button class="btn">${button}</button>`:''}`;t.classList.add('on');if(button)t.querySelector('button').onclick=()=>{t.classList.remove('on');run()};clearTimeout(gone);gone=setTimeout(()=>t.classList.remove('on'),6000)}
+
+/* ---- the window, once for a state */
+function open_(){
+ const w=$('#win');w.dataset.theme=theme;w.className='win'+(size==='small'?' small':'');shown={};
+ w.innerHTML=`<div class="tabs"><span>Library</span><span class="here">yard <i class="dot" id="tabdot"></i></span></div>
+<div class="who"><div><b>yard</b><span class="mono">scenes/yard.kasset</span></div></div>
+<div class="two"><div class="pic" id="pic"><canvas tabindex="0" role="application" aria-label="The yard. With Place on, arrows move the piece that is chosen, R turns it"></canvas><svg class="over" id="over"></svg>
+<div class="over-pic" id="wrong" role="status">${icon('warn')}<div><b id="why"></b><p id="how"></p></div><button class="btn" id="see">See it</button><button class="btn" id="fine"></button></div>
+<div class="list-put" id="puts" role="menu" aria-label="Put down">${['barrel','bench','crate','lamp'].map(k=>`<button role="menuitem" data-put="${k}">${icon('sign')}${k}<span class="mono">${k}.kasset</span></button>`).join('')}</div>
+<div class="bar" role="toolbar"><button id="three" title="Three quarters (1)">3/4</button><button id="top" title="From above (6)">Top</button><i></i><button id="mode" title="Move the pieces by hand (G)">${icon('move')}Place</button><span class="only"><button id="put" aria-haspopup="menu">${icon('plus')}Put down</button></span></div>
+<div class="toast" id="toast" role="status"></div></div>
+<div class="panel" id="panel"><div class="sides" role="tablist"><button role="tab" id="parts">Parts</button><button role="tab" id="script">Script<i class="dot" id="scriptdot"></i></button></div><div class="body" id="side"></div>
+<div class="foot" id="foot"><button class="icon" id="undo" title="Undo (Ctrl Z)" aria-label="Undo">${icon('back')}</button><button class="icon" id="redo" title="Redo (Ctrl Shift Z)" aria-label="Redo">${icon('again')}</button><div class="unsaved" id="unsaved" role="status">Not saved<small class="cut" id="much"></small></div><button class="btn" id="up">Give up</button><button class="btn primary" id="save" title="Ctrl S">Save</button></div></div></div>`;
+ $('#parts').onclick=()=>{s.side='parts';side();sync()};$('#script').onclick=()=>{s.side='script';side();sync()};
+ $('#undo').onclick=()=>travel(s.done,s.undone);$('#redo').onclick=()=>travel(s.undone,s.done);$('#save').onclick=save;$('#up').onclick=giveUp;
+ $('#three').onclick=()=>look(THREE);$('#top').onclick=()=>look(TOP);$('#mode').onclick=()=>{s.mode=!s.mode;s.put=null;s.puts=false;sync()};
+ $('#put').onclick=()=>{s.puts=!s.puts;s.put=null;sync();if(s.puts)$('[data-put]').focus()};
+ $$('[data-put]').forEach(b=>b.onclick=()=>{s.puts=false;s.put={kind:b.dataset.put,at:null};canvas.focus();sync();toast(`${b.dataset.put}: click where it goes`,'Escape gives it up.')});
+ start();listen();new ResizeObserver(again).observe($('#pic'));side();sync()}
+
+/* ---- the panel */
+const nameLine=k=>{const h=s.hand[k],f=made()[k];if(!f)return'Put down by hand';const same=k.startsWith('crate_')?12:k.startsWith('fence_')?8:1;
+ return same>1?`One of ${same} that yard.kasset:${lineOf(k)} places. The others stay.`:`Placed by yard.kasset:${lineOf(k)}.`};
+function side(){
+ const isScript=s.side==='script';$('#panel').classList.toggle('script',isScript);$('#parts').setAttribute('aria-selected',!isScript);$('#script').setAttribute('aria-selected',isScript);
+ if(isScript){$('#side').innerHTML=`<div class="files" role="tablist"><button role="tab" data-file="kasset">yard.kasset<i class="dot"></i></button><button role="tab" data-file="placed">yard.placed.toml<i class="dot"></i></button></div><div class="text" id="text" tabindex="0"></div><div class="only-read" id="onlyread"></div>`;
+  $$('[data-file]').forEach(b=>b.onclick=()=>{s.file=b.dataset.file;side();sync()});return}
+ const first=made(),keys=[...new Set([...Object.keys(first),...Object.keys(s.hand)])],k=s.sel,p=pieces()[k],h=s.hand[k];
+ const scroll=$('.list')?$('.list').scrollTop:0;
+ $('#side').innerHTML=`<div class="list" role="tree" aria-label="Parts"><button class="row" role="treeitem" data-row="" aria-selected="${!k}"><span class="cut">Whole model</span><span class="src">yard</span></button>${keys.map(q=>`<button class="row${s.hand[q]&&s.hand[q].gone?' away':''}" role="treeitem" data-row="${q}" aria-selected="${q===k}">${icon('sign')}<span class="cut">${q}</span><i class="dot"></i><span class="src">${first[q]?first[q].kind:s.hand[q].model}.kasset</span></button>`).join('')}</div>
+<div class="what"><h2>${k||'Whole model'}</h2><div>${k?nameLine(k):'yard'}</div></div>
+<div class="rest">${p?`<section class="sec"><h3>Place<i class="dot" id="placedot"></i><button class="icon" id="asscript" title="As the script says" aria-label="As the script says">${icon('back')}</button></h3><div class="xyz">${['x','y','z','turn'].map(n=>`<label>${n==='turn'?'Turn, °':n.toUpperCase()+', m'}<input class="mono" data-n="${n}" aria-label="${n}"></label>`).join('')}</div><p class="note" id="only"></p></section>
+<section class="sec"><h3>Repeat</h3><div class="xyz"><label>More<input class="mono" id="more" value="3" aria-label="How many more"></label><label>Gap, m<input class="mono" id="gap" value="0.1" aria-label="Gap in metres"></label></div><div class="acts"><button class="btn" data-way="x">Along X</button><button class="btn" data-way="z">Along Z</button></div></section>
+${p.kind==='gate'?'<section class="sec"><h3>Its movement</h3><div class="acts"><button class="btn" id="play">Play open</button></div></section>':''}<section class="sec"><div class="acts" style="padding-top:10px"><button class="btn" id="away">Take away</button></div></section>`
+ :h&&h.gone?`<section class="sec"><h3>Place</h3><p class="note">Taken away by hand. The script still gives it.</p><div class="acts"><button class="btn" id="bring">Put it back</button></div></section>`
+ :`<section class="sec"><h3>Placed by hand</h3><p class="note" id="byhand"></p></section>`}</div>`;
+ $('.list').scrollTop=scroll;const row=$('.row[aria-selected=true]');if(row&&k)row.scrollIntoView({block:'nearest'});
+ $$('.row').forEach(r=>r.onclick=()=>{s.sel=r.dataset.row;side();sync()});
+ if($('#bring'))$('#bring').onclick=()=>asScript(k);if(!p)return;
+ $$('[data-n]').forEach(i=>i.onchange=()=>{const v=parseFloat(i.value.replace(',','.'));if(Number.isFinite(v)){const all=pieces(),q=all[k];step(()=>{s.mode=true;setPlace(k,{...q,[i.dataset.n]:v})})}sync()});
+ $('#asscript').onclick=()=>asScript(k);$('#away').onclick=()=>away(k);if($('#play'))$('#play').onclick=play;
+ $$('[data-way]').forEach(b=>b.onclick=()=>{const n=Math.round(+$('#more').value),g=parseFloat($('#gap').value.replace(',','.'));if(n>0&&n<=50&&g>=0)repeat(n,g,b.dataset.way);else toast('From 1 to 50, and a gap that is not below 0')})}
+const play=()=>{s.plays=performance.now();again()};
+
+/* ---- all that follows a place */
+let before=[];
+function sync(){
+ const all=pieces(),bad=findings(all),isLeft=isUnsaved(),k=s.sel;
+ $('#pic').classList.toggle('placing',s.mode);$('#pic').classList.toggle('puts',!!s.put);$('#mode').setAttribute('aria-pressed',s.mode);$('#puts').classList.toggle('on',s.puts);$('#put').setAttribute('aria-expanded',s.puts);
+ $('#tabdot').classList.toggle('on',isLeft);$('#scriptdot').classList.toggle('on',isLeft);$('#foot').classList.toggle('on',isLeft);$('#unsaved').classList.toggle('on',isLeft);
+ const c=changed();if(isLeft)$('#much').textContent=c.length?`${c.length} piece${c.length>1?'s':''}`:'a line of yard.kasset';
+ $('#undo').disabled=!s.done.length;$('#redo').disabled=!s.undone.length;
+ const f=bad.find(b=>b.k===k)||bad[0],more=bad.length-1;$('#wrong').classList.toggle('on',!!f&&!s.put);
+ if(f){$('#why').textContent=f.what;$('#how').textContent=f.how+(more>0?` ${more} more to know.`:'');$('#see').hidden=!f.isGate;$('#see').onclick=play;$('#fine').textContent=f.isMoved?'As the script says':'It is right so';$('#fine').onclick=()=>f.isMoved?asScript(f.k):meant(f)}
+ if(s.side==='script'){
+  const isToml=s.file==='placed',lines=isToml?(s.asks?toml(s.hand):['']):text(),t=$('#text');let lit=false;
+  t.innerHTML=lines.map((l,i)=>{if(isToml){if(l==='[[placed]]')lit=!!k&&lines[i+1]===`key = "yard/${k}"`;else if(!l)lit=false}else lit=!!k&&!s.hand[k]?.model&&i+1===lineOf(k)||!s.asked&&l.includes('placed = ');
+   return`<div data-n="${i+1}" class="${lit?'lit':''}${before.length&&!before.includes(l)&&l?' new':''}">${esc(l)||' '}</div>`}).join('');before=lines;
+  const at=t.querySelector('.lit');if(at&&!s.held)at.scrollIntoView({block:'nearest'});
+  $$('[data-file]').forEach(b=>{const isIt=b.dataset.file===s.file;b.setAttribute('aria-selected',isIt);b.querySelector('.dot').classList.toggle('on',b.dataset.file==='placed'?!isSame(s.hand,s.saved):s.asks!==s.asked)});
+  $('#onlyread').textContent=isToml?(s.asks?'Written by the hand on the picture, and by ka place.':'The first piece that is moved makes this file.'):'A move changes nothing here, but the line that asks for the places, once.'}
+ else{
+  $$('.row').forEach(r=>{const d=r.querySelector('.dot'),q=r.dataset.row;if(!d)return;d.classList.toggle('on',!!s.hand[q]);d.classList.toggle('wrong',bad.some(b=>b.k===q))});
+  const p=all[k];if(p&&$('#placedot')){$$('[data-n]').forEach(i=>{if(document.activeElement!==i)i.value=num(p[i.dataset.n])});const isHand=!!s.hand[k];$('#placedot').classList.toggle('on',isHand);$('#asscript').classList.toggle('on',isHand&&!s.hand[k].model);
+   $('#only').textContent=isHand&&!s.hand[k].model?'Only the piece moved: yard.kasset does not follow.':isHand?'Its key is its own: no loop will give it.':'As the script says.'}
+  if($('#byhand')){const n=Object.keys(s.hand).length;$('#byhand').textContent=n?`${n} piece${n>1?'s':''}, in yard.placed.toml.`:'Nothing. Drag a piece, with Place on.'}}
+ const h=s.hand[k];$('#same').textContent=!h?'ka inspect yard.kasset':h.gone?`ka place yard.kasset yard/${k} --away`:`ka place yard.kasset ${h.model?`--model ${h.model}.kasset`:`yard/${k}`} --at ${h.at.map(num).join(',')}${h.turn?` --turn ${h.turn}`:''}`;
+ again()}
+
+/* ---- the states */
+const seven={at:[-1.9,0,1.2],turn:15,was:[-1.5,0,1.2]},on2={model:'crate',at:[-.3,.8,0]};
+const STATES={
+ loop:['One of a loop',()=>{s.sel='crate_7'}],
+ lined:['Lined up',()=>{s.hand={crate_7:{at:[-2.7,0,1.2],was:[-1.5,0,1.2]}};s.sel='crate_7';s.side='script';s.done=[{hand:{},asks:true}];s.guides=[{from:[-2.7,.02,1.2],to:[-.3,.02,1.2],says:'crate_8, 1.60 m'}]}],
+ first:['The first move',()=>{s.asked=false;s.hand={crate_7:copyOf(seven)};s.sel='crate_7';s.side='script';s.file='kasset';s.done=[{hand:{},asks:false}]}],
+ on:['On another',()=>{s.hand={crate_7:copyOf(seven),crate_k7m2:copyOf(on2)};s.saved={crate_7:copyOf(seven)};s.sel='crate_k7m2';s.side='script';s.done=[{hand:{crate_7:copyOf(seven)},asks:true}]}],
+ wall:['Through a wall',()=>{s.hand={crate_7:{at:[-3.36,0,-2.2],was:[-1.5,0,1.2]}};s.sel='crate_7';s.done=[{hand:{},asks:true}]}],
+ gate:['In the way',()=>{s.hand={crate_6:{at:[6.6,0,0],was:[4.5,0,0]}};s.sel='crate_6';s.done=[{hand:{},asks:true}]}],
+ floats:['Over nothing',()=>{s.hand={crate_2:{gone:true},crate_k7m2:copyOf(on2)};s.saved={crate_k7m2:copyOf(on2)};s.sel='crate_k7m2';s.done=[{hand:{crate_k7m2:copyOf(on2)},asks:true}]}],
+ put:['Put down',()=>{s.puts=true}],
+ since:['The script moved it',()=>{s.gap=1.4;s.hand={crate_7:copyOf(seven)};s.saved=copyOf(s.hand);s.sel='crate_7'}],
+ saved:['Saved',()=>{s.hand={crate_7:copyOf(seven),crate_k7m2:copyOf(on2)};s.saved=copyOf(s.hand);s.side='script'}]};
+function show(){s=fresh();cam={...THREE,target:[...THREE.target]};before=[];STATES[state][1]();if(state==='first')s.asks=true;open_();
+ const group=(id,all,now,set)=>{$(id).innerHTML=all.map(([k,t])=>`<button data-k="${k}" aria-pressed="${k===now}">${t}</button>`).join('');$$(id+' button').forEach(b=>b.onclick=()=>set(b.dataset.k))};
+ group('#states',Object.entries(STATES).map(([k,v])=>[k,v[0]]),state,k=>{state=k;go()});group('#themes',[['dark','Dark'],['light','Light']],theme,k=>{theme=k;go()});group('#sizes',[['wide','1280 x 800'],['small','1100 x 700']],size,k=>{size=k;go()})}
+function go(){history.replaceState(null,'',`#state=${state}&theme=${theme}&size=${size}`);show()}
+function read(){const h=new URLSearchParams(location.hash.slice(1));if(STATES[h.get('state')])state=h.get('state');if(['dark','light'].includes(h.get('theme')))theme=h.get('theme');if(['wide','small'].includes(h.get('size')))size=h.get('size')}
+addEventListener('hashchange',()=>{read();show()});read();show();
+</script>
+</body>
+</html>
