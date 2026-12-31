@@ -201,14 +201,12 @@ fn ctrl_takes_a_piece_alone(cx: &mut TestAppContext) {
     assert!(all.len() == 1 && all[0].0 == "low", "{text}");
     assert_there(&bench, "middle", Vec3::Y * 0.8);
     assert_eq!(bench.looks().1, light);
+    // What it leaves over nothing is said, and when it is taken away too.
+    let hang = "middle and high stood on it, and now hang over nothing";
+    assert_eq!(told(&bench), hang);
     bench.press("ctrl-z");
-
-    // What it leaves is said, when it is taken away.
     bench.press("delete");
-    assert_eq!(
-        told(&bench),
-        "middle and high stood on it, and now hang over nothing"
-    );
+    assert_eq!(told(&bench), hang);
     assert_there(&bench, "middle", Vec3::Y * 0.8);
 }
 

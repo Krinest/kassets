@@ -113,6 +113,7 @@ fn folder(yard: &str, gate: &str, tables: &str) -> TempDir {
     let places = format!("version = 1\n\n{tables}");
     for (name, content) in [
         ("crate.kasset", CRATE),
+        ("block.kasset", BLOCK),
         ("shed.kasset", SHED),
         ("gate.kasset", gate),
         ("red_gate.kasset", RED_GATE),
@@ -546,6 +547,126 @@ fn what_was_said_by_as_much_still_is() {
     let same = through("\"yard/crate_2\" by 500 mm");
     let two = "crate:make():move(3, 0, 3):named('crate_2'),";
     assert_said_with(two, "[3, 0, 3]", &[["goes_through", PLACE, &same]]);
+}
+
+/// It stands on y = 0, 600 mm each way.
+const BLOCK: &str = "\
+return ka.model({ version = 1, make = function()
+	return ka.part('block', { ka.box(0.6, 0.6, 0.6):move(0, 0.3, 0) })
+end })
+";
+
+/// What is said of these pieces in a yard that has no ground but these things.
+fn said_of_blocks(things: &str, pieces: &[(&str, &str)]) -> Vec<String> {
+    let yard = format!(
+        "\
+local block = require('./block.kasset')
+return ka.model({{ version = 1, placed = './yard.placed.toml', make = function()
+	return ka.part('yard', {{ {things} }})
+end }})
+"
+    );
+    let said = said_of(&yard, GATE, &tables(pieces));
+    said.into_iter().map(|[_, _, what]| what).collect()
+}
+
+const TWO_BLOCKS: &str = "block:make():named('low'), block:make():move(2, 0, 0):named('other')";
+
+#[track_caller]
+fn assert_other(things: &str, at: &str, expected: &[&str]) {
+    let at = format!("at = {at}");
+    let said = said_of_blocks(things, &[("other", at.as_str())]);
+    assert_eq!(said, expected, "{at}");
+}
+
+#[test]
+fn a_piece_on_the_ground_touches_it() {
+    let beside = "other touches nothing: 1,800 mm beside \"yard/low\"";
+    for height in ["0", "0.004", "-0.004"] {
+        assert_other(TWO_BLOCKS, &format!("[2.4, {height}, 0]"), &[]);
+    }
+    let over = "other touches nothing: 6 mm over the ground";
+    assert_other(TWO_BLOCKS, "[2.4, 0.006, 0]", &[over]);
+    // That it is under the ground is not said.
+    assert_other(TWO_BLOCKS, "[2.4, -0.006, 0]", &[beside]);
+    // To say that it is right in the air is then of no use.
+    let meant = "at = [2.4, 0, 0]\nmeant = [\"air\"]";
+    let what = "`meant` says \"air\", and other touches something: it changes nothing";
+    assert_eq!(said_of_blocks(TWO_BLOCKS, &[("other", meant)]), [what]);
+}
+
+#[test]
+fn a_piece_beside_a_quay_stands_on_the_ground() {
+    // Its top is at 2 m, and nothing is under it.
+    let quay = "ka.part('quay', { ka.box(4, 0.1, 4):move(0, 1.95, 0) }),
+		block:make():move(0, 2, 0):named('other')";
+    assert_other(quay, "[4, 0, 0]", &[]);
+    // As low as the quay goes, where the window lets it fall.
+    assert_other(quay, "[4, 1.9, 0]", &[]);
+    let what = "other touches nothing: 1,000 mm over the ground";
+    assert_other(quay, "[4, 1, 0]", &[what]);
+}
+
+#[test]
+fn a_piece_beside_a_pit_stands_as_low_as_the_pit_goes() {
+    let pit = "ka.part('pit', { ka.box(4, 0.1, 4):move(0, -1.05, 0) }),
+		block:make():move(0, -1, 0):named('other')";
+    for height in ["0", "-1.1"] {
+        assert_other(pit, &format!("[4, {height}, 0]"), &[]);
+    }
+    let what = "other touches nothing: 500 mm over the ground";
+    assert_other(pit, "[4, -0.6, 0]", &[what]);
+}
+
+#[test]
+fn a_pile_whose_lower_piece_is_on_the_ground_hangs_nowhere() {
+    let pile = "block:make():named('low'), block:make():move(0, 0.6, 0):named('other')";
+    let pieces = [("low", "at = [1, 0, 0]"), ("other", "at = [1, 0.6, 0]")];
+    assert!(said_of_blocks(pile, &pieces).is_empty());
+}
+
+#[test]
+fn a_piece_that_is_far_under_all_the_rest_does_not_stand_on_itself() {
+    let what = "touches nothing: 1,400 mm beside \"yard/low\" and 2,400 mm under it";
+    assert_other(TWO_BLOCKS, "[2, -3, 0]", &[&format!("other {what}")]);
+    // Nor does one more, that no script places.
+    let more = "model = \"./block.kasset\"\nat = [2, -3, 0]";
+    let low = "block:make():named('low')";
+    let said = said_of_blocks(low, &[("more", more)]);
+    assert_eq!(said, [format!("more {what}")]);
+}
+
+#[test]
+fn over_and_under_are_said_of_what_is_over_or_under() {
+    let said = |at: &str, what: &str| {
+        let what = format!("other touches nothing: {what}");
+        assert_other(TWO_BLOCKS, at, &[&what]);
+    };
+    // Some of it is over some of the other one, or under.
+    said("[0.4, 1, 0]", "400 mm over \"yard/low\"");
+    said("[0.4, -1, 0]", "400 mm under \"yard/low\"");
+    // None is: the slanted length is 500 mm, and lowers it into the ground.
+    let both = "300 mm beside \"yard/low\" and 400 mm over it";
+    said("[0.9, 1, 0]", both);
+    said("[0.7, 0.3, 0]", "100 mm beside \"yard/low\"");
+    // The ground is nearer than any other piece.
+    said("[2.4, 0.3, 0]", "300 mm over the ground");
+}
+
+#[test]
+fn a_crate_that_hangs_by_a_side_of_a_shed_is_said_with_how_high() {
+    // The side is 50 mm away, and the floor 400 mm lower.
+    let what = "crate_1 touches nothing: 400 mm over \"yard/shed\"";
+    assert_said(&put("[0.6, 0.5, -3]"), &[["touches_nothing", PLACE, what]]);
+}
+
+#[test]
+fn what_is_under_a_piece_is_said_before_the_ground() {
+    // It is 50 mm lower than y = 0.
+    let deck = "ka.part('deck', { ka.box(4, 0.1, 4):move(0, -0.1, 0) }),
+		block:make():move(0, -0.05, 0):named('other')";
+    let what = "other touches nothing: 850 mm over \"yard/deck\"";
+    assert_other(deck, "[1, 0.8, 0]", &[what]);
 }
 
 /// The gate, with a post that does not move.

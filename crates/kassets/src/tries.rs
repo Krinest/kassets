@@ -6,6 +6,7 @@ use std::mem;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use kassets_core::by_hand::ground::Ground;
 use kassets_core::by_hand::is_word;
 use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::changes::{Choices, Places};
@@ -247,7 +248,8 @@ fn of_hand(
     let moved = placed.moved(own.as_ref(), has_unknown, &[]);
     let placer = Placer::new(model, made.stands.clone());
     let by_script = placer.by_script(&made.stands.pieces);
-    found.extend(meets::of(model, facts, &put, by_script.as_ref(), &moved));
+    let (by_script, ground) = (by_script.as_ref(), ground_of(made, &placer));
+    found.extend(meets::of(model, facts, &put, by_script, ground, &moved));
     let touches_nothing = |it: &Finding| it.kind == FindingKind::TouchesNothing;
     if found.iter().any(touches_nothing) {
         let pieces = put.iter().filter_map(|it| model.part_at(it.key));
@@ -258,6 +260,12 @@ fn of_hand(
         without_held(&mut found, (model, made_of), &held.unwrap_or_default());
     }
     found
+}
+
+/// The ground of a model that a script made with its places.
+fn ground_of(made: &Made, placer: &Placer) -> Ground {
+    let as_made = (&made.stands.pieces[..], &Puts::default());
+    Ground::of(&made.reading.model, placer, as_made)
 }
 
 /// What a piece that a hand put meets, by the words that `meant` takes: the paths of what it goes through
@@ -306,6 +314,7 @@ pub fn met_by(
     let placed = OfPlacedModels::of(script, (model, made_of), longest);
     let moved = placed.moved(own.as_ref(), has_unknown, &[]);
     let place = format!("{}:{}", put.file, put.line);
+    let ground = ground_of(made, &Placer::new(model, made.stands.clone()));
     // Alone among the pieces: what another one means of it does not hide it, nor is a pair said of the other.
     let look = |meant: &[String]| {
         let one = Put {
@@ -314,7 +323,7 @@ pub fn met_by(
             meant,
             is_added: put.given.is_none(),
         };
-        meets::of(model, &facts, &[one], None, &moved)
+        meets::of(model, &facts, &[one], None, ground, &moved)
     };
     let mut is_whole = moved.iter().all(|it| it.moves.is_some());
     let mut is_ended = true;

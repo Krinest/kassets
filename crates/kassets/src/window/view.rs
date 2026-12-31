@@ -330,16 +330,6 @@ impl ModelView {
         })
         .detach();
         let focus = cx.focus_handle().tab_stop(true);
-        // What had the keyboard is not drawn any more, as a line whose click shows something else: the
-        // keys would go to nobody.
-        cx.on_focus_out(&focus, window, |view, out, window, cx| {
-            // Nobody has it once what had it is forgotten too.
-            let now = window.focused(cx);
-            if now.is_none_or(|now| out.blurred == now && !now.is_rendered(window)) {
-                window.focus(&view.focus, cx);
-            }
-        })
-        .detach();
         Self {
             current,
             wake: Arc::new(|| {}),
@@ -1493,6 +1483,26 @@ impl ModelView {
     }
 }
 
+impl ModelView {
+    /// Takes the keyboard back once what had it, of the view, is not drawn any more, as a line whose
+    /// click shows something else: the keys would go to nobody.
+    fn settle_keys(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus.contains_focused(window, cx) {
+            return;
+        }
+        // Once this image is made. No listener of the focus says it: in a window that is behind, or once
+        // what had the keyboard is forgotten, none is called.
+        cx.defer_in(window, |view, window, cx| {
+            if window
+                .focused(cx)
+                .is_none_or(|now| !now.is_rendered(window))
+            {
+                window.focus(&view.focus, cx);
+            }
+        });
+    }
+}
+
 impl Render for ModelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = palette(cx);
@@ -1519,6 +1529,7 @@ impl Render for ModelView {
         self.pose.end_growth(moment(cx));
         self.settle_known();
         self.settle_sought(window, cx);
+        self.settle_keys(window, cx);
         if !self.is_setting_moved() && !self.comparing.is_on() {
             self.pose.step_back(moment(cx));
         }

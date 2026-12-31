@@ -179,6 +179,35 @@ fn a_piece_slides_on_what_looks_up() {
 }
 
 #[test]
+fn a_piece_that_a_hand_put_under_all_is_no_ground_for_itself() {
+    let mut yard = Yard::new();
+    yard.put("crate", Some(0), at([-2.0, 0.0, 0.0]), Some([1.0; 3]));
+    let does = Does::Moves(Moved {
+        at: Some([-2.0, -3.0, 0.0]),
+        ..Moved::default()
+    });
+    let pieces = [Piece {
+        line: 1,
+        key: CRATE.to_owned(),
+        does,
+        meant: Arc::default(),
+    }];
+    let trees = Arc::new(Trees::new(Arc::new(yard.model.clone())));
+    let placer = yard.placer();
+    let puts = placer.put(&pieces).unwrap();
+    let worlds = trees.worlds(&puts).unwrap();
+    let said: (&[Piece], &Worlds) = (&pieces, &worlds);
+    let line = to(Vec3::new(-2.0, -3.0, 0.0));
+    let mut slide = Slide::new(trees, &placer, said, CRATE, line, None).expect("a piece");
+    // Past the slab, it comes up to the foot of it.
+    let there = slide.follow(to(Vec3::new(-9.0, -3.0, 1.0)));
+    assert_near(there, [-9.0, -0.1, 1.0], 2e-3);
+    // The check has the same ground.
+    let ground = Ground::of(&yard.model, &placer, (&pieces, &puts));
+    assert!(ground.holds(-0.1) && ground.holds(0.0) && !ground.holds(-3.0));
+}
+
+#[test]
 fn a_low_line_moves_a_piece_across_only() {
     let mut yard = Yard::new();
     yard.put("crate", Some(0), at([-1.0, 0.0, 1.0]), Some([1.0; 3]));

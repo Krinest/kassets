@@ -493,7 +493,7 @@ go. These are warnings, never errors: the piece stays where it was put.
 | Said | When |
 |---|---|
 | `crate_7 goes through "yard/shed" by 240 mm` | Some of its triangles go through those of the shed, or it is whole inside a full shape |
-| `crate_9 touches nothing: 800 mm over "yard/slab"` | Nothing at all is 5 mm away or less. The nearest is named, with how far it is, and whether the piece is `over` it, `under` it or `beside` it. Of a piece that is alone in its model, nothing is said, nor of one that [a fixing](fixings.md) holds to another thing, which may be 10 mm away |
+| `crate_9 touches nothing: 800 mm over "yard/slab"` | Nothing at all is 5 mm away or less, nor is the ground. The nearest is named, with how high the piece is `over` it or `under` it, along the vertical. When none of the piece is over nor under any of it: `300 mm beside "yard/shed"`, then `and 400 mm over it` when it is higher too, or lower. `800 mm over the ground` when the ground is nearer, and the piece is not over that thing. Of a piece that is alone in its model, nothing is said, nor of one that [a fixing](fixings.md) holds to another thing, which may be 10 mm away |
 | `crate_3 is in the way of "yard/gate/leaf", from 0.6 s of open` | It stands where [a movement](movements.md) moves a part: the part that comes first is named, and when it comes, to a tenth of a second from the start |
 
 - **Only the pieces of the text are judged**, each against all the rest: the parts that are drawn, the other pieces, and
@@ -504,10 +504,13 @@ go. These are warnings, never errors: the piece stays where it was put.
   pushed along a wall, without a word, and is said once it is more than 5 mm deeper. Both of the two that meet are compared
   where the script puts them: a crate that stays while the table under it goes is said to hang. Of one more piece, what
   another one of the same model, with the same settings, does by the script in the same thing is not said either, but it is
-  told that it touches nothing. What was taken away is not looked at: what stood on it is said by [`ka
-  place`](cli.md#place), when it goes.
+  told that it touches nothing. What was taken away is not looked at: what it left over nothing is said by
+  [`ka place`](cli.md#place), when it goes.
 - **A piece is judged whole, and so is what it meets**: a shed is `yard/shed`, whatever it holds, and a part that the
   script draws is itself.
+- **The ground is y = 0, and the lowest point of the model too, which no hand lowers.** A piece whose lowest point is there,
+  within 5 mm, touches something, though the script draws no floor. The second one is where the window lets a piece fall,
+  in a pit or beside a quay. That a piece goes under the ground is not said.
 - **5 mm are let through**, along each axis of the piece: a crate put against a wall, or 3 mm in it, goes through nothing.
   So does a lid on its box, or a ring around its post. A piece that goes into several hollows at once, as a table whose legs
   fill four holes, is looked at whole: it may be said though each leg fits, when it is exact or less than 5 mm too large.
