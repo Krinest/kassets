@@ -24,6 +24,9 @@ const WIDE: f64 = 0.15;
 /// The triangles of one plane are told by its normal and its place, to this share of 1 and of a metre.
 const ONE_PLANE: f64 = 1e-5;
 
+/// The vertices of a shape and its triangles.
+type Faces<'a> = (Cow<'a, [Vertex]>, Cow<'a, [[u32; 3]]>);
+
 #[derive(Clone, Debug)]
 pub(super) struct Laid {
     /// Where the pattern starts, in the space of the points of the shape. None where the shape starts it.
@@ -137,14 +140,10 @@ impl Laid {
 
     /// How far along U each vertex is moved, for what goes round to do so from where the pattern starts. One
     /// whose triangles are on both sides of a seam is there twice.
-    pub fn unrolled<'a>(
-        &self,
-        vertices: Cow<'a, [Vertex]>,
-        triangles: Cow<'a, [[u32; 3]]>,
-    ) -> (Cow<'a, [Vertex]>, Cow<'a, [[u32; 3]]>, Vec<f64>) {
+    pub fn unrolled<'a>(&self, (vertices, triangles): Faces<'a>) -> (Faces<'a>, Vec<f64>) {
         let count = vertices.len();
         if self.starts.values().all(|start| start.seam.is_none()) {
-            return (vertices, triangles, vec![0.0; count]);
+            return ((vertices, triangles), vec![0.0; count]);
         }
         let (mut vertices, mut triangles) = (vertices.into_owned(), triangles.into_owned());
         let mut steps: Vec<Option<f64>> = vec![None; count];
@@ -165,7 +164,8 @@ impl Laid {
             }
         }
         let steps = steps.into_iter().map(Option::unwrap_or_default);
-        (Cow::Owned(vertices), Cow::Owned(triangles), steps.collect())
+        let faces = (Cow::Owned(vertices), Cow::Owned(triangles));
+        (faces, steps.collect())
     }
 
     /// How far a triangle is moved along U: once round when the seam is between it and the start.

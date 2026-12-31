@@ -601,9 +601,9 @@ impl Solid {
             }
         };
         let laid = self.made.laid.as_ref();
-        let (vertices, triangles, steps) = match laid {
-            Some(laid) => laid.unrolled(vertices, triangles),
-            None => (vertices, triangles, Vec::new()),
+        let ((vertices, triangles), steps) = match laid {
+            Some(laid) => laid.unrolled((vertices, triangles)),
+            None => ((vertices, triangles), Vec::new()),
         };
         let frame = mark.and_then(sign_of);
         let frame = frame.and_then(|sign| self.made.signs.get(sign));
