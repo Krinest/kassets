@@ -926,12 +926,15 @@ impl ModelView {
         }
         let made_of = &read.script.made_of;
         let tree = self.parts.tree();
-        // For each, whether what is changed keeps it whole, and whether it has layers.
-        let mut said: HashMap<usize, (bool, bool)> = HashMap::new();
+        // For each, whether all of its materials are hidden, whether what is changed keeps it whole, and
+        // whether it has layers.
+        let mut said: HashMap<usize, (bool, bool, bool)> = HashMap::new();
         for piece in tree.pieces(0) {
             if is_to_break(made_of, piece.part) {
                 let look = looks.of(piece);
-                let (is_changed, has_more) = said.entry(piece.part).or_default();
+                let first = (true, false, false);
+                let (is_gone, is_changed, has_more) = said.entry(piece.part).or_insert(first);
+                *is_gone &= look.hidden;
                 *is_changed |= look.hidden || look.texture.is_some();
                 *has_more |= !look.layers.is_empty();
             }
@@ -940,16 +943,20 @@ impl ModelView {
         for (row, zone) in rows.filter(|(_, part)| part.is_zone()) {
             let is_seen = zone.piece.is_none_or(|piece| !looks.hides(piece.part));
             let on = tree.object_of(row).filter(|_| is_seen);
-            if let Some((_, has_more)) = on.and_then(|on| said.get_mut(&on)) {
+            if let Some((.., has_more)) = on.and_then(|on| said.get_mut(&on)) {
                 *has_more = true;
             }
         }
-        let mut parts: Vec<(usize, (bool, bool))> = said.into_iter().collect();
+        let mut parts: Vec<(usize, (bool, bool, bool))> = said.into_iter().collect();
         parts.sort_unstable();
-        let bare = parts.iter().filter(|(_, (_, has_more))| *has_more);
+        let bare = parts.iter().filter(|(_, (.., has_more))| *has_more);
         let bare = bare.map(|(part, _)| *part).collect();
         let parts = parts.into_iter();
-        let parts = parts.map(|(part, (is_changed, _))| (part, looks.hides(part), is_changed));
+        let parts = parts.map(|(part, (is_gone, is_changed, _))| {
+            // One that shows nothing is not there, as in a build.
+            let is_hidden = is_gone || looks.hides(part);
+            (part, is_hidden, is_changed)
+        });
         let parts: Vec<(usize, bool, bool)> = parts.collect();
         self.breaking.changed = Some(Changed {
             model: shown.id(),
