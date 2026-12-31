@@ -465,9 +465,10 @@ error: chair.kasset
   is one whose piece the script moved since, `moved_since`. Both are said of the script as it is written, but for a piece
   put down by hand whose key a setting gives to a part of the script: it is said with that setting.
 - A piece put by hand that goes through something is one, `goes_through`, with how deep, and so is one that is near
-  nothing, `touches_nothing`, with how far the nearest is: [what a piece
-  meets](assemblies.md#what-a-piece-put-by-hand-meets). Both are said of the script as it is written, on the line of the
-  piece, unless its table says that it is `meant`.
+  nothing, `touches_nothing`, with how far the nearest is, and one that stands where a movement moves a part, `in_the_way`,
+  with the moment: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets). They are said of the script as it is
+  written, on the line of the piece, unless its table says that it is `meant`. The models that are placed are run alone for
+  their movements, and one whose movements cannot be noted so is said, `not_tried`.
 - A script that [says what it is](assemblies.md#what-a-script-says-it-is) and is not has an error, `wrong_kind`,
   on the line of its `ka.model`: an assembly that draws, an asset that places another model. It names the first
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
@@ -1321,7 +1322,8 @@ something is said of the pictures of the model), `animation_only` (the file hold
 `nothing_shown` (no triangle, for another reason). Of a script, also `far_pivot` (a movement is long for the pivot of
 the part that is its `object`), which `inspect` says with `--motions` only, and, of the [places given by
 hand](assemblies.md#places-given-by-hand), `not_placed` (one is not put on), `moved_since` (the script moved the piece since),
-`goes_through` and `touches_nothing` (what the piece meets, which `validate` alone says: its `object` is the piece),
+`goes_through`, `touches_nothing` and `in_the_way` (what the piece meets, at rest and on the way of a movement, which
+`validate` alone says: its `object` is the piece),
 `setting_unmet` and `not_read` (something of the text is not taken), whose `place` is the line of the text,
 `yard.placed.toml:3`. Past 100 for a text, one more `not_placed` says how many are left, and its `place` is the text alone.
 

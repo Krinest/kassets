@@ -5,13 +5,15 @@ use std::f32::consts::{FRAC_PI_4, PI, TAU};
 use std::path::Path;
 use std::time::Instant;
 
+use kassets_core::engine::{Moves, Moving};
 use kassets_core::facts::Facts;
-use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::meets::{self, Put};
+use kassets_core::glam::{Mat4, Quat, Vec3};
+use kassets_core::meets::{self, Moved, Put};
 use kassets_core::model::{Mesh, Model, Part, Surface};
+use kassets_core::motions::{Noted, Track};
 use kassets_core::{FindingKind, Folder, Reading};
 
-use FindingKind::{GoesThrough, TouchesNothing};
+use FindingKind::{GoesThrough, InTheWay, TouchesNothing};
 
 /// A box between two corners, its eight corners shared by its twelve triangles.
 fn block(min: [f32; 3], max: [f32; 3]) -> Surface {
@@ -122,6 +124,11 @@ fn part(name: &str, mesh: usize, world: Mat4) -> Part {
 
 /// What is said when a hand put these.
 fn said(model: Model, by_hand: &[&str]) -> Vec<(FindingKind, String)> {
+    said_with(model, by_hand, &[])
+}
+
+/// The same, with what moves.
+fn said_with(model: Model, by_hand: &[&str], moved: &[Moved]) -> Vec<(FindingKind, String)> {
     let reading = Reading {
         model,
         findings: Vec::new(),
@@ -135,7 +142,7 @@ fn said(model: Model, by_hand: &[&str]) -> Vec<(FindingKind, String)> {
     });
     let put: Vec<Put> = put.collect();
     let start = Instant::now();
-    let findings = meets::of(&reading.model, &facts, &put);
+    let findings = meets::of(&reading.model, &facts, &put, moved);
     eprintln!("{} pieces judged in {:?}", put.len(), start.elapsed());
     findings.into_iter().map(|it| (it.kind, it.what)).collect()
 }
@@ -266,6 +273,64 @@ fn three_hundred_pieces_are_judged_in_time() {
         .map(|at| {
             let what = format!("ball_{at} goes through \"ground\" by 100 mm");
             (GoesThrough, what)
+        })
+        .collect();
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn a_hundred_gates_are_followed_in_time() {
+    // A leaf of 2 m along X, that opens towards +Z in a second, and a ball in front of forty of them.
+    let leaf = block([0.0, 0.0, -0.05], [2.0, 1.0, 0.05]);
+    let mut yard = model(vec![("gate_0", vec![leaf], Mat4::IDENTITY)]);
+    for gate in 1..100 {
+        let name = format!("gate_{gate}");
+        yard.parts
+            .push(part(&name, 0, at(5.0 * gate as f32, 0.0, 0.0)));
+    }
+    yard.meshes.push(Mesh {
+        name: String::new(),
+        surfaces: vec![ball(0.2, 32)],
+    });
+    let names: Vec<String> = (0..40).map(|at| format!("ball_{at}")).collect();
+    for (gate, name) in names.iter().enumerate() {
+        let place = at(5.0 * gate as f32 + 1.0, 0.5, 1.0);
+        yard.parts.push(part(name, 1, place));
+    }
+    let shares = [0.0_f32, 0.25, 0.5, 0.75, 1.0];
+    let turned = shares.map(|share| Quat::from_rotation_y(-share * PI / 2.0));
+    let moves = Moves {
+        rest: vec![part("gate", 0, Mat4::IDENTITY)],
+        movements: vec![Moving {
+            name: "open".to_owned(),
+            seconds: 1.0,
+            noted: Noted {
+                times: shares.to_vec(),
+                values: shares.map(|share| f64::from(share) * 90.0).to_vec(),
+                tracks: vec![Track {
+                    part: 0,
+                    translations: vec![Vec3::ZERO; 5],
+                    rotations: turned.to_vec(),
+                    scales: vec![Vec3::ONE],
+                }],
+            },
+        }],
+    };
+    let moved = (0..100).map(|part| Moved {
+        part,
+        is_mirrored: false,
+        moves: Some(&moves),
+    });
+    let moved: Vec<Moved> = moved.collect();
+    let by_hand: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut found = said_with(yard, &by_hand, &moved);
+    // They hang there too.
+    found.retain(|(kind, _)| *kind != TouchesNothing);
+    // At 35 degrees of 90.
+    let expected: Vec<(FindingKind, String)> = (0..40)
+        .map(|at| {
+            let what = format!("ball_{at} is in the way of \"gate_{at}\", from 0.4 s of open");
+            (InTheWay, what)
         })
         .collect();
     assert_eq!(found, expected);

@@ -1,16 +1,18 @@
 //! What `ka validate` does of a script: it is run as it is written, with the settings of each of its
 //! variants, then with each setting at its limits, each choice and each switch, one at a time.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
 use kassets_core::distances;
+use kassets_core::engine::{self, Moves, Moving};
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
-use kassets_core::meets::{self, Put};
+use kassets_core::made_of::Source;
+use kassets_core::meets::{self, Moved, Put};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
@@ -22,6 +24,7 @@ use kassets_script::{
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::clips::noted_alone;
 use crate::output::{self, Failure, length, shown};
 use crate::render::part_gone;
 use crate::script::{Script, json, limits, typed};
@@ -95,7 +98,8 @@ pub fn check(
     let picture = shared.as_mut().and_then(|it| it.picture_of(&made.settings));
     let on_card = on_card(script, &made, picture);
     let (mut found, facts) = findings(script, &made, allowed, shared.as_mut(), |_| on_card)?;
-    found.extend(of_hand(&made, &facts));
+    let (of_motions, movements) = of_motions(script, &made);
+    found.extend(of_hand(script, &made, &facts, movements, longest));
     let mut tries = Tries {
         script,
         allowed,
@@ -173,7 +177,7 @@ pub fn check(
         }
     }
     let mut tried = tries.tried;
-    tried.findings.extend(of_motions(script, &made));
+    tried.findings.extend(of_motions);
     if let Some(why) = tries.over.filter(|_| left > 0) {
         let what = match left {
             1 => "1 value of the settings was not tried".to_owned(),
@@ -188,21 +192,108 @@ pub fn check(
 }
 
 /// What the pieces that a hand put meet, in the model as its script is written: each run with a setting
-/// would take as long again.
-fn of_hand(made: &Made, facts: &Facts) -> Vec<Finding> {
+/// would take as long again. `movements` are those of the script. The models that it places are run alone
+/// for theirs, for as long as `longest` all together, and one more.
+fn of_hand(
+    script: &Script,
+    made: &Made,
+    facts: &Facts,
+    movements: Vec<Moving>,
+    longest: Duration,
+) -> Vec<Finding> {
     let there = made.placed.iter().filter(|it| it.at.is_some());
     let put = there.map(|it| Put {
         key: &it.key,
         place: format!("{}:{}", it.file, it.line),
         meant: &it.meant,
     });
-    meets::of(&made.reading.model, facts, &put.collect::<Vec<_>>())
+    let put: Vec<Put> = put.collect();
+    if put.is_empty() {
+        return Vec::new();
+    }
+    let (model, made_of) = (&made.reading.model, &made.made_of);
+    // Those that are not noted are said with the movements of the script.
+    let has_unknown = movements.len() < made.motions.len();
+    let own = (!movements.is_empty()).then(|| Moves {
+        rest: model.parts.clone(),
+        movements,
+    });
+    let start = Instant::now();
+    let mut found = Vec::new();
+    // Each once, however many times it is placed: two calls may say the same settings in two ways.
+    let mut alone: Vec<(&Source, Result<Moves, String>)> = Vec::new();
+    let mut of_source: HashMap<usize, usize> = HashMap::new();
+    let mut said = HashSet::new();
+    // For each part that is such a model, which one, and whether it is as it is alone.
+    let mut placed = Vec::new();
+    for (part, ranks) in made_of.parts.iter().enumerate().skip(1) {
+        let Some(&rank) = ranks.as_ref().and_then(|ranks| ranks.first()) else {
+            continue;
+        };
+        let Some(source) = made_of.sources.get(rank).filter(|it| it.motions > 0) else {
+            continue;
+        };
+        let at = *of_source.entry(rank).or_insert_with(|| {
+            let known = alone.iter().position(|(it, _)| is_same_model(it, source));
+            known.unwrap_or_else(|| {
+                let noted = match start.elapsed() >= longest {
+                    true => Err(format!("the others took {} s already", longest.as_secs())),
+                    false => noted_alone(script.folder(), source, false).and_then(|noted| {
+                        noted.ok_or_else(|| {
+                            "a model that stays in the script of another one is not run alone. Give it a script of its own"
+                                .to_owned()
+                        })
+                    }),
+                };
+                alone.push((source, noted));
+                alone.len() - 1
+            })
+        });
+        let is_mirrored = made_of.is_in_a_mirror(part);
+        let why = match &alone[at].1 {
+            Ok(moves) if engine::is_at_rest(model, part, is_mirrored, &moves.rest) => None,
+            Ok(_) => Some("made alone, its parts are not those that are placed here"),
+            Err(why) => Some(why.as_str()),
+        };
+        placed.push((part, is_mirrored, why.is_none().then_some(at)));
+        if let Some(why) = why.filter(|_| said.insert(at)) {
+            let path = model.part_path(part);
+            let what = format!("the movements of {path:?} are not looked at: {why}");
+            let finding = Finding::new(FindingKind::NotTried, "", what);
+            found.push(finding.about(Some(path), None));
+        }
+    }
+    let itself = |moves| Moved {
+        part: 0,
+        is_mirrored: false,
+        moves,
+    };
+    let mut moved: Vec<Moved> = own.iter().map(|own| itself(Some(own))).collect();
+    moved.extend(has_unknown.then(|| itself(None)));
+    moved.extend(placed.into_iter().map(|(part, is_mirrored, at)| Moved {
+        part,
+        is_mirrored,
+        moves: at.and_then(|at| alone[at].1.as_ref().ok()),
+    }));
+    found.extend(meets::of(model, facts, &put, &moved));
+    found
 }
 
-/// What is wrong with the movements of the script as it is written. One that cannot be noted is an error
-/// of the model, but for one that takes too long, which says as much of the machine.
-fn of_motions(script: &Script, made: &Made) -> Vec<Finding> {
+/// Whether two sources give one model when they are run alone.
+fn is_same_model(one: &Source, other: &Source) -> bool {
+    let of = |it: &Source| (it.script.clone(), it.line, it.part.clone(), it.detail);
+    let values = |it: &Source| {
+        let made = it.made_with.values.iter();
+        made.map(|made| made.value.clone()).collect::<Vec<_>>()
+    };
+    of(one) == of(other) && values(one) == values(other)
+}
+
+/// What is wrong with the movements of the script as it is written, and those that are noted. One that
+/// cannot be is an error of the model, but for one that takes too long, which says as much of the machine.
+fn of_motions(script: &Script, made: &Made) -> (Vec<Finding>, Vec<Moving>) {
     let mut found = Vec::new();
+    let mut movements = Vec::new();
     for motion in &made.motions {
         let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
         let (kind, what) = match note(motion, made, &Asked::default(), &Stop::default(), run) {
@@ -210,6 +301,11 @@ fn of_motions(script: &Script, made: &Made) -> Vec<Finding> {
                 let model = &made.reading.model;
                 found.extend(moves_nothing(motion, model, &noted));
                 found.extend(far_pivot(motion, model, &noted));
+                movements.push(Moving {
+                    name: motion.name.clone(),
+                    seconds: motion.seconds,
+                    noted,
+                });
                 continue;
             }
             Err(Unnoted::Stopped) => continue,
@@ -223,7 +319,7 @@ fn of_motions(script: &Script, made: &Made) -> Vec<Finding> {
         };
         found.push(Finding::new(kind, "", what));
     }
-    found
+    (found, movements)
 }
 
 fn moves_nothing(motion: &Motion, model: &Model, noted: &Noted) -> Option<Finding> {

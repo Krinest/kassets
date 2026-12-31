@@ -11,11 +11,19 @@
 //! and when nothing frees it that moves each of its points by 5 mm at most along each of its axes: it
 //! is drawn in on all its sides, then shifted each way. The depth of two triangles would not say it, as
 //! those of a round piece are smaller than that length. How deep is said of the two boxes.
+//!
+//! What a movement moves is then looked at on its way, against the pieces alone: see `on_the_way.rs`.
+
+mod on_the_way;
 
 use std::collections::{HashMap, HashSet};
 use std::iter;
 
-use glam::{DVec3, Mat4, Vec3};
+use glam::{DMat4, DVec3, Vec3};
+
+pub use self::on_the_way::Moved;
+
+use self::on_the_way::{Found, Ways, corners_of};
 
 use crate::apart::{Cut, Node, RAYS, Work, between, build, crosses, gap, meets};
 use crate::by_hand::{AIR, MOST_SAID};
@@ -55,16 +63,23 @@ pub struct Put<'a> {
     pub meant: &'a [String],
 }
 
-/// What the pieces that a hand put go through, and those that touch nothing, in their order. A pair of
-/// them is said once. `facts` are those of the model.
-pub fn of(model: &Model, facts: &Facts, put: &[Put<'_>]) -> Vec<Finding> {
+/// What the pieces that a hand put go through, those that touch nothing and those that are in the way of
+/// what moves, in their order. A pair of them that goes through each other is said once. `facts` are those
+/// of the model, and `moved` its own movements and those of the models that it places.
+pub fn of(model: &Model, facts: &Facts, put: &[Put<'_>], moved: &[Moved<'_>]) -> Vec<Finding> {
     if put.is_empty() {
         return Vec::new();
     }
-    said(model, facts, put, LOOKS)
+    said(model, facts, put, moved, LOOKS)
 }
 
-fn said(model: &Model, facts: &Facts, put: &[Put<'_>], looks: usize) -> Vec<Finding> {
+fn said(
+    model: &Model,
+    facts: &Facts,
+    put: &[Put<'_>],
+    moved: &[Moved<'_>],
+    looks: usize,
+) -> Vec<Finding> {
     let mut space = Space::of(model, facts, put, looks);
     let mut own = vec![None; put.len()];
     for (at, body) in space.bodies.iter().enumerate() {
@@ -82,11 +97,47 @@ fn said(model: &Model, facts: &Facts, put: &[Put<'_>], looks: usize) -> Vec<Find
         }
     }
 
-    let path = |body: usize| facts.parts[space.bodies[body].part].path.as_str();
+    let path_of = |part: usize| facts.parts[part].path.as_str();
     let meant: Vec<HashSet<&str>> = put
         .iter()
         .map(|it| it.meant.iter().map(String::as_str).collect())
         .collect();
+    let mut on_the_way: Vec<Found<'_>> = Vec::with_capacity(put.len());
+    // Nothing more is looked at once the work is over.
+    let ways = (judged.len() == put.len()).then(|| Ways::of(&mut space, moved));
+    if let Some(Ok(ways)) = ways {
+        for (rank, (body, met)) in own.iter().zip(&judged).enumerate() {
+            let is_meant = |part: usize, other: Option<usize>| {
+                meant[rank].contains(path_of(part))
+                    || other.is_some_and(|other| meant[other].contains(put[rank].key))
+            };
+            let found = body.map_or(Ok(Found::default()), |body| {
+                ways.judge(&mut space, body, &met.through, &is_meant)
+            });
+            match found {
+                Ok(found) => on_the_way.push(found),
+                Err(Cut) => break,
+            }
+        }
+    }
+    let looked_at = match judged.len() == put.len() {
+        true => on_the_way.len(),
+        false => judged.len(),
+    };
+    // What is meant and has its effect on the way.
+    let mut of_use: Vec<HashSet<&str>> = vec![HashSet::new(); put.len()];
+    for (rank, found) in on_the_way.iter().enumerate() {
+        for &(part, other) in &found.meant {
+            of_use[rank].insert(path_of(part));
+            if let Some(other) = other {
+                of_use[other].insert(put[rank].key);
+            }
+        }
+    }
+    let unknown = moved.iter().filter(|it| it.moves.is_none());
+    let unknown: Vec<&str> = unknown.map(|it| path_of(it.part)).collect();
+
+    let path = |body: usize| path_of(space.bodies[body].part);
     let mut findings = Vec::new();
     let mut without_effect = 0;
     for (rank, (piece, met)) in put.iter().zip(&judged).enumerate() {
@@ -119,6 +170,20 @@ fn said(model: &Model, facts: &Facts, put: &[Put<'_>], looks: usize) -> Vec<Find
             );
             say(FindingKind::TouchesNothing, what);
         }
+        for &(movement, part, from) in on_the_way.get(rank).iter().flat_map(|it| &it.first) {
+            let what = format!(
+                "{name} is in the way of {:?}, from {} s of {movement}",
+                path_of(part),
+                tenths(from)
+            );
+            say(FindingKind::InTheWay, what);
+        }
+        // A movement that was not looked at may be what a word is for.
+        let is_unknown = rank >= on_the_way.len() && !moved.is_empty();
+        let may_be_of_use = |word: &str| {
+            let mut unknown = unknown.iter();
+            is_unknown || unknown.any(|it| is_in(word, it) || is_in(it, piece.key))
+        };
         let through: HashSet<&str> = met.through.iter().map(|it| path(it.0)).collect();
         for word in piece.meant {
             let what = match word.as_str() {
@@ -128,9 +193,10 @@ fn said(model: &Model, facts: &Facts, put: &[Put<'_>], looks: usize) -> Vec<Find
                     )
                 }
                 AIR => continue,
-                word if through.contains(word) => continue,
+                word if through.contains(word) || of_use[rank].contains(word) => continue,
+                word if may_be_of_use(word) => continue,
                 word => format!(
-                    "`meant` names {}, which {name} does not go through: it changes nothing",
+                    "`meant` names {}, which {name} neither goes through nor is in the way of: it changes nothing",
                     quoted(word)
                 ),
             };
@@ -145,11 +211,11 @@ fn said(model: &Model, facts: &Facts, put: &[Put<'_>], looks: usize) -> Vec<Find
         let what = format!("and {more} more of what is `meant` changes nothing");
         findings.push(Finding::new(FindingKind::NotRead, "", what));
     }
-    if judged.len() < put.len() {
+    if looked_at < put.len() {
         let what = format!(
             "of the {} pieces put by hand, the first {} were looked at for what they meet: the model takes too long",
             grouped(put.len() as u64),
-            grouped(judged.len() as u64)
+            grouped(looked_at as u64)
         );
         findings.push(Finding::new(FindingKind::NotRead, "", what));
     }
@@ -164,6 +230,18 @@ fn millimetres(metres: f64) -> String {
     }
     let said = format!("{long:.1}");
     format!("{} mm", said.trim_end_matches(".0"))
+}
+
+/// A time in seconds, for whoever reads: `0.6`, `2`.
+fn tenths(seconds: f64) -> String {
+    let said = format!("{seconds:.1}");
+    said.trim_end_matches(".0").to_owned()
+}
+
+/// Whether a path is that of a part, or of something in it.
+fn is_in(path: &str, holder: &str) -> bool {
+    let rest = path.strip_prefix(holder);
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// What a piece meets.
@@ -365,8 +443,8 @@ struct Frame {
 }
 
 impl Frame {
-    fn of(world: &Mat4, points: &[Vec3]) -> Self {
-        let [x, y] = [world.x_axis, world.y_axis].map(|axis| axis.truncate().as_dvec3());
+    /// Along two axes, the second one only as far as it is across the first.
+    fn of([x, y]: [DVec3; 2], points: &[Vec3]) -> Self {
         let x = x.normalize_or(DVec3::X);
         let aside = if x.x.abs() < 0.9 { DVec3::X } else { DVec3::Y };
         let aside = x.cross(aside).normalize_or_zero();
@@ -384,6 +462,14 @@ impl Frame {
         frame.middle = (low + high) / 2.0;
         frame.half = (high - low) / 2.0;
         frame
+    }
+
+    /// A box around this one once it is put elsewhere.
+    fn put(&self, by: &DMat4) -> Self {
+        let [x, y, _] = self.axes;
+        let corners = corners_of([self.middle - self.half, self.middle + self.half]);
+        let corners = corners.map(|it| by.transform_point3(self.outside(it)).as_vec3());
+        Self::of([x, y].map(|axis| by.transform_vector3(axis)), &corners)
     }
 
     /// A place of the model, along the axes.
@@ -497,8 +583,30 @@ impl Shape {
             false => [a, b, c],
         });
         let faces: Vec<[u32; 3]> = faces.collect();
-        let (closed, skins) = skins(points.len(), &faces);
+        let skins = skins(points.len(), &faces);
+        let world = &model.parts[body.part].world;
+        let axes = [world.x_axis, world.y_axis].map(|axis| axis.truncate().as_dvec3());
+        Self::around(points, faces, skins, axes, work)
+    }
 
+    /// The same, put elsewhere.
+    fn put(&self, by: &DMat4, work: &mut Work) -> Result<Self, Cut> {
+        let points = self.points.iter();
+        let points = points.map(|point| by.transform_point3(point.as_dvec3()).as_vec3());
+        let [x, y, _] = self.frame.axes;
+        let axes = [x, y].map(|axis| by.transform_vector3(axis));
+        let skins = (self.closed.clone(), self.skins.clone());
+        Self::around(points.collect(), self.faces.clone(), skins, axes, work)
+    }
+
+    /// With the tree and the box, which is along these axes.
+    fn around(
+        points: Vec<Vec3>,
+        faces: Vec<[u32; 3]>,
+        (closed, skins): (Vec<bool>, Vec<u32>),
+        axes: [DVec3; 2],
+        work: &mut Work,
+    ) -> Result<Self, Cut> {
         let of_face = |face: u32| {
             let [a, b, c] = faces[face as usize].map(|point| points[point as usize]);
             [a.min(b).min(c), a.max(b).max(c)]
@@ -506,7 +614,7 @@ impl Shape {
         let mut order: Vec<u32> = (0..faces.len() as u32).collect();
         let mut nodes = Vec::new();
         build(&mut nodes, &mut order, 0, &of_face, work)?;
-        let frame = Frame::of(&model.parts[body.part].world, &points);
+        let frame = Frame::of(axes, &points);
         Ok(Self {
             points,
             faces,
@@ -787,6 +895,8 @@ fn go_through(one: &Triangle, two: &Triangle, slack: f64) -> bool {
 mod tests {
     use std::path::Path;
 
+    use glam::Mat4;
+
     use super::*;
     use crate::model::{Mesh, Part, Surface};
     use crate::{Folder, Reading};
@@ -828,8 +938,8 @@ mod tests {
             place: "yard.placed.toml:3".to_owned(),
             meant: &[],
         });
-        assert_eq!(of(&reading.model, &facts, &put), []);
-        let findings = said(&reading.model, &facts, &put, 0);
+        assert_eq!(of(&reading.model, &facts, &put, &[]), []);
+        let findings = said(&reading.model, &facts, &put, &[], 0);
         let [finding] = &findings[..] else {
             panic!("{findings:?}");
         };

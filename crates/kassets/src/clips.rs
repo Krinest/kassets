@@ -1,15 +1,19 @@
-//! The movements of a script as the clips of its export, by the command and by the window alike: see
-//! `docs/movements.md`.
+//! The movements of a script as the clips of its export, by the command and by the window alike, and those
+//! of a model that is placed, noted from its script alone: see `docs/movements.md`.
 
 use std::path::Path;
 
-use kassets_core::Folder;
+use kassets_core::engine::{Moves, Moving};
 use kassets_core::exports::{ExportError, Exports, Inputs, Origin};
 use kassets_core::facts;
-use kassets_core::made_of::MadeOf;
+use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::motions::{Clip, Motion, Noted};
+use kassets_core::trust::Trusted;
+use kassets_core::{Folder, refusal};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{Asked, Files, Made, ScriptError, Stop};
+
+use crate::script::Script;
 
 /// Said of a script that declares movements and asks for no clip.
 pub const NONE_ASKED: &str =
@@ -102,6 +106,52 @@ pub fn noted_of(
         }
         other => Unwritten::Refused(other.to_string()),
     })
+}
+
+/// The movements of a model, noted from its script alone, with the settings that it was made with. A build
+/// for an engine has their values `on_grid`, and a model that is judged as it is placed does not. None for
+/// a model that stays in a script, which gives back another one.
+pub fn noted_alone(
+    project: &Folder,
+    source: &Source,
+    on_grid: bool,
+) -> Result<Option<Moves>, String> {
+    if source.file.is_some() || source.line.is_some() {
+        return Ok(None);
+    }
+    let named = |what: String| format!("{}: {what}", facts::relative(project, &source.script));
+    let trusted = Trusted::for_this_run(project).map_err(|error| named(refusal(&error)))?;
+    // It ran already: what was asked for places it.
+    let script = trusted.script(&source.script);
+    let script = script.map_err(|error| named(error.to_string()))?;
+    let script = Script::of(script, &source.script);
+    let made_with = &source.made_with;
+    let settings = made_with.settings.iter().zip(&made_with.values);
+    let settings = settings.map(|(setting, made)| (setting.name.clone(), made.value.clone()));
+    let asked = Asked {
+        settings: settings.collect(),
+        detail: source.detail,
+        on_grid,
+        ..Asked::default()
+    };
+    let run = |asked: &Asked| script.run(asked).map(|(made, _)| made);
+    let rest = run(&asked).map_err(|error| error.to_string())?;
+    let mut movements = Vec::with_capacity(rest.motions.len());
+    for motion in &rest.motions {
+        let noted = noted_of(motion, &rest, &asked, run).map_err(|why| match why {
+            Unwritten::Refused(what) => named(what),
+            Unwritten::Stopped => named("it was stopped".to_owned()),
+        })?;
+        movements.push(Moving {
+            name: motion.name.clone(),
+            seconds: motion.seconds,
+            noted,
+        });
+    }
+    Ok(Some(Moves {
+        rest: rest.reading.model.parts,
+        movements,
+    }))
 }
 
 /// The movements of the models that a script places, which its file does not hold: how many, once

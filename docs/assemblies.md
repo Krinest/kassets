@@ -424,6 +424,7 @@ piece has the key of a part of the script, with every setting as it writes it:
 |---|---|
 | `crate_7 goes through "yard/shed" by 240 mm` | Some of its triangles go through those of the shed, or it is whole inside a full shape |
 | `crate_9 touches nothing: 800 mm over "yard/slab"` | Nothing at all is 5 mm away or less. The nearest is named, with how far it is, and whether the piece is `over` it, `under` it or `beside` it. Of a piece that is alone in its model, nothing is said |
+| `crate_3 is in the way of "yard/gate/leaf", from 0.6 s of open` | It stands where [a movement](movements.md) moves a part: the part that comes first is named, and when it comes, to a tenth of a second from the start |
 
 - **Only the pieces of the text are judged**, each against all the rest: the parts that are drawn, the other pieces, and
   those that a hand put too. Two of them that meet are said once. What the script places is not judged: shapes that go into
@@ -437,8 +438,22 @@ piece has the key of a part of the script, with every setting as it writes it:
 - **A crate in a shed goes through nothing**, though it is in its box. Inside is told by a skin that is closed, one whose
   edges all have a face on each side. In a shape that is open, a piece that crosses no triangle goes through nothing: how far
   it is from the shape is judged, as anywhere else.
-- **The model is judged as its script is written**, at rest: with no other setting, no variant, and nowhere on the way of a
-  [movement](movements.md).
+- **The model is judged as its script is written**: with no other setting and no variant, at rest, then on the way of each
+  movement.
+- **The movements are those of the script, and those of each model that it places**, wherever it is and in whatever holds it.
+  Such a model is run alone, with the settings that it is placed with, once however many times it is placed, as [the build for
+  an engine](engine.md) does.
+- **What moves is a part with all it holds**, and what a hand put is looked at where it is at rest. One warning for a piece
+  and a movement. What the piece goes through before the movement is said once, by `goes through`.
+- **All the way is looked at, and not the noted moments alone**: a box around what is between two of them first, then the
+  shapes, at moments between which no point goes farther than 10 mm. The same 5 mm are let through. So what goes 10 mm deep
+  or more is always seen; between 5 and 10 mm, it may not be, as two thin sheets that pass flat through each other.
+- **A movement that cannot be noted alone is said**, `not_tried`, once for a model: `the movements of "yard/gate" are not
+  looked at: a model that stays in the script of another one is not run alone. Give it a script of its own`. So it is for one
+  that is [refused](movements.md#what-is-refused), and for a model whose parts, made alone, are not those that are placed.
+  The first of them are noted for a minute in all, and those that are left after it are said too.
+- **Left out**: two movements at once, which have no common clock; what a movement does to the pieces that it moves itself, or
+  that are in what it moves; and what it does to what the script places.
 - A model that takes too long to look at has a warning, `not_read`, that says how many of the pieces were looked at.
 
 `meant` in the table of a piece says that it is right so, and it is not said again:
@@ -452,8 +467,8 @@ meant = ["yard/slab"]
 ```
 
 It takes the paths that the warnings say, to the letter. Between two pieces that a hand put, one of them is enough. A name
-that has no effect any more is said, on the line of its table: `` `meant` names "yard/slab", which post_k7m2 does not go
-through: it changes nothing ``.
+that has no effect any more is said, on the line of its table: `` `meant` names "yard/slab", which post_k7m2 neither goes
+through nor is in the way of: it changes nothing ``. It is not said of what a movement that is not looked at may move.
 
 ## What a script says it is
 

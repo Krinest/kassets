@@ -179,6 +179,8 @@ pub enum FindingKind {
     GoesThrough,
     /// A piece that a hand put is near nothing.
     TouchesNothing,
+    /// A piece that a hand put stands where a movement moves a part.
+    InTheWay,
     /// Not all the settings of a script were tried.
     NotTried,
     /// An open skin of a script goes through the flat piece that closes it: its outside may be its
@@ -231,6 +233,7 @@ impl FindingKind {
             | Self::MovedSince
             | Self::GoesThrough
             | Self::TouchesNothing
+            | Self::InTheWay
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing
@@ -265,6 +268,9 @@ impl FindingKind {
             }
             Self::TouchesNothing => {
                 "pieces put by hand touch nothing: move them, or say that it is meant"
+            }
+            Self::InTheWay => {
+                "times, a piece put by hand is in the way of what moves: move it, or say that it is meant"
             }
             Self::NotRead
             | Self::Damaged

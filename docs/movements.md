@@ -149,6 +149,10 @@ part and what mends it.
 `motion_refused`. One that is long for the pivot of a part is the same warning, and one that moves no part is another,
 `moves_nothing`, in the words of [the export](#the-clips-of-an-export), which writes no clip for it.
 
+It also says [the piece put by hand that is in the way](assemblies.md#what-a-piece-put-by-hand-meets) of what a movement
+moves, `in_the_way`, with the moment: of the movements of the script, and of those of the models that it places, each noted
+alone. A script without places given by hand is not looked at for it, and what it places is not run.
+
 [`ka render`](cli.md#a-moment-of-a-movement) draws a moment: `ka render door.kasset --motion open --at 0.7`, in seconds
 from its start. The model is put at the places that are noted, by `Noted::at`, and drawn as one at rest is, with the
 same light: the picture is that of the script run at that value, within what the noting allows. A name that the script
@@ -248,5 +252,7 @@ the byte.
 - A material that changes on the way, as a lamp that flashes while a gate opens: it is refused, and stays out of a
   movement, as the issue says.
 
-Left to settle, from the issue: the movements beside the model, in files of their own, and how they are named; and
-whether `ka validate` says which parts go through each other on the way.
+- What the parts of a script go through on the way, when no hand put them: shapes that go into each other are how most
+  models are made.
+
+Left to settle, from the issue: the movements beside the model, in files of their own, and how they are named.
