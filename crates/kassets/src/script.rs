@@ -96,8 +96,9 @@ impl Script {
         Self::of(self.runnable.clone().with(typed), &self.given)
     }
 
-    /// Another script of its project, that takes the same turns and hears the same stop.
+    /// Another script of its project, that takes the same turns, hears the same stop and reads the same texts.
     pub fn another(&self, runnable: Runnable, given: &Path) -> Self {
+        let runnable = runnable.with(self.runnable.typed().clone());
         Self {
             beside: self.beside.clone(),
             alone: self.alone.clone(),

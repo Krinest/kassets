@@ -13,26 +13,34 @@
 //! then shifted each way. The depth of two triangles would not say it, as those of a round piece are
 //! smaller than that length. How deep is said of the two boxes.
 //!
+//! A window looks again after each gesture. It keeps the [trees](Looked) of what did not move, and asks all
+//! the rest again: with the trees, that is quick. A tree that is kept counts for as many looks as when it
+//! was made, for a model that takes too long to be so for the window as for the command.
+//!
 //! What a movement moves is then looked at on its way, against the pieces alone: see `on_the_way.rs`.
 
 mod on_the_way;
 
 use std::collections::{HashMap, HashSet};
 use std::iter;
+use std::mem;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use glam::{DMat4, DVec3, Vec3};
+use glam::{DMat4, DVec3, Mat4, Vec3};
 
 pub use self::on_the_way::Moved;
 
 use self::on_the_way::{Found, Hit, Ways, corners_of};
 
 use crate::apart::{Cut, Node, RAYS, Work, between, build, crosses, gap, meets};
+use crate::by_hand::standing::Puts;
 use crate::by_hand::{AIR, MOST_SAID};
 use crate::conflicts::{MOST_TRIANGLES, ROUNDED, SAME_PLANE};
 use crate::declared::quoted;
 use crate::facts::Facts;
 use crate::masks::space::Triangle;
-use crate::model::{Bounds, Model};
+use crate::model::{Bounds, Mesh, Model, Surface};
 use crate::report::{Finding, FindingKind};
 use crate::shape::{Groups, NONE, joined};
 use crate::solids::grouped;
@@ -64,24 +72,113 @@ pub struct Put<'a> {
     pub meant: &'a [String],
 }
 
+/// What a piece meets, as whoever shows it needs it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meeting {
+    /// The word of `meant` that says it is right: the path of a part, or [`AIR`].
+    pub word: String,
+    /// None for what it meets where it is.
+    pub on_the_way: Option<OnTheWay>,
+}
+
+/// The moment of a movement when a piece is first in its way.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OnTheWay {
+    /// The part of the model that declares it: see [`Moved::part`].
+    pub of: usize,
+    pub movement: String,
+    /// In seconds from its start.
+    pub from: f64,
+}
+
 /// What the pieces that a hand put go through, those that touch nothing and those that are in the way of
 /// what moves, in their order. A pair of them that goes through each other is said once. `facts` are those
 /// of the model, and `moved` its own movements and those of the models that it places.
 pub fn of(model: &Model, facts: &Facts, put: &[Put<'_>], moved: &[Moved<'_>]) -> Vec<Finding> {
-    if put.is_empty() {
-        return Vec::new();
-    }
-    said(model, facts, put, moved, LOOKS)
+    let work = Work::of(LOOKS);
+    said(model, facts, put, moved, work, &mut Trees::new())
 }
 
+/// The trees of the bodies that were looked at, by the parts of each: the one that names it, then those
+/// that it draws.
+type Trees = HashMap<Vec<usize>, Kept>;
+
+struct Kept {
+    /// Where these parts were.
+    worlds: Vec<Mat4>,
+    shape: Arc<Shape>,
+    /// What it took to make it.
+    looks: usize,
+}
+
+/// A model whose pieces a hand goes on moving, to be looked at again and again.
+pub struct Looked {
+    /// As it was made: only what the looks need of it.
+    model: Model,
+    trees: Trees,
+}
+
+impl Looked {
+    pub fn new(model: &Model) -> Self {
+        let bare = |surface: &Surface| Surface {
+            positions: surface.positions.clone(),
+            triangles: surface.triangles.clone(),
+            ..Surface::default()
+        };
+        let meshes = model.meshes.iter().map(|mesh| Mesh {
+            name: String::new(),
+            surfaces: mesh.surfaces.iter().map(bare).collect(),
+        });
+        Self {
+            model: Model {
+                parts: model.parts.clone(),
+                meshes: meshes.collect(),
+                ..Model::default()
+            },
+            trees: Trees::new(),
+        }
+    }
+
+    /// The same as [`of`], once these places are put on the model: `put` are the pieces of the text that
+    /// gave them. None as soon as `wanted` says no.
+    pub fn look(
+        &mut self,
+        puts: &Puts,
+        (facts, put): (&Facts, &[Put<'_>]),
+        moved: &[Moved<'_>],
+        wanted: &Arc<AtomicBool>,
+    ) -> Option<Vec<Finding>> {
+        let mut puts = puts.clone();
+        puts.swap(&mut self.model);
+        // What was taken away is still a part of it, that draws nothing.
+        let away = |part: usize| (part, self.model.parts[part].mesh.take());
+        let gone: Vec<(usize, Option<usize>)> = puts.gone.iter().copied().map(away).collect();
+        let work = Work {
+            wanted: Some(wanted.clone()),
+            ..Work::of(LOOKS)
+        };
+        let found = said(&self.model, facts, put, moved, work, &mut self.trees);
+        for (part, mesh) in gone {
+            self.model.parts[part].mesh = mesh;
+        }
+        puts.swap(&mut self.model);
+        wanted.load(Ordering::Relaxed).then_some(found)
+    }
+}
+
+/// `trees` are those of the last look, and then those of this one.
 fn said(
     model: &Model,
     facts: &Facts,
     put: &[Put<'_>],
     moved: &[Moved<'_>],
-    looks: usize,
+    work: Work,
+    trees: &mut Trees,
 ) -> Vec<Finding> {
-    let mut space = Space::of(model, facts, put, looks);
+    if put.is_empty() {
+        return Vec::new();
+    }
+    let mut space = Space::of(model, facts, put, work, mem::take(trees));
     let mut own = vec![None; put.len()];
     for (at, body) in space.bodies.iter().enumerate() {
         if let Some(rank) = body.rank {
@@ -143,9 +240,18 @@ fn said(
     let mut without_effect = 0;
     for (rank, (piece, met)) in put.iter().zip(&judged).enumerate() {
         let name = piece.key.rsplit_once('/').map_or(piece.key, |it| it.1);
-        let mut say = |kind, what: String| {
+        let mut say = |kind, what: String, meeting: Option<Meeting>| {
             let finding = Finding::new(kind, piece.place.as_str(), what);
-            findings.push(finding.about(Some(piece.key.to_owned()), None));
+            findings.push(Finding {
+                meeting: meeting.map(Box::new),
+                ..finding.about(Some(piece.key.to_owned()), None)
+            });
+        };
+        let at_rest = |word: &str| {
+            Some(Meeting {
+                word: word.to_owned(),
+                on_the_way: None,
+            })
         };
         for &(body, deep) in &met.through {
             let other = space.bodies[body].rank;
@@ -159,7 +265,7 @@ fn said(
                     path(body),
                     millimetres(deep)
                 );
-                say(FindingKind::GoesThrough, what);
+                say(FindingKind::GoesThrough, what, at_rest(path(body)));
             }
         }
         if let Some(nearest) = met.nearest.as_ref().filter(|_| !meant[rank].contains(AIR)) {
@@ -169,7 +275,7 @@ fn said(
                 nearest.way,
                 path(nearest.body)
             );
-            say(FindingKind::TouchesNothing, what);
+            say(FindingKind::TouchesNothing, what, at_rest(AIR));
         }
         let found = on_the_way.get(rank);
         let first: Vec<&Hit<'_>> = found.into_iter().flat_map(|it| &it.first).collect();
@@ -185,7 +291,15 @@ fn said(
             if first.iter().filter(is_same).count() > 1 {
                 what.push_str(&format!(", a movement of {:?}", path_of(hit.of)));
             }
-            say(FindingKind::InTheWay, what);
+            let meeting = Meeting {
+                word: path_of(hit.part).to_owned(),
+                on_the_way: Some(OnTheWay {
+                    of: hit.of,
+                    movement: hit.movement.to_owned(),
+                    from: hit.from,
+                }),
+            };
+            say(FindingKind::InTheWay, what, Some(meeting));
         }
         // A movement that was not looked at may be what a word is for.
         let is_unknown = rank >= on_the_way.len() && !moved.is_empty();
@@ -227,7 +341,7 @@ fn said(
             };
             without_effect += 1;
             if without_effect <= MOST_SAID {
-                say(FindingKind::NotRead, what);
+                say(FindingKind::NotRead, what, None);
             }
         }
     }
@@ -264,6 +378,14 @@ fn said(
             grouped(put.len() as u64)
         );
         findings.push(Finding::new(FindingKind::NotRead, "", what));
+    }
+    let is_whole = space.work.is_wanted();
+    *trees = space.kept;
+    if !is_whole {
+        // What it did not come to may be of use to the next look.
+        for (parts, kept) in space.before {
+            trees.entry(parts).or_insert(kept);
+        }
     }
     findings
 }
@@ -319,7 +441,7 @@ struct Body {
     /// Its place among the pieces that a hand put, when it is one.
     rank: Option<usize>,
     /// Made when it is asked for.
-    shape: Option<Shape>,
+    shape: Option<Arc<Shape>>,
 }
 
 impl Body {
@@ -342,10 +464,13 @@ struct Space<'a> {
     /// The triangles that are in a tree.
     triangles: usize,
     work: Work,
+    /// The trees of the look before that were not asked for yet, and those of this one.
+    before: Trees,
+    kept: Trees,
 }
 
 impl<'a> Space<'a> {
-    fn of(model: &'a Model, facts: &Facts, put: &[Put<'_>], looks: usize) -> Self {
+    fn of(model: &'a Model, facts: &Facts, put: &[Put<'_>], work: Work, before: Trees) -> Self {
         let ranks: HashMap<&str, usize> = put.iter().map(|it| it.key).zip(0..).collect();
         let mut bodies: Vec<Body> = Vec::new();
         // The body that each part is in with all it holds. The parents come before their parts.
@@ -378,10 +503,9 @@ impl<'a> Space<'a> {
             bodies,
             known: HashMap::new(),
             triangles: 0,
-            work: Work {
-                looks: 0,
-                end: looks,
-            },
+            work,
+            before,
+            kept: Trees::new(),
         }
     }
 
@@ -441,7 +565,30 @@ impl<'a> Space<'a> {
             return Err(Cut);
         }
         self.work.end += LOOKS_BY_TRIANGLE * count;
-        body.shape = Some(Shape::of(self.model, body, &mut self.work)?);
+        let parts: Vec<usize> = iter::once(body.part).chain(body.parts.clone()).collect();
+        let world = |part: &usize| self.model.parts[*part].world;
+        let worlds: Vec<Mat4> = parts.iter().map(world).collect();
+        let known = self.before.remove(&parts);
+        let kept = match known.filter(|kept| kept.worlds == worlds) {
+            Some(kept) => {
+                self.work.looks += kept.looks;
+                kept
+            }
+            None => {
+                let before = self.work.looks;
+                let shape = Shape::of(self.model, body, &mut self.work)?;
+                Kept {
+                    worlds,
+                    shape: Arc::new(shape),
+                    looks: self.work.looks - before,
+                }
+            }
+        };
+        body.shape = Some(kept.shape.clone());
+        self.kept.insert(parts, kept);
+        if self.work.looks > self.work.end {
+            return Err(Cut);
+        }
         Ok(())
     }
 
@@ -952,9 +1099,19 @@ mod tests {
 
     use super::*;
     use crate::engine::{Moves, Moving};
-    use crate::model::{Mesh, Part, Surface};
+    use crate::model::Part;
     use crate::motions::{Noted, Track};
     use crate::{Folder, Reading};
+
+    fn said_within(
+        looks: usize,
+        model: &Model,
+        facts: &Facts,
+        put: &[Put<'_>],
+        moved: &[Moved<'_>],
+    ) -> Vec<Finding> {
+        said(model, facts, put, moved, Work::of(looks), &mut Trees::new())
+    }
 
     #[test]
     fn what_is_too_long_to_look_at_is_said() {
@@ -994,7 +1151,7 @@ mod tests {
             meant: &[],
         });
         assert_eq!(of(&reading.model, &facts, &put, &[]), []);
-        let findings = said(&reading.model, &facts, &put, &[], 0);
+        let findings = said_within(0, &reading.model, &facts, &put, &[]);
         let [finding] = &findings[..] else {
             panic!("{findings:?}");
         };
@@ -1027,7 +1184,7 @@ mod tests {
             is_mirrored: false,
             moves: Some(&moves),
         };
-        let findings = said(&reading.model, &facts, &put, &[moved], 1);
+        let findings = said_within(1, &reading.model, &facts, &put, &[moved]);
         let [finding] = &findings[..] else {
             panic!("{findings:?}");
         };

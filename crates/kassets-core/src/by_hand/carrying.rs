@@ -163,10 +163,7 @@ impl Load {
             trees,
             things: &things,
             known: HashMap::new(),
-            work: Work {
-                looks: 0,
-                end: looks,
-            },
+            work: Work::of(looks),
         };
         let riding = contacts.riding(piece, ground);
         let is_cut = riding.is_err();

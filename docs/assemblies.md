@@ -421,7 +421,8 @@ piece has the key of a part of the script, with every setting as it writes it:
 
 ### What a piece put by hand meets
 
-`ka validate` says what a hand did not see. These are warnings, never errors: the piece stays where it was put.
+`ka validate` says what a hand did not see, and so does [the window](window.md#what-a-placed-piece-meets) once the hand lets
+go. These are warnings, never errors: the piece stays where it was put.
 
 | Said | When |
 |---|---|
@@ -469,7 +470,7 @@ piece has the key of a part of the script, with every setting as it writes it:
   are, and how many on the way of what moves. The lighter of the two shapes is copied at each moment that is looked at: a
   piece and a part that moves that are both of many thousands of triangles, near each other for long, may take all the time.
 
-`meant` in the table of a piece says that it is right so, and it is not said again:
+`meant` in the table of a piece says that it is right so, and it is not said again. `It is right so`, in the window, writes it:
 
 ```toml
 [[placed]]

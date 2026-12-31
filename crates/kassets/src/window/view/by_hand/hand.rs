@@ -394,7 +394,7 @@ impl ModelView {
             return false;
         }
         if key == "escape" {
-            if !self.give_piece_back(cx) {
+            if !self.give_piece_back(cx) && !self.leave_met(cx) {
                 self.turn_place(cx);
             }
             return true;
@@ -504,7 +504,13 @@ impl ModelView {
 
     /// Writes what a hand did in the text of the places, as `ka place` does. It is one step of the history,
     /// or more of the last one when it `goes_on`.
-    fn gesture(&mut self, key: &str, gesture: &Gesture, goes_on: bool, cx: &mut Context<Self>) {
+    pub(super) fn gesture(
+        &mut self,
+        key: &str,
+        gesture: &Gesture,
+        goes_on: bool,
+        cx: &mut Context<Self>,
+    ) {
         let file = self.places_file();
         let was = file.as_ref().and_then(|file| self.text_of(file).cloned());
         let (Some(file), Some(was)) = (file, was) else {

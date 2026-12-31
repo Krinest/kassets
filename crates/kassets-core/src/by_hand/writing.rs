@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, RawString, Table, Value};
 
 use super::{
-    AT, GONE, KEY, MODEL, PLACED, SETTINGS, TURN, VARIANT, VERSION, WAS, number, piece, place,
+    AT, GONE, KEY, MEANT, MODEL, PLACED, SETTINGS, TURN, VARIANT, VERSION, WAS, number, piece,
+    place,
 };
 use crate::Folder;
 use crate::changes::Choices;
@@ -40,6 +41,9 @@ pub enum Gesture {
         settings: Choices,
         variant: Option<String>,
     },
+    /// It is right that it meets this, a path or [`AIR`](super::AIR): one word more in
+    /// [`meant`](super::Piece::meant). For a piece that has a table already.
+    Means(String),
     /// Nothing is said of it any more: a piece of the script is where it puts it, and one that a hand
     /// put down is gone.
     Leaves,
@@ -107,7 +111,8 @@ fn write(
     let found = tables.iter().position(is_read);
     let found = found.or_else(|| tables.iter().position(is_it));
     match (gesture, found) {
-        (Gesture::Leaves, None) => return false,
+        (Gesture::Leaves | Gesture::Means(_), None) => return false,
+        (Gesture::Means(word), Some(at)) => return means(&mut tables[at], word),
         (Gesture::Leaves, Some(_)) => {
             // All of them: another one would be read in its place.
             while let Some(at) = tables.iter().position(is_it) {
@@ -154,7 +159,8 @@ fn change(table: &mut Table, gesture: &Gesture) {
             put(table, GONE, Some(true.into()));
             return;
         }
-        Gesture::Leaves => return,
+        // Neither is of a place.
+        Gesture::Leaves | Gesture::Means(_) => return,
     };
     table.remove(GONE);
     put_place(table, AT, at);
@@ -174,6 +180,23 @@ fn change(table: &mut Table, gesture: &Gesture) {
         put(table, SETTINGS, all);
         put(table, VARIANT, variant.as_deref().map(on_one_line));
     }
+}
+
+/// Adds a word to what a piece may meet. Whether it was not there. A list that is not understood gives its
+/// place to the new one.
+fn means(table: &mut Table, word: &str) -> bool {
+    let list = table.get_mut(MEANT).and_then(Item::as_array_mut);
+    let is_word = |value: &Value| value.as_str().is_some();
+    match list.filter(|list| list.iter().all(is_word)) {
+        Some(list) if list.iter().any(|it| it.as_str() == Some(word)) => return false,
+        Some(list) => list.push(on_one_line(word)),
+        None => put(
+            table,
+            MEANT,
+            Some(Array::from_iter([on_one_line(word)]).into()),
+        ),
+    }
+    true
 }
 
 fn put_place(table: &mut Table, name: &str, new: Option<[f64; 3]>) {
@@ -444,6 +467,34 @@ turn = 1.50e1
         let windows = |text: &str| format!("\u{feff}{}", text.replace('\n', "\r\n"));
         let moved = done(&windows(TEXT), "yard/crate_2", &moves([2.0, 0.05, 0.3]));
         assert_eq!(moved, windows(&expected));
+    }
+
+    #[test]
+    fn what_is_meant_is_one_word_more() {
+        let means = |text: &str, word: &str| {
+            let gesture = Gesture::Means(word.to_owned());
+            done(text, "yard/crate_2", &gesture)
+        };
+        let once = means(TEXT, "yard/slab");
+        let line = "yard/fence\"\n";
+        let expected = TEXT.replace(line, &format!("{line}meant = [\"yard/slab\"]\n"));
+        assert_eq!(once, expected);
+        // It is said once, and the others stay.
+        assert_eq!(means(&once, "yard/slab"), once);
+        let twice = means(&once, "air");
+        let expected = once.replace("[\"yard/slab\"]", "[\"yard/slab\", \"air\"]");
+        assert_eq!(twice, expected);
+        let read = super::super::read(&twice).unwrap();
+        assert_eq!(*read.pieces[0].meant, ["yard/slab", "air"]);
+        // A move leaves it, and it goes with its table.
+        let moved = done(&twice, "yard/crate_2", &moves([2.0, 0.05, 0.3]));
+        assert!(
+            moved.contains("meant = [\"yard/slab\", \"air\"]"),
+            "{moved}"
+        );
+        // Of a piece that is not said, there is nothing to write.
+        let gesture = Gesture::Means("air".to_owned());
+        assert_eq!(done(TEXT, "yard/crate_5", &gesture), TEXT);
     }
 
     #[test]

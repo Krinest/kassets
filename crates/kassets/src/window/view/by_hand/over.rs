@@ -142,6 +142,11 @@ pub struct Told {
 }
 
 impl Told {
+    /// Whether it is over the picture, and not where the pointer was.
+    pub fn is_over(&self) -> bool {
+        self.is_there && self.at.is_none()
+    }
+
     pub fn hush(&mut self) {
         self.is_there = false;
         self._timer = None;

@@ -5,6 +5,7 @@
 
 mod hand;
 mod over;
+mod said;
 mod side;
 
 use std::collections::BTreeSet;
@@ -28,6 +29,8 @@ use crate::window::variants::Of;
 use hand::Held;
 pub use over::Ring;
 use over::{Grip, Told};
+pub use said::FindMoves;
+use said::Met;
 
 pub struct ByHand {
     is_on: bool,
@@ -64,6 +67,8 @@ pub struct ByHand {
     is_over: bool,
     grip: Grip,
     told: Told,
+    /// What the pieces meet, once the hand let go.
+    met: Met,
     /// Around the numbers of the panel.
     focus: FocusHandle,
 }
@@ -125,6 +130,7 @@ impl ByHand {
             is_over: false,
             grip: Grip::default(),
             told: Told::default(),
+            met: Met::default(),
             focus,
         }
     }
@@ -338,7 +344,9 @@ impl ModelView {
 
     /// Whether pieces move now: the light is that of a hand meanwhile.
     pub(super) fn is_piece_moved(&self) -> bool {
-        self.by_hand.held.as_ref().is_some_and(|held| held.is_far) || self.by_hand.glide.is_some()
+        self.by_hand.held.as_ref().is_some_and(|held| held.is_far)
+            || self.by_hand.glide.is_some()
+            || self.is_met_played(self.now)
     }
 
     pub(super) fn is_piece_held(&self) -> bool {
@@ -429,6 +437,7 @@ impl ModelView {
             // The last image has the exact light.
             window.request_animation_frame();
         }
+        self.settle_met(window, cx);
         self.settle_grip(window, cx);
     }
 

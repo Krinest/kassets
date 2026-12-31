@@ -1294,6 +1294,31 @@ What does not move says why, where the hand is:
 | `door is in shed.kasset: open it to move it there` | A part inside a piece, for a key. A drag on it takes the whole piece |
 | `yard.kasset does not run: its pieces can be moved once it does` | The last model is shown, over an error |
 
+#### What a placed piece meets
+
+Once the hand lets go, the window says [what `ka validate` would](assemblies.md#what-a-piece-put-by-hand-meets), in the same
+words: that a piece goes through another one, touches nothing, or is in the way of a door. **Nothing is refused**: the piece
+stays where it was put.
+
+| | Mouse | Keys |
+|---|---|---|
+| Play the movement up to the moment that is said | `See it` | Tab to it, Enter |
+| Back at rest | `See it` once more | Escape, before it leaves the mode |
+| It is right, and is not said again | `It is right so` | Tab to it, Enter |
+
+- **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, then what
+  could not be looked at. Of two as bad, that of the piece that is chosen. `2 more to know.` says that there are others.
+- **The piece has a colour**: red when it goes through another one, amber for the rest. It is a way of looking, and not a
+  change: nothing is to be kept, and the model as it was opened is seen without it.
+- **It is said soon after a gesture**, a drag, a key, a number or a step of the history, and never while a piece is held: a
+  hand that takes one again stops what was looked at. What was said of a piece goes as soon as it moves. The script does not
+  run for it. When the mode is entered, what is there already is looked at.
+- **The movements are those that the last run noted, and those of the models that are placed**, whose scripts run alone, once
+  for each run of the assembly. Until they are known, the line says what it knows.
+- **`See it` stays on the moment**, with the pieces where the hand has them. A gesture gives the gate back its place.
+- **`It is right so` writes it in [`meant`](assemblies.md#what-a-piece-put-by-hand-meets)**, in the table of the piece, for that
+  thing and not for the others. It is one step of the history.
+
 ### Beside the list
 
 A model that is whole in the picture and that the list would cut glides to the left, no more than it

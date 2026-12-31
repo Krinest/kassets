@@ -8,13 +8,14 @@
 //! piece is put where the part at rest would see it, so the tree of the part is made once. When the part
 //! is the lighter of the two, it is put where it is then, and the tree of the piece is made once.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::iter;
 
-use glam::{DMat3, DMat4, DVec3, Quat, Vec3};
+use glam::{DMat3, DMat4, DVec3, Mat4, Quat, Vec3};
 
 use super::{Body, LET, PASSED, Space};
 use crate::apart::{Cut, gap};
+use crate::by_hand::standing::{Put, Puts};
 use crate::engine::{Moves, Moving, end_of, flipped};
 use crate::model::{Bounds, Model};
 use crate::motions::{Noted, Track};
@@ -32,6 +33,62 @@ pub struct Moved<'a> {
     pub is_mirrored: bool,
     /// None when they are not known: nothing is then said to be out of their way.
     pub moves: Option<&'a Moves>,
+}
+
+impl Moved<'_> {
+    /// Where the parts are at a moment of one of its movements, in seconds from its start, once `by_hand` is
+    /// put on the model, which is as it was made: for a picture, in 32 bits. None when it has no movement of
+    /// that name.
+    pub fn puts(
+        &self,
+        model: &Model,
+        by_hand: &Puts,
+        movement: &str,
+        seconds: f32,
+    ) -> Option<Puts> {
+        let moves = self.moves?;
+        let mut movements = moves.movements.iter();
+        let noted = &movements.find(|it| it.name == movement)?.noted;
+        let flip = |local: Mat4| match self.is_mirrored {
+            true => flipped(local),
+            false => local,
+        };
+        // The root of a model that is placed is where it is placed.
+        let tracks = noted.at(seconds).filter(|it| it.0 > 0 || self.part == 0);
+        let tracks: HashMap<usize, Mat4> = tracks.collect();
+        let moved = by_hand.moved.iter().map(|put| (put.part, *put));
+        let mut places: BTreeMap<usize, Put> = moved.collect();
+        // The parts that the movement has elsewhere. A part comes after the one that holds it.
+        let mut follow = HashSet::new();
+        for part in self.part..end_of(model, self.part) {
+            let own = &model.parts[part];
+            let track = tracks.get(&(part - self.part));
+            let is_held = own.parent.is_some_and(|parent| follow.contains(&parent));
+            if track.is_none() && !is_held {
+                continue;
+            }
+            let mut local = places.get(&part).map_or(own.local, |put| put.local);
+            if let Some(track) = track {
+                let rest = flip(moves.rest.get(part - self.part)?.local);
+                // A piece that a hand moved goes on from there.
+                local = match local == rest {
+                    true => flip(*track),
+                    false => local * rest.inverse() * flip(*track),
+                };
+            }
+            let world = own.parent.map_or(Mat4::IDENTITY, |parent| {
+                let put = places.get(&parent);
+                put.map_or(model.parts[parent].world, |put| put.world)
+            });
+            let world = world * local;
+            places.insert(part, Put { part, local, world });
+            follow.insert(part);
+        }
+        Some(Puts {
+            moved: places.into_values().collect(),
+            gone: by_hand.gone.clone(),
+        })
+    }
 }
 
 /// All the movements that are known.

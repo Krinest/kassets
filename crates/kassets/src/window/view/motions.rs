@@ -143,7 +143,10 @@ impl ModelView {
         // A movement was noted with the pieces where the script puts them: it comes over a hand.
         let posed = match self.moment_now() {
             Some((noted, seconds)) => Some(Posed::Moment(noted, seconds)),
-            None => self.placed_now().map(Posed::ByHand),
+            None => {
+                let seen = self.seen_met();
+                seen.or_else(|| self.placed_now()).map(Posed::ByHand)
+            }
         };
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;

@@ -9,6 +9,7 @@ use serde::{Serialize, Serializer};
 
 use crate::folder::FolderError;
 use crate::limits::Over;
+use crate::meets::Meeting;
 use crate::model::Model;
 
 /// Something to know about a model that was read.
@@ -37,6 +38,10 @@ pub struct Finding {
     pub limit: Option<Box<Over>>,
     /// What else there is to say of two faces in one plane. None for any other kind.
     pub conflict: Option<Box<Conflict>>,
+    /// What a piece that a hand put meets, for the window to act on it: the sentence says it already. None
+    /// for any other kind.
+    #[serde(skip)]
+    pub meeting: Option<Box<Meeting>>,
 }
 
 /// A material of a part, by their places in the model.
@@ -83,6 +88,7 @@ impl Finding {
             texture: None,
             limit: None,
             conflict: None,
+            meeting: None,
         }
     }
 

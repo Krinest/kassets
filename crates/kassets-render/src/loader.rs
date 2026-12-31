@@ -78,6 +78,8 @@ pub struct Ready {
     /// What gave it its size, when it is not the one its file says.
     pub correction: Option<Correction>,
     pub script: Scripted,
+    /// What the parts of a script came from. Nothing for a file.
+    pub made_of: Arc<kassets_core::made_of::MadeOf>,
     /// What its zones are put on, away from who draws. Without its textures, whose pictures are in what is
     /// prepared.
     pub model: Arc<Model>,
@@ -689,6 +691,7 @@ fn read(
             places: Arc::new(places),
             correction,
             script,
+            made_of: Arc::new(made_of),
             model,
             spent,
             gaps_wait: false,

@@ -3,12 +3,15 @@
 
 use std::f32::consts::{FRAC_PI_4, PI, TAU};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use kassets_core::by_hand::standing::{self, Puts};
 use kassets_core::engine::{Moves, Moving};
 use kassets_core::facts::Facts;
 use kassets_core::glam::{Mat4, Quat, Vec3};
-use kassets_core::meets::{self, Moved, Put};
+use kassets_core::meets::{self, Looked, Moved, Put};
 use kassets_core::model::{Mesh, Model, Part, Surface};
 use kassets_core::motions::{Noted, Track};
 use kassets_core::{FindingKind, Folder, Reading};
@@ -490,4 +493,107 @@ fn a_heavy_piece_under_a_portal_is_followed_in_time() {
     let found = said_of_moves(yard, &["cover"], &[itself(&moves)]);
     // Over the work that is allowed, a sentence says so.
     assert!(found.is_empty(), "{found:?}");
+}
+
+/// Puts parts at these places of the model, as a hand does: none of them holds another.
+fn puts(places: &[(usize, Mat4)]) -> Puts {
+    let moved = places.iter().map(|&(part, world)| standing::Put {
+        part,
+        local: world,
+        world,
+    });
+    Puts {
+        moved: moved.collect(),
+        gone: Vec::new(),
+    }
+}
+
+#[test]
+fn a_model_looked_at_again_is_said_as_the_first_time() {
+    let yard = || {
+        model(vec![
+            ("wall", vec![wall()], Mat4::IDENTITY),
+            ("ball", vec![ball(0.25, 32)], at(0.0, 0.0, 1.0)),
+            ("lamp", vec![around(0.1)], at(0.5, 0.0, 0.1)),
+        ])
+    };
+    let by_hand = ["ball", "lamp"];
+    let reading = Reading {
+        model: yard(),
+        findings: Vec::new(),
+    };
+    let folder = Folder::open(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let facts = Facts::of(Path::new("yard.glb"), &reading, &folder).unwrap();
+    let put = by_hand.map(|key| Put {
+        key,
+        place: "yard.placed.toml:3".to_owned(),
+        meant: &[],
+    });
+    let mut looked = Looked::new(&reading.model);
+    let mut look = |puts: &Puts, is_wanted: bool| {
+        let wanted = Arc::new(AtomicBool::new(is_wanted));
+        let found = looked.look(puts, (&facts, &put[..]), &[], &wanted)?;
+        let found = found.into_iter().map(|it| (it.kind, it.what));
+        Some(found.collect::<Vec<_>>())
+    };
+    // Over the wall, in it, away from it, back in it, where the script has it, and gone with the wall.
+    let places = [1.0, 0.1, 3.0, 0.1].map(|far| puts(&[(1, at(0.0, 0.0, far))]));
+    let last = Puts {
+        gone: vec![0],
+        ..puts(&[(1, at(0.0, 0.0, 0.1))])
+    };
+    let mut seen = Vec::new();
+    for puts in places.into_iter().chain([Puts::default(), last]) {
+        // One that is stopped gives nothing, and leaves nothing behind.
+        assert_eq!(look(&puts, false), None);
+        let mut model = yard();
+        puts.clone().swap(&mut model);
+        for &part in &puts.gone {
+            model.parts[part].mesh = None;
+        }
+        let expected = said(model, &by_hand);
+        assert_eq!(look(&puts, true), Some(expected.clone()));
+        seen.push(expected);
+    }
+    assert!(!seen[1].is_empty() && seen[1] != seen[0], "{seen:?}");
+    assert_eq!(seen[1], seen[3]);
+}
+
+#[test]
+fn a_moment_goes_on_from_where_a_hand_put_the_parts() {
+    // A gate with its leaf, moved by 5 m, whose leaf slides by 1 m.
+    let [root, gate] = holding(0, "yard", "gate", Mat4::IDENTITY);
+    let leaf = Part {
+        parent: Some(1),
+        ..part("leaf", 0, Mat4::IDENTITY)
+    };
+    let yard = Model {
+        parts: vec![root, gate, leaf],
+        ..Model::default()
+    };
+    let rest = holding(0, "gate", "leaf", Mat4::IDENTITY).to_vec();
+    let moves = slid(rest, 1, [Vec3::ZERO, Vec3::X], vec![Vec3::ONE]);
+    let moved = Moved {
+        part: 1,
+        ..itself(&moves)
+    };
+    let there = at(0.0, 0.0, 5.0);
+    let by_hand = Puts {
+        moved: [(1, there), (2, Mat4::IDENTITY)]
+            .map(|(part, local)| standing::Put {
+                part,
+                local,
+                world: there,
+            })
+            .to_vec(),
+        gone: Vec::new(),
+    };
+    let puts = moved.puts(&yard, &by_hand, "slide", 0.5).unwrap();
+    let worlds: Vec<_> = puts.moved.iter().map(|put| (put.part, put.world)).collect();
+    assert_eq!(worlds, [(1, there), (2, at(0.5, 0.0, 5.0))]);
+    // Where the script has it, only the leaf is elsewhere.
+    let puts = moved.puts(&yard, &Puts::default(), "slide", 1.0).unwrap();
+    let worlds: Vec<_> = puts.moved.iter().map(|put| (put.part, put.world)).collect();
+    assert_eq!(worlds, [(2, at(1.0, 0.0, 0.0))]);
+    assert!(moved.puts(&yard, &by_hand, "open", 0.5).is_none());
 }

@@ -11,7 +11,7 @@ use kassets_core::engine::{self, Moves, Moving};
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
-use kassets_core::made_of::Source;
+use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::meets::{self, Moved, Put};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::{Finding, FindingKind, Limits, Model};
@@ -218,95 +218,128 @@ fn of_hand(
         rest: model.parts.clone(),
         movements,
     });
-    let start = Instant::now();
-    let mut waited = Duration::ZERO;
-    let mut found = Vec::new();
-    // Each once, however many times it is placed: two calls may say the same settings in two ways.
-    let mut alone: Vec<(&Source, OfPlaced)> = Vec::new();
-    let mut of_source: HashMap<usize, usize> = HashMap::new();
-    let mut said = HashSet::new();
-    // The first part of each of those that the time did not come to.
-    let mut left = Vec::new();
-    // For each part that is such a model, which one, and whether it is as it is alone.
-    let mut placed = Vec::new();
-    for (part, ranks) in made_of.parts.iter().enumerate().skip(1) {
-        // A model may give back that of another one, which moves then as it does alone.
-        let moving = ranks
-            .iter()
-            .flat_map(|ranks| ranks.iter())
-            .find_map(|&rank| {
-                let source = made_of.sources.get(rank)?;
-                (source.motions > 0).then_some((rank, source))
-            });
-        let Some((rank, source)) = moving else {
-            continue;
-        };
-        if script.is_stopped() {
-            return found;
-        }
-        let at = *of_source.entry(rank).or_insert_with(|| {
-            let known = alone.iter().position(|(it, _)| is_same_model(it, source));
-            known.unwrap_or_else(|| {
-                let took = start.elapsed().saturating_sub(waited);
-                let (noted, more) = noted_in(script, source, longest.saturating_sub(took));
-                waited += more;
-                alone.push((source, noted));
-                alone.len() - 1
-            })
-        });
-        let (is_mirrored, why) = match &alone[at].1 {
-            OfPlaced::Noted(noted) => {
-                let is_mirrored = made_of.mirrored.get(part) != Some(&noted.is_mirrored);
-                let is_same = engine::is_at_rest(model, part, is_mirrored, &noted.moves.rest);
-                let why = "made alone, its parts are not those that are placed here";
-                (is_mirrored, (!is_same).then_some(why))
-            }
-            OfPlaced::Unknown(why) => (false, Some(why.as_str())),
-            OfPlaced::Left => {
-                if said.insert(at) {
-                    left.push(model.part_path(part));
-                }
-                placed.push((part, false, None));
-                continue;
-            }
-        };
-        placed.push((part, is_mirrored, why.is_none().then_some(at)));
-        if let Some(why) = why.filter(|_| said.insert(at)) {
-            let path = model.part_path(part);
-            let what = format!("the movements of {path:?} are not looked at: {why}");
-            let finding = Finding::new(FindingKind::NotTried, "", what);
-            found.push(finding.about(Some(path), None));
-        }
-    }
-    if let Some(first) = left.first() {
-        let which = match left.len() {
-            1 => format!("the movements of {first:?} are"),
-            count => format!("the movements of {count} models, the first {first:?}, are"),
-        };
-        let what = format!(
-            "{which} not looked at: those of the models that are placed take more than {} s",
-            longest.as_secs()
-        );
-        let finding = Finding::new(FindingKind::NotTried, "", what);
-        found.push(finding.about(Some(first.clone()), None));
-    }
-    let itself = |moves| Moved {
-        part: 0,
-        is_mirrored: false,
-        moves,
-    };
-    let mut moved: Vec<Moved> = own.iter().map(|own| itself(Some(own))).collect();
-    moved.extend(has_unknown.then(|| itself(None)));
-    moved.extend(placed.into_iter().map(|(part, is_mirrored, at)| Moved {
-        part,
-        is_mirrored,
-        moves: at.and_then(|at| match &alone[at].1 {
-            OfPlaced::Noted(noted) => Some(&noted.moves),
-            _ => None,
-        }),
-    }));
+    let placed = OfPlacedModels::of(script, (model, made_of), longest);
+    let mut found = placed.found.clone();
+    let moved = placed.moved(own.as_ref(), has_unknown);
     found.extend(meets::of(model, facts, &put, &moved));
     found
+}
+
+/// The movements of the models that a script places, each noted from its script alone.
+#[derive(Default)]
+pub struct OfPlacedModels {
+    /// Each model once, however many times it is placed.
+    alone: Vec<OfPlaced>,
+    /// For each part that is such a model, whether it is in another mirror, and which one it is when it is
+    /// as it is alone.
+    placed: Vec<(usize, bool, Option<usize>)>,
+    /// Those that are not looked at, and why.
+    pub found: Vec<Finding>,
+}
+
+impl OfPlacedModels {
+    /// Runs these models alone, for as long as `longest` all together, and one more movement. What is left
+    /// once the script is stopped is not said.
+    pub fn of(script: &Script, (model, made_of): (&Model, &MadeOf), longest: Duration) -> Self {
+        let start = Instant::now();
+        let mut waited = Duration::ZERO;
+        let mut found = Vec::new();
+        // Each once, however many times it is placed: two calls may say the same settings in two ways.
+        let mut alone: Vec<(&Source, OfPlaced)> = Vec::new();
+        let mut of_source: HashMap<usize, usize> = HashMap::new();
+        let mut said = HashSet::new();
+        // The first part of each of those that the time did not come to.
+        let mut left = Vec::new();
+        // For each part that is such a model, which one, and whether it is as it is alone.
+        let mut placed = Vec::new();
+        for (part, ranks) in made_of.parts.iter().enumerate().skip(1) {
+            // A model may give back that of another one, which moves then as it does alone.
+            let moving = ranks
+                .iter()
+                .flat_map(|ranks| ranks.iter())
+                .find_map(|&rank| {
+                    let source = made_of.sources.get(rank)?;
+                    (source.motions > 0).then_some((rank, source))
+                });
+            let Some((rank, source)) = moving else {
+                continue;
+            };
+            if script.is_stopped() {
+                break;
+            }
+            let at = *of_source.entry(rank).or_insert_with(|| {
+                let known = alone.iter().position(|(it, _)| is_same_model(it, source));
+                known.unwrap_or_else(|| {
+                    let took = start.elapsed().saturating_sub(waited);
+                    let (noted, more) = noted_in(script, source, longest.saturating_sub(took));
+                    waited += more;
+                    alone.push((source, noted));
+                    alone.len() - 1
+                })
+            });
+            let (is_mirrored, why) = match &alone[at].1 {
+                OfPlaced::Noted(noted) => {
+                    let is_mirrored = made_of.mirrored.get(part) != Some(&noted.is_mirrored);
+                    let is_same = engine::is_at_rest(model, part, is_mirrored, &noted.moves.rest);
+                    let why = "made alone, its parts are not those that are placed here";
+                    (is_mirrored, (!is_same).then_some(why))
+                }
+                OfPlaced::Unknown(why) => (false, Some(why.as_str())),
+                OfPlaced::Left => {
+                    if said.insert(at) {
+                        left.push(model.part_path(part));
+                    }
+                    placed.push((part, false, None));
+                    continue;
+                }
+            };
+            placed.push((part, is_mirrored, why.is_none().then_some(at)));
+            if let Some(why) = why.filter(|_| said.insert(at)) {
+                let path = model.part_path(part);
+                let what = format!("the movements of {path:?} are not looked at: {why}");
+                let finding = Finding::new(FindingKind::NotTried, "", what);
+                found.push(finding.about(Some(path), None));
+            }
+        }
+        if let Some(first) = left.first() {
+            let which = match left.len() {
+                1 => format!("the movements of {first:?} are"),
+                count => format!("the movements of {count} models, the first {first:?}, are"),
+            };
+            let what = format!(
+                "{which} not looked at: those of the models that are placed take more than {} s",
+                longest.as_secs()
+            );
+            let finding = Finding::new(FindingKind::NotTried, "", what);
+            found.push(finding.about(Some(first.clone()), None));
+        }
+        Self {
+            alone: alone.into_iter().map(|it| it.1).collect(),
+            placed,
+            found,
+        }
+    }
+
+    /// All that moves in the model: `own` are its own movements, and `has_unknown` says that there are others
+    /// that nobody knows.
+    pub fn moved<'a>(&'a self, own: Option<&'a Moves>, has_unknown: bool) -> Vec<Moved<'a>> {
+        let itself = |moves| Moved {
+            part: 0,
+            is_mirrored: false,
+            moves,
+        };
+        let mut moved: Vec<Moved> = own.map(|own| itself(Some(own))).into_iter().collect();
+        moved.extend(has_unknown.then(|| itself(None)));
+        moved.extend(self.placed.iter().map(|&(part, is_mirrored, at)| Moved {
+            part,
+            is_mirrored,
+            moves: at.and_then(|at| match &self.alone[at] {
+                OfPlaced::Noted(noted) => Some(&noted.moves),
+                _ => None,
+            }),
+        }));
+        moved
+    }
 }
 
 /// The movements of a model that a script places.

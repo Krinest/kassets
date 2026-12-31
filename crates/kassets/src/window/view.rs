@@ -69,6 +69,7 @@ use super::trials::Trials;
 use super::variants::Of;
 use crate::output::message_line;
 use alone::Lonely;
+pub use by_hand::FindMoves;
 use by_hand::{ByHand, Ring};
 use changing::Changing;
 use choosing::Choosing;
@@ -1253,6 +1254,10 @@ impl ModelView {
         };
         let looks = looks.filter(|_| !self.zoning.is_worn_still).cloned();
         let looks = looks.map(|looks| self.seen_alone(looks));
+        let looks = looks.map(|looks| match self.comparing.is_on() {
+            true => looks,
+            false => self.met_looks(looks),
+        });
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;
         };
@@ -1428,6 +1433,7 @@ impl Render for ModelView {
         let moved = self.moved_card(window, cx);
         let disputed = self.disputed_card(window, cx);
         let told_over = self.told_over(window, cx);
+        let met = self.met_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
         let before = self.before_button(window, cx);
         let reference_over = self.reference_over(window, cx);
@@ -1526,6 +1532,9 @@ impl Render for ModelView {
         });
         let is_said = moved.is_some() || not_there.is_some() || unmet.is_some() || wrong.is_some();
         let is_said = is_said || strange.is_some() || disputed.is_some();
+        // Under the other messages, or alone in the middle.
+        let (met_under, met) = if is_said { (met, None) } else { (None, met) };
+        let met = met.map(|met| self.over_middle(met));
         let notices = is_said.then(|| {
             // No wider than what the panel leaves.
             let cards = div()
@@ -1538,7 +1547,8 @@ impl Render for ModelView {
                 .children(wrong)
                 .children(not_there)
                 .children(unmet)
-                .children(strange);
+                .children(strange)
+                .children(met_under);
             div()
                 .absolute()
                 .top(space::MD)
@@ -1608,6 +1618,7 @@ impl Render for ModelView {
                     .children(gone)
                     .children(hidden)
                     .children(alone)
+                    .children(met)
                     .children((said > 0.0).then(|| {
                         let coming = said::coming(&self.name, id.is_some(), cx);
                         div().absolute().inset_0().opacity(said).child(coming)

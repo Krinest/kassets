@@ -758,6 +758,15 @@ impl Looks {
         looks
     }
 
+    /// The same, where these pieces have a colour of their own: a way of looking too, which no change says.
+    pub fn tinted(&self, pieces: impl IntoIterator<Item = (Piece, Tint)>) -> Self {
+        let mut looks = self.clone();
+        for (piece, tint) in pieces {
+            looks.pieces.entry(piece).or_default().tint = Some(Said::To(tint));
+        }
+        looks
+    }
+
     /// The same, with nothing said but what hides, nor by a variant that the script placed: what a
     /// model in one picture wears is painted, and none of its materials changes.
     pub fn hiding_only(&self) -> Self {
