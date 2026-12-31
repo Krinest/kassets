@@ -15,8 +15,10 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::apart::{self, Apart, Floating};
 use crate::categories;
+use crate::checking::Checking;
 use crate::checks::percent;
 use crate::facts::{Facts, Memory};
+use crate::known_parts::Kept;
 use crate::layout::{Picture, Signs, Texels};
 use crate::model::{Model, Texture, TextureSource};
 use crate::pictures::Header;
@@ -430,6 +432,21 @@ impl Measures {
         }
     }
 
+    /// The same, with what is known of the parts of the model before. None once it is given up.
+    pub fn after(
+        model: &Model,
+        folder: &Folder,
+        memory: Memory,
+        checking: &Checking,
+    ) -> Option<Self> {
+        Some(Self {
+            sides: longest_sides(folder, model),
+            laid: stretch::laid_after(model, folder, checking)?,
+            memory,
+            ..Self::default()
+        })
+    }
+
     /// Of a model whose materials `signs` lay an image: `density` leaves them out, and `sign_texels`
     /// judges the pixels of their images.
     pub fn with_signs(mut self, model: &Model, signs: &Signs) -> Self {
@@ -442,7 +459,13 @@ impl Measures {
     /// not: it takes some time on a large model, and few projects ask for it. `facts` say which object
     /// each part is of.
     pub fn measure_apart(&mut self, model: &Model, facts: &Facts) {
-        self.apart = Some(apart::measure(model, facts));
+        Checking::from_nothing(|checking| self.measure_apart_after(model, facts, checking));
+    }
+
+    /// The same, with what is known of the parts of the model before. They are not measured once it is given up.
+    pub fn measure_apart_after(&mut self, model: &Model, facts: &Facts, checking: &Checking) {
+        let look = |known: &mut Kept| apart::measure(model, facts, checking, &mut known.gaps);
+        self.apart = checking.parts.with(look);
     }
 
     /// The same for the next model of the same parts, until it is measured: `facts` are what is counted of

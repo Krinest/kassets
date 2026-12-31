@@ -6,6 +6,10 @@
 //! points: a rod over the middle of a wide plate is far from all the points of the plate. Each piece has
 //! a tree of boxes around its triangles, and the pieces a tree of their own.
 //!
+//! What one part draws of a piece is a bit of it, by its own points. Which bits share a point, how far two of them
+//! are, and whether one is inside another go by their two parts alone, so they are [kept](crate::known_parts) for
+//! the next model, with the looks they took. What holds the pieces together is found from these each time.
+//!
 //! What is measured holds for any distance: the shortest ways that join all the pieces, found as Borůvka
 //! does, each group taking the shortest way to another one until there is one group. Under a distance,
 //! what holds together is what the ways that are not longer join, and the shortest way out of a group is
@@ -25,19 +29,22 @@
 //! or else the project. A way holds when either of its two pieces allows it, and only the shortest ways are
 //! looked at: the nearest piece is what a part speaks of.
 
-use std::collections::{HashMap, HashSet};
-use std::iter;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::mem;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Mat4, Vec3};
 
+use crate::checking::Checking;
 use crate::conflicts::MOST_TRIANGLES;
 use crate::facts::Facts;
+use crate::known_parts::{OfParts, Pair, bits};
 use crate::masks::space::Triangle;
-use crate::model::Model;
-use crate::shape::{Groups, NONE, joined};
+use crate::model::{Model, Surface};
+use crate::shape::{Groups, NONE, Points, TOLERANCE, ends, joined_within};
 use crate::solids::grouped;
 
 /// More pieces, and nothing is looked at.
@@ -349,126 +356,170 @@ fn allowed(model: &Model, facts: &Facts) -> Vec<Option<Allows>> {
     allowed
 }
 
-/// `facts` say what each part came from, and how far the pieces of a part may be from each other.
-pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
-    let objects = objects(model, facts);
-    let allowed = allowed(model, facts);
+/// What is known of the parts of the model before.
+#[derive(Default)]
+pub(crate) struct Known {
+    /// The ends of the box around each part that draws something: see [`ends`].
+    ends: OfParts<Place, [Vec3; 2], ()>,
+    parts: OfParts<Key, Drawn, OfTwo>,
+}
+
+/// The number of a mesh, and where it stands.
+type Place = (String, [u32; 16]);
+
+/// What the bits of a part go by: its place, and how near two points of the model are the same one, which is a
+/// share of the size of the whole model.
+#[derive(PartialEq, Eq, Hash)]
+pub(crate) struct Key {
+    place: Place,
+    touch: u64,
+}
+
+/// The bits of pieces that a part draws, by their first face, and what it takes to put boxes around their faces.
+struct Drawn {
+    bits: Vec<Bit>,
+    /// Those that have a surface.
+    faces: usize,
+    looks: usize,
+}
+
+struct Bit {
+    /// In square metres.
+    area: f64,
+    /// The ends of the box around it.
+    ends: [Vec3; 2],
+    /// One of its corners, from where it is looked whether it is inside another one.
+    from: Vec3,
+}
+
+/// What was found of a bit of a part and of one of another part, or of the two parts, each with the looks it took.
+#[derive(Default)]
+struct OfTwo {
+    /// Of the two parts: the bits that share a point.
+    joined: Option<(Arc<[[u32; 2]]>, usize)>,
+    /// How far the two bits are.
+    far: Option<(f64, usize)>,
+    /// How many faces of the second one each of the [`RAYS`] from the first one goes through.
+    crossed: Option<([usize; 3], usize)>,
+}
+
+impl Known {
+    /// How many pairs were looked at.
+    pub fn looked(&self) -> u64 {
+        self.parts.pairs_looked()
+    }
+
+    pub fn count(&self) -> usize {
+        self.ends.count() + self.parts.count()
+    }
+
+    /// About how many bytes it takes.
+    pub fn held(&self) -> usize {
+        let of_two = |found: &OfTwo| found.joined.as_ref().map_or(0, |it| size_of_val(&*it.0));
+        let parts = self.parts.held(
+            |key, drawn| key.place.0.len() + size_of_val(&*drawn.bits),
+            of_two,
+        );
+        parts + self.ends.held(|place, _| place.0.len(), |_| 0)
+    }
+}
+
+/// `facts` say what each part came from, and how far the pieces of a part may be from each other. None once it is
+/// given up.
+pub(crate) fn measure(
+    model: &Model,
+    facts: &Facts,
+    checking: &Checking,
+    known: &mut Known,
+) -> Option<Apart> {
+    known.ends.begin();
+    known.parts.begin();
+    let most = |faces: usize| LOOKS + LOOKS_BY_TRIANGLE * faces;
+    let apart = look(model, facts, checking, known, most)?;
+    match apart.unseen {
+        // It was given up before all its parts were there, or it has too many pieces to keep them.
+        Some(Unseen::Triangles | Unseen::Pieces) => *known = Known::default(),
+        Some(Unseen::Work) | None => {
+            known.ends.end();
+            known.parts.end();
+        }
+    }
+    Some(apart)
+}
+
+/// `most` says how many looks a model of so many faces may take.
+fn look(
+    model: &Model,
+    facts: &Facts,
+    checking: &Checking,
+    known: &mut Known,
+    most: impl FnOnce(usize) -> usize,
+) -> Option<Apart> {
     // A zone is a part over the triangles of another one.
     let zones: HashSet<usize> = model.zones.iter().flatten().map(|zone| zone.part).collect();
-    let mut surfaces = Vec::new();
-    let mut parts = Vec::new();
-    for (index, part) in model.parts.iter().enumerate() {
-        let Some(mesh) = part.mesh.filter(|_| !zones.contains(&index)) else {
-            continue;
-        };
-        for surface in &model.meshes[mesh].surfaces {
-            surfaces.push((surface, part.world));
-            parts.extend(iter::repeat_n(index as u32, surface.triangles.len()));
-        }
+    let parts = model.parts.iter().enumerate();
+    let parts = parts.filter_map(|(at, part)| Some((at, part.mesh?)));
+    let parts: Vec<(usize, usize)> = parts.filter(|(at, _)| !zones.contains(at)).collect();
+    let triangles = parts
+        .iter()
+        .flat_map(|(_, mesh)| &model.meshes[*mesh].surfaces);
+    if triangles.map(|it| it.triangles.len()).sum::<usize>() > MOST_TRIANGLES {
+        return Some(Apart::not_looked_at(Unseen::Triangles));
     }
-    if parts.len() > MOST_TRIANGLES {
-        return Apart::not_looked_at(Unseen::Triangles);
-    }
-    let (points, corners, touch) = joined(&surfaces);
-    let mut joints = Groups::new(points.len());
-    for face in corners.iter().filter(|face| !face.contains(&NONE)) {
-        joints.join(face[0], face[1], false);
-        joints.join(face[0], face[2], false);
-    }
-    let area = |face: u32| {
-        let face = corners[face as usize];
-        if face.contains(&NONE) {
-            return 0.0;
-        }
-        let [a, b, c] = face.map(|point| points[point as usize].as_dvec3());
-        (b - a).cross(c - a).length() / 2.0
+    let place = |&(at, mesh): &(usize, usize)| {
+        Some((checking.number_of(mesh)?, bits(&model.parts[at].world)))
     };
-    // Each whole face, with its piece.
-    let mut of_root = vec![NONE; points.len()];
-    let mut faces: Vec<(u32, u32)> = Vec::new();
-    let mut count = 0;
-    for face in 0..corners.len() as u32 {
-        if area(face) <= 0.0 {
-            continue;
-        }
-        let root = joints.root(corners[face as usize][0]).0 as usize;
-        if of_root[root] == NONE {
-            if count == MOST_PIECES {
-                return Apart::not_looked_at(Unseen::Pieces);
-            }
-            of_root[root] = count as u32;
-            count += 1;
-        }
-        faces.push((of_root[root], face));
+    let mut around = [Vec3::INFINITY, Vec3::NEG_INFINITY];
+    for part in &parts {
+        checking.go_on()?;
+        let find = || ends(&surfaces(model, part.0));
+        let own = known.ends.part(place(part), find).1;
+        around = [around[0].min(own[0]), around[1].max(own[1])];
     }
-    // The faces of a piece follow each other, and those of a part in it too.
-    faces.sort_unstable();
-    let mut pieces = vec![
-        Piece {
-            part: NONE,
-            area: 0.0,
-            object: NONE,
-            allows: None,
-            middle: Vec3::ZERO,
-        };
-        count
-    ];
-    let mut most = vec![0.0; count];
-    let same_part =
-        |a: &(u32, u32), b: &(u32, u32)| a.0 == b.0 && parts[a.1 as usize] == parts[b.1 as usize];
-    for run in faces.chunk_by(same_part) {
-        let (piece, face) = run[0];
-        let surface: f64 = run.iter().map(|(_, face)| area(*face)).sum();
-        let piece = piece as usize;
-        pieces[piece].area += surface;
-        if surface > most[piece] {
-            most[piece] = surface;
-            pieces[piece].part = parts[face as usize];
-        }
-        if let Some(says) = allowed
-            .get(parts[face as usize] as usize)
-            .copied()
-            .flatten()
-        {
-            let known = &mut pieces[piece].allows;
-            // The longest wins, whichever part comes first; the part named is the first of two that say as much.
-            if known.is_none_or(|it| (says.far, it.by) > (it.far, says.by)) {
-                *known = Some(says);
-            }
-        }
+    let touch = (around[1].as_dvec3() - around[0].as_dvec3()).length() * TOLERANCE;
+    let mut spaces = Vec::with_capacity(parts.len());
+    let mut drawn = Vec::with_capacity(parts.len());
+    for part in &parts {
+        checking.go_on()?;
+        let key = place(part).map(|place| Key {
+            place,
+            touch: touch.to_bits(),
+        });
+        let mut space = None;
+        drawn.push(known.parts.part(key, || {
+            let (own, drawn) = Space::of(&surfaces(model, part.0), touch);
+            space = Some(own);
+            drawn
+        }));
+        spaces.push(space);
     }
-    for piece in &mut pieces {
-        piece.object = objects.get(piece.part as usize).copied().unwrap_or(NONE);
-    }
-    let mut starts = vec![0];
-    for run in faces.chunk_by(|a, b| a.0 == b.0) {
-        starts.push(starts[starts.len() - 1] + run.len());
-    }
-    let mut space = Space {
-        points: &points,
-        corners: &corners,
-        order: faces.into_iter().map(|(_, face)| face).collect(),
-        nodes: Vec::new(),
-        roots: Vec::with_capacity(count),
+    let faces = drawn.iter().map(|(_, drawn)| drawn.faces).sum::<usize>();
+    let mut looking = Looking {
+        model,
+        checking,
+        parts: parts.into_iter().map(|(at, _)| at).collect(),
+        drawn,
+        spaces,
+        known: &mut known.parts,
         touch,
+        work: Work::of(most(faces)),
+        is_given_up: false,
     };
-    let mut work = Work::of(LOOKS + LOOKS_BY_TRIANGLE * space.order.len());
-    let of_piece: Vec<u32> = pieces.iter().map(|piece| piece.object).collect();
-    match space.join(&starts, &of_piece, &mut work) {
-        Ok((ways, own)) => {
-            for (index, piece) in (0..).zip(&mut pieces) {
-                let [low, high] = space.bounds_of(index);
-                piece.middle = (low + high) / 2.0;
-            }
-            Apart {
-                pieces,
-                ways,
-                own,
-                unseen: None,
-            }
-        }
-        Err(Cut) => Apart::not_looked_at(Unseen::Work),
+    let found = looking.all(&objects(model, facts), &allowed(model, facts));
+    if looking.is_given_up {
+        return None;
     }
+    Some(found.unwrap_or_else(|Cut| Apart::not_looked_at(Unseen::Work)))
+}
+
+/// The surfaces of a part, where it stands.
+fn surfaces(model: &Model, part: usize) -> Vec<(&Surface, Mat4)> {
+    let part = &model.parts[part];
+    let surfaces = part
+        .mesh
+        .iter()
+        .flat_map(|mesh| &model.meshes[*mesh].surfaces);
+    surfaces.map(|surface| (surface, part.world)).collect()
 }
 
 /// The work is over: the model is not looked at.
@@ -497,6 +548,16 @@ impl Work {
     /// Of what was bounded already.
     pub fn without_end() -> Self {
         Self::of(usize::MAX)
+    }
+
+    /// So many looks at once, of what was looked at before.
+    fn take(&mut self, looks: usize) -> Result<(), Cut> {
+        self.looks = self.looks.saturating_add(looks);
+        if self.looks > self.end {
+            Err(Cut)
+        } else {
+            Ok(())
+        }
     }
 
     pub fn look(&mut self) -> Result<(), Cut> {
@@ -584,100 +645,94 @@ fn holds(one: [Vec3; 2], other: [Vec3; 2]) -> bool {
     one[0].cmple(other[0]).all() && one[1].cmpge(other[1]).all()
 }
 
-/// The faces of all the pieces, and a tree of boxes around those of each.
-struct Space<'a> {
-    points: &'a [Vec3],
-    corners: &'a [[u32; 3]],
-    /// The faces of a piece follow each other.
+/// The faces of a part, and a tree of boxes around those of each bit.
+struct Space {
+    points: Vec<Vec3>,
+    /// The bit of each point, or NONE.
+    bits: Vec<u32>,
+    corners: Vec<[u32; 3]>,
+    /// The faces of a bit follow each other.
     order: Vec<u32>,
     nodes: Vec<Node>,
-    /// The first box of each piece.
+    /// The first box of each bit.
     roots: Vec<u32>,
-    /// Nearer than this, in metres, two faces touch.
-    touch: f64,
 }
 
-/// A tree of boxes around some pieces.
-struct Pieces<'a> {
-    /// In order.
-    some: &'a [u32],
-    /// Where each of them is in `some`.
-    local: &'a [u32],
-    order: Vec<u32>,
-    nodes: Vec<Node>,
-}
-
-impl Space<'_> {
-    /// Finds the shortest ways between the pieces whose faces begin at `starts` in the order, then
-    /// between those of each object, when they are of more than one.
-    fn join(
-        &mut self,
-        starts: &[usize],
-        objects: &[u32],
-        work: &mut Work,
-    ) -> Result<(Vec<Way>, Option<Vec<Way>>), Cut> {
-        let (points, corners) = (self.points, self.corners);
+impl Space {
+    /// Two points nearer than `touch` are one.
+    fn of(surfaces: &[(&Surface, Mat4)], touch: f64) -> (Self, Drawn) {
+        let (points, corners) = joined_within(surfaces, touch);
+        let mut joints = Groups::new(points.len());
+        for face in corners.iter().filter(|face| !face.contains(&NONE)) {
+            joints.join(face[0], face[1], false);
+            joints.join(face[0], face[2], false);
+        }
+        let area = |face: u32| {
+            let face = corners[face as usize];
+            if face.contains(&NONE) {
+                return 0.0;
+            }
+            let [a, b, c] = face.map(|point| points[point as usize].as_dvec3());
+            (b - a).cross(c - a).length() / 2.0
+        };
+        // Each whole face, with its bit.
+        let mut of_root = vec![NONE; points.len()];
+        let mut areas: Vec<f64> = Vec::new();
+        let mut faces: Vec<(u32, u32)> = Vec::new();
+        for face in 0..corners.len() as u32 {
+            let area = area(face);
+            if area <= 0.0 {
+                continue;
+            }
+            let root = joints.root(corners[face as usize][0]).0 as usize;
+            if of_root[root] == NONE {
+                of_root[root] = areas.len() as u32;
+                areas.push(0.0);
+            }
+            areas[of_root[root] as usize] += area;
+            faces.push((of_root[root], face));
+        }
+        faces.sort_unstable();
         let of_face = |face: u32| {
             let [a, b, c] = corners[face as usize].map(|point| points[point as usize]);
             [a.min(b).min(c), a.max(b).max(c)]
         };
-        let mut order = std::mem::take(&mut self.order);
-        for range in starts.windows(2) {
-            let (from, to) = (range[0], range[1]);
-            let root = build(&mut self.nodes, &mut order[from..to], from, &of_face, work)?;
-            self.roots.push(root);
+        let mut order: Vec<u32> = faces.iter().map(|(_, face)| *face).collect();
+        let (mut nodes, mut roots) = (Vec::new(), Vec::with_capacity(areas.len()));
+        let mut work = Work::without_end();
+        let mut from = 0;
+        for run in faces.chunk_by(|a, b| a.0 == b.0) {
+            let own = &mut order[from..from + run.len()];
+            // It has no end.
+            if let Ok(root) = build(&mut nodes, own, from, &of_face, &mut work) {
+                roots.push(root);
+            }
+            from += run.len();
         }
-        self.order = order;
-        let count = self.roots.len();
-        let mut ways = Vec::with_capacity(count.saturating_sub(1));
-        let all: Vec<u32> = (0..count as u32).collect();
-        // Where each piece is among those that are joined.
-        let mut local = vec![NONE; count];
-        self.join_some(&all, &mut local, &mut Groups::new(count), &mut ways, work)?;
-        if objects.iter().all(|&object| object == objects[0]) {
-            return Ok((ways, None));
-        }
-        let mut by_object = all;
-        by_object.sort_by_key(|&piece| (objects[piece as usize], piece));
-        // No piece is joined to one of another object: one group of each is enough for all.
-        let mut groups = Groups::new(count);
-        let mut own = Vec::new();
-        let same = |a: &u32, b: &u32| objects[*a as usize] == objects[*b as usize];
-        for pieces in by_object.chunk_by(same) {
-            self.join_some(pieces, &mut local, &mut groups, &mut own, work)?;
-        }
-        Ok((ways, Some(own)))
-    }
-
-    /// Finds the shortest ways between some pieces, in order.
-    fn join_some(
-        &self,
-        some: &[u32],
-        local: &mut [u32],
-        groups: &mut Groups,
-        ways: &mut Vec<Way>,
-        work: &mut Work,
-    ) -> Result<(), Cut> {
-        if some.len() < 2 {
-            return Ok(());
-        }
-        for (at, &piece) in (0..).zip(some) {
-            local[piece as usize] = at;
-        }
-        let mut pieces = Pieces {
-            some,
-            local: &*local,
-            order: some.to_vec(),
-            nodes: Vec::new(),
+        let bits = areas.into_iter().zip(&roots).map(|(area, root)| {
+            let node: &Node = &nodes[*root as usize];
+            let first = order[node.items[0] as usize];
+            Bit {
+                area,
+                ends: node.bounds(),
+                from: points[corners[first as usize][0] as usize],
+            }
+        });
+        let drawn = Drawn {
+            bits: bits.collect(),
+            faces: order.len(),
+            looks: work.looks,
         };
-        let of_piece = |piece: u32| self.bounds_of(piece);
-        build(&mut pieces.nodes, &mut pieces.order, 0, &of_piece, work)?;
-        self.inside(&pieces, groups, ways, work)?;
-        self.nearest(&pieces, groups, ways, work)
-    }
-
-    fn bounds_of(&self, piece: u32) -> [Vec3; 2] {
-        self.nodes[self.roots[piece as usize] as usize].bounds()
+        let of_point = (0..points.len() as u32).map(|point| of_root[joints.root(point).0 as usize]);
+        let space = Self {
+            bits: of_point.collect(),
+            points,
+            corners,
+            order,
+            nodes,
+            roots,
+        };
+        (space, drawn)
     }
 
     fn faces_of(&self, node: &Node) -> &[u32] {
@@ -694,68 +749,16 @@ impl Space<'_> {
         }
     }
 
-    /// Joins each piece to those it is inside.
-    fn inside(
-        &self,
-        pieces: &Pieces<'_>,
-        groups: &mut Groups,
-        ways: &mut Vec<Way>,
-        work: &mut Work,
-    ) -> Result<(), Cut> {
-        for &piece in pieces.some {
-            let own = self.bounds_of(piece);
-            let mut next = vec![0];
-            while let Some(node) = next.pop() {
-                work.look()?;
-                let node: &Node = &pieces.nodes[node as usize];
-                if !holds(node.bounds(), own) {
-                    continue;
-                }
-                if let Some(inside) = node.inside {
-                    next.extend(inside);
-                    continue;
-                }
-                let items = &pieces.order[node.items[0] as usize..node.items[1] as usize];
-                for &other in items {
-                    let is_other = other != piece && groups.root(other).0 != groups.root(piece).0;
-                    if is_other
-                        && holds(self.bounds_of(other), own)
-                        && self.is_inside(piece, other, work)?
-                    {
-                        groups.join(piece, other, false);
-                        ways.push(Way {
-                            far: 0.0,
-                            pieces: [piece, other],
-                        });
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn is_inside(&self, piece: u32, other: u32, work: &mut Work) -> Result<bool, Cut> {
-        let root = &self.nodes[self.roots[piece as usize] as usize];
-        let face = self.order[root.items[0] as usize];
-        let from = self.points[self.corners[face as usize][0] as usize].as_dvec3();
-        for along in RAYS {
-            if self.crossings(other, from, along, work)?.is_multiple_of(2) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    /// How many faces of a piece a ray goes through.
+    /// How many faces of a bit a ray goes through.
     fn crossings(
         &self,
-        piece: u32,
+        bit: u32,
         from: DVec3,
         along: DVec3,
         work: &mut Work,
     ) -> Result<usize, Cut> {
         let mut count = 0;
-        let mut next = vec![self.roots[piece as usize]];
+        let mut next = vec![self.roots[bit as usize]];
         while let Some(node) = next.pop() {
             work.look()?;
             let node = &self.nodes[node as usize];
@@ -775,13 +778,561 @@ impl Space<'_> {
         Ok(count)
     }
 
+    /// How far a bit is from one of another part: nothing when they are nearer than `touch`. Whatever else is
+    /// known: it is the same in any model that has the two.
+    fn far(
+        &self,
+        other: &Self,
+        [one, two]: [u32; 2],
+        touch: f64,
+        work: &mut Work,
+    ) -> Result<f64, Cut> {
+        let mut best = f64::INFINITY;
+        let mut next = vec![[self.roots[one as usize], other.roots[two as usize]]];
+        while let Some([one, two]) = next.pop() {
+            work.look()?;
+            let (a, b) = (&self.nodes[one as usize], &other.nodes[two as usize]);
+            if gap(a.bounds(), b.bounds()) >= best {
+                continue;
+            }
+            let pairs = match (a.inside, b.inside) {
+                (None, None) => {
+                    for &face in self.faces_of(a) {
+                        let triangle = self.triangle(face);
+                        for &across in other.faces_of(b) {
+                            work.look()?;
+                            best = best.min(between(&triangle, &other.triangle(across)));
+                        }
+                    }
+                    if best <= touch {
+                        return Ok(0.0);
+                    }
+                    continue;
+                }
+                // The larger box is opened, or the only one that can be.
+                (Some([x, y]), None) => [[x, two], [y, two]],
+                (Some([x, y]), Some(_)) if a.size() >= b.size() => [[x, two], [y, two]],
+                (_, Some([x, y])) => [[one, x], [one, y]],
+            };
+            let far = |[one, two]: [u32; 2]| {
+                let (a, b) = (&self.nodes[one as usize], &other.nodes[two as usize]);
+                gap(a.bounds(), b.bounds())
+            };
+            let [first, second] = pairs;
+            next.extend(match far(first) < far(second) {
+                true => [second, first],
+                false => [first, second],
+            });
+        }
+        Ok(best)
+    }
+}
+
+/// A part that is drawn, by its rank among them, and one of its bits.
+type OfPart = (u32, u32);
+
+/// What is looked at of a model, from what is known of its parts.
+struct Looking<'a> {
+    model: &'a Model,
+    checking: &'a Checking<'a>,
+    /// Those that draw something, by their places in the model.
+    parts: Vec<usize>,
+    /// The number of each, and its bits.
+    drawn: Vec<(u64, Arc<Drawn>)>,
+    /// The faces of those that had to be looked at.
+    spaces: Vec<Option<Space>>,
+    known: &'a mut OfParts<Key, Drawn, OfTwo>,
+    /// Nearer than this, in metres, two points are one, and two faces touch.
+    touch: f64,
+    work: Work,
+    is_given_up: bool,
+}
+
+/// Two parts, by their ranks, the first one first, and their bits that share a point.
+type Joined = ([usize; 2], Arc<[[u32; 2]]>);
+
+/// Two parts that are not known, as they are looked at.
+#[derive(Default)]
+struct Unknown {
+    joined: Vec<[u32; 2]>,
+    looks: usize,
+}
+
+impl Looking<'_> {
+    /// `objects` and `allowed` are those of all the parts of the model.
+    fn all(&mut self, objects: &[u32], allowed: &[Option<Allows>]) -> Result<Apart, Cut> {
+        let looks = self.drawn.iter().map(|(_, drawn)| drawn.looks);
+        self.work.take(looks.sum())?;
+        // All the bits, one part after the other.
+        let mut starts = vec![0_u32];
+        let mut bits: Vec<OfPart> = Vec::new();
+        for (part, (_, drawn)) in (0..).zip(&self.drawn) {
+            bits.extend((0..drawn.bits.len() as u32).map(|bit| (part, bit)));
+            starts.push(bits.len() as u32);
+        }
+        let mut joints = Groups::new(bits.len());
+        for ([one, other], joined) in self.joined()? {
+            for [a, b] in joined.iter() {
+                joints.join(starts[one] + a, starts[other] + b, false);
+            }
+        }
+        // By their pieces, in the order of the first bit of each, those of a part together.
+        let mut order: Vec<(u32, u32)> = (0..bits.len() as u32)
+            .map(|bit| (joints.root(bit).0, bit))
+            .collect();
+        order.sort_unstable();
+        let runs = || order.chunk_by(|a, b| a.0 == b.0);
+        if runs().count() > MOST_PIECES {
+            return Ok(Apart::not_looked_at(Unseen::Pieces));
+        }
+        let mut whole = Whole::default();
+        let mut pieces = Vec::new();
+        for run in runs() {
+            let own: Vec<OfPart> = run.iter().map(|(_, bit)| bits[*bit as usize]).collect();
+            pieces.push(self.piece(&own, objects, allowed));
+            whole.add(own, &self.drawn, &mut self.work)?;
+        }
+        for (index, piece) in (0..).zip(&mut pieces) {
+            let [low, high] = whole.bounds_of(index);
+            piece.middle = (low + high) / 2.0;
+        }
+        let of_piece: Vec<u32> = pieces.iter().map(|piece| piece.object).collect();
+        let (ways, own) = whole.join(&of_piece, self)?;
+        Ok(Apart {
+            pieces,
+            ways,
+            own,
+            unseen: None,
+        })
+    }
+
+    /// What is said of a piece, but its place. `bits` are its own, those of a part together.
+    fn piece(&self, bits: &[OfPart], objects: &[u32], allowed: &[Option<Allows>]) -> Piece {
+        let mut piece = Piece {
+            part: NONE,
+            area: 0.0,
+            object: NONE,
+            allows: None,
+            middle: Vec3::ZERO,
+        };
+        let mut most = 0.0;
+        for run in bits.chunk_by(|a, b| a.0 == b.0) {
+            let part = self.parts[run[0].0 as usize];
+            let surface: f64 = run.iter().map(|bit| self.bit(*bit).area).sum();
+            piece.area += surface;
+            if surface > most {
+                most = surface;
+                piece.part = part as u32;
+            }
+            if let Some(says) = allowed.get(part).copied().flatten() {
+                // The longest wins, whichever part comes first; the part named is the first of two that say as much.
+                let known = &mut piece.allows;
+                if known.is_none_or(|it| (says.far, it.by) > (it.far, says.by)) {
+                    *known = Some(says);
+                }
+            }
+        }
+        piece.object = objects.get(piece.part as usize).copied().unwrap_or(NONE);
+        piece
+    }
+
+    fn bit(&self, (part, bit): OfPart) -> &Bit {
+        &self.drawn[part as usize].1.bits[bit as usize]
+    }
+
+    /// The faces of a part, looked at when they were not.
+    fn see(&mut self, part: usize) {
+        if self.spaces[part].is_none() {
+            let surfaces = surfaces(self.model, self.parts[part]);
+            self.spaces[part] = Some(Space::of(&surfaces, self.touch).0);
+        }
+    }
+
+    /// Asked before two parts are looked at, for want of being known.
+    fn go_on(&mut self) -> Result<(), Cut> {
+        self.is_given_up = self.checking.go_on().is_none();
+        if self.is_given_up { Err(Cut) } else { Ok(()) }
+    }
+
+    /// The bits of two parts that share a point.
+    fn joined(&mut self) -> Result<Vec<Joined>, Cut> {
+        let mut found = Vec::new();
+        let mut unknown: HashMap<[u32; 2], Unknown> = HashMap::new();
+        for [one, other] in self.near()? {
+            let pair = Pair {
+                parts: [one, other].map(|part| self.drawn[part as usize].0),
+                pieces: [0; 2],
+            };
+            let known = self.known.pair(&pair).and_then(|it| it.joined.as_ref());
+            if let Some((joined, looks)) = known {
+                self.work.take(*looks)?;
+                if !joined.is_empty() {
+                    found.push(([one, other].map(|part| part as usize), joined.clone()));
+                }
+            } else {
+                unknown.insert([one, other], Unknown::default());
+            }
+        }
+        self.join_points(&mut unknown)?;
+        let mut unknown: Vec<_> = unknown.into_iter().collect();
+        unknown.sort_unstable_by_key(|(pair, _)| *pair);
+        for (pair, mut new) in unknown {
+            self.known.looks_at_two();
+            new.joined.sort_unstable();
+            new.joined.dedup();
+            let joined: Arc<[[u32; 2]]> = new.joined.into();
+            let of_two = Pair {
+                parts: pair.map(|part| self.drawn[part as usize].0),
+                pieces: [0; 2],
+            };
+            if let Some(kept) = self.known.keep(of_two) {
+                kept.joined = Some((joined.clone(), new.looks));
+            }
+            if !joined.is_empty() {
+                found.push((pair.map(|part| part as usize), joined));
+            }
+        }
+        Ok(found)
+    }
+
+    /// Finds the points that the pairs of `unknown` share, all of these pairs in one grid. A look is a point of the
+    /// first part that is around one of the second: how many there are goes by the two parts alone.
+    fn join_points(&mut self, unknown: &mut HashMap<[u32; 2], Unknown>) -> Result<(), Cut> {
+        let mut parts: Vec<u32> = unknown.keys().copied().flatten().collect();
+        parts.sort_unstable();
+        parts.dedup();
+        let mut grid = Points::new(self.touch);
+        // The part of each point of the grid, and its bit.
+        let mut of_point: Vec<OfPart> = Vec::new();
+        for &part in &parts {
+            self.go_on()?;
+            self.see(part as usize);
+            let Some(space) = &self.spaces[part as usize] else {
+                continue;
+            };
+            let work = &mut self.work;
+            for (place, &bit) in space.points.iter().zip(&space.bits) {
+                let done = grid.beside(*place, |at, is_near| {
+                    let (first, joined) = of_point[at as usize];
+                    let Some(new) = unknown.get_mut(&[first, part]) else {
+                        return ControlFlow::Continue(());
+                    };
+                    new.looks += 1;
+                    if is_near && bit != NONE && joined != NONE {
+                        new.joined.push([joined, bit]);
+                    }
+                    match work.look() {
+                        Ok(()) => ControlFlow::Continue(()),
+                        Err(cut) => ControlFlow::Break(cut),
+                    }
+                });
+                if let ControlFlow::Break(cut) = done {
+                    return Err(cut);
+                }
+                // Those of its own part are not looked for: it is put there after them all.
+                of_point.push((part, bit));
+                grid.put(*place);
+            }
+        }
+        Ok(())
+    }
+
+    /// The pairs of parts whose boxes are near enough for them to share a point, by the ranks of the parts, the
+    /// first one first.
+    fn near(&mut self) -> Result<Vec<[u32; 2]>, Cut> {
+        let around = |part: u32| {
+            let bits = self.drawn[part as usize].1.bits.iter();
+            let nothing = [Vec3::INFINITY, Vec3::NEG_INFINITY];
+            bits.fold(nothing, |[low, high], bit| {
+                [low.min(bit.ends[0]), high.max(bit.ends[1])]
+            })
+        };
+        let around: Vec<[Vec3; 2]> = (0..self.drawn.len() as u32).map(around).collect();
+        let is_there = |part: &u32| self.drawn[*part as usize].1.faces > 0;
+        let mut order: Vec<u32> = (0..around.len() as u32).filter(is_there).collect();
+        let mut pairs = Vec::new();
+        if order.is_empty() {
+            return Ok(pairs);
+        }
+        let work = &mut self.work;
+        let mut nodes = Vec::new();
+        let ends = |part: u32| around[part as usize];
+        build(&mut nodes, &mut order, 0, &ends, work)?;
+        for &part in &order {
+            let own = ends(part);
+            let mut next = vec![0_u32];
+            while let Some(node) = next.pop() {
+                work.look()?;
+                let node = &nodes[node as usize];
+                if gap(own, node.bounds()) > self.touch {
+                    continue;
+                }
+                if let Some(inside) = node.inside {
+                    next.extend(inside);
+                    continue;
+                }
+                for &other in &order[node.items[0] as usize..node.items[1] as usize] {
+                    if part < other && gap(own, ends(other)) <= self.touch {
+                        work.look()?;
+                        pairs.push([part, other]);
+                    }
+                }
+            }
+        }
+        Ok(pairs)
+    }
+
+    /// How far two bits are, the first one of the model first.
+    fn far(&mut self, bits: [OfPart; 2]) -> Result<f64, Cut> {
+        let of_two = self.pair(bits);
+        let known = self.known.pair(&of_two).and_then(|it| it.far);
+        if let Some((far, looks)) = known {
+            self.work.take(looks)?;
+            return Ok(far);
+        }
+        self.go_on()?;
+        let [one, other] = bits.map(|(part, _)| part as usize);
+        self.see(one);
+        self.see(other);
+        let (Some(space), Some(across)) = (&self.spaces[one], &self.spaces[other]) else {
+            return Ok(f64::INFINITY);
+        };
+        self.known.looks_at_two();
+        let before = self.work.looks;
+        let far = space.far(across, of_two.pieces, self.touch, &mut self.work)?;
+        if let Some(kept) = self.known.keep(of_two) {
+            kept.far = Some((far, self.work.looks - before));
+        }
+        Ok(far)
+    }
+
+    /// How many faces of the second bit each of the [`RAYS`] from the first one goes through.
+    fn crossed(&mut self, bits: [OfPart; 2]) -> Result<[usize; 3], Cut> {
+        let of_two = self.pair(bits);
+        let known = self.known.pair(&of_two).and_then(|it| it.crossed);
+        if let Some((crossed, looks)) = known {
+            self.work.take(looks)?;
+            return Ok(crossed);
+        }
+        self.go_on()?;
+        let from = self.bit(bits[0]).from.as_dvec3();
+        let part = bits[1].0 as usize;
+        self.see(part);
+        let Some(space) = &self.spaces[part] else {
+            return Ok([0; 3]);
+        };
+        self.known.looks_at_two();
+        let before = self.work.looks;
+        let mut crossed = [0; 3];
+        for (count, along) in crossed.iter_mut().zip(RAYS) {
+            *count = space.crossings(bits[1].1, from, along, &mut self.work)?;
+        }
+        if let Some(kept) = self.known.keep(of_two) {
+            kept.crossed = Some((crossed, self.work.looks - before));
+        }
+        Ok(crossed)
+    }
+
+    fn pair(&self, bits: [OfPart; 2]) -> Pair {
+        Pair {
+            parts: bits.map(|(part, _)| self.drawn[part as usize].0),
+            pieces: bits.map(|(_, bit)| bit),
+        }
+    }
+}
+
+/// The pieces of a model, and a tree of boxes around the bits of each.
+#[derive(Default)]
+struct Whole {
+    /// Those of a piece follow each other.
+    bits: Vec<OfPart>,
+    /// The first bit of each piece: the tree changes their order.
+    firsts: Vec<OfPart>,
+    nodes: Vec<Node>,
+    /// The first box of each piece.
+    roots: Vec<u32>,
+}
+
+/// A tree of boxes around some pieces.
+struct Pieces<'a> {
+    /// In order.
+    some: &'a [u32],
+    /// Where each of them is in `some`.
+    local: &'a [u32],
+    order: Vec<u32>,
+    nodes: Vec<Node>,
+}
+
+/// What is to be looked at: how far it is at least, whether it is a thing and not a box, and which one it is. The
+/// nearest goes first, and a box before a thing that is as near: things come in one order whatever the boxes, and what
+/// is not near is not asked for because a tree is another one. A distance is never under 0, so its bits
+/// have its order.
+type Next<T> = BinaryHeap<Reverse<(u64, bool, T)>>;
+
+impl Whole {
+    /// One more piece, with its bits.
+    fn add(
+        &mut self,
+        bits: Vec<OfPart>,
+        drawn: &[(u64, Arc<Drawn>)],
+        work: &mut Work,
+    ) -> Result<(), Cut> {
+        let from = self.bits.len();
+        let ends = |at: u32| {
+            let (part, bit) = bits[at as usize];
+            drawn[part as usize].1.bits[bit as usize].ends
+        };
+        let mut order: Vec<u32> = (0..bits.len() as u32).collect();
+        let root = build(&mut self.nodes, &mut order, from, &ends, work)?;
+        self.roots.push(root);
+        self.firsts.push(bits[0]);
+        self.bits.extend(order.iter().map(|at| bits[*at as usize]));
+        Ok(())
+    }
+
+    /// Finds the shortest ways between the pieces, then between those of each object, when they are of more than
+    /// one.
+    fn join(
+        &self,
+        objects: &[u32],
+        looking: &mut Looking,
+    ) -> Result<(Vec<Way>, Option<Vec<Way>>), Cut> {
+        let count = self.roots.len();
+        let mut ways = Vec::with_capacity(count.saturating_sub(1));
+        let all: Vec<u32> = (0..count as u32).collect();
+        // Where each piece is among those that are joined.
+        let mut local = vec![NONE; count];
+        self.join_some(
+            &all,
+            &mut local,
+            &mut Groups::new(count),
+            &mut ways,
+            looking,
+        )?;
+        if objects.iter().all(|&object| object == objects[0]) {
+            return Ok((ways, None));
+        }
+        let mut by_object = all;
+        by_object.sort_by_key(|&piece| (objects[piece as usize], piece));
+        // No piece is joined to one of another object: one group of each is enough for all.
+        let mut groups = Groups::new(count);
+        let mut own = Vec::new();
+        let same = |a: &u32, b: &u32| objects[*a as usize] == objects[*b as usize];
+        for pieces in by_object.chunk_by(same) {
+            self.join_some(pieces, &mut local, &mut groups, &mut own, looking)?;
+        }
+        Ok((ways, Some(own)))
+    }
+
+    /// Finds the shortest ways between some pieces, in order.
+    fn join_some(
+        &self,
+        some: &[u32],
+        local: &mut [u32],
+        groups: &mut Groups,
+        ways: &mut Vec<Way>,
+        looking: &mut Looking,
+    ) -> Result<(), Cut> {
+        if some.len() < 2 {
+            return Ok(());
+        }
+        for (at, &piece) in (0..).zip(some) {
+            local[piece as usize] = at;
+        }
+        let mut pieces = Pieces {
+            some,
+            local: &*local,
+            order: some.to_vec(),
+            nodes: Vec::new(),
+        };
+        let of_piece = |piece: u32| self.bounds_of(piece);
+        let work = &mut looking.work;
+        build(&mut pieces.nodes, &mut pieces.order, 0, &of_piece, work)?;
+        self.inside(&pieces, groups, ways, looking)?;
+        self.nearest(&pieces, groups, ways, looking)
+    }
+
+    fn bounds_of(&self, piece: u32) -> [Vec3; 2] {
+        self.nodes[self.roots[piece as usize] as usize].bounds()
+    }
+
+    fn bits_of(&self, node: &Node) -> &[OfPart] {
+        &self.bits[node.items[0] as usize..node.items[1] as usize]
+    }
+
+    /// Joins each piece to those it is inside.
+    fn inside(
+        &self,
+        pieces: &Pieces<'_>,
+        groups: &mut Groups,
+        ways: &mut Vec<Way>,
+        looking: &mut Looking,
+    ) -> Result<(), Cut> {
+        for &piece in pieces.some {
+            let own = self.bounds_of(piece);
+            let mut next = vec![0];
+            while let Some(node) = next.pop() {
+                looking.work.look()?;
+                let node: &Node = &pieces.nodes[node as usize];
+                if !holds(node.bounds(), own) {
+                    continue;
+                }
+                if let Some(inside) = node.inside {
+                    next.extend(inside);
+                    continue;
+                }
+                let items = &pieces.order[node.items[0] as usize..node.items[1] as usize];
+                for &other in items {
+                    let is_other = other != piece && groups.root(other).0 != groups.root(piece).0;
+                    if is_other
+                        && holds(self.bounds_of(other), own)
+                        && self.is_inside(piece, other, looking)?
+                    {
+                        groups.join(piece, other, false);
+                        ways.push(Way {
+                            far: 0.0,
+                            pieces: [piece, other],
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn is_inside(&self, piece: u32, other: u32, looking: &mut Looking) -> Result<bool, Cut> {
+        let first = self.firsts[piece as usize];
+        let from = looking.bit(first).from.as_dvec3();
+        let goes_by = |ends: [Vec3; 2]| RAYS.iter().any(|ray| meets(ends, from, *ray).is_some());
+        let mut crossed = [0; 3];
+        let mut next = vec![self.roots[other as usize]];
+        while let Some(node) = next.pop() {
+            looking.work.look()?;
+            let node = &self.nodes[node as usize];
+            if !goes_by(node.bounds()) {
+                continue;
+            }
+            if let Some(inside) = node.inside {
+                next.extend(inside);
+                continue;
+            }
+            for &bit in self.bits_of(node) {
+                if goes_by(looking.bit(bit).ends) {
+                    let more = looking.crossed([first, bit])?;
+                    crossed = [0, 1, 2].map(|ray| crossed[ray] + more[ray]);
+                }
+            }
+        }
+        Ok(crossed.iter().all(|count| !count.is_multiple_of(2)))
+    }
+
     /// Each group takes the shortest way to another one, until there is one group.
     fn nearest(
         &self,
         pieces: &Pieces<'_>,
         groups: &mut Groups,
         ways: &mut Vec<Way>,
-        work: &mut Work,
+        looking: &mut Looking,
     ) -> Result<(), Cut> {
         let count = pieces.some.len();
         // The group of a piece, by its place in `some`.
@@ -815,42 +1366,46 @@ impl Space<'_> {
                 };
             }
             let mut best: Vec<Option<Way>> = vec![None; count];
+            let mut next: Next<u32> = BinaryHeap::new();
             for (&piece, &group) in pieces.some.iter().zip(&root) {
                 let shortest = &mut best[place(group)];
                 let own = self.bounds_of(piece);
-                let mut next = vec![0];
-                while let Some(node) = next.pop() {
-                    work.look()?;
+                next.clear();
+                next.push(Reverse((0, false, 0)));
+                while let Some(Reverse((far, is_piece, at))) = next.pop() {
+                    looking.work.look()?;
                     let nearest = shortest.map_or(f64::INFINITY, |way| way.far);
-                    let at = node as usize;
-                    let node: &Node = &pieces.nodes[at];
-                    if of_box[at] == group || gap(own, node.bounds()) >= nearest {
-                        continue;
+                    if f64::from_bits(far) >= nearest {
+                        break;
                     }
-                    if let Some([one, other]) = node.inside {
-                        let far = |node: u32| gap(own, pieces.nodes[node as usize].bounds());
-                        // The nearer one last, to be looked at first.
-                        next.extend(match far(one) < far(other) {
-                            true => [other, one],
-                            false => [one, other],
-                        });
-                        continue;
-                    }
-                    let items = &pieces.order[node.items[0] as usize..node.items[1] as usize];
-                    for &other in items {
-                        let nearest = shortest.map_or(f64::INFINITY, |way| way.far);
-                        let is_near = gap(own, self.bounds_of(other)) < nearest;
-                        if root[place(other)] == group || !is_near {
-                            continue;
-                        }
-                        let far = self.between([piece, other], nearest, work)?;
+                    if is_piece {
+                        let far = self.between([piece, at], nearest, looking)?;
                         if far < nearest {
                             *shortest = Some(Way {
                                 far,
-                                pieces: [piece, other],
+                                pieces: [piece, at],
                             });
                         }
+                        continue;
                     }
+                    if of_box[at as usize] == group {
+                        continue;
+                    }
+                    let node = &pieces.nodes[at as usize];
+                    let far = |bounds: [Vec3; 2]| gap(own, bounds).to_bits();
+                    if let Some(inside) = node.inside {
+                        let inside = inside.map(|node| {
+                            let far = far(pieces.nodes[node as usize].bounds());
+                            Reverse((far, false, node))
+                        });
+                        next.extend(inside);
+                        continue;
+                    }
+                    let items = &pieces.order[node.items[0] as usize..node.items[1] as usize];
+                    let others = items.iter().filter(|&&other| root[place(other)] != group);
+                    next.extend(
+                        others.map(|&other| Reverse((far(self.bounds_of(other)), true, other))),
+                    );
                 }
             }
             let mut found: Vec<Way> = best.into_iter().flatten().collect();
@@ -870,27 +1425,32 @@ impl Space<'_> {
     }
 
     /// How far two pieces are from each other, or `bound` when they are not nearer.
-    fn between(&self, pieces: [u32; 2], bound: f64, work: &mut Work) -> Result<f64, Cut> {
+    fn between(&self, pieces: [u32; 2], bound: f64, looking: &mut Looking) -> Result<f64, Cut> {
         let mut best = bound;
         let roots = pieces.map(|piece| self.roots[piece as usize]);
-        let mut next = vec![roots];
-        while let Some([one, other]) = next.pop() {
-            work.look()?;
-            let (a, b) = (&self.nodes[one as usize], &self.nodes[other as usize]);
-            if gap(a.bounds(), b.bounds()) >= best {
+        // Two boxes of the pieces, or two of their bits.
+        let mut next: Next<[OfPart; 2]> = BinaryHeap::new();
+        next.push(Reverse((0, false, roots.map(|root| (root, 0)))));
+        while let Some(Reverse((far, are_bits, two))) = next.pop() {
+            looking.work.look()?;
+            if f64::from_bits(far) >= best {
+                break;
+            }
+            if are_bits {
+                best = best.min(looking.far(two)?);
                 continue;
             }
+            let [one, other] = two.map(|(node, _)| node);
+            let (a, b) = (&self.nodes[one as usize], &self.nodes[other as usize]);
             let pairs = match (a.inside, b.inside) {
                 (None, None) => {
-                    for &face in self.faces_of(a) {
-                        let triangle = self.triangle(face);
-                        for &across in self.faces_of(b) {
-                            work.look()?;
-                            best = best.min(between(&triangle, &self.triangle(across)));
+                    for &bit in self.bits_of(a) {
+                        for &across in self.bits_of(b) {
+                            looking.work.look()?;
+                            let far = gap(looking.bit(bit).ends, looking.bit(across).ends);
+                            let two = [bit.min(across), bit.max(across)];
+                            next.push(Reverse((far.to_bits(), true, two)));
                         }
-                    }
-                    if best <= self.touch {
-                        return Ok(0.0);
                     }
                     continue;
                 }
@@ -899,15 +1459,10 @@ impl Space<'_> {
                 (Some([x, y]), Some(_)) if a.size() >= b.size() => [[x, other], [y, other]],
                 (_, Some([x, y])) => [[one, x], [one, y]],
             };
-            let far = |[one, other]: [u32; 2]| {
-                let bounds = [one, other].map(|node| self.nodes[node as usize].bounds());
-                gap(bounds[0], bounds[1])
-            };
-            let [first, second] = pairs;
-            next.extend(match far(first) < far(second) {
-                true => [second, first],
-                false => [first, second],
-            });
+            next.extend(pairs.map(|pair| {
+                let [a, b] = pair.map(|node| self.nodes[node as usize].bounds());
+                Reverse((gap(a, b).to_bits(), false, pair.map(|node| (node, 0))))
+            }));
         }
         Ok(best)
     }
@@ -956,4 +1511,49 @@ pub(crate) fn crosses([a, b, c]: [DVec3; 3], from: DVec3, along: DVec3) -> bool 
     let up = to.cross(one);
     let v = along.dot(up) / turn;
     v >= 0.0 && u + v <= 1.0 && two.dot(up) / turn > 0.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checking::KnownMeshes;
+    use crate::known_parts::KnownParts;
+    use crate::known_parts::yard::{numbers, row};
+
+    /// What is known takes the looks it took: the bound is met by the same models, whatever is known.
+    #[test]
+    fn a_model_takes_as_many_looks_as_with_nothing_known() {
+        let model = row(6);
+        let (numbers, facts) = (numbers(&model), Facts::default());
+        let checking = Checking {
+            known: &KnownMeshes::default(),
+            parts: &KnownParts::default(),
+            numbers: &numbers,
+            still_wanted: &|| true,
+        };
+        let within = |known: &mut Known, looks: usize| {
+            known.ends.begin();
+            known.parts.begin();
+            let apart = look(&model, &facts, &checking, known, |_| looks);
+            apart.expect("it is wanted")
+        };
+        let mut known = Known::default();
+        let whole = within(&mut known, usize::MAX);
+        assert_eq!((whole.unseen, whole.pieces.len()), (None, 6));
+        // The least that is enough for it, with nothing known.
+        let is_enough = |looks: usize| within(&mut Known::default(), looks).unseen.is_none();
+        let (mut short, mut enough) = (0, 1_000_000);
+        assert!(is_enough(enough) && !is_enough(short));
+        while enough - short > 1 {
+            let middle = (short + enough) / 2;
+            match is_enough(middle) {
+                true => enough = middle,
+                false => short = middle,
+            }
+        }
+        let looked = known.looked();
+        assert_eq!(within(&mut known, enough), whole);
+        assert_eq!(within(&mut known, short).unseen, Some(Unseen::Work));
+        assert_eq!(known.looked(), looked);
+    }
 }

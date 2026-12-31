@@ -8,6 +8,7 @@ use crate::checking::Checking;
 use crate::conflicts;
 use crate::faces::{self, Steps, Turned};
 use crate::facts::{PartFacts, Size, SourceFacts};
+use crate::known_parts::Kept;
 use crate::limits::header_of;
 use crate::model::{Channel, Map, Material, Model, Transparency};
 use crate::project::FILE;
@@ -64,9 +65,9 @@ pub(crate) fn of(
     without_uvs(model, &mut findings);
     inside_out(model, parts, checking, &mut findings)?;
     checking.go_on()?;
-    in_conflict(model, parts, &mut findings);
+    in_conflict(model, parts, checking, &mut findings)?;
     checking.go_on()?;
-    pictures(model, parts, folder, &mut findings);
+    pictures(model, parts, (folder, checking), &mut findings)?;
     cut_without_holes(model, folder, &mut findings);
     Some(findings.into_vec())
 }
@@ -168,8 +169,14 @@ fn inside_out(
     Some(())
 }
 
-/// The parts whose picture is stretched, or is laid on coordinates that hold no surface.
-fn pictures(model: &Model, parts: &[PartFacts], folder: &Folder, findings: &mut Findings) {
+/// The parts whose picture is stretched, or is laid on coordinates that hold no surface. None once it is
+/// given up.
+fn pictures(
+    model: &Model,
+    parts: &[PartFacts],
+    with: (&Folder, &Checking),
+    findings: &mut Findings,
+) -> Option<()> {
     let say = |worn: &Worn, part: &str, material: &Material| -> Vec<Finding> {
         let names = || (quoted(part), quoted(&material.key()));
         let stretched = worn.stretched().map(|(times, share)| {
@@ -190,7 +197,7 @@ fn pictures(model: &Model, parts: &[PartFacts], folder: &Folder, findings: &mut 
         });
         stretched.into_iter().chain(flat).collect()
     };
-    let found = stretch::find(model, folder, parts, say);
+    let found = stretch::find(model, with, parts, say)?;
     for finding in found.findings {
         findings.push(finding);
     }
@@ -198,6 +205,7 @@ fn pictures(model: &Model, parts: &[PartFacts], folder: &Folder, findings: &mut 
         let what = format!("no material is left out of the checks: {FILE}: {why}");
         findings.add(FindingKind::NotLeftOut, "", what);
     }
+    Some(())
 }
 
 /// The materials cut out by the alpha of a picture that has none. Only the beginning of the picture is
@@ -243,15 +251,22 @@ pub(crate) fn percent(share: f64) -> f64 {
     (share * 100.0).round().min(100.0)
 }
 
-/// The materials, and the parts, that have faces in one plane: which one is seen changes with the view.
-fn in_conflict(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
-    let Some(all) = conflicts::of(model) else {
+/// The materials, and the parts, that have faces in one plane: which one is seen changes with the view. None
+/// once it is given up.
+fn in_conflict(
+    model: &Model,
+    parts: &[PartFacts],
+    checking: &Checking,
+    findings: &mut Findings,
+) -> Option<()> {
+    let look = |known: &mut Kept| conflicts::of(model, checking, &mut known.planes);
+    let Ok(all) = checking.parts.with(look)? else {
         let most = grouped(conflicts::MOST_TRIANGLES as u64);
         let what = format!(
             "faces that share a plane are not looked for: the model shows more than {most} triangles"
         );
         findings.add(FindingKind::NotRead, "", what);
-        return;
+        return Some(());
     };
     let mut left = MOST_NAMES;
     for found in all {
@@ -263,7 +278,7 @@ fn in_conflict(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
         let names = object.len() + other_object.len() + keys.map(String::len).sum::<usize>();
         // Two long names may be in as many findings as there are parts.
         let Some(after) = left.checked_sub(names) else {
-            return;
+            return Some(());
         };
         left = after;
 
@@ -298,6 +313,7 @@ fn in_conflict(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
             ..finding.about(Some(object.clone()), material)
         });
     }
+    Some(())
 }
 
 /// An area with the three digits that tell something.

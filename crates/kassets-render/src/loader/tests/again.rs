@@ -124,6 +124,40 @@ fn what_was_checked_of_a_shape_serves_the_next_run() {
 }
 
 #[test]
+fn what_was_found_of_the_parts_serves_the_next_run() {
+    let runs = Runs::new(&[("yard.kasset", YARD.as_bytes())]);
+    let judged = |degrees: f64| {
+        let ready = runs.read("yard.kasset", &opened(degrees));
+        let judging = ready.judging.as_ref().expect("it is looked at");
+        judging.judge(&|| true).expect("it is wanted");
+        (ready, runs.decoded.parts().looked().pictures)
+    };
+    // The post, the lamp and the crate, once for what is said and for what is measured, then the lamp alone.
+    let first = judged(30.0);
+    assert_eq!(first.1, 3);
+    let second = judged(50.0);
+    assert_eq!(second.1, 4);
+    assert!(runs.decoded.parts().bytes() > 0);
+    // It leaves with the last of them.
+    drop(first);
+    assert!(runs.decoded.parts().bytes() > 0);
+    drop(second);
+    assert_eq!(runs.decoded.parts().bytes(), 0);
+}
+
+#[test]
+fn nothing_is_kept_of_the_parts_of_a_file() {
+    let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
+    let chair = fs::read(demo.join("chair_simple.glb")).unwrap();
+    let runs = Runs::new(&[("chair.glb", chair.as_slice())]);
+    let ready = runs.read("chair.glb", &With::default());
+    let judging = ready.judging.as_ref().expect("it is looked at");
+    judging.judge(&|| true).expect("it is wanted");
+    assert!(judging.parts.is_none());
+    assert_eq!(runs.decoded.meshes().looked(), 0);
+}
+
+#[test]
 fn the_number_of_a_shape_is_found_once() {
     let runs = Runs::new(&[("yard.kasset", YARD.as_bytes())]);
     // The run found them as it made the meshes, and nobody looks for them again.
