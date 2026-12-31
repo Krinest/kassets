@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 
 use toml_edit::{Item, Table, Value};
 
@@ -26,6 +27,10 @@ pub const MOST_PIECES: usize = 10_000;
 /// keys that are not known, and each reader compares what is said.
 pub const MOST_SAID: usize = 100;
 
+/// What a piece is said to go through when it is right that it touches nothing: no path is it, as each
+/// begins with the name of the model, and the model itself is not a piece.
+pub const AIR: &str = "air";
+
 /// It is raised when what is known here changes its meaning, and only then.
 const VERSION: i64 = 1;
 
@@ -46,8 +51,9 @@ const SETTINGS: &str = "settings";
 const VARIANT: &str = "variant";
 const LABEL: &str = "label";
 const ID: &str = "id";
-const KNOWN: [&str; 10] = [
-    KEY, AT, TURN, WAS, GONE, MODEL, SETTINGS, VARIANT, LABEL, ID,
+const MEANT: &str = "meant";
+const KNOWN: [&str; 11] = [
+    KEY, AT, TURN, WAS, GONE, MODEL, SETTINGS, VARIANT, LABEL, ID, MEANT,
 ];
 
 /// Whether a file holds such places: by its name alone.
@@ -89,6 +95,9 @@ pub struct Piece {
     /// The path of its part, from the root of the model.
     pub key: String,
     pub does: Does,
+    /// What it is right that it goes through, by the paths of their parts, and [`AIR`] when it is right
+    /// that it touches nothing. It changes nothing in the model.
+    pub meant: Arc<[String]>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -170,6 +179,10 @@ pub fn read(text: &str) -> Result<ByHand, String> {
                 Err("a table before it has its `key`".to_owned())
             }
         });
+        let meant = match &piece {
+            Ok((_, does)) => meant(table, does, &mut left),
+            Err(_) => Arc::default(),
+        };
         for what in left {
             read.say(line, false, || what);
         }
@@ -178,6 +191,7 @@ pub fn read(text: &str) -> Result<ByHand, String> {
                 line,
                 key: key.to_owned(),
                 does,
+                meant,
             }),
             Err(why) => read.say(line, true, || {
                 format!("{why}, so this table changes nothing")
@@ -185,6 +199,18 @@ pub fn read(text: &str) -> Result<ByHand, String> {
         }
     }
     Ok(read)
+}
+
+/// The text without what is [meant](Piece::meant) in it, which changes nothing in the model. None when it
+/// says none, and when it is not understood.
+pub fn without_meant(text: &str) -> Option<String> {
+    let mut document = parsed(text).ok()?.into_mut();
+    let tables = document.get_mut(PLACED)?.as_array_of_tables_mut()?;
+    let mut is_said = false;
+    for table in tables.iter_mut() {
+        is_said |= table.remove(MEANT).is_some();
+    }
+    is_said.then(|| document.to_string())
 }
 
 /// Where each line of a text ends: ten thousand tables do not read it ten thousand times.
@@ -287,11 +313,45 @@ fn word<'a>(table: &'a Table, name: &str) -> Result<Option<&'a str>, String> {
     let Some(item) = table.get(name) else {
         return Ok(None);
     };
-    let word = item
-        .as_str()
-        .filter(|word| (1..=LONGEST).contains(&word.len()) && !word.contains(char::is_control));
+    let word = item.as_str().filter(|word| is_word(word));
     let word = word.ok_or_else(|| format!("`{name}` is not one line of text"))?;
     Ok(Some(word))
+}
+
+fn is_word(word: &str) -> bool {
+    (1..=LONGEST).contains(&word.len()) && !word.contains(char::is_control)
+}
+
+/// What a piece may meet, for one that is there.
+fn meant(table: &Table, does: &Does, left: &mut Vec<String>) -> Arc<[String]> {
+    let Some(item) = table.get(MEANT) else {
+        return Arc::default();
+    };
+    if matches!(does, Does::TakesAway) {
+        left.push(
+            "`meant` is for a piece that is there: with `gone`, it changes nothing".to_owned(),
+        );
+        return Arc::default();
+    }
+    let words = item.as_array().filter(|list| !list.is_empty());
+    let words = words.and_then(|list| {
+        let words = list
+            .iter()
+            .map(|value| value.as_str().filter(|word| is_word(word)));
+        words
+            .map(|word| word.map(str::to_owned))
+            .collect::<Option<Vec<String>>>()
+    });
+    match words {
+        Some(words) => words.into(),
+        None => {
+            left.push(
+                "`meant` is not a list of paths, as [\"yard/slab\"], so it changes nothing"
+                    .to_owned(),
+            );
+            Arc::default()
+        }
+    }
 }
 
 fn number(value: Option<&Value>) -> Option<f64> {
@@ -531,6 +591,35 @@ turn = 6
         assert_eq!(wrong("key = 'yard/a'\nwas = [1, 0, 0]\nat = [2, 0, 0]"), []);
         // The table is left out, and that alone is said.
         assert_eq!(wrong("key = 'yard/a'\nwas = [1, 0, 0]").len(), 1);
+    }
+
+    #[test]
+    fn what_is_meant_is_read_for_a_piece_that_is_there() {
+        let text = "[[placed]]\nkey = 'yard/a'\nturn = 5\nmeant = ['yard/slab', 'air']\n";
+        let read = read(text).unwrap();
+        assert_eq!(read.wrong, []);
+        assert_eq!(*read.pieces[0].meant, ["yard/slab", "air"]);
+        let gone = "`meant` is for a piece that is there: with `gone`, it changes nothing";
+        let list = "`meant` is not a list of paths, as [\"yard/slab\"], so it changes nothing";
+        for (table, what) in [
+            ("gone = true\nmeant = ['yard/slab']", gone),
+            ("turn = 5\nmeant = 'yard/slab'", list),
+            ("turn = 5\nmeant = ['yard/slab', 3]", list),
+            ("turn = 5\nmeant = []", list),
+        ] {
+            let found = wrong(&format!("key = 'yard/a'\n{table}"));
+            assert_eq!(found, [(3, false, what.to_owned())], "{table}");
+        }
+    }
+
+    #[test]
+    fn a_text_is_the_same_without_what_is_meant() {
+        let text = "version = 1\n\n# Mine.\n[[placed]]\nkey = 'yard/a'\nturn = 5\n\n[[placed]]\n\
+                    key = 'yard/b'\ngone = true\n";
+        let meant = text.replace("turn = 5\n", "turn = 5\nmeant = ['yard/slab']\n");
+        assert_eq!(without_meant(&meant).as_deref(), Some(text));
+        assert_eq!(without_meant(text), None);
+        assert_eq!(without_meant("[[placed]\n"), None);
     }
 
     #[test]

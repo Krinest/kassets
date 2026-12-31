@@ -175,6 +175,10 @@ pub enum FindingKind {
     NotPlaced,
     /// The script puts a piece elsewhere since a hand moved it.
     MovedSince,
+    /// A piece that a hand put goes through another thing of the model.
+    GoesThrough,
+    /// A piece that a hand put is near nothing.
+    TouchesNothing,
     /// Not all the settings of a script were tried.
     NotTried,
     /// An open skin of a script goes through the flat piece that closes it: its outside may be its
@@ -225,6 +229,8 @@ impl FindingKind {
             | Self::SettingUnmet
             | Self::NotPlaced
             | Self::MovedSince
+            | Self::GoesThrough
+            | Self::TouchesNothing
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing
@@ -254,6 +260,12 @@ impl FindingKind {
             Self::NotFound => "textures are not found: put them back, or choose others",
             Self::Outside => "textures are out of the opened folder: open one that holds them all",
             Self::Ambiguous => "textures are left out: several files could be each of them",
+            Self::GoesThrough => {
+                "times, a piece put by hand goes through something: move it, or say that it is meant"
+            }
+            Self::TouchesNothing => {
+                "pieces put by hand touch nothing: move them, or say that it is meant"
+            }
             Self::NotRead
             | Self::Damaged
             | Self::NoNormals

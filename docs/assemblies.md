@@ -367,6 +367,7 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 | `model` | One more piece: the path of its model from the folder of the script, with its extension. A `.kasset`, as `require` takes it, or a `.glb`, a `.gltf` or a `.fbx`, as `ka.file` does |
 | `settings`, `variant` | With `model` only: those of that model, written as for `:make`: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"`. A setting that the model does not have, or a value that it does not take, is no error here as it is with `:make`: it is said, and the nearest value is used |
 | `label`, `id` | With `model` only: those of `:named` |
+| `meant` | What it is right that the piece goes through, by the paths of their parts: `["yard/slab"]`. `["air"]` when it is right that it touches nothing. It changes nothing in the model, nor in the number of an export: see [what a piece meets](#what-a-piece-put-by-hand-meets) |
 
 **What a hand can move is an occurrence**: a piece that `:make` gave and that the script placed, from `require` or from
 `ka.file`, in a loop or not, in a group or not.
@@ -405,6 +406,7 @@ several times, that is the most that one of them had.
 | `` `was` goes with `at`: without it, it changes nothing `` | With `gone`, or with `turn` alone: a piece that is only turned goes with its script |
 | `` `at` holds what is not a number, so this table changes nothing `` | So it is for a number farther than 1,000 km, for `gone` with a place, and for a second table of one key |
 | `"onto" is not known here, so it is kept and changes nothing` | A key that this version does not know. The rest of the table is put on |
+| `` `meant` is not a list of paths, as ["yard/slab"], so it changes nothing `` | So it is for an empty list, and for `meant` with `gone`. The rest of the table is put on |
 | `` `variant` goes with `model`: on a piece that the script places, it changes nothing `` | So it is for `settings`, `label` and `id`. The rest of the table is put on |
 
 **It is an error**, as with `require`, when the file is not there or is not TOML, when a model or a variant that it puts
@@ -413,6 +415,45 @@ piece has the key of a part of the script, with every setting as it writes it:
 `yard.placed.toml:14: "yard/crate_2" is given at yard.kasset:9 too: one of them needs another key`.
 
 `ka inspect` lists [what is placed by hand](cli.md#inspect), and where the script puts each.
+
+### What a piece put by hand meets
+
+`ka validate` says what a hand did not see. These are warnings, never errors: the piece stays where it was put.
+
+| Said | When |
+|---|---|
+| `crate_7 goes through "yard/shed" by 240 mm` | Some of its triangles go through those of the shed, or it is whole inside a full shape |
+| `crate_9 touches nothing: 800 mm over "yard/slab"` | Nothing at all is 5 mm away or less. The nearest is named, with how far it is, and whether the piece is `over` it, `under` it or `beside` it. Of a piece that is alone in its model, nothing is said |
+
+- **Only the pieces of the text are judged**, each against all the rest: the parts that are drawn, the other pieces, and
+  those that a hand put too. Two of them that meet are said once. What the script places is not judged: shapes that go into
+  each other are how most models are made.
+- **A piece is judged whole, and so is what it meets**: a shed is `yard/shed`, whatever it holds, and a part that the
+  script draws is itself.
+- **5 mm are let through**, along each axis of the piece: a crate put against a wall, or 3 mm in it, goes through nothing.
+- **How deep is that of the two boxes**, each turned with what it is around: the shortest way that takes one out of the
+  other. It helps to mend, and does not measure the shapes: a crate that comes out of a shed through its wall is as deep as
+  the way out of the whole shed.
+- **A crate in a shed goes through nothing**, though it is in its box. Inside is told by a skin that is closed, one whose
+  edges all have a face on each side. In a shape that is open, a piece that crosses no triangle goes through nothing: how far
+  it is from the shape is judged, as anywhere else.
+- **The model is judged as its script is written**, at rest: with no other setting, no variant, and nowhere on the way of a
+  [movement](movements.md).
+- A model that takes too long to look at has a warning, `not_read`, that says how many of the pieces were looked at.
+
+`meant` in the table of a piece says that it is right so, and it is not said again:
+
+```toml
+[[placed]]
+key = "yard/post_k7m2"
+model = "./post.kasset"
+at = [2, -0.4, 0]
+meant = ["yard/slab"]
+```
+
+It takes the paths that the warnings say, to the letter. Between two pieces that a hand put, one of them is enough. A name
+that has no effect any more is said, on the line of its table: `` `meant` names "yard/slab", which post_k7m2 does not go
+through: it changes nothing ``.
 
 ## What a script says it is
 

@@ -10,6 +10,7 @@ use kassets_core::distances;
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
+use kassets_core::meets::{self, Put};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
@@ -93,7 +94,8 @@ pub fn check(
     });
     let picture = shared.as_mut().and_then(|it| it.picture_of(&made.settings));
     let on_card = on_card(script, &made, picture);
-    let (found, facts) = findings(script, &made, allowed, shared.as_mut(), |_| on_card)?;
+    let (mut found, facts) = findings(script, &made, allowed, shared.as_mut(), |_| on_card)?;
+    found.extend(of_hand(&made, &facts));
     let mut tries = Tries {
         script,
         allowed,
@@ -183,6 +185,18 @@ pub fn check(
             .push(Finding::new(FindingKind::NotTried, "", what));
     }
     Ok(tried)
+}
+
+/// What the pieces that a hand put meet, in the model as its script is written: each run with a setting
+/// would take as long again.
+fn of_hand(made: &Made, facts: &Facts) -> Vec<Finding> {
+    let there = made.placed.iter().filter(|it| it.at.is_some());
+    let put = there.map(|it| Put {
+        key: &it.key,
+        place: format!("{}:{}", it.file, it.line),
+        meant: &it.meant,
+    });
+    meets::of(&made.reading.model, facts, &put.collect::<Vec<_>>())
 }
 
 /// What is wrong with the movements of the script as it is written. One that cannot be noted is an error

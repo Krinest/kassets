@@ -41,7 +41,7 @@ const SAME_PLACE: f64 = 0.001 - 1e-9;
 /// The places of one model, as its script asks for them.
 pub struct ByHand {
     /// Their text and the script that asks for it, as the errors say them.
-    file: String,
+    file: Arc<str>,
     script: String,
     /// The lines that asked for it: they led to what is put down.
     calls: Calls,
@@ -64,6 +64,8 @@ pub struct ByHand {
 pub struct PutByHand {
     /// The path of its part.
     pub key: String,
+    /// The text, as the errors say it.
+    pub file: Arc<str>,
     /// Its table in the text, by its line.
     pub line: usize,
     /// Where its pivot is, in what holds it, in metres. None for one that was taken away.
@@ -74,6 +76,8 @@ pub struct PutByHand {
     pub given: Option<[f64; 3]>,
     /// The model of one that a hand put down, by its path as it is written.
     pub model: Option<String>,
+    /// What it is right that it goes through: see [`Piece::meant`].
+    pub meant: Arc<[String]>,
 }
 
 /// What a hand did to a part, or to what is in it.
@@ -237,7 +241,7 @@ impl ByHand {
         let calls = desk.bench.calls(lua)?;
         let script = calls.first().map(|line| line.script as usize);
         let script = script.map(|script| desk.shelf.script_named(script));
-        let file = desk.shelf.name_of(&path);
+        let file: Arc<str> = desk.shelf.name_of(&path).into();
         let mut by_hand = Self {
             told: desk.shelf.told(&file),
             file,
@@ -371,7 +375,7 @@ impl ByHand {
                     turn: added.turn,
                     given: None,
                     model: Some(added.model.clone()),
-                    ..PutByHand::of(piece)
+                    ..PutByHand::of(piece, &self.file)
                 });
                 edits.of(&way).added.push(new);
                 continue;
@@ -402,14 +406,14 @@ impl ByHand {
                         at: Some(place.at()),
                         turn: moved.turn,
                         given: Some(given),
-                        ..PutByHand::of(piece)
+                        ..PutByHand::of(piece, &self.file)
                     });
                     Edit::Put(place)
                 }
                 _ => {
                     put.push(PutByHand {
                         given: Some(given),
-                        ..PutByHand::of(piece)
+                        ..PutByHand::of(piece, &self.file)
                     });
                     Edit::Gone
                 }
@@ -560,15 +564,17 @@ impl ByHand {
 }
 
 impl PutByHand {
-    /// One that is not there.
-    fn of(piece: &Piece) -> Self {
+    /// One that is not there, of this text.
+    fn of(piece: &Piece, file: &Arc<str>) -> Self {
         Self {
             key: piece.key.clone(),
+            file: Arc::clone(file),
             line: piece.line,
             at: None,
             turn: 0.0,
             given: None,
             model: None,
+            meant: Arc::clone(&piece.meant),
         }
     }
 }

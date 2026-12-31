@@ -16,6 +16,7 @@ use std::{fmt, mem, str};
 use toml_edit::{Array, Item, Value};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::by_hand::{self, is_by_hand, without_meant};
 use crate::changes::text::{self, Read, TextError};
 use crate::changes::{Changes, Choices};
 use crate::content::{self, Number};
@@ -1640,7 +1641,7 @@ impl<'a> Contents<'a> {
         if let Some(known) = self.known.get(file) {
             return Ok(known.clone());
         }
-        if let Some(number) = self.of_variant(file) {
+        if let Some(number) = self.of_variant(file).or_else(|| self.of_places(file)) {
             self.known.insert(file.to_owned(), Some(number.clone()));
             return Ok(Some(number));
         }
@@ -1672,6 +1673,18 @@ impl<'a> Contents<'a> {
             variant.placed_number(),
             model.unwrap_or_default()
         ))
+    }
+
+    /// The number of places given by hand without what they say is meant, which changes nothing of an
+    /// export. None for any other file, and for a text that says none, which goes by its bytes.
+    fn of_places(&self, file: &str) -> Option<String> {
+        let path = self.project.root().join(file);
+        if !is_by_hand(&path) {
+            return None;
+        }
+        let bytes = self.project.read(&path, by_hand::MOST_BYTES).ok()?;
+        let rest = without_meant(str::from_utf8(&bytes).ok()?)?;
+        Some(number_of(rest.as_bytes()))
     }
 
     /// The factor that the project gives to a model, `-` without one, and `?` when it cannot be read.

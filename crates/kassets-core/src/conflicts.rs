@@ -21,12 +21,12 @@ use crate::report::Side;
 /// 0.06 mm for a depth of 24 bits. A depth of 32 bits whose largest is the nearest, as the one of our
 /// picture, tells 0.001 mm: there 0.05 mm is seen right, and an engine that has 24 bits shows it wrong.
 /// A picture laid over a wall is 0.1 mm away from it at least, and stays out of this.
-const SAME_PLANE: f64 = 5e-5;
+pub(crate) const SAME_PLANE: f64 = 5e-5;
 
 /// The same as a share of how far from the origin the part goes: a place there has 24 bits, and is
 /// rounded in the file, by the place of the part and once in the model. It is over [`SAME_PLANE`] past
 /// 105 m.
-const ROUNDED: f64 = 4.0 * f32::EPSILON as f64;
+pub(crate) const ROUNDED: f64 = 4.0 * f32::EPSILON as f64;
 
 /// How far apart the ways of two faces of one plane may be, in radians. The way of a small triangle
 /// far from the origin is not exact. Two that cross at a larger angle go into each other.
