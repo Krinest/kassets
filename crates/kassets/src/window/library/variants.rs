@@ -48,6 +48,7 @@ use super::waiting::GivenUp;
 use super::written::{Disk, Orphan, Place, Read};
 use super::{Library, kept};
 use crate::output::{message_line, shown};
+use crate::window::parts::still_tried;
 use crate::window::rows::{self, Row};
 use crate::window::said::sentence;
 use crate::window::trials::{Left, Step};
@@ -544,6 +545,8 @@ impl Library {
             return;
         };
         self.rows.set_variants((*index).clone(), now);
+        self.view
+            .update(cx, |view, cx| view.knows_variants((*index).clone(), cx));
         self.varying.on = self.rows.chosen().cloned();
         let is_gone = self.varying.naming.as_ref().is_some_and(|naming| {
             let (on, varying) = (&naming.on, &self.varying);
@@ -728,6 +731,7 @@ impl Library {
         for Left {
             variant,
             changes,
+            moved,
             is_brought,
         } in all
         {
@@ -742,7 +746,7 @@ impl Library {
                 self.kept.mark(model, None, true);
                 disk.give(place(Some(variant.clone())), variant.changes.clone());
             } else {
-                disk.give(place(Some(variant.clone())), changes);
+                disk.give_on(place(Some(variant.clone())), changes, moved);
             }
             self.is_orphan(model, variant.file.clone(), &variant.name, is_brought);
             self.write_trials_soon(cx);
@@ -892,6 +896,7 @@ impl Library {
 
     fn written(&mut self, writing: Writing, kept: Arc<Variant>, cx: &mut Context<Self>) {
         let step = self.is_kept(&writing, kept.clone(), cx);
+        let to = step.to();
         self.view.update(cx, |view, _| view.was_kept());
         let Writing {
             model, then_export, ..
@@ -902,8 +907,17 @@ impl Library {
         self.say_last(cx);
         toast::withdraw(REFUSED, cx);
         let library = cx.weak_entity();
+        // The variant says nothing of single pieces: what is tried on them goes on there, with what was
+        // already.
+        let view = self.view.read(cx);
+        let tried = view.trials.of(&to);
+        let left = tried.and_then(|it| still_tried(it, view.script_of_pieces().as_deref()));
+        let detail = match left {
+            Some(left) => format!("{}. {left}", path_said(&kept)),
+            None => path_said(&kept),
+        };
         let said = Toast::success(format!("{} kept", shown(&kept.name)))
-            .detail(path_said(&kept))
+            .detail(detail)
             .action("Undo", move |_, cx: &mut App| {
                 // The window may be closed.
                 let _ = library.update(cx, Self::undo);
@@ -1034,7 +1048,7 @@ impl Library {
     pub(super) fn give_back(&mut self, model: &Path, step: Step, cx: &mut Context<Self>) -> bool {
         self.varying.writes += 1;
         let (kept, to) = (step.kept.clone(), step.to());
-        let (from, changes) = (step.from.clone(), step.changes().clone());
+        let from = step.from.clone();
         if step.before.is_none() {
             self.varying.has_no_more(&kept);
             // Nothing is tried on it any more.
@@ -1049,10 +1063,14 @@ impl Library {
             view.trials.worn().is_some_and(|worn| worn.file == to.file)
         });
         if let Some(gone) = self.gone_variant(&from, cx) {
-            // What it was tried on is not there any more: it waits in its file, as it did.
-            self.view
-                .update(cx, |view, _| view.trials.forget_all_of(&from));
-            self.waits_as(model, &gone, changes, cx);
+            // What it was tried on is not there any more: it waits in its file, as it did, with what was done
+            // since.
+            let changes = self.view.update(cx, |view, _| {
+                let changes = view.trials.of(&from).cloned();
+                view.trials.forget_all_of(&from);
+                changes
+            });
+            self.waits_as(model, &gone, changes.unwrap_or_default(), cx);
         }
         self.write_trials_soon(cx);
         is_shown

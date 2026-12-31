@@ -139,6 +139,9 @@ pub struct SourceFacts {
     /// its sources.
     #[serde(rename = "other_settings", serialize_with = "not_given")]
     pub made_with: Arc<MadeWith>,
+    /// The name of the part that it gives, as [`Source::part`] has it. The command line does not say it.
+    #[serde(skip)]
+    pub part: Option<Arc<str>>,
     /// The one it was made with: the key says it on the command line.
     #[serde(skip)]
     pub detail: Detail,
@@ -525,7 +528,7 @@ fn sources(
                         variant,
                         file,
                         id: _,
-                        part: _,
+                        part,
                         detail,
                         motions: _,
                         made_with,
@@ -565,6 +568,7 @@ fn sources(
                         by,
                         occurrences: 0,
                         made_with: Arc::clone(made_with),
+                        part: part.clone(),
                         detail: *detail,
                     });
                     all.len() - 1

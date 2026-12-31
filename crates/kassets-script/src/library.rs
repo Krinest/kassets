@@ -29,8 +29,8 @@ use crate::points;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model, Moving,
-    Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Valued, held, no_setting,
+    Calling, Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model,
+    Moving, Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -1487,19 +1487,22 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         Some(file) => Some(desk.shelf.variant(&desk.bench, &making, file)?),
         None => None,
     };
-    let (part, _) = part_of_model(&desk.bench, &making, given, detail, variant)?;
+    // Looked for only when something is tried on an occurrence.
+    let at = desk.bench.trying.as_ref().and_then(|_| place_in(lua));
+    let (part, _) = part_of_model(&desk.bench, &making, given, detail, variant, at)?;
     give(lua, part)
 }
 
 /// Runs `make`, and says the values it was given. `given` are those that are not as written, by the
 /// place of their settings: the last one counts, and they come over those of the variant. Without a
-/// detail, it is the one around.
+/// detail, it is the one around. `at` is the line that called it, for what is tried on an occurrence.
 pub fn part_of_model(
     bench: &Bench,
     making: &Rc<Making>,
     given: Vec<(usize, Given)>,
     given_detail: Option<Detail>,
     variant: Option<Rc<Placed>>,
+    at: Option<(usize, u32)>,
 ) -> std::result::Result<(Part, Rc<Vec<Valued>>), Said> {
     let detail = given_detail.unwrap_or(bench.detail.get());
     bench.keep(2 * ONE + making.settings.len() * 256)?;
@@ -1551,6 +1554,11 @@ pub fn part_of_model(
         values: Rc::clone(&values),
         motions: making.motions.len(),
         is_mirrored: part.place.is_mirrored(),
+        calling: bench.trying.as_ref().map(|trying| {
+            trying.keep(making);
+            let place = part.place;
+            Box::new(Calling { place, at })
+        }),
     });
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());

@@ -12,9 +12,13 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_design_system::{Question, QuestionPicture, Toast, toast};
+use gpui_design_system::{
+    Button, CutText, Icon, Question, QuestionPicture, Toast, Type, palette, toast,
+};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext, Context, IntoElement, RenderImage, SharedString, Window,
+    AnyWindowHandle, App, AppContext, ClipboardItem, Context, Div, InteractiveElement, IntoElement,
+    ParentElement, RenderImage, Role, SharedString, StatefulInteractiveElement, Styled,
+    TestSupportExt, Window, div, px,
 };
 use kassets_core::changes::{Changes, Looks};
 use kassets_core::references::ReferenceError;
@@ -32,6 +36,7 @@ use super::unsaved::{self, Lost, SavedScript};
 use super::variants::{Came, Done, Writing, path_said, say_not_kept};
 use super::written::{Place, Written};
 use crate::output::{message_line, shown};
+use crate::window::parts::{pieces_said, still_tried};
 use crate::window::pictures;
 use crate::window::rows::Row;
 use crate::window::said::sentence;
@@ -39,6 +44,9 @@ use crate::window::tabs::{Gone, Id};
 use crate::window::trials::{Left, Step, Thrown};
 use crate::window::variants::{NOT_KEPT, Of};
 use crate::window::view::{Draft, Laying, Writing as ToRefer};
+
+/// The lines to write that are given, at most.
+const MOST_WRITTEN: usize = 5;
 
 /// Past so many pictures, each is drawn smaller: they are side by side.
 const LARGE: usize = 2;
@@ -85,6 +93,11 @@ struct Unkept {
     goes: Goes,
     /// How much is not kept, when it can be counted.
     counted: Option<String>,
+    /// The line to write for each piece of an assembly that something is tried on: nothing else keeps
+    /// it. Only known of what is seen.
+    lines: Vec<SharedString>,
+    /// The script that they go in, when there is one for all.
+    script: Option<SharedString>,
     /// An empty one until it is drawn.
     picture: Arc<RenderImage>,
 }
@@ -99,6 +112,8 @@ enum Goes {
     Beside(Arc<Variant>, SharedString),
     /// The variant is not there any more: it is made again, under this name.
     Again(SharedString),
+    /// Only single pieces of an assembly are tried on what has this name: no variant keeps that.
+    Nowhere(SharedString),
 }
 
 impl Unkept {
@@ -111,7 +126,24 @@ impl Unkept {
             Goes::Asked => NOT_KEPT.into(),
             Goes::Over(variant) => shown(&variant.name).into(),
             Goes::Beside(_, name) | Goes::Again(name) => shown(name).into(),
+            Goes::Nowhere(name) => name.clone(),
         }
+    }
+
+    /// Whether `Keep` writes something of it.
+    fn has_to_keep(&self) -> bool {
+        !matches!(self.goes, Goes::Nowhere(_))
+    }
+
+    /// What becomes of the pieces that something is tried on.
+    fn pieces_said(&self) -> Option<String> {
+        let (names, are_many) = pieces_said(&self.changes)?;
+        let script = match &self.script {
+            Some(script) => script.to_string(),
+            None if are_many => "the script that places them".to_owned(),
+            None => "the script that places it".to_owned(),
+        };
+        Some(format!("Only {script} can keep {names}."))
     }
 
     /// What waits in its file for a variant that is not there any more, by the name of that file.
@@ -227,8 +259,9 @@ impl Leaving {
                     "{name} is not there any more: kept, it is made again."
                 ))
             }
-            Goes::Asked | Goes::Over(_) => None,
+            Goes::Asked | Goes::Over(_) | Goes::Nowhere(_) => None,
         }));
+        said.extend(self.trials.iter().filter_map(Unkept::pieces_said));
         let has_others = !self.trials.is_empty() || !self.lost.is_empty();
         if let Some(Pictured { laying, name, .. }) = &self.picture {
             let (was, name) = (shown(&laying.name), shown(name));
@@ -252,9 +285,18 @@ impl Leaving {
         all.any(|trial| matches!(trial.goes, Goes::Asked))
     }
 
+    /// Whether something can be kept or saved. What is tried on single pieces is not.
+    fn has_to_keep(&self) -> bool {
+        !self.lost.is_empty() || self.has_a_trial_to_keep()
+    }
+
+    fn has_a_trial_to_keep(&self) -> bool {
+        self.picture.is_some() || self.trials.iter().any(Unkept::has_to_keep)
+    }
+
     /// What the main action does, once it is known whether it takes the place of a variant.
     fn keeps(&self, is_over: bool) -> &'static str {
-        let has_no_trial = self.trials.is_empty() && self.picture.is_none();
+        let has_no_trial = !self.has_a_trial_to_keep();
         match (self.lost.is_empty(), has_no_trial, is_over) {
             (true, _, false) => "Keep",
             (true, _, true) => "Replace",
@@ -263,6 +305,49 @@ impl Leaving {
             (false, false, true) => "Save and replace",
         }
     }
+}
+
+/// The lines to write in the scripts for what is tried on single pieces, each to copy.
+fn lines_to_write(lines: &[&SharedString], cx: &App) -> Div {
+    let colors = palette(cx);
+    let lines = lines.iter().enumerate().map(|(at, line)| {
+        let text = line.to_string();
+        let copy = Button::icon(
+            SharedString::from(format!("leave-copy-{at}")),
+            Icon::Lucide("clipboard"),
+            "Copy the line",
+        )
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            toast(Toast::success("The line is copied").keyed("copied"), cx);
+        });
+        let line = SharedString::clone(line);
+        let call = div()
+            .id(SharedString::from(format!("leave-write-{at}")))
+            .role(Role::Label)
+            .aria_label(line.clone())
+            .flex_1()
+            .min_w_0()
+            .mono(11.5)
+            .text_color(colors.text)
+            .child(CutText::new(
+                SharedString::from(format!("leave-write-{at}-call")),
+                line,
+            ))
+            .test_support();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .pl(px(8.0))
+            .rounded(px(7.0))
+            .border_1()
+            .border_color(colors.field_line)
+            .bg(colors.field)
+            .child(call)
+            .child(copy)
+    });
+    div().flex().flex_col().gap(px(6.0)).children(lines)
 }
 
 /// The first of these names that is free, which is not any more.
@@ -404,13 +489,19 @@ impl Library {
         waiting: Vec<(String, Changes)>,
         cx: &App,
     ) -> Vec<Unkept> {
-        let trials = &self.view.read(cx).trials;
+        let view = self.view.read(cx);
+        let trials = &view.trials;
         let variants = trials.variants.list(file);
         let mut taken: HashSet<String> = variants.iter().map(|it| folded(&it.name)).collect();
         let mut all = Vec::new();
         let mut add = |of: Of, changes: Changes, goes: Goes| {
+            // The lines are known of the model that is shown, as it is made now.
+            let is_seen = trials.worn().as_ref() == Some(&of) && !changes.placed().is_empty();
+            let lines = is_seen.then(|| view.lines_to_write()).flatten();
             all.push(Unkept {
                 counted: trials.counted(&of, &changes),
+                lines: lines.unwrap_or_default(),
+                script: is_seen.then(|| view.script_of_pieces()).flatten(),
                 of,
                 changes,
                 goes,
@@ -423,14 +514,19 @@ impl Library {
         };
         let opened = Of::opened(file);
         if let Some(changes) = tried(&opened) {
-            add(opened, changes, Goes::Asked);
+            let goes = match trials.has_to_keep(&opened) {
+                true => Goes::Asked,
+                false => Goes::Nowhere(NOT_KEPT.into()),
+            };
+            add(opened, changes, goes);
         }
         for variant in variants {
             let of = Of::on(file, variant);
             let Some(changes) = tried(&of) else { continue };
-            let goes = match trials.has_moved(&of) {
-                true => Goes::Beside(variant.clone(), free_name(&variant.name, &mut taken)),
-                false => Goes::Over(variant.clone()),
+            let goes = match (trials.has_to_keep(&of), trials.has_moved(&of)) {
+                (false, _) => Goes::Nowhere(shown(&variant.name).into()),
+                (true, true) => Goes::Beside(variant.clone(), free_name(&variant.name, &mut taken)),
+                (true, false) => Goes::Over(variant.clone()),
             };
             add(of, changes, goes);
         }
@@ -556,18 +652,31 @@ impl Library {
                 _ => picture,
             }
         });
-        let question = question
-            .sentence(leaving.sentence())
-            .pictures(pictures)
-            .other("stay", "Leave it", on(Self::leave_it));
+        let question = question.sentence(leaving.sentence()).pictures(pictures);
+        // Where nothing can be kept, to leave it is what is offered first.
+        let question = match leaving.has_to_keep() {
+            true => question.other("stay", "Leave it", on(Self::leave_it)),
+            false => question,
+        };
         let question = match leaving.trials.is_empty() && leaving.picture.is_none() {
             true => question.danger("Do not save", on(Self::throw_it_away)),
             false => question.danger("Throw away", on(Self::throw_it_away)),
         };
-        let question = match leaving.lost.is_empty() {
-            true => question,
-            false => question.body(unsaved::lines_of(&leaving.lost, cx)),
+        let lines = leaving.trials.iter().flat_map(|trial| &trial.lines);
+        let lines: Vec<&SharedString> = lines.take(MOST_WRITTEN).collect();
+        let question = match (leaving.lost.is_empty(), lines.is_empty()) {
+            (true, true) => question,
+            (false, true) => question.body(unsaved::lines_of(&leaving.lost, cx)),
+            (true, false) => question.body(lines_to_write(&lines, cx)),
+            (false, false) => {
+                let both = div().flex().flex_col().gap(px(12.0));
+                let both = both.child(unsaved::lines_of(&leaving.lost, cx));
+                question.body(both.child(lines_to_write(&lines, cx)))
+            }
         };
+        if !leaving.has_to_keep() {
+            return question.action("Leave it", on(Self::leave_it));
+        }
         if !leaving.asks_a_name() {
             let keep = on(|library, window, cx| {
                 library.keep_it(None, window, cx);
@@ -614,12 +723,20 @@ impl Library {
         });
         let mut taken: HashMap<_, _> = variants.collect();
         for trial in &leaving.trials {
+            let mut why = "Something else is kept under this name. Give this another one.";
             let name = match &trial.goes {
                 Goes::Asked => continue,
+                Goes::Nowhere(_) => {
+                    // The model as it was opened has no name.
+                    let Some(variant) = trials.variants.get(&trial.of) else {
+                        continue;
+                    };
+                    why = "Something is tried on its pieces. Give this another name.";
+                    folded(&variant.name)
+                }
                 Goes::Over(variant) => folded(&variant.name),
                 Goes::Beside(_, name) | Goes::Again(name) => folded(name),
             };
-            let why = "Something else is kept under this name. Give this another one.";
             taken.insert(name, Some(why));
         }
         taken
@@ -664,6 +781,7 @@ impl Library {
                 }
                 Goes::Beside(variant, name) => (Some(variant.clone()), None, name.clone()),
                 Goes::Again(name) => (None, None, name.clone()),
+                Goes::Nowhere(_) => return None,
             };
             Some(Writing {
                 folder: folder.clone(),
@@ -1026,10 +1144,19 @@ impl Library {
                 return Toast::notice(title).detail(detail);
             }
         };
-        match detail.is_empty() {
-            true => Toast::success(title),
-            false => Toast::success(title).detail(detail),
-        }
+        // A variant says nothing of single pieces: they wait with the model.
+        let left = leaving.trials.iter().find_map(|trial| {
+            let is_thrown = |(thrown, _): &(Thrown, _)| thrown.of == trial.of;
+            let is_left = !answer.thrown.iter().any(is_thrown);
+            still_tried(&trial.changes, trial.script.as_deref()).filter(|_| is_left)
+        });
+        let detail = match (detail.is_empty(), left) {
+            (true, None) => return Toast::success(title),
+            (false, None) => detail,
+            (true, Some(left)) => left.into(),
+            (false, Some(left)) => format!("{detail}. {left}").into(),
+        };
+        Toast::success(title).detail(detail)
     }
 
     /// `Undo`: the tab is there again, at its place, with all that was not kept.
@@ -1229,6 +1356,7 @@ impl Library {
                 let left = Left {
                     variant,
                     changes,
+                    moved: thrown.moved,
                     is_brought: false,
                 };
                 self.were_left(model, vec![left], cx);

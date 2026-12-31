@@ -248,7 +248,7 @@ impl Variants {
             }
             let base = new.map(|(_, after)| after.clone()).or(base);
             let text = found.written(base.as_deref()).map_err(at)?;
-            crate::trials::read(&text).map_err(at)?;
+            crate::trials::read_trial(&text).map_err(at)?;
             given.wrong_in(&path, found.read.wrong);
             given.steps.push(Step {
                 path,

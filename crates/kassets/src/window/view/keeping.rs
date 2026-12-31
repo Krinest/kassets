@@ -106,7 +106,8 @@ impl ModelView {
         let Some(worn) = self.trials.worn() else {
             return;
         };
-        let is_unkept = self.trials.is_unkept(&worn);
+        // What is tried on single pieces is for the script of the assembly to say.
+        let is_unkept = self.trials.has_to_keep(&worn);
         let is_on_one = worn.variant.is_some();
         // Another name for what is kept already is a copy of it, to go on from.
         if self.shown.is_none() || !(is_unkept || is_new && is_on_one) {
@@ -206,7 +207,7 @@ impl ModelView {
     pub(super) fn keep_buttons(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let worn = self.trials.worn();
         let variant = worn.and_then(|worn| self.trials.variants.get(&worn).cloned());
-        let is_unkept = self.trials.history().is_unkept;
+        let is_unkept = self.trials.history().has_to_keep;
         // Nothing is kept over what something else wrote.
         let can_keep = is_unkept && self.trials.asked().is_none();
         let there = fade("keep-there", can_keep, HOVER, window, cx);

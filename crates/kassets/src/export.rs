@@ -27,6 +27,7 @@ use crate::output::{self, Code, Failure, shown};
 use crate::picture::{self, Beside, Runs};
 use crate::planned;
 use crate::script::Script;
+use crate::tried::TriedFacts;
 use crate::trust;
 use crate::validate::listable;
 use crate::variants;
@@ -51,7 +52,7 @@ pub struct Options {
     #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
     variant: Option<String>,
     /// Write again all the exports of the project that are out of date
-    #[arg(long, conflicts_with_all = ["models", "to", "settings", "detail", "variant"])]
+    #[arg(long, conflicts_with_all = ["models", "to", "settings", "piece_variants", "detail", "variant"])]
     all: bool,
     /// With `--all`, only say which are out of date: no script is run and nothing is written. The exit
     /// code is 1 when there is one
@@ -68,7 +69,7 @@ pub struct Options {
     /// Write what an engine needs of the scripts, as their files write them, and of all that they
     /// place: in the folder that `[engine]` names in `kassets.toml` [default: `kassets/build`]. With
     /// `--all`, of all that `ka engine set` says that an engine always gets
-    #[arg(long, conflicts_with_all = ["check", "to", "settings", "detail", "variant"])]
+    #[arg(long, conflicts_with_all = ["check", "to", "settings", "piece_variants", "detail", "variant"])]
     engine: bool,
 }
 
@@ -141,6 +142,14 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         trial: false,
     };
     let opened = asked.open_script(&script)?;
+    let tried = TriedFacts::of(&opened);
+    if !tried.is_empty() {
+        // Its record could not say it, as for a zone. The script was run to give the line to write.
+        let lines = tried.iter().map(TriedFacts::line);
+        let lines = lines.collect::<Vec<_>>().join(", and ");
+        let what = format!("a piece is tried, and not exported: write {lines}");
+        return Err(Failure::usage_of(model, what));
+    }
     let made = Made::of(&exports, &asked, (&script, &opened))?;
     // With a table that is not understood, a model that has volumes is refused: as points, they would
     // be lost.

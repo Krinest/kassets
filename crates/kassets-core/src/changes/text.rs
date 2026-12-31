@@ -18,7 +18,8 @@ use toml_edit::{
 use super::choices::is_name;
 use super::{
     Appearance, Changes, Choices, Given, Giving, Layer, LayerId, Layers, Length, MOST_CHOICES,
-    Mask, Said, Setting, Settings, Share, Target, TextureFile, Tint, Worn, is_zone_name,
+    MOST_PLACED, Mask, PieceTried, Said, Setting, Settings, Share, Target, TextureFile, Tint,
+    TriedVariant, Worn, is_zone_name,
 };
 use crate::Role;
 use crate::content::Number;
@@ -32,6 +33,14 @@ pub(crate) const VERSION: i64 = 1;
 pub(crate) const VERSION_KEY: &str = "version";
 /// The settings of the script.
 const SETTINGS: &str = "settings";
+/// What is tried on single pieces of an assembly: a trial has it, and nothing else.
+const PLACED: &str = "placed";
+/// The path of the part of a piece.
+const KEY: &str = "key";
+/// The variant that a piece is seen with: the name of its file, or `false` for none.
+const VARIANT: &str = "variant";
+/// The bytes of the name of a file, at the most.
+const LONGEST_FILE: usize = 255;
 const CHANGE: &str = "change";
 const ON: &str = "on";
 /// What makes a zone.
@@ -130,6 +139,8 @@ pub enum At {
     Setting(String),
     /// The settings of the script, as a whole.
     Settings,
+    /// What is tried on a piece, by its rank in the text, from 1. It stays in the file too.
+    Piece(usize),
     /// A look, which is of no place.
     Look,
 }
@@ -145,6 +156,7 @@ impl fmt::Display for Wrong {
                 None => write!(f, "setting {name:?}: ")?,
             },
             At::Settings => f.write_str("settings: ")?,
+            At::Piece(piece) => write!(f, "piece {piece}: ")?,
             At::Look => {}
         }
         f.write_str(self.what)
@@ -162,6 +174,11 @@ pub struct Unknown {
     layers: BTreeMap<(Target, LayerId), Table>,
     /// Those whose place is not understood, in their order.
     others: Vec<Table>,
+    /// What was read of the pieces of a trial, by their keys.
+    placed: BTreeMap<String, Table>,
+    /// Those that change nothing, in their order. With the key of the piece that is tried and that has it
+    /// first: once nothing is tried on that one, they go with it, or they would be read in its place.
+    other_pieces: Vec<(Option<String>, Table)>,
 }
 
 impl Read {
@@ -208,6 +225,19 @@ impl Read {
 
         for table in &mut self.unknown.others {
             is_touched |= rename(table, giving).is_some();
+        }
+
+        let pieces = &mut self.unknown.placed;
+        let moves = pieces.keys();
+        let moves = moves.filter_map(|from| Some((from.clone(), giving.key(from)?)));
+        for (from, to) in moves.collect::<Vec<_>>() {
+            is_touched = true;
+            // What both hold stays each where it is.
+            if !pieces.contains_key(&to)
+                && let Some(table) = pieces.remove(&from)
+            {
+                pieces.insert(to, table);
+            }
         }
         is_touched
     }
@@ -322,20 +352,29 @@ pub(crate) fn check_version(said: Option<&Item>, known: i64) -> Result<(), TextE
     }
 }
 
+/// Reads all but what is tried on single pieces of an assembly. Only a trial has that: in any other text
+/// it is not known, so it is kept to the letter and changes nothing.
 pub fn read(text: &str) -> Result<Read, TextError> {
+    read_as(text, false)
+}
+
+/// The same for the text of a trial.
+pub fn read_trial(text: &str) -> Result<Read, TextError> {
+    read_as(text, true)
+}
+
+fn read_as(text: &str, is_trial: bool) -> Result<Read, TextError> {
     if text.len() > MOST_BYTES {
         return Err(TextError::TooLarge);
     }
     let mut document = parsed(text)?.into_mut();
     let not_understood = |what: &str| TextError::NotUnderstood(what.to_owned());
     check_version(document.get(VERSION_KEY), VERSION)?;
-    let list = match document.remove(CHANGE) {
-        None => ArrayOfTables::new(),
-        Some(item) if item.as_array().is_some_and(|list| list.is_empty()) => ArrayOfTables::new(),
-        Some(item) => item
-            .into_array_of_tables()
-            .map_err(|_| not_understood("`change` is not a list of changes"))?,
-    };
+    let list = tables_of(document.remove(CHANGE));
+    let list = list.ok_or_else(|| not_understood("`change` is not a list of changes"))?;
+    let pieces = is_trial.then(|| document.remove(PLACED)).flatten();
+    let pieces = tables_of(pieces);
+    let pieces = pieces.ok_or_else(|| not_understood("`placed` is not a list of pieces"))?;
     forget_positions(document.as_table_mut());
 
     let mut read = Read::default();
@@ -343,6 +382,27 @@ pub fn read(text: &str) -> Result<Read, TextError> {
         let settings = item.as_table_like();
         let settings = settings.ok_or_else(|| not_understood("`settings` is not a table"))?;
         read.changes.choices = choices(settings, &mut read.wrong);
+    }
+    for (index, mut table) in pieces.into_iter().enumerate() {
+        forget_positions(&mut table);
+        keep_comments_only(&mut table);
+        match piece((index + 1, &table), &read.unknown.placed, &mut read.wrong) {
+            Ok((key, tried)) => {
+                // One that says nothing is not written again.
+                if says_something(&table) {
+                    read.changes.put_placed(&key, tried);
+                    read.unknown.placed.insert(key, table);
+                }
+            }
+            Err(what) => {
+                let at = At::Piece(index + 1);
+                read.wrong.push(Wrong { at, what });
+                let key = table.get(KEY).and_then(Item::as_str);
+                let first = key.filter(|key| read.changes.placed.contains_key(*key));
+                let first = first.map(str::to_owned);
+                read.unknown.other_pieces.push((first, table));
+            }
+        }
     }
     let mut by_target: BTreeMap<Target, Table> = BTreeMap::new();
     let mut zones = 0;
@@ -442,6 +502,87 @@ pub fn read(text: &str) -> Result<Read, TextError> {
     tidy_document(&mut document);
     read.unknown.document = document;
     Ok(read)
+}
+
+/// None when it is something else than a list of tables.
+fn tables_of(item: Option<Item>) -> Option<ArrayOfTables> {
+    match item {
+        None => Some(ArrayOfTables::new()),
+        Some(item) if item.as_array().is_some_and(|list| list.is_empty()) => {
+            Some(ArrayOfTables::new())
+        }
+        Some(item) => item.into_array_of_tables().ok(),
+    }
+}
+
+/// The key of a piece and what is tried on it. One that is not understood is kept whole: it is of no piece.
+fn piece(
+    (rank, table): (usize, &Table),
+    before: &BTreeMap<String, Table>,
+    wrong: &mut Vec<Wrong>,
+) -> Result<(String, PieceTried), &'static str> {
+    let key = table.get(KEY).and_then(Item::as_str);
+    let key = key.filter(|key| !key.is_empty());
+    let key = key.ok_or("it does not say its `key`, so it is kept and changes nothing")?;
+    if before.contains_key(key) {
+        return Err("a piece before it has its key, so it is kept and changes nothing");
+    }
+    if before.len() == MOST_PLACED {
+        return Err("there are more than 1000 pieces, so it is kept and changes nothing");
+    }
+    let mut tried = PieceTried::default();
+    if let Some(settings) = table.get(SETTINGS) {
+        let settings = settings.as_table_like();
+        let settings =
+            settings.ok_or("its `settings` are not a table, so it is kept and changes nothing")?;
+        tried.settings = choices(settings, wrong);
+    }
+    match table.get(VARIANT).map(tried_variant) {
+        None => {}
+        Some(Some(variant)) => tried.variant = variant,
+        Some(None) => wrong.push(Wrong {
+            at: At::Piece(rank),
+            what: "its `variant` is neither a name nor false, so it is kept and changes nothing",
+        }),
+    }
+    Ok((key.to_owned(), tried))
+}
+
+/// None when it is not understood, as a name that no file can have.
+fn tried_variant(item: &Item) -> Option<TriedVariant> {
+    if item.as_bool() == Some(false) {
+        return Some(TriedVariant::Without);
+    }
+    let file = item.as_str()?;
+    let can_be = (1..=LONGEST_FILE).contains(&file.len()) && !file.contains(char::is_control);
+    if !can_be {
+        return None;
+    }
+    Some(TriedVariant::Named(file.to_owned()))
+}
+
+/// Puts the variant of a piece in what was read of it. As for the settings, what says the same already is
+/// not touched, nor is what is not understood when nothing takes its place.
+fn put_tried_variant(piece: &mut Table, variant: &TriedVariant) {
+    let read = piece.get(VARIANT).map(tried_variant);
+    let is_unread = read == Some(None);
+    if read.flatten().as_ref() == Some(variant) || (is_unread && *variant == TriedVariant::AsPlaced)
+    {
+        return;
+    }
+    let value = match variant {
+        TriedVariant::AsPlaced => None,
+        TriedVariant::Without => Some(false.into()),
+        TriedVariant::Named(file) => Some(on_one_line(file)),
+    };
+    put(piece, VARIANT, value);
+}
+
+/// Whether there is more in a piece than its key.
+fn says_something(piece: &Table) -> bool {
+    let is_empty = |item: &Item| item.as_table_like().is_some_and(|it| it.is_empty());
+    let mut own = piece.iter().filter(|(name, _)| *name != KEY);
+    own.any(|(name, item)| name != SETTINGS || !is_empty(item))
 }
 
 /// One zone as a person types it: what a change says of it, with `object` in place of `on`, as
@@ -589,8 +730,8 @@ pub fn write(changes: &Changes, unknown: &Unknown) -> Result<String, TextError> 
 /// known beside them.
 pub(crate) fn number_of(changes: &Changes) -> String {
     let mut number = Number::default();
-    // Their order is no change.
-    let mut changes = changes.clone();
+    // Their order is no change, and neither is what only a trial has.
+    let mut changes = changes.without_placed();
     changes.choices = changes.choices.sorted();
     let text = compose(&changes, &Unknown::default()).to_string();
     number.add(text.as_bytes());
@@ -725,10 +866,46 @@ fn compose(changes: &Changes, unknown: &Unknown) -> DocumentMut {
     put(&mut document, VERSION_KEY, Some(VERSION.into()));
     first(&mut document, &[VERSION_KEY]);
     put_choices(&mut document, &changes.choices);
+    let pieces = pieces_of(changes, unknown);
+    if !pieces.is_empty() {
+        document.insert(PLACED, Item::ArrayOfTables(pieces));
+    }
     if !list.is_empty() {
         document.insert(CHANGE, Item::ArrayOfTables(list));
     }
     document
+}
+
+/// What is tried on single pieces, by their keys, on what was read of it.
+fn pieces_of(changes: &Changes, unknown: &Unknown) -> ArrayOfTables {
+    let mut tables = unknown.placed.clone();
+    for key in changes.placed.keys() {
+        tables.entry(key.clone()).or_default();
+    }
+    let none = PieceTried::default();
+    let mut list = ArrayOfTables::new();
+    for (key, mut table) in tables {
+        put(&mut table, KEY, Some(on_one_line(&key)));
+        if !table.contains_key(SETTINGS) {
+            // On the line of its name: a piece has few of them.
+            table.insert(SETTINGS, Item::Value(InlineTable::new().into()));
+        }
+        let tried = changes.placed.get(&key).unwrap_or(&none);
+        put_choices(&mut table, &tried.settings);
+        put_tried_variant(&mut table, &tried.variant);
+        first(&mut table, &[KEY, VARIANT]);
+        // A comment goes away with what it is about.
+        if table.iter().any(|(name, _)| name != KEY) {
+            list.push(table);
+        }
+    }
+    for (first, table) in &unknown.other_pieces {
+        let is_tried = |key: &String| changes.placed.contains_key(key);
+        if first.as_ref().is_none_or(is_tried) {
+            list.push(table.clone());
+        }
+    }
+    list
 }
 
 /// What is read of the settings of the script, by name: a value, or what is wrong. All of them are in
