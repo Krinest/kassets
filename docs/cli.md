@@ -1563,8 +1563,8 @@ something is said of the pictures of the model), `animation_only` (the file hold
 `nothing_shown` (no triangle, for another reason). Of a script, also `far_pivot` (a movement is long for the pivot of
 the part that is its `object`) and `motion_left_out` (a movement moves something in a model that is placed, whose first
 part is its `object`, and a build for an engine leaves that out), which `inspect` says with `--motions` only,
-as `out_of_motion` (a piece placed by hand does not follow a movement any more: it is its `object`, and its `place` is the
-line of the text),
+as `out_of_motion` (a piece placed by hand does not go along a movement any more: it is its `object`, and its `place` is
+the line of the text),
 `module_not_said` (a part asks for pieces, and `kassets.toml` has no line for `destruction`, or for `inspect` its modules
 are not understood), and, of the [places given by hand](assemblies.md#places-given-by-hand), `not_placed` (one is not put
 on), `moved_since` (the script moved the piece since), `goes_through`, `touches_nothing` and `in_the_way` (what the piece

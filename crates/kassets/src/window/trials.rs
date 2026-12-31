@@ -1665,6 +1665,20 @@ impl Trials {
         trial.text_after(way == Way::Undo).cloned()
     }
 
+    /// Notes what another tool wrote in the file of the places meanwhile: see [`Trial::join`].
+    pub fn join(&mut self, texts: [&Arc<str>; 2], files: [&Arc<str>; 2], kept: &[String]) {
+        if let Some(trial) = self.worn().and_then(|worn| self.by_worn.get_mut(&worn)) {
+            trial.join(texts, files, kept);
+        }
+    }
+
+    /// The text that the last step gave to the places, and the file that it is over when it is
+    /// [an older one](Trial::over).
+    pub fn given_text(&self) -> Option<(Arc<str>, Option<Arc<str>>)> {
+        let trial = self.by_worn.get(&self.worn()?)?;
+        Some((trial.text()?.clone(), trial.over().cloned()))
+    }
+
     /// The text of the places is this one, whatever made it so.
     pub fn follow_text(&mut self, now: &Arc<str>) {
         if let Some(trial) = self.worn().and_then(|worn| self.by_worn.get_mut(&worn)) {

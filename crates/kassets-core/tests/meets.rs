@@ -725,6 +725,9 @@ fn a_piece_that_its_own_script_moves_goes_as_a_run_has_it() {
         let mut moves = noted([0.0, 1.0].map(|share| local(&by_script(share))).to_vec());
         let fixed: HashSet<usize> = at.map(|_| 1).into_iter().collect();
         once_put(&mut moves, &by_hand, &fixed);
+        // It turns on the spot, and does not go along any more.
+        let stays: Vec<usize> = at.map(|_| 1).into_iter().collect();
+        assert_eq!(moves.movements[0].noted.stays, stays);
         let yard = Model {
             parts: cart(local(&by_script(0.0))),
             ..Model::default()

@@ -380,7 +380,9 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 - **A model that is placed brings its own places.** A town that places the yard has its crates where the hand put them. The
   file of the town cannot move them: they are of the yard, and are moved in the file of the yard.
 - **A piece that has an `at` stays there while a [movement](movements.md) of its script would move it**: `crate_2 is placed by
-  hand and does not follow the movement "push" any more: the script moves it` is a warning, which `meant = ["push"]` accepts.
+  hand and does not go along the movement "push" any more: the script moves it` is a warning, which `meant = ["push"]`
+  accepts. So is it of a crate on a turntable, which still turns, on the spot. One that the script only turns, as a door on
+  its hinge, is where it would be: nothing is said of it.
 - **All the variants of a model have the same places**, and so have all its settings. A piece that a setting takes away takes
   its place with it, in silence, and both come back together.
 - **It is a file of the script**: any name that ends with `.placed.toml`, in the project, 1 MiB and 10,000 pieces at

@@ -85,6 +85,8 @@ pub struct Held {
     pub(super) pieces: Arc<[Piece]>,
     start: Stood,
     pub(super) now: Stood,
+    /// The text of the places when it was taken. None for one more, and when it was not read.
+    text: Option<Arc<str>>,
 }
 
 /// What it is held by.
@@ -290,6 +292,8 @@ impl ModelView {
         if !self.is_placing() {
             return false;
         }
+        // The button of the one that is still held went up unheard.
+        self.let_piece_go(cx);
         if self.by_hand.new.is_some() {
             return !is_alone && self.press_new(at, is_free, cx);
         }
@@ -417,6 +421,9 @@ impl ModelView {
             before,
             start,
             now: start,
+            text: self
+                .places_file()
+                .and_then(|file| self.text_of(&file).cloned()),
         })
     }
 
@@ -465,6 +472,7 @@ impl ModelView {
             before,
             start,
             now: start,
+            text: None,
         })
     }
 
@@ -580,10 +588,19 @@ impl ModelView {
                 let piece = (part, &*held.key);
                 let mut done = gestures(&placer, piece, ways, &held.before, held.load.as_ref());
                 done.retain(|(key, _)| placer.at(key, &held.before).is_some());
-                if !done.is_empty()
-                    && let Some(text) = self.write_gestures(&done, None, false, cx)
-                {
-                    self.say_hanging(held.left.as_ref(), &text, cx);
+                if !done.is_empty() {
+                    // With nothing unsaved, another tool may have written since it was taken: the gesture is
+                    // over what was there then.
+                    let file = self.places_file();
+                    let file = file.filter(|file| self.draft_of(file).is_none());
+                    let over = file.zip(held.text);
+                    let from = over.as_ref().map(|(_, text)| text);
+                    if let Some(text) = self.write_gestures(&done, from, false, cx) {
+                        if let Some((file, base)) = &over {
+                            self.stands_over(file, base);
+                        }
+                        self.say_hanging(held.left.as_ref(), &text, cx);
+                    }
                 }
             }
             None if held.now != held.start => {
@@ -1166,6 +1183,7 @@ impl ModelView {
             }
             self.trials.place(&was, &text, goes_on);
             self.write_places(&text, cx);
+            self.by_hand.is_repeated = goes_on;
         }
         Some(text)
     }
@@ -1211,6 +1229,7 @@ impl ModelView {
         text: &Arc<str>,
         cx: &mut Context<Self>,
     ) {
+        self.by_hand.is_repeated = false;
         if let Some(file) = self.places_file() {
             self.hand_writes(&file, text, cx);
             self.by_hand.followed = Some((self.trials.worn(), text.clone()));
@@ -1225,6 +1244,8 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> bool {
         self.give_piece_back(cx);
+        // What another tool wrote meanwhile stays when this is taken back.
+        self.join_mine(file, cx);
         let texts = (self.text_of(file), self.text_on_disk(file));
         let (Some(was), Some(disk)) = texts else {
             let failure = Toast::failure("The places are not given up");

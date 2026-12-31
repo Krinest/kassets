@@ -924,3 +924,75 @@ fn a_gesture_that_ends_where_it_began_is_no_step() {
     trial.place(b, c, true);
     assert_eq!(trial.text_after(true), Some(a));
 }
+
+/// A text of places, with these turns of pieces by their keys.
+fn places(turns: &[(&str, u32)]) -> Arc<str> {
+    let mut text = "version = 1\n".to_owned();
+    for (key, turn) in turns {
+        write!(text, "\n[[placed]]\nkey = \"yard/{key}\"\nturn = {turn}\n").unwrap();
+    }
+    text.into()
+}
+
+#[test]
+fn an_undo_after_a_join_has_what_the_other_tool_wrote() {
+    let base = places(&[]);
+    let (one, two) = (places(&[("a", 1)]), places(&[("a", 1), ("b", 1)]));
+    let disk = places(&[("z", 1)]);
+    let both = places(&[("a", 1), ("b", 1), ("z", 1)]);
+    let mut trial = Trial::default();
+    trial.place(&base, &one, false);
+    trial.place(&one, &two, false);
+    trial.join([&two, &both], [&base, &disk], &[]);
+    assert_eq!(trial.text(), Some(&both));
+
+    // One undo is one gesture of the hand.
+    assert!(trial.undo());
+    assert_eq!(trial.text(), Some(&places(&[("a", 1), ("z", 1)])));
+    assert!(trial.undo() && !trial.can_undo());
+    assert_eq!((trial.text(), trial.over()), (Some(&disk), None));
+    assert!(trial.redo() && trial.redo());
+    assert_eq!(trial.text(), Some(&both));
+
+    // A gesture that goes on is another one since, and another file is joined too.
+    let more = places(&[("a", 1), ("b", 2), ("z", 1)]);
+    trial.place(&both, &more, true);
+    let later = places(&[("y", 1), ("z", 1)]);
+    let all = places(&[("a", 1), ("b", 2), ("y", 1), ("z", 1)]);
+    trial.join([&more, &all], [&disk, &later], &[]);
+    assert!(trial.undo());
+    let before = places(&[("a", 1), ("b", 1), ("y", 1), ("z", 1)]);
+    assert_eq!(trial.text(), Some(&before));
+    assert!(trial.undo() && trial.undo() && !trial.can_undo());
+    assert_eq!(trial.text(), Some(&later));
+
+    // Something else has the text: nothing of before is given back.
+    trial.follow_text(&base);
+    assert!(!trial.can_undo() && !trial.can_redo());
+}
+
+#[test]
+fn an_undo_that_leads_to_a_piece_that_both_changed_is_over_the_older_file() {
+    let base = places(&[("a", 1)]);
+    let turned = places(&[("a", 2)]);
+    let disk = places(&[("a", 3), ("z", 1)]);
+    let start = |kept: &[String]| {
+        let mut trial = Trial::default();
+        trial.place(&base, &turned, false);
+        // It is back where it was, by another gesture: nothing is asked then.
+        trial.place(&turned, &base, false);
+        trial.join([&base, &disk], [&base, &disk], kept);
+        assert!(trial.undo());
+        trial
+    };
+    let mut trial = start(&[]);
+    assert_eq!((trial.text(), trial.over()), (Some(&turned), Some(&base)));
+    // The other way, it is joined anew by whoever has the files.
+    assert!(trial.redo());
+    assert_eq!((trial.text(), trial.over()), (Some(&base), None));
+
+    // What a person chose is not asked again.
+    let trial = start(&["yard/a".to_owned()]);
+    let mine = places(&[("a", 2), ("z", 1)]);
+    assert_eq!((trial.text(), trial.over()), (Some(&mine), None));
+}

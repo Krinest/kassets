@@ -1401,17 +1401,19 @@ it. The script is not touched, but for the line that asks for that text, the fir
 - A file that is not a text any more is neither written over nor taken: `Save` and `Give up` say why, and what was placed
   stays.
 - **When another tool wrote the places meanwhile, both are kept**: each piece is taken from the side that changed it, and
-  nothing is asked. `yard.placed.toml changed on the disk: crate_9 is taken, yours are kept` is said over the picture, and
-  Ctrl Z gives back what was there.
-- **Only a piece that both placed is asked about**: `yard.placed.toml changed on the disk: crate_3 was placed here and
-  there`, with `Take it`, which Ctrl Z takes back, and `Keep mine`. Whatever the answer, the rest of both stays. A file
-  that is not there any more, or that cannot be read as places, is asked about as a whole.
+  nothing is asked. `yard.placed.toml changed on the disk: crate_9 is as on the disk, yours are kept` is said over the
+  picture. That is no step of the history: Ctrl Z takes back the last gesture of the hand, and what the other tool wrote
+  stays. While a piece is held, all of it waits for the release.
+- **Only a piece that both changed is asked about**: `yard.placed.toml changed on the disk: crate_3 was changed here and
+  there`, with `Take it`, which Ctrl Z takes back, and `Keep mine`. Whatever the answer, the rest of both stays. It is
+  asked over the text too, when that is what is beside the model, and again after a Ctrl Z that leads to such a piece. A
+  file that is not there any more, or that cannot be read as places, is asked about as a whole.
 - **A piece that a gesture brings back where its script puts it, and as turned, is not in the text any more**, unless its table
   says [something else](assemblies.md#places-given-by-hand), which stays. A gesture that would leave a table that is not taken
   is not written, and the picture says why.
 - **One gesture is one step of [the history](#taking-it-back)**, beside a tint or a setting: a drag, a key however long it
-  is held, a number that is stepped through, `Give up`. One that ends where it began is no step. The steps that lead to a
-  text that another tool replaced are forgotten.
+  is held, a number that is stepped through, `Give up`. One that ends where it began is no step. When another tool
+  writes the places while all of them are saved, the steps of before are forgotten.
 - A piece that is held as the tab or the window closes is let go where it is.
 - A piece that was taken away is grey in the list until the script runs again. `Placed by hand`, in the panel of the whole
   model, then has it, with `Put it back`.
@@ -1447,7 +1449,7 @@ stays where it was put.
 | It is right, and is not said again | `It is right so`, or `crate_4 is right so` when several pieces are chosen | Tab to it, Enter |
 
 - **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, what does not
-  follow a movement any more, then what could not be looked at. When something is said of the pieces that are chosen, the
+  go along a movement any more, then what could not be looked at. When something is said of the pieces that are chosen, the
   line is about the worst of theirs,
   whatever the others have. `2 more to know.` says that there are others.
 - **Of several that are chosen, those that hang over nothing are counted**: `2 of the 4 that are chosen hang over nothing.`

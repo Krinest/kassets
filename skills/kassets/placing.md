@@ -40,7 +40,7 @@ It judges only the pieces that a hand put: what the script itself puts in front 
 |---|---|
 | It goes through a thing, or is in the way of it | Move it. When it is right, run the command that ends the warning: `ka place` on the piece with `--meant` and the path that is said. `--not-meant` takes it back |
 | It touches nothing | `over` something or the ground: lower it by that much. `beside` something: move it by the lengths that are said. Or `--meant air` |
-| It does not follow a movement any more | `--as-script` gives it back to the script, or `--meant` and the name of the movement |
+| It does not go along a movement any more | `--as-script` gives it back to the script, or `--meant` and the name of the movement |
 | The script moved it since | Look. `--as-script` follows the script, `--at` puts it again |
 | It is not there: this place waits | The script has no piece of that name any more: correct `key`, or take the table away |
 

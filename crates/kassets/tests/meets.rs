@@ -873,7 +873,7 @@ return ka.model({{
 const OUT_OF_PUSH: [&str; 3] = [
     "out_of_motion",
     PLACE,
-    "crate_1 is placed by hand and does not follow the movement \"push\" any more: the script moves it",
+    "crate_1 is placed by hand and does not go along the movement \"push\" any more: the script moves it",
 ];
 
 #[test]
@@ -891,6 +891,49 @@ fn a_piece_put_out_of_a_movement_is_said() {
                 nothing";
     let meant = format!("{turned}meant = [\"push\"]\n");
     assert_eq!(said_of(&yard, GATE, &meant), [["not_read", PLACE, what]]);
+}
+
+/// A yard whose setting `roll` places one crate so.
+fn rolled(place: &str) -> String {
+    format!(
+        "\
+local crate = require('./crate.kasset')
+return ka.model({{
+	version = 1,
+	placed = './yard.placed.toml',
+	settings = {{ ka.angle('roll', 0, {{ min = 0, max = 90 }}) }},
+	motions = {{ ka.motion('push', 'roll', 0, 90, {{ seconds = 2 }}) }},
+	make = function(s)
+		return ka.part('yard', {{
+			ka.part('slab', {{ ka.box(90, 0.1, 12):move(0, -0.05, 0) }}),
+			crate:make(){place}:named('crate_1'),
+		}})
+	end,
+}})
+"
+    )
+}
+
+#[test]
+fn a_crate_on_a_turntable_that_a_hand_put_is_said() {
+    // It still turns there, and does not go around any more.
+    let yard = rolled(":move(2, 0, 0):turn('y', s.roll)");
+    assert_eq!(said_of(&yard, GATE, &put("[-3, 0, -1.5]")), [OUT_OF_PUSH]);
+}
+
+#[test]
+fn a_door_that_only_turns_on_its_hinge_is_not_said() {
+    let yard = rolled(":turn('y', s.roll):move(2, 0, 0)");
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard, GATE, &put("[-3, 0, -1.5]")), none);
+}
+
+#[test]
+fn a_far_piece_whose_place_is_computed_and_does_not_change_is_not_said() {
+    // Its place comes from the setting, and what changes in it is less than a hand can write.
+    let yard = rolled(":turn('y', s.roll):move(40 + s.roll / 9e6, 0, 0)");
+    let none: [[&str; 3]; 0] = [];
+    assert_eq!(said_of(&yard, GATE, &put("[-3, 0, -1.5]")), none);
 }
 
 #[test]

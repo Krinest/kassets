@@ -9,6 +9,7 @@ use super::{
     Appearance, Changes, Choices, Given, Layer, LayerChange, LayerId, Layers, Piece, PieceTried,
     Places, Setting, Settings, Target, TriedVariant, Whole,
 };
+use crate::by_hand::joining::joined;
 use crate::zones::Steps;
 
 /// The gestures that can be undone.
@@ -28,7 +29,25 @@ struct Step {
     /// Of the pieces of an assembly, by their keys.
     placed: BTreeMap<String, (PieceTried, PieceTried)>,
     /// The text of the places given by hand: it is no change, and only its history is here.
-    text: Option<(Arc<str>, Arc<str>)>,
+    text: Option<Texts>,
+}
+
+/// The text of the places before a gesture, and after it.
+#[derive(Clone, Debug)]
+struct Texts {
+    was: Arc<str>,
+    is: Arc<str>,
+    /// How many [joins](Trial::join) were made before it.
+    after: usize,
+}
+
+/// What another tool wrote in the file of the places while they were not saved. It is no step.
+#[derive(Clone, Debug)]
+struct Join {
+    base: Arc<str>,
+    disk: Arc<str>,
+    /// The pieces that both had changed, and that a person kept as they were here.
+    kept: Vec<String>,
 }
 
 impl Step {
@@ -43,31 +62,9 @@ impl Step {
     fn len(&self) -> usize {
         let choices = self.choices.iter().map(|(was, is)| was.len() + is.len());
         let placed = self.placed.values().map(|(was, is)| was.len() + is.len());
-        let text = self.text.iter().map(|(_, is)| is.len() / FOR_ONE);
+        let text = self.text.iter().map(|text| text.is.len() / FOR_ONE);
         self.places.len() + choices.chain(placed).chain(text).sum::<usize>()
     }
-
-    /// Whether it leads to the text that is `near`, or from it when it was undone. The one at its other end
-    /// is then near for the step before it. None is near past one that does not.
-    fn leads(&self, near: &mut Option<Arc<str>>, is_done: bool) -> bool {
-        let Some((was, is)) = &self.text else {
-            return true;
-        };
-        let (own, other) = if is_done { (is, was) } else { (was, is) };
-        let is_right = near.as_ref() == Some(own);
-        *near = is_right.then(|| other.clone());
-        is_right
-    }
-}
-
-/// The steps that are kept, in their order, asked from the last one.
-fn keep_from_the_end(
-    steps: impl DoubleEndedIterator<Item = Step>,
-    keeps: impl FnMut(&Step) -> bool,
-) -> Vec<Step> {
-    let mut kept: Vec<Step> = steps.rev().filter(keeps).collect();
-    kept.reverse();
-    kept
 }
 
 /// What was said before the gesture under way, of what it touched.
@@ -89,6 +86,12 @@ pub struct Trial {
     /// The gesture on the text that may still go on is back where it began: it is no step, and the one
     /// before it is another gesture.
     is_text_back: bool,
+    /// The text of the places that the steps lead to, once one has it.
+    text: Option<Arc<str>>,
+    /// See [`Self::over`].
+    over: Option<Arc<str>>,
+    /// In their order. The steps keep the texts that they had, and these are put on what a step gives.
+    joins: Vec<Join>,
     /// The highest number a layer has had.
     last_layer: u64,
 }
@@ -421,43 +424,122 @@ impl Trial {
     /// the text puts it there.
     pub fn place(&mut self, was: &Arc<str>, is: &Arc<str>, goes_on: bool) {
         self.end();
+        self.follow_text(was);
         let is_back = std::mem::take(&mut self.is_text_back);
         let goes_on = goes_on && !is_back;
+        let after = self.joins.len();
         let last = self.done.back_mut().and_then(|step| step.text.as_mut());
-        if let Some((first, last)) = last.filter(|(_, last)| goes_on && last == was) {
-            *last = is.clone();
-            self.is_text_back = first == last;
+        // What another tool wrote since the last time is not one step with the gesture.
+        if let Some(last) = last.filter(|it| goes_on && it.after == after && it.is == *was) {
+            last.is = is.clone();
+            self.is_text_back = last.was == last.is;
             if self.is_text_back {
                 self.done.pop_back();
             }
             self.undone.clear();
         } else if was != is {
             self.push(Step {
-                text: Some((was.clone(), is.clone())),
+                text: Some(Texts {
+                    was: was.clone(),
+                    is: is.clone(),
+                    after,
+                }),
                 ..Step::default()
             });
         }
+        self.text = Some(is.clone());
     }
 
-    /// The text that the next undo gives back, or that the next redo does.
+    /// Notes that another tool wrote `disk` over `base` while the text was `was`, and that `now` has what both
+    /// did. It is no step: what those of before give back has from now on what that tool did too. `kept` are the
+    /// pieces that both had changed, for which a person chose what was here.
+    pub fn join(
+        &mut self,
+        [was, now]: [&Arc<str>; 2],
+        [base, disk]: [&Arc<str>; 2],
+        kept: &[String],
+    ) {
+        self.follow_text(was);
+        self.text = Some(now.clone());
+        let count = self.joins.len();
+        let steps = self.done.iter().chain(&self.undone);
+        let last = steps.filter_map(|step| Some(step.text.as_ref()?.after));
+        let Some(last) = last.max() else {
+            self.joins.clear();
+            return;
+        };
+        let before = self.joins.last_mut();
+        // A tool that writes again and again after one gesture is joined once.
+        match before.filter(|join| last < count && join.disk == *base) {
+            Some(join) => {
+                join.disk = disk.clone();
+                join.kept.extend_from_slice(kept);
+            }
+            None => self.joins.push(Join {
+                base: base.clone(),
+                disk: disk.clone(),
+                kept: kept.to_vec(),
+            }),
+        }
+    }
+
+    /// The text of the places that the steps lead to. None as long as none has it.
+    pub fn text(&self) -> Option<&Arc<str>> {
+        self.text.as_ref()
+    }
+
+    /// The file that the text of the last step that was taken is over, when it is an older one: that step and
+    /// another tool changed the same piece, and which one stays is to be asked.
+    pub fn over(&self) -> Option<&Arc<str>> {
+        self.over.as_ref()
+    }
+
+    /// A step gives this text back, which had `after` joins before it: the others are put on it.
+    fn give(&mut self, text: &Arc<str>, after: usize) {
+        let mut text = text.clone();
+        self.over = None;
+        for rank in after..self.joins.len() {
+            let Join { base, disk, kept } = &self.joins[rank];
+            let both = joined(base, &text, disk);
+            if let Some(both) = both.filter(|it| it.both.iter().all(|key| kept.contains(key))) {
+                text = both.mine.into();
+                continue;
+            }
+            // It is as before this join, which is to be made again.
+            self.over = Some(base.clone());
+            self.joins.truncate(rank);
+            for step in self.done.iter_mut().chain(&mut self.undone) {
+                if let Some(text) = &mut step.text {
+                    text.after = text.after.min(rank);
+                }
+            }
+            break;
+        }
+        self.text = Some(text);
+    }
+
+    /// The text that the next undo gives back, or that the next redo does, without what [was
+    /// joined](Self::join) since.
     pub fn text_after(&self, is_undo: bool) -> Option<&Arc<str>> {
         let step = if is_undo {
             self.done.back()
         } else {
             self.undone.last()
         };
-        let (was, is) = step?.text.as_ref()?;
-        Some(if is_undo { was } else { is })
+        let text = step?.text.as_ref()?;
+        Some(if is_undo { &text.was } else { &text.is })
     }
 
-    /// The text of the places is this one now, whatever made it so: the steps that do not lead to it, or from
-    /// it, are forgotten, as they would bring back what another one replaced.
+    /// The text of the places is this one now, whatever made it so: when the steps do not lead to it, those that
+    /// have a text are forgotten, as they would bring back what another one replaced.
     pub fn follow_text(&mut self, now: &Arc<str>) {
-        let mut near = Some(now.clone());
-        self.done =
-            keep_from_the_end(self.done.drain(..), |step| step.leads(&mut near, true)).into();
-        let mut near = Some(now.clone());
-        self.undone = keep_from_the_end(self.undone.drain(..), |step| step.leads(&mut near, false));
+        if self.text.as_ref() == Some(now) {
+            return;
+        }
+        self.done.retain(|step| step.text.is_none());
+        self.undone.retain(|step| step.text.is_none());
+        self.joins.clear();
+        self.text = Some(now.clone());
     }
 
     /// Takes back the last gesture. False when there is none.
@@ -475,7 +557,11 @@ impl Trial {
         for (key, (was, _)) in &step.placed {
             self.changes.put_placed(key, was.clone());
         }
+        let text = step.text.clone();
         self.undone.push(step);
+        if let Some(text) = text {
+            self.give(&text.was, text.after);
+        }
         true
     }
 
@@ -494,7 +580,11 @@ impl Trial {
         for (key, (_, is)) in &step.placed {
             self.changes.put_placed(key, is.clone());
         }
+        let text = step.text.clone();
         self.done.push_back(step);
+        if let Some(text) = text {
+            self.give(&text.is, text.after);
+        }
         true
     }
 

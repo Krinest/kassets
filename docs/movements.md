@@ -144,9 +144,9 @@ part and what mends it.
 `motion_refused`. One that is long for the pivot of a part is the same warning, and one that moves no part is another,
 `moves_nothing`, in the words of [the export](#the-clips-of-an-export), which writes no clip for it.
 
-A piece that a hand put at [a place of its own](assemblies.md#places-given-by-hand) does not follow a movement that moved it,
-as the hand comes over the script at each value: both say it, `out_of_motion`, and `moves_nothing` names it when it was the
-only one.
+A piece that a hand put at [a place of its own](assemblies.md#places-given-by-hand) does not go along a movement that moved
+it, as the hand comes over the script at each value: it may only turn there. Both say it, `out_of_motion`, and
+`moves_nothing` names it when it was the only one.
 
 In a project that [asks for a build for an engine](engine.md#what-an-engine-gets), both say with a warning,
 `motion_left_out`, that a movement moves something in a model that is placed: the build leaves that out. A piece that is

@@ -70,10 +70,13 @@ impl ModelView {
             return false;
         }
         self.trials.finish();
-        let text = self.trials.text_after(way);
+        let has_text = self.trials.text_after(way).is_some();
         if let Some(changed) = self.trials.travel(way) {
-            if let Some(text) = text {
+            if let Some((text, over)) = self.trials.given_text().filter(|_| has_text) {
                 self.write_places(&text, cx);
+                if let (Some(over), Some(file)) = (over, self.places_file()) {
+                    self.stands_over(&file, &over);
+                }
             }
             self.show_changed(&changed, cx);
             cx.notify();

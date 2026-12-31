@@ -68,6 +68,10 @@ pub struct ByHand {
     said: [Option<Said>; 2],
     /// The text that is not saved, joined with what another tool wrote meanwhile.
     joined: Option<joining::Known>,
+    /// The file that was joined last, once it was said.
+    joined_said: Option<Arc<str>>,
+    /// The last gesture is one that goes on, by a key that is held or a number that is stepped through.
+    is_repeated: bool,
     /// What is asked over the picture when both placed the same pieces.
     disputed: SharedString,
     /// What puts places on the reading that is shown, by its number, and the trees of its shapes, which
@@ -121,6 +125,9 @@ pub struct ByHand {
     /// How many times where all the parts are was found, for a gesture.
     #[cfg(test)]
     walks: std::cell::Cell<usize>,
+    /// How many times the text was joined with that of the disk.
+    #[cfg(test)]
+    joins: usize,
 }
 
 struct Arrived {
@@ -188,6 +195,8 @@ impl ByHand {
             refused: None,
             said: [None, None],
             joined: None,
+            joined_said: None,
+            is_repeated: false,
             disputed: SharedString::default(),
             placer: None,
             trees: None,
@@ -221,6 +230,8 @@ impl ByHand {
             loads: 0,
             #[cfg(test)]
             walks: std::cell::Cell::default(),
+            #[cfg(test)]
+            joins: 0,
         }
     }
 }
@@ -912,6 +923,11 @@ impl ModelView {
     #[cfg(test)]
     pub fn walks(&self) -> usize {
         self.by_hand.walks.get()
+    }
+
+    #[cfg(test)]
+    pub fn joins(&self) -> usize {
+        self.by_hand.joins
     }
 
     /// Whether one more piece follows the pointer.
