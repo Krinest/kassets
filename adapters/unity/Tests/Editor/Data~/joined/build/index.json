@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "made_by": "0.0.0",
+  "outputs": [
+    {"id":"parts/lamp","file":"outputs/parts.lamp.json","content":"69f9d0cc155d3fa75fb90d5d780a377ac46de0b0bce71eb6117576cd04c9d1d7","asked":"needed","needed_by":["yard"]},
+    {"id":"parts/lamp~mirrored","file":"outputs/parts-lamp-mirrored-184910b1b7.json","content":"02127271c8cc872697519e4877066182ebb1c87371fc2a57962cafe68620214c","asked":"needed","needed_by":["yard"]},
+    {"id":"gate","file":"outputs/gate.json","content":"94e54892d6a9edff13235e6a0de165022961038bd19af8bdad65b52f5c147bda","asked":"needed","needed_by":["yard"]},
+    {"id":"parts/crate~red","file":"outputs/parts-crate-red-d42e34cf91.json","content":"b621d45fedca489cc92c1c5d0e7b6be4260be89d89adb579f2b7932df8ec008c","asked":"needed","needed_by":["yard"]},
+    {"id":"yard","file":"outputs/yard.json","content":"ae53e107a5c446f0de350174d8ae0abbacb0c6a388668535bf752e137cdce2f1","asked":"needed","needed_by":["street"]},
+    {"id":"parts/crate_wide.gltf","file":"outputs/parts-crate-wide-gltf-df4ba6bc9f.json","content":"7d8797078cc4ace56c23d1e5b20b5d657bddb60b6263d75c5c7e5f4ec74e46f1","asked":"needed","needed_by":["street"]},
+    {"id":"street","file":"outputs/street.json","content":"e831e7f1905518a9377411b128daa088eead4f308f7c1709d756837cca5afb31","asked":"always","needed_by":[]}
+  ],
+  "materials": [
+    {"id":"brass","name":"brass","color":[1,0.2158605,0,1],"metallic":1,"roughness":1,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":null,"orm":"textures/brass_orm.png~as_data","emissive":null}},
+    {"id":"glass","name":"glass","color":[1,1,1,0.5],"metallic":0,"roughness":0.1,"emissive":[2,2,2],"transparency":"blend","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":null,"orm":null,"emissive":null}},
+    {"id":"oak~red","name":"oak, red","color":[1,0,0,1],"metallic":0,"roughness":0.8,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":null,"orm":null,"emissive":null}},
+    {"id":"parts/crate_wide.gltf~~oak","name":"oak (crate_wide)","color":[0.25,0.125,0.0625,1],"metallic":0,"roughness":0.8,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":null,"orm":null,"emissive":null}},
+    {"id":"stone","name":"stone","color":[1,1,1,1],"metallic":0,"roughness":0.9,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":"textures/stone_color.png","normal":null,"orm":null,"emissive":null}},
+    {"id":"wire","name":"wire","color":[1,1,1,1],"metallic":1,"roughness":0.4,"emissive":[0,0,0],"transparency":"mask","cutoff":0.5,"double_sided":false,"maps":{"color":"textures/stone_color.png","normal":null,"orm":null,"emissive":null}}
+  ],
+  "pictures": [
+    {"id":"textures/brass_orm.png~as_data","file":"pictures/textures-brass-orm-png-as-data-a912ea4de6.png","content":"0d9a1bb8bd5a5ffa953911d2fda019fdf2e5b87877a114d1f24f79aff84492e5","holds":"data"},
+    {"id":"textures/stone_color.png","file":"pictures/textures.stone_color.png","content":"f0c79f98367c9551bfe2f7a1f9415c179a0900452b5e52684481c12a90925c16","holds":"color"}
+  ]
+}

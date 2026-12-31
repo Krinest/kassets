@@ -27,9 +27,13 @@ namespace Kassets
         public sealed class Findings
         {
             public readonly List<string> Stops = new List<string>(), Said = new List<string>(), Asked = new List<string>();
+            // Asked too, with a head of its own: the pieces of what breaks and what holds them, that a game has, and the build no more.
+            public readonly List<string> Going = new List<string>();
+
+            public bool Asks => Asked.Count + Going.Count > 0;
 
             // Of the check without a window: 0 nothing to say, 1 stopped, 3 something is said (2 is an error).
-            public int Code => Stops.Count > 0 ? 1 : Said.Count + Asked.Count > 0 ? 3 : 0;
+            public int Code => Stops.Count > 0 ? 1 : Said.Count > 0 || Asks ? 3 : 0;
 
             // Before a first export, what it would make: it has nothing of before to lose. Null after one.
             public string First;
@@ -77,7 +81,7 @@ namespace Kassets
                 var found = Check(Settings.instance.Folders);
                 Tell(found);
                 // The export of the command line asks nobody.
-                code = found.Asked.Count > 0 && !Yes ? 1 : found.Code;
+                code = found.Asks && !Yes ? 1 : found.Code;
             }
             catch (Exception e)
             {
@@ -93,6 +97,7 @@ namespace Kassets
             else if (found.Code == 0) Debug.Log(Trial + ": the check has nothing to say.");
             if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
             if (found.Asked.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks first, and without a window it stops, unless " + YesOption + " is given:", found.Asked));
+            if (found.Going.Count > 0) Debug.LogWarning(Trial + ": " + Lines("the export asks before these pieces of what breaks, or what holds them, go, and without a window it stops, unless " + YesOption + " is given:", found.Going));
         }
 
         static string Lines(string head, List<string> lines) => head + "\n" + string.Join("\n", lines.Select(line => "- " + line));
@@ -198,11 +203,14 @@ namespace Kassets
             export.Check(found);
             if (found.Stops.Count > 0)
                 throw new Build.Error(Stopped(found) + (found.Said.Count > 0 ? "\n" + Lines("And this is said:", found.Said) : "")
-                    + (found.Asked.Count > 0 ? "\n" + Lines("And this would be asked:", found.Asked) : ""));
+                    + (found.Asks ? "\n" + Lines("And this would be asked:", found.Asked.Concat(found.Going).ToList()) : ""));
             if (found.Said.Count > 0) Debug.LogWarning(Trial + ": " + Lines("said, and the export goes on:", found.Said));
-            if (found.Asked.Count > 0)
+            if (found.Asks)
             {
-                var question = Lines("what the project added does not follow these pieces:", found.Asked);
+                var questions = new List<string>();
+                if (found.Asked.Count > 0) questions.Add(Lines("what the project added does not follow these pieces:", found.Asked));
+                if (found.Going.Count > 0) questions.Add(Lines("a game that uses these has nothing of them any more:", found.Going));
+                var question = string.Join("\n", questions);
                 if (!(ask ?? Ask)(question))
                     throw new Build.Error("nothing was written, since " + question + "\n" + (Application.isBatchMode
                         ? "Without a window, nobody is asked: look at it, then export again with " + YesOption + ", or from the editor, which asks." : "Export again to say yes."));
@@ -367,8 +375,10 @@ namespace Kassets
                 found.Said.Add(pair.Key + ": the output \"" + pair.Value.Output + "\" is not in this build. It stays" + (variantPath.Length == 0 ? "" : ", and so does its variant " + variantPath)
                     + ", and does not follow the script. " + BuildAll + "Otherwise nobody asks for it any more");
             }
-            foreach (var path in Own().Where(p => (p.StartsWith(folders.Generated + "/Materials/", StringComparison.Ordinal) || p.StartsWith(folders.Generated + "/Pictures/", StringComparison.Ordinal))
-                && Made(p) && !Derived().Contains(AssetDatabase.AssetPathToGUID(p))))
+            // Those of an output that the build has, whole now, are said below.
+            var whole = new HashSet<string>(build.Outputs.Where(o => !o.IsForGame).Select(o => Ids.Guid("pieces", o.Id)));
+            foreach (var path in Own().Where(p => new[] { folders.Generated + "/Materials", folders.Generated + "/Pictures", PiecesFolder }.Any(f => p.StartsWith(f + "/", StringComparison.Ordinal))
+                && Made(p) && !Derived().Contains(AssetDatabase.AssetPathToGUID(p)) && !whole.Contains(AssetDatabase.AssetPathToGUID(p))))
             {
                 var users = Users(path);
                 found.Said.Add(users.Count == 0
@@ -376,7 +386,15 @@ namespace Kassets
                     : path + ": it is not in this build, and stays: " + FewOf(users) + (users.Count == 1 ? " refers" : " refer") + " to it. " + BuildAll
                         + "Otherwise put there the one that its script gives now, then take this one away by hand, with its .meta");
             }
+            // A base names it no more, and nothing is ever taken away.
+            foreach (var output in build.Outputs.Where(o => !o.IsForGame))
+            {
+                var path = Existing(Ids.Guid("pieces", output.Id));
+                if (path != null)
+                    found.Said.Add(path + ": nothing of the output \"" + output.Id + "\" is in pieces nor held by a fixing in this build. This file stays. Once nothing refers to it, take it away by hand, with its .meta");
+            }
             Fingerprints(found);
+            CheckPieces(found);
             Pieces(found);
             if (records.Count == 0 && Own().Count == 0)
                 found.First = "a first export makes " + Counted(build.Outputs.Count, "output") + ", each a base and its variant, with "
@@ -385,12 +403,13 @@ namespace Kassets
 
         static string Counted(int count, string what) => count + " " + what + (count == 1 ? "" : "s");
 
-        // The files of the project that refer to one of the package, by their text: those that the export
-        // writes again are not, nor the file itself.
+        // The files of the project that refer to one of the package, by their text, and the pieces that do, which are in
+        // binary: Unity says it of them. Those that the export writes again are not, nor the file itself.
         List<string> Users(string path)
         {
             var guid = AssetDatabase.AssetPathToGUID(path);
-            if (!Indexed().TryGetValue(guid, out var files)) return new List<string>();
+            var pieces = Own().Where(f => f.StartsWith(PiecesFolder + "/", StringComparison.Ordinal) && AssetDatabase.GetDependencies(f, false).Contains(path));
+            var files = Indexed().TryGetValue(guid, out var named) ? named.Union(pieces) : pieces;
             return files.Where(f => f != path && !Derived().Contains(AssetDatabase.AssetPathToGUID(f))).OrderBy(f => f, StringComparer.Ordinal).ToList();
         }
 
@@ -403,6 +422,8 @@ namespace Kassets
             ReadAgain();
             foreach (var folder in new[] { "Models", "Pictures", "Materials", "Bases" })
                 disk.Folder(folders.Generated + "/" + folder, Ids.Guid("folder", folders.Generated + "/" + folder));
+            // A project that breaks nothing has no such folder.
+            if (HoldsPieces && build.Outputs.Any(o => o.IsForGame)) disk.Folder(PiecesFolder, Ids.Guid("folder", PiecesFolder));
             disk.Folder(folders.Variants, Ids.Guid("folder", folders.Variants));
             // The orm picture is read by neither shader: one is made for each material that has it.
             var read = new HashSet<string>(build.Materials.SelectMany(m => new[] { m.ColorMap, m.NormalMap, m.EmissiveMap }).Where(id => id != null));
@@ -417,6 +438,7 @@ namespace Kassets
                 disk.Step(() =>
                 {
                     models.TryGetValue(output.Id, out var model);
+                    MakePieces(output, names[output.Id]);
                     MakeOutput(output, names[output.Id], model);
                 });
         }
@@ -892,9 +914,13 @@ namespace Kassets
         }
 
         // 0 less a number, so that 0 does not become -0, which a variant would hold as a value of its own.
-        static Vector3 PositionOf(Node node) => new Vector3(0f - (float)node.Position[0], (float)node.Position[1], (float)node.Position[2]);
+        static Vector3 PositionOf(double[] place) => new Vector3(0f - (float)place[0], (float)place[1], (float)place[2]);
 
-        static Quaternion RotationOf(Node node) => new Quaternion((float)node.Rotation[0], 0f - (float)node.Rotation[1], 0f - (float)node.Rotation[2], (float)node.Rotation[3]);
+        static Vector3 PositionOf(Node node) => PositionOf(node.Position);
+
+        static Quaternion RotationOf(double[] turn) => new Quaternion((float)turn[0], 0f - (float)turn[1], 0f - (float)turn[2], (float)turn[3]);
+
+        static Quaternion RotationOf(Node node) => RotationOf(node.Rotation);
 
         static Vector3 ScaleOf(Node node) => new Vector3((float)node.Scale[0], (float)node.Scale[1], (float)node.Scale[2]);
 
@@ -964,6 +990,7 @@ namespace Kassets
                         Collide(go, node);
                     }
                 }
+                if (exporter.NamePieces(root, output)) changed = true;
                 foreach (var gone in found.Where(p => !keep.Contains(p.Key)).ToList())
                 {
                     found.Remove(gone.Key);

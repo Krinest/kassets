@@ -1,0 +1,26 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- gate.kasset: the same, whose second leaf is anchored by a hinge.
+local wire = ka.material("wire", {
+	texture = { color = "./textures/stone_color.png" },
+	cutout = 0.5,
+	roughness = 0.4,
+	metallic = 1,
+})
+return ka.model({
+	version = 1,
+	settings = { ka.angle("open", 0, { min = 0, max = 90 }) },
+	motions = { ka.motion("open", "open", 0, 90, { seconds = 1 }) },
+	make = function(s)
+		local wedge = ka.extruded({ { -1, 0, 0 }, { 1, 0, 0 }, { 0, 0, 1 } }, 2)
+		return ka.part("gate", {
+			ka.part("leaf", { ka.box(1, 2, 0.05):move(0.5, 1, 0):paint(wire) }):move(-1, 0, 0),
+			ka.part("leaf", {
+				ka.box(1, 2, 0.05):move(-0.5, 1, 0):paint(wire),
+				ka.point("hinge", { role = "hinge" }):anchors():move(0, 1, 0),
+			}):turn("y", s.open):move(1, 0, 0),
+			ka.volume("stop", 0.2, 0.4, 0.6, { role = "collision" }):move(0, 0.2, 0),
+			ka.volume("sweep", wedge, { role = "collision" }),
+		})
+	end,
+})

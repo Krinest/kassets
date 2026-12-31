@@ -1,7 +1,7 @@
 {
   "name": "Kassets.Editor",
   "rootNamespace": "Kassets",
-  "references": ["Kassets.Description"],
+  "references": ["Kassets.Description", "Kassets.Pieces"],
   "includePlatforms": ["Editor"],
   "excludePlatforms": [],
   "allowUnsafeCode": false,
@@ -9,6 +9,8 @@
   "precompiledReferences": [],
   "autoReferenced": true,
   "defineConstraints": [],
-  "versionDefines": [],
+  "versionDefines": [
+    { "name": "com.kassets.unity.pieces", "expression": "[0.2.0,0.3.0)", "define": "KASSETS_PIECES" }
+  ],
   "noEngineReferences": false
 }
