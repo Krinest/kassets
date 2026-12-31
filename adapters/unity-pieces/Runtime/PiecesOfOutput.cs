@@ -9,7 +9,7 @@ namespace Kassets
     // and never writes it.
     //
     // A file in binary is a quarter of the same one in text, that nobody would read. The export follows this
-    // attribute: without it, the file is in text.
+    // attribute: without it, the file is in text, once something else has it written again.
     [PreferBinarySerialization]
     public sealed class PiecesOfOutput : ScriptableObject
     {
@@ -28,9 +28,9 @@ namespace Kassets
         // To be kept beside any number of a piece or of a contact that a game saves: when it is another, the numbers
         // are of other pieces.
         public string madeFrom;
-        // For each material that the pieces wear, its rank in the materials of the MeshRenderer of the part, so that
-        // what a variant puts there is on the pieces too. When that is -1, the intact part does not wear it, as the
-        // inside, and it is in materials, at the same place.
+        // For each material that the pieces wear, its rank in the materials of the MeshRenderer of the part while it is
+        // intact, so that what a variant puts there is on the pieces too. When that is -1, the
+        // intact part does not wear it, as the inside, and it is in materials, at the same place.
         public int[] ranks;
         public Material[] materials;
 
@@ -60,7 +60,8 @@ namespace Kassets
     [Serializable]
     public struct PieceOfPart
     {
-        // In cubic metres.
+        // In cubic metres, in the space of the object: where that has another size than 1 in the world, by itself or by what
+        // holds it, it is to be multiplied by its three sizes.
         public float volume;
         public Vector3 centre;
         public RowsOfPart runs;
@@ -86,7 +87,7 @@ namespace Kassets
     {
         // The direction goes from the first piece to the second.
         public int first, second;
-        // In square metres.
+        // In square metres, in the space of the object: no single number corrects it where its three sizes differ.
         public float area;
         public Vector3 centre, direction;
         // Its sides that are on the outside of the part.

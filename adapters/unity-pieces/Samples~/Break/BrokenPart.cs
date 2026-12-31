@@ -8,7 +8,11 @@ using UnityEngine.Rendering;
 // that is for the game, by the areas of the contacts and the volumes of the pieces. Copy it, and change it.
 //
 // "materials" are the sharedMaterials of the part while it is intact, kept before its first change: the ranks of the
-// pieces are in them. A HashSet is the fastest for "pieces".
+// pieces are in them, so they are as many as the script gives. A HashSet is the fastest for "pieces".
+//
+// The collider that the game put on the part is the game's to replace at each change: it still fills the hole, and what
+// comes off would start inside it. Each mesh made here, those of the MeshCollider too, is the game's to destroy with its
+// object, or once another takes its place, but never the first one of the part, which is that of the model.
 public static class BrokenPart
 {
     // The pieces that still hold together, in the place of the part: its object is given their mesh.
@@ -26,19 +30,19 @@ public static class BrokenPart
         piece.transform.SetParent(wall.transform.parent, false);
         piece.transform.SetLocalPositionAndRotation(wall.transform.localPosition, wall.transform.localRotation);
         piece.transform.localScale = wall.transform.localScale;
-        piece.AddComponent<MeshFilter>().sharedMesh = MeshOf(part, pieces, materials, out var worn);
-        piece.AddComponent<MeshRenderer>().sharedMaterials = worn;
+        // Before the mesh that is drawn: a MeshCollider takes the one that it finds beside it, and Unity would cook that one.
         foreach (var number in pieces)
         {
             var collider = piece.AddComponent<MeshCollider>();
             collider.convex = true;
             collider.sharedMesh = EnvelopeOf(part, number);
         }
+        piece.AddComponent<MeshFilter>().sharedMesh = MeshOf(part, pieces, materials, out var worn);
+        piece.AddComponent<MeshRenderer>().sharedMaterials = worn;
         return piece;
     }
 
-    // Some pieces as one mesh, without what is between two of them, and what each part of that mesh wears. The meshes
-    // are the game's: it destroys those that it does not need any more.
+    // Some pieces as one mesh, without what is between two of them, and what each part of that mesh wears.
     public static Mesh MeshOf(PartInPieces part, ICollection<int> pieces, Material[] materials, out Material[] worn)
     {
         var points = new List<Vector3>();

@@ -299,11 +299,7 @@ namespace Kassets.Tests
         public static void pieces_that_kassets_made_are_read()
         {
             var folder = Path.Combine(BuildTests.Data(""), "broken", "build");
-            if (!Directory.Exists(folder))
-            {
-                Console.WriteLine("     passed over: " + folder + " is not there. KA=<kassets> make.sh broken makes it");
-                return;
-            }
+            Check.That(Directory.Exists(folder), folder + " is not there: KA=<kassets> make.sh broken makes it");
             var build = Build.Read(folder);
             Check.Equal("parts/wall,parts/wall~mirrored,yard", string.Join(",", build.Outputs.Where(o => o.Pieces != null).Select(o => o.Id).OrderBy(id => id, StringComparer.Ordinal)), "the outputs that have pieces");
             var yard = build.Outputs.Single(o => o.Id == "yard");

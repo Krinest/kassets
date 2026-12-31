@@ -28,8 +28,9 @@ namespace Kassets
         // The pieces of each output that this export has made or found.
         readonly Dictionary<string, PiecesOfOutput> inPieces = new Dictionary<string, PiecesOfOutput>();
 
-        // What the asset of an output is made from, kept by its importer: when it is the same, neither the asset nor
-        // the file of the build is looked at. The number is that of the form of the asset.
+        // What the asset of an output is made from, kept by its importer: when it is the same, the asset is not written,
+        // and the file of the build is not read. The number is that of the form of the asset. Whether it is in text or in
+        // binary is not in it: an asset changes to the other when something else has it written.
         static string PiecesMadeOf(Output output)
         {
             var nodes = output.Nodes.ToDictionary(n => n.Id);
@@ -51,35 +52,47 @@ namespace Kassets
 
         static Component PiecesOn(GameObject root) => root.TryGetComponent<HasPieces>(out var has) ? has : null;
 
-        // The parts in pieces that the base of an output names, none when it names none.
+        // The parts in pieces that the base of an output names, none when it names none. A base that was lost named the
+        // asset that has the guid of the output.
         PartInPieces[] PartsBefore(Output output)
         {
-            if (!bases.TryGetValue(output.Id, out var path) || !AssetDatabase.LoadAssetAtPath<GameObject>(path).TryGetComponent<HasPieces>(out var has)) return new PartInPieces[0];
-            return has.pieces == null ? new PartInPieces[0] : has.pieces.parts;
+            PiecesOfOutput asset = null;
+            if (bases.TryGetValue(output.Id, out var path))
+            {
+                if (AssetDatabase.LoadAssetAtPath<GameObject>(path).TryGetComponent<HasPieces>(out var has)) asset = has.pieces;
+            }
+            else if (variants.ContainsKey(output.Id)) asset = AssetDatabase.LoadAssetAtPath<PiecesOfOutput>(AssetDatabase.GUIDToAssetPath(Ids.Guid("pieces", output.Id)));
+            return asset == null ? new PartInPieces[0] : asset.parts;
         }
 
-        // What is wrong in a file of pieces is told before anything is written, and so are the pieces that go and those
-        // that are others now. It is read again when its asset is made: all of them may not fit in the memory.
+        // The base of an output, or its variant when that base was lost.
+        string Shown(Output output) => bases.TryGetValue(output.Id, out var path) ? path : variants[output.Id];
+
+        // What is wrong in a file of pieces is told before anything is written, but for a form that is flat, and so are
+        // the pieces that go and those that are others now. It is read again when its asset is made: all of them may not
+        // fit in the memory.
         void CheckPieces(Export.Findings found)
         {
             foreach (var output in build.Outputs.Where(o => !broken.Contains(o.Id)))
             {
+                var path = output.Pieces == null ? null : Existing(Ids.Guid("pieces", output.Id));
+                if (path != null && ArePieces(path, output)) continue;
                 var before = PartsBefore(output);
                 if (build.LeftOut.Contains(output.Id) && output.Pieces == null && before.Length > 0)
-                    found.Going.Add(bases[output.Id] + ": the pieces of " + Counted(before.Length, "part") + ": the project of Kassets has destruction = false");
+                    found.Going.Add(Shown(output) + ": the pieces of " + Counted(before.Length, "part") + ": the project of Kassets has destruction = false");
                 else if (output.Pieces == null)
                     foreach (var part in before) found.Going.Add(Gone(output, part));
+                if (output.Pieces == null && bases.TryGetValue(output.Id, out var named) && AssetDatabase.LoadAssetAtPath<GameObject>(named).TryGetComponent<HasPieces>(out var has) && has.pieces == null)
+                    found.Going.Add(named + ": the pieces that it names, whose file is not there any more: the build has none for it");
                 if (output.Pieces == null) continue;
 
-                var path = Existing(Ids.Guid("pieces", output.Id));
-                if (path != null && ArePieces(path, output)) continue;
                 try
                 {
                     var now = build.PiecesOf(output).Parts.ToDictionary(p => p.Id, p => p.MadeFrom);
                     foreach (var part in before)
                         if (!now.TryGetValue(part.id, out var madeFrom)) found.Going.Add(Gone(output, part));
                         else if (madeFrom != part.madeFrom)
-                            found.Said.Add(bases[output.Id] + ": " + Called(part) + " breaks into other pieces now. What a game saved of them, by their numbers, is of the ones before");
+                            found.Said.Add(Shown(output) + ": " + Called(part) + " breaks into other pieces now. What a game saved of them, by their numbers, is of the ones before");
                 }
                 catch (Build.Error e)
                 {
@@ -90,7 +103,7 @@ namespace Kassets
 
         static string Called(PartInPieces part) => part.id.Length == 0 ? "the root" : "the part \"" + part.id + "\"";
 
-        string Gone(Output output, PartInPieces part) => bases[output.Id] + ": the pieces of " + Called(part) + ": "
+        string Gone(Output output, PartInPieces part) => Shown(output) + ": the pieces of " + Called(part) + ": "
             + (output.NotBroken.Contains(part.id) ? "Kassets could not break it, and ka export says why"
                 : output.Nodes.Any(n => n.Id == part.id) ? "its script does not break it any more" : "it is not in the build any more");
 
@@ -114,7 +127,9 @@ namespace Kassets
                 {
                     UnityEngine.Object.DestroyImmediate(made);
                 }
-                disk.ImporterLater(AssetImporter.GetAtPath(path), i => i.userData = Fingerprint.With(i.userData, MadeOf, PiecesMadeOf(output)));
+                // Without an importer, Unity cannot read it, which is said below.
+                var importer = AssetImporter.GetAtPath(path);
+                if (importer != null) disk.ImporterLater(importer, i => i.userData = Fingerprint.With(i.userData, MadeOf, PiecesMadeOf(output)));
             }
             var asset = AssetDatabase.LoadAssetAtPath<PiecesOfOutput>(path);
             if (asset == null) throw new Build.Error(path + " cannot be read by Unity. Take it away with its .meta: it is made again with the same guid");
@@ -200,6 +215,7 @@ namespace Kassets
                 for (var i = 2 * contact.Cracks.First; i < 2 * contact.Cracks.End; i++) cracks.Add(Turned(file.Cracks, i));
             }
             var ids = worn.Select(m => file.Materials[m]).ToList();
+            // Two ranks of a renderer may have one material: the pieces, which know it by its id, follow the first.
             var ranks = ids.Select(id => node.Materials.IndexOf(id)).ToArray();
             return new PartInPieces
             {
@@ -258,11 +274,11 @@ namespace Kassets
         {
             var count = build.Outputs.Count(o => o.Pieces != null);
             if (count > 0)
-                found.Said.Add(Counted(count, "output") + (count == 1 ? " has" : " have") + " pieces of what breaks in this build, and nothing is made of them. For a game to have them, install the package "
-                    + PiecesPackage + " too: " + PiecesInstall);
+                found.Said.Add(Counted(count, "output") + (count == 1 ? " has" : " have") + " pieces of what breaks in this build, and nothing is made of them: the package " + PiecesPackage
+                    + " is not there, or is of a version that this one does not know. For a game to have them, install the one that goes with this one: " + PiecesInstall);
             foreach (var pair in bases.OrderBy(p => p.Value, StringComparer.Ordinal))
                 if (File.ReadAllText(pair.Value).Contains("guid: " + Ids.Guid("pieces", pair.Key)))
-                    found.Stops.Add(pair.Value + ": it names the pieces of what breaks in \"" + pair.Key + "\", and the package that holds them, " + PiecesPackage + ", is not there any more. Install it again: "
+                    found.Stops.Add(pair.Value + ": it names the pieces of what breaks in \"" + pair.Key + "\", and the package that holds them, " + PiecesPackage + ", is not there any more, or is of a version that this one does not know. Install the one that goes with this one: "
                         + PiecesInstall + ". Or take that base away with its .meta: it is made again without them, with the same ids");
         }
 

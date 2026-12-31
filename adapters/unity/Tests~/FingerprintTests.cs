@@ -18,6 +18,17 @@ namespace Kassets.Tests
             Check.Equal(Fingerprint.OfMeta(meta), Fingerprint.OfMeta(meta.Replace("\n", "\r\n")), "the ends of the lines of a .meta");
         }
 
+        // Where Git is told that each .asset is text, it takes the \r away of each \r\n, inside the numbers too.
+        public static void a_binary_asset_that_lost_a_byte_is_another_one()
+        {
+            var (whole, cut) = (new byte[] { 0, 0, 1, 13, 10, 0, 7 }, new byte[] { 0, 0, 1, 10, 0, 7 });
+            Check.That(Fingerprint.Of("Pieces/wall.asset", whole) != Fingerprint.Of("Pieces/wall.asset", cut), "a byte that went");
+            Check.Equal(Fingerprint.Of("Pieces/wall.asset", cut), Fingerprint.Get(Fingerprint.Mark("", "Pieces/wall.asset", cut, ""), Fingerprint.File), "the one that is kept");
+            Check.Equal(Fingerprint.Of("Pieces/wall.asset", Bytes("%YAML 1.1\na: 1\n")), Fingerprint.Of("Pieces/wall.asset", Bytes("%YAML 1.1\r\na: 1\r\n")), "an asset in text");
+            // The projects that exist have these fingerprints.
+            foreach (var path in new[] { "Models/wall.fbx", "Pictures/wall.png" }) Check.Equal(Fingerprint.Of(cut), Fingerprint.Of(path, whole), path);
+        }
+
         // A .meta cannot hold its own fingerprint: its userData is left out, a long one that goes on below too.
         public static void a_meta_is_known_without_its_user_data()
         {
@@ -31,7 +42,7 @@ namespace Kassets.Tests
         {
             var record = new Record { Output = "parts/lamp", Variant = "0123456789abcdef0123456789abcdef" };
             record.Objects["post"] = 2024016875273423188L;
-            var marked = Fingerprint.Mark(record.Write(), Bytes("x"), "fileFormatVersion: 2\n");
+            var marked = Fingerprint.Mark(record.Write(), "lamp.prefab", Bytes("x"), "fileFormatVersion: 2\n");
             Check.Equal(Fingerprint.Of(Bytes("x")), Fingerprint.Get(marked, Fingerprint.File), "the fingerprint of the file");
             Check.Equal(2024016875273423188L, Record.Read(marked).Objects["post"], "the record");
             Check.Equal(marked, Fingerprint.Keep(marked, record.Write()), "the same record, the same text");
