@@ -82,6 +82,7 @@ pub(super) fn things(trees: &Trees, placer: &Placer, puts: &Puts) -> Option<(Vec
 pub struct Load {
     held: Held,
     riders: Vec<Rider>,
+    is_cut: bool,
 }
 
 /// Where a piece is when the gesture starts.
@@ -128,8 +129,14 @@ impl Held {
 impl Load {
     /// Finds what stands on the piece of this key, on what stands on it, and so on. `placer` is of the
     /// model of the trees, and `puts` are what it gives for `pieces`: all is where they put it. None for
-    /// what is no piece that a hand can move. Nothing goes with it when the model takes too long.
-    pub fn new(
+    /// what is no piece that a hand can move. Nothing goes with it when the model takes too long, and
+    /// [it is said](Self::is_cut).
+    pub fn new(trees: &Trees, placer: &Placer, said: (&[Piece], &Puts), key: &str) -> Option<Self> {
+        Self::within(LOOKS, trees, placer, said, key)
+    }
+
+    fn within(
+        looks: usize,
         trees: &Trees,
         placer: &Placer,
         (pieces, puts): (&[Piece], &Puts),
@@ -143,11 +150,12 @@ impl Load {
             known: HashMap::new(),
             work: Work {
                 looks: 0,
-                end: LOOKS,
+                end: looks,
             },
         };
-        let riding = contacts.riding(piece, ground).unwrap_or_default();
-        let riders = riding.into_iter().filter_map(|part| {
+        let riding = contacts.riding(piece, ground);
+        let is_cut = riding.is_err();
+        let riders = riding.unwrap_or_default().into_iter().filter_map(|part| {
             let key = trees.model().part_path(part);
             let (_, held) = Held::of(placer, pieces, &key)?;
             let before = placer.given(part)?.before;
@@ -161,7 +169,14 @@ impl Load {
         Some(Self {
             held,
             riders: riders.collect(),
+            is_cut,
         })
+    }
+
+    /// Whether the work ended before all was looked at: something may stand on the piece, and does not
+    /// go with it.
+    pub fn is_cut(&self) -> bool {
+        self.is_cut
     }
 
     /// The keys of what goes with the piece, in the order of the model.

@@ -1,11 +1,16 @@
-//! `ka place`: moves, turns, adds and takes away one piece of an assembly, in the text of the places
-//! given by hand. The script is run before, to know its pieces, then with the new texts in memory, to know
-//! that they are right: only then are they written.
+//! `ka place`: moves, turns, adds, repeats and takes away one piece of an assembly, in the text of the
+//! places given by hand. What stands on a piece goes with it. The script is run before, to know its
+//! pieces, then with the new texts in memory, to know that they are right: only then are they written.
 
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::Args;
+use kassets_core::by_hand::carrying::Load;
+use kassets_core::by_hand::repeating;
+use kassets_core::by_hand::sliding::Trees;
+use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::{
     Change, Gesture, free_key, from_folder, holds_itself, save, to_millimetre, to_tenth, written,
 };
@@ -56,6 +61,14 @@ pub struct Options {
     /// Degrees around the vertical, over the turn that the script gives it
     #[arg(long, value_name = "DEGREES", value_parser = degrees, allow_hyphen_values = true)]
     turn: Option<f64>,
+    /// Leave what stands on it where it is, which goes with it otherwise: --by 0,0,1 --alone
+    #[arg(long, conflicts_with_all = ["away", "as_script", "model", "repeat"])]
+    alone: bool,
+    /// With --by, leave it there and put down as many more, each farther than the one before by that
+    /// way: --by 0,0,1.2 --repeat 5
+    #[arg(long, value_name = "HOW MANY", value_parser = how_many, requires = "by")]
+    #[arg(conflicts_with_all = ["at", "turn", "on", "away", "as_script", "model"])]
+    repeat: Option<usize>,
     /// Take it away
     #[arg(long, conflicts_with_all = ["at", "by", "turn", "as_script", "model"])]
     away: bool,
@@ -87,6 +100,12 @@ fn degrees(text: &str) -> Result<f64, &'static str> {
     finite(text).ok_or("a turn is a number of degrees: 15")
 }
 
+fn how_many(text: &str) -> Result<usize, &'static str> {
+    let count: Option<usize> = text.trim().parse().ok();
+    let count = count.filter(|count| *count > 0);
+    count.ok_or("how many more is a whole number, from 1: 5")
+}
+
 fn finite(text: &str) -> Option<f64> {
     let number: f64 = text.trim().parse().ok()?;
     number.is_finite().then_some(number)
@@ -97,7 +116,7 @@ fn finite(text: &str) -> Option<f64> {
 struct Report {
     /// `written`, `unchanged` or `tried`.
     action: &'static str,
-    /// `moved`, `put_down`, `taken_away` or `as_script`.
+    /// `moved`, `put_down`, `taken_away`, `as_script` or `repeated`.
     gesture: &'static str,
     /// The text of the places.
     file: String,
@@ -112,11 +131,37 @@ struct Report {
     pieces: usize,
     /// How many others the text had, that are put on now that the script asks for it.
     others: usize,
+    /// What stood on the piece and went with it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    carried: Vec<AlsoPlaced>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    repeated: Vec<AlsoPlaced>,
+    /// The paths of what stood on a piece that is taken away.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    over_nothing: Vec<String>,
+    /// Whether there was too much to look at to know what stands on the piece.
+    #[serde(skip_serializing_if = "is_false")]
+    is_load_unknown: bool,
+}
+
+fn is_false(it: &bool) -> bool {
+    !it
+}
+
+/// A piece that the gesture of another one places.
+#[derive(Serialize)]
+struct AlsoPlaced {
+    part: String,
+    at: Option<[f64; 3]>,
+    turn: f64,
+    given: Option<[f64; 3]>,
+    model: Option<String>,
 }
 
 /// What is to be done, and how it is said.
 struct Planned {
-    gesture: Gesture,
+    /// None for one that is repeated, which stays as it is.
+    gesture: Option<Gesture>,
     name: &'static str,
     key: String,
     /// After the key.
@@ -126,6 +171,18 @@ struct Planned {
     turn: f64,
     /// Where the script puts it. None for one that a hand put down.
     given: Option<[f64; 3]>,
+    beside: Beside,
+}
+
+/// What a gesture does or says of others than its piece.
+#[derive(Default)]
+struct Beside {
+    /// Those that it places too: what goes with the piece, or each one more.
+    also: Vec<Planned>,
+    /// The paths of what stood on one that is taken away.
+    over_nothing: Vec<String>,
+    /// Whether there was too much to look at to know what stands on it.
+    is_load_unknown: bool,
 }
 
 /// An assembly, as its script makes it, and the text of its places.
@@ -160,13 +217,21 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let assembly = Assembly::of(&script)?;
     let planned = match (&options.model, &options.piece) {
         (Some(model), _) => assembly.one_more(model, options)?,
-        (None, Some(key)) => assembly.piece(key, options)?,
+        (None, Some(key)) => match (options.repeat, options.by) {
+            (Some(count), Some(way)) => assembly.repeated(key, count, way)?,
+            _ => assembly.with_its_load(assembly.piece(key, options)?, options),
+        },
         // The options were checked.
         (None, None) => return Err(Failure::usage("the path of a piece is asked for")),
     };
-    let before = assembly.text.as_deref().unwrap_or_default();
-    let after = written(before, &planned.key, &planned.gesture)
-        .map_err(|why| not_understood(&assembly.name(), why))?;
+    let before = assembly.text();
+    let mut after = before.to_owned();
+    for it in planned.all() {
+        if let Some(gesture) = &it.gesture {
+            after = written(&after, &it.key, gesture)
+                .map_err(|why| not_understood(&assembly.name(), why))?;
+        }
+    }
     let line = assembly.line(&planned)?;
     let is_unchanged = after == before && line.is_none();
     let pieces = by_hand::read(&after).map_or(0, |read| read.pieces.len());
@@ -176,7 +241,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         let changes = assembly.changes(&after, line.as_ref());
         let now = assembly.checked(&planned, &changes)?;
         if line.is_some() {
-            others = now.placed.iter().filter(|it| it.key != planned.key).count();
+            let is_other = |key: &str| {
+                let mut all = planned.all();
+                all.all(|it| it.gesture.is_none() || it.key != key)
+            };
+            others = now.placed.iter().filter(|it| is_other(&it.key)).count();
         }
         if !options.is_try {
             assembly.write(&changes)?;
@@ -185,6 +254,18 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let name = assembly.name().to_string_lossy().into_owned();
     let line = line.map(|(line, _)| line);
     if json {
+        let also = planned.beside.also.into_iter().map(|it| AlsoPlaced {
+            model: model_of(it.gesture),
+            part: it.key,
+            at: it.at,
+            turn: it.turn,
+            given: it.given,
+        });
+        let also: Vec<AlsoPlaced> = also.collect();
+        let (carried, repeated) = match planned.gesture {
+            Some(_) => (also, Vec::new()),
+            None => (Vec::new(), also),
+        };
         let report = Report {
             action: match (is_unchanged, options.is_try) {
                 (true, _) => "unchanged",
@@ -197,13 +278,14 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             at: planned.at,
             turn: planned.turn,
             given: planned.given,
-            model: match planned.gesture {
-                Gesture::Adds { model, .. } => Some(model),
-                _ => None,
-            },
+            model: model_of(planned.gesture),
             script_line: line,
             pieces,
             others,
+            carried,
+            repeated,
+            over_nothing: planned.beside.over_nothing,
+            is_load_unknown: planned.beside.is_load_unknown,
         };
         return Ok(output::print_document(&report, Code::Done));
     }
@@ -213,8 +295,22 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         let said = format!("{name}: {key} is so already, nothing to change\n");
         return Ok(output::print(&said, Code::Done));
     }
-    let (key, words) = (shown(&planned.key), shown(&planned.words));
-    let mut said = format!("{name}: {key} {words}\n");
+    let mut said = String::new();
+    for it in planned.all() {
+        let (key, words) = (shown(&it.key), shown(&it.words));
+        said.push_str(&format!("{name}: {key} {words}\n"));
+    }
+    for key in &planned.beside.over_nothing {
+        let key = shown(key);
+        said.push_str(&format!(
+            "{name}: {key} stood on it, and now hangs over nothing\n"
+        ));
+    }
+    if planned.beside.is_load_unknown {
+        said.push_str(&format!(
+            "{name}: there is too much to look at to know what stands on it: nothing else is moved\n"
+        ));
+    }
     if let Some(line) = line {
         said.push_str(&format!(
             "{of}: {} is added to its ka.model\n",
@@ -237,6 +333,14 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         said.push_str("nothing is written\n");
     }
     Ok(output::print(&said, Code::Done))
+}
+
+/// The model of one more piece, as it is written.
+fn model_of(gesture: Option<Gesture>) -> Option<String> {
+    match gesture {
+        Some(Gesture::Adds { model, .. }) => Some(model),
+        _ => None,
+    }
 }
 
 fn not_understood(file: &Path, why: String) -> Failure {
@@ -300,6 +404,25 @@ impl<'a> Assembly<'a> {
 
     fn model(&self) -> &Model {
         &self.made.reading.model
+    }
+
+    fn text(&self) -> &str {
+        self.text.as_deref().unwrap_or_default()
+    }
+
+    fn placer(&self) -> Placer {
+        Placer::new(self.model(), Arc::clone(&self.made.stands))
+    }
+
+    /// The real folder of the script that asks for the places, which may not be the one that was named.
+    fn asked_from(&self) -> &Path {
+        match &self.made.by_hand {
+            Some(asked) => &asked.from,
+            None => {
+                let beside = self.script.path().parent();
+                beside.unwrap_or(self.script.folder().root())
+            }
+        }
     }
 
     /// The text of the places, as it is found from the current folder when it is beside the script.
@@ -424,20 +547,41 @@ impl<'a> Assembly<'a> {
         }
     }
 
+    /// What the text says of a piece.
+    fn says(&self, key: &str) -> Option<&Does> {
+        let mut pieces = self.pieces.iter();
+        pieces.find(|it| it.key == key).map(|it| &it.does)
+    }
+
+    /// Where the script puts a piece. None for one that a hand put down.
+    fn given_to(&self, key: &str) -> Result<Option<[f64; 3]>, Failure> {
+        match self.says(key) {
+            Some(Does::Adds(_)) => Ok(None),
+            _ => self.given(key).map(Some),
+        }
+    }
+
+    /// Where a piece is now. One that was taken away is where the script puts it.
+    fn now(&self, key: &str, given: Option<[f64; 3]>) -> Result<[f64; 3], Failure> {
+        // One more piece may wait for what holds it.
+        let now = self.put(key).and_then(|it| it.at).or(given);
+        now.ok_or_else(|| self.not_there(key))
+    }
+
     /// What is asked of a piece that is there, or that was.
     fn piece(&self, key: &str, options: &Options) -> Result<Planned, Failure> {
-        let mut pieces = self.pieces.iter();
-        let says = pieces.find(|it| it.key == key).map(|it| &it.does);
+        let says = self.says(key);
         let is_added = matches!(says, Some(Does::Adds(_)));
         let put = self.put(key);
         let planned = |name, gesture, words, at, given| Planned {
-            gesture,
+            gesture: Some(gesture),
             name,
             key: key.to_owned(),
             words,
             at,
             turn: 0.0,
             given,
+            beside: Beside::default(),
         };
         if options.as_script {
             if is_added {
@@ -467,13 +611,8 @@ impl<'a> Assembly<'a> {
             });
         }
 
-        let given = match is_added {
-            true => None,
-            false => Some(self.given(key)?),
-        };
-        // One more piece may wait for what holds it.
-        let now = put.and_then(|it| it.at).or(given);
-        let now = now.ok_or_else(|| self.not_there(key))?;
+        let given = self.given_to(key)?;
+        let now = self.now(key, given)?;
         let by = |by: [f64; 3]| [now[0] + by[0], now[1] + by[1], now[2] + by[2]];
         let at = options.at.or(options.by.map(by)).map(to_millimetre);
         let turn = options.turn.map(to_tenth);
@@ -498,6 +637,113 @@ impl<'a> Assembly<'a> {
         Ok(Planned {
             turn: turn.unwrap_or(before),
             ..planned("moved", gesture, words.join(", "), at.or(Some(now)), given)
+        })
+    }
+
+    /// The same, with what stands on the piece: it goes with one that is moved, and is said of one that is
+    /// taken away.
+    fn with_its_load(&self, planned: Planned, options: &Options) -> Planned {
+        if options.alone || options.as_script {
+            return planned;
+        }
+        let trees = Trees::new(Arc::new(self.model().clone()));
+        let placer = self.placer();
+        // The model has these places on already.
+        let pieces = &*self.made.stands.pieces;
+        let load = Load::new(&trees, &placer, (pieces, &Puts::default()), &planned.key);
+        // One that was taken away is not in the model: nothing stands on it.
+        let Some(load) = load else {
+            return planned;
+        };
+        let is_load_unknown = load.is_cut();
+        if options.away {
+            let beside = Beside {
+                over_nothing: load.keys().map(str::to_owned).collect(),
+                is_load_unknown,
+                ..Beside::default()
+            };
+            return Planned { beside, ..planned };
+        }
+        // To the last bit where it was, when it only turns.
+        let at = match planned.gesture {
+            Some(Gesture::Moves { at: Some(at), .. }) => Some(at),
+            _ => placer.at(&planned.key, pieces).map(|(_, at)| at),
+        };
+        let follow = at.map(|at| load.follow(at, planned.turn));
+        let also = follow.into_iter().flatten().filter_map(|(key, gesture)| {
+            // Nothing else follows.
+            let Gesture::Moves { at, turn, was } = gesture else {
+                return None;
+            };
+            let mut words = format!("goes with it, to {}", said(at?));
+            if let Some(turn) = turn {
+                words.push_str(&format!(", turned {} degrees", plain(turn)));
+            }
+            let before = self.put(&key).map_or(0.0, |it| it.turn);
+            Some(Planned {
+                gesture: Some(gesture),
+                name: planned.name,
+                key,
+                words,
+                at,
+                turn: turn.unwrap_or(before),
+                given: was,
+                beside: Beside::default(),
+            })
+        });
+        let beside = Beside {
+            also: also.collect(),
+            is_load_unknown,
+            ..Beside::default()
+        };
+        Planned { beside, ..planned }
+    }
+
+    /// As many more of a piece, each farther than the one before.
+    fn repeated(&self, key: &str, count: usize, way: [f64; 3]) -> Result<Planned, Failure> {
+        let given = self.given_to(key)?;
+        let now = self.now(key, given)?;
+        let placer = self.placer();
+        let assembly = repeating::Assembly {
+            model: self.model(),
+            made_of: &self.made.made_of,
+            placer: &placer,
+            text: self.text(),
+            from: self.asked_from(),
+        };
+        let more = repeating::repeated(&assembly, key, count, way);
+        let more = more.map_err(|what| self.refused(what))?;
+        let also = more.into_iter().filter_map(|(key, gesture)| {
+            // Nothing else repeats one.
+            let Gesture::Adds { at, turn, .. } = gesture else {
+                return None;
+            };
+            Some(Planned {
+                gesture: Some(gesture),
+                name: "put_down",
+                key,
+                words: format!("put down at {}", said(at)),
+                at: Some(at),
+                turn: turn.unwrap_or_default(),
+                given: None,
+                beside: Beside::default(),
+            })
+        });
+        Ok(Planned {
+            gesture: None,
+            name: "repeated",
+            key: key.to_owned(),
+            words: match count {
+                1 => "repeated once".to_owned(),
+                _ => format!("repeated {count} times"),
+            },
+            at: Some(now),
+            turn: self.put(key).map_or(0.0, |it| it.turn),
+            given,
+            beside: Beside {
+                also: also.collect(),
+                ..Beside::default()
+            },
         })
     }
 
@@ -536,7 +782,7 @@ impl<'a> Assembly<'a> {
             (None, at) => (0, at.unwrap_or_default()),
         };
         let at = to_millimetre(at);
-        let text = self.text.as_deref().unwrap_or_default();
+        let text = self.text();
         // One that was taken away is in the text, and so is one that waits.
         let is_taken = |key: &str| self.model().part_at(key).is_some() || text.contains(last(key));
         let holder = self.model().part_path(holder);
@@ -544,25 +790,21 @@ impl<'a> Assembly<'a> {
         let key = key.ok_or_else(|| self.refused("no name is free for one more piece"))?;
         let on = options.on.iter().map(|on| format!(", on {on}"));
         let words = format!("put down at {}{}", said(at), on.collect::<String>());
-        // The script that asks for the places may not be the one that was named.
-        let from = match &self.made.by_hand {
-            Some(asked) => asked.from.as_path(),
-            None => self.script.path().parent().unwrap_or(folder.root()),
-        };
         Ok(Planned {
-            gesture: Gesture::Adds {
-                model: from_folder(from, &real),
+            gesture: Some(Gesture::Adds {
+                model: from_folder(self.asked_from(), &real),
                 at,
                 turn,
                 settings: Choices::default(),
                 variant: None,
-            },
+            }),
             name: "put_down",
             key,
             words,
             at: Some(at),
             turn: turn.unwrap_or_default(),
             given: None,
+            beside: Beside::default(),
         })
     }
 
@@ -604,7 +846,7 @@ impl<'a> Assembly<'a> {
     /// The line that the script needs to ask for its places, and its whole text with it. None when it does
     /// already, or when there is nothing to ask for.
     fn line(&self, planned: &Planned) -> Result<Option<(String, Change)>, Failure> {
-        if self.made.by_hand.is_some() || planned.gesture == Gesture::Leaves {
+        if self.made.by_hand.is_some() || planned.gesture == Some(Gesture::Leaves) {
             return Ok(None);
         }
         // Its own name, and not that of what a link leads to.
@@ -647,7 +889,7 @@ impl<'a> Assembly<'a> {
         [places].into_iter().chain(line).collect()
     }
 
-    /// The model with these changes, which are not on the disk yet, once its piece is as it was asked.
+    /// The model with these changes, which are not on the disk yet, once its pieces are as they were asked.
     fn checked(&self, planned: &Planned, changes: &[Change]) -> Result<Made, Failure> {
         let not_placed = |what: String| {
             let what = format!("{what}. Nothing is written");
@@ -663,9 +905,10 @@ impl<'a> Assembly<'a> {
             let what = format!("{}: {}", error.place(), error.message());
             not_placed(format!("with it the script does not run: {what}"))
         })?;
-        if planned.is_in(&now) {
+        let mut all = planned.all();
+        let Some(wrong) = all.find(|it| !it.is_in(&now)) else {
             return Ok(now);
-        }
+        };
         let is_new = |what: &str| {
             let mut before = self.made.reading.findings.iter();
             !before.any(|it| it.what == what)
@@ -674,7 +917,7 @@ impl<'a> Assembly<'a> {
         let why = findings.find(|it| it.kind == FindingKind::NotPlaced && is_new(&it.what));
         let why = why.map(|it| it.what.clone());
         Err(not_placed(why.unwrap_or_else(|| {
-            let key = &planned.key;
+            let key = &wrong.key;
             format!("{key} is not where it was asked once the script has run")
         })))
     }
@@ -714,6 +957,11 @@ fn own_text(script: &Script) -> Result<PathBuf, Failure> {
 }
 
 impl Planned {
+    /// Itself, then the others that the same gesture places.
+    fn all(&self) -> impl Iterator<Item = &Self> {
+        iter::once(self).chain(&self.beside.also)
+    }
+
     /// Whether a model has its piece as it was asked.
     fn is_in(&self, made: &Made) -> bool {
         let put = made.placed.iter().find(|it| it.key == self.key);
@@ -725,7 +973,10 @@ impl Planned {
                 is_there && turn.is_none_or(|turn| (it.turn - turn).abs() < SAME)
             })
         };
-        match &self.gesture {
+        let Some(gesture) = &self.gesture else {
+            return true;
+        };
+        match gesture {
             Gesture::Leaves => put.is_none(),
             Gesture::TakesAway => put.is_some_and(|it| it.at.is_none()),
             Gesture::Moves { at, turn, .. } => is_at(*at, *turn),
@@ -795,6 +1046,14 @@ fn top_under(model: &Model, to: Mat4, is_in: impl Fn(usize) -> bool, from: Vec3)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn how_many_more_is_a_whole_number_from_1() {
+        assert_eq!(how_many("12"), Ok(12));
+        for wrong in ["", "0", "-1", "1.5", "two"] {
+            assert!(how_many(wrong).is_err(), "{wrong}");
+        }
+    }
 
     #[test]
     fn a_place_is_three_numbers() {

@@ -108,7 +108,8 @@ enum Command {
     /// List the reference pictures of a model, each with where the model is looked at from, or change
     /// them
     References(references::Options),
-    /// Move, turn, add or take away one piece of an assembly, in the text of its places given by hand
+    /// Move, turn, add, repeat or take away one piece of an assembly, in the text of its places given
+    /// by hand
     Place(place::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),

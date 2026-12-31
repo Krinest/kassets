@@ -1,4 +1,4 @@
-//! `ka place`: one piece of an assembly, moved, added and taken away through the real binary.
+//! `ka place`: one piece of an assembly, moved, added, repeated and taken away through the real binary.
 
 // No model of the demo is of use here.
 #[allow(dead_code)]
@@ -126,6 +126,30 @@ fn box_of(model: &Model, path: &str) -> [Vec3; 2] {
     let points = points.map(|it| part.world.transform_point3(*it));
     let none = [Vec3::INFINITY, Vec3::NEG_INFINITY];
     points.fold(none, |[min, max], it| [min.min(it), max.max(it)])
+}
+
+/// Where the pivots of some pieces are in the model that comes. None for one that is not there.
+#[track_caller]
+fn assert_pivots(project: &TempDir, expected: &[(&str, Option<[f32; 3]>)]) {
+    let model = made(project, "yard.kasset").model;
+    for (key, expected) in expected {
+        let found = model.part_at(key).map(|part| model.parts[part].pivot());
+        let is_there = match (found, expected) {
+            (Some(found), Some(expected)) => found.distance(Vec3::from_array(*expected)) < 1e-4,
+            (found, expected) => found.is_none() && expected.is_none(),
+        };
+        assert!(is_there, "{key}: {found:?}, and not {expected:?}");
+    }
+}
+
+/// Puts three of the crates in a pile, and gives the path of one more that is put down on them.
+#[track_caller]
+fn pile(project: &TempDir) -> String {
+    done(project, &["yard/crate_3", "--at", "4,0.8,0"]);
+    done(project, &["yard/crate_4", "--at", "4.2,1.6,0"]);
+    let more = ["--model", "crate.kasset", "--at", "4.2,2.4,0", "--json"];
+    let said: Value = serde_json::from_str(&done(project, &more)).unwrap();
+    said["part"].as_str().unwrap().to_owned()
 }
 
 #[track_caller]
@@ -591,4 +615,183 @@ end })",
     let [min, max] = box_of(model, &board);
     is_at(min, 10.0, 0.8, 2.0);
     is_at(max, 12.0, 2.8, 2.0);
+}
+
+#[test]
+fn what_stands_on_a_piece_goes_with_it() {
+    let project = project();
+    let more = pile(&project);
+    let before = placed(&project);
+    let gesture = ["yard/crate_2", "--by", "0,0,1"];
+    let said = format!(
+        "\
+yard.placed.toml: yard/crate_2 moved 1000 mm
+yard.placed.toml: yard/crate_3 goes with it, to 4, 0.8, 1
+yard.placed.toml: yard/crate_4 goes with it, to 4.2, 1.6, 1
+yard.placed.toml: {more} goes with it, to 4.2, 2.4, 1
+"
+    );
+    let tried = done(&project, &[&gesture[..], &["--try"]].concat());
+    assert_eq!(tried, format!("{said}nothing is written\n"));
+    assert_eq!(placed(&project), before);
+    assert_eq!(done(&project, &gesture), said);
+    assert_pivots(
+        &project,
+        &[
+            ("yard/crate_2", Some([4.0, 0.0, 1.0])),
+            ("yard/crate_3", Some([4.0, 0.8, 1.0])),
+            ("yard/crate_4", Some([4.2, 1.6, 1.0])),
+            (more.as_str(), Some([4.2, 2.4, 1.0])),
+            ("yard/crate_1", Some([2.0, 0.0, 0.0])),
+        ],
+    );
+
+    // They turn around the pivot of the one that is held.
+    let turned = done(&project, &["yard/crate_2", "--turn", "90", "--json"]);
+    let turned: Value = serde_json::from_str(&turned).unwrap();
+    let other = |part: &str, at: [f64; 3], given: Value| json!({ "part": part, "at": at, "turn": 90.0, "given": given, "model": null });
+    let expected = json!([
+        other("yard/crate_3", [4.0, 0.8, 1.0], json!([6.0, 0.0, 0.0])),
+        other("yard/crate_4", [4.0, 1.6, 0.8], json!([8.0, 0.0, 0.0])),
+        other(&more, [4.0, 2.4, 0.8], Value::Null),
+    ]);
+    assert_eq!(turned["carried"], expected, "{turned:#}");
+    assert_eq!(turned["part"], json!("yard/crate_2"));
+    assert_pivots(
+        &project,
+        &[
+            ("yard/crate_2", Some([4.0, 0.0, 1.0])),
+            ("yard/crate_4", Some([4.0, 1.6, 0.8])),
+            (more.as_str(), Some([4.0, 2.4, 0.8])),
+        ],
+    );
+}
+
+#[test]
+fn alone_leaves_what_stands_on_it() {
+    let project = project();
+    pile(&project);
+    let gesture = ["yard/crate_2", "--at", "4,0,1.5", "--alone"];
+    let said = done(&project, &gesture);
+    assert_eq!(said, "yard.placed.toml: yard/crate_2 moved 1500 mm\n");
+    assert_pivots(
+        &project,
+        &[
+            ("yard/crate_2", Some([4.0, 0.0, 1.5])),
+            ("yard/crate_3", Some([4.0, 0.8, 0.0])),
+            ("yard/crate_4", Some([4.2, 1.6, 0.0])),
+        ],
+    );
+    // One that carries nothing has nothing more in its JSON.
+    let said = done(&project, &["yard/crate_1", "--turn", "5", "--json"]);
+    let said: Value = serde_json::from_str(&said).unwrap();
+    for name in ["carried", "repeated", "over_nothing", "is_load_unknown"] {
+        assert!(said.get(name).is_none(), "{said:#}");
+    }
+}
+
+#[test]
+fn a_piece_taken_away_says_what_stood_on_it() {
+    let project = project();
+    let more = pile(&project);
+    let gesture = ["yard/crate_3", "--away"];
+    let tried = done(&project, &[&gesture[..], &["--try", "--json"]].concat());
+    let tried: Value = serde_json::from_str(&tried).unwrap();
+    assert_eq!(tried["over_nothing"], json!(["yard/crate_4", more]));
+    let expected = format!(
+        "\
+yard.placed.toml: yard/crate_3 taken away
+yard.placed.toml: yard/crate_4 stood on it, and now hangs over nothing
+yard.placed.toml: {more} stood on it, and now hangs over nothing
+"
+    );
+    assert_eq!(done(&project, &gesture), expected);
+    assert_pivots(
+        &project,
+        &[
+            ("yard/crate_3", None),
+            ("yard/crate_4", Some([4.2, 1.6, 0.0])),
+            (more.as_str(), Some([4.2, 2.4, 0.0])),
+        ],
+    );
+}
+
+#[test]
+fn a_repeat_writes_as_many_pieces() {
+    let project = project();
+    done(&project, &["yard/crate_2", "--turn", "30"]);
+    let gesture = ["yard/crate_2", "--by", "0,0,1.2", "--repeat"];
+    let said = done(&project, &[&gesture[..], &["3", "--json"]].concat());
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(said["gesture"], json!("repeated"));
+    assert_eq!(said["at"], json!([4.0, 0.0, 0.0]));
+    assert_eq!(said["pieces"], json!(4));
+    let more = said["repeated"].as_array().unwrap();
+    let keys: Vec<&str> = more.iter().filter_map(|it| it["part"].as_str()).collect();
+    assert_eq!(keys.len(), 3, "{said:#}");
+    assert_pivots(
+        &project,
+        &[
+            ("yard/crate_2", Some([4.0, 0.0, 0.0])),
+            (keys[0], Some([4.0, 0.0, 1.2])),
+            (keys[1], Some([4.0, 0.0, 2.4])),
+            (keys[2], Some([4.0, 0.0, 3.6])),
+        ],
+    );
+    // Each is as turned.
+    let model = made(&project, "yard.kasset").model;
+    let way = |key: &str| model.parts[model.part_at(key).unwrap()].world.x_axis;
+    let (first, last) = (way("yard/crate_2"), way(keys[2]));
+    assert!(first.abs_diff_eq(last, 1e-5), "{first} {last}");
+
+    // Each key is said, and nothing is tied: one of them is repeated in its turn.
+    let said = done(&project, &[keys[2], "--by", "-1.2,0,0", "--repeat", "1"]);
+    let lines: Vec<&str> = said.lines().collect();
+    let [first, second] = lines[..] else {
+        panic!("{said}");
+    };
+    let repeated = format!("yard.placed.toml: {} repeated once", keys[2]);
+    assert_eq!(first, repeated);
+    assert!(
+        second.starts_with("yard.placed.toml: yard/crate_")
+            && second.ends_with(" put down at 2.8, 0, 3.6"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_repeat_that_cannot_be_writes_nothing() {
+    let project = project();
+    let repeat = |key: &str, by: &str, count: &str| {
+        refused(&project, 2, &[key, "--by", by, "--repeat", count])
+    };
+    let said = repeat("yard/crate_2/lid", "0,0,1", "2");
+    let inside = "error: yard.kasset: lid is in crate.kasset: open it to move it there\n";
+    assert_eq!(said, inside);
+    let said = repeat("yard/crate_2", "0,0,1", "10001");
+    let too_many = "the text of the places would have 10001 pieces: 10000 at most";
+    assert_eq!(said, format!("error: yard.kasset: {too_many}\n"));
+    // The first of them could be there.
+    let said = repeat("yard/crate_2", "600000,0,0", "2");
+    assert!(said.contains("1200004"), "{said}");
+    let said = repeat("yard/crate_2", "0,0,1", "0");
+    assert!(said.contains("a whole number, from 1"), "{said}");
+
+    let gesture = ["yard/crate_2", "--by", "0,0,1", "--repeat", "2"];
+    for more in [
+        &["--turn", "5"][..],
+        &["--at", "0,0,1"],
+        &["--on", "yard/crate_1"],
+        &["--away"],
+        &["--as-script"],
+        &["--model", "crate.kasset"],
+        &["--alone"],
+    ] {
+        refused(&project, 2, &[&gesture[..], more].concat());
+    }
+    refused(&project, 2, &["yard/crate_2", "--repeat", "2"]);
+
+    done(&project, &["yard/crate_2", "--away"]);
+    let said = repeat("yard/crate_2", "0,0,1", "2");
+    assert_eq!(said, "error: yard.kasset: crate_2 is taken away\n");
 }

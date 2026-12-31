@@ -117,6 +117,22 @@ fn a_contact_is_within_5_millimetres() {
 }
 
 #[test]
+fn a_load_that_takes_too_long_to_find_says_so() {
+    let mut yard = yard();
+    put(&mut yard, "low", [0.0, 0.0, 0.0]);
+    put(&mut yard, "high", [0.0, 1.0, 0.0]);
+    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let placer = yard.placer();
+    for (looks, is_cut) in [(1, true), (LOOKS, false)] {
+        let puts = Puts::default();
+        let load = Load::within(looks, &trees, &placer, (&[], &puts), "yard/low");
+        let load = load.expect("a piece");
+        assert_eq!(load.is_cut(), is_cut);
+        assert_eq!(load.keys().count(), usize::from(!is_cut));
+    }
+}
+
+#[test]
 fn what_is_in_another_group_goes_the_same_way() {
     let group = at([1.0, 0.0, -0.5]).turned(Axis::Y, 37.0).unwrap();
     for group in [group, group.mirrored(Axis::X)] {

@@ -104,9 +104,13 @@ fn not_there(key: &str) -> String {
 fn copied(assembly: &Assembly<'_>, pieces: &[Piece], key: &str) -> Result<Copied, String> {
     let name = last(key);
     let placer = assembly.placer;
+    let does = pieces.iter().find(|it| it.key == key).map(|it| &it.does);
+    // Before it is looked for: a run does not make it.
+    if matches!(does, Some(Does::TakesAway)) {
+        return Err(format!("{name} is taken away"));
+    }
     let (part, _) = placer.at(key, pieces).ok_or_else(|| not_there(key))?;
     let given = placer.given(part).ok_or_else(|| not_there(key))?;
-    let does = pieces.iter().find(|it| it.key == key).map(|it| &it.does);
     let turn = match does {
         // As a hand put it down.
         Some(Does::Adds(added)) => {
@@ -118,8 +122,7 @@ fn copied(assembly: &Assembly<'_>, pieces: &[Piece], key: &str) -> Result<Copied
             });
         }
         Some(Does::Moves(moved)) => moved.turn,
-        Some(Does::TakesAway) => return Err(format!("{name} is taken away")),
-        None => 0.0,
+        Some(Does::TakesAway) | None => 0.0,
     };
     let over = given.before.place.turned_since(&given.left);
     let over = over.ok_or_else(|| {

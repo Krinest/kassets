@@ -68,12 +68,21 @@ impl Made {
     }
 
     fn repeated(&self, key: &str, count: usize) -> Result<Vec<(String, Gesture)>, String> {
+        self.repeated_in(TEXT, key, count)
+    }
+
+    fn repeated_in(
+        &self,
+        text: &str,
+        key: &str,
+        count: usize,
+    ) -> Result<Vec<(String, Gesture)>, String> {
         let placer = self.yard.placer();
         let assembly = Assembly {
             model: &self.yard.model,
             made_of: &self.made_of,
             placer: &placer,
-            text: TEXT,
+            text,
             from: Path::new("/p/yards"),
         };
         repeated(&assembly, key, count, [0.0, 0.0, -1.1])
@@ -144,6 +153,10 @@ fn a_piece_that_a_text_cannot_say_is_not_repeated() {
         said(&made, "yard/crate", MOST_PIECES),
         "the text of the places would have 10001 pieces: 10000 at most"
     );
+    // The run that read the text did not make it.
+    let gone = format!("{TEXT}\n[[placed]]\nkey = \"yard/crate_9\"\ngone = true\n");
+    let why = made.repeated_in(&gone, "yard/crate_9", 1).unwrap_err();
+    assert_eq!(why, "crate_9 is taken away");
     made.made_of.sources[1].line = Some(5);
     let why = said(&made, "yard/crate", 1);
     assert!(why.starts_with("the model of crate stays in"), "{why}");
