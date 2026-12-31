@@ -420,7 +420,7 @@ namespace Kassets.Tests
             Assert.That(floor.GetComponent<MeshFilter>().sharedMesh, Is.Not.Null, "the mesh of the floor");
             var stone = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Kassets/Materials/stone.mat");
             Assert.That(floor.GetComponent<MeshRenderer>().sharedMaterial, Is.EqualTo(stone));
-            Assert.That(stone.mainTexture, Is.Not.Null, "its picture");
+            Assert.That(AssetDatabase.GetAssetPath(stone.mainTexture), Is.EqualTo(Root + "/Kassets/Pictures/textures_stone_color.png"), "its picture, whose id is a path, with one extension");
             var placed = new Dictionary<string, string> { ["lamp_west"] = "lamp", ["lamp_east"] = "lamp, mirrored", ["gate"] = "gate", ["crate_red"] = "crate, red" };
             foreach (var pair in placed)
                 Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(yard.transform.Find(pair.Key).gameObject), Is.EqualTo(Load(Variant(pair.Value))), pair.Key);
@@ -1405,6 +1405,56 @@ namespace Kassets.Tests
             Assert.That(written, Does.Contain(Base("lamp")), "it does not stop");
             Assert.That(Load(Base("lamp")).transform.Find("head").localPosition.y, Is.EqualTo(3.3f).Within(1e-5f));
             Assert.That(Load(Variant("lamp")).transform.Find("head").localPosition.y, Is.EqualTo(4), "the place of the variant");
+        }
+
+        [Test]
+        public void a_place_changed_on_another_axis_hides_nothing()
+        {
+            Export.Run(folders);
+            // Unity keeps the height alone: the script moves the head aside, and it is seen there.
+            OnVariant("lamp", v => v.transform.Find("head").localPosition = new Vector3(0, 4, 0));
+            Edit("outputs/lamp.json", t => t.Replace("\"position\": [0, 3.1, 0]", "\"position\": [0.5, 3.1, 0]"));
+
+            Assert.That(Export.Check(folders).Said, Is.Empty);
+
+            Export.Run(folders);
+            Assert.That(Load(Variant("lamp")).transform.Find("head").localPosition, Is.EqualTo(new Vector3(-0.5f, 4, 0)));
+        }
+
+        [Test]
+        public void a_collider_of_a_shape_that_stays_is_not_said()
+        {
+            Made();
+            Export.Run(folders);
+            OnVariant("lamp", v => { v.transform.Find("post").gameObject.AddComponent<BoxCollider>(); v.transform.Find("head").gameObject.AddComponent<BoxCollider>(); });
+            // Another model, where the shape of the post alone is elsewhere.
+            File.Copy(Path.Combine(build, "models/yard.fbx"), Path.Combine(build, "models/parts.lamp.fbx"), true);
+            Edit("outputs/parts.lamp.json", t => Regex.Replace(t, "(\"node\":\"lamp/post\".*\"bounds\":\\[)[^,]+,", "$1-0.5,"));
+
+            var said = Export.Check(folders).Said;
+
+            Assert.That(said.Count(s => s.Contains("BoxCollider")), Is.EqualTo(1), string.Join("\n", said));
+            Assert.That(said, Has.Some.Contain("post has a BoxCollider"));
+        }
+
+        [Test]
+        public void what_is_added_under_a_shape_that_moves_is_said()
+        {
+            Made();
+            Export.Run(folders);
+            void Add(GameObject v, string under, string name) => new GameObject(name).transform.SetParent(v.transform.Find(under), false);
+            OnVariant("lamp", v => { Add(v, "post", "Grip"); Add(v, "head", "Glow"); });
+            OnVariant("yard", v => Add(v, "lamp_west/post", "Sign"));
+            Assert.That(Export.Check(folders).Said, Is.Empty, "the script changed nothing");
+            // The shape of the post goes elsewhere in its part, whose place stays. The head and its place move together.
+            Edit("outputs/parts.lamp.json", t => Regex.Replace(t, "(\"node\":\"lamp/post\".*\"bounds\":\\[)[^,]+,", "$1-0.5,").Replace("[0.3,3.1,0]", "[0.3,3.4,0]"));
+
+            var found = Export.Check(folders);
+
+            Assert.That(found.Stops, Is.Empty);
+            Assert.That(found.Said.Count, Is.EqualTo(2), string.Join("\n", found.Said));
+            Assert.That(found.Said, Has.Some.Match("^" + Regex.Escape(Variant("lamp")) + ": Grip was added by hand under post,.*" + Regex.Escape(Base("lamp"))));
+            Assert.That(found.Said, Has.Some.Match("^" + Regex.Escape(Variant("yard")) + ": Sign was added by hand under post,"));
         }
 
         [Test]

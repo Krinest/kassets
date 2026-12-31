@@ -14,6 +14,8 @@ namespace Kassets
         public double[] Position, Rotation, Scale;
         // The path of its node in the FBX of the output, and its materials in the order of that file.
         public string MeshNode;
+        // The box around its mesh, in its own space: the least corner, then the greatest one. None when the build does not say it.
+        public double[] Bounds;
         public List<string> Materials;
         // The shape of a volume: the sides of its box, around its place, or the path of its mesh in the FBX.
         public double[] Box;
@@ -194,6 +196,7 @@ namespace Kassets
                             var m = Object(mesh, at + ", its mesh");
                             node.MeshNode = Text(m, "node", at + ", its mesh");
                             node.Materials = List(m, "materials", at + ", its mesh").Select(x => x as string ?? throw new Error(at + ": a material of its mesh is not a text")).ToList();
+                            if (m.TryGetValue("bounds", out var bounds) && bounds != null) node.Bounds = Numbers(m, "bounds", 6, at + ", its mesh");
                             foreach (var material in node.Materials)
                                 if (!materials.Contains(material))
                                     throw new Error(at + ": the material \"" + material + "\" is not in index.json");
