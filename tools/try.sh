@@ -37,7 +37,7 @@ case "$action" in
   lint)
     cargo clippy --locked -p "$2" --all-targets -- -D warnings ;;
   scene)
-    # As the job `scenes` of ci.yml does.
+    # As the job `build` of ci.yml does.
     cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --test cli --no-run
     read -ra names <<<"$2"
     again "${3:-1}" scenes "${names[@]}" ;;
