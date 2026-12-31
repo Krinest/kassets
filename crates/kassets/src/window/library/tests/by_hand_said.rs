@@ -211,6 +211,25 @@ fn a_piece_put_in_another_one_is_said_once_it_is_let_go(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn a_piece_that_is_let_go_on_the_ground_touches_it(cx: &mut TestAppContext) {
+    let slab = "ka.part('slab', { ka.box(10, 0.1, 6):move(0, -0.05, 0) }),\n";
+    let yard = YARD.replace(slab, "");
+    assert_ne!(yard, YARD);
+    let files = [
+        ("yard.kasset", &*yard),
+        ("yard_crate.kasset", CRATE),
+        ("yard_shed.kasset", SHED),
+    ];
+    let (mut bench, folder) = placing_in(&files, cx);
+    let there = Vec3::new(-1.0, 0.0, 2.6);
+    drags_second(&mut bench, there);
+    assert_near(only_place(&unsaved(&bench, &folder).unwrap()).0, there);
+    says(&mut bench, 0);
+    bench.press("pageup");
+    says(&mut bench, 1);
+}
+
+#[gpui_kit::test]
 fn what_the_window_says_is_what_the_check_says(cx: &mut TestAppContext) {
     let places = "\
 version = 1

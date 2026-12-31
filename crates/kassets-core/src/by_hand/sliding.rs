@@ -18,6 +18,7 @@ use glam::{DMat3, DMat4, DVec3, Mat4, Vec3};
 
 use super::Piece;
 use super::carrying::{LET, Load};
+use super::ground::Ground;
 use super::standing::{Placer, Puts};
 use super::writing::to_millimetre;
 use crate::Model;
@@ -245,6 +246,16 @@ impl Trees {
         })
     }
 
+    /// The ground of the model where `worlds` have all with these pieces.
+    pub(super) fn ground(&self, placer: &Placer, pieces: &[Piece], worlds: &Worlds) -> Ground {
+        let foot = |part: usize, world: Mat4| {
+            let placed = Placed::of(&self.model, part, world)?;
+            Some(-self.reach(&placed, DVec3::NEG_Y))
+        };
+        let there = (&worlds.all[..], &worlds.gone[..]);
+        Ground::under(&self.model, placer, pieces, there, &foot)
+    }
+
     /// The corners of a triangle of a mesh, by its rank.
     pub(super) fn corners(&self, mesh: usize, face: u32) -> [DVec3; 3] {
         let firsts = &self.meshes[mesh].firsts;
@@ -340,8 +351,8 @@ impl Trees {
 /// Where all the parts of a model are once some places are on it: see [`Trees::worlds`].
 pub struct Worlds {
     pub(super) all: Vec<Mat4>,
-    /// The height of the ground: it is drawn at the lowest point of the model as it was made and as it is
-    /// now.
+    /// The height where the ground is drawn: the lowest point of the model as it was made and as it is now.
+    /// A piece rests on [another one](Ground).
     pub(super) ground: f64,
     /// The parts that are not there any more, in their order.
     pub(super) gone: Vec<usize>,
@@ -522,7 +533,8 @@ impl Slide {
         let (piece, at) = placer.at(key, pieces)?;
         let back = placer.way_back(piece)?;
         let model = trees.model.clone();
-        let Worlds { all, ground, gone } = worlds;
+        let ground = trees.ground(placer, pieces, worlds).lowest;
+        let Worlds { all, gone, .. } = worlds;
 
         // Neither the piece nor what it holds or carries, nor what is gone, holds anything up.
         let mut is_other = vec![true; all.len()];
@@ -552,7 +564,7 @@ impl Slide {
             others,
             boxes,
             before: Vec::new(),
-            ground: *ground,
+            ground,
             shift: DVec3::ZERO,
             foot: middle.with_y(min.y),
             half: middle.y - min.y,

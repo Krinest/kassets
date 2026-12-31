@@ -11,12 +11,12 @@ use gpui_design_system::{Toast, toast};
 use gpui_kit::{
     Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString, Window,
 };
-use kassets_core::by_hand::carrying::{Load, Taken, around};
+use kassets_core::by_hand::carrying::{Load, Taken, around, over_nothing};
 use kassets_core::by_hand::lining::{Line, Near};
 use kassets_core::by_hand::sliding::{Slide, Trees, Under, Worlds};
 use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::{Gesture, to_millimetre, written_all};
-use kassets_core::by_hand::{ByHand, MOST_BYTES, Piece, Wrong, read};
+use kassets_core::by_hand::{ByHand, Does, MOST_BYTES, Piece, Wrong, read};
 use kassets_core::changes::PieceTried;
 use kassets_core::glam::Vec3;
 use kassets_core::solids::grouped;
@@ -74,6 +74,8 @@ pub struct Held {
     by: By,
     /// What goes with it. None when nothing does.
     load: Option<Load>,
+    /// What stays. None when all goes.
+    left: Option<Left>,
     /// It was taken with Ctrl: let go where it was taken, it is chosen with the others.
     is_alone: bool,
     /// It is one of several that are chosen.
@@ -174,6 +176,8 @@ pub struct Going {
     pieces: Arc<[Piece]>,
     /// None for a piece that goes alone.
     load: Option<Load>,
+    /// What stays. None when all goes.
+    left: Option<Left>,
     /// The text of the places then, and the one that the gesture led to.
     from: Arc<str>,
     to: Arc<str>,
@@ -249,15 +253,34 @@ fn not_taken(said: &ByHand, gestures: &[(String, Gesture)], from: &str) -> Optio
     Some(why.unwrap_or_else(or_else))
 }
 
-/// What stood on a piece that is not there any more, or on several, in the words of `ka place`.
-fn left_over(load: &Load, is_many: bool) -> Option<String> {
+/// What stands on a piece that goes without it, or on several.
+struct Left {
+    keys: Vec<String>,
+    /// Whether there was too much to look at to know it.
+    is_cut: bool,
+    is_many: bool,
+}
+
+impl Left {
+    fn of(load: &Load, is_many: bool) -> Self {
+        Self {
+            keys: load.keys().map(str::to_owned).collect(),
+            is_cut: load.is_cut(),
+            is_many,
+        }
+    }
+}
+
+/// What stood on a piece that went without it, or on several, and hangs now, in the words of `ka place`. None when
+/// there was too much to look at.
+fn left_over(hanging: Option<&[String]>, is_many: bool) -> Option<String> {
     let it = if is_many { "them" } else { "it" };
-    if load.is_cut() {
+    let Some(hanging) = hanging else {
         return Some(format!(
             "there is too much to look at to know what stood on {it}, and may now hang over nothing"
         ));
-    }
-    let names: Vec<SharedString> = load.keys().map(last_step).collect();
+    };
+    let names: Vec<SharedString> = hanging.iter().map(|key| last_step(key)).collect();
     Some(match &names[..] {
         [] => return None,
         [one] => format!("{one} stood on {it}, and now hangs over nothing"),
@@ -379,7 +402,14 @@ impl ModelView {
         let worlds = self.worlds_with(trees, placer, &before)?;
         let said = (&before[..], &worlds);
         let taken = Taken { key: &key, others };
-        let goes = |load: Load| if is_alone { load.alone() } else { Some(load) };
+        let mut left = None;
+        let mut goes = |load: Load| {
+            if !is_alone {
+                return Some(load);
+            }
+            left = Some(Left::of(&load, !others.is_empty()));
+            load.alone()
+        };
         let (by, load) = if is_ring {
             let back = placer.way_back(part)?;
             let ring = By::Ring {
@@ -405,6 +435,7 @@ impl ModelView {
             is_free: false,
             by,
             load,
+            left,
             is_alone,
             is_of_several: false,
             count: others.len() + 1,
@@ -452,6 +483,7 @@ impl ModelView {
             is_free: false,
             by: By::Itself(Box::new(Sliding { slide, near })),
             load: None,
+            left: None,
             is_alone: false,
             is_of_several: false,
             count: 1,
@@ -577,8 +609,10 @@ impl ModelView {
                 let piece = (part, &*held.key);
                 let mut done = gestures(&placer, piece, ways, &held.before, held.load.as_ref());
                 done.retain(|(key, _)| placer.at(key, &held.before).is_some());
-                if !done.is_empty() {
-                    self.write_gestures(&done, None, false, cx);
+                if !done.is_empty()
+                    && let Some(text) = self.write_gestures(&done, None, false, cx)
+                {
+                    self.say_hanging(held.left.as_ref(), &text, cx);
                 }
             }
             None if held.now != held.start => {
@@ -940,13 +974,12 @@ impl ModelView {
             return Some(going);
         }
         let goes_alone = is_alone && others.is_empty();
-        let load = match goes_alone {
-            true => None,
-            false => self.load_of(Taken {
-                key,
-                others: &others,
-            }),
-        };
+        let load = self.load_of(Taken {
+            key,
+            others: &others,
+        });
+        let left = load.as_ref().filter(|_| is_alone);
+        let left = left.map(|load| Left::of(load, !others.is_empty()));
         let load = load.and_then(|load| if is_alone { load.alone() } else { Some(load) });
         let start = self.by_hand.there.clone().and_then(|pieces| {
             let placer = self.placer()?;
@@ -971,6 +1004,7 @@ impl ModelView {
             start,
             pieces,
             load,
+            left,
             to: from.clone(),
             from,
         })
@@ -980,6 +1014,34 @@ impl ModelView {
     fn say_left(&mut self, load: Option<&Load>, is_many: bool, cx: &mut Context<Self>) {
         let stays = self.why_stays();
         self.say_these([too_much(load, is_many), stays], None, cx);
+    }
+
+    /// Says which of what stayed hangs, once the pieces went where this text of the places has them.
+    fn say_hanging(&mut self, left: Option<&Left>, text: &Arc<str>, cx: &mut Context<Self>) {
+        let left = left.filter(|left| left.is_cut || !left.keys.is_empty());
+        let Some((left, pieces)) = left.zip(self.pieces_said(text, 0)) else {
+            return;
+        };
+        let hanging = self.said_hanging(left, &pieces);
+        let stays = self.why_stays();
+        // A key that is held may bring the piece back under them.
+        self.by_hand.told.hush();
+        self.say_these([hanging, stays], None, cx);
+    }
+
+    /// What is said of those that stayed, where these pieces are. None when none of them hangs, and while nobody
+    /// can know it.
+    fn said_hanging(&mut self, left: &Left, pieces: &[Piece]) -> Option<String> {
+        if left.is_cut {
+            return left_over(None, left.is_many);
+        }
+        if left.keys.is_empty() {
+            return None;
+        }
+        let (trees, placer) = (self.trees()?, self.placer()?);
+        let worlds = self.worlds_with(&trees, &placer, pieces)?;
+        let hanging = over_nothing(&trees, &placer, (pieces, &worlds), &left.keys);
+        left_over(hanging.as_deref(), left.is_many)
     }
 
     /// What goes with what is taken now. None while the trees are made, or while the script runs for its places.
@@ -1026,6 +1088,7 @@ impl ModelView {
         let ways = (going.start, (at, turn));
         let done = gestures(&placer, (part, key), ways, &going.pieces, load);
         if let Some(to) = self.write_gestures(&done, Some(&going.from), goes_on, cx) {
+            self.say_hanging(going.left.as_ref(), &to, cx);
             going.to = to;
             self.by_hand.going = Some(going);
         }
@@ -1066,29 +1129,34 @@ impl ModelView {
         stays: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let moved = gestures.iter();
-        let moved = moved
-            .filter(|(key, it)| matches!(it, Gesture::TakesAway { .. }) || self.would_leave(key));
-        let moved: Vec<String> = moved.map(|(key, _)| key.clone()).collect();
-        let left = moved.split_first().and_then(|(key, others)| {
-            let load = self.load_of(Taken { key, others })?;
-            left_over(&load, !others.is_empty())
-        });
+        let left = self.left_by(gestures);
         self.write_gestures(gestures, None, false, cx);
         self.say_these([left, stays], None, cx);
     }
 
-    /// Whether a piece would leave its place if nothing was said of it any more. One that a hand put down
-    /// would.
-    fn would_leave(&mut self, key: &str) -> bool {
-        let (Some(placer), Some(there)) = (self.placer(), self.by_hand.there.clone()) else {
-            return false;
-        };
-        let now = placer.at(key, &there);
-        now.is_some_and(|(part, at)| {
-            let given = placer.before(part).filter(|before| !before.is_added);
-            given.is_none_or(|before| to_millimetre(before.place.at()) != to_millimetre(at))
-        })
+    /// What hangs once these pieces are taken away, or given back to their script.
+    fn left_by(&mut self, gestures: &[(String, Gesture)]) -> Option<String> {
+        let (placer, there) = (self.placer()?, self.by_hand.there.clone()?);
+        // Nothing stands on one that is not in the model, and it only comes back with a run.
+        let gone = gestures.iter();
+        let gone = gone.filter(|(key, _)| placer.at(key, &there).is_some());
+        let gone: Vec<&(String, Gesture)> = gone.collect();
+        let keys: Vec<String> = gone.iter().map(|(key, _)| key.clone()).collect();
+        let (key, others) = keys.split_first()?;
+        let load = self.load_of(Taken { key, others })?;
+        let mut after: Vec<Piece> = there.to_vec();
+        after.retain(|it| !keys.contains(&it.key));
+        for (key, gesture) in gone {
+            if let Gesture::TakesAway { was } = gesture {
+                after.push(Piece {
+                    line: 0,
+                    key: key.clone(),
+                    does: Does::TakesAway { was: *was },
+                    meant: Arc::default(),
+                });
+            }
+        }
+        self.said_hanging(&Left::of(&load, !others.is_empty()), &after)
     }
 
     /// The file of the places, and the text that stands for it. None while it is not read, which is said.

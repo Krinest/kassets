@@ -725,10 +725,18 @@ yard.placed.toml: {more} goes with it, to 4.2, 2.4, 1
 #[test]
 fn alone_leaves_what_stands_on_it() {
     let project = project();
-    pile(&project);
+    let more = pile(&project);
     let gesture = ["yard/crate_2", "--at", "4,0,1.5", "--alone"];
     let said = done(&project, &gesture);
-    assert_eq!(said, "yard.placed.toml: yard/crate_2 moved 1500 mm\n");
+    let expected = format!(
+        "\
+yard.placed.toml: yard/crate_2 moved 1500 mm
+yard.placed.toml: yard/crate_3 stood on it, and now hangs over nothing
+yard.placed.toml: yard/crate_4 stood on it, and now hangs over nothing
+yard.placed.toml: {more} stood on it, and now hangs over nothing
+"
+    );
+    assert_eq!(said, expected);
     assert_pivots(
         &project,
         &[
@@ -1869,6 +1877,48 @@ yard.placed.toml: yard/plank stood on them, and now hangs over nothing
     let said: Value = serde_json::from_str(&said).unwrap();
     let pile = json!(["yard/crate_3", "yard/crate_4", more]);
     assert_eq!(said["over_nothing"], pile);
+}
+
+#[test]
+fn what_still_rests_on_a_piece_that_went_is_not_said() {
+    let project = project();
+    done(&project, &["yard/crate_2", "--by", "0.4,0,0"]);
+    done(&project, &["yard/crate_3", "--at", "4.4,0.8,0"]);
+    let said = done(&project, &["yard/crate_2", "--as-script"]);
+    let home = "yard.placed.toml: yard/crate_2 is where yard.kasset puts it\n";
+    assert_eq!(said, home);
+    assert_eq!(warned(&project), NONE);
+
+    // Nor when it goes alone, until it is out from under it: the check says it then too.
+    let said = done(&project, &["yard/crate_2", "--by", "0,0,0.4", "--alone"]);
+    assert_eq!(said, "yard.placed.toml: yard/crate_2 moved 400 mm\n");
+    let gesture = ["yard/crate_2", "--by", "0,0,1.6", "--alone", "--json"];
+    let said: Value = serde_json::from_str(&done(&project, &gesture)).unwrap();
+    assert_eq!(said["over_nothing"], json!(["yard/crate_3"]));
+    let warned = warned(&project);
+    let what = "crate_3 touches nothing: 800 mm over \"yard/slab\"";
+    assert!(
+        warned.len() == 1 && warned[0].starts_with(what),
+        "{warned:?}"
+    );
+}
+
+#[test]
+fn what_still_rests_on_several_that_went_is_not_said() {
+    let project = project();
+    write(&project, "yard.kasset", BRIDGE);
+    write(&project, "plank.kasset", PLANK);
+    let gesture = |more: &[&str]| {
+        let asked = [&["yard/left", "yard/right"][..], more].concat();
+        done(&project, &asked)
+    };
+    let hangs = "yard.placed.toml: yard/plank stood on them, and now hangs over nothing\n";
+    for more in [&["--by", "0,0,0.1", "--alone"][..], &["--as-script"]] {
+        let said = gesture(more);
+        assert!(!said.contains("stood on them"), "{more:?}: {said}");
+    }
+    let said = gesture(&["--by", "0,0,1", "--alone"]);
+    assert!(said.contains(hangs), "{said}");
 }
 
 #[test]

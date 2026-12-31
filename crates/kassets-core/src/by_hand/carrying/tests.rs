@@ -308,6 +308,38 @@ fn a_load_that_takes_too_long_to_find_says_so() {
 }
 
 #[test]
+fn only_what_nothing_holds_up_hangs() {
+    let mut yard = yard();
+    put(&mut yard, "low", [0.0, 0.0, 0.0]);
+    put(&mut yard, "high", [0.0, 1.0, 0.0]);
+    put(&mut yard, "higher", [0.2, 2.0, 0.0]);
+    let keys = ["yard/high", "yard/higher"].map(str::to_owned);
+    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let placer = yard.placer();
+    let hanging = |does: Does| {
+        let pieces = [Piece {
+            line: 1,
+            key: "yard/low".to_owned(),
+            does,
+            meant: Arc::default(),
+        }];
+        let worlds = trees.worlds(&placer.put(&pieces).unwrap()).unwrap();
+        over_nothing(&trees, &placer, (&pieces, &worlds), &keys).expect("little to look at")
+    };
+    let moved = |at: [f64; 3]| {
+        hanging(Does::Moves(Moved {
+            at: Some(at),
+            ..Moved::default()
+        }))
+    };
+    // Under a part of it, then beside it, and lower than it.
+    assert!(moved([0.8, 0.0, 0.0]).is_empty());
+    assert_eq!(moved([2.0, 0.0, 0.0]), keys);
+    assert_eq!(moved([0.0, -0.1, 0.0]), keys);
+    assert_eq!(hanging(Does::TakesAway { was: None }), keys);
+}
+
+#[test]
 fn what_is_in_another_group_goes_the_same_way() {
     let group = at([1.0, 0.0, -0.5]).turned(Axis::Y, 37.0).unwrap();
     for group in [group, group.mirrored(Axis::X)] {

@@ -532,6 +532,8 @@ fn ctrl_and_an_arrow_move_a_piece_alone(cx: &mut TestAppContext) {
         let [x, _, z] = all[0].1;
         assert!((x.hypot(z) - far).abs() < 1e-9, "{text}");
         assert_there(&bench, "middle", Vec3::Y * 0.8);
+        // It still rests on it.
+        assert_eq!(told(&bench), "");
         bench.press("ctrl-z");
     }
     // Held with the pile, then alone: the pile stays where the first one left it.

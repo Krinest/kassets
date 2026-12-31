@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use kassets_core::by_hand::ground::Ground;
 use kassets_core::by_hand::standing::{self, Puts, Stand, put_by_hand};
 use kassets_core::engine::{Moves, Moving};
 use kassets_core::facts::Facts;
@@ -162,7 +163,8 @@ fn said_with(model: Model, by_hand: &[&str], moved: &[Moved]) -> Vec<(FindingKin
     });
     let put: Vec<Put> = put.collect();
     let start = Instant::now();
-    let findings = meets::of(&reading.model, &facts, &put, None, moved);
+    let ground = Ground::default();
+    let findings = meets::of(&reading.model, &facts, &put, None, ground, moved);
     eprintln!("{} pieces judged in {:?}", put.len(), start.elapsed());
     findings.into_iter().map(|it| (it.kind, it.what)).collect()
 }
@@ -200,13 +202,13 @@ fn a_round_piece_goes_through_whatever_the_size_of_its_triangles() {
 
 #[test]
 fn how_deep_a_turned_piece_is_follows_the_wall() {
-    let turned = at(0.0, 0.0, 0.25) * Mat4::from_rotation_y(FRAC_PI_4);
+    let turned = at(0.0, 0.0, 0.2633) * Mat4::from_rotation_y(FRAC_PI_4);
     let parts = vec![
         ("wall", vec![wall()], Mat4::IDENTITY),
         ("crate", vec![around(0.25)], turned),
     ];
     // The half of its diagonal is 353.6 mm.
-    let expected = through("crate goes through \"wall\" by 104 mm");
+    let expected = through("crate goes through \"wall\" by 90 mm");
     assert_eq!(said(model(parts), &["crate"]), expected);
 }
 
@@ -604,7 +606,12 @@ fn a_model_looked_at_again_is_said_as_the_first_time() {
     let mut looked = Looked::new(&reading.model);
     let mut look = |puts: &Puts, is_wanted: bool| {
         let wanted = Arc::new(AtomicBool::new(is_wanted));
-        let found = looked.look((puts, None), (&facts, &put[..]), &[], &wanted)?;
+        let found = looked.look(
+            (puts, None, Ground::default()),
+            (&facts, &put[..]),
+            &[],
+            &wanted,
+        )?;
         let found = found.into_iter().map(|it| (it.kind, it.what));
         Some(found.collect::<Vec<_>>())
     };
@@ -840,11 +847,12 @@ fn what_is_meant_for_nothing_is_left_to_the_check() {
         meant: &meant,
         is_added: false,
     }];
-    let checked = meets::of(&reading.model, &facts, &put, None, &[]);
+    let ground = Ground::default();
+    let checked = meets::of(&reading.model, &facts, &put, None, ground, &[]);
     assert_eq!(checked.len(), 1, "{checked:?}");
     let mut looked = Looked::new(&reading.model);
     let wanted = Arc::new(AtomicBool::new(true));
     let puts = Puts::default();
-    let found = looked.look((&puts, None), (&facts, &put[..]), &[], &wanted);
+    let found = looked.look((&puts, None, ground), (&facts, &put[..]), &[], &wanted);
     assert!(found.unwrap().is_empty());
 }

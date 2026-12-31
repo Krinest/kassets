@@ -17,8 +17,8 @@ the script puts each. Say which one you take for "the second".
 `ka place meeting_place.kasset meeting_place/bench_3 --by 0.4,0,0` moves one, and adds to the script the line that asks for
 the text. It changes the table of that piece, and leaves what a hand did to the others.
 
-- What stands on the piece, or is sunk in it as a plant in its pot, goes with it, and is said: `--alone` leaves it. So of a
-  pile, move only the lowest one.
+- What stands on the piece, or is sunk in it as a plant in its pot, goes with it, and is said: `--alone` leaves it, and
+  says what then hangs over nothing. So of a pile, move only the lowest one.
 - `--turn` counts from what the script says, not from the last turn.
 - Several go as one, with what stands on any of them:
   `ka place meeting_place.kasset meeting_place/bench_2 meeting_place/bench_3 --turn 30 --try`. The last one named leads:
@@ -46,7 +46,7 @@ It judges only the pieces that a hand put: what the script itself puts in front 
 | What is said | What to do |
 |---|---|
 | It goes through a thing, or is in the way of it | Move it. When it is right, run the command that ends the warning: `ka place` on the piece with `--meant` and the path that is said. `--not-meant` takes it back |
-| It touches nothing | Lower it, or `--meant air` |
+| It touches nothing | `over` something or the ground: lower it by that much. `beside` something: move it by the lengths that are said. Or `--meant air` |
 | It does not follow a movement any more | `--as-script` gives it back to the script, or `--meant` and the name of the movement |
 | A fixing is left out, as a hand moved a piece | Run the command that it says, or move the piece in the script. A build is made without it |
 | The script moved it since | Look. `--as-script` follows the script, `--at` puts it again. When it says that it may be another piece, do the same gesture again if it is right; else `--as-script`, which takes the settings that were kept too |
