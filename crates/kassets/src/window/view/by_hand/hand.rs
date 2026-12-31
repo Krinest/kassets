@@ -58,6 +58,10 @@ pub struct Held {
     key: String,
     /// Where it was taken, in the window. It is only chosen until the pointer is far enough.
     from: Point<Pixels>,
+    /// Where the pointer was last, and the line of sight that it was brought by: under a camera that moves,
+    /// the same pointer is on another one.
+    at: Point<Pixels>,
+    line: Option<(Vec3, Vec3)>,
     pub(super) is_far: bool,
     /// It is one more, which follows the pointer without a button until a click puts it down.
     pub(super) is_new: bool,
@@ -371,6 +375,8 @@ impl ModelView {
         Some(Held {
             key,
             from,
+            at: from,
+            line: None,
             is_far: false,
             is_new: false,
             read: self.shown.as_ref()?.read_id(),
@@ -416,6 +422,8 @@ impl ModelView {
         Some(Held {
             key: key.to_owned(),
             from: Point::default(),
+            at: Point::default(),
+            line: None,
             is_far: true,
             is_new: true,
             read: shown.read_id(),
@@ -439,11 +447,14 @@ impl ModelView {
         event: &MouseMoveEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.is_new_held() {
-            // A button that is held is for the camera.
-            let is_led = event.pressed_button.is_none();
-            let is_led = is_led && self.hand.picture.contains(&event.position);
-            return is_led && self.lead_piece(event.position, event.modifiers.alt);
+        let is_in_picture = self.hand.picture.contains(&event.position);
+        if let Some(held) = self.by_hand.held.as_mut().filter(|held| held.is_new) {
+            if is_in_picture && event.pressed_button.is_some() {
+                // A button that is held is for the camera: the piece comes once it is released.
+                held.at = event.position;
+                return false;
+            }
+            return is_in_picture && self.lead_piece(event.position, event.modifiers.alt);
         }
         if event.pressed_button != Some(MouseButton::Left) {
             // It was released where the window could not know.
@@ -464,13 +475,29 @@ impl ModelView {
         let Some(held) = &mut self.by_hand.held else {
             return false;
         };
-        held.is_free = is_free;
+        (held.is_free, held.at) = (is_free, at);
         let moved = at - held.from;
         held.is_far |= f32::from(moved.x).hypot(f32::from(moved.y)) >= STILL;
         if let Some(line) = line.filter(|_| held.is_far) {
+            held.line = Some(line);
             held.follow(line, within);
         }
         true
+    }
+
+    /// The camera of this image is found: when it moved, the piece that is held goes where the pointer is
+    /// now, though that did not move. Whether it did.
+    pub(in crate::window::view) fn follow_camera(&mut self) -> bool {
+        let Some(held) = self.by_hand.held.as_ref().filter(|held| held.is_far) else {
+            return false;
+        };
+        // The hand has the camera, and the piece comes after.
+        if held.is_new && self.hand.is_holding() {
+            return false;
+        }
+        let (at, is_free, before) = (held.at, held.is_free, held.line);
+        let line = self.line_under(at);
+        line.is_some() && line != before && self.lead_piece(at, is_free)
     }
 
     fn is_new_held(&self) -> bool {
@@ -636,7 +663,8 @@ impl ModelView {
         if *self.parts.chosen() != [row] {
             self.parts.choose(row, How::Alone);
             self.parts.reveal();
-            self.chose_by_hand(cx);
+            // It is under the pointer, and the picture does not slide from there.
+            self.chose_in_sight(cx);
         }
     }
 

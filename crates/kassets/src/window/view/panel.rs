@@ -278,13 +278,19 @@ impl ModelView {
         }
     }
 
-    /// The choice changed.
+    /// The choice changed: a model that the hand put under the panel comes out of it.
     pub(super) fn chose(&mut self, cx: &mut Context<Self>) {
         self.fixings.let_go();
         if self.parts.on().is_some() {
+            self.pose.look_again(moment(cx));
+        }
+        self.show_choice(cx);
+    }
+
+    fn show_choice(&mut self, cx: &mut Context<Self>) {
+        if self.parts.on().is_some() {
             self.outlined.0 = self.parts.pieces();
             self.changing.is_judged = false;
-            self.pose.look_again(moment(cx));
         }
         self.stack_of_another();
         self.textures_of_another(cx);
@@ -293,8 +299,16 @@ impl ModelView {
 
     /// The same, from the picture or the list: the text follows when it is there.
     pub(super) fn chose_by_hand(&mut self, cx: &mut Context<Self>) {
+        if self.parts.on().is_some() {
+            self.pose.look_again(moment(cx));
+        }
+        self.chose_in_sight(cx);
+    }
+
+    /// The same, for what is seen where it is: the picture stays there.
+    pub(super) fn chose_in_sight(&mut self, cx: &mut Context<Self>) {
         self.knowing.let_go();
-        self.chose(cx);
+        self.show_choice(cx);
         if self.has_panel() && self.is_script_side() {
             self.goes_to_part();
         }

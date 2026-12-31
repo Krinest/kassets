@@ -1434,6 +1434,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
   where its script puts it too. One that is taken away loses them.
 - **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
   of another crate. Nobody has to think of a height. Seen from under 10° over the ground, a piece moves across only.
+- **A piece that is held stays under the pointer when the camera moves**: by the wheel, by a view, or as the panel comes or
+  goes. One that follows the pointer without a button waits while a button moves the camera, and comes once it is
+  released.
 - **What stands on a piece goes with it**, two crates on a third, when it is dragged, turned, pushed by a key or by a
   number: all of it is one step. It is found by contact as the gesture starts, and each piece gets its own place in the
   text. `Take away`, `As the script says` and `Repeat` are for what is chosen alone, and the picture says what is left

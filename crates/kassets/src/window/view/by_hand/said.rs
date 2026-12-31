@@ -971,6 +971,7 @@ impl ModelView {
                 false => ("See it", "Play the movement up to there"),
             };
             Button::secondary("met-see", name)
+                .track_focus(&self.by_hand.stops[0])
                 .tooltip(what)
                 .disabled(!is_there)
                 .on_click(cx.listener(|view, event: &ClickEvent, _, cx| {
@@ -982,6 +983,7 @@ impl ModelView {
         });
         let right = line.right.is_some().then(|| {
             Button::secondary("met-right", line.is_right.clone())
+                .track_focus(&self.by_hand.stops[1])
                 .tooltip("It is not said again. Ctrl Z takes it back")
                 .disabled(!is_there)
                 .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
