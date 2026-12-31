@@ -319,9 +319,10 @@ pub fn gone_in(variant: &str, gone: variants::Gone) -> Finding {
 /// What the model takes on a card: in its one picture when it is laid, as its export holds it.
 fn on_card(script: &Script, made: &Made, picture: Option<&Picture>) -> Memory {
     let model = &made.reading.model;
+    let (folder, limits) = (script.folder(), Limits::default());
     match picture.and_then(|picture| picture.layout.as_ref().ok()) {
-        Some(laid) => memory_in_picture(model, (laid.width, laid.height)),
-        None => memory(script.folder(), model, &Limits::default()),
+        Some(laid) => memory_in_picture(folder, model, (laid.width, laid.height), &limits),
+        None => memory(folder, model, &limits),
     }
 }
 

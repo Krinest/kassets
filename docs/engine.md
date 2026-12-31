@@ -150,8 +150,9 @@ place of the occurrence.
   `~mirrored`. What it places is in a mirror too, or no more when it was already in one. A model whose script gives its
   own root in a mirror has its key as it gives it, and the end once it is placed in one more.
 - **When nothing tells the two apart, there is one**, without that end: each face is its own mirror, or that of another
-  one, each part in it is on the middle, and no picture is worn, as a picture has a left and a right. A model with
-  movements has always two.
+  one, each part in it is on the middle, and no picture is worn, as a picture has a left and a right. One that the
+  engine gives to [a sign](scripts.md#a-sign-with-a-material-of-its-own) counts too. A model with movements has always
+  two.
 
 ## The names of the files
 
@@ -235,7 +236,7 @@ It passes over a field that it does not know: one that is added does not make an
       "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] },
     { "id": "slab", "parent": "", "name": "slab", "label": null, "kind": "part",
       "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
-      "mesh": { "node": "yard/slab", "materials": ["oak"] } },
+      "mesh": { "node": "yard/slab", "materials": ["oak"], "bounds": [-4, 0, -2, 4, 0.2, 2] } },
     { "id": "lamp_left", "parent": "", "name": "lamp_west", "label": "By the door", "kind": "occurrence",
       "output": "parts/lamp", "position": [-4, 0.2, 0], "rotation": [0, 1, 0, 0], "scale": [1, 1, 1] }
   ],
@@ -254,7 +255,7 @@ It passes over a field that it does not know: one that is added does not make an
 | `nodes[].fbx_name` | The name of its node in the FBX, only there when it is not `name`: `leaf#2` for the second of two parts `leaf` under one holder. A clip moves the nodes of the FBX, so an object that it moves is to have this name |
 | `nodes[].kind` | `part`, `point`, `volume` or `occurrence`. The root is a `part` |
 | `nodes[].position`, `rotation`, `scale` | Its place in the node that holds it, the same as in the FBX |
-| `nodes[].mesh` | Of a part that draws, and of a volume that is not a box: `node`, the path of its node in the FBX, and `materials`, in the order of that file. A volume has none |
+| `nodes[].mesh` | Of a part that draws, and of a volume that is not a box: `node`, the path of its node in the FBX, `materials`, in the order of that file, and `bounds`, the box around the mesh in the space of the node, `x`, `y`, `z` of its least corner then of its greatest one. A volume has no material |
 | `nodes[].box` | Of a volume that is a box: its three sides, around the place of the node. It has no mesh in the FBX |
 | `nodes[].role` | Of a point and of a volume: the word that its script gives with `role`, or `null`. Kassets reads no meaning in it |
 | `nodes[].output` | Of an occurrence: the `id` of what is placed there |

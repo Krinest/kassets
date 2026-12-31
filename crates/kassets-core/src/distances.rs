@@ -236,7 +236,7 @@ impl Distances {
         let islands: Vec<Vec<Island>> = models
             .iter()
             // Each face has its place for its distances, a sign as the rest, in metres.
-            .map(|model| layout::islands(model, asked, &layout::Signs::new()))
+            .map(|model| layout::islands_of_all(model, asked, &layout::Signs::new()))
             .collect();
         // What is painted is counted before.
         let mut count = 0_u64;
@@ -264,7 +264,8 @@ impl Distances {
             let mut pieces = vec![Vec::new(); model.meshes.len()];
             for island in islands {
                 let surface = &model.meshes[island.mesh].surfaces[island.surface];
-                let cut = cut(surface, island, by_metre, &mut found.looks)?;
+                let metres = model.metres(surface);
+                let cut = cut(surface, metres, island, by_metre, &mut found.looks)?;
                 pieces[island.mesh].extend(cut);
             }
             layings.push(paint_setting(
@@ -300,13 +301,14 @@ impl Distances {
                     .collect();
                 for (piece, content, occurrence) in &laying.pieces {
                     let surface = &surfaces[piece.surface];
+                    let metres = model.metres(surface);
                     let [x, y] = at(*content, *occurrence).at.map(f64::from);
                     let moved = DVec2::new(x, y) - as_texels(piece.start);
                     for &t in &piece.triangles {
                         let triangle = surface.triangles[t as usize];
                         let spot = |corner: u32| {
-                            let metres = surface.uv_sets[0][corner as usize].as_dvec2();
-                            ((metres * by_metre + moved) / size).as_vec2()
+                            let spot = metres[corner as usize].as_dvec2();
+                            ((spot * by_metre + moved) / size).as_vec2()
                         };
                         corners[piece.surface][t as usize] = Some(triangle.map(spot));
                     }
@@ -360,7 +362,8 @@ fn paint_setting(
                 world: part.world,
                 reach,
             };
-            let bytes = paint(surface, piece, by_metre, &ink, &mut found.looks)?;
+            let metres = model.metres(surface);
+            let bytes = paint(surface, metres, piece, by_metre, &ink, &mut found.looks)?;
             let content = (Reverse(piece.size[1]), Reverse(piece.size[0]), bytes);
             let next = found.contents.len();
             let rank = *found.contents.entry(content).or_insert(next);
@@ -442,11 +445,10 @@ fn as_texels(at: [i64; 2]) -> DVec2 {
     DVec2::new(at[0] as f64, at[1] as f64)
 }
 
-/// The corners of a triangle in texels of a rectangle that starts at `start`.
-fn local(surface: &Surface, triangle: u32, start: [i64; 2], by_metre: f64) -> [DVec2; 3] {
+/// The corners of a triangle in texels of a rectangle that starts at `start`, from their `metres`.
+fn local(corners: [u32; 3], metres: &[Vec2], start: [i64; 2], by_metre: f64) -> [DVec2; 3] {
     let start = as_texels(start);
-    let corners = surface.triangles[triangle as usize];
-    corners.map(|corner| surface.uv_sets[0][corner as usize].as_dvec2() * by_metre - start)
+    corners.map(|corner| metres[corner as usize].as_dvec2() * by_metre - start)
 }
 
 /// The texels of a rectangle of `size` whose middle is on a triangle, its sides included: each with
@@ -498,6 +500,7 @@ fn middles(
 /// [`TRIED`] times at most for each triangle on it.
 fn cut(
     surface: &Surface,
+    metres: &[Vec2],
     island: &Island,
     by_metre: f64,
     looks: &mut u64,
@@ -509,7 +512,8 @@ fn cut(
     let mut owners: Vec<(Vec<u32>, Vec<u8>)> = Vec::new();
     let mut done: Vec<Vec<u32>> = Vec::new();
     for &t in &island.triangles {
-        let texels = middles(local(surface, t, start, by_metre), size, looks)?;
+        let corners = local(surface.triangles[t as usize], metres, start, by_metre);
+        let texels = middles(corners, size, looks)?;
         let fits = |grid: &[u8]| {
             let is_free = |&(at, on, _): &(usize, bool, [f64; 3])| {
                 grid[at] == free || (grid[at] == on_sides && on)
@@ -539,13 +543,12 @@ fn cut(
     done.extend(owners.into_iter().map(|(triangles, _)| triangles));
     // In the order of their first triangles, which is that of the island.
     done.sort_by_key(|triangles| triangles.first().copied());
-    let spots = &surface.uv_sets[0];
     let mut pieces = Vec::with_capacity(done.len());
     for triangles in done {
         let (mut low, mut high) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
         for &t in &triangles {
             for corner in surface.triangles[t as usize] {
-                let spot = spots[corner as usize];
+                let spot = metres[corner as usize];
                 (low, high) = (low.min(spot), high.max(spot));
             }
         }
@@ -585,6 +588,7 @@ impl Ink<'_> {
 /// has the distances there, the first triangle of the piece first.
 fn paint(
     surface: &Surface,
+    metres: &[Vec2],
     piece: &Piece,
     by_metre: f64,
     ink: &Ink,
@@ -597,8 +601,9 @@ fn paint(
         return Ok(bytes);
     };
     for &t in &piece.triangles {
-        let corners = local(surface, t, piece.start, by_metre);
-        let places = surface.triangles[t as usize].map(|corner| {
+        let triangle = surface.triangles[t as usize];
+        let corners = local(triangle, metres, piece.start, by_metre);
+        let places = triangle.map(|corner| {
             ink.world
                 .transform_point3(surface.positions[corner as usize])
         });

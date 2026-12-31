@@ -472,6 +472,7 @@ impl Reader<'_> {
                 emissive: Vec3::from_array(emissive) * strength,
                 emissive_map: self.map(&material.emissive_texture, Channel::Rgb, &place)?,
                 double_sided: material.double_sided,
+                is_apart: false,
             });
         }
         Ok((materials, bare))
