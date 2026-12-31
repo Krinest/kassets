@@ -40,7 +40,7 @@ const TRIALS: u32 = 8;
 /// Under this, in cubic metres, a bit is nothing: points that are one hold it.
 const NOTHING: f64 = 1e-15;
 /// Under this share of the mean volume of what the cells hold, a bit is too small to be a piece. It is far
-/// under the least cell of a box, which is over a half of it. The volume of a whole square of the grid is
+/// under the least cell of a box, which is about a half of it. The volume of a whole square of the grid is
 /// no measure: no bit of a thin pipe would be large enough.
 const SPLINTER: f64 = 0.05;
 /// Two faces of an envelope that meet at less than this angle, in degrees, are one: it is found with some
@@ -51,9 +51,9 @@ const ONE_FACE: f32 = 5.0;
 /// Another one gives other splinters, and by itself another [`Solid::broken_from`]. What is left to do by hand is
 /// the documents that say it, the tests that count splinters, and the sentence of `NotBroken::Splinters`, in
 /// `matters.rs`: the sixteenth that it says is `1 / (2 * LONG)`. Another rule than this number and the axis of the
-/// grain, in [`Pieces::shares`], is not read there: once splinters have shipped, the word that
-/// [`Solid::broken_from`] adds for them changes with it, as `"splinters 2"`. [`WAY`] is of lumps too, whose noted
-/// pieces would be lost: it goes up only for a rule that both share.
+/// grain, in [`Pieces::shares`], is not read there: the word that [`Solid::broken_from`] adds for them,
+/// `"splinters 2"`, changes with it. [`WAY`] is of lumps too, whose noted pieces would be lost: it goes up only for a
+/// rule that both share.
 const LONG: f64 = 8.0;
 /// The sides of a box that are shorter than its longest by less than this share of it are as long.
 const AS_LONG: f64 = 0.01;
@@ -95,10 +95,15 @@ impl Pieces {
     /// nearest and in how many squares a side is cut: all of it, but along the grain of splinters.
     fn shares(self, sides: DVec3) -> DVec3 {
         let mut shares = DVec3::ONE;
-        if self.into == Some(Form::Splinters) {
-            shares[grain_of(sides)] = 1.0 / LONG;
+        if let Some(grain) = self.grain(sides) {
+            shares[grain] = 1.0 / LONG;
         }
         shares
+    }
+
+    /// The axis of the grain in a box with these sides. None for lumps.
+    fn grain(self, sides: DVec3) -> Option<usize> {
+        (self.into == Some(Form::Splinters)).then(|| grain_of(sides))
     }
 
     /// In how many squares each side of a box is cut, 0 for one that is far shorter than a square.
@@ -320,7 +325,7 @@ impl Solid {
         // Nothing for lumps: what games noted of them stays.
         if into == Some(Form::Splinters) {
             let [low, high] = self.ends();
-            hash.update("splinters");
+            hash.update("splinters 2");
             hash.update([grain_of(high - low) as u8]);
             hash.update(LONG.to_le_bytes());
         }

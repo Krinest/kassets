@@ -49,7 +49,7 @@ Nothing here knows of a game, a damage or a strength.
    for one that touches nothing: it is a piece as it is.
 
 A cell is never a sliver, but what it has of the shape may be: a corner of it that comes out of a hole is a few
-millimetres. 1/20 is far under the least cell of a box, which has more than a half of the mean: no bit of a box is joined.
+millimetres. 1/20 is far under the least cell of a box, which has about a half of the mean: no bit of a box is joined.
 It is not a share of a whole square, as a cell has little of a thin pipe: all its bits would be too small.
 
 A piece that a bit went with may have a corner that goes in: its envelope holds both, and is a little more in its
@@ -68,6 +68,10 @@ distance that says which point is the nearest. Across it, a square is of the siz
 
 - **The grain is the longest side of the box of the shape as it was made**, before it was moved or turned. Sides that
   are shorter by less than a hundredth are as long: X is taken before Y, before Z.
+- **The ends are in no row**: each column of squares along the grain starts at another place, taken by chance from the
+  same number, over the length of one square. What is cut off at one end of the box is left to the square at the other
+  one: a column has as many squares as the others, and the two at its ends are a half to one and a half as long. Two
+  points that follow each other there are never nearer than three tenths of a square.
 - The ends are aslant by themselves: two points that follow each other are never quite in one line along the grain, and
   the plane between them leans the more for it.
 - Everything else holds: closed pieces, flat contacts, the same points on both sides, the limits below. In Rust, it is

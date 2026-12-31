@@ -110,8 +110,12 @@ others, by reading. A post that is made along Y and laid with `turn = 90` has it
 ## Wood
 
 **It is the cells of the lumps, along a grain that is counted 8 times shorter.** The squares are 8 times as long as they
-are wide, and so is the distance that tells which point is the nearest. Nothing else is new. Across the grain, a square
-is as today: a board that is thinner than its splinters has one in its thickness.
+are wide, and so is the distance that tells which point is the nearest. Across the grain, a square is as today: a board
+that is thinner than its splinters has one in its thickness.
+
+**Each column of squares along the grain starts at another place**, by chance, or all would end at about the same ones:
+a door of five boards showed clear bands across. A column still has as many squares as the others, its two ends on
+the box: [how](broken.md#in-splinters). So the counts are those of a grid, and one that is not broken across stays so.
 
 **The ends are aslant by themselves.** Two points that follow each other along the grain are never quite in one line, and
 the plane half way between them leans as much more as the grain is shorter. Over 20 numbers of chance, for the plank below
@@ -119,18 +123,18 @@ at 0.05 m:
 
 - a face between two splinters that follow each other is at 28 degrees from the grain in the middle case, where a saw
   cuts at 90. A splinter ends in a point or in a chisel;
-- where the plank opens across, the ends are 0.21 m apart along it in the middle case, and never under 0.10 m: the
-  points are at random in their squares, so no line goes straight across;
-- a splinter is 0.33 to 0.63 m long.
+- where the plank opens across, the ends are 0.33 m apart along it in the middle case, and never under 0.10 m: no line
+  goes straight across;
+- a splinter is 0.24 to 0.72 m long.
 
 What it takes, for a plank of 2 x 0.2 x 0.03 m:
 
 | `pieces` | `into` | Pieces | Contacts | Triangles |
 |---|---|---|---|---|
 | 0.05 | not said | 160 | 412 | 3,008 |
-| 0.05 | `"splinters"` | 20 | 43 to 47 | 336 to 368 |
-| 0.03 | `"splinters"` | 56 | 149 to 162 | 1,088 to 1,192 |
-| 0.02 | `"splinters"`, two in the thickness | 260 | 1,259 | 8,364 |
+| 0.05 | `"splinters"` | 20 | 43 to 46 | 336 to 360 |
+| 0.03 | `"splinters"` | 56 | 147 to 161 | 1,072 to 1,184 |
+| 0.02 | `"splinters"`, two in the thickness | 260 | 1,260 | 8,372 |
 | 0.2 | not said | 10 | 9 | 120 |
 | 0.2 | `"splinters"` | 1: [it is said](#what-is-refused-and-the-sentences) | | |
 
@@ -237,7 +241,7 @@ index and their versions do not change: they have never said the size of the pie
 
 | | |
 |---|---|
-| `kassets-core`: `solids/broken/cells.rs` | The heart of it. `Cells` counts its distances by a number for each axis, 1 or 1/8 along the grain: in `plane`, `around` and the squares of `Grid`. Multiplied by 1, a number is the same to the bit |
+| `kassets-core`: `solids/broken/cells.rs` | The heart of it. `Cells` counts its distances by a number for each axis, 1 or 1/8 along the grain: in `plane`, `around` and the squares of `Grid`. Multiplied by 1, a number is the same to the bit. `Cells::new` starts each column along the grain at another place, and `around` looks one square farther for it |
 | `solids/broken/mod.rs` | `way` and `lines` take the way across from `plane`, and no more from two points, which is right only where all axes count alike. `broken_from` adds `into`, the grain and how long a splinter is when `into` is said. `WAY` stays 2 |
 | A grain that is along no axis | The points are turned to it for the cells alone, and the shape stays where it is |
 | `solids/mod.rs` | `stays_whole`, by the same squares. The grain, in `Made`, beside where the pattern starts |
@@ -254,6 +258,7 @@ index and their versions do not change: they have never said the size of the pie
 | `a_matter_says_what_it_breaks_into` | The word, the errors, and two ways of one matter that differ by it alone |
 | `a_plank_breaks_along_its_grain` | Its pieces are longer along X than across, and closed; the whole volume is there |
 | `the_ends_of_splinters_are_not_in_one_plane` | Where a plank opens across, over several numbers of chance |
+| `the_ends_of_splinters_are_not_in_rows` | On a wide board, where they are in their squares: anywhere, and not at one place |
 | `a_turned_plank_has_the_same_splinters` | Turned by 37 degrees, then moved: the same pieces, at another place |
 | `the_longest_side_is_the_grain_and_a_tie_is_x` | A post made along Y; a square panel, and one a thousandth longer along Z |
 | `what_it_breaks_into_changes_what_it_was_made_from` | Lumps and splinters of one shape, size and number are two |

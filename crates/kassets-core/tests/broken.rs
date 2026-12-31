@@ -3,9 +3,10 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::f64::consts::TAU;
 use std::time::{Duration, Instant};
 
-use kassets_core::glam::{DVec3, Vec3};
+use kassets_core::glam::{DVec2, DVec3, Vec3};
 use kassets_core::model::Surface;
 use kassets_core::solids::{
     Axis, Broken, Budget, Contact, Detail, Form, Open, Outline, Piece, Pieces, Refusal, Solid,
@@ -902,7 +903,7 @@ fn the_ends_of_splinters_are_not_in_one_plane() {
             let ends = ends.map(|end| end.x);
             let around = (f32::INFINITY, f32::NEG_INFINITY);
             let (low, high) = ends.fold(around, |(low, high), x| (low.min(x), high.max(x)));
-            // 0.21 m in the middle case. In lumps as wide, it is 0.03 m.
+            // 0.33 m in the middle case. In lumps as wide, it is 0.03 m.
             assert!(high - low > 0.05, "{seed} {before}: {low} to {high}");
         }
         // Between two that follow each other: a saw, straight across, would give 1.
@@ -914,6 +915,31 @@ fn the_ends_of_splinters_are_not_in_one_plane() {
         lean.sort_by(f64::total_cmp);
         let middle = lean[lean.len() / 2];
         assert!(middle < 0.85, "{seed}: {middle}");
+    }
+}
+
+/// On a grid, a wide board would open along clear bands across it.
+#[test]
+fn the_ends_of_splinters_are_not_in_rows() {
+    // 38 columns of five splinters, each in a square 0.4 m long.
+    let board = board([2.0, 1.9, 0.03]);
+    for seed in 0..10 {
+        let Broken { pieces, contacts } = in_splinters(&board, 0.05, seed);
+        assert_eq!(pieces.len(), 190, "{seed}");
+        // Where each splinter ends and the next one of its column starts, as a way around a circle that a square goes
+        // round once: the mean way is of length 1 when all are at one place of their square, and near 0 when they are
+        // anywhere.
+        let (mut sum, mut count) = (DVec2::ZERO, 0.0);
+        for contact in &contacts {
+            let [one, other] = contact.pieces.map(|piece| piece / 5);
+            if one == other {
+                sum += DVec2::from_angle(TAU * contact.centre[0] / 0.4);
+                count += 1.0;
+            }
+        }
+        // 0.28 at the most, and 0.69 at the least when all the columns start together.
+        let together = sum.length() / count;
+        assert!(together < 0.5, "{seed}: {together}");
     }
 }
 
@@ -1034,7 +1060,7 @@ fn other_splinters_have_another_number() {
         .map(|it| format!("{it:02x}"))
         .collect();
     assert_eq!(
-        now, "45a5b22ab2bfc35bc1af7a0d38cf96a25872d4ecb978bca30ce7ceea0e84400b",
+        now, "PIN",
         "the splinters are others: unless LONG alone changed, the word that broken_from adds for them changes in \
          solids/broken/mod.rs, then this number is written"
     );
