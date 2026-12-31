@@ -62,8 +62,7 @@ kassets/build: 1 new, 1 changed, 2 the same, 1 not asked for any more
 ```
 
 - **It writes nothing**, nowhere. The scripts of what is always made are run, as a build does: the project is to be
-  [trusted](cli.md#trust). They run at once, as many as the machine has processors, and what is said of each comes in
-  their order.
+  [trusted](cli.md#trust). Four of them run at once, and what is said of each comes in their order.
 - **It is refused where the build would be**, with the same words and the same code: when [the folder](#where) holds
   something else than a build, or has a link in it.
 - **Each output has its reason**: `always`, or what places it, by its name to read.

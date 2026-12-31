@@ -357,14 +357,19 @@ struct How<'m> {
     stop: Stop,
 }
 
-/// The threads that make the pieces of a build at once: all those of the machine, for a command. A window
-/// keeps half of them for what is seen.
+/// The scripts that run at once for a command. Each holds its model while it is cut, as much as a build
+/// of it alone: a yard of ninety pieces takes about 180 MB, and twelve at once took 2 GB.
+const MOST_AT_ONCE: usize = 4;
+
+/// The threads that make the pieces of a build at once. A window keeps the others for what is seen, and
+/// keeps what was made besides.
 fn threads(is_window: bool) -> usize {
     let all = thread::available_parallelism().map_or(1, usize::from);
-    match is_window {
-        true => (all / 2).max(1),
-        false => all,
-    }
+    let most = match is_window {
+        true => MOST_AT_ONCE / 2,
+        false => MOST_AT_ONCE,
+    };
+    all.min(most)
 }
 
 /// The stack of each, as that of a main thread, where a command runs the same scripts.
