@@ -512,7 +512,10 @@ impl Made {
                 ran += usize::from(is_run);
                 let given = wanted::from_here(&place.root().join(model));
                 let kept = making.put(&given, done)?;
-                now.push(((model.to_string(), variant.map(str::to_owned)), kept));
+                // A command keeps nothing: what was added is let go at once.
+                if memory.is_some() {
+                    now.push(((model.to_string(), variant.map(str::to_owned)), kept));
+                }
             }
             if let Some((memory, rules)) = memory.filter(|_| !how.stop.is_asked()) {
                 let mut memory = memory.lock().unwrap_or_else(PoisonError::into_inner);

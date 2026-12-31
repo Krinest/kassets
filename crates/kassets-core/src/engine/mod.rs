@@ -868,7 +868,13 @@ impl<'a> Building<'a> {
         pictures: Vec<Picture>,
         place: String,
     ) -> Result<(), EngineError> {
-        let pictures: Vec<Arc<Picture>> = pictures.into_iter().map(Arc::new).collect();
+        // Many outputs wear one picture: what is noted of each holds the first.
+        let pictures = pictures.into_iter().map(|picture| {
+            let known = self.pictures.get(&picture.id);
+            let known = known.filter(|known| known.bytes == picture.bytes);
+            known.map_or_else(|| Arc::new(picture), Arc::clone)
+        });
+        let pictures: Vec<Arc<Picture>> = pictures.collect();
         let event = Event::Kept(Box::new(material.clone()), pictures.clone(), place.clone());
         self.events.push(event);
         self.hold(material, &pictures, place)
