@@ -74,6 +74,9 @@ const LOOKS_TO_MEASURE: usize = 30_000_000;
 /// How far a way out is looked for first, in metres: most are short, and few triangles are so near.
 const NEAR: f64 = 0.1;
 
+/// Two triangles that are so near are against each other, in metres: far under how exact places are.
+const AGAINST: f64 = 1e-6;
+
 /// How many bodies are passed by in the time of a look.
 const PASSED: usize = 8;
 
@@ -1230,7 +1233,7 @@ impl Shape {
                 size,
                 shift: self.frame.inside(from + along * far),
             };
-            let mut ways = self.ways_through(&changed(0.0), other, (along, most), work)?;
+            let mut ways = self.ways_through(&changed(0.0), other, (along, most, slack), work)?;
             ways.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
             // What is between them. Two shapes that cross right at the corners of their triangles have a way of
             // two slacks where none is told to.
@@ -1247,8 +1250,12 @@ impl Shape {
             free.sort_unstable_by(|a, b| nearest(*a).abs().total_cmp(&nearest(*b).abs()));
             for way in free {
                 // Nothing crosses from one end to the other: all of it is inside, or none.
-                let middle = (way[0] + way[1]) / 2.0;
-                if !self.is_inside(&changed(middle), other, work)? {
+                let middle = changed((way[0] + way[1]) / 2.0);
+                // But for what is told to cross only a little farther: a round piece that has a ring of its
+                // corners right in a face.
+                let against = (along, AGAINST, -AGAINST);
+                let is_across = !self.ways_through(&middle, other, against, work)?.is_empty();
+                if !is_across && !self.is_inside(&middle, other, work)? {
                     let far = nearest(way);
                     most = far.abs();
                     found = Some(far);
@@ -1260,15 +1267,15 @@ impl Shape {
     }
 
     /// The ways along an axis for which a triangle of this piece, once it is changed so, goes through one of
-    /// another body: each from a length to another, none of them farther than `most`.
+    /// another body: each from a length to another, none of them farther than `most`. `slack` is as for
+    /// [`go_through`].
     fn ways_through(
         &self,
         nudge: &Nudge,
         other: &Self,
-        (along, most): (DVec3, f64),
+        (along, most, slack): (DVec3, f64, f64),
         work: &mut Work,
     ) -> Result<Vec<[f64; 2]>, Cut> {
-        let slack = self.slack(other);
         let (from, reach) = (
             self.frame.outside(nudge.shift).as_vec3(),
             (along.abs() * most).as_vec3(),

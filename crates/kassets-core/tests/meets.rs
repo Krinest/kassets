@@ -200,13 +200,13 @@ fn a_round_piece_goes_through_whatever_the_size_of_its_triangles() {
 
 #[test]
 fn how_deep_a_turned_piece_is_follows_the_wall() {
-    let turned = at(0.0, 0.0, 0.25) * Mat4::from_rotation_y(FRAC_PI_4);
+    let turned = at(0.0, 0.0, 0.2633) * Mat4::from_rotation_y(FRAC_PI_4);
     let parts = vec![
         ("wall", vec![wall()], Mat4::IDENTITY),
         ("crate", vec![around(0.25)], turned),
     ];
     // The half of its diagonal is 353.6 mm.
-    let expected = through("crate goes through \"wall\" by 104 mm");
+    let expected = through("crate goes through \"wall\" by 90 mm");
     assert_eq!(said(model(parts), &["crate"]), expected);
 }
 
