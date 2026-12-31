@@ -470,7 +470,13 @@ impl Made {
                 let memory = memory.lock().unwrap_or_else(PoisonError::into_inner);
                 memory.taken(rules)
             });
-            let taken = taken.unwrap_or_default();
+            let mut taken = taken.unwrap_or_default();
+            let mut known = HashMap::new();
+            taken.retain(|(model, variant), it| {
+                let is_asked = asked.contains(&(model.as_str(), variant.as_deref()));
+                let from = it.made_from.as_ref();
+                is_asked && from.is_some_and(|from| from.is_current(&mut known))
+            });
             let jobs = asked.iter().map(|&(model, variant)| {
                 let whole = place.root().join(model);
                 let given = wanted::from_here(&whole);
@@ -487,10 +493,7 @@ impl Made {
                     let what = "it was stopped";
                     return Err(Failure::of_kind(Code::ModelErrors, "not_run", None, what));
                 }
-                let kept = taken.get(&asking);
-                let kept =
-                    kept.filter(|it| it.made_from.as_ref().is_some_and(MadeFrom::is_current));
-                if let Some(kept) = kept {
+                if let Some(kept) = taken.get(&asking) {
                     return Ok((kept.done(), false));
                 }
                 let made = making.made(&script?, asking.1.as_deref(), memory.is_some())?;

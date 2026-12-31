@@ -308,10 +308,14 @@ impl MadeFrom {
         Some(Self(all))
     }
 
-    /// Whether each file holds what it held.
-    pub fn is_current(&self) -> bool {
+    /// Whether each file holds what it held. `known` has what the files hold now, by their paths: a
+    /// picture that many models wear is read once.
+    pub fn is_current(&self, known: &mut HashMap<PathBuf, Option<String>>) -> bool {
         let mut files = self.0.iter();
-        files.all(|(path, number)| content::of_file(path).ok() == *number)
+        files.all(|(path, number)| {
+            let now = known.entry(path.clone());
+            *now.or_insert_with(|| content::of_file(path).ok()) == *number
+        })
     }
 }
 
