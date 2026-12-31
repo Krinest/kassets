@@ -1096,12 +1096,14 @@ fn a_rope_that_is_shown_again_is_said_to_be_free(cx: &mut TestAppContext) {
     assert_ne!(text, GATE);
     const LOOSE: usize = 7;
     let mut bench = gate(&text, ON, cx);
+    let hidden = |bench: &Bench| bench.of_fixings(|view| view.trials.hidden_count());
     // Hidden, then the leaf, which asks again without the cord, then shown again.
-    for row in [LOOSE, LEAF, LOOSE] {
+    for (row, count) in [(LOOSE, 1), (LEAF, 2), (LOOSE, 1)] {
         bench.click_row(row);
         bench.press("h");
         bench.press("escape");
         bench.settle();
+        assert_eq!(hidden(&bench), count, "after row {row}");
     }
     bench.click_row(LOOSE);
     bench.settle();
