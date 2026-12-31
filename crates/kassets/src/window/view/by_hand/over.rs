@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{Button, Icon, fade, space};
+use gpui_design_system::{Button, Icon, fade, space, toast};
 use gpui_kit::{
     AnyElement, BorderStyle, Bounds, ContentMask, Context, Div, InteractiveElement, IntoElement,
     ParentElement, PathBuilder, Pixels, Point, Role, SharedString, StatefulInteractiveElement,
@@ -436,6 +436,7 @@ impl ModelView {
             .pr(px(9.0))
             // What is done on it is not done on the picture.
             .occlude()
+            .child(toast::uncovered("places-uncovered"))
             .child(div().min_w_0().mr(space::SM).child(title))
             .child(take)
             .child(mine)
