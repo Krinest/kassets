@@ -459,7 +459,7 @@ impl Tree {
     }
 
     /// The key of an occurrence, which is the path of its part. None for any other row.
-    pub fn key_of(&self, row: usize) -> Option<&str> {
+    pub fn piece_key(&self, row: usize) -> Option<&str> {
         let part = self.parts.get(row).filter(|part| part.source.is_some())?;
         match &part.target {
             Target::Object(object) | Target::MaterialOf { object, .. } => Some(object),
@@ -469,7 +469,7 @@ impl Tree {
 
     /// The row of an occurrence, by its key.
     pub fn piece(&self, key: &str) -> Option<usize> {
-        (0..self.parts.len()).find(|row| self.key_of(*row) == Some(key))
+        (0..self.parts.len()).find(|row| self.piece_key(*row) == Some(key))
     }
 
     /// The occurrence that a place which is not there any more was of. One that is one part with its
@@ -1036,7 +1036,7 @@ impl Parts {
             let now = |old: &usize| places.get(&before.tree.get(*old)?.target).copied();
             // An occurrence stays chosen, whatever its settings make of it.
             let chosen_now = |old: &usize| {
-                let is_piece = before.tree.key_of(*old).is_some();
+                let is_piece = before.tree.piece_key(*old).is_some();
                 let gone = || self.tree.piece_of(&before.tree.get(*old)?.target);
                 now(old).or_else(|| is_piece.then(gone).flatten())
             };
@@ -1447,7 +1447,7 @@ impl Parts {
         let by = around.and_then(|row| self.tree.source_of(row));
         let by = by.or(self.tree.sources.first())?;
         let piece = match self.chosen[..] {
-            [one] => self.tree.key_of(one).zip(self.tree.made_with(one)),
+            [one] => self.tree.piece_key(one).zip(self.tree.made_with(one)),
             _ => None,
         };
         Some(Arc::new(Placed {
