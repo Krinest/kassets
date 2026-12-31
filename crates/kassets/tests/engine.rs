@@ -1147,6 +1147,44 @@ fn two_materials_of_one_identity_and_two_names_are_one() {
 
 /// The material that a sign lays in place of an image is one of the build as any other. The engine puts
 /// a picture on the whole of the sign, and a variant gives another one to one occurrence.
+/// The engine gives the picture, which has a left and a right: a door whose sign lies otherwise is another
+/// one, though its shape is the same.
+#[test]
+fn a_sign_that_lies_otherwise_is_another_output() {
+    let door = |name: &str, turn: u32| {
+        format!(
+            "local {name} = ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('door', {{ ka.box(1, 2, 0.04):sign(\n\
+             \t\tnumber, {{ 0, 0.5, 0.02 }}, {{ 0, 0, 1 }}, 0.2, {{ height = 0.1, turn = {turn} }}\n\
+             \t) }})\n\
+             end }})\n"
+        )
+    };
+    let yard = |turn: u32, other: u32| {
+        format!(
+            "local number = ka.material('number')\n{}{}\
+             return ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('yard', {{\n\
+             \t\tone:make():named('west'),\n\
+             \t\tother:make():mirror('x'):move(2, 0, 0):named('east'),\n\
+             \t}})\n\
+             end }})\n",
+            door("one", turn),
+            door("other", other)
+        )
+    };
+    let workshop = Workshop::with(&[("yard.kasset", &yard(90, 90))]);
+    workshop.builds(&["yard.kasset"]);
+    let outputs = each(&workshop.index()["outputs"], "id");
+    assert_eq!(outputs, ["yard:door", "yard:door~mirrored", "yard"]);
+
+    // Two of one key, one of them upside down.
+    let both = yard(0, 180).replace(":mirror('x')", "");
+    let workshop = Workshop::with(&[("yard.kasset", &both)]);
+    let said = workshop.refuses(&["yard.kasset"], 1);
+    assert!(said.contains("\"yard:door\""), "{said}");
+}
+
 #[test]
 fn the_material_of_a_sign_is_one_of_the_build() {
     let door = "\
