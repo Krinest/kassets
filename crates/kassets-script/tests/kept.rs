@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
@@ -13,7 +14,7 @@ use kassets_core::changes::{
 };
 use kassets_core::trials::Trials;
 use kassets_core::variants::{VARIANTS, Variant, Variants};
-use kassets_script::{Asked, Given, Made, Sleeping, Stop, choose};
+use kassets_script::{Asked, Given, Made, Sleeping, Stop, choose, choose_placed};
 
 const BENCH: &str = "bench.kasset";
 
@@ -306,7 +307,7 @@ fn a_part_the_settings_take_away_is_not_a_part_that_is_gone() {
     let with_lamp = make(&project, lamp.changes());
     let mut sleeping = Sleeping::default();
     let places = Places::of(&with_lamp.reading.model);
-    sleeping.saw(lamp.changes().choices(), &places);
+    sleeping.saw(lamp.changes().choices(), &BTreeMap::new(), &places);
     assert_eq!(gone(&mut sleeping, &project, &written, &all), []);
 
     // By the files: the variant and its trial are both looked at.
@@ -399,4 +400,87 @@ fn the_changes_of_that_part_come_back_with_it() {
         gone.given(&giving),
         worn(&Changes::default(), &["bench/seat"])
     );
+}
+
+/// A yard whose lamps have the arms that they are asked for.
+const YARD: &str = "\
+local lamp = ka.model({ version = 1, settings = { ka.whole('arms', 1, { min = 1, max = 3 }) }, make = function(s)
+	local things = { ka.box(0.1, 1, 0.1) }
+	for i = 1, s.arms do
+		table.insert(things, ka.part('arm_' .. i, { ka.box(0.1, 0.1, 0.1) }))
+	end
+	return ka.part('lamp', things)
+end })
+return ka.model({ version = 1, settings = { ka.whole('lamps', 2, { min = 0, max = 4 }) }, make = function(s)
+	local things = { ka.box(1, 0.1, 1) }
+	for i = 1, s.lamps do
+		table.insert(things, lamp:make():move(i, 0, 0):named('lamp_' .. i))
+	end
+	return ka.part('yard', things)
+end })
+";
+
+#[test]
+fn a_part_that_only_a_tried_piece_has_is_not_gone() {
+    let project = Project::new(&[(BENCH, YARD)]);
+    let shown = make(&project, &Changes::default());
+    let arms = |key: &str| {
+        let mut arms = Choices::default();
+        arms.put("arms", Some(Given::Number(3.0)), &[]);
+        let mut changes = Changes::default();
+        changes.put_placed(key, arms.into());
+        changes
+    };
+    // The trial that asks for the arm tells it: its script is run with what it tries.
+    let tint = ["yard/lamp_2/arm_3"];
+    let tried = worn(&arms("yard/lamp_2"), &tint);
+    assert_eq!(
+        gone(&mut Sleeping::default(), &project, &shown, &[tried]),
+        []
+    );
+    // Once the piece is let go of, nothing has it.
+    let alone = worn(&Changes::default(), &tint);
+    let all = gone(&mut Sleeping::default(), &project, &shown, &[alone]);
+    assert_eq!(parts(&all), [&object(tint[0])]);
+
+    // A piece that a setting takes away sleeps with what is tried on it. One that nothing gives is gone.
+    let mut lamps = arms("yard/lamp_4");
+    let mut four = Choices::default();
+    four.put("lamps", Some(Given::Number(4.0)), &[]);
+    lamps.put_choices(four);
+    assert_eq!(
+        gone(&mut Sleeping::default(), &project, &shown, &[lamps]),
+        []
+    );
+    let nowhere = [arms("yard/lamp_9")];
+    let all = gone(&mut Sleeping::default(), &project, &shown, &nowhere);
+    assert_eq!(parts(&all), [&object("yard/lamp_9")]);
+}
+
+#[test]
+fn the_value_that_the_assembly_gave_leaves_nothing_on_a_piece() {
+    let project = Project::new(&[(BENCH, YARD)]);
+    let shown = make(&project, &Changes::default());
+    let of_lamp = shown.made_of.sources.iter();
+    let mut of_lamp =
+        of_lamp.filter(|source| source.made_with.settings.iter().any(|it| it.name == "arms"));
+    let given = &of_lamp.next().expect("a lamp").made_with;
+    let mut trial = Trial::default();
+    let mut put = |name: &str, value: f64| {
+        let value = Given::Number(value);
+        choose_placed(&mut trial, "yard/lamp_1", given, name, value)
+    };
+    // The nearest one that it can have.
+    assert!(put("arms", 9.0) && !put("lamps", 3.0));
+    let arms = trial.changes().placed()["yard/lamp_1"].settings.get("arms");
+    assert_eq!(arms, Some(&Given::Number(3.0)));
+    let given_back = Given::Number(1.0);
+    assert!(choose_placed(
+        &mut trial,
+        "yard/lamp_1",
+        given,
+        "arms",
+        given_back
+    ));
+    assert!(trial.changes().is_empty());
 }

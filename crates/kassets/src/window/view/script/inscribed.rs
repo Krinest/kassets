@@ -43,6 +43,7 @@ impl ModelView {
             kept,
             detail: Detail::Fine,
             typed: self.typed(),
+            ..With::default()
         })
     }
 

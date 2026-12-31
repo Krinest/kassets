@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use kassets_core::variants::Variant;
-use kassets_core::views::name_of;
+pub use kassets_core::variants::matching;
 use serde::Serialize;
 
 /// The ending of the files.
@@ -27,23 +27,6 @@ impl From<Variant> for Named {
             name: variant.name,
         }
     }
-}
-
-/// Those that are meant, `of` giving the file of each, without `.toml`, and its name. What ends with
-/// `.toml` and is a file is that one; otherwise a name and a file both count.
-pub fn matching<'a, T>(all: &'a [T], given: &str, of: fn(&T) -> (&str, &str)) -> Vec<&'a T> {
-    if let Some(stem) = given.strip_suffix(ENDING) {
-        let found: Vec<&T> = all.iter().filter(|it| of(it).0 == stem).collect();
-        if !found.is_empty() {
-            return found;
-        }
-    }
-    let kept = name_of(given);
-    let is_it = |it: &&T| {
-        let (file, name) = of(it);
-        file == given || kept.as_deref() == Some(name)
-    };
-    all.iter().filter(is_it).collect()
 }
 
 /// Whether a path is the one of the file that was given, with or without `.toml`.

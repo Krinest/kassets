@@ -32,6 +32,7 @@ use crate::export;
 use crate::named::Named;
 use crate::output::{self, Code, Failure, bytes, length, shown};
 use crate::script::{self, Row, Script, SettingFacts};
+use crate::tried::TriedFacts;
 use crate::tries;
 use crate::variants::{self, Entry, Unread};
 
@@ -80,6 +81,8 @@ struct Inspection {
     motions: Option<Vec<MotionFacts>>,
     /// Each sign once on each part that shows it. None for a file.
     signs: Option<Vec<SignFacts>>,
+    /// The occurrences that something is tried on, by their keys. None for a file.
+    tried: Option<Vec<TriedFacts>>,
     /// The one that was asked for.
     variant: Option<Named>,
     /// What is tried on it was asked for.
@@ -416,10 +419,17 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
             .file_stem()
             .unwrap_or_default()
             .to_string_lossy();
-        if let Some((picture, models)) = shared.picture_and_models(&opened.settings) {
+        // With a part that is tried, it is none of those that share it, whatever its settings.
+        if opened.tried.is_empty()
+            && let Some((picture, models)) = shared.picture_and_models(&opened.settings)
+        {
             return PictureFacts::of((&*name, model), &models, picture, None);
         }
-        let changed = shared.changed(&opened.settings);
+        let mut changed = shared.changed(&opened.settings);
+        if !opened.tried.is_empty() {
+            let before = if changed.is_empty() { "" } else { ", " };
+            changed.push_str(&format!("{before}with what is tried"));
+        }
         let own = format!(
             "{name} ({changed}) is not among picture.settings: it has a picture of its own"
         );
@@ -435,6 +445,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         let model = &opened.reading.model;
         signs_of(&opened.folder, model, &opened.signs, by_pixel)
     });
+    let tried = script.as_ref().map(|_| TriedFacts::of(&opened));
     let is_dressed = !opened.reading.model.dressed.is_empty();
     let is_changed =
         asked.trial || opened.variant.is_some() || asked.making.has_zones() || is_dressed;
@@ -484,6 +495,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         picture,
         motions,
         signs,
+        tried,
         variant: opened.variant.map(Named::from),
         trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
@@ -726,6 +738,7 @@ fn text(inspection: &Inspection) -> String {
         inspection.motions.as_deref().unwrap_or_default(),
     );
     made_of(&mut lines, facts.sources.as_deref().unwrap_or_default());
+    tried_said(&mut lines, inspection);
     let rows = tree(&facts.parts, &inspection.same);
     section(&mut lines, "parts", facts.parts.len(), rows);
     // Every material of an FBX is double sided: it is only worth a word when some are not.
@@ -910,6 +923,26 @@ fn made_of(lines: &mut Vec<String>, sources: &[SourceFacts]) {
     }));
     section(lines, "made of", sources.len(), table(rows));
     lines.extend(left_out(sources.len()));
+}
+
+/// Each occurrence that something is tried on, with what to write in the script for it to stay. Nothing
+/// without any.
+fn tried_said(lines: &mut Vec<String>, inspection: &Inspection) {
+    let tried = inspection.tried.as_deref().unwrap_or_default();
+    if tried.is_empty() {
+        return;
+    }
+    let titles = ["part", "to write", "in", "in place of"];
+    let mut rows = vec![titles.map(str::to_owned).to_vec()];
+    rows.extend(
+        tried
+            .iter()
+            .map(|it| it.row().map(|cell| shown(&cell)).to_vec()),
+    );
+    section(lines, "tried", tried.len(), table(rows));
+    // What it computed from the settings that it gave stays.
+    let model = shown(&inspection.model);
+    lines.push(format!("  only there: {model} does not follow"));
 }
 
 /// Each variant, and under it the parts it lost and the patterns that change nothing. Nothing for a

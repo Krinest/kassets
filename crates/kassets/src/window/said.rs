@@ -25,7 +25,7 @@ use kassets_render::{Error, Loaded, Unread, Untrusted};
 use kassets_script::{Lines, ScriptError, ScriptErrorKind};
 
 use super::card::Ready;
-use super::parts::Tree;
+use super::parts::{Tree, last_step};
 use super::settings::Settings;
 use super::trials::Opened;
 use super::view::{ModelView, Retry, RunScripts};
@@ -195,6 +195,8 @@ pub struct Wrong {
     /// The two, as they are read.
     pub place: SharedString,
     pub what: SharedString,
+    /// The key of the piece that does not take what is tried on it.
+    pub piece: Option<SharedString>,
 }
 
 impl Wrong {
@@ -202,15 +204,18 @@ impl Wrong {
     pub fn of(path: &Path, error: &ScriptError) -> Self {
         let file = shown(&error.file.to_string_lossy());
         let own = path.ends_with(&error.file);
-        let stops = match (error.kind, error.line) {
-            (ScriptErrorKind::Stopped, _) => "Stopped".to_owned(),
-            (_, Some(line)) if own => format!("Line {line} stops the script"),
-            (_, Some(line)) => {
+        let piece = error.placed.as_deref();
+        let piece = piece.filter(|_| error.kind != ScriptErrorKind::Stopped);
+        let stops = match (error.kind, error.line, piece) {
+            (ScriptErrorKind::Stopped, ..) => "Stopped".to_owned(),
+            (_, _, Some(piece)) => format!("{} is not made with this", last_step(piece)),
+            (_, Some(line), None) if own => format!("Line {line} stops the script"),
+            (_, Some(line), None) => {
                 let name = error.file.file_name().unwrap_or_default();
                 let name = shown(&name.to_string_lossy());
                 format!("Line {line} of {name} stops the script")
             }
-            (_, None) => "The script does not give its model".to_owned(),
+            (_, None, None) => "The script does not give its model".to_owned(),
         };
         Self {
             title: format!("{stops}: this is the last model it gave").into(),
@@ -224,6 +229,7 @@ impl Wrong {
                 ScriptErrorKind::Stopped => BY_HAND.into(),
                 _ => sentence(&error.what).into(),
             },
+            piece: piece.map(|piece| piece.to_owned().into()),
         }
     }
 }
@@ -636,7 +642,13 @@ pub fn wrong(
                 .text_color(colors.mute)
                 .child(text),
         )
-        .children(is_behind.then(|| behind("wrong-behind", cx)));
+        .children(is_behind.then(|| behind("wrong-behind", cx)))
+        .children(wrong.piece.clone().map(|piece| {
+            let button = Button::secondary("wrong-as-placed", "As placed")
+                .tooltip("Nothing is tried on it any more. Ctrl Z brings it back")
+                .on_click(cx.listener(move |view, _, _, cx| view.as_placed(&piece, cx)));
+            div().flex().child(button)
+        }));
     let mark = icon(Icon::Warning).flex_none().size(px(13.0));
     let title = div()
         .flex()

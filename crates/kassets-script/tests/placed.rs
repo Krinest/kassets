@@ -5,9 +5,11 @@ mod common;
 use std::fs;
 
 use kassets_core::Model;
-use kassets_core::changes::{Changes, Look, Looks, Places, Said, Settings, Share, Target, Tint};
+use kassets_core::changes::{
+    Changes, Look, Looks, PieceTried, Places, Said, Settings, Share, Target, Tint, TriedVariant,
+};
 use kassets_core::report::{Finding, FindingKind};
-use kassets_script::{Asked, Made, ScriptError, ScriptErrorKind};
+use kassets_script::{Asked, Instead, Made, ScriptError, ScriptErrorKind};
 
 use common::{Project, assert_error};
 
@@ -412,6 +414,47 @@ return ka.model({ version = 1, make = function()
 end })";
     assert!(hall(30, many, &layers()).is_ok());
     assert_too_many(hall(31, many, &layers()));
+}
+
+/// What is tried on a piece is said to be of that piece, for it to be let go of.
+#[test]
+fn a_tried_variant_that_changes_too_many_parts_is_said_with_its_piece() {
+    let hall = "\
+local many = require('./many.kasset')
+return ka.model({ version = 1, make = function()
+	local all = {}
+	for i = 1, 31 do
+		local own = if i < 31 then many:make({}, { variant = 'dusty' }) else many:make()
+		table.insert(all, own:named('m' .. i))
+	end
+	return ka.part('hall', all)
+end })";
+    let many = "\
+local block = ka.box(1, 1, 1)
+return ka.model({ version = 1, make = function()
+	local all = {}
+	for i = 1, 1000 do table.insert(all, ka.part('p' .. i, { block })) end
+	return ka.part('many', all)
+end })";
+    let says = format!(
+        "version = 1\nname = \"Dusty\"\nmodel = \"many.kasset\"\n\n{}",
+        layers()
+    );
+    let project = Project::new(&[
+        ("hall.kasset", hall),
+        ("many.kasset", many),
+        ("kassets/variants/dusty.toml", &says),
+    ]);
+    assert!(project.model("hall.kasset").is_ok());
+    let dusty = TriedVariant::Named("dusty".into());
+    let tried = [("hall/m31".to_owned(), PieceTried::from(dusty))];
+    let asked = Asked {
+        placed: Instead::of_trial(&tried.into()),
+        ..Asked::default()
+    };
+    let error = project.model_with("hall.kasset", &asked).0.unwrap_err();
+    assert_eq!(error.placed.as_deref(), Some("hall/m31"));
+    assert_too_many(Err(error));
 }
 
 /// So does each material of a part.
