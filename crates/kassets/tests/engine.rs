@@ -540,10 +540,11 @@ fn what_did_not_change_is_not_written() {
     assert!(files.keys().all(|name| date(name) == old));
     assert_eq!(workshop.files(), files);
 
-    // Another slab: the lamps are not written again.
+    // Another slab, and what its description says of its size: the lamps are not written again.
     workshop.put("yard.kasset", YARD.replace("ka.box(8,", "ka.box(9,"));
     let third = workshop.builds(&["yard.kasset"]);
-    assert_eq!(third["written"], json!(["models/yard.fbx", "index.json"]));
+    let of_yard = ["models/yard.fbx", "outputs/yard.json", "index.json"];
+    assert_eq!(third["written"], json!(of_yard));
     assert!(date("models/parts.lamp.fbx") == old);
 }
 
