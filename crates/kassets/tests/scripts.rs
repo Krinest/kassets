@@ -950,7 +950,7 @@ fn the_demo_chair_holds_at_all_its_limits() {
     println!("{report}");
     assert_eq!(
         report,
-        "4 models: 0 with errors, 0 with warnings, 4 right\n"
+        "5 models: 0 with errors, 0 with warnings, 5 right\n"
     );
 }
 
