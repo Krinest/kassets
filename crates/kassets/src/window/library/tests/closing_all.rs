@@ -88,7 +88,10 @@ fn closing_all_the_tabs_asks_once_and_says_how_many_hold_a_trial(cx: &mut TestAp
 
     // One is not several.
     bench.press("ctrl-w");
-    for name in ["shelf", "bench", "crate"] {
+    for name in ["lamp", "crate", "bench"] {
+        // The library is shown between two of them.
+        let at = bench.at_tab(1);
+        bench.cx.simulate_click(at, Modifiers::none());
         bench.wait(name, |bench| bench.shown().as_deref() == Some(name));
         bench.settle();
         bench.press("ctrl-w");
