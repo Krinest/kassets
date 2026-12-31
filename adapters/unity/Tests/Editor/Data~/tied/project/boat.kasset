@@ -1,0 +1,13 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- boat.kasset: a hull, and the place where a line is made fast. It knows of no line.
+local hemp = ka.material("hemp", { tint = "#b09a72", roughness = 0.9 })
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("boat", {
+			ka.part("hull", { ka.box(1, 0.5, 3):move(0, 0.25, 0):paint(hemp) }),
+			ka.point("bow", { role = "cleat" }):move(0, 0.5, 1.5),
+		})
+	end,
+})

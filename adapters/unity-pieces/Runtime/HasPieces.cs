@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Kassets
 {
-    // On the root of a base whose output has pieces, or fixings, put there by the export: it is what brings them in a player, and
+    // On the root of a base whose output has pieces, fixings or ropes, put there by the export: it is what brings them in a player, and
     // how a game finds them. It does nothing.
     [DisallowMultipleComponent]
     public sealed class HasPieces : MonoBehaviour

@@ -1,0 +1,17 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- mast.kasset: a mast, and a taut stay that goes down to the ground.
+local grey = ka.material("grey", { tint = "#8d9096", roughness = 0.4, metallic = 1 })
+return ka.model({
+	version = 1,
+	make = function()
+		local top = ka.point("stay_top", { role = "shackle" }):move(0.06, 5.8, 0)
+		local foot = ka.point("stay_foot", { role = "stake" }):move(3, 0, 0)
+		return ka.part("mast", {
+			ka.part("pole", { ka.box(0.12, 6, 0.12):move(0, 3, 0):paint(grey) }),
+			ka.part("stay", { ka.rope({ top:xyz(), foot:xyz() }, { width = 0.012 }):paint(grey) }),
+			top:holds("pole", "stay"),
+			foot:anchors("stay"),
+		})
+	end,
+})

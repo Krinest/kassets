@@ -1,0 +1,21 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- quay.kasset: a boat that is turned, tied to a post by a slack line that is of the quay.
+local boat_model = require("./boat.kasset")
+local post_model = require("./post.kasset")
+local hemp = ka.material("hemp", { tint = "#b09a72", roughness = 0.9 })
+return ka.model({
+	version = 1,
+	make = function()
+		local boat = boat_model:make():turn("y", 90)
+		local post = post_model:make():move(8, 0, 0)
+		local bow, ring = boat:point("bow"), post:point("ring")
+		return ka.part("quay", {
+			boat,
+			post,
+			ka.part("line", { ka.rope({ bow:xyz(), ring:xyz() }, { width = 0.03, length = 7 }):paint(hemp) }),
+			bow:named("line_bow"):holds("boat/hull", "line"),
+			ring:named("line_ring"):holds("post", "line"),
+		})
+	end,
+})

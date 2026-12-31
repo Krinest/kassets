@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace Kassets
 {
-    // The pieces of what breaks in one output, and what holds its parts, written by the export (docs/unity.md). It is data alone, as a Mesh
-    // takes it: metres, in the space of the object of the part, turned to the axes of Unity already. A game reads it
+    // The pieces of what breaks in one output, what holds its parts, and its ropes, written by the export (docs/unity.md). It is data
+    // alone, as a Mesh takes it: metres, in the space of the object of the part, turned to the axes of Unity already. A game reads it
     // and never writes it.
     //
     // A file in binary is a quarter of the same one in text, that nobody would read. The export follows this
@@ -18,6 +18,9 @@ namespace Kassets
         // Empty when its script says nothing of what holds its parts, and never null: given here, a file that was written
         // before there were any has it empty too.
         public FixingOfOutput[] fixings = new FixingOfOutput[0];
+        // The same: the parts that only pull, and what they are tied to.
+        public RopeOfOutput[] ropes = new RopeOfOutput[0];
+        public TieOfOutput[] ties = new TieOfOutput[0];
     }
 
     // Every number of a piece, a run, a contact or a material is its rank in the arrays of this part.

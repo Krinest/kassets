@@ -1,8 +1,9 @@
 # What only pulls
 
 **The first step of [the order](#the-order) works, [#651](https://github.com/Krinest/kassets/issues/651)**: `ka.rope`, the
-line in the build, `ties`, the checks, `ka inspect` and [the window](window.md#what-only-pulls). What a movement does to a
-rope, the links of a chain and the adapter for Unity are later steps, and say so where they are.
+line in the build, `ties`, the checks, `ka inspect` and [the window](window.md#what-only-pulls). In Unity, [a game reads
+them, and a sample hangs a rope](unity.md#the-ropes). What a movement does to a rope and the links of a chain are later
+steps, and say so where they are.
 
 Made as a bar, the stay of a mast is still stiff once the mast has fallen, and holds up what lies on it. **A rope is a shape
 that says that it only pulls**: a cable, a stay, a mooring line, a hose, a chain. It is one function more, `ka.rope`, in
@@ -236,7 +237,7 @@ one line for each end of a fixing that is on a rope.
 ### Who does not know of it
 
 - **No version changes**: a reader passes over a field that it does not know. The adapter for Unity places a part and its
-  mesh, as today, until an issue of its own.
+  mesh, as today, and gives the rest to [a game that asks for it](unity.md#the-ropes).
 - **A reader that does not know ropes shows the rope at rest**, as a part. It is not to make of it a bar that holds in
   compression: a game that reads `fixings` and not `ropes` sees a stiff part held at both ends, and the stay would hold up
   the mast it should only pull.
@@ -307,7 +308,7 @@ where it bends the most on its way its radius is 12.7 m.
 2. **A movement lets a rope through**, for hoses: its shape and its line may change along it, and neither is noted. The
    clip moves the door, the hose is at rest, in the window too, and the game bends it from its ties. One too short for the
    whole way is an error at that value.
-3. **The links of a chain**, and what the adapter for Unity makes of a rope, once a game asks for them.
+3. **The links of a chain**, once a game asks for them.
 
 ## Where the code goes
 

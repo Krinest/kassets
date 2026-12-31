@@ -52,19 +52,19 @@ namespace Kassets.Tests
             Check.That(wrong.Count == 0, string.Join("\n", wrong));
         }
 
-        // They are installed apart, and one may be updated without the other. The package of the pieces was 0.1.0 before it had
-        // the fixings: this one would not compile beside it.
-        public static void the_package_of_the_pieces_is_known_from_the_version_that_has_the_fixings()
+        // They are installed apart, and one may be updated without the other. The package of the pieces was 0.2.0 before it had
+        // the ropes: this one would not compile beside it.
+        public static void the_package_of_the_pieces_is_known_from_the_version_that_has_the_ropes()
         {
             var adapters = Adapters();
             Dictionary<string, object> Read(string file) => (Dictionary<string, object>)Json.Parse(File.ReadAllText(file));
             foreach (var package in new[] { "unity", "unity-pieces" })
-                Check.Equal("0.2.0", (string)Read(Path.Combine(adapters, package, "package.json"))["version"], package);
+                Check.Equal("0.3.0", (string)Read(Path.Combine(adapters, package, "package.json"))["version"], package);
             var ranges = Directory.GetFiles(Path.Combine(adapters, "unity"), "*.asmdef", SearchOption.AllDirectories)
                 .SelectMany(file => ((List<object>)Read(file)["versionDefines"]).Cast<Dictionary<string, object>>()
                     .Where(d => (string)d["name"] == "com.kassets.unity.pieces").Select(d => Path.GetFileName(file) + " " + d["expression"] + " " + d["define"]))
                 .OrderBy(line => line, StringComparer.Ordinal);
-            Check.Equal(string.Join("\n", new[] { "Kassets.Editor.Tests.asmdef", "Kassets.Editor.asmdef", "Kassets.Player.Tests.asmdef" }.Select(name => name + " [0.2.0,0.3.0) KASSETS_PIECES")),
+            Check.Equal(string.Join("\n", new[] { "Kassets.Editor.Tests.asmdef", "Kassets.Editor.asmdef", "Kassets.Player.Tests.asmdef" }.Select(name => name + " [0.3.0,0.4.0) KASSETS_PIECES")),
                 string.Join("\n", ranges), "the versions that each assembly knows");
         }
     }

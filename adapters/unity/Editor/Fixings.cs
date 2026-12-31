@@ -33,15 +33,18 @@ namespace Kassets
             // They are asked in a dialog, which has no room for a line each.
             var leftOut = going.Where(output.FixingsLeftOut.ContainsKey).ToList();
             var gone = going.Where(id => !output.FixingsLeftOut.ContainsKey(id)).ToList();
-            if (gone.Count > 0)
-                found.Going.Add(Shown(output) + ": what is held by " + Counted(gone.Count, "fixing") + ", " + FewOf(gone.Select(id => "\"" + id + "\"").ToList()) + ": "
-                    + (build.FixingsLeftOut.Contains(output.Id) ? "the project of Kassets has destruction = false" : "its script does not say it any more"));
+            // What holds a rope stays in the ties when the project leaves its fixing out, and the index does not name an output whose
+            // fixings are all on ropes.
+            foreach (var ids in gone.ToLookup(id => build.FixingsLeftOut.Contains(output.Id) || output.Ties.Any(t => t.Id == id)))
+                found.Going.Add(Shown(output) + ": what is held by " + Counted(ids.Count(), "fixing") + ", " + FewOf(ids.Select(id => "\"" + id + "\"").ToList()) + ": "
+                    + (ids.Key ? "the project of Kassets has destruction = false" : "its script does not say it any more"));
             // Each of these has a reason of its own, which is told once: there, or with what is said.
             var asked = leftOut.Take(3).ToList();
             foreach (var id in asked) found.Going.Add(Shown(output) + ": what is held by \"" + id + "\": " + output.FixingsLeftOut[id]);
             if (leftOut.Count > asked.Count)
                 found.Going.Add(Shown(output) + ": what is held by " + Counted(leftOut.Count - asked.Count, "other fixing") + " that the build leaves out: the Console says why, for each");
             foreach (var pair in output.FixingsLeftOut.Where(p => !asked.Contains(p.Key))) found.Said.Add(output.File + ": " + pair.Value + ". The game does not have it");
+            CheckRopes(found, output, asset, going);
             try
             {
                 build.CheckCarriers(output, BrokenInto);

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "boat",
+  "name": "boat",
+  "source": {"script":"boat","variant":null,"settings":{},"detail":"fine"},
+  "model": "models/boat.fbx",
+  "nodes": [
+    {"id":"","parent":null,"name":"boat","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
+    {"id":"hull","parent":"","name":"hull","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"boat/hull","materials":["hemp"],"bounds":[-0.5,0,-1.5,0.5,0.5,1.5]}},
+    {"id":"bow","parent":"","name":"bow","label":null,"kind":"point","role":"cleat","position":[0,0.5,1.5],"rotation":[0,0,0,1],"scale":[1,1,1]}
+  ],
+  "movements": []
+}

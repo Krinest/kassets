@@ -130,7 +130,7 @@ namespace Kassets
                 if (!bases.TryGetValue(output.Id, out var path)) continue;
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 if (!output.IsForGame && PiecesOn(asset) is Component named)
-                    pieces.Add(new Piece { Base = path, Path = asset.name, Object = asset, Goes = true, Only = new UnityEngine.Object[] { named }, Name = "the " + named.GetType().Name + " of " + asset.name, Keep = "have its script break it, or say what holds it, again" });
+                    pieces.Add(new Piece { Base = path, Path = asset.name, Object = asset, Goes = true, Only = new UnityEngine.Object[] { named }, Name = "the " + named.GetType().Name + " of " + asset.name, Keep = "have its script break it, say what holds it, or draw its rope, again" });
                 var objects = Objects(output, path, asset);
                 var nodes = output.Nodes.ToDictionary(n => n.Id);
                 foreach (var pair in objects.OrderBy(p => p.Key, StringComparer.Ordinal))
