@@ -407,6 +407,7 @@ pub fn write(
                 file: made.script.clone(),
                 line: None,
                 what,
+                placed: None,
             };
             let run = |asked: &Asked| match scripts.make(folder, script, asked, go_on) {
                 Some(Ok(it)) => Ok((it.made, it.files)),

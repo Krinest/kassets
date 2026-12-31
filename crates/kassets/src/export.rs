@@ -27,6 +27,7 @@ use crate::output::{self, Code, Failure, shown};
 use crate::picture::{self, Beside, Runs};
 use crate::planned;
 use crate::script::Script;
+use crate::tried::TriedFacts;
 use crate::trust;
 use crate::validate::listable;
 use crate::variants;
@@ -141,6 +142,14 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         trial: false,
     };
     let opened = asked.open_script(&script)?;
+    let tried = TriedFacts::of(&opened);
+    if !tried.is_empty() {
+        // Its record could not say it, as for a zone. The script was run to give the line to write.
+        let lines = tried.iter().map(TriedFacts::line);
+        let lines = lines.collect::<Vec<_>>().join(", and ");
+        let what = format!("a piece is tried, and not exported: write {lines}");
+        return Err(Failure::usage_of(model, what));
+    }
     let made = Made::of(&exports, &asked, (&script, &opened))?;
     // With a table that is not understood, a model that has volumes is refused: as points, they would
     // be lost.

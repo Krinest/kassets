@@ -15,7 +15,7 @@ use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
 use kassets_core::variants::Variant;
 use kassets_core::{Folder, Limits, Reading};
-use kassets_script::{Chosen, Lines, Sleeping};
+use kassets_script::{Again, Chosen, Instead, Lines, Sleeping, Untried};
 
 use crate::inspect::{not_misnamed, open, read};
 use crate::output::{self, Failure};
@@ -27,7 +27,8 @@ use crate::variants;
 pub struct Making {
     /// With a script, the value of one of its settings, as `ka inspect` lists them. With any model, a
     /// zone: `zone.Seat={ object = "chair", steps = [{ region = [0, 0.45, 0.1] }], tint = "#3f6a8c" }`.
-    /// It may be given several times
+    /// With a script that places others, a setting of one of them, by the path of its part:
+    /// `yard/lamp_2:high=4`. It may be given several times
     #[arg(long = "set", value_name = "NAME=VALUE", value_parser = setting)]
     settings: Vec<(String, String)>,
     /// With a script, how round what is round is made [default: fine]
@@ -55,6 +56,13 @@ enum DetailName {
 
 /// What the name of a zone starts with. No setting has a point in its name.
 const ZONE: &str = "zone.";
+
+/// What someone types for a setting of an occurrence: its key, then the name. No setting has a `:` in
+/// its name.
+fn of_occurrence(name: &str) -> Option<(&str, &str)> {
+    let name = (!name.starts_with(ZONE)).then_some(name)?;
+    name.rsplit_once(':')
+}
 
 pub fn setting(text: &str) -> Result<(String, String), String> {
     match text.split_once('=') {
@@ -115,6 +123,15 @@ impl Making {
         given
     }
 
+    /// The option that gives the settings.
+    fn set(&self) -> &'static str {
+        if self.is_other {
+            "--other-set"
+        } else {
+            "--set"
+        }
+    }
+
     /// Apart from the script, which says what its settings take.
     fn check(&self, model: &Path) -> Result<(), Failure> {
         let is_given = |given: bool, option: &str| {
@@ -125,11 +142,7 @@ impl Making {
             }
             Ok(())
         };
-        let set = if self.is_other {
-            "--other-set"
-        } else {
-            "--set"
-        };
+        let set = self.set();
         let is_zone = |(name, _): &(String, String)| name.starts_with(ZONE);
         is_given(!self.settings.iter().all(is_zone), set)?;
         is_given(self.detail.is_some(), "--detail")?;
@@ -140,6 +153,14 @@ impl Making {
             }
             if self.settings[..at].iter().any(|(before, _)| before == name) {
                 return Err(Failure::usage(format!("{set} gives {name:?} twice")));
+            }
+            // What is typed is cut at its first `=`.
+            if name.contains('/') && !name.starts_with(ZONE) && of_occurrence(name).is_none() {
+                let what = format!(
+                    "{name:?} is no setting: one of a part is given as yard/lamp_2:high=4, and a part \
+                     whose path has a \"=\" cannot be named here"
+                );
+                return Err(Failure::usage(what));
             }
         }
         Ok(())
@@ -155,9 +176,39 @@ impl Making {
     fn typed(&self) -> BTreeMap<String, String> {
         let settings = self.settings.iter();
         settings
-            .filter(|(name, _)| !name.starts_with(ZONE))
+            .filter(|(name, _)| !name.starts_with(ZONE) && of_occurrence(name).is_none())
             .cloned()
             .collect()
+    }
+
+    /// What was typed for some occurrences, by their keys.
+    fn placed(&self) -> BTreeMap<String, Instead> {
+        let mut placed: BTreeMap<String, Instead> = BTreeMap::new();
+        for (name, value) in &self.settings {
+            if let Some((key, name)) = of_occurrence(name) {
+                let instead = placed.entry(key.to_owned()).or_default();
+                instead.typed.insert(name.to_owned(), value.clone());
+            }
+        }
+        placed
+    }
+
+    /// Why nothing was tried on a key.
+    fn untried(&self, key: &str, why: &Untried) -> String {
+        match why {
+            Untried::Itself => {
+                let typed = self.settings.iter().filter_map(|(name, value)| {
+                    let (of, name) = of_occurrence(name)?;
+                    (of == key).then(|| format!(" {} {name}={value}", self.set()))
+                });
+                let typed: String = typed.collect();
+                format!("{key:?} is the model itself:{typed}")
+            }
+            Untried::NotGiven => {
+                format!("{key:?} was not given by :make: it has no setting")
+            }
+            Untried::NotThere(which) => format!("there is no part {key:?}{which}"),
+        }
     }
 
     /// The zones that were typed: their names, and what each is.
@@ -245,6 +296,8 @@ pub struct Opened {
     pub run_with: Option<kassets_script::Asked>,
     /// The images that a script lays with `:sign`, by the materials of their faces.
     pub signs: layout::Signs,
+    /// The occurrences that were made again with what was typed for them, by their keys.
+    pub tried: BTreeMap<String, Again>,
 }
 
 impl Opened {
@@ -292,6 +345,7 @@ impl Asked<'_> {
             clips: false,
             run_with: None,
             signs: layout::Signs::new(),
+            tried: BTreeMap::new(),
         })
     }
 
@@ -308,10 +362,19 @@ impl Asked<'_> {
             detail: self.making.detail(),
             on_grid: self.making.on_grid,
             placed_with: self.making.placed_with.clone(),
+            placed: self.making.placed(),
         };
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;
         let run_with = Some(asked);
+        let mut tried = BTreeMap::new();
+        for (key, came) in made.tried {
+            let again = came.map_err(|why| {
+                let what = self.making.untried(&key, &why);
+                Failure::usage_of(self.model, what)
+            })?;
+            tried.insert(key, again);
+        }
         for unmet in &made.unmet {
             self.warn(&unmet.to_string());
         }
@@ -340,6 +403,7 @@ impl Asked<'_> {
             clips: made.clips,
             run_with,
             signs: made.signs,
+            tried,
         })
     }
 

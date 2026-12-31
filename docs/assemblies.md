@@ -270,6 +270,29 @@ Out of it: two that give the same shape by chance, which are two.
 | Another one is added, before or after | Nothing changes |
 | **Its key is given to something else** | **That one gets them.** Nothing can tell it. A key that was used is not to be used again |
 
+### Other settings, tried on one
+
+`--set yard/lamp_2:high=4` makes one occurrence again with other settings, [on the command
+line](cli.md#a-setting-of-one-occurrence). It is a look at one piece in its place, and not a change of the assembly.
+
+- **The part is made again by its own script, and put where the first was**, under the same key, label and identity. What
+  is tried comes over what the assembly gave it: the rest of that stays, its variant and its detail too.
+- **The assembly does not follow.** Its script does not know of it: a cable that it hung at the height that it gave the
+  lamp stays there. A piece that was put on a point stays where the point was.
+- **The others stay as they are**, those of the same `:make` too, and still share their mesh. The one that is tried is
+  another entry of [what it is made of](#what-it-is-made-of).
+- **Nothing keeps it**: `ka inspect` says the line to write, `lamp:make({ high = 4 })`, and where. The value is that of
+  the run: one that the assembly computes, as `s.high`, is to be put back by hand. So is the name before `:make`, which is
+  that of the file, or of the part for a model that stays in its script. `ka export` refuses it, and says the line.
+- **An occurrence inside another one** has its key as any, and both may be tried: the inner one is then that of the new
+  outer one. One whose part another model gave back as it is takes the settings of the outer one.
+- **A root that is not where it was**, as when a setting raises the whole piece, goes where the script would have put it.
+- **[A movement](movements.md) of the assembly** takes it along as the others.
+- It is made in the time, the memory and the triangles [of the run](#made-and-shown), and the model that has it is under
+  the same limits.
+- `make` is called once more, after the script gave its part. A piece that draws from `math.random` is then another one,
+  and no other piece changes. `ka.random` gives the same.
+
 **A change for all the occurrences of a source** is not a new place in `on`. A material wherever it is does
 most of it, and the window [chooses them together](#in-the-window).
 

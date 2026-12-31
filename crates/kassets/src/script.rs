@@ -193,7 +193,7 @@ impl Script {
             ScriptErrorKind::Stopped | ScriptErrorKind::NotRun => (Code::ModelErrors, "not_run"),
         };
         let file = self.named_from_here(&error.file);
-        Failure::of_kind(code, kind, Some(&file), error.what).on_line(error.line)
+        Failure::of_kind(code, kind, Some(&file), error.sentence()).on_line(error.line)
     }
 
     /// A script of the project, given by its real path or by the one from the root, as it is found

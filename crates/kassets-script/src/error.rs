@@ -13,6 +13,18 @@ pub struct ScriptError {
     pub line: Option<u32>,
     /// A plain sentence.
     pub what: String,
+    /// The occurrence that was made again with what is tried on it when it happened, by its key.
+    pub placed: Option<String>,
+}
+
+impl ScriptError {
+    /// What is wrong, after the occurrence that it is about when something is tried on one.
+    pub fn sentence(&self) -> String {
+        match &self.placed {
+            Some(key) => format!("{}: {}", shortened(key), self.what),
+            None => self.what.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +54,7 @@ impl fmt::Display for ScriptError {
         if let Some(line) = self.line {
             write!(f, "{line}:")?;
         }
-        write!(f, " {}", self.what)
+        write!(f, " {}", self.sentence())
     }
 }
 
@@ -154,6 +166,7 @@ impl Said {
             file: name(&scripts[at.map_or(0, |(script, _)| script)]),
             line: at.map(|(_, line)| line),
             what: shortened(&what),
+            placed: None,
         }
     }
 }

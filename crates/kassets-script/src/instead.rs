@@ -1,0 +1,313 @@
+//! What is tried on one occurrence, in the place of what the assembly gave it: its part is made again
+//! with other settings while the model is put together, and put where the first was. The script knows
+//! nothing of it, so what it computed from the settings it gave stays: see `docs/assemblies.md`.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use kassets_core::Model;
+use kassets_core::changes::{Choices, Given};
+use kassets_core::made_of::{MadeOf, MadeValue, MadeWith};
+use kassets_core::model::key;
+
+use crate::check::Bench;
+use crate::error::{Said, ScriptErrorKind};
+use crate::library::{DEEPEST, MOST_PARTS, part_of_model};
+use crate::lines::Line;
+use crate::settings::{Setting, Unmet, asked, met};
+use crate::sources::values_of;
+use crate::things::{Content, Home, Making, Noted, Occurrence, Part};
+use crate::words::{or_which, quoted};
+
+/// The occurrences that a wrong key is compared with.
+const MOST_COMPARED: usize = 1_000;
+
+/// What is tried on one occurrence. It comes over what the assembly gave it, which stays otherwise.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Instead {
+    /// What a trial says of its settings: the nearest that its script takes is used, and
+    /// [`Again::unmet`] says it.
+    pub kept: Choices,
+    /// As someone types them. One that its script does not take is an error.
+    pub typed: BTreeMap<String, String>,
+}
+
+/// An occurrence that was made again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Again {
+    /// Its part in the model.
+    pub part: usize,
+    /// The line that called `:make`, where what is tried can be written.
+    pub at: Option<Line>,
+    /// What the assembly made it with.
+    pub given: MadeWith,
+    /// What it is made with now.
+    pub tried: Arc<MadeWith>,
+    /// What was kept, and that its script does not take as it is.
+    pub unmet: Vec<Unmet>,
+}
+
+/// Why nothing was tried on a key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Untried {
+    /// It is the model itself, whose settings are asked without a key.
+    Itself,
+    /// The part is there, and `:make` did not give it.
+    NotGiven,
+    /// No part has this key now. With the end of the sentence that says so, which has the nearest one.
+    NotThere(String),
+}
+
+/// What a run keeps to make an occurrence again.
+#[derive(Default)]
+pub struct Trying {
+    /// By their homes, which are all that an occurrence knows of its model.
+    makings: RefCell<HashMap<*const Home, Rc<Making>>>,
+    /// The key of the one that is being made again.
+    now: RefCell<Option<String>>,
+}
+
+impl Trying {
+    /// Keeps a model that is made. It holds its home: no other one takes its address.
+    pub fn keep(&self, making: &Rc<Making>) {
+        let home = Rc::as_ptr(&making.home);
+        self.makings.borrow_mut().insert(home, Rc::clone(making));
+    }
+
+    pub fn now(&self) -> Option<String> {
+        self.now.borrow().clone()
+    }
+}
+
+/// Lets go of the models that were kept, once it is dropped: they hold functions of Luau, whose machine
+/// holds what keeps them.
+pub struct Emptied(pub Rc<Bench>);
+
+impl Drop for Emptied {
+    fn drop(&mut self) {
+        let Some(trying) = &self.0.trying else {
+            return;
+        };
+        // It may be dropped by a panic, in the middle of anything.
+        if let Ok(mut makings) = trying.makings.try_borrow_mut() {
+            makings.clear();
+        }
+    }
+}
+
+/// All that is tried in a run, while its model is put together.
+pub struct Tries {
+    asked: BTreeMap<String, Instead>,
+    made: Vec<Swapped>,
+    /// What the whole model holds and shows, with those that were made again.
+    parts: u64,
+    triangles: u64,
+}
+
+struct Swapped {
+    key: String,
+    part: usize,
+    was: Rc<Occurrence>,
+    unmet: Vec<Unmet>,
+}
+
+impl Tries {
+    /// `whole` is what the script gave.
+    pub fn new(asked: BTreeMap<String, Instead>, whole: &Content) -> Self {
+        Self {
+            asked,
+            made: Vec::new(),
+            parts: whole.parts,
+            triangles: whole.triangles,
+        }
+    }
+
+    /// The part to put in the place of this one, when something is tried on it. It is the next one of
+    /// `model`, under `parent` and with this rank.
+    pub fn again(
+        &mut self,
+        part: &Part,
+        (parent, rank): (Option<usize>, usize),
+        model: &Model,
+        bench: &Bench,
+    ) -> Result<Option<Part>, Said> {
+        let was = part.given_by.as_ref().and_then(|all| all.first());
+        // The root is given too: it is the model itself.
+        let (Some(holder), Some(was), Some(trying)) = (parent, was, &bench.trying) else {
+            return Ok(None);
+        };
+        let step = key(&part.name, rank);
+        let mut all = self.asked.iter();
+        let found = all.find(|(key, _)| {
+            let steps = key.rsplit_once('/');
+            steps.is_some_and(|(above, last)| last == step && model.part_path(holder) == above)
+        });
+        let Some((key, instead)) = found else {
+            return Ok(None);
+        };
+        let key = key.clone();
+        *trying.now.borrow_mut() = Some(key.clone());
+        let (new, unmet) = made(part, (was, instead), trying, bench)?;
+        self.weigh((&part.content, &new.content), holder, model, bench)?;
+        *trying.now.borrow_mut() = None;
+        self.made.push(Swapped {
+            key,
+            part: model.parts.len(),
+            was: Rc::clone(was),
+            unmet,
+        });
+        Ok(Some(new))
+    }
+
+    /// Refuses a model that holds too much once `new` is in the place of `old`: what the script gave was
+    /// judged as it made it.
+    fn weigh(
+        &mut self,
+        (old, new): (&Content, &Content),
+        holder: usize,
+        model: &Model,
+        bench: &Bench,
+    ) -> Result<(), Said> {
+        let instead = |all: u64, old: u64, new: u64| all.saturating_sub(old).saturating_add(new);
+        self.parts = instead(self.parts, old.parts, new.parts);
+        self.triangles = instead(self.triangles, old.triangles, new.triangles);
+        let (mut deep, mut above) = (new.deep, Some(holder));
+        while let Some(at) = above {
+            deep += 1;
+            above = model.parts[at].parent;
+        }
+        let (parts, triangles, most) = (self.parts, self.triangles, bench.most_shown);
+        let over = if deep > DEEPEST {
+            let what = format!("the model has more than {DEEPEST} parts inside each other");
+            return Err(Said::failed(what));
+        } else if parts > MOST_PARTS {
+            format!("the model holds {parts} parts: {MOST_PARTS} at most")
+        } else if triangles > most {
+            format!("the model shows {triangles} triangles: {most} at most")
+        } else {
+            return Ok(());
+        };
+        Err(Said {
+            kind: ScriptErrorKind::TooMuchMemory,
+            ..Said::failed(over)
+        })
+    }
+
+    /// What came of each key, once the model is there.
+    pub fn end(
+        self,
+        model: &Model,
+        noted: &[Noted],
+        made_of: &MadeOf,
+        bench: &Bench,
+    ) -> Result<BTreeMap<String, Result<Again, Untried>>, Said> {
+        let mut tried = BTreeMap::new();
+        for Swapped {
+            key,
+            part,
+            was,
+            unmet,
+        } in self.made
+        {
+            let ranks = made_of.parts.get(part).and_then(Option::as_ref);
+            let source = ranks.and_then(|ranks| made_of.sources.get(*ranks.first()?));
+            let Some(source) = source else {
+                continue;
+            };
+            bench.keep(was.values.len() * size_of::<MadeValue>())?;
+            let given = MadeWith {
+                settings: Arc::clone(&source.made_with.settings),
+                values: values_of(&was),
+            };
+            let at = was.calling.as_ref().and_then(|calling| calling.at);
+            let again = Again {
+                part,
+                at: at.map(|(script, line)| Line {
+                    script: script as u32,
+                    line,
+                }),
+                given,
+                tried: Arc::clone(&source.made_with),
+                unmet,
+            };
+            tried.insert(key, Ok(again));
+        }
+        for key in self.asked.into_keys() {
+            if tried.contains_key(&key) {
+                continue;
+            }
+            bench.go_on()?;
+            let untried = match model.part_at(&key) {
+                Some(part) if model.parts[part].parent.is_none() => Untried::Itself,
+                Some(_) => Untried::NotGiven,
+                None => Untried::NotThere(nearest(&key, model, noted)),
+            };
+            tried.insert(key, Err(untried));
+        }
+        Ok(tried)
+    }
+}
+
+/// The key that was meant, among those of the occurrences, as the end of a sentence.
+fn nearest(written: &str, model: &Model, noted: &[Noted]) -> String {
+    let all = model.parts.iter().zip(noted).enumerate();
+    let all = all.filter(|(_, (part, noted))| part.parent.is_some() && noted.given_by.is_some());
+    let all = all.take(MOST_COMPARED).map(|(at, _)| model.part_path(at));
+    let all: Vec<String> = all.collect();
+    or_which(written, all.iter().map(String::as_str))
+}
+
+/// Makes an occurrence again with what is tried over what it was given, where it was, and under the name,
+/// the label and the identity that it has.
+fn made(
+    part: &Part,
+    (was, instead): (&Occurrence, &Instead),
+    trying: &Trying,
+    bench: &Bench,
+) -> Result<(Part, Vec<Unmet>), Said> {
+    let making = trying.makings.borrow().get(&Rc::as_ptr(&was.home)).cloned();
+    let (Some(making), Some(calling)) = (making, &was.calling) else {
+        // What cannot be: both are kept as soon as something is tried.
+        return Err(Said::failed("Kassets does not find how this part was made"));
+    };
+    let before = was.settings.iter().filter_map(|(setting, value)| {
+        let at = making
+            .settings
+            .iter()
+            .position(|it| Rc::ptr_eq(it, setting));
+        Some((at?, value.clone()))
+    });
+    let mut given: Vec<(usize, Given)> = before.collect();
+    let settings: Vec<&Setting> = making.settings.iter().map(|it| &**it).collect();
+    let (kept, unmet) = met(&settings, &instead.kept);
+    given.extend(kept);
+    let typed = asked(&settings, BTreeMap::new(), instead.typed.clone());
+    given.extend(typed.map_err(|why| Said {
+        kind: ScriptErrorKind::Refused,
+        ..Said::failed(why)
+    })?);
+    // That of what holds it, when it was given none.
+    let around = bench.detail.replace(was.made_at);
+    let variant = was.variant.clone();
+    let new = part_of_model(bench, &making, given, was.detail, variant, calling.at);
+    bench.detail.set(around);
+    let (new, _) = new?;
+    let place = part.place.instead(&calling.place, &new.place);
+    let place = place.ok_or_else(|| {
+        let name = quoted(&part.name);
+        Said::failed(format!(
+            "the part {name} is flat as the assembly made it: nothing says where another one goes"
+        ))
+    })?;
+    let new = Part {
+        name: Rc::clone(&part.name),
+        place,
+        named: part.named.clone(),
+        label: part.label.clone(),
+        id: part.id.clone(),
+        ..new
+    };
+    Ok((new, unmet))
+}

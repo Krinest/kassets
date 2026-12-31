@@ -1,0 +1,125 @@
+//! What was tried on some occurrences of an assembly, and the line that its script needs for it to stay:
+//! nothing keeps it.
+
+use std::path::Path;
+
+use kassets_core::facts;
+use kassets_core::made_of::Source;
+use kassets_script::{Again, Given};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::asked::Opened;
+use crate::script::{json, typed};
+
+/// Described in `docs/cli.md`.
+#[derive(Serialize)]
+pub struct TriedFacts {
+    /// The path of the part.
+    part: String,
+    /// `lamp:make({ high = 4 })`: what the occurrence was given, with what is tried.
+    write: String,
+    /// Where `:make` is called for it, from the opened folder. None when it is not known.
+    script: Option<String>,
+    line: Option<u32>,
+    settings: Vec<TriedSetting>,
+}
+
+/// A setting that has not the value that the assembly made the occurrence with.
+#[derive(Serialize)]
+struct TriedSetting {
+    name: String,
+    value: Value,
+    /// The one of the assembly.
+    given: Value,
+    /// The same, as a person reads it.
+    #[serde(skip)]
+    before: String,
+}
+
+impl TriedFacts {
+    /// By their keys.
+    pub fn of(opened: &Opened) -> Vec<Self> {
+        let tried = opened.tried.iter();
+        let tried = tried.filter_map(|(key, again)| Self::of_one(opened, key, again));
+        tried.collect()
+    }
+
+    fn of_one(opened: &Opened, key: &str, again: &Again) -> Option<Self> {
+        let ranks = opened.made_of.parts.get(again.part)?.as_ref()?;
+        let source = opened.made_of.sources.get(*ranks.first()?)?;
+        let script = again.at.and_then(|at| {
+            let ran = opened.lines.as_ref()?.scripts().get(at.script as usize)?;
+            Some((facts::relative(&opened.folder, &ran.path), at.line))
+        });
+        let both = again.tried.values.iter().zip(&again.given.values);
+        let settings = again.tried.settings.iter().zip(both);
+        let settings = settings.filter(|(_, (now, before))| now.value != before.value);
+        let settings = settings.map(|(setting, (now, before))| TriedSetting {
+            name: setting.name.clone(),
+            value: json(&setting.kind, &now.value),
+            given: json(&setting.kind, &before.value),
+            before: typed(&before.value),
+        });
+        Some(Self {
+            part: key.to_owned(),
+            write: call(source),
+            line: script.as_ref().map(|(_, line)| *line),
+            script: script.map(|(script, _)| script),
+            settings: settings.collect(),
+        })
+    }
+
+    fn place(&self) -> String {
+        match (&self.script, self.line) {
+            (Some(script), Some(line)) => format!("{script}:{line}"),
+            _ => String::new(),
+        }
+    }
+
+    /// What to write, and where.
+    pub fn line(&self) -> String {
+        match self.place().as_str() {
+            "" => self.write.clone(),
+            place => format!("{} in {place}", self.write),
+        }
+    }
+
+    /// The cells of its row in the text of `inspect`.
+    pub fn row(&self) -> [String; 4] {
+        let before = self.settings.iter();
+        let before = before.map(|it| format!("{} = {}", it.name, it.before));
+        let before = before.collect::<Vec<_>>().join(", ");
+        [self.part.clone(), self.write.clone(), self.place(), before]
+    }
+}
+
+/// The call to `:make` that gives this source. What the script calls the model is not known: it goes by
+/// the name of its file, or by that of its part when it stays in the script.
+fn call(source: &Source) -> String {
+    let of_file = |path: &Path| {
+        let stem = path.file_stem().unwrap_or_default();
+        stem.to_string_lossy().into_owned()
+    };
+    let name = match (&source.file, &source.part) {
+        (Some(file), _) => of_file(file),
+        (None, Some(part)) => part.to_string(),
+        (None, None) => of_file(&source.script),
+    };
+    let is_of_no_name = |letter: char| !letter.is_ascii_alphanumeric() && letter != '_';
+    let name = name.replace(is_of_no_name, "_");
+    let settings = source.settings.iter();
+    let settings = settings.map(|(name, value)| match value {
+        Given::Word(word) => format!("{name} = {word:?}"),
+        other => format!("{name} = {}", typed(other)),
+    });
+    let settings = settings.collect::<Vec<_>>().join(", ");
+    match (settings.as_str(), &source.variant) {
+        ("", None) => format!("{name}:make()"),
+        ("", Some(variant)) => format!("{name}:make({{}}, {{ variant = {variant:?} }})"),
+        (settings, None) => format!("{name}:make({{ {settings} }})"),
+        (settings, Some(variant)) => {
+            format!("{name}:make({{ {settings} }}, {{ variant = {variant:?} }})")
+        }
+    }
+}

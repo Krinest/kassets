@@ -442,6 +442,7 @@ impl Scripts {
                 file: script.path().to_owned(),
                 line: None,
                 what: "it was stopped".to_owned(),
+                placed: None,
             })
         };
         let asked = Asked {
@@ -521,6 +522,7 @@ impl Scripts {
                     file: script.path().to_owned(),
                     line: None,
                     what: format!("it is not started: {error}"),
+                    placed: None,
                 };
                 return Some((Err(error), Files::default()));
             }
