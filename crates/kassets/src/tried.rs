@@ -22,7 +22,17 @@ pub struct TriedFacts {
     /// Where `:make` is called for it, from the opened folder. None when it is not known.
     script: Option<String>,
     line: Option<u32>,
+    /// None when it has the one that the assembly gave.
+    variant: Option<TriedVariantFacts>,
     settings: Vec<TriedSetting>,
+}
+
+/// The variant of an occurrence that has not the one that the assembly gave, by the names of their files.
+/// None is the model without any.
+#[derive(Serialize)]
+struct TriedVariantFacts {
+    value: Option<String>,
+    given: Option<String>,
 }
 
 /// A setting that has not the value that the assembly made the occurrence with.
@@ -61,11 +71,16 @@ impl TriedFacts {
             given: json(&setting.kind, &before.value),
             before: typed(&before.value),
         });
+        let variant = (again.variant != again.given_variant).then(|| TriedVariantFacts {
+            value: again.variant.clone(),
+            given: again.given_variant.clone(),
+        });
         Some(Self {
             part: key.to_owned(),
             write: call(source),
             line: script.as_ref().map(|(_, line)| *line),
             script: script.map(|(script, _)| script),
+            variant,
             settings: settings.collect(),
         })
     }
@@ -87,9 +102,13 @@ impl TriedFacts {
 
     /// The cells of its row in the text of `inspect`.
     pub fn row(&self) -> [String; 4] {
-        let before = self.settings.iter();
-        let before = before.map(|it| format!("{} = {}", it.name, it.before));
-        let before = before.collect::<Vec<_>>().join(", ");
+        let variant = self.variant.iter().map(|it| match &it.given {
+            Some(given) => format!("variant {given}"),
+            None => "no variant".to_owned(),
+        });
+        let settings = self.settings.iter();
+        let settings = settings.map(|it| format!("{} = {}", it.name, it.before));
+        let before = variant.chain(settings).collect::<Vec<_>>().join(", ");
         [self.part.clone(), self.write.clone(), self.place(), before]
     }
 }

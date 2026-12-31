@@ -18,8 +18,8 @@ use toml_edit::{
 use super::choices::is_name;
 use super::{
     Appearance, Changes, Choices, Given, Giving, Layer, LayerId, Layers, Length, MOST_CHOICES,
-    MOST_PLACED, Mask, Said, Setting, Settings, Share, Target, TextureFile, Tint, Worn,
-    is_zone_name,
+    MOST_PLACED, Mask, PieceTried, Said, Setting, Settings, Share, Target, TextureFile, Tint,
+    TriedVariant, Worn, is_zone_name,
 };
 use crate::Role;
 use crate::content::Number;
@@ -37,6 +37,8 @@ const SETTINGS: &str = "settings";
 const PLACED: &str = "placed";
 /// The path of the part of a piece.
 const KEY: &str = "key";
+/// The variant that a piece is seen with: the name of its file, or `false` for none.
+const VARIANT: &str = "variant";
 const CHANGE: &str = "change";
 const ON: &str = "on";
 /// What makes a zone.
@@ -382,11 +384,11 @@ fn read_as(text: &str, is_trial: bool) -> Result<Read, TextError> {
     for (index, mut table) in pieces.into_iter().enumerate() {
         forget_positions(&mut table);
         keep_comments_only(&mut table);
-        match piece(&table, &read.unknown.placed, &mut read.wrong) {
-            Ok((key, choices)) => {
+        match piece((index + 1, &table), &read.unknown.placed, &mut read.wrong) {
+            Ok((key, tried)) => {
                 // One that says nothing is not written again.
                 if says_something(&table) {
-                    read.changes.put_placed(&key, choices);
+                    read.changes.put_placed(&key, tried);
                     read.unknown.placed.insert(key, table);
                 }
             }
@@ -513,10 +515,10 @@ fn tables_of(item: Option<Item>) -> Option<ArrayOfTables> {
 
 /// The key of a piece and what is tried on it. One that is not understood is kept whole: it is of no piece.
 fn piece(
-    table: &Table,
+    (rank, table): (usize, &Table),
     before: &BTreeMap<String, Table>,
     wrong: &mut Vec<Wrong>,
-) -> Result<(String, Choices), &'static str> {
+) -> Result<(String, PieceTried), &'static str> {
     let key = table.get(KEY).and_then(Item::as_str);
     let key = key.filter(|key| !key.is_empty());
     let key = key.ok_or("it does not say its `key`, so it is kept and changes nothing")?;
@@ -526,13 +528,48 @@ fn piece(
     if before.len() == MOST_PLACED {
         return Err("there are more than 1000 pieces, so it is kept and changes nothing");
     }
-    let Some(settings) = table.get(SETTINGS) else {
-        return Ok((key.to_owned(), Choices::default()));
+    let mut tried = PieceTried::default();
+    if let Some(settings) = table.get(SETTINGS) {
+        let settings = settings.as_table_like();
+        let settings =
+            settings.ok_or("its `settings` are not a table, so it is kept and changes nothing")?;
+        tried.settings = choices(settings, wrong);
+    }
+    match table.get(VARIANT).map(tried_variant) {
+        None => {}
+        Some(Some(variant)) => tried.variant = variant,
+        Some(None) => wrong.push(Wrong {
+            at: At::Piece(rank),
+            what: "its `variant` is neither a name nor false, so it is kept and changes nothing",
+        }),
+    }
+    Ok((key.to_owned(), tried))
+}
+
+/// None when it is not understood.
+fn tried_variant(item: &Item) -> Option<TriedVariant> {
+    if item.as_bool() == Some(false) {
+        return Some(TriedVariant::Without);
+    }
+    let file = item.as_str().filter(|file| !file.is_empty())?;
+    Some(TriedVariant::Named(file.to_owned()))
+}
+
+/// Puts the variant of a piece in what was read of it. As for the settings, what says the same already is
+/// not touched, nor is what is not understood when nothing takes its place.
+fn put_tried_variant(piece: &mut Table, variant: &TriedVariant) {
+    let read = piece.get(VARIANT).map(tried_variant);
+    let is_unread = read == Some(None);
+    if read.flatten().as_ref() == Some(variant) || (is_unread && *variant == TriedVariant::AsPlaced)
+    {
+        return;
+    }
+    let value = match variant {
+        TriedVariant::AsPlaced => None,
+        TriedVariant::Without => Some(false.into()),
+        TriedVariant::Named(file) => Some(on_one_line(file)),
     };
-    let settings = settings.as_table_like();
-    let settings =
-        settings.ok_or("its `settings` are not a table, so it is kept and changes nothing")?;
-    Ok((key.to_owned(), choices(settings, wrong)))
+    put(piece, VARIANT, value);
 }
 
 /// Whether there is more in a piece than its key.
@@ -839,7 +876,7 @@ fn pieces_of(changes: &Changes, unknown: &Unknown) -> ArrayOfTables {
     for key in changes.placed.keys() {
         tables.entry(key.clone()).or_default();
     }
-    let none = Choices::default();
+    let none = PieceTried::default();
     let mut list = ArrayOfTables::new();
     for (key, mut table) in tables {
         put(&mut table, KEY, Some(on_one_line(&key)));
@@ -847,8 +884,10 @@ fn pieces_of(changes: &Changes, unknown: &Unknown) -> ArrayOfTables {
             // On the line of its name: a piece has few of them.
             table.insert(SETTINGS, Item::Value(InlineTable::new().into()));
         }
-        put_choices(&mut table, changes.placed.get(&key).unwrap_or(&none));
-        first(&mut table, &[KEY]);
+        let tried = changes.placed.get(&key).unwrap_or(&none);
+        put_choices(&mut table, &tried.settings);
+        put_tried_variant(&mut table, &tried.variant);
+        first(&mut table, &[KEY, VARIANT]);
         // A comment goes away with what it is about.
         if table.iter().any(|(name, _)| name != KEY) {
             list.push(table);

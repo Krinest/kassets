@@ -1202,15 +1202,21 @@ numbers over it. After twelve lines, the others are counted together with their 
 The settings of one occurrence that is chosen are changed as those of the model are: the piece is [made again in its
 place](assemblies.md#other-settings-tried-on-one), under the hand, and all the rest stays as it is.
 
+- **Another variant of its model is tried in the same way**, in the first line of the section: `As placed`, then those of
+  that model by their names, and `No variant` when the assembly gave one. Its settings, its colours and what it hides are
+  seen on the piece alone. What the assembly gave goes over what the variant says, and what is tried on a setting over both:
+  each line says where its value comes from, and the arrow of a setting gives back that of the variant. A piece of a file
+  has that line alone, when the file has variants, under the title `Variant`.
 - **It is a look at one piece, and not a change of the assembly**: `Only here: yard.kasset does not follow.` takes the
   place of the line that sums the values up. What the assembly computed from what it gave stays.
 - **It is a trial as another**: a dot on the line, on the row of the piece, on the tab and on the model; one step of [the
   history](#taking-it-back) for a gesture, that of the whole model; and it waits with the model from one start to the next.
   The arrow at the end of a line, or Delete, gives one value back, `As placed` in the menu of the title all those of the
-  piece. The mark of a slider is at the value that the assembly gave.
-- **Nothing keeps it but the trial.** The line to write is under the settings, `lamp:make({ high = 4 })`, with a button
-  that copies it and the place where it goes. The message of the copy says when that line of the script places others too:
-  the piece then needs a line of its own. The value is the one that is seen: `s.high` is to be put back by hand.
+  piece. The mark of a slider is at the value that it gives back.
+- **Nothing keeps it but the trial.** The line to write is under the settings,
+  `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, with a button that copies it and the place where it goes. The
+  message of the copy says when that line of the script places others too: the piece then needs a line of its own. The value
+  is the one that is seen: `s.high` is to be put back by hand.
 - **`Keep` keeps the rest**, and what is tried on a piece is still tried, on the variant that is then worn. The message
   says it. With nothing else that is tried, there is no `Keep`. Kept over a variant that has pieces tried, both go on
   there, that of what is kept where a piece is in both, and `Undo` gives each back to where it was.
@@ -1218,6 +1224,9 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   tried on it, and the steps before that are not undone any more.
 - A piece whose script draws from `math.random` may be another one once its line is written in the assembly.
 - **A thousand pieces at most** are tried at once: on one more, nothing is, and a message says it.
+- **A variant that is not there any more**, or that cannot be read, leaves the piece with that of the assembly. It is said
+  over the picture with the settings that a script does not take, and stays tried until `Forget it`: it is worn again when
+  it comes back. One that is changed on the disk is seen as it is now.
 - **What its script refuses** leaves the last model that was made, with why over it, and `As placed`.
 - **A piece that is not there any more**, as its script was changed, is said [with the parts that are
   gone](changes.md#a-part-that-is-gone), and nothing takes it away: `Let go` does. So is one that `:make` does not give any

@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use kassets_core::changes::{Changes, Choices, Known, Places};
+use kassets_core::changes::{Changes, Choices, Known, PieceTried, Places};
 use kassets_core::folder::FolderError;
 use kassets_core::layout::{self, Signs};
 use kassets_core::made_of::{MadeOf, ModelKind};
@@ -146,8 +146,8 @@ impl std::error::Error for Unread {}
 pub struct With {
     /// What a variant or a trial says of its settings.
     pub kept: Choices,
-    /// What a trial says of the settings of single pieces of an assembly, by their keys.
-    pub placed: BTreeMap<String, Choices>,
+    /// What a trial says of single pieces of an assembly, by their keys.
+    pub placed: BTreeMap<String, PieceTried>,
     pub detail: Detail,
     /// The texts that are not saved, which stand for those of the disk.
     pub typed: Typed,

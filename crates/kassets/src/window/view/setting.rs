@@ -15,10 +15,10 @@ use gpui_kit::{
     MouseDownEvent, ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, Window, div, px,
 };
-use kassets_core::changes::{Choices, MOST_PLACED};
+use kassets_core::changes::{Choices, MOST_PLACED, TriedVariant};
 use kassets_core::solids::Detail;
 use kassets_render::With;
-use kassets_script::{Given, Setting, Unmet};
+use kassets_script::{Given, Setting};
 
 use super::changing::{self, ink};
 use super::panel;
@@ -258,13 +258,7 @@ impl ModelView {
                 let Some(given) = self.given_to(key) else {
                     return;
                 };
-                if !self.trials.has_room_for(key) {
-                    if is_done {
-                        let full = Toast::notice(format!("Nothing is tried on {}", last_step(key)));
-                        let why =
-                            format!("{MOST_PLACED} pieces are tried already. Let one go first.");
-                        toast(full.detail(why).keyed("pieces-full"), cx);
-                    }
+                if !self.has_room_on(key, is_done, cx) {
                     return;
                 }
                 self.trials.choose_placed((key, &given), name, to, is_done);
@@ -275,20 +269,46 @@ impl ModelView {
         cx.notify();
     }
 
+    /// Whether something can be tried on a piece. When it cannot, it is said once the hand is done.
+    pub(super) fn has_room_on(&self, key: &str, is_done: bool, cx: &mut Context<Self>) -> bool {
+        let has_room = self.trials.has_room_for(key);
+        if !has_room && is_done {
+            let full = Toast::notice(format!("Nothing is tried on {}", last_step(key)));
+            let why = format!("{MOST_PLACED} pieces are tried already. Let one go first.");
+            toast(full.detail(why).keyed("pieces-full"), cx);
+        }
+        has_room
+    }
+
     /// What a variant or a trial says of the settings and that the script does not take as it is, in
     /// the corner of the picture. It stays there until a hand forgets it: the script may take it again.
+    /// So does a variant that is tried on a piece and that is not worn.
     pub(super) fn unmet(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let settings = &self.shown.as_ref()?.settings;
-        let own = settings.unmet.iter().map(|unmet| (None, unmet));
+        // The piece it is about, the setting, or none for its variant, and why.
+        type Left<'a> = (Option<&'a str>, Option<&'a str>, &'a str);
+        let own = settings.unmet.iter();
+        let own = own.map(|it| -> Left<'_> { (None, Some(&it.name), &it.what) });
         let pieces = settings.tried.iter().flat_map(|(key, came)| {
-            let unmet = came.iter().flat_map(|again| &again.unmet);
-            unmet.map(move |unmet| (Some(key), unmet))
+            came.iter().flat_map(move |again| {
+                let unmet = again.unmet.iter();
+                let unmet =
+                    unmet.map(move |it| -> Left<'_> { (Some(key), Some(&it.name), &it.what) });
+                let unworn = again.unworn.iter();
+                unmet.chain(unworn.map(move |what| -> Left<'_> { (Some(key), None, what) }))
+            })
         });
-        let all: Vec<(Option<&String>, &Unmet)> = own.chain(pieces).collect();
-        let title = match all.len() {
-            0 => return None,
-            1 => "1 setting the script does not take".to_owned(),
-            many => format!("{many} settings the script does not take"),
+        let all: Vec<Left<'_>> = own.chain(pieces).collect();
+        let variants = all.iter().filter(|(_, name, _)| name.is_none()).count();
+        let title = match (all.len() - variants, variants) {
+            (0, 0) => return None,
+            (1, 0) => "1 setting the script does not take".to_owned(),
+            (many, 0) => format!("{many} settings the script does not take"),
+            (0, 1) => "1 variant that is tried is not worn".to_owned(),
+            (0, many) => format!("{many} variants that are tried are not worn"),
+            (settings, variants) => {
+                format!("{} things are not as they are tried", settings + variants)
+            }
         };
         let colors = palette(cx);
         let line = || {
@@ -300,13 +320,11 @@ impl ModelView {
                 .line_height(px(17.0))
                 .text_color(colors.mute)
         };
-        let lines = all.iter().take(MOST_LINES).map(|&(key, unmet)| {
-            let (key, name) = (key.cloned(), unmet.name.clone());
-            let id = SharedString::from(match &key {
-                Some(key) => format!("unmet-forget-{key}-{name}"),
-                None => format!("unmet-forget-{name}"),
-            });
-            let what = shown(&unmet.what);
+        let lines = all.iter().take(MOST_LINES).map(|&(key, name, what)| {
+            let id = [key, name].into_iter().flatten().collect::<Vec<_>>();
+            let id = SharedString::from(format!("unmet-forget-{}", id.join("-")));
+            let (key, name) = (key.map(str::to_owned), name.map(str::to_owned));
+            let what = shown(what);
             let what = match &key {
                 Some(key) => format!("{}: {what}", last_step(key)),
                 None => what,
@@ -314,9 +332,13 @@ impl ModelView {
             let forget = Button::quiet(id, "Forget it")
                 .tooltip("The others stay. Ctrl Z brings it back")
                 .on_click(cx.listener(move |view, _, _, cx| {
-                    match &key {
-                        Some(key) => view.trials.forget_placed(key, &name),
-                        None => view.trials.forget_setting(&name),
+                    match (&key, &name) {
+                        (Some(key), Some(name)) => view.trials.forget_placed(key, name),
+                        (Some(key), None) => {
+                            view.trials.wear_placed(key, TriedVariant::AsPlaced);
+                        }
+                        (None, Some(name)) => view.trials.forget_setting(name),
+                        (None, None) => {}
                     }
                     cx.notify();
                 }));
@@ -799,7 +821,7 @@ impl ModelView {
 
 /// All that the line leaves between the name and the arrow that puts it back: a menu that is given no
 /// width has its own arrow right after its word.
-fn menu_width() -> Pixels {
+pub(super) fn menu_width() -> Pixels {
     const EDGE: f32 = 1.0;
     let line = px(panel::WIDTH - EDGE - 2.0 * SIDE);
     line - px(LABEL) - look().sizes.icon_button - space::SM * 2.0

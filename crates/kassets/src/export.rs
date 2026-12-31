@@ -52,7 +52,7 @@ pub struct Options {
     #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
     variant: Option<String>,
     /// Write again all the exports of the project that are out of date
-    #[arg(long, conflicts_with_all = ["models", "to", "settings", "detail", "variant"])]
+    #[arg(long, conflicts_with_all = ["models", "to", "settings", "piece_variants", "detail", "variant"])]
     all: bool,
     /// With `--all`, only say which are out of date: no script is run and nothing is written. The exit
     /// code is 1 when there is one
@@ -69,7 +69,7 @@ pub struct Options {
     /// Write what an engine needs of the scripts, as their files write them, and of all that they
     /// place: in the folder that `[engine]` names in `kassets.toml` [default: `kassets/build`]. With
     /// `--all`, of all that `ka engine set` says that an engine always gets
-    #[arg(long, conflicts_with_all = ["check", "to", "settings", "detail", "variant"])]
+    #[arg(long, conflicts_with_all = ["check", "to", "settings", "piece_variants", "detail", "variant"])]
     engine: bool,
 }
 

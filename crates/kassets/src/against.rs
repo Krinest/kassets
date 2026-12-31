@@ -7,7 +7,7 @@ use clap::Args;
 use kassets_core::glam::Vec3;
 use kassets_render::{Company, Cut};
 
-use crate::asked::{Making, setting};
+use crate::asked::{Making, piece_variant, setting};
 use crate::output::Failure;
 
 // Not for the help, where it would be the one of the command.
@@ -36,6 +36,14 @@ pub struct Against {
     /// times
     #[arg(long = "other-set", value_name = "NAME=VALUE", value_parser = setting)]
     other_settings: Vec<(String, String)>,
+    /// When the other model is a script that places others, the variant of one of them, as
+    /// --set-variant gives it. It may be given several times
+    #[arg(
+        long = "other-set-variant",
+        value_name = "PART=NAME OR FILE",
+        value_parser = piece_variant
+    )]
+    other_piece_variants: Vec<(String, String)>,
 }
 
 /// How the two share the picture.
@@ -72,9 +80,12 @@ impl Against {
             (Some(model), _) => (model, Way::Beside),
             (None, Some(model)) => (model, Way::Curtain(self.at.unwrap_or(0.5))),
             (None, None) => {
-                if self.other_variant.is_some() || !self.other_settings.is_empty() {
-                    let what = "--other-variant and --other-set go with --beside or --curtain: they \
-                                are about the other model";
+                if self.other_variant.is_some()
+                    || !self.other_settings.is_empty()
+                    || !self.other_piece_variants.is_empty()
+                {
+                    let what = "--other-variant, --other-set and --other-set-variant go with \
+                                --beside or --curtain: they are about the other model";
                     return Err(Failure::usage(what));
                 }
                 return Ok(None);
@@ -83,7 +94,7 @@ impl Against {
         Ok(Some(Other {
             model,
             way,
-            making: own.of_other(model, &self.other_settings),
+            making: own.of_other(model, &self.other_settings, &self.other_piece_variants),
             variant: self.other_variant.as_deref(),
         }))
     }

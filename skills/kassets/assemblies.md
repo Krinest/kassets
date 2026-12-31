@@ -69,6 +69,6 @@ return ka.model({
 `ka inspect meeting_place.kasset` says what it is made of, how many times each is there, and two numbers of triangles:
 those that are drawn, and those that the file holds.
 To choose a setting of one of them in its place, `ka render meeting_place.kasset --set meeting_place/bench_3:width=0.9`
-tries it without a change of the script, and `ka inspect` with the same `--set` says the line to write. The assembly does
-not follow: what it computed from the width that it gave stays.
+tries it without a change of the script, and `ka inspect` with the same `--set` says the line to write.
+`--set-variant meeting_place/bench_3=worn` does the same with another variant of the bench. The assembly does not follow: what it computed from the width that it gave stays.
 In the window, `Alone` (O) shows one occurrence by itself, with the settings the assembly gave it.

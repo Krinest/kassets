@@ -1,6 +1,7 @@
 //! What is tried on one occurrence, in the place of what the assembly gave it: its part is made again
-//! with other settings while the model is put together, and put where the first was. The script knows
-//! nothing of it, so what it computed from the settings it gave stays: see `docs/assemblies.md`.
+//! with other settings, or another variant, while the model is put together, and put where the first
+//! was. The script knows nothing of it, so what it computed from the settings it gave stays: see
+//! `docs/assemblies.md`.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -8,17 +9,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kassets_core::Model;
-use kassets_core::changes::{Choices, Given};
-use kassets_core::made_of::{MadeOf, MadeValue, MadeWith};
+use kassets_core::changes::{Choices, Given, PieceTried, TriedVariant};
+use kassets_core::made_of::{MadeOf, MadeValue, MadeWith, ValueFrom};
 use kassets_core::model::key;
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
 use crate::library::{DEEPEST, MOST_PARTS, part_of_model};
 use crate::lines::Line;
+use crate::scripts::Scripts;
 use crate::settings::{Setting, Unmet, asked, met};
 use crate::sources::values_of;
-use crate::things::{Content, Home, Making, Noted, Occurrence, Part};
+use crate::things::{Content, Home, Making, Noted, Occurrence, Part, Placed};
 use crate::words::{or_which, quoted};
 
 /// The occurrences that a wrong key is compared with.
@@ -32,15 +34,22 @@ pub struct Instead {
     pub kept: Choices,
     /// As someone types them. One that its script does not take is an error.
     pub typed: BTreeMap<String, String>,
+    /// What a trial says of its variant. When its model has no such one, or it cannot be read, it stays
+    /// the one of the assembly, and [`Again::unworn`] says it.
+    pub variant: TriedVariant,
+    /// As someone types it, by its name or by its file: it comes over that of the trial, and one that is
+    /// not there is an error.
+    pub typed_variant: TriedVariant,
 }
 
 impl Instead {
     /// What a trial says of some occurrences, by their keys.
-    pub fn of_trial(placed: &BTreeMap<String, Choices>) -> BTreeMap<String, Self> {
-        let all = placed.iter().map(|(key, kept)| {
+    pub fn of_trial(placed: &BTreeMap<String, PieceTried>) -> BTreeMap<String, Self> {
+        let all = placed.iter().map(|(key, tried)| {
             let instead = Self {
-                kept: kept.clone(),
-                typed: BTreeMap::new(),
+                kept: tried.settings.clone(),
+                variant: tried.variant.clone(),
+                ..Self::default()
             };
             (key.clone(), instead)
         });
@@ -57,10 +66,19 @@ pub struct Again {
     pub at: Option<Line>,
     /// What the assembly made it with.
     pub given: MadeWith,
+    /// The variant that the assembly gave it.
+    pub given_variant: Option<String>,
+    /// What it would be made with if none of its settings was tried: those of the assembly, with the
+    /// variant that it wears now. A setting that is let go of goes back there.
+    pub under: MadeWith,
     /// What it is made with now.
     pub tried: Arc<MadeWith>,
+    /// The variant that it wears now.
+    pub variant: Option<String>,
     /// What was kept, and that its script does not take as it is.
     pub unmet: Vec<Unmet>,
+    /// Why it does not wear the variant that was kept, in a sentence.
+    pub unworn: Option<String>,
 }
 
 /// Why nothing was tried on a key.
@@ -113,6 +131,8 @@ impl Drop for Emptied {
 
 /// All that is tried in a run, while its model is put together.
 pub struct Tries {
+    /// Which find the variants.
+    scripts: Rc<Scripts>,
     asked: BTreeMap<String, Instead>,
     made: Vec<Swapped>,
     /// What the whole model holds and shows, with those that were made again.
@@ -124,13 +144,21 @@ struct Swapped {
     key: String,
     part: usize,
     was: Rc<Occurrence>,
+    now: Rc<Occurrence>,
+    left: Left,
+}
+
+/// What was kept, and that an occurrence does not have.
+struct Left {
     unmet: Vec<Unmet>,
+    unworn: Option<String>,
 }
 
 impl Tries {
     /// `whole` is what the script gave.
-    pub fn new(asked: BTreeMap<String, Instead>, whole: &Content) -> Self {
+    pub fn new(scripts: Rc<Scripts>, asked: BTreeMap<String, Instead>, whole: &Content) -> Self {
         Self {
+            scripts,
             asked,
             made: Vec::new(),
             parts: whole.parts,
@@ -163,15 +191,19 @@ impl Tries {
         };
         let key = key.clone();
         *trying.now.borrow_mut() = Some(key.clone());
-        let (new, unmet) = made(part, (was, instead), trying, bench)?;
+        let (new, left) = made(part, (was, instead), (trying, &self.scripts), bench)?;
         self.weigh((&part.content, &new.content), holder, model, bench)?;
         *trying.now.borrow_mut() = None;
-        self.made.push(Swapped {
-            key,
-            part: model.parts.len(),
-            was: Rc::clone(was),
-            unmet,
-        });
+        // It was just given by `:make`.
+        if let Some(now) = new.given_by.as_ref().and_then(|all| all.first()) {
+            self.made.push(Swapped {
+                key,
+                part: model.parts.len(),
+                was: Rc::clone(was),
+                now: Rc::clone(now),
+                left,
+            });
+        }
         Ok(Some(new))
     }
 
@@ -222,7 +254,8 @@ impl Tries {
             key,
             part,
             was,
-            unmet,
+            now,
+            left,
         } in self.made
         {
             let ranks = made_of.parts.get(part).and_then(Option::as_ref);
@@ -230,10 +263,10 @@ impl Tries {
             let Some(source) = source else {
                 continue;
             };
-            bench.keep(was.values.len() * size_of::<MadeValue>())?;
-            let given = MadeWith {
+            bench.keep(2 * was.values.len() * size_of::<MadeValue>())?;
+            let with = |values| MadeWith {
                 settings: Arc::clone(&source.made_with.settings),
-                values: values_of(&was),
+                values,
             };
             let at = was.calling.as_ref().and_then(|calling| calling.at);
             let again = Again {
@@ -242,9 +275,13 @@ impl Tries {
                     script: script as u32,
                     line,
                 }),
-                given,
+                given: with(values_of(&was)),
+                given_variant: was.variant.as_ref().map(|it| it.file.clone()),
+                under: with(without_tried(&was, &now)),
                 tried: Arc::clone(&source.made_with),
-                unmet,
+                variant: source.variant.clone(),
+                unmet: left.unmet,
+                unworn: left.unworn,
             };
             tried.insert(key, Ok(again));
         }
@@ -264,6 +301,33 @@ impl Tries {
     }
 }
 
+/// The values of an occurrence that is made again if none of its settings was tried: what the assembly gave
+/// it, over what the variant that it wears now says.
+fn without_tried(was: &Occurrence, now: &Occurrence) -> Vec<MadeValue> {
+    let of_variant: HashMap<usize, &Given> = now
+        .variant
+        .iter()
+        .flat_map(|it| &it.settings)
+        .map(|(at, value)| (*at, value))
+        .collect();
+    let all = values_of(was).into_iter().zip(values_of(now)).enumerate();
+    let all = all.map(|(at, (was_made, now_made))| {
+        let of_variant = of_variant.get(&at).map(|it| (*it).clone());
+        let (value, from, over) = match (was_made.from, of_variant) {
+            (ValueFrom::Given, over) => (was_made.value, ValueFrom::Given, over),
+            (_, Some(value)) => (value, ValueFrom::Variant, None),
+            (_, None) => (was.declared[at].written.clone(), ValueFrom::Script, None),
+        };
+        MadeValue {
+            value,
+            is_read: now_made.is_read,
+            from,
+            over,
+        }
+    });
+    all.collect()
+}
+
 /// The key that was meant, among those of the occurrences, as the end of a sentence.
 fn nearest(written: &str, model: &Model, noted: &[Noted]) -> String {
     let all = model.parts.iter().zip(noted).enumerate();
@@ -278,9 +342,9 @@ fn nearest(written: &str, model: &Model, noted: &[Noted]) -> String {
 fn made(
     part: &Part,
     (was, instead): (&Occurrence, &Instead),
-    trying: &Trying,
+    (trying, scripts): (&Trying, &Scripts),
     bench: &Bench,
-) -> Result<(Part, Vec<Unmet>), Said> {
+) -> Result<(Part, Left), Said> {
     let making = trying.makings.borrow().get(&Rc::as_ptr(&was.home)).cloned();
     let (Some(making), Some(calling)) = (making, &was.calling) else {
         // What cannot be: both are kept as soon as something is tried.
@@ -302,9 +366,9 @@ fn made(
         kind: ScriptErrorKind::Refused,
         ..Said::failed(why)
     })?);
+    let (variant, unworn) = worn((was, instead), &making, scripts, bench)?;
     // That of what holds it, when it was given none.
     let around = bench.detail.replace(was.made_at);
-    let variant = was.variant.clone();
     let new = part_of_model(bench, &making, given, was.detail, variant, calling.at);
     bench.detail.set(around);
     let (new, _) = new?;
@@ -323,5 +387,47 @@ fn made(
         id: part.id.clone(),
         ..new
     };
-    Ok((new, unmet))
+    Ok((new, Left { unmet, unworn }))
+}
+
+/// The variant that an occurrence is made again with, and why it is not the one that was kept.
+fn worn(
+    (was, instead): (&Occurrence, &Instead),
+    making: &Making,
+    scripts: &Scripts,
+    bench: &Bench,
+) -> Result<(Option<Rc<Placed>>, Option<String>), Said> {
+    match &instead.typed_variant {
+        TriedVariant::AsPlaced => {}
+        TriedVariant::Without => return Ok((None, None)),
+        TriedVariant::Named(given) => {
+            let found = scripts.variant_named(bench, making, given);
+            let found = found.map_err(|said| match said.kind {
+                // The script is not at fault.
+                ScriptErrorKind::Failed => Said {
+                    kind: ScriptErrorKind::Refused,
+                    ..said
+                },
+                _ => said,
+            });
+            return Ok((Some(found?), None));
+        }
+    }
+    let file = match &instead.variant {
+        TriedVariant::AsPlaced => return Ok((was.variant.clone(), None)),
+        TriedVariant::Without => return Ok((None, None)),
+        TriedVariant::Named(file) => file,
+    };
+    match scripts.variant(bench, making, file) {
+        Ok(found) => Ok((Some(found), None)),
+        Err(said) => match said.kind {
+            ScriptErrorKind::Failed | ScriptErrorKind::Unreadable => {
+                // The run may have to stop, which is no fault of the variant.
+                bench.go_on()?;
+                let what = format!("its variant is the one of the assembly: {}", said.what);
+                Ok((was.variant.clone(), Some(what)))
+            }
+            _ => Err(said),
+        },
+    }
 }

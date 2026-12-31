@@ -3,11 +3,11 @@
 //! Its script is opened with these values by `Open as placed`.
 
 use gpui_kit::{Modifiers, MouseButton};
-use kassets_core::changes::{Changes, Choices, Given};
+use kassets_core::changes::{Changes, Choices, Given, TriedVariant};
 use kassets_core::variants::{Variant, Variants};
 
 use super::keeping::{path_of, the_only, variants};
-use super::scripts::trusted;
+use super::scripts::{scripts, trusted};
 use super::*;
 use crate::window::trials::Way;
 
@@ -297,10 +297,43 @@ end })
 
 const KEY: &str = "yard/lamp_2";
 
+/// Red, higher, and without its arm.
+const WORN: &str = "\
+version = 1
+name = \"Worn\"
+model = \"lamp.kasset\"
+
+[settings]
+high = 4
+arm = false
+
+[[change]]
+on = { object = \"lamp\" }
+tint = \"#aa0000\"
+";
+
+const WORN_FILE: &str = "kassets/variants/worn-2k4p.toml";
+
+/// The list of the variants of the piece that is chosen: that of the assembly is the first one.
+const LIST: &str = "placed-piece-variant-value";
+
 /// The yard in its tab, with its second lamp chosen.
 fn yard(cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let files = [("yard.kasset", YARD), ("lamp.kasset", LAMP)];
-    let (mut bench, folder) = trusted(&files, cx);
+    yard_of(&[("yard.kasset", YARD), ("lamp.kasset", LAMP)], cx)
+}
+
+/// The same for this script of the yard. The lamp has a variant.
+fn yard_with_worn(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let files = [
+        ("yard.kasset", text),
+        ("lamp.kasset", LAMP),
+        (WORN_FILE, WORN),
+    ];
+    yard_of(&files, cx)
+}
+
+fn yard_of(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let (mut bench, folder) = trusted(files, cx);
     bench.wait("a model", |bench| bench.shown().is_some());
     let row = bench.read(|library| {
         let rows = (0..library.rows.len()).filter_map(|at| Some((at, library.rows.get(at)?)));
@@ -352,10 +385,11 @@ impl Bench {
         self.rests();
     }
 
-    /// What is tried on the second lamp.
+    /// What is tried on the settings of the second lamp.
     fn on_lamp(&self) -> Choices {
         let tried = self.tried();
-        tried.placed().get(KEY).cloned().unwrap_or_default()
+        let on_lamp = tried.placed().get(KEY).cloned();
+        on_lamp.unwrap_or_default().settings
     }
 
     /// How high each lamp of the model that is shown was made.
@@ -748,7 +782,7 @@ fn a_variant_that_is_kept_over_has_its_own_pieces_still(cx: &mut TestAppContext)
     bench.rests();
     assert_eq!(the_only(&file).changes, on_model.without_placed());
     let mut both = on_model.placed().clone();
-    both.insert(KEY.to_owned(), on_blue.clone());
+    both.insert(KEY.to_owned(), on_blue.clone().into());
     assert_eq!(bench.tried(), on_model.with_placed(&both));
     let said = bench.toasts().pop().unwrap_or_default();
     assert!(said.contains("lamp_2, lamp_3 are still tried"), "{said}");
@@ -764,7 +798,7 @@ fn a_variant_that_is_kept_over_has_its_own_pieces_still(cx: &mut TestAppContext)
     bench.wears(Some(&blue));
     bench.rests();
     let mut own = Changes::default();
-    own.put_placed(KEY, now);
+    own.put_placed(KEY, now.into());
     assert_eq!(bench.tried(), blue.changes.with_placed(own.placed()));
     bench.rest();
     assert_eq!(super::kept::files(&bench.home), 2);
@@ -903,4 +937,262 @@ fn a_piece_goes_with_its_variant_and_comes_back(cx: &mut TestAppContext) {
     bench.rests();
     assert_eq!(bench.tried(), tried);
     assert!(bench.is_dotted(&file));
+}
+
+impl Bench {
+    /// Chooses a variant of the piece that is chosen, by its place in the list.
+    fn wears_on_the_piece(&mut self, at: usize) {
+        self.click(LIST);
+        self.click(&format!("{LIST}-{at}"));
+        self.rests();
+    }
+
+    /// The variant that is tried on the second lamp.
+    fn variant_on_lamp(&self) -> TriedVariant {
+        let tried = self.tried();
+        let on_lamp = tried.placed().get(KEY).cloned();
+        on_lamp.unwrap_or_default().variant
+    }
+
+    /// The keys of the parts that wear a variant in the model that is shown.
+    fn dressed(&self) -> Vec<String> {
+        self.library.read_with(&self.cx, |library, cx| {
+            let facts = &library.view.read(cx).shown().expect("a model").facts;
+            let sources = facts.sources.as_deref().unwrap_or_default();
+            let all = facts.parts.iter().filter(|part| {
+                let source = part.source.map(|it| &sources[it]);
+                source.is_some_and(|source| source.variant.is_some())
+            });
+            all.map(|part| part.path.clone()).collect()
+        })
+    }
+}
+
+fn worn() -> TriedVariant {
+    TriedVariant::Named("worn-2k4p".into())
+}
+
+#[gpui_kit::test]
+fn another_variant_is_tried_on_one_occurrence(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard_with_worn(YARD, cx);
+    let before = content(&folder);
+    // The first line of the section.
+    assert_eq!(bench.label("placed-piece-variant"), "Variant, As placed");
+    assert!(bench.top_of("placed-piece-variant") < bench.top_of("placed-high"));
+    bench.wears_on_the_piece(1);
+    assert_eq!(bench.variant_on_lamp(), worn());
+    assert_eq!(bench.dressed(), [KEY]);
+    assert_eq!(bench.label("placed-piece-variant"), "Variant, Worn, tried");
+    assert_eq!(bench.label("placed"), "Settings of lamp.kasset, 1 changed");
+    // What the yard gave goes over the variant, which goes over the script.
+    assert_eq!(bench.highs(), [3.0; 3]);
+    let said = "High, 3.00 m, given by yard.kasset";
+    assert_eq!(bench.label("placed-high"), said);
+    assert_eq!(bench.label("placed-arm"), "Arm, Off, from worn-2k4p");
+    let line = "lamp:make({ high = 3 }, { variant = \"worn-2k4p\" })";
+    assert_eq!(bench.label("placed-write"), line);
+    let foot = "Not kept, the variant of lamp_2 changed: lamp_2: Variant";
+    assert_eq!(bench.label("part-unkept"), foot);
+    assert!(!bench.sees("part-keep"));
+    assert_eq!(content(&folder), before);
+
+    // One step, and the arrow gives the one of the yard back.
+    bench.press("ctrl-z");
+    bench.rests();
+    assert!(bench.tried().is_empty() && bench.dressed().is_empty());
+    bench.press("ctrl-shift-z");
+    bench.rests();
+    assert_eq!(bench.dressed(), [KEY]);
+    bench.click("placed-piece-variant-back");
+    bench.rests();
+    assert!(bench.tried().is_empty() && bench.dressed().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_setting_that_is_tried_goes_over_the_variant_of_a_piece(cx: &mut TestAppContext) {
+    // The yard gives this lamp nothing.
+    let text = YARD.replace("one:named('lamp_2')", "lamp:make():named('lamp_2')");
+    let (mut bench, _) = yard_with_worn(&text, cx);
+    assert_eq!(bench.highs(), [3.0, 2.5, 3.0]);
+    bench.wears_on_the_piece(1);
+    assert_eq!(bench.highs(), [3.0, 4.0, 3.0]);
+    let said = "High, 4.00 m, from worn-2k4p";
+    assert_eq!(bench.label("placed-high"), said);
+    bench.drags_the_piece(&[0.6]);
+    let high = high_of(&bench.on_lamp());
+    assert!(high > 4.0 && high < 5.0, "{high}");
+    assert_eq!(bench.highs(), [3.0, high, 3.0]);
+    assert_eq!(bench.label("placed"), "Settings of lamp.kasset, 2 changed");
+    let line = format!("lamp:make({{ high = {high} }}, {{ variant = \"worn-2k4p\" }})");
+    assert_eq!(bench.label("placed-write"), line);
+    // Given back, it is that of the variant.
+    bench.click("placed-high-back");
+    bench.rests();
+    assert!(bench.on_lamp().is_empty());
+    assert_eq!(bench.variant_on_lamp(), worn());
+    assert_eq!(bench.highs(), [3.0, 4.0, 3.0]);
+}
+
+#[gpui_kit::test]
+fn a_piece_is_tried_without_its_variant(cx: &mut TestAppContext) {
+    let given = "lamp:make({}, { variant = 'worn-2k4p' }):named('lamp_2')";
+    let (mut bench, _) = yard_with_worn(&YARD.replace("one:named('lamp_2')", given), cx);
+    assert_eq!(bench.dressed(), [KEY]);
+    let said = "Variant, As placed: Worn, given by yard.kasset";
+    assert_eq!(bench.label("placed-piece-variant"), said);
+    bench.wears_on_the_piece(1);
+    assert_eq!(bench.variant_on_lamp(), TriedVariant::Without);
+    assert!(bench.dressed().is_empty());
+    assert_eq!(bench.highs(), [3.0, 2.5, 3.0]);
+    let said = "Variant, No variant, tried";
+    assert_eq!(bench.label("placed-piece-variant"), said);
+    assert_eq!(bench.label("placed-write"), "lamp:make()");
+    // The one that the yard gave is the first of the list, and nothing is tried any more.
+    bench.wears_on_the_piece(0);
+    assert!(bench.tried().is_empty());
+    assert_eq!(bench.dressed(), [KEY]);
+}
+
+#[gpui_kit::test]
+fn a_variant_of_a_piece_goes_out_as_its_settings_do(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard_with_worn(YARD, cx);
+    let file = folder.join("yard.kasset");
+    bench.wears_on_the_piece(1);
+    // A tab that is closed gives the line, and the variant is left there.
+    let line = bench.label("placed-write");
+    bench.press("ctrl-w");
+    assert_eq!(bench.label("leave-write-0"), line);
+    let asked = "Not kept: the variant of lamp_2. Only yard.kasset can keep lamp_2. Left as it is, \
+                 it is there the next time.";
+    assert_eq!(bench.asks_of_the_tab(), asked);
+    bench.click("leave-action");
+    assert_eq!(bench.variant_on_lamp(), worn());
+    bench.enters();
+    bench.rests();
+
+    // A Keep keeps the rest, and the variant stays on what is then worn.
+    bench.click_row(0);
+    bench.drags("high", &[0.6]);
+    let before = bench.tried();
+    bench.keeps("part-keep", "Tall");
+    bench.rests();
+    let tall = the_only(&file);
+    assert_eq!(tall.changes, before.without_placed());
+    assert_eq!(bench.variant_on_lamp(), worn());
+    let said = bench.toasts().pop().unwrap_or_default();
+    let still = "lamp_2 is still tried: only yard.kasset can keep it.";
+    assert!(said.ends_with(still), "{said}");
+
+    // It waits on that one while another is worn.
+    bench.wears(None);
+    bench.rests();
+    assert!(bench.tried().is_empty() && bench.dressed().is_empty());
+    bench.wears(Some(&tall));
+    bench.rests();
+    assert_eq!(bench.dressed(), [KEY]);
+    let tried = bench.tried();
+    bench.rest();
+
+    // And from one start to the next.
+    let mut bench = starts_again(bench.close(), &folder, &tall, cx);
+    assert_eq!(bench.tried(), tried);
+    assert_eq!(bench.dressed(), [KEY]);
+}
+
+#[gpui_kit::test]
+fn an_export_says_that_the_variant_of_a_piece_is_left_out(cx: &mut TestAppContext) {
+    let given = "lamp:make():named('lamp_2')";
+    let text = YARD.replace("one:named('lamp_2')", given);
+    let (mut bench, folder) = yard_with_worn(&text, cx);
+    bench.wears_on_the_piece(1);
+    let tried = bench.tried();
+    bench.click("export-pill");
+    assert_eq!(bench.label("export-do"), "Export");
+    let notice = "lamp_2 is exported as yard.kasset makes it, without what is tried.";
+    assert_eq!(bench.label("export-notice"), notice);
+    bench.click("export-do");
+    let file = folder.join("yard.glb");
+    bench.wait("the export", |_| file.is_file());
+    bench.settle();
+    // The variant would make it as high as 4.
+    let made = Folder::open(&folder).unwrap();
+    let made = kassets_core::read_model(&made, &file, &Limits::default());
+    let high = made.unwrap().model.bounds().unwrap().size().y;
+    assert!((high - 3.05).abs() < 0.01, "{high}");
+    assert_eq!(bench.tried(), tried);
+}
+
+#[gpui_kit::test]
+fn a_variant_that_is_gone_is_said_and_stays_tried_on_the_piece(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard_with_worn(YARD, cx);
+    bench.wears_on_the_piece(1);
+    let tried = bench.tried();
+    bench.rest();
+    let home = bench.close();
+    fs::remove_file(folder.join(WORN_FILE)).unwrap();
+
+    let mut bench = Bench::starts_scripts(home, &folder, cx);
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.resize(1500.0, 1200.0);
+    bench.rests();
+    // The lamp is as the yard placed it. It is said, and nothing takes it off by itself.
+    assert!(bench.sees("unmet"), "nothing says that the variant is gone");
+    assert!(bench.dressed().is_empty());
+    assert_eq!(bench.tried(), tried);
+    bench.choose_named("lamp_2");
+    let said = "Variant, worn-2k4p, unavailable, tried";
+    assert_eq!(bench.label("placed-piece-variant"), said);
+    assert!(!bench.sees("placed-write"));
+    bench.click("unmet-forget-yard/lamp_2");
+    bench.rests();
+    assert!(bench.tried().is_empty() && !bench.sees("unmet"));
+}
+
+#[gpui_kit::test]
+fn a_file_that_is_placed_has_its_variants_alone(cx: &mut TestAppContext) {
+    let red = "\
+version = 1
+name = \"Red\"
+model = \"chair.glb\"
+
+[[change]]
+on = \"model\"
+tint = \"#aa0000\"
+";
+    let hall = "\
+local chair = ka.file('./chair.glb')
+return ka.model({ version = 1, make = function()
+return ka.part('hall', { chair:make():named('near'), chair:make():move(2, 0, 0):named('far') })
+end })
+";
+    let files = [
+        ("hall.kasset", hall),
+        ("kassets/variants/red-7c1d.toml", red),
+    ];
+    let (mut bench, folder) = scripts(&files, cx);
+    fs::copy(demo().join("chair.glb"), folder.join("chair.glb")).unwrap();
+    bench.open(&folder);
+    bench.wait("the question", Bench::is_asked_to_run);
+    bench.settle();
+    bench.click("run-scripts");
+    let row = bench.read(|library| {
+        let mut rows = (0..library.rows.len()).filter_map(|at| Some((at, library.rows.get(at)?)));
+        rows.find(|(_, row)| row.name.as_str() == "hall")
+            .map(|it| it.0)
+    });
+    let row = row.expect("the hall is listed");
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.show(row, How::Alone, cx);
+    });
+    bench.wait("the hall", |bench| bench.shown().as_deref() == Some("hall"));
+    bench.resize(1500.0, 1200.0);
+    bench.enters();
+    bench.rests();
+    bench.choose_named("far");
+    assert_eq!(bench.label("placed"), "Variant of chair.glb");
+    assert_eq!(bench.label("placed-note"), "As chair.glb says.");
+    bench.wears_on_the_piece(1);
+    assert_eq!(bench.dressed(), ["hall/far"]);
+    let line = "chair:make({}, { variant = \"red-7c1d\" })";
+    assert_eq!(bench.label("placed-write"), line);
 }

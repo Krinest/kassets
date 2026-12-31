@@ -428,7 +428,7 @@ fn a_part_that_only_a_tried_piece_has_is_not_gone() {
         let mut arms = Choices::default();
         arms.put("arms", Some(Given::Number(3.0)), &[]);
         let mut changes = Changes::default();
-        changes.put_placed(key, arms);
+        changes.put_placed(key, arms.into());
         changes
     };
     // The trial that asks for the arm tells it: its script is run with what it tries.
@@ -472,7 +472,7 @@ fn the_value_that_the_assembly_gave_leaves_nothing_on_a_piece() {
     };
     // The nearest one that it can have.
     assert!(put("arms", 9.0) && !put("lamps", 3.0));
-    let arms = trial.changes().placed()["yard/lamp_1"].get("arms");
+    let arms = trial.changes().placed()["yard/lamp_1"].settings.get("arms");
     assert_eq!(arms, Some(&Given::Number(3.0)));
     let given_back = Given::Number(1.0);
     assert!(choose_placed(

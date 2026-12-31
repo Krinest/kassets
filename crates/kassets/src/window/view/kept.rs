@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::{DispatchPhase, Entity, MouseButton, MouseUpEvent, SharedString, Window};
-use kassets_core::changes::{Changes, Choices};
+use kassets_core::changes::{Changes, Choices, PieceTried};
 
 use super::ModelView;
 use crate::window::card::Ready;
@@ -23,7 +23,7 @@ pub struct Seen {
     pub ready: Ready,
     /// What its script was run with.
     choices: Choices,
-    placed: BTreeMap<String, Choices>,
+    placed: BTreeMap<String, PieceTried>,
     /// The zones it has.
     zones: Wanted,
 }

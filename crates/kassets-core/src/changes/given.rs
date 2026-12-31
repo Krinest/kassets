@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::layers::MOST_HELD;
-use super::{Changes, Choices, Layer, LayerId, Layers, Places, Settings, Target, Trial, Whole};
+use super::{Changes, Layer, LayerId, Layers, Places, Settings, Target, Trial, Whole};
 
 /// A part that is gone, and the one that takes what was set on it.
 ///
@@ -144,15 +144,7 @@ impl Changes {
         for (from, to) in moves.collect::<Vec<_>>() {
             let given = self.placed.remove(&from).unwrap_or_default();
             let there = self.placed.entry(to).or_default();
-            let mut rest = Choices::default();
-            for (name, value) in given.iter() {
-                if there.get(name).is_none() {
-                    there.put(name, Some(value.clone()), &[]);
-                }
-                if there.get(name) != Some(value) {
-                    rest.put(name, Some(value.clone()), &[]);
-                }
-            }
+            let rest = there.take(given);
             self.put_placed(&from, rest);
         }
         stay

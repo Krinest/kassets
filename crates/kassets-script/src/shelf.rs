@@ -13,7 +13,7 @@ use kassets_core::facts::relative;
 use kassets_core::model::TextureSource;
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::Place;
-use kassets_core::variants::{Placed as Kept, VARIANTS, VariantError, Variants};
+use kassets_core::variants::{Placed as Kept, VARIANTS, VariantError, Variants, matching};
 use kassets_core::{
     Folder, Limits, Model, ReadError, Reading, Sources, is_fbx, is_model, is_texture, project,
     read_with_sources,
@@ -97,17 +97,60 @@ impl Shelf {
         ran.get(script)?.path.parent().map(Path::to_path_buf)
     }
 
-    /// A variant of the file, or of the script that gives this model back, by the name of its file.
-    pub fn variant(&self, bench: &Bench, making: &Making, file: &str) -> Answer {
-        let path = match (&making.home.file, making.home.given_back.get()) {
-            (Some(filed), _) => filed.path.clone(),
-            (None, Some(script)) => self.ran.borrow()[script].path.clone(),
+    /// The real path of the file, or of the script that gives this model back: what its variants are of.
+    fn model_of(&self, making: &Making) -> Result<PathBuf, Said> {
+        match (&making.home.file, making.home.given_back.get()) {
+            (Some(filed), _) => Ok(filed.path.clone()),
+            (None, Some(script)) => Ok(self.ran.borrow()[script].path.clone()),
             (None, None) => {
                 let what =
                     "this model has no variant: only the one that a script gives back has some";
-                return Err(Said::failed(what));
+                Err(Said::failed(what))
             }
-        };
+        }
+    }
+
+    /// A variant by its name or by its file, as someone types it.
+    pub fn variant_named(&self, bench: &Bench, making: &Making, given: &str) -> Answer {
+        let path = self.model_of(making)?;
+        let listed = self.variants()?.of_model(&path).unwrap_or_default();
+        let found = matching(&listed.variants, given, |it| (&it.file, &it.name));
+        match found[..] {
+            [one] => self.variant(bench, making, &one.file),
+            // It says why.
+            [] => self.variant(bench, making, given),
+            _ => {
+                let files = found.iter().map(|it| format!("{:?}", it.file));
+                let files = files.collect::<Vec<_>>().join(" or ");
+                let what = format!(
+                    "{} variants of {} are {}: give one by its file, {files}",
+                    found.len(),
+                    self.name_of(&path),
+                    quoted(given),
+                );
+                Err(Said::failed(what))
+            }
+        }
+    }
+
+    fn variants(&self) -> Result<&Variants, Said> {
+        let variants = self.variants.get_or_init(|| {
+            let variants = Variants::of(&self.folder).map_err(|error| error.to_string())?;
+            // Nothing out of the folder that the scripts may read.
+            let is_same = variants.root() == self.folder.root();
+            is_same
+                .then_some(variants)
+                .ok_or_else(|| "the project is another folder".to_owned())
+        });
+        variants.as_ref().map_err(|why| Said {
+            kind: ScriptErrorKind::Unreadable,
+            ..Said::failed(why)
+        })
+    }
+
+    /// A variant of the file, or of the script that gives this model back, by the name of its file.
+    pub fn variant(&self, bench: &Bench, making: &Making, file: &str) -> Answer {
+        let path = self.model_of(making)?;
         let asked = (path.clone(), file.to_owned());
         if let Some(known) = self.known.borrow().get(&asked) {
             return known.clone();
@@ -129,15 +172,7 @@ impl Shelf {
             kind: ScriptErrorKind::Unreadable,
             ..Said::failed(format!("the variant {} of {of}: {why}", quoted(file)))
         };
-        let variants = self.variants.get_or_init(|| {
-            let variants = Variants::of(&self.folder).map_err(|error| error.to_string())?;
-            // Nothing out of the folder that the scripts may read.
-            let is_same = variants.root() == self.folder.root();
-            is_same
-                .then_some(variants)
-                .ok_or_else(|| "the project is another folder".to_owned())
-        });
-        let variants = variants.as_ref().map_err(|why| refused(why))?;
+        let variants = self.variants().map_err(|said| refused(&said.what))?;
 
         let is_name = Path::new(file).file_name() == Some(file.as_ref()) && !file.starts_with('.');
         let whole = self.folder.root().join(VARIANTS);

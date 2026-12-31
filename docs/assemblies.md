@@ -272,18 +272,24 @@ Out of it: two that give the same shape by chance, which are two.
 
 ### Other settings, tried on one
 
-`--set yard/lamp_2:high=4` makes one occurrence again with other settings, [on the command
-line](cli.md#a-setting-of-one-occurrence), and so do its controls [in the
+`--set yard/lamp_2:high=4` makes one occurrence again with other settings, and `--set-variant yard/lamp_2=worn-2k4p` with
+another variant of its model, [on the command line](cli.md#a-setting-of-one-occurrence), and so do its controls [in the
 window](window.md#trying-other-settings-on-one). It is a look at one piece in its place, and not a change of the assembly.
 
 - **The part is made again by its own script, and put where the first was**, under the same key, label and identity. What
   is tried comes over what the assembly gave it: the rest of that stays, its variant and its detail too.
+- **Another variant, or none, takes the place of the one that the assembly gave**, and is seen as `:make` would give it:
+  its settings, its colours and what it hides. It is under the settings, as [for any
+  variant](#with-settings-a-variant-or-a-file): those of the assembly go over it, and what is tried on them over both.
+  What a variant that is placed cannot have, its zones among others, is said in the same findings.
+- **A variant that is not there any more**, or that cannot be read, is said when it is tried in the window: the
+  occurrence has the one of the assembly, and it is not forgotten. On the command line, it is a wrong command.
 - **The assembly does not follow.** Its script does not know of it: a cable that it hung at the height that it gave the
   lamp stays there. A piece that was put on a point stays where the point was.
 - **The others stay as they are**, those of the same `:make` too, and still share their mesh. The one that is tried is
   another entry of [what it is made of](#what-it-is-made-of).
 - **Nothing keeps it but the trial** of the window, [with the rest that is tried](changes.md#where-a-trial-is-kept): no variant and no
-  export has it. The window and `ka inspect` say the line to write, `lamp:make({ high = 4 })`, and where. The value is that of
+  export has it. The window and `ka inspect` say the line to write, `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, and where. The value is that of
   the run: one that the assembly computes, as `s.high`, is to be put back by hand. So is the name before `:make`, which is
   that of the file, or of the part for a model that stays in its script. `ka export` refuses it, and says the line.
 - **An occurrence inside another one** has its key as any, and both may be tried: the inner one is then that of the new
@@ -671,15 +677,14 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
   those of that [configuration](#the-configuration). [`×5`](same.md) stays.
 - **Its `Settings` are all those of its script**, in a section of their own, with the values it was made with and where
   each comes from: the assembly, the variant, or its script. `<>` goes to the line of one that the assembly gave. Those
-  of one occurrence are [tried there](window.md#trying-other-settings-on-one), in its place; those of several are read.
+  of one occurrence are [tried there](window.md#trying-other-settings-on-one), in its place, and so is another variant;
+  those of several are read.
 - **`Open as placed`** opens its script with these values, tried and not written, and the variant it was given.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
 - **The list of the library** has the whole [objects](window.md#the-objects-and-their-pieces), each with what it places
   folded under it, and says it under a script too, `wheel · handle · +2`; `Used by`, in the panel, the models that
   place the one shown. It is read with the thumbnail: see [`window.md`](window.md#the-models-that-place-others).
-
-Later: another variant chosen there for an occurrence.
 
 ## What stays as it is
 

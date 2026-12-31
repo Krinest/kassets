@@ -83,13 +83,13 @@ pub fn lost_but(places: &Places, known: &Known, all: &[&Changes]) -> Vec<Lost> {
             set.put_whole(target.clone(), whole.clone());
         }
         // What is tried on a piece is lost with it, as a change on an object.
-        for (key, choices) in &changes.placed {
+        for (key, tried) in &changes.placed {
             let piece = Target::Object(key.clone());
             if places.has(&piece) {
                 said.add(places, &piece);
             } else if !known.has(&piece) {
                 let set = gone.entry(piece).or_default().entry(rank).or_default();
-                set.put_placed(key, choices.clone());
+                set.put_placed(key, tried.clone());
             }
         }
     }

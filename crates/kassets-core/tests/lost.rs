@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use kassets_core::Model;
 use kassets_core::changes::{
     Changes, Choices, Given, Giving, Known, Layer, LayerId, Layers, Lost, MOST_LIKELY, Mask,
-    Places, Reason, Said, Setting, Settings, Share, Target, Tint, Trial, lost, lost_but,
+    PieceTried, Places, Reason, Said, Setting, Settings, Share, Target, Tint, Trial, TriedVariant,
+    lost, lost_but,
 };
 use kassets_core::glam::Mat4;
 use kassets_core::model::{Material, Mesh, Part, Surface};
@@ -376,7 +377,7 @@ fn what_is_tried_on_a_piece_that_is_gone_is_told_and_given() {
     let high = |value: f64| {
         let mut choices = Choices::default();
         choices.put("high", Some(Given::Number(value)), &[]);
-        choices
+        PieceTried::from(choices)
     };
     let places = places(&[
         ("yard", "Stone"),
@@ -391,7 +392,7 @@ fn what_is_tried_on_a_piece_that_is_gone_is_told_and_given() {
     assert_eq!(all.len(), 1, "{all:?}");
     assert_eq!(all[0].part, object("yard/lamp_a"));
     let mut set = changes.clone();
-    set.put_placed("yard/gate", Choices::default());
+    set.put_placed("yard/gate", PieceTried::default());
     assert_eq!(all[0].set[&0], set);
     // Alone, it is told too. One that is there with other settings only sleeps.
     let alone = |key: &str, value: f64| {
@@ -420,4 +421,19 @@ fn what_is_tried_on_a_piece_that_is_gone_is_told_and_given() {
     assert_eq!(both.given(&giving), both);
     both.put_placed("yard/lamp_b", high(4.0));
     assert_eq!(both.given(&giving), alone("yard/lamp_b", 4.0));
+    // The variant goes in the same way.
+    let worn = |file: &str| PieceTried {
+        variant: TriedVariant::Named(file.into()),
+        ..high(4.0)
+    };
+    let mut both = Changes::default();
+    both.put_placed("yard/lamp_a", worn("red"));
+    both.put_placed("yard/lamp_b", high(4.0));
+    let mut now = Changes::default();
+    now.put_placed("yard/lamp_b", worn("red"));
+    assert_eq!(both.given(&giving), now);
+    both.put_placed("yard/lamp_b", worn("blue"));
+    now = both.clone();
+    now.put_placed("yard/lamp_a", TriedVariant::Named("red".into()).into());
+    assert_eq!(both.given(&giving), now);
 }

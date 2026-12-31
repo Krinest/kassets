@@ -9,7 +9,8 @@ use std::sync::Arc;
 use gpui_kit::SharedString;
 use kassets_core::changes::{
     Appearance, Changes, Choices, Given as Value, Layer, LayerChange, LayerId, Length, Look, Looks,
-    MOST_LAYERS, Mask, Places, Said, Setting, Settings, Share, Target, Tint, Trial, Worn,
+    MOST_LAYERS, Mask, PieceTried, Places, Said, Setting, Settings, Share, Target, Tint, Trial,
+    TriedVariant, Worn,
 };
 use kassets_core::facts::{Facts, MaterialFacts};
 use kassets_core::glam::Vec3;
@@ -1138,8 +1139,8 @@ impl Trials {
             true => trial.clone(),
             false => Trial::new(kept.changes.with_placed(changes.placed())),
         };
-        for (key, choices) in own {
-            after.bring_placed(&key, choices);
+        for (key, tried) in own {
+            after.bring_placed(&key, tried);
         }
         if has_more || *after.changes() != kept.changes {
             self.by_worn.insert(to.clone(), after);
@@ -1241,7 +1242,7 @@ impl Trials {
         let trial = match since {
             Some(mut since) => {
                 for key in own.keys() {
-                    since.bring_placed(key, Choices::default());
+                    since.bring_placed(key, PieceTried::default());
                 }
                 since
             }
@@ -1279,15 +1280,15 @@ impl Trials {
             .unwrap_or_default()
     }
 
-    /// What is seen says these settings of single pieces, by their keys.
-    pub fn placed(&self) -> BTreeMap<String, Choices> {
+    /// What is seen says this of single pieces, by their keys.
+    pub fn placed(&self) -> BTreeMap<String, PieceTried> {
         let seen = self.seen();
         seen.map(|changes| changes.placed().clone())
             .unwrap_or_default()
     }
 
     /// The same of one piece.
-    pub fn placed_on(&self, key: &str) -> Choices {
+    pub fn placed_on(&self, key: &str) -> PieceTried {
         let said = self.seen().and_then(|changes| changes.placed().get(key));
         said.cloned().unwrap_or_default()
     }
@@ -1299,7 +1300,8 @@ impl Trials {
         });
     }
 
-    /// The same of a setting of one piece, by its key: `given` is what the assembly made it with.
+    /// The same of a setting of one piece, by its key: `given` is what it is made with when none of its
+    /// settings is tried.
     pub fn choose_placed(
         &mut self,
         (key, given): (&SharedString, &MadeWith),
@@ -1365,6 +1367,11 @@ impl Trials {
                 trial.leave_placed(key);
             }
         });
+    }
+
+    /// Tries another variant on a piece, or leaves that of the assembly, in one step.
+    pub fn wear_placed(&mut self, key: &str, variant: TriedVariant) {
+        self.in_one_step(|trial, _| trial.wear_placed(key, variant));
     }
 
     /// Takes away what is said of one setting of a piece, in one step.
@@ -1920,10 +1927,10 @@ impl Trials {
 
 /// What was tried on the pieces of a variant that something was kept over, but for those that `over`, which
 /// was tried elsewhere, has too.
-fn own_pieces(covered: Option<&Trial>, over: &Trial) -> BTreeMap<String, Choices> {
+fn own_pieces(covered: Option<&Trial>, over: &Trial) -> BTreeMap<String, PieceTried> {
     let all = covered.into_iter().flat_map(|it| it.changes().placed());
     let own = all.filter(|(key, _)| !over.changes().placed().contains_key(*key));
-    own.map(|(key, choices)| (key.clone(), choices.clone()))
+    own.map(|(key, tried)| (key.clone(), tried.clone()))
         .collect()
 }
 

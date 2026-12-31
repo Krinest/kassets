@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use gpui_kit::SharedString;
 use kassets_core::Model;
-use kassets_core::changes::{Changes, Choices, Given, Target};
+use kassets_core::changes::{Changes, Given, PieceTried, Target, TriedVariant};
 use kassets_core::declared::Setting;
 use kassets_core::facts::Facts;
 use kassets_core::made_of::{MadeWith, ValueFrom};
@@ -91,9 +91,19 @@ pub struct Unkept {
     pub names: Vec<SharedString>,
     /// The settings of the script that are not as they were kept, by their names.
     pub settings: Vec<SharedString>,
-    /// The pieces of an assembly that something is tried on, by what they are called, with the names of
-    /// the settings. Nothing keeps it.
-    pub pieces: Vec<(SharedString, Vec<SharedString>)>,
+    /// The pieces of an assembly that something is tried on. Nothing keeps it.
+    pub pieces: Vec<UnkeptPiece>,
+}
+
+/// What is tried on a piece of an assembly.
+#[derive(Debug, PartialEq)]
+pub struct UnkeptPiece {
+    /// What it is called.
+    pub name: SharedString,
+    /// The names of its settings.
+    pub settings: Vec<SharedString>,
+    /// Another variant is tried on it, or none.
+    pub has_variant: bool,
 }
 
 /// What a piece is called, by its key: its own name, without what holds it.
@@ -138,9 +148,11 @@ impl Unkept {
     /// What is not kept as it is read, and how much more there is.
     pub fn listed(&self) -> Vec<SharedString> {
         let settings = self.settings.iter().map(|name| title(name));
-        let pieces = self.pieces.iter().map(|(name, settings)| {
-            let settings: Vec<SharedString> = settings.iter().map(|it| title(it)).collect();
-            format!("{name}: {}", settings.join(", ")).into()
+        let pieces = self.pieces.iter().map(|piece| {
+            let variant = piece.has_variant.then(|| SharedString::from("Variant"));
+            let settings = piece.settings.iter().map(|it| title(it));
+            let all: Vec<SharedString> = variant.into_iter().chain(settings).collect();
+            format!("{}: {}", piece.name, all.join(", ")).into()
         });
         let all = settings.chain(pieces).chain(self.names.iter().cloned());
         let mut all: Vec<SharedString> = all.collect();
@@ -156,16 +168,25 @@ impl Unkept {
     /// How many of each: `2 parts, 1 setting, 1 setting of lamp_2`. None when nothing can be counted.
     pub fn counted(&self) -> Option<String> {
         let said = of_each(&[(self.count, "part"), (self.settings.len(), "setting")]);
-        let of_piece = |count: usize| of_each(&[(count, "setting")]);
+        let both = |settings: usize, variant: String| {
+            let settings = of_each(&[(settings, "setting")]);
+            let both = [settings, variant].into_iter().filter(|it| !it.is_empty());
+            both.collect::<Vec<_>>().join(" and ")
+        };
         let pieces: Vec<String> = match self.pieces.len() {
             0..=COUNTED => {
-                let each = self.pieces.iter();
-                each.map(|(name, all)| format!("{} of {name}", of_piece(all.len())))
-                    .collect()
+                let each = self.pieces.iter().map(|piece| {
+                    let variant = if piece.has_variant { "the variant" } else { "" };
+                    let what = both(piece.settings.len(), variant.to_owned());
+                    format!("{what} of {}", piece.name)
+                });
+                each.collect()
             }
             many => {
-                let settings: usize = self.pieces.iter().map(|(_, all)| all.len()).sum();
-                vec![format!("{} of {many} pieces", of_piece(settings))]
+                let settings = self.pieces.iter().map(|it| it.settings.len()).sum();
+                let variants = self.pieces.iter().filter(|it| it.has_variant).count();
+                let what = both(settings, of_each(&[(variants, "variant")]));
+                vec![format!("{what} of {many} pieces")]
             }
         };
         let all = (!said.is_empty()).then_some(said).into_iter();
@@ -742,12 +763,19 @@ impl Tree {
         unkept
     }
 
-    /// Says of the pieces that something is tried on that they are not kept: `tried` has their keys, and
-    /// the names of their settings.
-    pub fn say_tried(&self, tried: &BTreeMap<String, Choices>, unkept: &mut Unkept) {
-        for (key, choices) in tried {
-            let names = choices.iter().map(|(name, _)| name.to_owned().into());
-            unkept.pieces.push((last_step(key), names.collect()));
+    /// Says of the pieces that something is tried on that they are not kept: `tried` has what, by their
+    /// keys.
+    pub fn say_tried(&self, tried: &BTreeMap<String, PieceTried>, unkept: &mut Unkept) {
+        for (key, tried) in tried {
+            let names = tried
+                .settings
+                .iter()
+                .map(|(name, _)| name.to_owned().into());
+            unkept.pieces.push(UnkeptPiece {
+                name: last_step(key),
+                settings: names.collect(),
+                has_variant: tried.variant != TriedVariant::AsPlaced,
+            });
             let Some(row) = self.piece(key) else {
                 continue;
             };
@@ -943,6 +971,9 @@ pub struct Placed {
     pub count: usize,
     /// The key of the only one that is chosen, and what it is made with now.
     pub piece: Option<(SharedString, Arc<MadeWith>)>,
+    /// What the variants of the only one are of, from the opened folder: its script, or the file it is.
+    /// None for a model that stays in its script, which has none, and for several.
+    pub model: Option<PathBuf>,
 }
 
 /// The value of a setting over the occurrences that are chosen.
@@ -1397,8 +1428,8 @@ impl Parts {
     }
 
     /// What the occurrences that are chosen were made with. None unless each row is one, all of the
-    /// same script, which has settings. Each way they were asked for is read once: its occurrences were
-    /// made with the same values.
+    /// same script, which has settings, or there is only one, whose model may have variants. Each way
+    /// they were asked for is read once: its occurrences were made with the same values.
     fn placed(&self) -> Option<Arc<Placed>> {
         if self.material.is_some() {
             return None;
@@ -1424,7 +1455,11 @@ impl Parts {
                 && (Arc::ptr_eq(&with.settings, settings) || with.settings == *settings)
                 && with.values.len() == settings.len()
         };
-        if first.is_file || settings.is_empty() || !made.iter().all(is_one_script) {
+        let is_alone = self.chosen.len() == 1;
+        let model = (is_alone && first.line.is_none()).then(|| first.script.clone());
+        let is_plain = first.is_file || settings.is_empty();
+        let is_of_one = first.is_file || made.iter().all(is_one_script);
+        if (is_plain && model.is_none()) || !is_of_one {
             return None;
         }
         let values = (0..settings.len()).map(|at| {
@@ -1470,6 +1505,7 @@ impl Parts {
             variant: first.variant.clone(),
             count: self.chosen.len(),
             piece: piece.map(|(key, with)| (key.to_owned().into(), with.clone())),
+            model,
         }))
     }
 

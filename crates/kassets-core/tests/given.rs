@@ -6,8 +6,8 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use kassets_core::changes::{
-    Changes, Choices, Given as Value, Giving, Places, Reason, Said, Setting, Settings, Share,
-    Target,
+    Changes, Choices, Given as Value, Giving, PieceTried, Places, Reason, Said, Setting, Settings,
+    Share, Target, TriedVariant,
 };
 use kassets_core::exports::Numbers;
 use kassets_core::folder::FolderError;
@@ -571,9 +571,10 @@ fn what_is_tried_on_a_piece_follows_it_in_the_trials() {
     let mut choices = Choices::default();
     choices.put("high", Some(Value::Number(4.0)), &[]);
     let mut changes = Changes::default();
-    changes.put_placed("chair/seat", choices.clone());
+    let mut tried = PieceTried::from(choices);
+    changes.put_placed("chair/seat", tried.clone());
     write(&home.open(CHAIR), &changes);
-    // With what a later Kassets says of it.
+    // With a variant that was written by hand.
     let trials = fs::read_dir(home.path("state/kassets/trials")).unwrap();
     let trials = trials.map(|entry| entry.unwrap().path());
     let mut trials = trials.filter(|path| path.extension().is_some_and(|it| it == "toml"));
@@ -588,7 +589,8 @@ fn what_is_tried_on_a_piece_follows_it_in_the_trials() {
     let now = fs::read_to_string(&file).unwrap();
     assert_eq!(now, text.replace("chair/seat", "chair/seat_01"));
     let mut expected = Changes::default();
-    expected.put_placed("chair/seat_01", choices);
+    tried.variant = TriedVariant::Named("worn".into());
+    expected.put_placed("chair/seat_01", tried);
     assert_eq!(home.open(CHAIR).changes, expected);
     home.take_back(&given).unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), text);

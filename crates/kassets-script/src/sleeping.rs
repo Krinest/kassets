@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use kassets_core::changes::{Changes, Choices, Known, Places, Target};
+use kassets_core::changes::{Changes, Choices, Known, PieceTried, Places, Target};
 use kassets_core::trust::Runnable;
 
 use crate::{Asked, Files, Instead, Limits, Stop, model};
@@ -23,17 +23,22 @@ pub struct Sleeping {
     runs: usize,
 }
 
-/// The settings of a run, and those of single pieces by their keys.
+/// The settings of a run, and what is tried on single pieces by their keys.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct With {
     choices: Choices,
-    placed: BTreeMap<String, Choices>,
+    placed: BTreeMap<String, PieceTried>,
 }
 
 impl Sleeping {
     /// Remembers a model that was made to be shown: a part that a setting then takes away is known
     /// without a run.
-    pub fn saw(&mut self, settings: &Choices, placed: &BTreeMap<String, Choices>, places: &Places) {
+    pub fn saw(
+        &mut self,
+        settings: &Choices,
+        placed: &BTreeMap<String, PieceTried>,
+        places: &Places,
+    ) {
         let with = With {
             choices: settings.clone(),
             placed: placed.clone(),

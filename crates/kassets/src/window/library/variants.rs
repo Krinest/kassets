@@ -542,6 +542,8 @@ impl Library {
             return;
         };
         self.rows.set_variants((*index).clone(), now);
+        self.view
+            .update(cx, |view, cx| view.knows_variants(index.clone(), cx));
         self.varying.on = self.rows.chosen().cloned();
         let is_gone = self.varying.naming.as_ref().is_some_and(|naming| {
             let (on, varying) = (&naming.on, &self.varying);

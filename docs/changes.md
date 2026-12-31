@@ -54,8 +54,13 @@ assembly, each by the path of its part:
 ```toml
 [[placed]]
 key = "yard/lamp_2"
+variant = "worn-2k4p"
 settings = { high = 4 }
 ```
+
+`variant` is another variant of the model of that piece, by its file without `.toml`. `false` is none, whatever the
+assembly gave: no file is taken for it, as a name is always a text. Without `variant`, the piece has the one that the
+assembly gave.
 
 It is undone with the rest, and nothing keeps it but the trial: the script of the assembly is what can say it. A
 variant that has such a table was written by hand: it is kept to the letter, and changes nothing.
@@ -339,7 +344,7 @@ one](window.md#a-part-that-is-gone) only when no other is there for as good a re
 - **What the new part says already stays**, and the rest is added. Its layers stay over those that are
   given. What both say otherwise is not dropped: it stays on the part that is gone, and still waits.
 - What is not known follows its part, also when it is in `on`.
-- What is tried on the settings of a piece follows it, in the trials.
+- What is tried on a piece, its settings and its variant, follows it in the trials.
 
 ## How it is written
 

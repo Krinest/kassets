@@ -107,6 +107,16 @@ impl Scripts {
         self.shelf.variant(bench, making, file)
     }
 
+    /// The same, by its name or by its file, as someone types it.
+    pub fn variant_named(
+        &self,
+        bench: &Bench,
+        making: &Making,
+        given: &str,
+    ) -> std::result::Result<Rc<Placed>, Said> {
+        self.shelf.variant_named(bench, making, given)
+    }
+
     /// What the variants that were placed say, and that is not in the model.
     pub fn left(&self) -> Vec<Finding> {
         self.shelf.left()

@@ -425,7 +425,7 @@ struct Ran<'a> {
     value: mlua::Value,
     bench: &'a Bench,
     folder: &'a Folder,
-    scripts: &'a Scripts,
+    scripts: &'a Rc<Scripts>,
     memory: usize,
     start: Instant,
 }
@@ -554,7 +554,8 @@ impl Ran<'_> {
         let shapes = self.bench.shaping.get();
         let assembling = Instant::now();
         let is_trying = !asked.placed.is_empty();
-        let mut tries = is_trying.then(|| Tries::new(asked.placed, &part.content));
+        let mut tries =
+            is_trying.then(|| Tries::new(Rc::clone(self.scripts), asked.placed, &part.content));
         let (model, leads, noted, numbers, signs, looks) =
             assemble::model(&part, self.bench, tries.as_mut())?;
         if making.picture.is_some() {

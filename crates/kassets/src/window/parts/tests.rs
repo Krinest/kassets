@@ -1,4 +1,4 @@
-use kassets_core::changes::Given;
+use kassets_core::changes::{Choices, Given};
 use kassets_core::declared::SettingKind;
 use kassets_core::facts::{MaterialFacts, PartFacts, Roles, SourceFacts};
 use kassets_core::made_of::{MadeValue, PartKind};
@@ -752,7 +752,7 @@ fn what_is_tried_on_pieces_is_counted_by_their_names() {
             let mut choices = Choices::default();
             choices.put("high", Some(Given::Number(4.0)), &[]);
             choices.put("lit", Some(Given::Switch(false)), &[]);
-            changes.put_placed(&format!("yard/{name}"), choices);
+            changes.put_placed(&format!("yard/{name}"), choices.into());
         }
         let mut unkept = Unkept::default();
         Tree::default().say_tried(changes.placed(), &mut unkept);
@@ -772,6 +772,18 @@ fn what_is_tried_on_pieces_is_counted_by_their_names() {
     assert_eq!(unkept.counted().as_deref(), Some(said));
     let said = "gate, lamp_2 are still tried: only the script that places them can keep them.";
     assert_eq!(still_tried(&two, None).as_deref(), Some(said));
+    // The variant is one of what is tried.
+    let mut changes = one.clone();
+    let mut worn = changes.placed()["yard/lamp_2"].clone();
+    worn.variant = TriedVariant::Named("worn-2k4p".to_owned());
+    changes.put_placed("yard/lamp_2", worn);
+    changes.put_placed("yard/gate", TriedVariant::Without.into());
+    let mut unkept = Unkept::default();
+    Tree::default().say_tried(changes.placed(), &mut unkept);
+    let said = "the variant of gate, 2 settings and the variant of lamp_2";
+    assert_eq!(unkept.counted().as_deref(), Some(said));
+    let listed: Vec<String> = unkept.listed().iter().map(ToString::to_string).collect();
+    assert_eq!(listed, ["gate: Variant", "lamp_2: Variant, High, Lit"]);
     // Many are not named one by one.
     let (many, unkept) = tried(&["a", "b", "c", "d"]);
     assert_eq!(unkept.counted().as_deref(), Some("8 settings of 4 pieces"));

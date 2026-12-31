@@ -17,7 +17,7 @@ use gpui_kit::{
     ObjectFit, ParentElement, RenderImage, Role, SharedString, StatefulInteractiveElement, Styled,
     StyledImage, TestSupportExt, Window, div, img, px,
 };
-use kassets_core::changes::{Changes, Lost, Target};
+use kassets_core::changes::{Changes, Lost, PieceTried, Target, TriedVariant};
 use kassets_core::scripts::is_script;
 use kassets_render::PieceKey;
 use kassets_script::{Again, Untried};
@@ -174,6 +174,7 @@ fn place(target: &Target) -> String {
 fn settings(changes: &Changes) -> String {
     let all = || changes.iter();
     let has = |is: fn(&kassets_core::changes::Settings) -> bool| all().any(|(_, it)| is(it));
+    let on_pieces = |is: fn(&PieceTried) -> bool| changes.placed().values().any(is);
     let words = [
         ("texture", has(|it| it.texture.is_some())),
         ("pattern", has(|it| it.pattern.is_some())),
@@ -182,7 +183,11 @@ fn settings(changes: &Changes) -> String {
         ("metal", has(|it| it.metallic.is_some())),
         ("hidden", has(|it| it.hidden)),
         ("layers", changes.layered().next().is_some()),
-        ("its settings", !changes.placed().is_empty()),
+        ("its settings", on_pieces(|it| !it.settings.is_empty())),
+        (
+            "its variant",
+            on_pieces(|it| it.variant != TriedVariant::AsPlaced),
+        ),
     ];
     let said = words.into_iter().filter(|(_, is_said)| *is_said);
     let said: Vec<&str> = said.map(|(word, _)| word).collect();

@@ -41,8 +41,8 @@ pub fn choose(trial: &mut Trial, settings: &[Chosen], name: &str, value: Given) 
     true
 }
 
-/// The same for one piece of an assembly, by its key: `given` is what the assembly made it with, and leaves
-/// nothing.
+/// The same for one piece of an assembly, by its key: `given` is what it is made with when none of its
+/// settings is tried, and leaves nothing.
 pub fn choose_placed(
     trial: &mut Trial,
     key: &str,

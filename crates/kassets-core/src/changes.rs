@@ -42,6 +42,7 @@ mod given;
 mod layers;
 mod looks;
 mod lost;
+mod placed;
 pub mod text;
 mod trial;
 mod worn;
@@ -60,6 +61,7 @@ pub use given::Giving;
 pub use layers::{Layer, LayerChange, LayerId, LayerLook, Layers, MOST_LAYERS, Mask};
 pub use looks::{Look, Looks, Piece, Places};
 pub use lost::{Known, Likely, Lost, MOST_LIKELY, Reason, lost, lost_but};
+pub use placed::{PieceTried, TriedVariant};
 pub use trial::Trial;
 use trial::highest_layer;
 pub use worn::{TextureFile, Worn};
@@ -376,7 +378,7 @@ pub struct Changes {
     /// For the model of a script.
     choices: Choices,
     /// For the pieces of an assembly, by their keys. None says nothing.
-    placed: BTreeMap<String, Choices>,
+    placed: BTreeMap<String, PieceTried>,
 }
 
 /// The pieces of an assembly that something is tried on, at most, for a text that is read and for a new
@@ -415,19 +417,19 @@ impl Changes {
         self.choices = choices;
     }
 
-    /// What is tried on the settings of single pieces of an assembly, by their keys, which are the
-    /// paths of their parts. Only a trial has it: the script of the assembly does not say it, and
-    /// [no variant keeps it](Self::without_placed).
-    pub fn placed(&self) -> &BTreeMap<String, Choices> {
+    /// What is tried on single pieces of an assembly, by their keys, which are the paths of their parts.
+    /// Only a trial has it: the script of the assembly does not say it, and [no variant keeps
+    /// it](Self::without_placed).
+    pub fn placed(&self) -> &BTreeMap<String, PieceTried> {
         &self.placed
     }
 
-    /// All that is tried on the settings of a piece, as it is given. Nothing is, with none.
-    pub fn put_placed(&mut self, key: &str, choices: Choices) {
-        if choices.is_empty() {
+    /// All that is tried on a piece, as it is given. Nothing is, with none.
+    pub fn put_placed(&mut self, key: &str, tried: PieceTried) {
+        if tried.is_empty() {
             self.placed.remove(key);
         } else {
-            self.placed.insert(key.to_owned(), choices);
+            self.placed.insert(key.to_owned(), tried);
         }
     }
 
@@ -438,7 +440,7 @@ impl Changes {
     }
 
     /// The same changes, with this tried on single pieces and nothing else on them.
-    pub fn with_placed(&self, placed: &BTreeMap<String, Choices>) -> Self {
+    pub fn with_placed(&self, placed: &BTreeMap<String, PieceTried>) -> Self {
         Self {
             placed: placed.clone(),
             ..self.clone()

@@ -6,7 +6,7 @@
 ka [<folder>]
 ka api [<name>] [--json | --luau]
 ka new <file.kasset> [--json]
-ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--trial] [--folder <path>] [--json]
+ka inspect <model or script> [--set <name>=<value>]... [--set-variant <part>=<name or file>]... [--detail fine|light] [--variant <name or file>] [--trial] [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
 ka categories [--folder <path>] [--json]
@@ -36,7 +36,7 @@ ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
 ka references delete <name or file>
-ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]...
+ka render <model or script> [--set <name>=<value>]... [--set-variant <part>=<name or file>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]... [--other-set-variant <part>=<name or file>]...
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka export <script>... --engine [--folder <path>] [--json]
@@ -737,6 +737,7 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--reference <name or file>` | From the camera of [a reference of the model](#a-reference-of-the-model), instead of `--view` |
 | `--with-reference` | With its picture, beside the model or over it |
 | `--set <name>=<value>` | With a script, the value of a setting: [see below](#the-settings-of-a-script). With any model, [a zone](#a-zone) |
+| `--set-variant <part>=<name or file>` | With a script that places others, another variant of one of them: [see below](#a-setting-of-one-occurrence) |
 | `--detail fine\|light` | With a script, how round is what is round. `fine` without it |
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
 | `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
@@ -744,7 +745,7 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--beside <model or script>` | With another model at its right: [see below](#two-models) |
 | `--curtain <model or script>` | With another model at the same place, cut by a line |
 | `--at <0 to 1>` | With `--curtain`: where the line is, from the left. `0.5` without it. With `--motion`, the time in seconds |
-| `--other-variant <name or file>`, `--other-set <name>=<value>` | The variant and the settings of the other model |
+| `--other-variant <name or file>`, `--other-set <name>=<value>`, `--other-set-variant <part>=<name or file>` | The variant and the settings of the other model, and the variant of one that it places |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close. Without it, what [the project says](kassets-toml.md#render), or else `smooth` |
 | `--grid` | Lines on the ground every 10 cm |
@@ -853,9 +854,13 @@ ka inspect yard.kasset --set yard/lamp_2:high=4 --set yard/lamp_2:arm=false
 - A part that is not there is a wrong command, which proposes the nearest. So is one that `:make` did not give, and the
   model itself, whose settings are given without a part.
 - A part whose path has a `=` cannot be named so: what is given is cut at its first `=`.
-- `--other-set` takes it for the other model of a picture.
+- `--set-variant <part>=<name or file>` sees the same model with another of its variants, by [its name or its
+  file](#a-variant): `ka render yard.kasset --set-variant yard/lamp_2=worn-2k4p`. With nothing after the `=`, it has none,
+  whatever the script gave it. A setting that is given with `--set` goes over what the variant says. One that the model
+  does not have is a wrong command, which proposes the nearest.
+- `--other-set` and `--other-set-variant` take them for the other model of a picture.
 - An error of the script of that model says its line, after the part.
-- `ka export` does not take it, and says the line to write in the script. Nor do `ka export --engine` and `ka validate`,
+- `ka export` takes neither, and says the line to write in the script. Nor do `ka export --engine` and `ka validate`,
   which take no setting.
 
 ### A zone
@@ -933,8 +938,9 @@ The first one is at the left, with `width` at 0.62. At the right is the chair as
 - **`--beside`** gives half of the picture to each. The PNG has the size of `--size`.
 - **`--curtain`** gives all of it to both, one over the other: the first one is seen at the left of the line, the
   other at its right. `--at 0` shows only the other, and `--at 1` only the first.
-- **The other model has nothing of the first one**: neither `--set`, nor `--variant`, nor `--trial`. `--other-set` and
-  `--other-variant` take what [`--set`](#the-settings-of-a-script) and [`--variant`](#a-variant) take. Only
+- **The other model has nothing of the first one**: neither `--set`, nor `--variant`, nor `--trial`. `--other-set`,
+  `--other-set-variant` and `--other-variant` take what [`--set`](#the-settings-of-a-script),
+  [`--set-variant`](#a-setting-of-one-occurrence) and [`--variant`](#a-variant) take. Only
   `--detail` is for both, when both are scripts, and so is `--folder`.
 - Its files are never written over either.
 
@@ -1322,6 +1328,7 @@ the part that is its `object`), which `inspect` says with `--motions` only.
 | `tried[].part` | The `path` of the part |
 | `tried[].write` | The call that makes it so, `lamp:make({ high = 4 })`, with all that the occurrence is given. The name before `:make` is that of the file, or of the part for a model that stays in its script: the script may call it otherwise |
 | `tried[].script`, `line` | Where that call is, from the opened folder, or `null` when it is not known |
+| `tried[].variant` | The variant, when it is not the one that the assembly gave: `value`, the name of its file, and `given`, that of the assembly, each `null` without any. Else `null` |
 | `tried[].settings` | Those that have not the value that the assembly made it with: `name`, `value`, and `given`, the one of the assembly |
 | `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
