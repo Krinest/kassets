@@ -2390,7 +2390,7 @@ return ka.model({{
     };
     for no_build in ["", "[engine.models]\n\"door.kasset\" = \"never\"\n"] {
         put("kassets.toml", no_build);
-        assert_eq!(left_out(), [vec![], vec![]], "{no_build}");
+        assert!(left_out().iter().all(Vec::is_empty), "{no_build}");
     }
     put(
         "kassets.toml",
@@ -2409,7 +2409,7 @@ return ka.model({{
         "yard.kasset",
         &yard("door:make():turn('y', -s.open):move(1, 0, 0)"),
     );
-    assert_eq!(left_out(), [vec![], vec![]]);
+    assert!(left_out().iter().all(Vec::is_empty));
 }
 
 #[test]
