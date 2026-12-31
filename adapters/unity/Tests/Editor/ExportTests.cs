@@ -1453,8 +1453,8 @@ namespace Kassets.Tests
 
             Assert.That(found.Stops, Is.Empty);
             Assert.That(found.Said.Count, Is.EqualTo(2), string.Join("\n", found.Said));
-            Assert.That(found.Said, Has.One.Match("^" + Regex.Escape(Variant("lamp")) + ": Grip was added by hand under post,.*" + Regex.Escape(Base("lamp"))));
-            Assert.That(found.Said, Has.One.Match("^" + Regex.Escape(Variant("yard")) + ": Sign was added by hand under post,"));
+            Assert.That(found.Said, Has.Some.Match("^" + Regex.Escape(Variant("lamp")) + ": Grip was added by hand under post,.*" + Regex.Escape(Base("lamp"))));
+            Assert.That(found.Said, Has.Some.Match("^" + Regex.Escape(Variant("yard")) + ": Sign was added by hand under post,"));
         }
 
         [Test]

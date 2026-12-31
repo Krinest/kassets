@@ -864,9 +864,10 @@ namespace Kassets
             return root;
         }
 
-        static Vector3 PositionOf(Node node) => new Vector3(-(float)node.Position[0], (float)node.Position[1], (float)node.Position[2]);
+        // 0 less a number, so that 0 does not become -0, which a variant would hold as a value of its own.
+        static Vector3 PositionOf(Node node) => new Vector3(0f - (float)node.Position[0], (float)node.Position[1], (float)node.Position[2]);
 
-        static Quaternion RotationOf(Node node) => new Quaternion((float)node.Rotation[0], -(float)node.Rotation[1], -(float)node.Rotation[2], (float)node.Rotation[3]);
+        static Quaternion RotationOf(Node node) => new Quaternion((float)node.Rotation[0], 0f - (float)node.Rotation[1], 0f - (float)node.Rotation[2], (float)node.Rotation[3]);
 
         static Vector3 ScaleOf(Node node) => new Vector3((float)node.Scale[0], (float)node.Scale[1], (float)node.Scale[2]);
 
