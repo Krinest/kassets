@@ -123,7 +123,7 @@ impl ModelView {
         shown.is_some_and(|model| self.stale.over(&model.file).is_some())
     }
 
-    #[cfg(test)]
+    /// What is said of it.
     pub fn wrong(&self) -> Option<&Wrong> {
         self.stale.over(&self.shown.as_ref()?.file)
     }

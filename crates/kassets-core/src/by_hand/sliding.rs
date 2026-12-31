@@ -481,7 +481,16 @@ impl Slide {
             looks: std::cell::Cell::default(),
         };
         // What it stands over, as a table over a stool, is no floor for it before it moves.
-        let (mut rest, mut under) = slide.fall(slide.foot + DVec3::Y * LET);
+        let low = slide.foot + DVec3::Y * LET;
+        let mut work = Work::without_end();
+        let around = slide.others.iter().enumerate();
+        let around = around.filter(|(_, other)| {
+            let is_in = slide.trees.is_inside(other, low, &mut work);
+            is_in.unwrap_or(false)
+        });
+        slide.before = around.map(|(other, _)| other).collect();
+        let (mut rest, mut under) = slide.fall(low);
+        slide.before.clear();
         if (rest.y - slide.foot.y).abs() > LET {
             (rest, under) = slide.fall(middle);
         }

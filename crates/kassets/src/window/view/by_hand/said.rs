@@ -384,10 +384,10 @@ impl ModelView {
             return;
         }
         // The first part is the model itself, whose movements the loader notes.
-        let placed = read.made_of.parts.iter().skip(1).flatten();
+        let placed = read.script.made_of.parts.iter().skip(1).flatten();
         let mut sources = placed.flat_map(|ranks| ranks.iter());
         let has_some = sources.any(|&rank| {
-            let source = read.made_of.sources.get(rank);
+            let source = read.script.made_of.sources.get(rank);
             source.is_some_and(|source| source.motions > 0)
         });
         let now = match has_some {
@@ -422,7 +422,7 @@ impl ModelView {
             let script = trusted.script(&path).ok()?;
             let script = script.with(read.script.with.typed.clone());
             let script = Script::of(script, &path).beside(scripts, asked);
-            let of = (&*read.model, &*read.made_of);
+            let of = (&*read.model, &*read.script.made_of);
             Some(Arc::new(OfPlacedModels::of(&script, of, LONGEST)))
         });
         let task = cx.spawn(async move |view, cx| {
@@ -646,7 +646,7 @@ impl ModelView {
     /// `It is right so`: the word goes in the table of the piece, in one step of the history.
     fn mean_met(&mut self, cx: &mut Context<Self>) {
         if let Some((key, word)) = self.line_of_met().and_then(|line| line.right) {
-            self.gesture(&key, &Gesture::Means(word), false, cx);
+            self.write_gestures(&[(key, Gesture::Means(word))], None, false, cx);
         }
     }
 

@@ -25,7 +25,7 @@ use crate::window::parts::last_step;
 use crate::window::said::MOST_LINES;
 
 /// The height of a line of the panel.
-const LINE: f32 = 32.0;
+pub(super) const LINE: f32 = 32.0;
 
 /// What a number of a piece is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +64,8 @@ impl Axis {
 
 impl ByHand {
     pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
-        self.focus.contains_focused(window, cx)
+        let mut focuses = self.focuses.iter();
+        focuses.any(|focus| focus.contains_focused(window, cx))
     }
 
     /// Whether the keyboard writes in one of the numbers.
@@ -121,16 +122,24 @@ impl ModelView {
         if !self.can_place() {
             return None;
         }
-        let (part, key) = self.chosen_piece()?;
-        let (placer, there) = (self.placer()?, self.by_hand.there.clone()?);
-        let is_by_hand = does(&there, &key).is_some();
-        if !(self.by_hand.is_on || is_by_hand) {
-            return None;
+        let there = self.by_hand.there.clone()?;
+        if !self.by_hand.is_on {
+            // A piece that no hand placed has nothing here, and what places it is not to be made to know it:
+            // a hand on a setting makes many models.
+            if there.is_empty() {
+                return None;
+            }
+            let part = self.chosen_part_alone()?;
+            let model = &self.shown.as_ref()?.read.as_ref()?.model;
+            does(&there, &model.part_path(part))?;
         }
+        let (part, key) = self.chosen_piece()?;
+        let placer = self.placer()?;
+        let is_by_hand = does(&there, &key).is_some();
         let is_added = placer.before(part)?.is_added;
         let origin = self.said_of(part, is_added);
         let mut body = div()
-            .track_focus(&self.by_hand.focus)
+            .track_focus(&self.by_hand.focuses[0])
             .flex()
             .flex_col()
             .pb(px(6.0));
@@ -240,20 +249,7 @@ impl ModelView {
                 // The view may be closed.
                 let _ = view.update(cx, |view, cx| view.number_says(&key, axis, change, cx));
             });
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(12.0))
-                    .text_color(palette(cx).mute)
-                    .child(name),
-            )
-            .child(div().flex_1().min_w_0().child(field))
+        named(name, field, cx)
     }
 
     /// A number of a piece is typed, or stepped through: all of that is one step of the history.
@@ -325,7 +321,8 @@ impl ModelView {
             .flex_col()
             .pb(px(6.0))
             .child(note("by-hand-note", what, cx))
-            .children(gone);
+            .children(gone)
+            .child(acts(self.put_here(cx)));
         Some(Drawn {
             section: Section::ByHand,
             note: None,
@@ -388,9 +385,11 @@ impl ModelView {
             .tooltip("The places as they were saved. Ctrl Z takes it back")
             .disabled(!is_there)
             .on_click(cx.listener(|view, _, _, cx| {
-                view.give_up_places(cx);
-                let said = Toast::notice("The places are those that were saved");
-                toast(said.detail("Ctrl Z takes it back."), cx);
+                let file = view.places_file();
+                if file.is_some_and(|file| view.give_up_places(&file, cx)) {
+                    let said = Toast::notice("The places are those that were saved");
+                    toast(said.detail("Ctrl Z takes it back."), cx);
+                }
             }));
         let what = match is_disputed {
             true => "Choose first which places stay".to_owned(),
@@ -432,7 +431,25 @@ impl ModelView {
     }
 }
 
-fn acts(button: Button) -> Div {
+/// A field after its name, one of the two of a line.
+pub(super) fn named(name: &'static str, field: NumberField, cx: &App) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(12.0))
+                .text_color(palette(cx).mute)
+                .child(name),
+        )
+        .child(div().flex_1().min_w_0().child(field))
+}
+
+fn acts(button: impl IntoElement) -> Div {
     div()
         .flex()
         .px(px(SIDE))

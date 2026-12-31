@@ -68,6 +68,11 @@ impl Guests {
         }
     }
 
+    /// The models that were looked at, the last one first.
+    pub fn last(&self) -> &[Row] {
+        &self.last
+    }
+
     /// This model is looked at.
     pub fn look_at(&mut self, row: &Row) {
         self.last.retain(|it| it.place != row.place);

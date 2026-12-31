@@ -3,7 +3,10 @@
 //! of a script. The script does not run for it: only places change on the card, and each gesture is a
 //! step of the history of the model. See `docs/window.md`.
 
+mod beside;
 mod hand;
+mod lines;
+mod new;
 mod over;
 mod said;
 mod side;
@@ -14,23 +17,32 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_design_system::motion::{Motion, PANEL};
-use gpui_kit::{AppContext, Context, FocusHandle, SharedString, Task, Window};
+use gpui_kit::{AppContext, Context, FocusHandle, Pixels, Point, SharedString, Task, Window};
 use kassets_core::by_hand::sliding::Trees;
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
 use kassets_core::by_hand::{Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, read};
 use kassets_core::folder::FolderError;
+use kassets_core::scripts::asking::asking;
 use kassets_core::typed::{Typed, shown as as_shown};
-use kassets_core::{Folder, project};
+use kassets_core::{Folder, project, scripts};
 
 use super::{ModelView, moment};
 use crate::output::shown;
 use crate::window::tabs::LIBRARY;
 use crate::window::variants::Of;
-use hand::Held;
+use beside::Repeating;
+use hand::{Going, Held};
+pub use lines::Guides;
+use lines::Lined;
+pub use new::{Found, PutDown};
+use new::{New, Offered};
 pub use over::Ring;
 use over::{Grip, Told};
 pub use said::FindMoves;
 use said::Met;
+
+/// A text, and the pieces that it says.
+type Said = (Arc<str>, Arc<[Piece]>);
 
 pub struct ByHand {
     is_on: bool,
@@ -39,10 +51,11 @@ pub struct ByHand {
     reading: Option<Task<()>>,
     /// What was read, until the window takes it.
     arrived: Option<Arrived>,
-    /// The file that the places of a model would be in, when its script asks for none.
-    own: Option<(SharedString, PathBuf)>,
+    own: Option<Own>,
+    /// Why there is none.
+    refused: Option<SharedString>,
     /// The pieces that the last texts say: that of the places, and that of the disk.
-    said: [Option<(Arc<str>, Arc<[Piece]>)>; 2],
+    said: [Option<Said>; 2],
     /// What puts places on the reading that is shown, by its number, and the trees of its shapes, which
     /// are made away from the window.
     placer: Option<(u64, Arc<Placer>)>,
@@ -58,6 +71,11 @@ pub struct ByHand {
     there: Option<Arc<[Piece]>>,
     glide: Option<Glide>,
     held: Option<Held>,
+    going: Option<Going>,
+    new: Option<New>,
+    offered: Offered,
+    /// Where the pointer was last seen over the picture.
+    pointer: Option<Point<Pixels>>,
     put: Option<Put>,
     /// The number of the panel that a hand steps through: all of it is one gesture.
     stepped: Option<side::Axis>,
@@ -66,17 +84,33 @@ pub struct ByHand {
     /// The pointer is on a piece.
     is_over: bool,
     grip: Grip,
+    lined: Lined,
     told: Told,
     /// What the pieces meet, once the hand let go.
     met: Met,
-    /// Around the numbers of the panel.
-    focus: FocusHandle,
+    /// What `Repeat` asks for.
+    repeating: Repeating,
+    /// Around the numbers of the panel: those of the piece, and those of `Repeat`.
+    focuses: [FocusHandle; 2],
 }
 
 struct Arrived {
+    own: Own,
+    text: Result<Arc<str>, SharedString>,
+}
+
+/// Where the places of a model are, or would be when its script asks for none.
+#[derive(PartialEq, Eq)]
+struct Own {
     model: SharedString,
     file: PathBuf,
-    text: Result<Arc<str>, SharedString>,
+    /// It is where they would be if the script asked for none.
+    is_own: bool,
+    /// The real path of the script.
+    script: PathBuf,
+    /// Its text with the line that asks for the places. None when the disk has it, or when it is not sure where
+    /// it goes.
+    line: Option<Arc<str>>,
 }
 
 /// What some pieces change in a model, found once.
@@ -99,21 +133,29 @@ struct Glide {
 
 impl ByHand {
     pub fn new(cx: &mut Context<ModelView>) -> Self {
-        Self::around(cx.focus_handle())
+        Self::around([cx.focus_handle(), cx.focus_handle()])
     }
 
     /// Another model is there, or none.
     pub fn leave(&mut self) {
-        *self = Self::around(self.focus.clone());
+        *self = Self::around(self.focuses.clone());
     }
 
-    fn around(focus: FocusHandle) -> Self {
+    /// What the disk has is to be read once more, whatever is being read: that may be from before.
+    pub fn read_again(&mut self) {
+        self.is_due = true;
+        self.reading = None;
+        self.arrived = None;
+    }
+
+    fn around(focuses: [FocusHandle; 2]) -> Self {
         Self {
             is_on: false,
             is_due: true,
             reading: None,
             arrived: None,
             own: None,
+            refused: None,
             said: [None, None],
             placer: None,
             trees: None,
@@ -124,14 +166,20 @@ impl ByHand {
             there: None,
             glide: None,
             held: None,
+            going: None,
+            new: None,
+            offered: Offered::default(),
+            pointer: None,
             put: None,
             stepped: None,
             unsaved: 0,
             is_over: false,
             grip: Grip::default(),
+            lined: Lined::default(),
             told: Told::default(),
             met: Met::default(),
-            focus,
+            repeating: Repeating::default(),
+            focuses,
         }
     }
 }
@@ -152,10 +200,33 @@ fn own_file(project: &Folder, script: &Path) -> Result<PathBuf, String> {
     let script = project.locate(script).map_err(|why| why.to_string())?;
     let own = script.with_extension(&ENDING[1..]);
     match project.locate(&own) {
-        Ok(real) => Ok(real),
+        Ok(real) if is_by_hand(&real) => Ok(real),
+        // The script would refuse it too.
+        Ok(_) => {
+            let own = name_of(&own);
+            Err(format!(
+                "{own} is a link to a file whose name does not end with {ENDING}"
+            ))
+        }
         Err(FolderError::NotFound) if !own.is_symlink() => Ok(own),
         Err(why) => Err(why.to_string()),
     }
+}
+
+/// The text of a script with the line that asks for its places, for a run before that line is written. It is on
+/// the line that comes after it: the others keep their numbers.
+fn with_line(project: &Folder, script: &Path) -> Option<Arc<str>> {
+    let bytes = project.read(script, scripts::MOST_BYTES).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
+    let own = script.with_extension(&ENDING[1..]);
+    let places = format!("./{}", own.file_name()?.to_string_lossy());
+    let mut text = asking(&as_shown(&text), &places)?;
+    let line = format!("placed = {places:?},");
+    let end = text.find(&line)? + line.len();
+    if text[end..].starts_with('\n') {
+        text.remove(end);
+    }
+    Some(text.into())
 }
 
 fn name_of(file: &Path) -> String {
@@ -165,6 +236,15 @@ fn name_of(file: &Path) -> String {
 /// What a text does to a piece. None when it says nothing of it.
 fn does<'a>(pieces: &'a [Piece], key: &str) -> Option<&'a Does> {
     pieces.iter().find(|it| it.key == key).map(|it| &it.does)
+}
+
+/// The turn that a text gives to a piece, over that of its script.
+fn turn_said(does: Option<&Does>) -> f64 {
+    match does {
+        Some(Does::Moves(moved)) => moved.turn,
+        Some(Does::Adds(added)) => added.turn,
+        Some(Does::TakesAway) | None => 0.0,
+    }
 }
 
 /// The same pieces, but for this one, which is there.
@@ -198,15 +278,13 @@ fn with_piece(mut pieces: Vec<Piece>, key: &str, (at, turn): Stood) -> Vec<Piece
 /// Where a piece is with these places. None when it is not there.
 fn stood(placer: &Placer, pieces: &[Piece], key: &str) -> Option<Stood> {
     let does = does(pieces, key);
-    let turn = match does {
-        Some(Does::TakesAway) => return None,
-        Some(Does::Moves(moved)) => moved.turn,
-        Some(Does::Adds(added)) => added.turn,
-        None => 0.0,
-    };
     let (part, at) = placer.at(key, pieces)?;
     let is_added = placer.before(part)?.is_added;
-    (does.is_some() || !is_added).then_some((at, turn))
+    let is_there = match does {
+        Some(does) => *does != Does::TakesAway,
+        None => !is_added,
+    };
+    is_there.then(|| (at, turn_said(does)))
 }
 
 /// A turn from -180 to 180 degrees, to a tenth, as it is written.
@@ -250,7 +328,9 @@ impl ModelView {
 
     /// Whether what is done on the picture is for the pieces.
     pub(super) fn is_placing(&self) -> bool {
-        self.by_hand.is_on && self.can_place() && !self.choosing.is_open()
+        // What is given to another part, and a picture of reference that is held, have the pointer first.
+        let is_for_pieces = !self.giving.is_taking() && !self.holds_reference();
+        self.by_hand.is_on && self.can_place() && !self.choosing.is_open() && is_for_pieces
     }
 
     /// In the mode, or no longer. What was moved stays, not saved.
@@ -272,9 +352,17 @@ impl ModelView {
         if let Some(asked) = &script.by_hand {
             return Some(asked.path.clone());
         }
-        let own = self.by_hand.own.as_ref();
-        let own = own.filter(|(model, _)| *model == shown.file);
-        own.map(|(_, file)| file.clone())
+        let own = self.own_places().filter(|own| own.is_own);
+        own.map(|own| own.file.clone())
+    }
+
+    /// The same, as the disk was read for the model that is shown.
+    fn own_places(&self) -> Option<&Own> {
+        let shown = self.shown.as_ref()?;
+        self.by_hand
+            .own
+            .as_ref()
+            .filter(|own| own.model == shown.file)
     }
 
     /// The text of the places that the pieces are to follow: one that is not saved, or that of the disk when
@@ -304,16 +392,26 @@ impl ModelView {
     /// made with, whatever a hand did since, until something is asked that only a run can do.
     pub(super) fn typed_to_run(&self) -> Typed {
         let typed = self.typed();
-        let Some(file) = self.places_file().filter(|file| typed.get(file).is_some()) else {
+        let Some(file) = self.places_file() else {
             return typed;
         };
-        let ran = || {
-            let with = &self.shown.as_ref()?.settings.with;
-            with.typed.get(&file).cloned()
+        let Some(asks) = self.by_hand.asks.clone() else {
+            if typed.get(&file).is_none() {
+                return typed;
+            }
+            let ran = self.shown.as_ref().map(|shown| &shown.settings.with.typed);
+            return match ran.and_then(|ran| ran.get(&file)) {
+                Some(text) => typed.with(&file, text.clone()),
+                None => typed.without(&file),
+            };
         };
-        match self.by_hand.asks.clone().or_else(ran) {
-            Some(text) => typed.with(&file, text),
-            None => typed.without(&file),
+        let typed = typed.with(&file, asks);
+        // A script that does not ask for them yet would run without them. One that is typed in is run as it is.
+        let own = self.own_places();
+        let own = own.filter(|own| typed.get(&own.script).is_none());
+        match own.and_then(|own| Some((&own.script, own.line.clone()?))) {
+            Some((script, line)) => typed.with(script, line),
+            None => typed,
         }
     }
 
@@ -407,13 +505,18 @@ impl ModelView {
         }
         self.read_places(cx);
         self.grow_trees(cx);
+        self.settle_new(cx);
         let file = self.places_file();
-        if file.is_none_or(|file| self.draft_of(&file).is_none()) {
+        let has_draft = file.is_some_and(|file| self.draft_of(&file).is_some());
+        if !has_draft && self.by_hand.new.is_none() {
             // The script runs with what the disk has.
             self.by_hand.asks = None;
         }
+        // The text that a gesture would start from, followed or not: that of another file is no step of it.
+        let now = self.places_file();
+        let now = now.and_then(|file| self.text_of(&file).cloned());
+        self.follow_history(now.as_ref());
         let text = self.places_text();
-        self.follow_history(text.as_ref());
         let Some(shown) = &self.shown else { return };
         let Some(read) = &shown.read else { return };
         let (id, ran) = (shown.read_id(), read.script.stands.pieces.clone());
@@ -439,6 +542,7 @@ impl ModelView {
         }
         self.settle_met(window, cx);
         self.settle_grip(window, cx);
+        self.settle_guides(window, cx);
     }
 
     /// Asks for a run when a text says more than places. Only that of a hand: when a file changed, the script
@@ -542,27 +646,35 @@ impl ModelView {
         let reading = cx.background_spawn(async move {
             // The project may be above the folder that is opened, as for a run.
             let project = Folder::open(project::root_of(&folder)).map_err(|why| why.to_string())?;
-            let file = match asked {
-                Some(file) => file,
-                None => own_file(&project, &path)?,
+            let script = project.locate(&path).map_err(|why| why.to_string())?;
+            let own = own_file(&project, &path);
+            let (is_own, file) = match asked {
+                Some(file) => (own.is_ok_and(|own| own == file), file),
+                None => (true, own?),
             };
             // The first gesture makes the file: until then, it is an empty one.
             let text = on_disk(&project, &file).map(Option::unwrap_or_default);
-            Ok::<_, String>((file, text))
+            let text = text.map_err(SharedString::from);
+            let own = Own {
+                model,
+                line: with_line(&project, &script),
+                is_own,
+                file,
+                script,
+            };
+            Ok::<_, String>(Arrived { own, text })
         });
         self.by_hand.reading = Some(cx.spawn(async move |view, cx| {
             let read = reading.await;
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
                 view.by_hand.reading = None;
+                view.by_hand.refused = read.as_ref().err().map(|why| why.clone().into());
+                if read.is_err() {
+                    view.by_hand.own = None;
+                }
                 match read {
-                    Ok((file, text)) => {
-                        view.by_hand.arrived = Some(Arrived {
-                            model,
-                            file,
-                            text: text.map_err(SharedString::from),
-                        });
-                    }
+                    Ok(arrived) => view.by_hand.arrived = Some(arrived),
                     Err(why) if view.by_hand.is_on => view.say_by_hand(why, None, cx),
                     Err(_) => {}
                 }
@@ -572,20 +684,29 @@ impl ModelView {
     }
 
     fn take_places(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Arrived { model, file, text }) = self.by_hand.arrived.take() else {
+        let Some(Arrived { own, text }) = self.by_hand.arrived.take() else {
             return;
         };
         // Another one may be shown since.
-        if self.shown.as_ref().is_some_and(|shown| shown.file == model) {
-            self.by_hand.own = Some((model, file.clone()));
+        let shown = self.shown.as_ref();
+        if shown.is_some_and(|shown| shown.file == own.model) {
+            let file = own.file.clone();
+            let own = Some(own);
+            if self.by_hand.own != own {
+                // Its tab is among those of the script.
+                self.scripting.is_due = true;
+            }
+            self.by_hand.own = own;
             self.take_text(file, text, window, cx);
         }
     }
 
-    /// The trees are made once for a reading, while the mode is on. A hand on a setting makes many models:
-    /// only the last one has its trees.
+    /// The trees are made once for a reading, while the mode is on, or while the numbers of a piece are there
+    /// without it: what stands on it goes with it all the same. A hand on a setting makes many models: only
+    /// the last one has its trees.
     fn grow_trees(&mut self, cx: &mut Context<Self>) {
-        if !self.is_placing() || self.is_setting_moved() {
+        let is_of_use = self.is_placing() || self.has_numbers();
+        if !is_of_use || self.is_setting_moved() {
             return;
         }
         let Some(shown) = &self.shown else { return };
@@ -620,12 +741,30 @@ impl ModelView {
         self.by_hand.growing = Some((id, task));
     }
 
+    /// Whether the panel has the numbers of a piece, out of the mode too.
+    fn has_numbers(&mut self) -> bool {
+        if !(self.can_place() && self.has_panel()) {
+            return false;
+        }
+        let chosen = self.chosen_piece();
+        chosen.is_some_and(|(_, key)| {
+            let there = self.by_hand.there.as_ref();
+            there.is_some_and(|there| does(there, &key).is_some())
+        })
+    }
+
     /// Whether a hand can take a piece: the mode is on, and all that it needs is there.
     #[cfg(test)]
     pub fn is_ready_to_place(&self) -> bool {
         let file = self.places_file();
         let has_text = file.is_some_and(|file| self.text_of(&file).is_some());
         self.is_placing() && self.trees().is_some() && has_text
+    }
+
+    /// Whether one more piece follows the pointer.
+    #[cfg(test)]
+    pub fn has_new_piece(&self) -> bool {
+        self.by_hand.held.as_ref().is_some_and(|held| held.is_new)
     }
 
     /// The trees of the model that is shown, once they are made.

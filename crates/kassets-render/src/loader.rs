@@ -28,6 +28,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, io, mem, thread};
 
+use kassets_core::by_hand::is_by_hand;
 use kassets_core::changes::{Given as Value, Places};
 use kassets_core::facts::Facts;
 use kassets_core::limits::{Kind, Measures};
@@ -78,8 +79,6 @@ pub struct Ready {
     /// What gave it its size, when it is not the one its file says.
     pub correction: Option<Correction>,
     pub script: Scripted,
-    /// What the parts of a script came from. Nothing for a file.
-    pub made_of: Arc<kassets_core::made_of::MadeOf>,
     /// What its zones are put on, away from who draws. Without its textures, whose pictures are in what is
     /// prepared.
     pub model: Arc<Model>,
@@ -613,7 +612,6 @@ fn read(
         mut reading,
         textures,
         script,
-        made_of,
         signs,
         picture,
         ..
@@ -639,8 +637,8 @@ fn read(
     // for the hand to rest.
     let waits = is_held && is_script(path);
     let facts = match (is_script(path), waits) {
-        (true, true) => Facts::counted_of_script(path, &reading.model, folder, &made_of),
-        (true, false) => Facts::of_script(path, &reading, folder, &made_of),
+        (true, true) => Facts::counted_of_script(path, &reading.model, folder, &script.made_of),
+        (true, false) => Facts::of_script(path, &reading, folder, &script.made_of),
         (false, _) => Facts::of(path, &reading, folder),
     };
     let mut spent = Spent {
@@ -691,7 +689,6 @@ fn read(
             places: Arc::new(places),
             correction,
             script,
-            made_of: Arc::new(made_of),
             model,
             spent,
             gaps_wait: false,
@@ -1098,8 +1095,18 @@ impl Loaded {
 
     /// The scripts that the one of this model read while it ran, by their real paths, itself aside.
     pub fn scripts(&self) -> Vec<PathBuf> {
+        self.read_with(is_luau)
+    }
+
+    /// The texts of places given by hand that it read, by their real paths: its own, and those of the
+    /// models that it places.
+    pub fn places(&self) -> Vec<PathBuf> {
+        self.read_with(is_by_hand)
+    }
+
+    fn read_with(&self, is_one: fn(&Path) -> bool) -> Vec<PathBuf> {
         let made_of = self.made_of();
-        let files = made_of.files.files().filter(|file| is_luau(file));
+        let files = made_of.files.files().filter(|file| is_one(file));
         let root = made_of.folder.root();
         files.map(|file| root.join(file)).collect()
     }

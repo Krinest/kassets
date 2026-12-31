@@ -1,7 +1,10 @@
 //! The line by which a script asks for the places that a hand gave, `placed = "./yard.placed.toml"`,
 //! written in its text. Only the text is read: a run says whether the line does what it is there for.
 
-use super::{depth_after, quoted, words_of};
+use std::ffi::OsStr;
+use std::path::Path;
+
+use super::{Words, depth_after, quoted, words_of};
 
 /// How the line begins.
 const PLACED: &str = "placed";
@@ -68,6 +71,12 @@ pub fn asking(text: &str, places: &str) -> Option<String> {
     Some(format!("{}{line}{}", &text[..at], &text[at..]))
 }
 
+/// Whether a script has a plain text that leads to a file of this name. What a comment says is none.
+pub fn names(text: &str, file: &str) -> bool {
+    let mut plain = Words(text.as_bytes()).filter_map(quoted);
+    plain.any(|written| Path::new(written).file_name() == Some(OsStr::new(file)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,6 +109,22 @@ mod tests {
             ),
         ] {
             assert_eq!(asking(text, PLACES).as_deref(), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_name_in_a_comment_is_no_line() {
+        let is_named = |text: &str| names(text, "yard.placed.toml");
+        assert!(is_named(
+            "return ka.model({ placed = \"./yard.placed.toml\" })"
+        ));
+        assert!(is_named("local places = 'yard.placed.toml'"));
+        for text in [
+            "-- placed = \"./yard.placed.toml\",\nreturn ka.model({})",
+            "--[[ placed = './yard.placed.toml' ]] return ka.model({})",
+            "return ka.model({ placed = './back_yard.placed.toml' })",
+        ] {
+            assert!(!is_named(text), "{text}");
         }
     }
 

@@ -644,7 +644,8 @@ in the grid. A text that is typed back as it was has none.
 beside the script, `Keep` beside the parts. The file holds the text and nothing else changes in it: the ends of
 the lines that were not touched stay, and so do its rights. It is written whole or not at all, and `Undo`, in the
 message, puts back the bytes of before, with the text still there to be saved. It does nothing when something else
-wrote the file since. A file that cannot be written is said, and the text stays.
+wrote the file since. A file that cannot be written is said, and the text stays. Several that are saved together are all
+written, or none: so are they taken back, and what stops them is said by its name.
 
 **When another tool wrote the file meanwhile**, nothing is chosen for you: `chair.kasset changed on the disk`, with
 `Take it`, which one undo of the text takes back, and `Keep mine`, which is then still to be saved. The file is
@@ -676,6 +677,9 @@ the folder is opened.
 waits. **Nothing is ever written over**, nor through a link, nor out of the project. When the script came back
 meanwhile it is left as it is, and its text waits in the tab of the model, where [it is asked](#writing-it) which one
 stays. `Save` beside a model whose script has just gone makes it again too.
+
+[The places that a hand gave](#placing-the-pieces-by-hand) wait there too once their model is gone. `Save` makes their
+file at its place, over nothing. When the model came back meanwhile, they wait in its tab.
 
 #### Where it is wrong
 
@@ -720,8 +724,9 @@ closes.
 
 The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
 when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is
-not saved. A text is then written as `Save` does, and nothing is exported when it cannot be. When both wait the word is
-`Save and export`, and a line over it says that what is tried is kept too.
+not saved, or when the [places](#placing-the-pieces-by-hand) of the pieces that are seen are not, also those of a
+model that it places. A text is then written as `Save` does, and nothing is exported when it cannot be. When both wait
+the word is `Save and export`, and a line over it says that what is tried is kept too.
 What is tried is then kept as `Keep` does, with its name asked when it has none, and exported after. Escape in place
 of the name keeps nothing and exports nothing; the text is saved by then.
 
@@ -1246,7 +1251,8 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
 
 ### Placing the pieces by hand
 
-`Place`, in the bar of an assembly that is in its tab, is a mode: a hand then moves, turns and takes away its pieces.
+`Place`, in the bar of an assembly that is in its tab, is a mode: a hand then moves, turns and takes away its pieces,
+and puts others down.
 Without it, a drag that starts on a crate would move it when one wanted to turn around it. What the hand does is written
 in [the text of the places](assemblies.md#places-given-by-hand), `yard.placed.toml`, as [`ka place`](cli.md#place) writes
 it. The script is not touched, but for the line that asks for that text, the first time.
@@ -1254,10 +1260,14 @@ it. The script is not touched, but for the line that asks for that text, the fir
 | | Mouse | Keys |
 |---|---|---|
 | The mode, or no longer | `Place`, in the bar | G; Escape leaves it |
-| Move a piece | Drag it | ← → ↑ ↓, by 10 cm; with Alt, by 1 cm |
+| Move a piece, with what stands on it | Drag it | ← → ↑ ↓, by 10 cm; with Alt, by 1 cm |
+| Move it alone | Drag it, with Ctrl | |
+| Line it up with nothing | Alt, while it is dragged | |
 | Raise it, lower it | `Y`, in the panel | Page Up, Page Down, by the same |
 | Turn it | The handle of the ring at its foot, by 5° | R, by 15°; Alt R, the other way |
 | Take it away | `Take away`, in the panel | Delete |
+| Put one more model down | `Put down`, in the bar, or in the panel with nothing chosen; then a click | Enter, in the middle of the picture |
+| Repeat it | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X |
 | Give up what is held | | Escape: it is where it was |
 | Where its script puts it | The arrow beside `Place`, in the panel | |
 | Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | |
@@ -1265,9 +1275,22 @@ it. The script is not touched, but for the line that asks for that text, the fir
 
 - **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
   of another crate. Nobody has to think of a height. Seen from under 10° over the ground, a piece moves across only.
+- **What stands on a piece goes with it**, two crates on a third, when it is dragged, turned, pushed by a key or by a
+  number: all of it is one step. It is found by contact as the gesture starts, and each piece gets its own place in the
+  text. `Take away` and `As the script says` are for the piece alone, and the picture says what is left over nothing.
+- **A piece that is dragged lines up** with the sides and the middle of what is less than 3 m away, when they are within 8
+  pixels, however far the camera is. A line goes to the other piece, with how far it is.
+- With Ctrl, a click on a piece still chooses it with the others. Beside the pieces, a drag with Ctrl turns the light, as
+  out of the mode.
+- **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. The one that is chosen
+  is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
+  The model is put down as it is written.
+- **`Repeat` puts as many more of a piece in a line**, from 1 to 50. How far apart is what is left between two of them.
+  Each has its own key, and nothing ties them afterwards. They are seen once the script has run.
 - **No script runs while a piece moves, nor when it lets go**: only places change, and they are those that the script will
   give, to the last bit. What the script computed from the piece does not follow, and the panel says it: `Only the piece
-  moved: yard.kasset does not follow.` One thing asks for a run: a piece that the last run took away, and that comes back.
+  moved: yard.kasset does not follow.` Only a piece that the model does not have asks for a run, once: one that is put
+  down, as soon as it is chosen in the list, those of `Repeat`, and one that the last run took away and that comes back.
 - **A piece of a loop is moved alone**: `One of 12 that yard.kasset:26 places. The others stay.`
 - **An arrow goes along the axis of the model that is the nearest to its way in the picture.** With nothing chosen, the
   arrows turn the camera.
@@ -1275,13 +1298,19 @@ it. The script is not touched, but for the line that asks for that text, the fir
   `Give up` at the foot of the panel, the question when the tab is closed, and the text there again after a crash. As
   long as they are not saved, Ctrl S is for them, and what can be [kept](#keeping-it-as-a-variant) comes after. `Script`
   has the text in a tab of its own, where it is only read.
-- **`Save` writes both files or none.** When it is not sure where the script is to ask for its places, it says the line to
-  write. A script that has a text not saved, and needs that line, is to be saved first.
+- **`Save` writes both files or none**, and so does its `Undo`: when one of them was changed since, both stay as they are.
+  When it is not sure where the script is to ask for its places, it says the line to write. A script that has a text not
+  saved, and needs that line, is to be saved first, or with them, as the question of the tab does.
+- **A script may stop asking for a file**: what is not saved of that one stays in its tab, beside the script, where it can
+  only be given up. It is saved once the script asks for it again.
+- A file that is not a text any more is neither written over nor taken: `Save` and `Give up` say why, and what was placed
+  stays.
 - **When another tool wrote the places meanwhile**, `yard.placed.toml changed on the disk` is over the picture, with
   `Take it`, which Ctrl Z takes back, and `Keep mine`.
 - **One gesture is one step of [the history](#taking-it-back)**, beside a tint or a setting: a drag, a key however long it
-  is held, a number that is stepped through, `Give up`. The steps that lead to a text that another tool replaced are
-  forgotten.
+  is held, a number that is stepped through, `Give up`. One that ends where it began is no step. The steps that lead to a
+  text that another tool replaced are forgotten.
+- A piece that is held as the tab or the window closes is let go where it is.
 - A piece that was taken away is grey in the list until the script runs again. `Placed by hand`, in the panel of the whole
   model, then has it, with `Put it back`.
 - A [movement](#the-movements) was noted with the pieces where the last run had them: they go back there while it is played.
@@ -1293,6 +1322,11 @@ What does not move says why, where the hand is:
 | `slab is drawn by yard.kasset, not placed: its lines say where` | `ka.part` made it. The camera turns all the same |
 | `door is in shed.kasset: open it to move it there` | A part inside a piece, for a key. A drag on it takes the whole piece |
 | `yard.kasset does not run: its pieces can be moved once it does` | The last model is shown, over an error |
+| `middle and high stood on it, and now hang over nothing` | A piece is taken away, or given back to its script, under others |
+| `there is too much to look at to know what stands on it: nothing else is moved` | A model of very many triangles |
+| `crate.kasset places nothing yet: what is put down makes it an assembly` | The first piece that is put down in it |
+| `crate.kasset says it is an asset, which places nothing` | Its script says `kind = "asset"`: nothing is put down |
+| `yard.kasset is in town.kasset already: it would hold itself` | A model that places the one that is shown is chosen |
 
 #### What a placed piece meets
 

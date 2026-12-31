@@ -1188,9 +1188,10 @@ fn what_a_hand_needs_to_move_pieces_comes_with_the_model() {
 
     let path = bench.path("yard.kasset");
     let asks = |typed: Typed| bench.scripts.asks_for_places(&bench.folder, &path, &typed);
-    assert_eq!(asks(Typed::default()), Ok(true));
+    let places = bench.path("yard.placed.toml");
+    assert_eq!(asks(Typed::default()), Ok(Some(places)));
     let typed = Typed::default().with(&path, plain.into());
-    assert_eq!(asks(typed), Ok(false));
+    assert_eq!(asks(typed), Ok(None));
     let typed = Typed::default().with(&path, "return ka.nothing".into());
     assert!(asks(typed).is_err());
 }

@@ -170,10 +170,9 @@ impl ModelView {
     pub fn drafts_used(&self, model: &Path) -> Vec<(PathBuf, Draft)> {
         let scripting = &self.scripting;
         let of = scripting.of.as_ref().filter(|of| of.path == model);
-        let used = of.and_then(|of| of.used.as_ref());
-        let is_used = |script: &PathBuf| {
-            script == model || used.is_some_and(|used| used.iter().any(|one| one == script))
-        };
+        let read = of.into_iter().flat_map(|of| [&of.used, &of.places]);
+        let read: BTreeSet<&PathBuf> = read.flatten().flatten().collect();
+        let is_used = |script: &PathBuf| script == model || read.contains(script);
         let all = scripting.typing.drafts.iter();
         let own = all.filter(|(script, draft)| draft.model == model || is_used(script));
         own.map(|(script, draft)| (script.clone(), draft.clone()))
@@ -229,6 +228,11 @@ impl ModelView {
 
     pub(in crate::window::view) fn text_on_disk(&self, file: &Path) -> Option<&Arc<str>> {
         self.scripting.sheets.get(file)?.disk.as_ref().ok()
+    }
+
+    /// Why the file cannot be read. None when it was, or was not yet.
+    pub(in crate::window::view) fn why_not_on_disk(&self, file: &Path) -> Option<&SharedString> {
+        self.scripting.sheets.get(file)?.disk.as_ref().err()
     }
 
     /// A hand on the pieces gives this text to their places, which is then to be saved unless it is the one
@@ -395,11 +399,28 @@ impl ModelView {
         }
     }
 
-    /// The file holds this text now, and this window wrote it.
-    pub fn was_saved(&mut self, script: &Path, text: &Arc<str>, cx: &mut Context<Self>) {
+    /// The file holds the text of this draft now, and this window wrote it.
+    pub fn was_saved(&mut self, script: &Path, saved: &Draft, cx: &mut Context<Self>) {
+        let text = &saved.text;
+        let before = self.text_of(script).cloned();
         self.is_on_disk(script, text, cx);
         if is_by_hand(script) {
-            self.by_hand.saved_on = self.shown.as_ref().map(Model::read_id);
+            if self.places_file().is_some_and(|file| file == script) {
+                self.by_hand.saved_on = self.shown.as_ref().map(Model::read_id);
+            }
+            // A step may have been taken back since, up to the text that the disk had: it is then to be saved
+            // over this one.
+            let is_back =
+                before.filter(|before| before != text && !self.scripting.typing.has(script));
+            if let Some(before) = is_back {
+                let draft = Draft {
+                    base: Base::Read(text.clone()),
+                    text: before,
+                    model: saved.model.clone(),
+                    is_disputed: false,
+                };
+                self.scripting.typing.put(script, Some(draft));
+            }
         }
         let typing = &mut self.scripting.typing;
         if let Some(draft) = typing.draft(script) {
@@ -423,6 +444,14 @@ impl ModelView {
     ) {
         self.take_draft(script, cx);
         self.is_on_disk(script, before, cx);
+        if !self.scripting.typing.has(script)
+            && let Some(sheet) = self.scripting.sheets.get_mut(script)
+            && let Some(editor) = &sheet.editor
+            && as_shown(&draft.text) != *editor.read(cx).text(cx)
+        {
+            // It had one line more since, which asked for its places: it is made again with what was typed.
+            (sheet.editor, sheet._told) = (None, None);
+        }
         let typing = &mut self.scripting.typing;
         let now = typing.draft(script).unwrap_or(draft).clone();
         let draft = Draft {
@@ -451,6 +480,9 @@ impl ModelView {
     }
 
     fn is_on_disk(&mut self, script: &Path, text: &Arc<str>, cx: &mut Context<Self>) {
+        if is_by_hand(script) {
+            self.by_hand.read_again();
+        }
         let Some(sheet) = self.scripting.sheets.get_mut(script) else {
             return;
         };
@@ -467,7 +499,9 @@ impl ModelView {
     pub(super) fn take_the_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.scripting.path().cloned() {
             // As every gesture, it is a step of the history of the model.
-            Some(script) if is_by_hand(&script) => self.give_up_places(cx),
+            Some(script) if is_by_hand(&script) => {
+                self.give_up_places(&script, cx);
+            }
             Some(script) => self.throw_draft(&script, window, cx),
             None => {}
         }

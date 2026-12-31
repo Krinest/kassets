@@ -86,6 +86,9 @@ pub struct Trial {
     gesture: Option<Gesture>,
     done: VecDeque<Step>,
     undone: Vec<Step>,
+    /// The gesture on the text that may still go on is back where it began: it is no step, and the one
+    /// before it is another gesture.
+    is_text_back: bool,
     /// The highest number a layer has had.
     last_layer: u64,
 }
@@ -414,12 +417,19 @@ impl Trial {
     }
 
     /// Notes a gesture on the text of the places given by hand, which was `was` and is `is`: a step of its
-    /// own, or more of the last one when it `goes_on`. Whoever has the text puts it there.
+    /// own, or more of the last one when it `goes_on`: back where it began, that one is no step. Whoever has
+    /// the text puts it there.
     pub fn place(&mut self, was: &Arc<str>, is: &Arc<str>, goes_on: bool) {
         self.end();
+        let is_back = std::mem::take(&mut self.is_text_back);
+        let goes_on = goes_on && !is_back;
         let last = self.done.back_mut().and_then(|step| step.text.as_mut());
-        if let Some((_, last)) = last.filter(|(_, last)| goes_on && last == was) {
+        if let Some((first, last)) = last.filter(|(_, last)| goes_on && last == was) {
             *last = is.clone();
+            self.is_text_back = first == last;
+            if self.is_text_back {
+                self.done.pop_back();
+            }
             self.undone.clear();
         } else if was != is {
             self.push(Step {

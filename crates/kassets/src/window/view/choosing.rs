@@ -516,7 +516,7 @@ impl ModelView {
     }
 
     /// Where the camera looks, which is what the keyboard chooses.
-    fn zone_middle(&self) -> Point<Pixels> {
+    pub(super) fn zone_middle(&self) -> Point<Pixels> {
         let bounds = self.hand.picture;
         let [width, height] = [bounds.size.width, bounds.size.height].map(f32::from);
         let across = self.zone_request(width, height).aside;

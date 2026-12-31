@@ -183,6 +183,10 @@ pub struct Scripted {
     pub stands: Arc<Stands>,
     /// The text of the places given by hand. None when it asks for none.
     pub by_hand: Option<PlacesText>,
+    /// What it says the model is. None when it does not say.
+    pub kind: Option<ModelKind>,
+    /// What its parts came from.
+    pub made_of: Arc<MadeOf>,
     pub took: Took,
 }
 
@@ -203,8 +207,6 @@ pub(crate) struct Given {
     /// opened one.
     pub textures: Folder,
     pub script: Scripted,
-    /// What the parts of a script came from.
-    pub made_of: MadeOf,
     /// What the script says the model is.
     pub kind: Option<ModelKind>,
     /// Whether the script says that the model is of use alone.
@@ -322,7 +324,6 @@ impl Scripts {
                 reading,
                 textures: folder.clone(),
                 script: Scripted::default(),
-                made_of: MadeOf::default(),
                 kind: None,
                 standalone: false,
                 signs: Signs::new(),
@@ -357,9 +358,10 @@ impl Scripts {
                 motions: made.motions,
                 stands: made.stands,
                 by_hand: made.by_hand,
+                kind: made.kind,
+                made_of: Arc::new(made.made_of),
                 took: made.took,
             },
-            made_of: made.made_of,
             kind: made.kind,
             standalone: made.standalone,
             signs: made.signs,
@@ -497,21 +499,21 @@ impl Scripts {
         }
     }
 
-    /// Whether a script asks for places given by hand, with these texts in the place of those of the disk. It
+    /// The places given by hand that a script asks for, with these texts in the place of those of the disk. It
     /// waits for the models that are looked at, and begins again when one of them comes meanwhile.
     pub fn asks_for_places(
         &self,
         folder: &Folder,
         path: &Path,
         typed: &Typed,
-    ) -> Result<bool, Unread> {
+    ) -> Result<Option<PathBuf>, Unread> {
         loop {
             // Asked each time: a script that waited may not be trusted any more.
             let script = self.runnable(folder, path)?.with(typed.clone());
             let asked = Asked::default();
             if let Some((made, _)) = self.run(&script, Who::Small, &asked, (&|| false, &|| true)) {
                 let made = made.map_err(Unread::Script)?;
-                return Ok(made.by_hand.is_some());
+                return Ok(made.by_hand.map(|asked| asked.path));
             }
         }
     }

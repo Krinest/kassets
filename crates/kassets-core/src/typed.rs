@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::{fmt, fs, io};
 
 use crate::Folder;
+use crate::by_hand::writing::{Change, NotWritten};
 use crate::folder::FolderError;
 use crate::own_file::refusal;
 use crate::rewrite::{self, Step, Why};
@@ -282,6 +283,58 @@ pub fn save(folder: &Folder, script: &Path, before: &str, after: &str) -> Result
     })
 }
 
+/// Writes files of a project together, all of them or none. One without a `before` is made at its place,
+/// over nothing, as [`save_again`] does. All of it is checked before the first one is written. The paths
+/// are real ones, each there once. It is for the background.
+pub fn save_all(folder: &Folder, changes: &[Change]) -> Result<Vec<Saved>, NotWritten> {
+    let mut all: Vec<Saved> = Vec::with_capacity(changes.len());
+    let leave = |all: &[Saved]| all.iter().rev().for_each(Saved::leave_folders);
+    for change in changes {
+        let (path, before) = (&change.path, change.before.as_deref());
+        let mut saved = Saved::of(folder, path, before, &change.after);
+        let is_ready = match before {
+            _ if change.after.len() as u64 > MOST_BYTES => Err(NotSaved::TooLarge),
+            Some(_) => is_in_place(folder, path),
+            None => make_place(folder, path, &mut saved.made),
+        };
+        all.push(saved);
+        if let Err(why) = is_ready {
+            leave(&all);
+            return Err(NotWritten {
+                path: path.clone(),
+                why,
+                left: Vec::new(),
+            });
+        }
+    }
+    let steps: Vec<Step> = all.iter().map(|saved| saved.step.clone()).collect();
+    if let Err(mut stopped) = written_together(&steps) {
+        leave(&all);
+        let is_new = |step: &Step| step.path == stopped.path && step.before.is_none();
+        if matches!(stopped.why, NotSaved::Changed) && steps.iter().any(is_new) {
+            stopped.why = NotSaved::Taken;
+        }
+        return Err(stopped);
+    }
+    Ok(all)
+}
+
+/// Puts back what files held before they were written together: all of them, or none when something else
+/// wrote one of them since. The last one that was written is the first to go back.
+pub fn undo_all(saved: &[Saved]) -> Result<(), NotWritten> {
+    for one in saved {
+        is_in_place(&one.folder, &one.step.path).map_err(|why| NotWritten {
+            path: one.step.path.clone(),
+            why,
+            left: Vec::new(),
+        })?;
+    }
+    let back: Vec<Step> = saved.iter().rev().map(|one| one.step.reversed()).collect();
+    written_together(&back)?;
+    saved.iter().rev().for_each(Saved::leave_folders);
+    Ok(())
+}
+
 /// Whether a script of a project is not at its place any more: nothing leads to its text. When the
 /// disk does not say it, it may be there.
 pub fn is_gone(folder: &Folder, script: &Path) -> bool {
@@ -309,21 +362,8 @@ fn save_again_while(
     if text.len() as u64 > MOST_BYTES {
         return Err(NotSaved::TooLarge);
     }
-    let below = script.strip_prefix(folder.root()).ok();
-    let is_plain = |below: &&Path| {
-        let mut names = below.components();
-        names.all(|name| matches!(name, Component::Normal(_)))
-    };
-    let below = below.filter(is_plain).and_then(Path::parent);
-    let below = below.ok_or(NotSaved::File(FolderError::Outside))?;
     let mut saved = Saved::of_new(folder, script, text);
-    let done = make_folders(folder.root(), below, &mut saved.made).and_then(|()| {
-        meanwhile();
-        let parent = folder.root().join(below);
-        // One of them may have become a link to elsewhere.
-        if fs::canonicalize(&parent).map_err(NotSaved::Io)? != parent {
-            return Err(NotSaved::Taken);
-        }
+    let done = make_place_while(folder, script, &mut saved.made, meanwhile).and_then(|()| {
         rewritten(&saved.step).map_err(|why| match why {
             NotSaved::Changed => NotSaved::Taken,
             why => why,
@@ -334,6 +374,34 @@ fn save_again_while(
         return Err(why);
     }
     Ok(saved)
+}
+
+/// Makes the folders that lead to a file that is not there, and says which.
+fn make_place(folder: &Folder, file: &Path, made: &mut Vec<PathBuf>) -> Result<(), NotSaved> {
+    make_place_while(folder, file, made, || {})
+}
+
+fn make_place_while(
+    folder: &Folder,
+    file: &Path,
+    made: &mut Vec<PathBuf>,
+    meanwhile: impl FnOnce(),
+) -> Result<(), NotSaved> {
+    let below = file.strip_prefix(folder.root()).ok();
+    let is_plain = |below: &&Path| {
+        let mut names = below.components();
+        names.all(|name| matches!(name, Component::Normal(_)))
+    };
+    let below = below.filter(is_plain).and_then(Path::parent);
+    let below = below.ok_or(NotSaved::File(FolderError::Outside))?;
+    make_folders(folder.root(), below, made)?;
+    meanwhile();
+    let parent = folder.root().join(below);
+    // One of them may have become a link to elsewhere.
+    match fs::canonicalize(&parent).map_err(NotSaved::Io)? == parent {
+        true => Ok(()),
+        false => Err(NotSaved::Taken),
+    }
 }
 
 /// Makes the folders of a path that are missing, one in the other, and says which.
@@ -393,17 +461,30 @@ impl Saved {
 }
 
 fn write(folder: &Folder, step: &Step) -> Result<(), NotSaved> {
-    // A folder on the way may have become a link to elsewhere.
-    if folder.locate(&step.path).map_err(NotSaved::File)? != step.path {
-        return Err(NotSaved::Moved);
-    }
+    is_in_place(folder, &step.path)?;
     rewritten(step)
 }
 
+/// A folder on the way may have become a link to elsewhere.
+fn is_in_place(folder: &Folder, file: &Path) -> Result<(), NotSaved> {
+    match folder.locate(file).map_err(NotSaved::File)? == file {
+        true => Ok(()),
+        false => Err(NotSaved::Moved),
+    }
+}
+
 fn rewritten(step: &Step) -> Result<(), NotSaved> {
-    rewrite::all(std::slice::from_ref(step)).map_err(|stopped| match stopped.why {
-        Why::Changed => NotSaved::Changed,
-        Why::Io(error) => NotSaved::Io(error),
+    written_together(std::slice::from_ref(step)).map_err(|stopped| stopped.why)
+}
+
+fn written_together(steps: &[Step]) -> Result<(), NotWritten> {
+    rewrite::all(steps).map_err(|stopped| NotWritten {
+        path: stopped.path,
+        why: match stopped.why {
+            Why::Changed => NotSaved::Changed,
+            Why::Io(error) => NotSaved::Io(error),
+        },
+        left: stopped.left,
     })
 }
 
