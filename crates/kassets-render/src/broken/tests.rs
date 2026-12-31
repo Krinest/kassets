@@ -729,3 +729,27 @@ fn the_number_under_the_pointer_is_that_of_the_piece_that_is_seen_there() {
     assert_eq!(answer.piece.map(|piece| piece.part), Some(0));
     assert_eq!(answer.broken, None);
 }
+
+#[test]
+fn the_box_of_the_faces_inside_goes_as_far_as_they_do() {
+    let model = yard();
+    let given = Arc::new(without_cracks());
+    let prepared = prepare(&model).with_pieces(&model, &[(0, given.clone())]);
+    let prepared = prepared.unwrap();
+    let inside = PieceKey {
+        part: 0,
+        material: Some(CONCRETE),
+    };
+    // What is out of it is not looked for under the pointer.
+    let around = prepared.bounds_apart_of(&HashSet::from([inside]), 1.0);
+    let around = around.unwrap();
+    for contact in &given.broken.contacts {
+        let at = Vec3::from(contact.centre.map(|value| value as f32));
+        for number in contact.pieces {
+            let centre = given.broken.pieces[number as usize].centre;
+            let at = prepared.piece_apart(0, centre, 1.0).transform_point3(at);
+            let near = at.clamp(around.min, around.max);
+            assert!(at.distance(near) < 1e-4, "{number}: {at} out of {around:?}");
+        }
+    }
+}

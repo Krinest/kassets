@@ -322,6 +322,13 @@ fn middle(piece: &solids::Piece) -> Vec3 {
     Vec3::from(piece.centre.map(|value| value as f32))
 }
 
+/// The middle of each piece that a shape has faces of. Those of the faces inside, or of one material, may
+/// be out of the box around these faces.
+pub(crate) fn middles(broken: &solids::Broken, numbers: &Numbers) -> impl Iterator<Item = Vec3> {
+    let numbers = numbers.iter();
+    numbers.map(|(_, number)| middle(&broken.pieces[*number as usize]))
+}
+
 /// Puts the faces of a piece with those that show the same.
 fn join(joined: &mut Vec<Joined>, surface: Surface, is_inside: bool, corner: (Corner, u32)) {
     let of = vec![corner; surface.positions.len()];
@@ -464,7 +471,7 @@ impl Way {
     }
 
     /// How far a point of the model is from its place when `apart` is 1. Of a corner of the box around the
-    /// pieces of a part, it is as far as any of them goes: their middles are in it.
+    /// pieces of a part, it is as far as any of them goes: their [middles] are in it.
     pub fn gone(self, point: Vec3, foot: Vec3) -> Vec3 {
         match self {
             Self::Whole(way) => way,
