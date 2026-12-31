@@ -18,7 +18,7 @@ use super::*;
 use crate::prepared::Shape;
 use crate::{
     COLOR_FORMAT, Camera, Counted, Driver, Gpu, Loaded, Loader, Noting, Picture, Renderer, Request,
-    Scene, Times, View, Wardrobe,
+    Scene, Shards, Times, Told, View, Wardrobe,
 };
 
 const TOO_LONG: Duration = Duration::from_secs(60);
@@ -173,6 +173,7 @@ fn nothing_runs_without_a_list_of_the_trusted_projects() {
         who: Who::Looked,
         with: &With::default(),
         is_stopped: &|| false,
+        breaks: false,
     };
     let (path, mut sources) = (bench.path("a.kasset"), Sources::default());
     let read = Scripts::default().read(
@@ -314,6 +315,7 @@ fn a_small_picture_lets_the_model_that_is_looked_at_go_first() {
             who: Who::Small,
             with: &With::default(),
             is_stopped: &|| false,
+            breaks: false,
         };
         let read = scripts.read(&folder, &path, &limits, small, &mut sources, &go_on);
         read.is_none()
@@ -1164,4 +1166,52 @@ fn a_movement_that_is_refused_says_why() {
     looked_at(&bench, 2);
     assert_eq!(notings(&bench)[1], before[1]);
     assert_eq!(loaded.noting("open"), Some(Noting::Refused(why.to_owned())));
+}
+
+/// A cube so many metres wide, to be broken into pieces of this size.
+fn a_cube_to_break(width: &str, size: &str) -> String {
+    format!(
+        "local concrete = ka.matter('concrete', {{ pieces = {size} }})
+        return ka.model({{ version = 1, make = function()
+            return ka.part('crate', {{ ka.box({width}, {width}, {width}) }}, {{ matter = concrete }})
+        end }})"
+    )
+}
+
+#[test]
+fn a_model_that_is_to_be_broken_ends_the_breaking_of_the_one_before() {
+    // The first is in 1,728 pieces, which take far longer than all of the second.
+    let (large, small) = (a_cube_to_break("12", "1"), a_cube_to_break("1", "0.5"));
+    let bench = Bench::trusted(&[("yard.kasset", &*large), ("crate.kasset", &*small)]);
+    let read = |name: &str| {
+        let read = bench.ask(name);
+        read.unwrap_or_else(|error| panic!("{error}"))
+    };
+    let (large, small) = (read("yard.kasset"), read("crate.kasset"));
+    let until = |shards: &Shards, is_so: &dyn Fn(&Told) -> bool| {
+        let start = Instant::now();
+        loop {
+            let told = shards.told();
+            if is_so(&told) {
+                return told;
+            }
+            assert!(start.elapsed() < TOO_LONG, "it does not come");
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let changes = Changes::default();
+    let first = bench.loader.shatter(&large, &changes, None);
+    // What is to be broken is found: it is being broken.
+    until(&first, &|told| !told.breaks.is_empty());
+    let second = bench.loader.shatter(&small, &changes, None);
+    let told = until(&second, &|told| told.end.is_some());
+    assert!(matches!(told.end, Some(Ok(_))));
+    let [Some(Ok(pieces))] = &told.breaks[..] else {
+        panic!("it breaks in one way");
+    };
+    assert_eq!(pieces.broken.pieces.len(), 8);
+
+    // One thread breaks: that of the first is over, and gave nothing, nor an error.
+    let told = first.told();
+    assert!(told.end.is_none() && matches!(told.breaks[..], [None]));
 }

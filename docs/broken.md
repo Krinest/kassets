@@ -2,8 +2,8 @@
 
 A script asks for it with [a matter](scripts.md#what-a-part-is-made-of), and [the build for an engine](engine.md) makes
 the pieces: how they are written there is in [`pieces.md`](pieces.md). `ka inspect --pieces` [counts them](cli.md#inspect)
-before there is a build, and `ka render --broken` [draws them](cli.md#a-model-in-its-pieces). In Rust, it is
-`Solid::broken`, in `kassets-core`.
+before there is a build, `ka render --broken` [draws them](cli.md#a-model-in-its-pieces), and the window
+[shows them](window.md#what-a-model-breaks-into), drawn apart by hand. In Rust, it is `Solid::broken`, in `kassets-core`.
 
 A closed shape is broken into pieces before a game runs: a wall, a size for the pieces, a number of chance. The same
 three give the same pieces, to the last bit, in the same order.
@@ -22,8 +22,9 @@ Between the pieces are **the contacts**, each a flat face that two of them share
 - **its cracks**: the sides of its outline that are on the outside of the shape. They are drawn on the wall before any
   piece comes off. A contact deep inside has none.
 
-Two pieces that meet in several places, as on both sides of a hole, have a contact for each. Each triangle inside a
-piece says which contact it is of: pieces that still hold together are drawn without what is between them.
+Two pieces that meet in several places, as on both sides of a hole, or in several planes, have a contact for each. Each
+triangle inside a piece says which contact it is of: pieces that still hold together are drawn without what is between
+them.
 
 Nothing here knows of a game, a damage or a strength.
 
@@ -40,9 +41,21 @@ Nothing here knows of a game, a damage or a strength.
 4. **What two cells share inside is made once, for both.** So two neighbours have the same points along their contact.
    A point that is taken off, as it is on a straight line or nearer than 0.01 mm to another one, is taken from
    all the pieces at once: side by side, they are the whole, without a seam.
-5. **A cell may be in several bits**, where the shape has a hole or a corner. Each bit is a piece.
+5. **A cell may be in several bits**, where the shape has a hole or a corner. Each bit is a piece, unless it is too small.
+6. **A bit that is too small goes with its neighbour**, the one that it shares the most area with: the two are one piece,
+   with nothing between them. It is too small under 1/20 of the mean volume of what the cells hold: the volume of the
+   shape, by the number of cells that have some of it. The least bit goes first, and again until none is too small, but
+   for one that touches nothing: it is a piece as it is.
 
-The pieces are in the order of the squares, along X, then Y, then Z. The contacts are in that of their pieces.
+A cell is never a sliver, but what it has of the shape may be: a corner of it that comes out of a hole is a few
+millimetres. 1/20 is far under the least cell of a box, which has more than a half of the mean: no bit of a box is joined.
+It is not a share of a whole square, as a cell has little of a thin pipe: all its bits would be too small.
+
+A piece that a bit went with may have a corner that goes in: its envelope holds both, and is a little more in its
+neighbours. The largest contact is where a bit stands out the least.
+
+The pieces are in the order of the squares, along X, then Y, then Z: one that bits went with keeps its place. The contacts
+are in that of their pieces.
 
 This is how concrete breaks. The long splinters of wood, the rays of glass and the bars in the concrete are not made.
 
@@ -52,7 +65,7 @@ This is how concrete breaks. The long splinters of wood, the rays of glass and t
 |---|---|
 | A shape that is not closed | Nothing says what is inside it |
 | More than 2,000 cells | Known before anything is made. 300 are usual. A cell in several bits counts once |
-| More triangles or memory than [what is left for the shapes](scripts.md#the-shapes) | As soon as it is known, while the outside is shared out, then before the pieces are filled. [A build](pieces.md#what-is-not-broken) has one such limit for all the parts of an output, and a command one for all those of a model |
+| More triangles or memory than [what is left for the shapes](scripts.md#the-shapes) | As soon as it is known, while the outside is shared out, then before the pieces are filled. [A build](pieces.md#what-is-not-broken) has one such limit for all the parts of an output, and a command one for all those of a model. The faces of a shape that has a bit too small are filled twice, and count twice |
 | A size under 1 mm | Points that are 0.01 mm apart become one |
 | An outline of more than 1,000 points, its holes included, or a face whose outlines have more than 10,000 | As for [a cut](scripts.md#a-cut): those on a line are left out of the first count, and not of the second |
 | A piece whose envelope has more than 255 corners | The most that an engine usually takes |

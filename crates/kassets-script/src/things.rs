@@ -79,6 +79,26 @@ pub struct Part {
     /// What it is made of, and what it holds that says no other. A copy says the same.
     pub matter: Option<Rc<Substance>>,
     pub given_by: GivenBy,
+    /// What a point says that it holds. A copy says the same.
+    pub holds: Option<Rc<Holding>>,
+}
+
+/// What a point holds, as its script wrote it: the names are looked for once it is put in a part.
+pub struct Holding {
+    /// None for the part that the point is in.
+    pub one: Option<Rc<str>>,
+    pub other: Other,
+    /// The script and the line that said it.
+    pub at: Option<(usize, u32)>,
+}
+
+/// What is at the other end.
+pub enum Other {
+    Named(Rc<str>),
+    /// The part that the point is in.
+    Around,
+    /// Nothing of the model: it is an anchor.
+    Outside,
 }
 
 impl Part {
@@ -101,6 +121,8 @@ pub struct Noted {
     /// The place of its matter among those of the model, its own or that of what holds it.
     pub matter: Option<usize>,
     pub not_broken: Option<NotBroken>,
+    /// Where it is in what holds it, as the model has it.
+    pub local: Place,
     /// Only when it is asked, and once all the parts are there.
     pub breakable: Option<Arc<Breakable>>,
     pub given_by: GivenBy,
@@ -287,21 +309,6 @@ pub struct Substance {
     pub inside: Option<Rc<Look>>,
     /// The script and the line that said it first.
     pub at: Option<(usize, u32)>,
-}
-
-impl Substance {
-    /// The first thing that another one of its name does not say alike.
-    pub fn differs(&self, other: &Matter) -> Option<&'static str> {
-        let own = &self.matter;
-        [
-            ("id", own.id == other.id),
-            ("pieces", own.pieces == other.pieces),
-            ("inside", own.inside == other.inside),
-            ("seed", own.seed == other.seed),
-        ]
-        .into_iter()
-        .find_map(|(name, is_same)| (!is_same).then_some(name))
-    }
 }
 
 #[derive(Clone)]

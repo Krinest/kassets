@@ -110,6 +110,10 @@ impl ModelView {
     /// None at rest.
     pub(super) fn moment_now(&mut self) -> Option<(Arc<Noted>, f32)> {
         if let Some(goes) = self.motions.goes {
+            if self.breaking.is_seen(self.now) {
+                // Pieces that are apart come together first, on the model at rest.
+                return None;
+            }
             let noted = self.noted(self.motions.chosen.as_deref()?)?;
             let seconds = match goes {
                 Goes::Played(since) => self.played_for(since?, noted.seconds()),
@@ -237,10 +241,13 @@ impl ModelView {
             return self.stop_motion(cx);
         }
         self.stop_playing(cx);
+        self.let_go_of_pieces(cx);
         self.motions.chosen = Some(name.to_owned());
         self.motions.is_again = is_again;
         let now = cx.background_executor().now();
+        // Pieces that are apart come together first.
         let since = self.noted(name).map(|_| now);
+        let since = since.filter(|now| !self.breaking.is_seen(*now));
         self.motions.goes = Some(Goes::Played(since));
         if self.noting(name) == Some(Noting::Waits) {
             cx.emit(NoteMotions);
@@ -270,6 +277,7 @@ impl ModelView {
     /// Its slider: it stays on the moment where the hand leaves it.
     fn go_along(&mut self, name: &str, seconds: f32, cx: &mut Context<Self>) {
         self.stop_playing(cx);
+        self.let_go_of_pieces(cx);
         self.motions.chosen = Some(name.to_owned());
         self.motions.goes = Some(Goes::At(seconds));
         self.motions.ticker = None;
@@ -338,7 +346,9 @@ impl ModelView {
         let now = cx.background_executor().now();
         match (self.noting(&name), since) {
             (Some(Noting::Noted(_)), None) => {
-                self.motions.goes = Some(Goes::Played(Some(now)));
+                if !self.breaking.is_seen(now) {
+                    self.motions.goes = Some(Goes::Played(Some(now)));
+                }
             }
             (Some(Noting::Noted(noted)), Some(since)) => {
                 let gone = now.saturating_duration_since(since).as_secs_f32();

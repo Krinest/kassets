@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use glam::DMat3;
 use serde::Serialize;
 
 use crate::Model;
@@ -12,7 +13,7 @@ use crate::changes::Given;
 use crate::declared::{Setting, SettingKind};
 use crate::matters::{Breakable, Matter, NotBroken};
 use crate::model::key;
-use crate::solids::Detail;
+use crate::solids::{Detail, Place};
 
 /// A model of a script, with the settings that it was given.
 #[derive(Clone, Debug)]
@@ -223,8 +224,10 @@ pub struct MadeOf {
     pub points: Vec<bool>,
     /// For each part of the model, the word that its script says a point or a volume is for.
     pub roles: Vec<Option<Arc<str>>>,
-    /// Those that the parts are made of, each once.
+    /// Those that the parts are made of, each once for each way that it is broken: two may have one identity.
     pub matters: Vec<Matter>,
+    /// For each of them, the real path of the script and the line that said it first.
+    pub matter_lines: Vec<Option<(Arc<Path>, u32)>>,
     /// For each part of the model, the place of its own among them: what its script says, or else what the
     /// nearest part around it in the same model says.
     pub matter_of: Vec<Option<usize>>,
@@ -249,6 +252,91 @@ pub struct MadeOf {
     /// For each of them, the real path of the file that it is from, and the key that it has in that file.
     /// None for one of a script.
     pub material_files: Vec<Option<(Arc<Path>, String)>>,
+    /// What its points hold, in the order of those points: `docs/fixings.md` says it.
+    pub fixings: Vec<Fixing>,
+}
+
+/// That a point holds two parts together, or one to something that is not in the model.
+#[derive(Clone, Debug)]
+pub struct Fixing {
+    /// The point, by its place among the parts of the model: its identity is that of the fixing.
+    pub point: usize,
+    pub ends: Ends,
+    /// The real path of the script and the line that said it.
+    pub line: Option<(Arc<Path>, u32)>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Ends {
+    /// In the order of the script.
+    Between([End; 2]),
+    /// The other end is outside of the model.
+    Anchored(End),
+}
+
+/// One end of a fixing.
+#[derive(Clone, Debug)]
+pub struct End {
+    /// By its place among the parts of the model. It draws something itself.
+    pub part: usize,
+    /// Where the point is in the space of that part, as those of its mesh, and its turn there.
+    pub place: Place,
+    /// What the part makes of the lengths of its mesh, when it has a size.
+    pub size: Option<DMat3>,
+}
+
+impl End {
+    /// From the places of the point and of the part in one that is around both. None when the part, or the point in
+    /// it, is flat.
+    pub fn of(part: usize, point: &Place, of_part: &Place) -> Option<Self> {
+        Some(Self {
+            part,
+            place: point.within(of_part)?.as_point()?,
+            size: of_part.size(),
+        })
+    }
+}
+
+impl Ends {
+    pub fn all(&self) -> &[End] {
+        match self {
+            Self::Between(ends) => ends,
+            Self::Anchored(end) => std::slice::from_ref(end),
+        }
+    }
+
+    /// With each part as `now` says it. None when one is not there.
+    fn moved(&self, now: impl Fn(usize) -> Option<usize>) -> Option<Self> {
+        let moved = |end: &End| {
+            Some(End {
+                part: now(end.part)?,
+                ..end.clone()
+            })
+        };
+        Some(match self {
+            Self::Between([one, other]) => Self::Between([moved(one)?, moved(other)?]),
+            Self::Anchored(end) => Self::Anchored(moved(end)?),
+        })
+    }
+}
+
+impl Fixing {
+    /// What it is called.
+    pub fn what(&self) -> &'static str {
+        match self.ends {
+            Ends::Between(_) => "fixing",
+            Ends::Anchored(_) => "anchor",
+        }
+    }
+
+    /// With the point and each part as `now` says them. None when one of them is not there.
+    pub(crate) fn moved(&self, now: impl Fn(usize) -> Option<usize>) -> Option<Self> {
+        Some(Self {
+            point: now(self.point)?,
+            ends: self.ends.moved(&now)?,
+            line: self.line.clone(),
+        })
+    }
 }
 
 /// What a part is, for an engine.
@@ -453,6 +541,7 @@ impl MadeOf {
             points: left_of(self.points, became),
             roles: left_of(self.roles, became),
             matters: self.matters,
+            matter_lines: self.matter_lines,
             matter_of: left_of(self.matter_of, became),
             not_broken: left_of(self.not_broken, became),
             breakable: left_of(self.breakable, became),
@@ -461,6 +550,11 @@ impl MadeOf {
             materials: self.materials,
             material_lines: self.material_lines,
             material_files: self.material_files,
+            fixings: {
+                let now = |part: usize| became.get(part).copied().flatten();
+                let all = self.fixings.iter();
+                all.filter_map(|fixing| fixing.moved(now)).collect()
+            },
         }
     }
 
@@ -471,8 +565,19 @@ impl MadeOf {
 
     /// Whether a part is to be broken into pieces, which the module `destruction` does.
     pub fn asks_for_destruction(&self) -> bool {
-        let mut had = self.matter_of.iter().flatten();
-        had.any(|at| self.matters.get(*at).is_some_and(|it| it.pieces.is_some()))
+        self.first_to_break().is_some()
+    }
+
+    /// What a point holds.
+    pub(crate) fn fixing_of(&self, point: usize) -> Option<&Fixing> {
+        let at = self.fixings.binary_search_by_key(&point, |it| it.point);
+        self.fixings.get(at.ok()?)
+    }
+
+    /// The matter of the first part that is to be, by its place among the matters.
+    pub(crate) fn first_to_break(&self) -> Option<usize> {
+        let mut had = self.matter_of.iter().flatten().copied();
+        had.find(|at| self.matters.get(*at).is_some_and(|it| it.pieces.is_some()))
     }
 
     /// Whether a part that `:make` gave is in another mirror than its model alone.

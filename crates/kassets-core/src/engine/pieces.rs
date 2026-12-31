@@ -2,11 +2,15 @@
 //! `docs/pieces.md` says how it is written, for whoever reads it.
 
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
+use std::ops::Range;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 
+use super::MOST_TEXT;
 use super::breaks::{Break, Drawn};
 use super::worn::Laid;
+use crate::fixings::Face;
 use crate::matters::{Matter, cover};
 use crate::model::Surface;
 use crate::solids::Broken;
@@ -296,11 +300,306 @@ impl Pieces {
     }
 }
 
+/// The bytes of the head, and those of a row of the parts.
+const HEAD: u64 = 116;
+const PART: usize = 56;
+/// The place of the texts among the tables.
+const TEXTS: usize = 12;
+
+/// The parts of a file of pieces, by their identities, each with what it was made from. Nothing else of the file
+/// is read. None for one that is not understood: it may be any.
+pub(super) fn made_from(file: &mut (impl Read + Seek)) -> Option<HashMap<String, [u8; 32]>> {
+    let length = file.seek(SeekFrom::End(0)).ok()?;
+    // Many rows may name one long text.
+    let mut left = MOST_TEXT as u64;
+    let mut read = |start: u64, size: u64| {
+        left = left.checked_sub(size)?;
+        if start.checked_add(size)? > length {
+            return None;
+        }
+        let mut bytes = vec![0; size as usize];
+        file.seek(SeekFrom::Start(start)).ok()?;
+        file.read_exact(&mut bytes).ok()?;
+        Some(bytes)
+    };
+    let number = |bytes: &[u8], at: usize| {
+        let word: Word = bytes.get(at..at + 4)?.try_into().ok()?;
+        Some(u64::from(u32::from_le_bytes(word)))
+    };
+    let head = read(0, HEAD)?;
+    if head[..4] != MARK || number(&head, 4)? != u64::from(VERSION) {
+        return None;
+    }
+    let table = |at: usize| Some((number(&head, 12 + 8 * at)?, number(&head, 16 + 8 * at)?));
+    let ((first, rows), (texts, _)) = (table(0)?, table(TEXTS)?);
+    let rows = read(first, rows * PART as u64)?;
+    let parts = rows.as_chunks::<PART>().0.iter().map(|row| {
+        let id = read(texts + number(row, 0)?, number(row, 4)?)?;
+        let from: [u8; 32] = row[24..].try_into().ok()?;
+        Some((String::from_utf8(id).ok()?, from))
+    });
+    parts.collect()
+}
+
+/// The bytes of a row of each table.
+const ROWS: [usize; 13] = [PART, 8, 40, 24, 44, 24, 12, 12, 8, 12, 12, 12, 1];
+/// The places of some of them.
+const PARTS: usize = 0;
+const PIECES: usize = 2;
+const RUNS: usize = 3;
+const POINTS: usize = 6;
+const TRIANGLES: usize = 9;
+
+/// The pieces of a part of a file, by its identity.
+pub(super) struct OfPart {
+    /// What it was made from.
+    pub from: [u8; 32],
+    /// Their triangles, each with the number of its piece in the part.
+    pub triangles: Vec<Face>,
+}
+
+/// Reads the pieces of a part back from a whole file. None when it has none there. The file may be any: what is
+/// wrong with it is a sentence.
+pub(super) fn part_of(file: &[u8], id: &str) -> Result<Option<OfPart>, String> {
+    let file = Rows::open(file)?;
+    for part in 0..file.count(PARTS)? {
+        let row = file.row(PARTS, part)?;
+        let text = file.range(TEXTS, row, 0)?;
+        let first = file.start(TEXTS)?;
+        let text = file
+            .0
+            .get(first + text.start as usize..first + text.end as usize);
+        if text != Some(id.as_bytes()) {
+            continue;
+        }
+        // Each triangle is of one run, and each run of one piece: a file that says more is wrong.
+        let mut runs = file.count(RUNS)?;
+        let mut left = file.count(TRIANGLES)?;
+        let mut triangles = Vec::new();
+        for (number, piece) in (0..).zip(file.range(PIECES, row, 8)?) {
+            for run in file.range(RUNS, file.row(PIECES, piece)?, 16)? {
+                runs = runs.checked_sub(1).ok_or("its pieces share their runs")?;
+                let run = file.row(RUNS, run)?;
+                let points = file.range(POINTS, run, 0)?;
+                for triangle in file.range(TRIANGLES, run, 8)? {
+                    left = left
+                        .checked_sub(1)
+                        .ok_or("its runs share their triangles")?;
+                    let row = file.row(TRIANGLES, triangle)?;
+                    let mut corners = [Vec3::ZERO; 3];
+                    for (at, corner) in corners.iter_mut().enumerate() {
+                        let point = points.start.checked_add(word(row, 4 * at)?);
+                        let point = point.filter(|point| points.contains(point));
+                        let point =
+                            point.ok_or("a triangle has a corner that is no point of its run")?;
+                        *corner = place(file.row(POINTS, point)?)?;
+                    }
+                    triangles.push((number, corners));
+                }
+            }
+        }
+        let from: [u8; 32] = row[24..].try_into().map_err(|_| "it is cut")?;
+        return Ok(Some(OfPart { from, triangles }));
+    }
+    Ok(None)
+}
+
+/// A number of a row, from its byte.
+fn word(row: &[u8], at: usize) -> Result<u32, String> {
+    let word = row.get(at..at + 4).and_then(|it| Word::try_from(it).ok());
+    Ok(u32::from_le_bytes(word.ok_or("it is cut")?))
+}
+
+fn place(row: &[u8]) -> Result<Vec3, String> {
+    let [x, y, z] = [word(row, 0)?, word(row, 4)?, word(row, 8)?].map(f32::from_bits);
+    let place = Vec3::new(x, y, z);
+    match place.is_finite() {
+        true => Ok(place),
+        false => Err("a point of it is nowhere".to_owned()),
+    }
+}
+
+/// The tables of a file, whose head was looked at.
+struct Rows<'a>(&'a [u8]);
+
+impl<'a> Rows<'a> {
+    fn open(file: &'a [u8]) -> Result<Self, String> {
+        if !file.starts_with(&MARK) {
+            return Err("it is no file of pieces".to_owned());
+        }
+        let version = word(file, 4)?;
+        if version != VERSION {
+            return Err(format!(
+                "it is of the version {version}, and not of {VERSION}"
+            ));
+        }
+        if word(file, 8)? as usize != file.len() {
+            return Err("it is cut".to_owned());
+        }
+        let rows = Self(file);
+        for (table, size) in ROWS.iter().enumerate() {
+            let (start, count) = (rows.start(table)?, rows.count(table)?);
+            let bytes = u64::from(count) * *size as u64;
+            if start as u64 + bytes > file.len() as u64 {
+                return Err("a table goes out of it".to_owned());
+            }
+        }
+        Ok(rows)
+    }
+
+    fn start(&self, table: usize) -> Result<usize, String> {
+        Ok(word(self.0, 12 + 8 * table)? as usize)
+    }
+
+    fn count(&self, table: usize) -> Result<u32, String> {
+        word(self.0, 16 + 8 * table)
+    }
+
+    fn row(&self, table: usize, row: u32) -> Result<&'a [u8], String> {
+        if row >= self.count(table)? {
+            return Err("it names a row that is not there".to_owned());
+        }
+        let start = self.start(table)? + row as usize * ROWS[table];
+        let row = self.0.get(start..start + ROWS[table]);
+        row.ok_or_else(|| "it is cut".to_owned())
+    }
+
+    /// The rows of a table that a row names, from its byte `at`: the first one, and how many.
+    fn range(&self, table: usize, row: &[u8], at: usize) -> Result<Range<u32>, String> {
+        let (first, count) = (word(row, at)?, word(row, at + 4)?);
+        let end = first.checked_add(count);
+        let most = self.count(table)?;
+        let end = end.filter(|end| *end <= most);
+        Ok(first..end.ok_or("it names rows that are not there")?)
+    }
+}
+
 /// The coordinates of a surface that an engine reads: those of the pictures of its material, or the first ones
 /// that it has. The FBX has the same.
 fn laid(surface: &Surface, (_, laid): &Worn) -> Vec<Vec2> {
     match laid {
         Some(laid) => laid.on(surface),
         None => surface.uv_sets.first().cloned().unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    #[test]
+    fn a_file_that_is_not_understood_has_no_parts() {
+        let mut pieces = Pieces::default();
+        for (id, from) in [("", 1), ("wall", 2)] {
+            let [start, length] = pieces.text(id);
+            let mut row = [[0; 4]; 14];
+            row[0] = whole(start);
+            row[1] = whole(length);
+            row[6..].as_flattened_mut().fill(from);
+            pieces.parts.add(row);
+        }
+        let bytes = pieces.bytes();
+        let read = |bytes: &[u8]| made_from(&mut Cursor::new(bytes));
+        let wanted = [("", 1), ("wall", 2)].map(|(id, from)| (id.to_owned(), [from; 32]));
+        assert_eq!(read(&bytes), Some(HashMap::from(wanted)));
+
+        // Cut, of another version, or with a table that goes out of it.
+        assert_eq!(read(&bytes[..bytes.len() - 4]), None);
+        assert_eq!(read(b""), None);
+        for (at, word) in [(4, 2), (12, u32::MAX), (16, u32::MAX), (116, u32::MAX)] {
+            let mut other = bytes.clone();
+            other[at..at + 4].copy_from_slice(&whole(word));
+            assert_eq!(read(&other), None, "{at}");
+        }
+    }
+
+    /// A post in two pieces of two triangles each, after a part that has none.
+    fn post() -> Vec<u8> {
+        let mut pieces = Pieces::default();
+        let leaf = pieces.text("leaf");
+        for piece in 0..2_u16 {
+            let corners = [[0, 0], [1, 0], [1, 1], [0, 1]];
+            let corners =
+                corners.map(|[x, y]| Vec3::new(f32::from(x + 2 * piece), f32::from(y), 0.0));
+            let surface = Surface {
+                positions: corners.to_vec(),
+                normals: vec![Vec3::Z; 4],
+                ..Surface::default()
+            };
+            let first = pieces.runs.rows;
+            // Each in a run of its own.
+            for triangle in [[0, 1, 2], [0, 2, 3]] {
+                pieces.run((&surface, &[]), &[triangle], 0, OUTSIDE);
+            }
+            let mut row = [[0; 4]; 10];
+            (row[4], row[5]) = (whole(first), whole(2));
+            pieces.pieces.add(row);
+        }
+        let post = pieces.text("post");
+        for ([start, length], first, count) in [(leaf, 0, 0), (post, 0, 2)] {
+            let mut row = [[0; 4]; 14];
+            let numbers = [start, length, first, count].map(whole);
+            row[..4].copy_from_slice(&numbers);
+            row[6..].as_flattened_mut().fill(7);
+            pieces.parts.add(row);
+        }
+        pieces.bytes()
+    }
+
+    #[test]
+    fn the_pieces_of_a_part_are_read_back() {
+        let file = post();
+        let read = part_of(&file, "post").unwrap().unwrap();
+        assert_eq!(read.from, [7; 32]);
+        let of_piece: Vec<u32> = read.triangles.iter().map(|(piece, _)| *piece).collect();
+        assert_eq!(of_piece, [0, 0, 1, 1]);
+        let corners = [[2.0, 0.0], [3.0, 1.0], [2.0, 1.0]];
+        let corners = corners.map(|[x, y]| Vec3::new(x, y, 0.0));
+        assert_eq!(read.triangles[3].1, corners);
+        assert!(
+            part_of(&file, "leaf")
+                .unwrap()
+                .unwrap()
+                .triangles
+                .is_empty()
+        );
+        assert!(part_of(&file, "pos").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_file_that_is_wrong_is_refused_with_a_sentence() {
+        let file = post();
+        let refused = |file: &[u8]| part_of(file, "post").err().unwrap_or_default();
+        assert_eq!(refused(b""), "it is no file of pieces");
+        assert_eq!(refused(&file[..file.len() - 4]), "it is cut");
+        let mut other = file.clone();
+        other[4] = 2;
+        assert_eq!(refused(&other), "it is of the version 2, and not of 1");
+        // Whatever a number of it says, it is read or refused, and nothing is made without an end.
+        for at in (0..file.len()).step_by(4) {
+            for word in [0, 1, 3, 1 << 20, 0x7fc0_0000, u32::MAX - 1, u32::MAX] {
+                let mut other = file.clone();
+                other[at..at + 4].copy_from_slice(&whole(word));
+                match part_of(&other, "post") {
+                    Ok(read) => assert!(read.is_none_or(|it| it.triangles.len() <= 4)),
+                    Err(why) => assert!(!why.is_empty()),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn many_parts_of_one_long_name_are_not_read_for_ever() {
+        let mut pieces = Pieces::default();
+        let [start, length] = pieces.text(&"a".repeat(1 << 20));
+        for _ in 0..=MOST_TEXT >> 20 {
+            let mut row = [[0; 4]; 14];
+            row[0] = whole(start);
+            row[1] = whole(length);
+            pieces.parts.add(row);
+        }
+        assert_eq!(made_from(&mut Cursor::new(pieces.bytes())), None);
     }
 }

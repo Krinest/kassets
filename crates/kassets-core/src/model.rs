@@ -36,6 +36,7 @@ mod volume;
 
 pub use hull::{BYTES_A_POINT, MOST_CORNERS, NotConvex, convex, tolerance};
 pub use volume::{MOST_OUTLINED, Volume, VolumeShape, Volumes};
+pub(crate) use volume::{SHARP_DEGREES, edges};
 
 /// Farther than this, in metres, a place is a mistake. The square of it is still a number.
 pub(crate) const FARTHEST: f32 = 1e12;

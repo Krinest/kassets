@@ -1,11 +1,13 @@
 //! Where a shape or a part is.
 
-use glam::{DMat3, DVec3, Mat4};
+use glam::{DMat3, DQuat, DVec3, Mat4, Quat};
 
 use super::{Refusal, number};
 
 /// What a few turns that follow each other may leave of a number.
 const NOISE: f64 = 1e-12;
+/// A turn that a file says in 32 bits is nearer than this to one that keeps the lengths.
+const TURNED: f64 = 1e-5;
 /// Under this, two ways are along each other.
 const ALONG: f64 = 1e-6;
 
@@ -93,6 +95,33 @@ impl Place {
         }
         let turn = turn * self.turn;
         Ok(Self { turn, at }.without_noise())
+    }
+
+    /// The place, in what is placed as `holder`, of what is placed so beside it. `holder` may have a size. None when
+    /// it is flat.
+    pub fn within(&self, holder: &Self) -> Option<Self> {
+        let back = match holder.size() {
+            None => holder.turn.transpose(),
+            Some(size) if size.determinant() != 0.0 => size.inverse(),
+            Some(_) => return None,
+        };
+        let place = Self {
+            turn: back * self.turn,
+            at: back * (self.at - holder.at),
+        };
+        place.numbers().all(f64::is_finite).then_some(place)
+    }
+
+    /// What it makes of a length of what is placed so, with its turn. None when it keeps the lengths.
+    pub fn size(&self) -> Option<DMat3> {
+        let kept = self.turn.transpose() * self.turn;
+        let keeps = kept.abs_diff_eq(DMat3::IDENTITY, TURNED);
+        (!keeps).then_some(self.turn)
+    }
+
+    /// The turn of the place of a point, whose axes are of length 1.
+    pub fn turn(&self) -> Quat {
+        DQuat::from_mat3(&self.turn).as_quat()
     }
 
     pub fn at(&self) -> [f64; 3] {

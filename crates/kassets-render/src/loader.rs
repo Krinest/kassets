@@ -9,13 +9,16 @@
 //!   waits for the first to be free, and those asked for before it are never begun. A model already
 //!   seen still comes back at once;
 //! - one frees the models that nobody holds any more: giving back a gigabyte takes time too;
-//! - one notes the movements of the model that is shown, when it is asked to: see [`Loader::note`].
+//! - one notes the movements of the model that is shown, when it is asked to: see [`Loader::note`];
+//! - one breaks it into its pieces, in the same way: see [`Loader::shatter`].
 //!
 //! Of all the models that are kept, only the last one that was given holds decoded pixels, until it is
 //! on a card: see `packed.rs`.
 //!
 //! The lock they share is only held to move small values, never while a disk or a model is worked
 //! on: this is what lets a window ask and look between two images.
+
+mod shards;
 
 use std::any::Any;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -32,7 +35,7 @@ use kassets_core::changes::{Given as Value, Places};
 use kassets_core::facts::Facts;
 use kassets_core::limits::{Kind, Measures};
 use kassets_core::motions::{Motion, Noted};
-use kassets_core::project::{self, LeftOut};
+use kassets_core::project::{self, LeftOut, Modules};
 use kassets_core::scripts::{is_luau, is_script};
 use kassets_core::sizes::{Correction, SaidSize};
 use kassets_core::{Folder, Limits, Model, ReadError, ReadErrorKind, Sources, same_pictures};
@@ -47,6 +50,8 @@ use crate::prepared::Shape;
 use crate::script::{Given, How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
 use crate::{Prepared, Scripted, Scripts, Unread, With, with_signs_shown};
+use shards::ToBreak;
+pub use shards::{Shards, Told};
 
 /// How many models of one script are kept, each with its settings: what a hand just undid, and the
 /// variants that are looked at in turn, come back without a run.
@@ -156,6 +161,8 @@ struct Held {
     /// The bytes of what stays as long as it does: all but the pixels.
     memory: u64,
     freed: Sender<(Ready, MadeOf)>,
+    /// What it was asked as, and its path.
+    from: (Key, PathBuf),
     /// Those of a script that declares movements.
     notes: Option<Notes>,
 }
@@ -210,8 +217,16 @@ type Read = dyn Fn(
     + Send
     + Sync;
 
-/// Whether the project asks how far the pieces of a model are, and whether a hand moves it.
-type Asked = (bool, bool);
+/// What is asked of a reading beside its model.
+#[derive(Clone, Copy, Default)]
+struct Asked {
+    /// The project asks how far its pieces are from each other.
+    apart: bool,
+    /// A hand moves it.
+    is_held: bool,
+    /// The shapes of what is broken of it are kept, for [`Loader::shatter`].
+    breaks: bool,
+}
 
 type Wake = dyn Fn() + Send + Sync;
 
@@ -239,6 +254,8 @@ struct State {
     asked: u64,
     /// The model whose movements are to be noted, and when it was asked.
     to_note: Option<(Loaded, u64)>,
+    /// The model that is to be broken: only the last one that was asked for.
+    to_break: Option<ToBreak>,
     /// How many times the movements of a model were looked at, and how many were noted.
     #[cfg(test)]
     notings: [usize; 2],
@@ -268,7 +285,7 @@ enum Want {
     Asked(Ask),
     /// Which file it is, and whether it was seen, is being looked for.
     Looking,
-    ToRead(Ask, Key),
+    ToRead(Box<(Ask, Key)>),
     Reading(u64),
 }
 
@@ -297,6 +314,8 @@ struct Key {
     /// The materials that the project leaves out of the checks, in the same way: the findings follow
     /// from them.
     left_out: Result<LeftOut, String>,
+    /// The modules it turns on, in the same way.
+    modules: Result<Modules, String>,
     /// Whether the project limits how far a piece may be from the others, in the same way: it is only
     /// measured then.
     apart: bool,
@@ -316,6 +335,7 @@ impl Key {
             && self.version == other.version
             && self.size == other.size
             && self.left_out == other.left_out
+            && self.modules == other.modules
             && self.apart == other.apart
             && self.with.detail == other.with.detail
             && self.with.typed == other.with.typed
@@ -430,6 +450,8 @@ impl Loader {
         spawn("find models", move || shared.look())?;
         let (shared, scripts) = (loader.shared.clone(), loader.scripts.clone());
         spawn("note movements", move || shared.note(&scripts))?;
+        let shared = loader.shared.clone();
+        spawn("break models", move || shared.shatter())?;
         for _ in 0..READERS {
             let shared = loader.shared.clone();
             spawn("read models", move || shared.read())?;
@@ -596,21 +618,26 @@ fn free(to_free: &Receiver<(Ready, MadeOf)>) {
 fn read(
     (who, folder, path): (Who, &Folder, &Path),
     (limits, scripts, decoded): (&Limits, &Scripts, &Decoded),
-    (size, with, is_stopped, (apart, is_held)): (&SaidSize, &With, &dyn Fn() -> bool, Asked),
+    (size, with, is_stopped, asked): (&SaidSize, &With, &dyn Fn() -> bool, Asked),
     sources: &mut Sources,
     still_wanted: &dyn Fn() -> bool,
 ) -> Option<Result<Ready, Unread>> {
+    let Asked {
+        apart,
+        is_held,
+        breaks,
+    } = asked;
     let how = How {
         who,
         with,
         is_stopped,
+        breaks,
     };
     let read = scripts.read(folder, path, limits, how, sources, still_wanted)?;
     let Given {
         mut reading,
         textures,
         script,
-        made_of,
         signs,
         picture,
         ..
@@ -636,8 +663,8 @@ fn read(
     // for the hand to rest.
     let waits = is_held && is_script(path);
     let facts = match (is_script(path), waits) {
-        (true, true) => Facts::counted_of_script(path, &reading.model, folder, &made_of),
-        (true, false) => Facts::of_script(path, &reading, folder, &made_of),
+        (true, true) => Facts::counted_of_script(path, &reading.model, folder, &script.made_of),
+        (true, false) => Facts::of_script(path, &reading, folder, &script.made_of),
         (false, _) => Facts::of(path, &reading, folder),
     };
     let mut spent = Spent {
@@ -746,7 +773,7 @@ impl Shared {
             } else if let Some(number) = reading {
                 state.want = Want::Reading(number);
             } else {
-                state.want = Want::ToRead(ask, key);
+                state.want = Want::ToRead(Box::new((ask, key)));
                 self.changed.notify_all();
             }
         }
@@ -765,6 +792,11 @@ impl Shared {
                 let state = self.lock();
                 is_wanted(&state) && state.is_stopped
             };
+            let asked = Asked {
+                apart: key.apart,
+                is_held: ask.is_held,
+                breaks: false,
+            };
             loop {
                 let mut sources = Sources::default();
                 let (model, began) = (Stamp::of(&key.file), SystemTime::now());
@@ -773,7 +805,7 @@ impl Shared {
                         self.who,
                         &ask.folder,
                         &ask.path,
-                        (&key.size, &key.with, &is_stopped, (key.apart, ask.is_held)),
+                        (&key.size, &key.with, &is_stopped, asked),
                         &mut sources,
                         &still_wanted,
                     )
@@ -868,6 +900,7 @@ impl Shared {
             memory: ready.prepared.lasting() + geometry(&ready.model),
             ready: Some((ready, made_of)),
             freed: self.freed.clone(),
+            from: (key.clone(), path.to_owned()),
             notes,
         }))
     }
@@ -948,7 +981,8 @@ impl State {
 
     fn next_to_read(&mut self) -> Option<(Ask, Key, u64)> {
         match mem::take(&mut self.want) {
-            Want::ToRead(ask, key) => {
+            Want::ToRead(asked) => {
+                let (ask, key) = *asked;
                 self.begun += 1;
                 self.want = Want::Reading(self.begun);
                 self.running.push((self.begun, key.clone()));
@@ -1044,6 +1078,7 @@ impl State {
             seen.version == key.version
                 && seen.size == key.size
                 && seen.left_out == key.left_out
+                && seen.modules == key.modules
                 && seen.apart == key.apart
         };
         (self.seen).retain(|(seen, _)| !seen.is_of(key) || is_other(seen) && is_as_now(seen));
@@ -1092,6 +1127,11 @@ impl Loaded {
         Some(lock(noting).clone())
     }
 
+    /// The modules that its project turned on when it was read, or what is wrong in what it says of them.
+    pub fn modules(&self) -> &Result<Modules, String> {
+        &self.0.from.0.modules
+    }
+
     /// The scripts that the one of this model read while it ran, by their real paths, itself aside.
     pub fn scripts(&self) -> Vec<PathBuf> {
         let made_of = self.made_of();
@@ -1116,6 +1156,7 @@ impl Key {
             folder: ask.folder.root().to_owned(),
             size: project::size_of(&ask.folder, &file),
             left_out: project::left_out(&ask.folder).map_err(|error| error.to_string()),
+            modules: project::modules(&ask.folder).map_err(|error| error.to_string()),
             apart: project::limits(&ask.folder)
                 .is_ok_and(|limits| limits.iter().any(|line| line.kind == Kind::Apart)),
             file,

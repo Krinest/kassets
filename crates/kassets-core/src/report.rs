@@ -177,8 +177,15 @@ pub enum FindingKind {
     SideNotSure,
     /// A material is cut out by the alpha of a picture that has none: nothing is cut.
     CutsNothing,
-    /// A part is to be broken into pieces, and cannot be: it is open, a file, or more than one shape.
+    /// A part is to be broken into pieces, and cannot be: it is open, a file, more than one shape or none, or
+    /// smaller than its pieces.
     CannotBreak,
+    /// A fixing is too far from a part that it holds: it holds nothing.
+    HoldsNothing,
+    /// A fixing is as near to two pieces of a part, or nearly: a hair decides which one it goes with.
+    BetweenPieces,
+    /// A fixing is left out, as a variant hides what it holds.
+    FixingLeftOut,
     /// A script asks for a module, and the project does not say whether it is on, or what it says is not
     /// understood.
     ModuleNotSaid,
@@ -227,10 +234,12 @@ impl FindingKind {
             | Self::SideNotSure
             | Self::CutsNothing
             | Self::CannotBreak
+            | Self::BetweenPieces
+            | Self::FixingLeftOut
             | Self::ModuleNotSaid
             | Self::MovesNothing
             | Self::FarPivot => false,
-            Self::OverLimit | Self::WrongKind | Self::MotionRefused => true,
+            Self::OverLimit | Self::WrongKind | Self::HoldsNothing | Self::MotionRefused => true,
         }
     }
 
@@ -255,7 +264,10 @@ impl FindingKind {
             Self::Outside => "textures are out of the opened folder: open one that holds them all",
             Self::Ambiguous => "textures are left out: several files could be each of them",
             Self::CannotBreak => {
-                "parts cannot be broken into pieces: each is to be one closed shape that a script makes"
+                "parts cannot be broken into pieces: each is to be one closed shape that a script makes, larger than its pieces"
+            }
+            Self::HoldsNothing => {
+                "fixings hold nothing: each is to be on its parts, or 0.01 m from them at most"
             }
             Self::NotRead
             | Self::Damaged
@@ -271,6 +283,8 @@ impl FindingKind {
             | Self::NotTried
             | Self::SideNotSure
             | Self::CutsNothing
+            | Self::BetweenPieces
+            | Self::FixingLeftOut
             | Self::ModuleNotSaid
             | Self::OverLimit
             | Self::WrongKind

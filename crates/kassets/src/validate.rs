@@ -793,6 +793,7 @@ fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
             FindingKind::Stretched,
             FindingKind::FlatUvs,
             FindingKind::CannotBreak,
+            FindingKind::HoldsNothing,
         ];
         let limit = finding.limit.as_ref();
         let kind = limit.and_then(|limit| Kind::named(limit.name));

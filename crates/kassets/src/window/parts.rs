@@ -531,9 +531,20 @@ impl Tree {
         self.at(piece).map(|at| &self.parts[at].target)
     }
 
-    fn at(&self, piece: PieceKey) -> Option<usize> {
+    /// The row of a piece.
+    pub fn at(&self, piece: PieceKey) -> Option<usize> {
         let mut parts = self.parts.iter();
         parts.position(|part| part.own().any(|own| own == piece))
+    }
+
+    /// The piece itself, or one of its part when no row has it: what is between two broken pieces may show a
+    /// material that the part has nowhere else.
+    pub fn known(&self, piece: PieceKey) -> PieceKey {
+        if self.at(piece).is_some() {
+            return piece;
+        }
+        let other = self.pieces(0).find(|other| other.part == piece.part);
+        other.unwrap_or(piece)
     }
 
     /// The rows of the pieces that are inside a place. `places` are those of [`Self::places`].

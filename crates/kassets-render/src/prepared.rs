@@ -601,6 +601,16 @@ impl Prepared {
         model: &Model,
         parts: &[(usize, Arc<InPieces>)],
     ) -> Result<Self, Refusal> {
+        self.with_pieces_while(model, parts, &|| true)
+    }
+
+    /// The same, for whoever may stop it: `go_on` is asked for each part, and stays false from then on.
+    pub(crate) fn with_pieces_while(
+        &self,
+        model: &Model,
+        parts: &[(usize, Arc<InPieces>)],
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Self, Refusal> {
         broken::check(parts)?;
         // As in `with`.
         let mut materials = model.materials.clone();
@@ -657,6 +667,12 @@ impl Prepared {
         let mut worn = Vec::new();
         let first = shapes.len();
         for (part, given) in parts {
+            if !go_on() {
+                return Err(Refusal {
+                    what: "it was stopped".to_owned(),
+                    over_budget: false,
+                });
+            }
             let (own, cracks) = match laid.get(&Arc::as_ptr(given)) {
                 Some(known) => known.clone(),
                 None => {
@@ -664,8 +680,15 @@ impl Prepared {
                     for joined in given.joined()? {
                         let material = joined.surface.material;
                         let look = &materials[material.unwrap_or(model.materials.len())];
-                        let shape = Shape::new(&joined.surface, look.normal_map.as_ref());
-                        apart.corners.push(Some(joined.corners(&shape)));
+                        let mut shape = Shape::new(&joined.surface, look.normal_map.as_ref());
+                        let (corners, numbers) = joined.corners(&shape);
+                        // A corner of the box goes away as far as any of its pieces: see `Way::gone`.
+                        for middle in broken::middles(&given.broken, &numbers) {
+                            let [low, high] = shape.around;
+                            shape.around = [low.min(middle), high.max(middle)];
+                        }
+                        apart.corners.push(Some(corners));
+                        apart.numbers.push(Some(numbers));
                         worn.push((material, joined.is_inside));
                         shapes.push(Arc::new(shape));
                     }
@@ -732,6 +755,32 @@ impl Prepared {
         // The box of a part that leans is larger than the part, and nothing goes under the foot.
         around.min.y = bounds.min.y;
         Some(around)
+    }
+
+    /// The same for some of its pieces, those of [`Self::bounds_of`].
+    pub fn bounds_apart_of(&self, pieces: &HashSet<PieceKey>, apart: f32) -> Option<Bounds> {
+        let Some(own) = &self.apart else {
+            return self.bounds_of(pieces);
+        };
+        let there = self.pieces.iter().zip(&own.ways);
+        let there = there.filter(|(piece, _)| pieces.contains(&piece.key));
+        let corners = there.flat_map(|(piece, way)| {
+            let corners = piece.corners;
+            corners.map(|corner| corner + way.gone(corner, own.foot) * apart)
+        });
+        let points = corners.map(|at| Bounds { min: at, max: at });
+        points.reduce(Bounds::and)
+    }
+
+    /// From the space of a part to where one of its pieces is drawn, by the centre of that piece, when they
+    /// are so far from each other, as [`Breaking::apart`](crate::Breaking::apart) says it.
+    pub fn piece_apart(&self, part: usize, centre: [f64; 3], apart: f32) -> Mat4 {
+        let world = self.world(part);
+        let Some(own) = &self.apart else {
+            return world;
+        };
+        let centre = world.transform_point3(Vec3::from(centre.map(|it| it as f32)));
+        Mat4::from_translation((centre - own.foot) * apart) * world
     }
 
     /// One surface that no file holds, with a material without pictures.

@@ -529,8 +529,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let (width, height) = options.size.unwrap_or((SIDE, SIDE));
     let aspect = width as f32 / height as f32;
     let bounds = match viewpoint {
-        // Of the pieces at their furthest: the frame is the same however far they are.
-        Viewpoint::Side(_) => laid.prepared.bounds_apart(1.0).unwrap_or(laid.bounds),
+        // Of the pieces where they are drawn: at 1 for all, a wall that is whole would be small.
+        Viewpoint::Side(_) => {
+            let apart = options.broken.unwrap_or(0.0);
+            laid.prepared.bounds_apart(apart).unwrap_or(laid.bounds)
+        }
         Viewpoint::EyeLevel(..) | Viewpoint::Exact(_) => laid.bounds,
     };
     let camera = match &other {
@@ -545,6 +548,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         request.breaking = Breaking {
             apart,
             colours: f32::from(u8::from(options.piece_colours)),
+            faint: 0.0,
         };
     }
     let is_inside = match options.light {
@@ -752,7 +756,7 @@ fn break_up(
         Unshattered::TooMuch { part, why } => {
             let part = model.part_path(part);
             let what = format!(
-                "its parts are broken into too many pieces, all together. At the part {part:?}, {why}. A larger size makes fewer pieces"
+                "its parts are broken into too many pieces, all together: {why}, and {part:?} goes past them. A larger size makes fewer pieces"
             );
             refused("too_large", what)
         }
@@ -779,7 +783,7 @@ fn break_up(
         .findings
         .extend(whole.into_iter().map(|(part, why)| {
             let path = model.part_path(part);
-            let what = format!("it cannot be broken into pieces, and is drawn whole: {why}");
+            let what = format!("it cannot be broken into pieces, and is drawn as it is: {why}");
             Finding::new(FindingKind::CannotBreak, path.clone(), what).about(Some(path), None)
         }));
     let has_more = |part: &usize| {

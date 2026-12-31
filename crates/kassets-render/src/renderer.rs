@@ -520,7 +520,7 @@ impl Renderer {
         let frame = FrameValues {
             view_projection: view_projection.to_cols_array(),
             eye: camera.eye().extend(1.0).to_array(),
-            right: (right * high * aspect).extend(0.0).to_array(),
+            right: (right * high * aspect).extend(breaking.faint).to_array(),
             up: (up * high).extend(breaking.colours).to_array(),
             // What is in the middle of a picture that is slid is beside where the camera looks.
             forward: (-back - right * high * 2.0 * request.aside)

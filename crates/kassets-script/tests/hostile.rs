@@ -487,7 +487,7 @@ fn a_script_that_calls_each_function() {
                 ka.skin({ ka.ring(0.1, 0.1, 0, { soft = s.soft }), ka.ring(0.05, 0.1, 0.1, { taper = 0.1 }) }, { open = 'end', flip = false })
                     :warp(function(x, y, z) return x, y + x * x, z end):mirror('x'),
             }
-            if s.foot then table.insert(things, ka.point('foot')) end
+            if s.foot then table.insert(things, ka.point('foot'):anchors()) end
             table.insert(things, ka.volume('reach', 0.3, s.high, 0.3):move(0, s.high / 2, 0))
             local iron = ka.matter('iron', { pieces = 0.2, inside = ka.material('raw'), seed = 3 })
             return ka.part(s.form, things, { matter = iron })
@@ -500,6 +500,7 @@ fn a_script_that_calls_each_function() {
             return ka.part('table', {
                 one, one:mirror('z'):named('other'), one:turn('y', 90):move(1, 0, 0), stool:make():named('stool'),
                 one:onto('foot', ka.point('there'):move(one:point('foot'):xyz()[1] + 2, 0, 0), { facing = true }):named('third'),
+                one:point('foot'):named('bolt'):holds('other', 'third'),
             })
         end,
     })";
@@ -519,8 +520,8 @@ fn a_script_that_calls_each_function() {
         .unwrap_or_else(|error| panic!("{error}"))
         .reading
         .model;
-    // Each leg holds its foot and its reach, and the stool has a seat and four legs.
-    assert_eq!(model.parts.len(), 13 + 6);
+    // Each leg holds its foot and its reach, a bolt is beside them, and the stool has a seat and four legs.
+    assert_eq!(model.parts.len(), 14 + 6);
 }
 
 #[test]

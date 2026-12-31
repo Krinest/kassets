@@ -12,6 +12,8 @@ struct Pointed {
     @location(1) @interpolate(flat) index: u32,
     // See `lacking`.
     @location(2) lacks: vec4<f32>,
+    // One of those of the triangle: they are all of one piece.
+    @location(3) @interpolate(flat) corner: u32,
 }
 
 @vertex
@@ -23,12 +25,13 @@ fn pointed(in: Vertex, place: Place, @builtin(instance_index) index: u32) -> Poi
         in.uvs,
         index,
         lacking(corner_colours, index, in.index),
+        in.index,
     );
 }
 
-// From 1: 0 is nothing.
+// From 1: 0 is nothing. Then the corner, which says the piece of a part that is broken: see `parts.rs`.
 @fragment
-fn number_of(in: Pointed) -> @location(0) u32 {
+fn number_of(in: Pointed) -> @location(0) vec2<u32> {
     // A sample is a part of a pixel of the picture, whose textures are those of a whole one.
     var uvs = coordinates(in.uvs, frame.sharp != 0u);
     uvs.dx *= FINER;
@@ -36,13 +39,13 @@ fn number_of(in: Pointed) -> @location(0) u32 {
     if opacity(uvs, in.lacks) < select(look.cutoff, LEAST, look.cutoff < 0.0) {
         discard;
     }
-    return in.index + 1u;
+    return vec2(in.index + 1u, in.corner);
 }
 
 // What hides the model and is no part of it.
 @fragment
-fn nobody() -> @location(0) u32 {
-    return 0u;
+fn nobody() -> @location(0) vec2<u32> {
+    return vec2(0u, 0u);
 }
 
 struct Marked {

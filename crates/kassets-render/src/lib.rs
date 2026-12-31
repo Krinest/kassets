@@ -78,7 +78,7 @@ pub use kassets_core::eyes::EyeLevel;
 /// How a texture is seen from close.
 pub use kassets_core::pixels::Filter;
 pub use laid::Laid;
-pub use loader::{Judging, Loaded, Loader, Noting, Ready, Spent, Times, panicked};
+pub use loader::{Judging, Loaded, Loader, Noting, Ready, Shards, Spent, Times, Told, panicked};
 pub use memory::{memory, memory_in_picture};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
 pub use parts::{Answer, Marked, Outline, Question};

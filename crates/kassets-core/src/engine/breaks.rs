@@ -14,16 +14,14 @@ use crate::export::as_seen;
 use crate::folder::Folder;
 use crate::glb::pictures::Images;
 use crate::made_of::MadeOf;
-use crate::matters::Breakable;
+use crate::matters::{Breakable, NotBroken};
 use crate::model::Surface;
-use crate::solids::{Axis, Broken, Budget, Refusal, SIGNS, Solid, seed_of};
+use crate::report::quoted;
+use crate::solids::{Axis, Broken, Budget, Refusal, SIGNS, Solid, grouped, seed_of};
 use crate::{Limits, Model, project};
 
 /// The mark of the faces inside. No cut has one so high, and those of the signs come after it.
 pub const INSIDE: u32 = SIGNS - 1;
-
-/// Why a part is not broken that a variant changes more than its pieces can show.
-const CHANGED: &str = "a variant hides some of its faces, or puts a texture on them";
 
 /// What each piece draws: its surfaces, by their marks.
 pub(super) type Drawn = Vec<Vec<(u32, Surface)>>;
@@ -43,6 +41,11 @@ pub struct Break {
 }
 
 impl Break {
+    /// Two that have the same have the same pieces to the last bit, whatever they wear.
+    pub fn key(&self) -> [[u8; 32]; 2] {
+        [self.from, self.shape.looks_from()]
+    }
+
     /// Breaks it, which may take seconds.
     pub fn pieces(&self) -> Result<Broken, Refusal> {
         self.pieces_while(&|| true)
@@ -53,7 +56,7 @@ impl Break {
         Ok(self.drawn(&mut Budget::default(), go_on)?.0)
     }
 
-    /// The same with what the pieces draw, which has to fit too.
+    /// The same with what the pieces draw, which has to fit too. One piece is none: nothing of it can come off.
     pub(super) fn drawn(
         &self,
         budget: &mut Budget,
@@ -61,6 +64,16 @@ impl Break {
     ) -> Result<(Broken, Drawn), Refusal> {
         let (size, seed) = (self.size, self.seed);
         let broken = self.shape.broken_while(size, seed, INSIDE, budget, go_on)?;
+        if broken.pieces.len() == 1 {
+            let why = match self.shape.stays_whole(size) {
+                true => NotBroken::Whole(size),
+                false => NotBroken::Joined(size),
+            };
+            return Err(Refusal {
+                what: why.to_string(),
+                over_budget: false,
+            });
+        }
         // That of the faces under a sign, which may hide all of them.
         let pattern = |under: u32| {
             let mut faces = self.breakable.faces.iter();
@@ -68,10 +81,46 @@ impl Break {
             found.and_then(|it| it.pattern)
         };
         let drawn = broken.pieces.iter();
-        let drawn = drawn.map(|piece| piece.shape.surfaces(pattern, budget));
+        let drawn = drawn.map(|piece| match go_on() {
+            true => piece.shape.surfaces(pattern, budget),
+            false => Err(Refusal {
+                what: "it was stopped".to_owned(),
+                over_budget: false,
+            }),
+        });
         let drawn = drawn.collect::<Result<_, _>>()?;
         Ok((broken, drawn))
     }
+
+    /// Why it does not fit in the whole of a budget: its shape is said when it takes most of it whatever the size
+    /// of the pieces. Its triangles are looked at and drawn, and those that are not in one plane shared out and
+    /// filled too, each time counted.
+    fn blamed(&self, why: Refusal, whole: &Budget) -> Refusal {
+        let own = self.shape.triangle_count() as u64;
+        if own * 2 < whole.triangles {
+            return why;
+        }
+        let (own, most) = (grouped(own), grouped(whole.triangles));
+        Refusal {
+            what: format!(
+                "its shape has {own} triangles, and to break it counts each several times, up to {most} in \
+                 all. Make it of fewer, as with a larger length in :divided"
+            ),
+            ..why
+        }
+    }
+}
+
+/// How far the parts that are too much together went: `done` of `all` were broken before the one that is refused.
+pub fn too_much(done: usize, all: usize) -> String {
+    let Budget { triangles, bytes } = Budget::default();
+    format!(
+        "{} of its {} parts fit in the {} triangles and the {} GiB of memory that they may take together",
+        grouped(done as u64),
+        grouped(all as u64),
+        grouped(triangles),
+        bytes >> 30
+    )
 }
 
 /// Why a part gives no pieces, among those that are broken together.
@@ -81,6 +130,8 @@ pub enum Unbroken {
     Alone(Refusal),
     /// It is too much with those that were broken before it: nothing says which of them to leave out.
     Together(Refusal),
+    /// It is too much, as many before it were alone, and it was not looked at alone: the sentence says it whole.
+    Heavy(Refusal),
     /// Whoever asked for it stopped it.
     Stopped,
 }
@@ -93,6 +144,14 @@ pub struct Together {
     left: Budget,
     /// How many parts were too much alone.
     heavy: u32,
+}
+
+/// What a break took of what was left, whether it gave pieces or not: see [`Together::again`].
+#[derive(Clone, Debug)]
+pub struct Taken {
+    pub budget: Budget,
+    /// It was too much alone.
+    pub is_heavy: bool,
 }
 
 impl Default for Together {
@@ -119,6 +178,34 @@ impl Together {
         Ok(self.drawn(own, go_on)?.0)
     }
 
+    /// What was taken since it was as `before`.
+    pub fn since(&self, before: &Self) -> Taken {
+        Taken {
+            budget: Budget {
+                triangles: before.left.triangles - self.left.triangles,
+                bytes: before.left.bytes - self.left.bytes,
+            },
+            is_heavy: self.heavy > before.heavy,
+        }
+    }
+
+    /// Takes again what a break took, for one that is not broken again: what is refused is then the same,
+    /// whatever was broken before. False when that is not left, and nothing is taken: breaking it says why.
+    pub fn again(&mut self, taken: &Taken) -> bool {
+        let triangles = self.left.triangles.checked_sub(taken.budget.triangles);
+        let bytes = self.left.bytes.checked_sub(taken.budget.bytes);
+        let heavy = self.heavy + u32::from(taken.is_heavy);
+        let (Some(triangles), Some(bytes)) = (triangles, bytes) else {
+            return false;
+        };
+        if heavy > Self::MOST_HEAVY {
+            return false;
+        }
+        self.left = Budget { triangles, bytes };
+        self.heavy = heavy;
+        true
+    }
+
     /// The same with what the pieces draw.
     pub(super) fn drawn(
         &mut self,
@@ -130,7 +217,15 @@ impl Together {
             Ok(made) => return Ok(made),
             Err(_) if !go_on() => return Err(Unbroken::Stopped),
             Err(why) if !why.over_budget => return Err(Unbroken::Alone(why)),
-            Err(why) if self.heavy == Self::MOST_HEAVY => return Err(Unbroken::Together(why)),
+            Err(why) if self.heavy == Self::MOST_HEAVY => {
+                let what = format!(
+                    "{} of the parts before it are each too much to be broken, and no more of them are looked \
+                     at. This one is too much too: {}",
+                    Self::MOST_HEAVY,
+                    own.blamed(why.clone(), &self.whole)
+                );
+                return Err(Unbroken::Heavy(Refusal { what, ..why }));
+            }
             Err(why) => why,
         };
         let alone = match before == self.whole {
@@ -143,17 +238,17 @@ impl Together {
         };
         self.heavy += 1;
         self.left = before;
-        Err(Unbroken::Alone(alone))
+        Err(Unbroken::Alone(own.blamed(alone, &self.whole)))
     }
 }
 
 /// How a part is broken, or why it is not. None when nothing asks for it. `id` is its identity in its output,
-/// `is_changed` what [`is_changed`] says, and `is_folded` whether the output is in a mirror that is itself.
+/// `changed` what [`changed_in`] says, and `is_folded` whether the output is in a mirror that is itself.
 pub(super) fn broken_as(
     made_of: &MadeOf,
     part: usize,
     id: &str,
-    is_changed: bool,
+    changed: Option<String>,
     is_folded: impl FnOnce() -> bool,
 ) -> Option<Result<Break, String>> {
     if let Some(why) = made_of.not_broken.get(part).copied().flatten() {
@@ -162,8 +257,8 @@ pub(super) fn broken_as(
     let breakable = made_of.breakable.get(part)?.as_ref()?;
     let matter = made_of.matter(part)?;
     let size = matter.pieces?;
-    if is_changed {
-        return Some(Err(CHANGED.to_owned()));
+    if let Some(changed) = changed {
+        return Some(Err(changed));
     }
     // The plain one is taken in its place once it is there: the two have the same pieces.
     let shape = match is_folded() {
@@ -180,21 +275,39 @@ pub(super) fn broken_as(
     }))
 }
 
-/// Whether a variant changes a part that wears these materials more than its pieces can show.
-pub(super) fn is_changed(
+/// What a variant changes of a part that its pieces cannot show, and what to do. `materials` are those of the
+/// model that the part wears. None when they can show all.
+pub(super) fn changed_in(
     looks: &Looks,
     part: usize,
     mut materials: impl Iterator<Item = Option<usize>>,
-) -> bool {
-    materials.any(|material| {
+    model: &Model,
+) -> Option<String> {
+    materials.find_map(|material| {
         let look = looks.of(Piece { part, material });
-        look.hidden || look.texture.is_some()
+        let on = || match material {
+            Some(at) => format!("the material {}", quoted(&model.materials[at].name)),
+            None => "its faces without a material".to_owned(),
+        };
+        if look.hidden {
+            return Some(format!(
+                "a variant hides {}, and the pieces would show it. Give what is hidden its own part",
+                on()
+            ));
+        }
+        look.texture.is_some().then(|| {
+            format!(
+                "a variant puts a texture on {}, and the pieces would not show it. Give the texture in the \
+                 script, or a colour in the variant",
+                on()
+            )
+        })
     })
 }
 
 /// Whether a part that has faces shows none, as a variant hides each of the materials that it wears: it is not
 /// there, and nothing is to be said of it.
-pub(super) fn is_gone(
+pub(crate) fn is_gone(
     looks: &Looks,
     part: usize,
     materials: impl Iterator<Item = Option<usize>>,
@@ -238,12 +351,14 @@ pub struct OfPart {
 
 impl Breaks {
     /// Finds them, and breaks nothing. `made_of` holds the shapes, which a run gives when it is asked:
-    /// see [`MadeOf::breakable`]. `looks` is what the parts of this very model look like.
+    /// see [`MadeOf::breakable`]. `looks` is what the parts of this very model look like. `go_on` is asked for
+    /// each part, whose shape is hashed whole: false gives [`EngineError::Stopped`].
     pub fn of(
         model: &Model,
         made_of: &MadeOf,
         looks: &Looks,
         folder: &Folder,
+        go_on: &dyn Fn() -> bool,
     ) -> Result<Self, EngineError> {
         let identities = identities_of(model, made_of)?;
         let mut mirrors = Mirrors::new(model, made_of, folder);
@@ -255,6 +370,9 @@ impl Breaks {
         // The part that is the root of the output of each one.
         let mut roots: Vec<usize> = Vec::with_capacity(model.parts.len());
         for (at, part) in model.parts.iter().enumerate() {
+            if !go_on() {
+                return Err(EngineError::Stopped);
+            }
             let holder = part.parent.filter(|_| !is_occurrence(model, made_of, at));
             let root = holder.map_or(at, |holder| roots[holder]);
             roots.push(root);
@@ -274,8 +392,8 @@ impl Breaks {
                 all.parts.push(None);
                 continue;
             }
-            let is_changed = is_changed(looks, at, materials);
-            let own = broken_as(made_of, at, id, is_changed, || mirrors.is_folded(root));
+            let changed = changed_in(looks, at, materials, model);
+            let own = broken_as(made_of, at, id, changed, || mirrors.is_folded(root));
             all.parts.push(own.map(|own| {
                 let own = own?;
                 let next = all.breaks.len();
@@ -449,13 +567,123 @@ mod tests {
             assert!(is_alone(together.pieces(&heavy, &go_on)));
         }
         let last = together.pieces(&heavy, &go_on);
-        assert!(matches!(last, Err(Unbroken::Together(_))));
+        assert!(
+            matches!(last, Err(Unbroken::Heavy(why)) if why.what.starts_with("8 of the parts"))
+        );
+    }
+
+    #[test]
+    fn what_is_kept_takes_its_part_of_the_limit_again() {
+        let (light, heavy) = (cube(0.5), cube(0.2));
+        let go_on = || true;
+        let mut together = Together::new(enough_for(2, &light));
+        let taken = |together: &mut Together, own: &Break| {
+            let before = together.clone();
+            let is_broken = together.pieces(own, &go_on).is_ok();
+            (is_broken, together.since(&before))
+        };
+        let (is_broken, of_light) = taken(&mut together, &light);
+        assert!(is_broken && !of_light.is_heavy);
+        // The second takes all that is left, as if it was broken.
+        assert!(together.again(&of_light));
+        assert!(!together.again(&of_light));
+        let third = together.pieces(&light, &go_on);
+        assert!(matches!(third, Err(Unbroken::Together(_))));
+
+        // One that is too much alone takes nothing, and is counted.
+        let mut together = Together::new(enough_for(2, &light));
+        let (is_broken, of_heavy) = taken(&mut together, &heavy);
+        assert!(!is_broken && of_heavy.is_heavy);
+        for _ in 1..Together::MOST_HEAVY {
+            assert!(together.again(&of_heavy));
+        }
+        assert!(!together.again(&of_heavy));
+        assert!(together.again(&of_light) && together.again(&of_light));
+    }
+
+    #[test]
+    fn a_shape_that_is_too_heavy_is_said_and_not_its_pieces() {
+        let own = cube(0.5);
+        let refused = |triangles: u64| {
+            let whole = Budget {
+                triangles,
+                ..Budget::default()
+            };
+            match Together::new(whole).pieces(&own, &|| true) {
+                Err(Unbroken::Alone(why)) if why.over_budget => why.what,
+                other => panic!("{other:?}"),
+            }
+        };
+        // It has twelve triangles: whatever the size of its pieces, most of these go for them.
+        let why = refused(24);
+        assert!(why.starts_with("its shape has 12 triangles"), "{why}");
+        assert!(
+            why.contains("up to 24") && why.contains(":divided"),
+            "{why}"
+        );
+        assert!(!refused(25).contains("its shape"));
+    }
+
+    #[test]
+    fn one_piece_is_no_break() {
+        let whole = cube(3.0);
+        assert!(whole.shape.stays_whole(3.0) && !whole.shape.stays_whole(0.5));
+        // Whoever breaks it without having looked is told too.
+        let Err(Unbroken::Alone(why)) = Together::default().pieces(&whole, &|| true) else {
+            panic!("it is broken");
+        };
+        assert!(!why.over_budget && why.what.starts_with("pieces of 3 m are too large"));
     }
 
     #[test]
     fn what_is_broken_together_can_be_stopped() {
         let stopped = Together::default().pieces(&cube(0.5), &|| false);
         assert!(matches!(stopped, Err(Unbroken::Stopped)));
+    }
+
+    #[test]
+    fn what_the_pieces_draw_can_be_stopped() {
+        let own = cube(0.5);
+        let asked = std::cell::Cell::new(0_usize);
+        let count = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+        let shape = &own.shape;
+        shape
+            .broken_while(own.size, own.seed, INSIDE, &mut Budget::default(), &count)
+            .unwrap();
+        // The pieces are made, and nothing of them is drawn.
+        let left = std::cell::Cell::new(asked.get());
+        let stopped = Together::default().pieces(&own, &|| {
+            let goes_on = left.get() > 0;
+            left.set(left.get().saturating_sub(1));
+            goes_on
+        });
+        assert!(matches!(stopped, Err(Unbroken::Stopped)));
+    }
+
+    #[test]
+    fn looking_for_what_breaks_can_be_stopped() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = Folder::open(home.path()).unwrap();
+        let model = Model {
+            parts: vec![Part {
+                name: "crate".to_owned(),
+                rank: 1,
+                parent: None,
+                local: Mat4::IDENTITY,
+                world: Mat4::IDENTITY,
+                mesh: None,
+                volume: None,
+            }],
+            ..Model::default()
+        };
+        let looks = Places::of(&model).looks(&Changes::default());
+        let found =
+            |go_on: bool| Breaks::of(&model, &MadeOf::default(), &looks, &folder, &|| go_on);
+        assert_eq!(found(true).unwrap().parts.len(), 1);
+        assert!(matches!(found(false), Err(EngineError::Stopped)));
     }
 
     #[test]

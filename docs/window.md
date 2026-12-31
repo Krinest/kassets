@@ -263,6 +263,7 @@ and of the picture. The window shows it and adds nothing to it.
 | Say `Always`, `On demand` or `Never` of it | The three words of the panel | Tab to them, then ← → |
 | Go to what places it, or to what it places | Click on its name in the panel | Tab to them, ↑ ↓, then Enter |
 | See those that are the same | `Show` | Tab to it, then Enter |
+| See all that became of the parts of an output | `Show 3 more` | Tab to it, then Enter |
 | Write the build | `Export 3` | Tab to it, then Enter |
 
 - **Nothing is written by itself.** One of the three words writes its line, in `kassets.toml` for a model and in its
@@ -285,6 +286,10 @@ and of the picture. The window shows it and adds nothing to it.
   chosen by itself.
 - **A word that cannot be said stays there, faded, and the line under it says why**: `Always` of a file, which an engine
   gets with what places it, and any word of a model that stays in the script of another one.
+- **What became of the parts of an output is under its line**, in the words of [the command](engine.md#the-plan): those
+  that went, that came, and that have other pieces or none any more. What was noted of them that is lost has the mark of
+  a warning and comes first; a part that only came has none. More than two lines are folded under the first one. They
+  stay once the build is written, until the next plan.
 - What the build does not say as the models do is said over the lines, as the command says it. A material or a picture
   that changed is in the first line of the page: the outputs that wear it may be the same, and there is something to
   export. So it is when only what is said of the outputs changed, as why one is there, and when a file of the build is
@@ -319,7 +324,7 @@ the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
 instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
-that becomes an icon; `Points`, just before it, has no button any more, and Shift P is left. In the narrowest
+that becomes an icon; `Points` and `Pieces`, just before it, have no button any more, and Shift P and Shift B are left. In the narrowest
 picture the sizes, the light and the middle have no button either: S, L, Shift I, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
@@ -573,6 +578,55 @@ the button that plays it again and again. The section is there only for a script
   until then its button waits, with the sign of what is on its way, and it is played as soon as it is noted.
 - **One that is refused says why**: its line is in the colour of what is wrong, with the whole sentence under it,
   and it has no button.
+
+### What a model breaks into
+
+**The [pieces](broken.md) that the parts of a script break into are under `Pieces`**, in the panel, for a script that
+[asks for some](scripts.md#what-a-part-is-made-of) in a project that [turns `destruction` on](kassets-toml.md#modules).
+They are drawn in place of the model: with its cracks, then away from each other, as far as the hand says.
+
+| | Mouse | Keys |
+|---|---|---|
+| See them, or the model again | `Pieces`, in the bar | Shift B |
+| Draw them apart, and back together | `Apart` | ← →, with the keyboard in the slider |
+| See what is inside, or tell each from its neighbours | `Show`: `Materials` or `Colours` | |
+| Choose a part of the list | Its line | |
+| Choose a piece, with its part | Click on it in the picture | ↑ ↓, with the keyboard in the line of the piece |
+| Let go of the piece | The cross of its line | Escape |
+
+- **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
+  hand is off, the camera steps back if they left the picture. It goes back to where it was once they are together or
+  let go of, out of [what is seen alone](#seen-alone) and in a tab that was left too, unless it was moved since. The
+  points and the pivot, which are those of the model, are not over pieces that are apart.
+- **In colours, two pieces that touch are not alike**, and what is not broken is grey.
+- **For the whole model, the section says how many pieces there are**, then each thing that is broken once, with how
+  many times it is there, its pieces and their mean size. A part that is hidden is not counted, nor broken. After them
+  comes what cannot be broken, with why, then, folded, what nothing asks to break. For a part it says its own, its
+  matter and what it has inside, or why it is not broken.
+- **A click on a piece chooses its part, and the piece in it.** The piece has a thick line around it, and those that
+  touch it a thin one, over the picture and seen through the model; no colour changes. The section of the part says its
+  number, [as a build has it](pieces.md), from 0, its size along the axes of the part, its volume and how many pieces it
+  touches. Its weight and its strength are not said: Kassets knows none. With [`Points`](#points-and-pivots) its
+  envelope is drawn too, the form that a game collides with. Neighbours that are finely round, more than 50,000
+  triangles together, are counted and not outlined. A click on the same piece again goes to what holds the part, as it
+  does on a whole model.
+- **A piece is a place, and no identity**: it is let go of with the look, with its part, and once the pieces are made
+  again. Escape lets go of it before anything else, then does what it does without one.
+- **Nothing is broken before somebody asks to see it.** Which parts there are to break, and why some cannot be, is known
+  without it. The script then runs once more, away from the window, and the section says how far the breaking is. It
+  stops once nobody waits for it, inside a shape too: when they are let go of, a hand takes a setting, or another model
+  or tab is shown.
+- **A hand on a setting, a movement and a zone that is chosen are seen on the whole model.** The pieces come back once
+  the hand rests, as far as they were, and only the shapes that changed are broken again. A movement that is played, or
+  gone along by hand, puts the model together first, and lets go of the pieces.
+- **A script that is saved with its pieces apart is seen whole at once**, without a fade: two models are not held for it.
+  The new pieces then go away from each other as the first ones did.
+- **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts.
+- **It is looked at, and never kept**: no trial, no dot on the tab, no history, nothing written. Nothing falls: what
+  a wall resists is known by the game alone. Another model, or another tab, lets go of it.
+- **Without a line for `destruction`** in `kassets.toml`, the section only has the lines to write, and a button that copies
+  them. With `false`, there is nothing at all.
+- [`ka render --broken`](cli.md#a-model-in-its-pieces) makes the same picture, and `ka inspect --pieces` counts the same.
 
 ### The script beside its model
 
@@ -975,8 +1029,8 @@ model that is shown, from a file or from a script, in the library and in a tab.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
 - **What is chosen is in sections, one under the other**: for the whole model `Settings`,
-  [`Animations`](#the-movements) when its script declares movements, `Look`, `Numbers` and `Made of`, the look
-  folded at first; for a part, its `Look`, after the [`Settings`](#the-occurrences-of-an-assembly) it was made with
+  [`Animations`](#the-movements) when its script declares movements, [`Pieces`](#what-a-model-breaks-into) when it
+  breaks, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces` and the [`Settings`](#the-occurrences-of-an-assembly) it was made with
   when it is an occurrence. They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each

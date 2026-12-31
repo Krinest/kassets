@@ -7,30 +7,35 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::SystemTime;
 
+use kassets_core::changes::{Known, Places};
+use kassets_core::engine::parts::PartsOf;
 use kassets_core::engine::plan::{Choices, Plan};
 use kassets_core::engine::{
     Added, Build, Building, Common, EngineError, MadeFrom, Moves, Moving, Output, Place, Ran,
     Written,
 };
 use kassets_core::facts::{self, Facts};
-use kassets_core::made_of::Source;
+use kassets_core::made_of::{MadeOf, Source};
 use kassets_core::matters;
 use kassets_core::project::Modules;
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
-use kassets_core::{Finding, Folder, project, refusal};
-use kassets_script::Stop;
+use kassets_core::variants::{Variant, Variants};
+use kassets_core::{Finding, Folder, Limits, project, read_model, refusal};
+use kassets_script::{Sleeping, Stop};
 use serde::Serialize;
 
 use crate::asked::{self, Asked};
 use crate::clips::{Unwritten, noted_of};
 use crate::export::{line_of, say};
 use crate::inspect::not_misnamed;
+use crate::named::ENDING;
 use crate::output::{self, Code, Failure, shown};
 use crate::picture;
+use crate::planned::of_parts;
 use crate::script::Script;
 use crate::validate::listable;
-use crate::{trust, wanted};
+use crate::{trust, variants, wanted};
 
 #[derive(Serialize)]
 struct Report<'a> {
@@ -43,6 +48,8 @@ struct Report<'a> {
     /// The files that were written now, and those of before that were taken away, from the folder.
     written: &'a [String],
     removed: &'a [String],
+    /// The parts that went, that came and that have other pieces since the build of before.
+    parts: &'a [PartsOf],
     /// What the build does not say as the models do.
     lost: &'a [String],
 }
@@ -106,9 +113,11 @@ pub fn run(models: &[PathBuf], folder: Option<&Path>, json: bool) -> Result<Code
         making.add(script, None)?;
     }
     let (build, lost) = making.end()?;
+    // Before the build of before is taken away.
+    let parts = place.parts_of(&build);
     let written = place.write(&build);
     let written = written.map_err(|error| refused(None, &error))?;
-    Ok(said(&place, (&build, &written), &lost, json))
+    Ok(said(&place, (&build, &written), (&parts, &lost), json))
 }
 
 /// A build while its models are run.
@@ -121,6 +130,8 @@ struct Making<'a> {
     lost: Vec<String>,
     /// The same, to say each once.
     said: BTreeSet<String>,
+    /// What each variant that was looked at says of parts that are not there: it may be placed by many.
+    gone: Mutex<BTreeMap<String, Vec<String>>>,
 }
 
 impl<'a> Making<'a> {
@@ -135,6 +146,7 @@ impl<'a> Making<'a> {
             building: Building::new(place.root(), move |source| moves(project, source)),
             lost: Vec::new(),
             said: BTreeSet::new(),
+            gone: Mutex::default(),
         })
     }
 
@@ -162,7 +174,7 @@ impl<'a> Making<'a> {
         let (opened, unmet) = asked.open_script_unsaid(script)?;
         // Off by choice, it is said of each output. With no line, nobody chose.
         if self.modules.destruction.is_none()
-            && let Some(unsaid) = matters::not_said(&opened.made_of)
+            && let Some(unsaid) = matters::not_said(&opened.made_of, project::root_of(self.project))
         {
             let kind = "module_not_said";
             let failure = Failure::of_kind(Code::ModelErrors, kind, Some(model), unsaid.what);
@@ -204,6 +216,10 @@ impl<'a> Making<'a> {
                 ));
             }
         }
+        // Without a piece, nothing is said.
+        if piece.is_ok() {
+            lost.extend(self.gone(script, &opened.made_of));
+        }
         // What it read moves the movements of what it places too: they are run from those scripts.
         let files = opened.used.iter().chain(&opened.missing);
         let made_from = is_kept.then(|| MadeFrom::of(files, began)).flatten();
@@ -214,6 +230,74 @@ impl<'a> Making<'a> {
             lost,
             made_from,
         })
+    }
+
+    /// What the variants that a script is made of say of parts that their models do not have, a sentence
+    /// each.
+    fn gone(&self, script: &Script, made_of: &MadeOf) -> Vec<String> {
+        let sources = made_of.sources.iter();
+        let files: BTreeSet<&str> = sources.filter_map(|it| it.variant.as_deref()).collect();
+        if files.is_empty() {
+            return Vec::new();
+        }
+        // The build has read them: what cannot be read any more is for the next one to say.
+        let Ok(kept) = Variants::of(self.project) else {
+            return Vec::new();
+        };
+        let mut said = Vec::new();
+        for file in files {
+            if script.is_stopped() {
+                break;
+            }
+            let gone = || self.gone.lock().unwrap_or_else(PoisonError::into_inner);
+            let known = gone().get(file).cloned();
+            let lines = known.unwrap_or_else(|| {
+                let lines = self.gone_of(&kept, file);
+                gone().insert(file.to_owned(), lines.clone());
+                lines
+            });
+            said.extend(lines);
+        }
+        said
+    }
+
+    fn gone_of(&self, kept: &Variants, file: &str) -> Vec<String> {
+        let Ok(variant) = kept.open(file) else {
+            return Vec::new();
+        };
+        let of = facts::relative(self.project, &variant.model);
+        let gone = self.gone_from(&variant).unwrap_or_default();
+        let lines = gone.iter().map(|gone| {
+            let what = variants::line(gone);
+            format!("the variant {file}{ENDING} of {of}: {what}")
+        });
+        lines.collect()
+    }
+
+    /// The same for one variant, in its model as `ka export --variant` makes it: with its settings alone, as
+    /// those that another script gives may take a part away. None when that gives no model.
+    fn gone_from(&self, variant: &Variant) -> Option<Vec<variants::Gone>> {
+        let real = self.project.locate(&variant.model).ok()?;
+        let changes = &variant.changes;
+        if !is_script(&real) {
+            let model = read_model(self.project, &real, &Limits::default())
+                .ok()?
+                .model;
+            let places = Places::of(&model);
+            return Some(variants::gone(&model, &places, &Known::default(), changes));
+        }
+        // It ran already, as in `moves`.
+        let script = Trusted::for_this_run(self.project).ok()?.script(&real);
+        let script = Script::of(script.ok()?, &real);
+        let asked = kassets_script::Asked {
+            kept: changes.choices().clone(),
+            ..kassets_script::Asked::default()
+        };
+        let (made, _) = script.run(&asked).ok()?;
+        let model = &made.reading.model;
+        let places = Places::of(model);
+        let known = script.known(&mut Sleeping::default(), &places, changes);
+        Some(variants::gone(model, &places, &known, changes))
     }
 
     /// Adds what a script gave, and says what is to be said of it. Gives it back, to be kept.
@@ -426,8 +510,18 @@ fn on_threads<J: Send, T: Send>(jobs: Vec<J>, most: usize, work: impl Fn(J) -> T
 }
 
 /// Says what a build wrote.
-fn said(place: &Place, (build, written): (&Build, &Written), lost: &[String], json: bool) -> Code {
+fn said(
+    place: &Place,
+    (build, written): (&Build, &Written),
+    (parts, lost): (&[PartsOf], &[String]),
+    json: bool,
+) -> Code {
     let Written { written, removed } = written;
+    let (losing, gaining): (Vec<&PartsOf>, Vec<&PartsOf>) =
+        parts.iter().partition(|it| it.is_lost());
+    for of in losing {
+        output::message_line("warning", None, None, &of_parts(of));
+    }
     for what in lost {
         output::message_line("warning", None, None, what);
     }
@@ -438,15 +532,20 @@ fn said(place: &Place, (build, written): (&Build, &Written), lost: &[String], js
             outputs: build.outputs.iter().map(OutputFacts::of).collect(),
             written,
             removed,
+            parts,
             lost,
         };
         return output::print_document(&report, Code::Done);
     }
-    let mut line = format!(
+    let gaining = gaining.into_iter();
+    let mut line: String = gaining
+        .map(|of| format!("{}\n", shown(&of_parts(of))))
+        .collect();
+    line.push_str(&format!(
         "{}: {}, ",
         shown(place.said()),
         count(build.outputs.len(), "output")
-    );
+    ));
     if written.is_empty() {
         line.push_str("up to date already");
     } else {
@@ -622,7 +721,7 @@ pub fn run_all(folder: Option<&Path>, trust: bool, json: bool) -> Result<Code, F
     Ok(said(
         &made.place,
         (&made.build, &written),
-        &made.plan.lost,
+        (&made.plan.parts, &made.plan.lost),
         json,
     ))
 }

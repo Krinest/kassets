@@ -1,6 +1,7 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
 mod alone;
+mod breaking;
 mod changing;
 mod choosing;
 mod eyes;
@@ -68,6 +69,8 @@ use super::trials::Trials;
 use super::variants::Of;
 use crate::output::message_line;
 use alone::Lonely;
+pub use breaking::BreakUp;
+use breaking::{Breaking, PieceLines};
 use changing::Changing;
 use choosing::Choosing;
 use eyes::Eyeing;
@@ -211,6 +214,8 @@ pub struct ModelView {
     deciding: Deciding,
     playing: Playing,
     motions: Motions,
+    /// What the parts of the model break into, when it is looked at.
+    breaking: Breaking,
     scripting: Scripting,
     changing: Changing,
     stacking: Stacking,
@@ -335,6 +340,7 @@ impl ModelView {
             deciding: Deciding::new(cx),
             playing: Playing::default(),
             motions: Motions::default(),
+            breaking: Breaking::default(),
             scripting: Scripting::default(),
             changing: Changing::new(cx),
             stacking: Stacking::new(cx),
@@ -406,6 +412,8 @@ impl ModelView {
         // What is on its way was for the tab before.
         self.lonely.leave();
         self.pose.forget_alone();
+        self.breaking.let_go();
+        self.pose.gather(false);
         self.zoning.give_up();
         self.choosing.leave();
         self.coming = None;
@@ -432,7 +440,10 @@ impl ModelView {
             }
             None => {
                 self.tab = to;
-                self.pose.clone()
+                let mut pose = self.pose.clone();
+                // The pieces stay with the tab that goes on.
+                pose.gather(false);
+                pose
             }
         }
     }
@@ -465,6 +476,7 @@ impl ModelView {
         self.deciding.leave();
         self.stop_playing(cx);
         self.leave_motions(cx);
+        self.breaking.let_go();
         self.measure(&name, cx);
         self.name = name;
         self.is_gone = false;
@@ -635,6 +647,8 @@ impl ModelView {
         self.is_gone = false;
         self.lonely.leave();
         self.pose.forget_alone();
+        // After it: what is alone keeps the camera that stepped back for the pieces.
+        self.pieces_leave(false, cx);
         self.parts = Parts::default();
         self.stacking.leave();
         self.giving.leave();
@@ -683,14 +697,15 @@ impl ModelView {
         let ground = pose.ground();
         let is_held = self.is_setting_moved();
         let guest = self.guesting.wanted();
+        let pieces = self.pieces_wanted();
         let card = self
             .card
             .get_or_insert_with(|| Card::new(shared, self.wake.clone()));
         let coming = self.coming.as_ref().map(|coming| &coming.model);
         let Some(model) = coming.or(self.shown.as_ref()) else {
-            return card.want(None, guest);
+            return card.want(None, None, guest);
         };
-        card.want(Some(model.id()), guest);
+        card.want(Some(model.id()), pieces, guest);
         let bounds = (*model.ready).as_ref().bounds;
         // The one that is there may be on its way to another size.
         let standing = match &self.coming {
@@ -723,7 +738,7 @@ impl ModelView {
             card.send(ready, light, beside, Vec::new(), cx);
         } else if let Some(coming) = self.coming.take() {
             self.comes(coming, bounds, cx);
-        } else {
+        } else if !self.send_pieces(cx) {
             self.send_guest(cx);
         }
     }
@@ -755,6 +770,7 @@ impl ModelView {
         {
             card.forget(before.id(), cx);
         }
+        self.pieces_leave(before.is_some(), cx);
         let is_there = before.is_some() && self.next.is_none();
         self.arrive(false, cx);
         if let Some(bounds) = bounds {
@@ -833,6 +849,7 @@ impl ModelView {
                 self.not_sent(id, is_guest, &error, cx);
             }
         }
+        self.forget_late_pieces(id, cx);
         self.guest_is_there(cx);
         if self.guesting.wanted().is_none()
             && let Some(card) = &mut self.card
@@ -846,6 +863,9 @@ impl ModelView {
     fn not_sent(&mut self, id: u64, is_guest: bool, error: &Error, cx: &mut Context<Self>) {
         if is_guest {
             self.guest_not_sent(id, error, cx);
+            return;
+        }
+        if self.pieces_not_sent(id, error, cx) {
             return;
         }
         // Another one was chosen since: nobody waits for this one.
@@ -988,6 +1008,9 @@ impl ModelView {
             return cx.stop_propagation();
         }
         let is_escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
+        if is_escape && !self.is_typed(window, cx) && self.let_go_of_piece(cx) {
+            return cx.stop_propagation();
+        }
         if is_escape && self.giving.is_taking() && !self.is_typed(window, cx) {
             self.take_nothing(cx);
             return cx.stop_propagation();
@@ -1028,6 +1051,9 @@ impl ModelView {
             return cx.stop_propagation();
         }
         if self.pixels_key(&event.keystroke, cx) || self.marks_key(&event.keystroke, cx) {
+            return cx.stop_propagation();
+        }
+        if self.pieces_key(&event.keystroke, cx) {
             return cx.stop_propagation();
         }
         if !event.keystroke.modifiers.modified() && self.guest_key(&event.keystroke.key, cx) {
@@ -1096,22 +1122,30 @@ impl ModelView {
             return;
         };
         let camera = self.pose.camera(moment(cx).now);
-        let id = self.shown.as_ref().map(Model::id);
+        let is_shown = self.is_shown_as(answer.model);
         // Not the one of the picture: a model that glides is still seen from the same place.
         let is_same = self.asked.is_some_and(|(asked, _)| asked == camera);
-        if id != Some(answer.model) || !is_same {
+        if !is_shown || !is_same {
             return;
         }
+        let piece = answer.piece.map(|piece| self.parts.tree().known(piece));
         if self.giving.is_taking() {
-            if let Some(piece) = answer.piece {
+            if let Some(piece) = piece {
                 self.give_to_piece(piece, cx);
             }
             return;
         }
-        if answer.piece.is_none() && click.is_double && click.how == How::Alone {
+        if piece.is_none() && click.is_double && click.how == How::Alone {
             return self.act(Act::Centre, cx);
         }
-        self.parts.click(answer.piece, click.how);
+        let broken = piece.zip(answer.broken).filter(|_| {
+            let is_alone = click.how == How::Alone;
+            is_alone && self.is_in_pieces(answer.model)
+        });
+        match broken {
+            Some((piece, number)) => self.click_piece(piece, number, cx),
+            None => self.parts.click(piece, click.how),
+        }
         self.chose_by_hand(cx);
     }
 
@@ -1140,7 +1174,7 @@ impl ModelView {
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Vec<Overlay>, Option<Marks>) {
+    ) -> (Vec<Overlay>, Option<PieceLines>, Option<Marks>) {
         // What the panel holds was laid out by the height the picture had.
         let is_as_high = bounds.size.height == self.hand.picture.size.height;
         if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
@@ -1204,7 +1238,8 @@ impl ModelView {
             [own].into_iter().chain(guest).collect()
         });
         let marks = self.lay_marks(bounds, window, cx);
-        (overlay.unwrap_or_default(), marks)
+        let piece = self.lay_piece(bounds, window);
+        (overlay.unwrap_or_default(), piece, marks)
     }
 
     /// Shows the picture, drawn first if it is not the one that is there.
@@ -1221,12 +1256,11 @@ impl ModelView {
         let seen = self.pose.seen(self.now);
         let part = self.guest_part(cut, seen.1);
         let growth = self.growth(self.now);
-        let is_moved = self.is_setting_moved() || self.is_motion_played();
+        let (breaking, are_pieces_moved) = self.pieces_asked();
+        let is_moved = self.is_setting_moved() || self.is_motion_played() || are_pieces_moved;
         self.pose_card();
-        let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
-            return;
-        };
-        let id = model.id();
+        let Some(id) = self.scene_drawn() else { return };
+        let Some(card) = &mut self.card else { return };
         if !card.has(id) {
             return;
         }
@@ -1265,6 +1299,7 @@ impl ModelView {
         request.inside = self.pose.inside(self.now);
         request.textures = self.pixels.seen();
         request.growth = growth;
+        request.breaking = breaking;
         // In the space of the model that is drawn, which may be on its way to another size.
         let ground = self.pose.ground() - growth.to.y;
         request.ground = Some(growth.from.y + ground / growth.by);
@@ -1380,6 +1415,8 @@ impl Render for ModelView {
         let is_held = self.hand.is_holding() || self.is_dragging_reference() || is_painting;
         self.trials.settle();
         self.settle_zones(cx);
+        self.settle_pieces(window, cx);
+        self.settle_piece(window, cx);
         self.settle_gaps(cx);
         self.pose.end_growth(moment(cx));
         self.settle_known();
@@ -1389,7 +1426,7 @@ impl Render for ModelView {
         }
         let is_outlined = self.parts.on().is_some() && !self.changing.is_judged;
         // What is taken is not judged with a line around it.
-        let is_outlined = is_outlined && !self.choosing.is_open();
+        let is_outlined = is_outlined && !self.choosing.is_open() && !self.breaking.has_piece();
         self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
         let is_pointed =
             self.point_taker() || self.point(window) || self.point_from_text(window, cx);
@@ -1408,6 +1445,7 @@ impl Render for ModelView {
         let moved = self.moved_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
         let before = self.before_button(window, cx);
+        let pieces = self.pieces_button(window, cx);
         let reference_over = self.reference_over(window, cx);
         let guest_over = self.guest_over(window, cx);
         let zone_over = self.zone_over(window, cx);
@@ -1418,6 +1456,7 @@ impl Render for ModelView {
             keep: self.eye_keep(window, cx),
             asked: self.eye_name(cx),
             before,
+            pieces,
             keep_pixels: self.pixels_keep(window, cx),
             pixels: self.pixels_button(cx),
             points: self.marks_button(cx),
@@ -1438,7 +1477,8 @@ impl Render for ModelView {
         };
         let picture = canvas(prepare, {
             let view = view.clone();
-            move |bounds, (overlays, marks): (Vec<Overlay>, Option<Marks>), window, cx| {
+            type Over = (Vec<Overlay>, Option<PieceLines>, Option<Marks>);
+            move |bounds, (overlays, piece, marks): Over, window, cx| {
                 view.update(cx, |this, cx| {
                     this.paint(bounds, window, cx);
                     this.wait_for_layers(window, cx);
@@ -1450,6 +1490,9 @@ impl Render for ModelView {
                 });
                 for overlay in overlays {
                     overlay.paint(bounds, window, cx);
+                }
+                if let Some(piece) = piece {
+                    piece.paint(bounds, window);
                 }
                 if let Some(marks) = marks {
                     marks.paint(bounds, window, cx);

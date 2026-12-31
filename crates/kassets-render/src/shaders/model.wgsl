@@ -4,7 +4,8 @@ struct Frame {
     view_projection: mat4x4<f32>,
     eye: vec4<f32>,
     // From the middle of the picture to its right and to its top, one metre away from the camera. The last
-    // number of the top is how much of the colours of the broken pieces is shown.
+    // number of the right is how much of the cracks is left out, and that of the top how much of the
+    // colours of the broken pieces is shown.
     right: vec4<f32>,
     up: vec4<f32>,
     forward: vec4<f32>,

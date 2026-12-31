@@ -26,7 +26,7 @@ model, in both themes. Reads a script that may not run, then looks at it beside 
 that it uses, at a line that is wrong, and in a narrow window, in both themes. Types in a script,
 kills the window and finds the text again, closes its tab, lets another tool write the file, keeps
 the text and saves it, in both themes. Keeps three shapes of a script as variants, sees them in
-their list, and closes its tab on a fourth, in both themes. Exports a script, keeps what is tried
+their list, and closes its tab on a fourth, in both themes. Draws the pieces of a wall away from each other and back, in both themes. Exports a script, keeps what is tried
 for it, takes that back, and looks at forty exports of one script, in both themes. Types what is
 wrong in a script, reads why, and goes to the line of another one, in both themes. Writes the
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
@@ -66,6 +66,7 @@ so on. A group is what `try` runs together: a new scene goes in one of GROUPS, a
 import base64
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -612,6 +613,17 @@ def movements_dark(binary, folder, home, environment, mouse):
 def movements_light(binary, folder, home, environment, mouse):
     with light(home):
         movements(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def pieces_dark(binary, folder, home, environment, mouse):
+    pieces(binary, folder, home, environment, mouse)
+
+
+@scene
+def pieces_light(binary, folder, home, environment, mouse):
+    with light(home):
+        pieces(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2760,12 +2772,115 @@ def movements(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+# A wall that is red inside, its coping, and a lamp that nothing breaks.
+BREAKABLE = """\
+local raw = ka.material('raw', { tint = '#a03c28', roughness = 1 })
+local plaster = ka.material('plaster', { tint = '#c2b8a6' })
+local slate = ka.material('slate', { tint = '#5b6168' })
+local iron = ka.material('iron', { tint = '#3b4046' })
+local concrete = ka.matter('concrete', { pieces = 0.35, inside = raw })
+return ka.model({ version = 1, make = function()
+    return ka.part('yard', {
+        ka.part('wall', { ka.box(2.4, 1.2, 0.2):move(0, 0.6, 0):paint(plaster) }, { matter = concrete }),
+        ka.part('coping', { ka.box(2.5, 0.1, 0.3):move(0, 1.25, 0):paint(slate) }, { matter = concrete }),
+        ka.part('lamp', { ka.box(0.08, 1.8, 0.08):move(1.6, 0.9, 0.3):paint(iron) }),
+    })
+end })
+"""
+
+
+def pieces(binary, folder, home, environment, mouse, theme=""):
+    """Draws the pieces of a wall apart by the slider of `Pieces`, tells them apart by their colours,
+    chooses one, brings them back together, and has the whole model again with the key."""
+    opened = pathlib.Path(home, "pieces")
+    opened.mkdir()
+    (opened / "yard.kasset").write_text(BREAKABLE)
+    (opened / "kassets.toml").write_text("[modules]\ndestruction = true\n")
+    before = {path.name: path.read_bytes() for path in opened.iterdir()}
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    # Under a list of four rows, without a setting: the title of `Pieces`, the line of `Apart`, then that
+    # of `Show`.
+    line = settings_top(HEIGHT, 4) + 17
+    left = WIDTH - PANEL + 84
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        window.key("Down")
+        rest = window.model(f"pieces-rest{theme}")
+        window.is_idle()
+
+        def seen(what, name, one, least):
+            """Once the picture is not that one any more."""
+
+            def there():
+                now = window.shot(f"{name}{theme}")
+                return now if in_picture(one, now) > least else None
+
+            now = until(what, 120, there)
+            print(f"{what}: {in_picture(one, now):.1%} of the picture changed")
+            window.is_idle()
+            return now
+
+        click(mouse, left + 45, line)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        apart = seen("the pieces apart", "pieces-apart", rest, 0.02)
+        if tab_row(rest) != tab_row(apart):
+            fail("what is looked at is tried: the tab has its dot")
+        click(mouse, left + 107, line + 34)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        colours = seen("the colours of the pieces", "pieces-colours", apart, 0.01)
+
+        # A click on one of them, which alone have a colour: it has its lines, and so do those that it touches.
+        click(mouse, *amid_a_colour(colours))
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        seen("a piece chosen", "pieces-chosen", colours, 0.002)
+        # The piece, then its part: the panel is of the whole model again.
+        window.key("Escape")
+        window.key("Escape")
+        window.is_idle()
+
+        # Side by side again: the colours and the cracks are still there. Then the model itself.
+        click(mouse, left + 2, line)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        together = seen("the pieces together", "pieces-together", apart, 0.02)
+        if in_picture(rest, together) == 0:
+            fail("nothing shows that the model breaks once its pieces are together")
+        window.key("b", "shift")
+        again = window.shot(f"pieces-again{theme}")
+        window.is_idle()
+        changed = in_picture(rest, again)
+        print(f"once they are let go of: {changed:.2%} of the picture is not as it was")
+        if changed > 0.01:
+            fail("the model is not whole once its pieces are let go of")
+        if {path.name: path.read_bytes() for path in opened.iterdir()} != before:
+            fail("something is written for what is looked at")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def in_picture(one, other):
     """The share of the pixels of the picture, between the list and the panel, that are not the same."""
     wide, pixels = one
     _, others = other
     places = [(y * wide + x) * 3 for y in range(TABS + LINE, HEIGHT - BAR, 5) for x in range(COLUMN + 1, WIDTH - PANEL, 5)]
     return sum(abs(pixels[at] - others[at]) > 8 for at in places) / len(places)
+
+
+def amid_a_colour(picture):
+    """A place of the picture with the same colour all around, which is no grey: the nearest to the middle."""
+    wide, pixels = picture
+    middle = ((COLUMN + WIDTH - PANEL) // 2, (TABS + LINE + HEIGHT - BAR) // 2)
+
+    def is_coloured(x, y):
+        for near_y in range(y - 12, y + 13, 6):
+            for near_x in range(x - 12, x + 13, 6):
+                at = (near_y * wide + near_x) * 3
+                if max(pixels[at : at + 3]) - min(pixels[at : at + 3]) < 24:
+                    return False
+        return True
+
+    across = range(COLUMN + 20, WIDTH - PANEL - 20, 6)
+    down = range(TABS + LINE + 20, HEIGHT - BAR - 20, 6)
+    places = sorted(((x, y) for y in down for x in across), key=lambda at: math.dist(at, middle))
+    found = next((at for at in places if is_coloured(*at)), None)
+    return found or fail("no piece has a colour in the picture")
 
 
 def settings_top(height, rows):
@@ -5761,6 +5876,7 @@ GROUPS = {
         settings_dark,
         play_dark,
         movements_dark,
+        pieces_dark,
         shapes_dark,
         inscribed_dark,
         compared_dark,
@@ -5792,6 +5908,7 @@ GROUPS = {
         settings_light,
         play_light,
         movements_light,
+        pieces_light,
         shapes_light,
         inscribed_light,
         compared_light,

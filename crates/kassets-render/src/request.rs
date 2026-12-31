@@ -84,6 +84,8 @@ pub struct Breaking {
     /// How much of the colour of each piece there is in place of its material, from 0 to 1. What is not
     /// broken is then grey.
     pub colours: f32,
+    /// How much of the cracks is left out, from 0 to 1: in a window they come and go.
+    pub faint: f32,
 }
 
 /// A model that is drawn in another size than its own, on its way from one to the other. The camera, and

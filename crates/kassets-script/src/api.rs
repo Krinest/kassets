@@ -504,6 +504,7 @@ const ROUND: Entry = or(
 const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.kasset");
 const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.kasset");
 const POINTS_EXAMPLE: &str = include_str!("api/examples/points.kasset");
+const HOLDS_EXAMPLE: &str = include_str!("api/examples/holds.kasset");
 const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.kasset");
 const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.kasset");
 
@@ -960,7 +961,7 @@ pub const FUNCTIONS: &[Function] = &[
         takes: &[needed(
             "name",
             Kind::Name,
-            "What a game finds its own numbers by. Two matters of one name are one, and say the same",
+            "What a game finds its own numbers by. Two matters of one name are one for it, however each breaks",
         )],
         options: &[
             ID,
@@ -999,8 +1000,8 @@ pub const FUNCTIONS: &[Function] = &[
                 "the matter \"oak\" has \"seed\" and no \"pieces\": it is broken only once their size is said",
             ),
             mistake(
-                "{ ka.matter(\"oak\"), ka.matter(\"oak\", { pieces = 0.2 }) }",
-                "there is another matter \"oak\" at main.luau:1: \"pieces\" is not the same. One of them needs another name",
+                "{ ka.matter(\"oak\"), ka.matter(\"oak\", { id = \"wood\" }) }",
+                "there is another matter \"oak\" at main.luau:1: \"id\" is not the same. One of them needs another name",
             ),
             mistake(
                 "{ ka.matter(\"oak\"), ka.matter(\"oak_dark\", { id = \"oak\" }) }",
@@ -1649,6 +1650,63 @@ pub const FUNCTIONS: &[Function] = &[
         )],
         example: POINTS_EXAMPLE,
         does: library::xyz,
+    },
+    Function {
+        name: "holds",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[
+            needed(
+                "one",
+                Kind::Text,
+                "The part that it holds, as :point finds a point: its name, or the names from the part that the point is put in, with \"/\" between them",
+            ),
+            or(
+                "other",
+                Kind::Text,
+                Without::Says("the part that the point is put in"),
+                "The part that it is held to, found in the same way",
+            ),
+        ],
+        options: &[],
+        gives: Gives::Part,
+        says: "The same point, that says that two parts are held together there, under its name. They are looked for once it is put in a part, and each is one that draws.",
+        errors: &[
+            mistake(
+                "ka.part(\"gate\", { ka.part(\"leaf\", { ka.box(1, 1, 1) }), ka.box(1, 1, 1), ka.point(\"hinge\"):holds(\"laef\") })",
+                "the fixing \"hinge\" holds \"laef\", and the part \"gate\" has no part \"laef\": \"leaf\"?",
+            ),
+            mistake(
+                "ka.part(\"leaf\", {}):holds(\"post\")",
+                ":holds is for a point, and \"leaf\" is a part: put a point in it, or beside it",
+            ),
+            mistake(
+                "ka.part(\"gate\", { ka.part(\"leaf\", { ka.box(1, 1, 1) }), ka.point(\"hinge\"):holds(\"leaf\", \"leaf\") })",
+                "the fixing \"hinge\" holds \"leaf\" and itself: a fixing is between two parts",
+            ),
+        ],
+        example: HOLDS_EXAMPLE,
+        does: library::holds,
+    },
+    Function {
+        name: "anchors",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[or(
+            "part",
+            Kind::Text,
+            Without::Says("the part that the point is put in"),
+            "The part that is held, found as :holds finds it",
+        )],
+        options: &[],
+        gives: Gives::Part,
+        says: "The same point, that says that a part is held there by something that is not in the model, as the ground.",
+        errors: &[mistake(
+            "ka.part(\"fence\", { ka.part(\"post\", { ka.box(1, 1, 1) }), ka.point(\"foot\"):anchors() })",
+            "the anchor \"foot\" holds the part that it is in, \"fence\", which draws nothing itself: name a part that it holds",
+        )],
+        example: HOLDS_EXAMPLE,
+        does: library::anchors,
     },
 ];
 impl Function {

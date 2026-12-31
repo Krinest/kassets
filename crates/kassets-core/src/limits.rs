@@ -851,7 +851,8 @@ impl Line {
     }
 
     /// Each group of pieces that holds apart from its object is said by the part of its largest piece.
-    /// The same of each occurrence of one source is said once, by the first, with how many there are. A
+    /// The same of each occurrence of one source is said once, by the first, with how many there are. Two
+    /// that would have the same words, as two pieces of one part may, say where they are too. A
     /// part that says how far its pieces may be is judged by that length, in the place of this line.
     fn apart(&self, most: f64, facts: &Facts, apart: &Apart) -> Vec<Finding> {
         if let Some(why) = apart.unseen() {
@@ -898,10 +899,8 @@ impl Line {
                 }
             }
         }
-        let count = said.len();
-        let mut findings = Vec::new();
-        for (floating, times) in said.into_iter().take(MOST_APART) {
-            let part = path(floating.part);
+        // What is said of each, before and after where it is.
+        let words = |floating: &Floating| {
             let from = match floating.nearest == floating.part {
                 true => "the rest of it".to_owned(),
                 false => format!("the part {}", quoted(path(floating.nearest))),
@@ -920,11 +919,31 @@ impl Line {
                     }
                 }
             };
-            let what = format!(
-                "a piece of the part {} is {} mm away from {from}, {limit}",
-                quoted(part),
-                beside(floating.far * 1e3, floating.allowed * 1e3, 1),
-            );
+            let far = beside(floating.far * 1e3, floating.allowed * 1e3, 1);
+            [
+                format!("a piece of the part {}", quoted(path(floating.part))),
+                format!("is {far} mm away from {from}, {limit}"),
+            ]
+        };
+        let lines = said.iter().take(MOST_APART);
+        let lines: Vec<[String; 2]> = lines.map(|(floating, _)| words(floating)).collect();
+        let mut alike: HashMap<&[String; 2], usize> = HashMap::new();
+        for line in &lines {
+            *alike.entry(line).or_default() += 1;
+        }
+        let count = said.len();
+        let mut findings = Vec::new();
+        for ((floating, times), line) in said.into_iter().zip(&lines) {
+            let part = path(floating.part);
+            let [piece, away] = line;
+            let what = if alike[line] > 1 {
+                // Nothing else tells them apart. To the millimetre. Adding 0 makes -0 a 0.
+                let middle = floating.middle.as_dvec3().to_array();
+                let [x, y, z] = middle.map(|v| (v * 1e3).round() / 1e3 + 0.0);
+                format!("{piece}, around ({x}, {y}, {z}), {away}")
+            } else {
+                format!("{piece} {away}")
+            };
             let mut finding = self.finding(what, floating.far.into());
             if let Some(over) = &mut finding.limit {
                 over.nearest = Some(path(floating.nearest).to_owned());

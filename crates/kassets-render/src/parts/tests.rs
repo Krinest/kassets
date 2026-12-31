@@ -91,6 +91,7 @@ fn a_point_of_a_very_large_model_is_answered_without_waiting() {
             request,
             at,
             piece,
+            broken: None,
         };
         assert_eq!(answer, expected);
     }

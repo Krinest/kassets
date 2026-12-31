@@ -115,7 +115,7 @@ svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-widt
 <details class="said" open><summary>What is decided</summary>
 <ol>
 <li>One section, <code>Pieces</code>, for a script that asks for some in a project with <code>destruction</code> on. Without that line: one sentence, and the line to write. With <code>false</code>: nothing.</li>
-<li><code>Pieces</code> in the bar, or <code>B</code>, draws the cracks on the whole model. <code>Apart</code> then draws all of it away from the foot of the model, what is not broken too: nothing goes through anything. No play, no dot, nothing kept.</li>
+<li><code>Pieces</code> in the bar, or <code>Shift B</code>, draws the cracks on the whole model. <code>Apart</code> then draws all of it away from the foot of the model, what is not broken too: nothing goes through anything. No play, no dot, nothing kept.</li>
 <li>Two modes. <code>Materials</code> shows the faces inside. <code>Colours</code> tells neighbours apart, and leaves grey what is not broken.</li>
 <li>A click chooses the part with the piece under the pointer, and its neighbours have a thin outline. Escape lets go of the piece, then of the part. A part of a large assembly is seen with <code>Alone</code>, as today.</li>
 <li>A part is counted once, however many times it is placed: <code>×10</code>. The mean size is the side of a cube of the mean volume. What cannot be broken says why in the list, amber as in the things to know.</li>
@@ -400,7 +400,7 @@ function draw(){
 <div class="who"><div><b>${m.name}</b><span class="mono">${m.file}</span></div><span class="pill"><span class="dot"></span><span id="wears"></span></span><button class="btn">Export</button></div>
 <div class="two"><div class="pic" id="pic"><canvas tabindex="0" role="img" aria-label="${m.name}, and the pieces it breaks into"></canvas>
 <div class="over-pic" id="lonely" role="status"><span id="who"></span><button class="btn" id="together">Whole model</button></div>
-<div class="bar" role="toolbar" aria-label="Picture"><button class="icon" id="centre" title="Centre (0)" aria-label="Centre">${icon('centre')}</button><button class="icon" id="points" title="Points (Shift P)" aria-label="Points">${icon('point')}</button><button class="icon" id="cracks" title="Pieces (B)" aria-label="Pieces">${icon('pieces')}</button></div></div>
+<div class="bar" role="toolbar" aria-label="Picture"><button class="icon" id="centre" title="Centre (0)" aria-label="Centre">${icon('centre')}</button><button class="icon" id="points" title="Points (Shift P)" aria-label="Points">${icon('point')}</button><button class="icon" id="cracks" title="Pieces (Shift B)" aria-label="Pieces">${icon('pieces')}</button></div></div>
 <div class="panel" id="panel"><div class="sides" role="tablist"><button role="tab" id="parts">Parts</button><button role="tab" id="script">Script</button></div><div id="side" style="display:contents"></div></div></div>
 <div class="toast" id="toast" role="status"></div>`;
  $('#parts').onclick=()=>turn('parts');$('#script').onclick=()=>turn('script');
@@ -563,7 +563,7 @@ addEventListener('keydown',e=>{
  if(e.ctrlKey||e.metaKey||e.altKey)return;
  const key=e.key.toLowerCase();
  if(key==='escape'){if(s.alone)alone(null);else if(s.piece!==null){s.piece=null;sync()}else if(s.sel!=='whole')choose('whole')}
- if(key==='b')turnOn(!s.on);if(key==='p'&&e.shiftKey)points();if(key==='0')centre();
+ if(key==='b'&&e.shiftKey)turnOn(!s.on);if(key==='p'&&e.shiftKey)points();if(key==='0')centre();
  if(key==='o'){if(s.alone)alone(null);else if(of(s.sel))alone(s.sel)}});
 addEventListener('resize',paintSoon);
 const asked=new URLSearchParams(location.hash.slice(1));theme=asked.get('theme')||theme;size=asked.get('size')||size;

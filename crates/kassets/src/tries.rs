@@ -7,11 +7,12 @@ use std::time::{Duration, Instant};
 use kassets_core::changes::{Choices, Places};
 use kassets_core::distances;
 use kassets_core::facts::{Facts, Memory};
+use kassets_core::fixings;
 use kassets_core::layout::Picture;
 use kassets_core::limits::ModelLimits;
 use kassets_core::matters;
 use kassets_core::motions::{Motion, Noted};
-use kassets_core::project::Modules;
+use kassets_core::project::{self, Modules};
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::{memory, memory_in_picture};
 use kassets_script::motions::{self, Unnoted, note};
@@ -369,7 +370,16 @@ fn findings(
     findings.retain(|finding| !allowed.replaces(finding));
     findings.extend(over);
     if let Some(modules) = modules {
-        findings.extend(matters::findings(&made.made_of, &facts.parts, &modules));
+        let root = project::root_of(folder);
+        findings.extend(matters::findings(
+            &made.made_of,
+            &facts.parts,
+            &modules,
+            root,
+        ));
+        if modules.destruction == Some(true) {
+            findings.extend(fixings::findings(model, &made.made_of));
+        }
     }
     Ok((findings, facts))
 }

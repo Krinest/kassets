@@ -76,9 +76,9 @@ impl Bench {
         pieces.iter().map(|piece| piece.part).collect()
     }
 
-    /// Clicks in the picture, on this place of the model, until that part is chosen.
-    fn click_model(&mut self, place: Vec3, part: usize) {
-        let at = self.library.read_with(&self.cx, |library, cx| {
+    /// Where a place of the model is in the window.
+    pub(super) fn on_model(&self, place: Vec3) -> Point<Pixels> {
+        self.library.read_with(&self.cx, |library, cx| {
             let view = library.view.read(cx);
             let (camera, aside) = view.pose.seen(cx.background_executor().now());
             let picture = view.picture();
@@ -90,7 +90,12 @@ impl Bench {
             let across = (away.dot(right) / far + aside) * height;
             let down = -away.dot(up) / far * height;
             picture.center() + point(px(across), px(down))
-        });
+        })
+    }
+
+    /// Clicks in the picture, on this place of the model, until that part is chosen.
+    fn click_model(&mut self, place: Vec3, part: usize) {
+        let at = self.on_model(place);
         self.cx.simulate_click(at, Modifiers::none());
         // The card answers in its own time.
         for _ in 0..200 {

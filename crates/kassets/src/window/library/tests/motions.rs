@@ -124,17 +124,21 @@ impl Bench {
 
     /// A hand takes the slider of the time of a movement, goes, and lets go.
     fn goes_along(&mut self, motion: &str, shares: &[f32]) {
-        let slider = format!("motion-{motion}-time");
-        let at = self.on_line(&slider, shares[0]);
+        self.slides(&format!("motion-{motion}-time"), shares);
+    }
+
+    /// The same for any slider.
+    pub(super) fn slides(&mut self, slider: &str, shares: &[f32]) {
+        let at = self.on_line(slider, shares[0]);
         self.cx.simulate_mouse_move(at, None, Modifiers::none());
         (self.cx).simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
         self.cx.run_until_parked();
         for share in shares {
-            let at = self.on_line(&slider, *share);
+            let at = self.on_line(slider, *share);
             (self.cx).simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
             self.cx.run_until_parked();
         }
-        let at = self.on_line(&slider, shares[shares.len() - 1]);
+        let at = self.on_line(slider, shares[shares.len() - 1]);
         (self.cx).simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
         self.cx.run_until_parked();
         self.settle();

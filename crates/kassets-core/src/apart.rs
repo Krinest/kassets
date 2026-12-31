@@ -47,7 +47,7 @@ const LOOKS_BY_TRIANGLE: usize = 400;
 /// What a last box of a tree holds.
 const FEW: usize = 4;
 /// Three ways out of a point, along no axis and not in one plane: the side of a box is not in them.
-const RAYS: [DVec3; 3] = [
+pub(crate) const RAYS: [DVec3; 3] = [
     DVec3::new(1.0, 0.1234, 0.0567),
     DVec3::new(-0.0789, 1.0, 0.1357),
     DVec3::new(0.0913, -0.1111, -1.0),
@@ -77,6 +77,8 @@ struct Piece {
     /// How far it may be from the nearest piece, when a part that draws it says so, or one around it:
     /// the longest of them.
     allows: Option<Allows>,
+    /// Of the box around it, in the model.
+    middle: Vec3,
 }
 
 /// A length that a part says, in metres.
@@ -106,6 +108,8 @@ enum Unseen {
 pub(crate) struct Floating {
     /// The part of the largest of them.
     pub part: usize,
+    /// The middle of the box around that one, in the model.
+    pub middle: Vec3,
     /// How far they are from the nearest other piece, in metres.
     pub far: f64,
     /// The part of that piece.
@@ -289,6 +293,7 @@ impl Apart {
             let (allowed, by) = self.reach(way.pieces, most);
             Some(Floating {
                 part: part(one.largest),
+                middle: self.pieces[one.largest as usize].middle,
                 far: way.far,
                 nearest: part(way.pieces[1]),
                 object: (object != NONE).then_some(object as usize),
@@ -402,6 +407,7 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
             area: 0.0,
             object: NONE,
             allows: None,
+            middle: Vec3::ZERO,
         };
         count
     ];
@@ -450,25 +456,39 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
     };
     let of_piece: Vec<u32> = pieces.iter().map(|piece| piece.object).collect();
     match space.join(&starts, &of_piece, &mut work) {
-        Ok((ways, own)) => Apart {
-            pieces,
-            ways,
-            own,
-            unseen: None,
-        },
+        Ok((ways, own)) => {
+            for (index, piece) in (0..).zip(&mut pieces) {
+                let [low, high] = space.bounds_of(index);
+                piece.middle = (low + high) / 2.0;
+            }
+            Apart {
+                pieces,
+                ways,
+                own,
+                unseen: None,
+            }
+        }
         Err(Cut) => Apart::not_looked_at(Unseen::Work),
     }
 }
 
 /// The work is over: the model is not looked at.
-struct Cut;
+pub(crate) struct Cut;
 
-struct Work {
+pub(crate) struct Work {
     looks: usize,
     end: usize,
 }
 
 impl Work {
+    /// For what is looked at whatever it takes.
+    pub(crate) fn endless() -> Self {
+        Self {
+            looks: 0,
+            end: usize::MAX,
+        }
+    }
+
     fn look(&mut self) -> Result<(), Cut> {
         self.looks += 1;
         if self.looks > self.end {
@@ -479,17 +499,17 @@ impl Work {
 }
 
 /// A box around some faces, or some pieces, in a tree.
-struct Node {
+pub(crate) struct Node {
     min: Vec3,
     max: Vec3,
     /// Where they are in the order.
-    items: [u32; 2],
+    pub items: [u32; 2],
     /// The two boxes inside, unless it is one of the last.
-    inside: Option<[u32; 2]>,
+    pub inside: Option<[u32; 2]>,
 }
 
 impl Node {
-    fn bounds(&self) -> [Vec3; 2] {
+    pub(crate) fn bounds(&self) -> [Vec3; 2] {
         [self.min, self.max]
     }
 
@@ -499,7 +519,7 @@ impl Node {
 }
 
 /// Puts a box around the items of `order`, which begin at `from` in the whole order, and boxes inside it.
-fn build(
+pub(crate) fn build(
     nodes: &mut Vec<Node>,
     order: &mut [u32],
     from: usize,
@@ -886,7 +906,7 @@ fn between(one: &Triangle, other: &Triangle) -> f64 {
 }
 
 /// Whether a ray goes through a box.
-fn meets([min, max]: [Vec3; 2], from: DVec3, along: DVec3) -> bool {
+pub(crate) fn meets([min, max]: [Vec3; 2], from: DVec3, along: DVec3) -> bool {
     let (min, max) = (min.as_dvec3(), max.as_dvec3());
     let (mut enters, mut leaves) = (0.0_f64, f64::INFINITY);
     for axis in 0..3 {
@@ -905,7 +925,7 @@ fn meets([min, max]: [Vec3; 2], from: DVec3, along: DVec3) -> bool {
 }
 
 /// Whether a ray goes through a triangle, past its start.
-fn crosses(triangle: Triangle, from: DVec3, along: DVec3) -> bool {
+pub(crate) fn crosses(triangle: Triangle, from: DVec3, along: DVec3) -> bool {
     let [a, b, c] = triangle.corners;
     let (one, two) = (b - a, c - a);
     let across = along.cross(two);

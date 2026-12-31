@@ -538,9 +538,17 @@ fn a_model_that_nobody_holds_is_freed_by_another_thread() {
         names: Vec::new(),
         folder: folder.clone(),
     };
+    let from = Key::of(&Ask {
+        folder: folder.clone(),
+        path: home.path().to_owned(),
+        with: With::default(),
+        is_again: false,
+        is_held: false,
+    });
     let loaded = Loaded(Arc::new(Held {
         ready: Some((ready(&folder, "chair", 0), made_of)),
         memory: 0,
+        from: (from, home.path().to_owned()),
         notes: None,
         freed,
     }));
