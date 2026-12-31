@@ -4,6 +4,11 @@ use glam::{DMat3, DVec3, Mat4};
 
 use super::{Refusal, number};
 
+/// What a few turns that follow each other may leave of a number.
+const NOISE: f64 = 1e-12;
+/// Under this, two ways are along each other.
+const ALONG: f64 = 1e-6;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
     X,
@@ -59,6 +64,52 @@ impl Place {
         Self {
             turn: holder.turn * self.turn,
             at: holder.point(self.at),
+        }
+    }
+
+    /// The place of a point: where it is, its +Z and its +Y, without the size of what holds it. The
+    /// third axis follows from these two, so that a point is never a mirror. None when they are flat,
+    /// or along each other.
+    pub fn as_point(&self) -> Option<Self> {
+        let z = self.turn.z_axis.try_normalize()?;
+        let y = self.turn.y_axis.try_normalize()?;
+        let up = y - z * z.dot(y);
+        if up.length() < ALONG {
+            return None;
+        }
+        let y = up.normalize();
+        let turn = DMat3::from_cols(y.cross(z), y, z);
+        Some(Self { turn, ..*self }.without_noise())
+    }
+
+    /// The place of what is placed so, once a point of it that is at `own` is brought to `other`: it is
+    /// moved and turned, and stays as large and as mirrored as it was. Both are places of points.
+    pub fn onto(&self, own: &Self, other: &Self) -> Result<Self, Refusal> {
+        // A point only turns: it is undone by its transpose.
+        let turn = other.turn * own.turn.transpose();
+        let at = other.at + turn * (self.at - own.at);
+        for v in at.to_array() {
+            number(format_args!("the place it is brought to"), v)?;
+        }
+        let turn = turn * self.turn;
+        Ok(Self { turn, at }.without_noise())
+    }
+
+    pub fn at(&self) -> [f64; 3] {
+        self.at.to_array()
+    }
+
+    /// A turn and the one that undoes it leave exactly none: what is next to 0, 1 or -1 is it.
+    fn without_noise(&self) -> Self {
+        let exact = |v: f64| {
+            let whole = v.round();
+            let is_noise = whole.abs() <= 1.0 && (v - whole).abs() < NOISE;
+            // Without the sign of a zero.
+            if is_noise { whole + 0.0 } else { v }
+        };
+        Self {
+            turn: DMat3::from_cols_array(&self.turn.to_cols_array().map(exact)),
+            at: DVec3::from_array(self.at.to_array().map(exact)),
         }
     }
 

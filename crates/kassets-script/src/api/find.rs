@@ -1,13 +1,17 @@
 //! Finds a function by what somebody writes of it.
 
-use super::{FUNCTIONS, Function};
+use super::{FUNCTIONS, Function, On};
 use crate::words::{nearest, quoted};
 
-/// The function of that name: `box`, `ka.box` or `:move`. The name of something that only one
-/// function takes finds it too. Otherwise a sentence, with the names that may be the right ones.
+/// The function of that name: `box`, `ka.box` or `:move`. `point` is that of `ka`, and `:point` the one on
+/// a part. The name of something that only one function takes finds it too. Otherwise a sentence, with
+/// the names that may be the right ones.
 pub fn find(written: &str) -> Result<&'static Function, String> {
     let name = written.rsplit(['.', ':']).next().unwrap_or(written);
-    if let Some(function) = FUNCTIONS.iter().find(|it| it.name == name) {
+    let is_on_thing = written.contains(':');
+    let named = || FUNCTIONS.iter().filter(|it| it.name == name);
+    let meant = named().find(|it| (it.on != On::Ka) == is_on_thing);
+    if let Some(function) = meant.or_else(|| named().next()) {
         return Ok(function);
     }
     let takes = |function: &&Function| function.entries().any(|entry| entry.name == name);
@@ -48,6 +52,10 @@ mod tests {
             ("move", ":move"),
             (":move", ":move"),
             ("shape:move", ":move"),
+            ("point", "ka.point"),
+            ("ka.point", "ka.point"),
+            (":point", ":point"),
+            ("part:point", ":point"),
             // `ka.model` takes one too.
             ("make", ":make"),
             ("material", "ka.material"),

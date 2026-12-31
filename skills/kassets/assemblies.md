@@ -60,8 +60,11 @@ return ka.model({
 - **A material is known by its name.** Two that wear other pictures need two names, `wood_worn_1` and `wood_worn_2`: make
   the few there are, and choose one by a number of chance.
 - **Give each its own room**, rather than against the one before.
-- **A script does not read where another one put its things.** It gives the settings, so it knows: a table made 0.50 m
-  high has its top at 0.50. Points, as `tree` above, are for the game that will load the file.
+- **To put a piece on another one, use their points**, and do not write a length a second time:
+  `tap:make():onto("in", one:point("out"))` puts the point `in` of the tap on the point `out` of `one`. Place `one`
+  first: a point is read where the part is then. `{ facing = true }` is for two faces that look at each other, and
+  `one:point("out"):xyz()` gives `{ x, y, z }` to count with. Give a model a point wherever something goes, as `tree`
+  above: the game that loads the file finds it too.
 
 `ka inspect meeting_place.kasset` says what it is made of, how many times each is there, and two numbers of triangles:
 those that are drawn, and those that the file holds.

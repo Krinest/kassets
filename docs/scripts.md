@@ -295,6 +295,9 @@ two. What is done is done in the order it is written.
 | `:sign(image, point, way, width, { height, turn })`, on a shape | The same shape, with [an image laid](#a-sign) at `point`, seen from `way`, `width` metres wide. A [material](#a-sign-with-a-material-of-its-own) in place of the image has a `height` |
 | `:divided(length)`, on a shape | The same shape, with points enough for `:warp` to bend it: [no side of a triangle is longer](#a-shape-divided) than `length` |
 | `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
+| `:point(path)`, on a part | [The point](#a-piece-on-a-point) of that name that the part holds, where the part is as it is placed |
+| `:onto(name, point, { facing })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other |
+| `:xyz()`, on a point | Its place, `{ x, y, z }`, to count with. Of another part, that of its pivot |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
   corner rounded by 4 mm. It is what makes a thing look made rather than drawn. That of the first and of
@@ -541,6 +544,49 @@ fine: the script says which one it wants with `s.detail`. A sheet of metal can t
 - **How many triangles it makes is known before**: two rows that follow each other are joined by as many triangles as
   they have pieces together, less one at each end they share. Over [the budget](#the-shapes), it is refused with that
   number, and nothing is made; far over, with the number it makes at least, one for each row.
+
+### A piece on a point
+
+A piece is placed on a point of another one, wherever that one was put. The length of the pipe is written once:
+
+```lua
+local pipe = require("./pipe.kasset")
+local tap = require("./tap.kasset")
+
+return ka.model({
+	version = 1,
+	settings = { ka.length("long", 1.2, { min = 0.3, max = 3 }) },
+	make = function(s)
+		local one = pipe:make({ long = s.long }):turn("y", 30):move(0, 0.8, 0)
+		local out = one:point("out")
+		return ka.part("line", { one, tap:make():onto("in", out):named("tap") })
+	end,
+})
+```
+
+- **`part:point(path)` reads where that value is.** A part is never changed by what is done to it, so
+  `one:move(1, 0, 0)` after the line of `out` gives another pipe, and leaves `out` at the end of the first: place the
+  part, then read its point. To move the two together, put them in one part and move that one.
+- What it gives is a point as `ka.point` gives, that nothing holds yet: it is moved, turned and named, and put in a
+  part it is a point of that part. It keeps the name, the label, the `id` and the `role` of the one it was read from.
+- `path` is the names from the part down to the point, as the script gave them: `"rack/tap/in"`. A name alone finds the
+  point wherever it is under the part. When several have it, the one that the part holds itself is meant, or else it is
+  an error that says their paths. Two of one name in one part are `in` and `in#2`, as in any path.
+- **A point that is not there with these settings is an error** that says the nearest name:
+  `the part "pipe" has no point "outt": "out"?`.
+- **`part:onto(name, point)`** gives the two points one place, one +Z and one +Y. Where the part was before does not
+  matter. It stays the occurrence it was, with [its key](assemblies.md#the-key).
+- **In a mirror, a point is where the mirror puts it**, with its +Z and its +Y mirrored. The third axis follows from
+  these two, so nothing that is placed on a point is mirrored by it. A part that is mirrored, then placed with `:onto`,
+  stays mirrored.
+- The size of what holds a point, as that of a file that the project [corrected](kassets-toml.md#scale), moves the point
+  and does not change what is placed on it.
+- A [volume](assemblies.md#points-pivots-what-comes-off-volumes) is found as a point is, and so is a part that holds
+  nothing. [A file](assemblies.md#with-settings-a-variant-or-a-file) gives the points that Kassets reads in it: those of
+  [the files it wrote](#a-model-with-its-changes).
+- A turn that is undone leaves nothing: a piece with no turn between it and the point is not turned at all.
+- Pieces are placed in the order of the script, once. Nothing holds them together afterwards, and nothing says whether
+  they go together: that is a rule of the project.
 
 ### A number of chance
 
