@@ -462,6 +462,7 @@ fn a_turn_that_is_turned_back_brings_several_back() {
                             at: Some(at),
                             turn,
                             was: Some(*was),
+                            ..Moved::default()
                         }),
                         meant: Arc::default(),
                     }
