@@ -2126,7 +2126,8 @@ end })";
     let project = project(&[("yard.kasset", script)]);
     let found = inspected(project.path(), &["yard.kasset"]);
     let parts = found["parts"].as_array().unwrap();
-    let quarter = json!([0.0, 0.707107, 0.0, 0.707107]);
+    let half = (0.5_f64.sqrt() * 1e6).round() / 1e6;
+    let quarter = json!([0.0, half, 0.0, half]);
     let none = json!([0.0, 0.0, 0.0, 1.0]);
     for (path, position, rotation, across) in [
         ("yard", json!([0.0, 0.0, 0.0]), &none, 1.0),
