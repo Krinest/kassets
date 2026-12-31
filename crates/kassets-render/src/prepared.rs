@@ -729,6 +729,21 @@ impl Prepared {
         Some(around)
     }
 
+    /// The same for some of its pieces, those of [`Self::bounds_of`].
+    pub fn bounds_apart_of(&self, pieces: &HashSet<PieceKey>, apart: f32) -> Option<Bounds> {
+        let Some(own) = &self.apart else {
+            return self.bounds_of(pieces);
+        };
+        let there = self.pieces.iter().zip(&own.ways);
+        let there = there.filter(|(piece, _)| pieces.contains(&piece.key));
+        let corners = there.flat_map(|(piece, way)| {
+            let corners = piece.corners;
+            corners.map(|corner| corner + way.gone(corner, own.foot) * apart)
+        });
+        let points = corners.map(|at| Bounds { min: at, max: at });
+        points.reduce(Bounds::and)
+    }
+
     /// One surface that no file holds, with a material without pictures.
     pub(crate) fn of_surface(
         surface: &Surface,

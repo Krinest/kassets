@@ -6,6 +6,7 @@ mod alone;
 mod back;
 mod behind;
 mod both_sides;
+mod breaking;
 mod checks;
 mod closing;
 mod column;

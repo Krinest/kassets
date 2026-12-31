@@ -83,11 +83,10 @@ impl Pose {
         }
     }
 
-    /// The box that is framed: what is alone, or the whole model.
+    /// The box that is framed: what is alone, or the whole model, in its pieces when they are apart.
     pub(super) fn framed_bounds(&self) -> Bounds {
-        self.alone
-            .as_ref()
-            .map_or(self.bounds, |alone| alone.bounds)
+        let alone = self.alone.as_ref().map(|alone| alone.bounds);
+        alone.or(self.spread.bounds).unwrap_or(self.bounds)
     }
 
     /// The camera and the eye level that are kept, whatever is seen alone.

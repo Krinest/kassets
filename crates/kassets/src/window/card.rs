@@ -192,13 +192,15 @@ impl Card {
         self.not_beside.as_ref() == Some(beside) || self.has_beside(beside)
     }
 
-    /// Says which model is wanted, and which guest: another one that is on its way is given up. So
-    /// is a guest as long as there is something to send for the model, which does not wait for it.
-    pub fn want(&self, id: Option<u64>, guest: Option<u64>) {
+    /// Says which model is wanted, which one is the same in its pieces, and which guest: another one that
+    /// is on its way is given up. So are the last two as long as there is something to send for the model,
+    /// which does not wait for them.
+    pub fn want(&self, id: Option<u64>, pieces: Option<u64>, guest: Option<u64>) {
         if let Some(sending) = &self.sending {
+            let is_there = id.is_none_or(|id| self.has(id));
             let is_wanted = match sending.is_guest {
-                true => Some(sending.id) == guest && id.is_none_or(|id| self.has(id)),
-                false => Some(sending.id) == id,
+                true => Some(sending.id) == guest && is_there,
+                false => Some(sending.id) == id || (Some(sending.id) == pieces && is_there),
             };
             sending.is_wanted.store(is_wanted, Ordering::Relaxed);
         }
@@ -341,8 +343,9 @@ impl Card {
         free(guest.into_iter().collect(), cx);
     }
 
-    /// Takes the models that are neither shown nor compared away, to make room for the guest.
-    pub fn make_room_for_guest(&mut self, shown: Option<u64>) -> Vec<Scene> {
+    /// Takes the models that are neither shown nor compared away, to make room for what comes beside the
+    /// one that is shown: the guest, or its pieces.
+    pub fn make_room_beside(&mut self, shown: Option<u64>) -> Vec<Scene> {
         let is_shown = |(id, _): &(u64, Scene)| Some(*id) == shown;
         let (kept, before) = mem::take(&mut self.scenes).into_iter().partition(is_shown);
         self.scenes = kept;

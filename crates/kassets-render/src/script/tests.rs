@@ -173,6 +173,7 @@ fn nothing_runs_without_a_list_of_the_trusted_projects() {
         who: Who::Looked,
         with: &With::default(),
         is_stopped: &|| false,
+        breaks: false,
     };
     let (path, mut sources) = (bench.path("a.kasset"), Sources::default());
     let read = Scripts::default().read(
@@ -314,6 +315,7 @@ fn a_small_picture_lets_the_model_that_is_looked_at_go_first() {
             who: Who::Small,
             with: &With::default(),
             is_stopped: &|| false,
+            breaks: false,
         };
         let read = scripts.read(&folder, &path, &limits, small, &mut sources, &go_on);
         read.is_none()

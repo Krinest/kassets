@@ -30,6 +30,8 @@ pub enum Section {
     Placed,
     /// The movements that the script declares.
     Animations,
+    /// What its parts break into.
+    Pieces,
     /// What paints it.
     Look,
     /// Those of `ka inspect`, for the whole model.
@@ -45,6 +47,7 @@ impl Section {
             Section::Settings => "settings",
             Section::Placed => "placed",
             Section::Animations => "animations",
+            Section::Pieces => "pieces",
             Section::Look => "look",
             Section::Numbers => "numbers",
             Section::MadeOf => "made-of",
@@ -55,6 +58,7 @@ impl Section {
         match self {
             Section::Settings | Section::Placed => "Settings",
             Section::Animations => "Animations",
+            Section::Pieces => "Pieces",
             Section::Look => "Look",
             Section::Numbers => "Numbers",
             Section::MadeOf => "Made of",

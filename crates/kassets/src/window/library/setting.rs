@@ -21,6 +21,7 @@ use super::Library;
 use super::again::Asked;
 use crate::window::card::Ready;
 use crate::window::pictures;
+use crate::window::view::BreakUp;
 
 /// What runs for nobody who looks waits so long before it tries again, and so many times.
 const PAUSE: Duration = Duration::from_millis(300);
@@ -280,6 +281,16 @@ impl Library {
             self.making.noting = None;
             self.loader.note(&read);
         }
+    }
+
+    /// The pieces of the model that is shown are asked for.
+    pub(super) fn break_up(&mut self, asked: &BreakUp, cx: &mut Context<Self>) {
+        let before = self.view.read(cx).shards();
+        let shards = self
+            .loader
+            .shatter(&asked.read, &asked.changes, before.as_ref());
+        self.view
+            .update(cx, |view, cx| view.breaks_into(shards, cx));
     }
 
     /// The script gives nothing with a value that is played: it stops, and the model is made again

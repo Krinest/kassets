@@ -536,6 +536,16 @@ impl Tree {
         parts.position(|part| part.own().any(|own| own == piece))
     }
 
+    /// The piece itself, or one of its part when no row has it: what is between two broken pieces may show a
+    /// material that the part has nowhere else.
+    pub fn known(&self, piece: PieceKey) -> PieceKey {
+        if self.at(piece).is_some() {
+            return piece;
+        }
+        let other = self.pieces(0).find(|other| other.part == piece.part);
+        other.unwrap_or(piece)
+    }
+
     /// The rows of the pieces that are inside a place. `places` are those of [`Self::places`].
     pub fn inside(&self, target: &Target, places: &HashMap<Target, usize>) -> Vec<usize> {
         let rows = match target {

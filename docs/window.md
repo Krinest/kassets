@@ -318,7 +318,7 @@ the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
 instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
-that becomes an icon; `Points`, just before it, has no button any more, and Shift P is left. In the narrowest
+that becomes an icon; `Points` and `Pieces`, just before it, have no button any more, and Shift P and Shift B are left. In the narrowest
 picture the sizes, the light and the middle have no button either: S, L, Shift I, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
@@ -572,6 +572,40 @@ the button that plays it again and again. The section is there only for a script
   until then its button waits, with the sign of what is on its way, and it is played as soon as it is noted.
 - **One that is refused says why**: its line is in the colour of what is wrong, with the whole sentence under it,
   and it has no button.
+
+### What a model breaks into
+
+**The [pieces](broken.md) that the parts of a script break into are under `Pieces`**, in the panel, for a script that
+[asks for some](scripts.md#what-a-part-is-made-of) in a project that [turns `destruction` on](kassets-toml.md#modules).
+They are drawn in place of the model: with its cracks, then away from each other, as far as the hand says.
+
+| | Mouse | Keys |
+|---|---|---|
+| See them, or the model again | `Pieces`, in the bar | Shift B |
+| Draw them apart, and back together | `Apart` | ← →, with the keyboard in the slider |
+| See what is inside, or tell each from its neighbours | `Show`: `Materials` or `Colours` | |
+| Choose a part of the list | Its line | |
+
+- **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
+  hand is off, the camera steps back if they left the picture, and comes near again with them unless it was moved
+  since. The points and the pivot, which are those of the model, are not over pieces that are apart.
+- **In colours, two pieces that touch are not alike**, and what is not broken is grey.
+- **For the whole model, the section says how many pieces there are**, then each thing that is broken once, with how many
+  times it is there, its pieces and their mean size. After them comes what cannot be broken, with why, then, folded, what
+  nothing asks to break. For a part it says its own, its matter and what it has inside, or why it is not broken.
+- **Nothing is broken before somebody asks to see it.** Which parts there are to break, and why some cannot be, is known
+  without it. The script then runs once more, away from the window, and the section says how far the breaking is. It
+  stops, between two shapes, once nobody waits for it: when they are let go of, a hand takes a setting, or another model
+  or tab is shown.
+- **A hand on a setting, a movement and a zone that is chosen are seen on the whole model.** The pieces come back once
+  the hand rests, as far as they were, and only the shapes that changed are broken again. A movement that is played
+  puts the model together first, and lets go of the pieces.
+- **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts.
+- **It is looked at, and never kept**: no trial, no dot on the tab, no history, nothing written. Nothing falls: what
+  a wall resists is known by the game alone. Another model, or another tab, lets go of it.
+- **Without a line for `destruction`** in `kassets.toml`, the section only has the lines to write, and a button that copies
+  them. With `false`, there is nothing at all.
+- [`ka render --broken`](cli.md#a-model-in-its-pieces) makes the same picture, and `ka inspect --pieces` counts the same.
 
 ### The script beside its model
 
@@ -974,8 +1008,8 @@ model that is shown, from a file or from a script, in the library and in a tab.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
 - **What is chosen is in sections, one under the other**: for the whole model `Settings`,
-  [`Animations`](#the-movements) when its script declares movements, `Look`, `Numbers` and `Made of`, the look
-  folded at first; for a part, its `Look`, after the [`Settings`](#the-occurrences-of-an-assembly) it was made with
+  [`Animations`](#the-movements) when its script declares movements, [`Pieces`](#what-a-model-breaks-into) when it
+  breaks, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces` and the [`Settings`](#the-occurrences-of-an-assembly) it was made with
   when it is an occurrence. They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each

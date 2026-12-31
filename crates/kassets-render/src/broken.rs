@@ -453,6 +453,7 @@ impl Scene {
         let asked = Breaking {
             apart: asked.apart.clamp(0.0, 1.0),
             colours: asked.colours.clamp(0.0, 1.0),
+            faint: asked.faint.clamp(0.0, 1.0),
         };
         if own.shown.replace(asked).apart == asked.apart {
             return;

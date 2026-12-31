@@ -172,8 +172,11 @@ impl ModelView {
         pieces.into_iter().chain(under).collect()
     }
 
-    /// Where the picture shows it: a movement may have moved it.
-    fn alone_bounds(&self) -> Option<kassets_core::model::Bounds> {
+    /// Where the picture shows it: a movement may have moved it, or its pieces are away from each other.
+    pub(super) fn alone_bounds(&self) -> Option<kassets_core::model::Bounds> {
+        if let Some((prepared, apart)) = self.pieces_framed() {
+            return prepared.bounds_apart_of(&self.alone_pieces(), apart);
+        }
         let shown = self.shown.as_ref()?;
         let moved =
             |part: usize| (self.card.as_ref()).and_then(|card| card.moved(shown.id(), part));

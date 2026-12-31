@@ -43,6 +43,11 @@ pub struct Break {
 }
 
 impl Break {
+    /// Two that have the same have the same pieces to the last bit, whatever they wear.
+    pub fn key(&self) -> [[u8; 32]; 2] {
+        [self.from, self.shape.looks_from()]
+    }
+
     /// Breaks it, which may take seconds.
     pub fn pieces(&self) -> Result<Broken, Refusal> {
         self.pieces_while(&|| true)

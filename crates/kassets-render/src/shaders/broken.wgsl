@@ -127,5 +127,5 @@ fn cracked(
 @fragment
 fn crack() -> @location(0) vec4<f32> {
     let share = clamp(1.0 - frame.apart / NO_CRACKS, 0.0, 1.0);
-    return vec4(0.012, 0.009, 0.007, CRACK * share);
+    return vec4(0.012, 0.009, 0.007, CRACK * share * (1.0 - frame.right.w));
 }

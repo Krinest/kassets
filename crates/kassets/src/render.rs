@@ -535,6 +535,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         request.breaking = Breaking {
             apart,
             colours: f32::from(u8::from(options.piece_colours)),
+            faint: 0.0,
         };
     }
     let is_inside = match options.light {

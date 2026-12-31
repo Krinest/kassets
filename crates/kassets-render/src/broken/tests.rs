@@ -140,7 +140,11 @@ fn in_front() -> Request {
 
 fn at(request: &Request, apart: f32, colours: f32) -> Request {
     Request {
-        breaking: Breaking { apart, colours },
+        breaking: Breaking {
+            apart,
+            colours,
+            faint: 0.0,
+        },
         ..*request
     }
 }

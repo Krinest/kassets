@@ -172,6 +172,8 @@ pub struct Scripted {
     pub lines: Arc<Lines>,
     /// The movements it declares, in its order: see [`Loader::note`](crate::Loader::note).
     pub motions: Vec<Motion>,
+    /// What its parts came from, and are made of: see [`Loader::shatter`](crate::Loader::shatter).
+    pub made_of: Arc<MadeOf>,
     pub took: Took,
 }
 
@@ -182,6 +184,8 @@ pub(crate) struct How<'a> {
     pub with: &'a With,
     /// Whether the user stopped it. It may be so before it runs.
     pub is_stopped: &'a dyn Fn() -> bool,
+    /// Whether what is broken of its parts is kept: see [`Asked::breaks`].
+    pub breaks: bool,
 }
 
 /// A model that was read.
@@ -192,8 +196,6 @@ pub(crate) struct Given {
     /// opened one.
     pub textures: Folder,
     pub script: Scripted,
-    /// What the parts of a script came from.
-    pub made_of: MadeOf,
     /// What the script says the model is.
     pub kind: Option<ModelKind>,
     /// Whether the script says that the model is of use alone.
@@ -311,7 +313,6 @@ impl Scripts {
                 reading,
                 textures: folder.clone(),
                 script: Scripted::default(),
-                made_of: MadeOf::default(),
                 kind: None,
                 standalone: false,
                 signs: Signs::new(),
@@ -326,6 +327,7 @@ impl Scripts {
         let asked = Asked {
             kept: how.with.kept.clone(),
             detail: how.with.detail,
+            breaks: how.breaks,
             ..Asked::default()
         };
         let (made, files) = self.run(&script, how.who, &asked, (how.is_stopped, go_on))?;
@@ -342,9 +344,9 @@ impl Scripts {
                 unmet: made.unmet,
                 lines: Arc::new(made.lines),
                 motions: made.motions,
+                made_of: Arc::new(made.made_of),
                 took: made.took,
             },
-            made_of: made.made_of,
             kind: made.kind,
             standalone: made.standalone,
             signs: made.signs,
@@ -361,6 +363,7 @@ impl Scripts {
             who: Who::Small,
             with,
             is_stopped: &|| false,
+            breaks: false,
         };
         let limits = Limits::default();
         loop {

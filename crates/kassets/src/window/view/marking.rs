@@ -233,12 +233,15 @@ impl ModelView {
 
     /// Says, before each image, how much of them is there.
     pub(super) fn settle_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // They are where the model has its parts, which its pieces leave.
+        let is_apart = self.breaking.is_apart(self.now);
         // Nothing is around what is compared, and a zone is chosen on the shape alone.
         let is_there = self.marking.is_on
             && self.shown.is_some()
+            && !is_apart
             && !self.comparing.is_on()
             && !self.choosing.is_open();
-        let on = self.parts.on();
+        let on = self.parts.on().filter(|_| !is_apart);
         let object = on.and_then(|row| self.parts.tree().object_of(row));
         let over = self.marking.at(window.mouse_position());
         let marking = &mut self.marking;

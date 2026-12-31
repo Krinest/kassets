@@ -1,0 +1,1174 @@
+//! What the parts of a script break into, in a project that turns `destruction` on: the pieces told apart
+//! in the picture, and drawn away from each other by hand. It is a way of looking, as what is seen alone:
+//! nothing of it is kept, and nothing falls. See `docs/broken.md`.
+//!
+//! The model that is shown does not change. Its pieces are another scene of it, made by the loader once
+//! they are asked for, and drawn in its place as long as something is seen of them.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
+
+use gpui_design_system::motion::{HOVER, Motion, PANEL};
+use gpui_design_system::{
+    Button, CutText, Icon, NumberChange, ProgressRing, Segmented, Slider, Toast, Tooltip, Type,
+    fade, hoverable, icon, palette, presence, toast,
+};
+use gpui_kit::{
+    AnyElement, ClipboardItem, Context, Div, EventEmitter, Hsla, InteractiveElement, IntoElement,
+    Keystroke, Modifiers, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled,
+    TestSupportExt, Transformation, Window, div, px, radians,
+};
+use kassets_core::changes::{Changes, Looks};
+use kassets_core::made_of::MadeOf;
+use kassets_core::matters::NotBroken;
+use kassets_core::project;
+use kassets_core::solids::grouped;
+use kassets_render::{Breaking as Asked, Error, InPieces, Loaded, Prepared, Shards, Told};
+
+use super::changing::control_line;
+use super::sections::{Drawn, Section};
+use super::{Model, ModelView, moment};
+use crate::output::shown;
+use crate::window::card::As;
+use crate::window::choice::How;
+use crate::window::said::sentence;
+
+/// At both ends of a line, as for the settings.
+const SIDE: f32 = 14.0;
+/// The height of a line of the list.
+const LINE: f32 = 26.0;
+/// The width of a name, beside what is said of it.
+const LABEL: f32 = 76.0;
+/// The lines of a list at most: the others are in the list of the parts.
+const MOST_LINES: usize = 40;
+/// Under this, the pieces are side by side for whoever looks.
+const TOGETHER: f32 = 0.001;
+
+/// What a project writes to see them.
+const TO_WRITE: &str = "[modules]\ndestruction = true\n";
+/// With Shift: alone, it shows the model as it was opened.
+const KEY: &str = "b";
+const WAYS: [(&str, &str); 2] = [("materials", "Materials"), ("colours", "Colours")];
+
+/// The pieces of a model are to be made, with what is changed on it.
+pub struct BreakUp {
+    pub read: Loaded,
+    pub changes: Changes,
+}
+
+impl EventEmitter<BreakUp> for ModelView {}
+
+/// The pieces that are asked for. Dropped, they are given up.
+struct Work(Shards);
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
+/// What the pieces are made from. The same ones are not asked for again.
+#[derive(Clone, Debug, PartialEq)]
+struct Wanted {
+    model: u64,
+    /// The parts to break, each with whether it is hidden, and whether what is changed on it keeps it
+    /// from being broken.
+    parts: Vec<(usize, bool, bool)>,
+}
+
+/// How many pieces a break gives, and their mean size, or why it gives none.
+type Count = Result<(usize, f64), SharedString>;
+
+/// What is known of the pieces so far.
+#[derive(Default)]
+struct Known {
+    parts: Arc<[Option<Result<usize, String>>]>,
+    /// Of each break.
+    counts: Vec<Option<Count>>,
+    end: Option<Result<Arc<Prepared>, SharedString>>,
+}
+
+impl Known {
+    fn of(told: Told) -> Self {
+        let count = |made: Option<Result<Arc<InPieces>, String>>| -> Option<Count> {
+            let count = made?.map(|it| (it.broken.pieces.len(), it.broken.mean_size()));
+            Some(count.map_err(SharedString::from))
+        };
+        Self {
+            parts: told.parts,
+            counts: told.breaks.into_iter().map(count).collect(),
+            end: told.end.map(|end| end.map_err(SharedString::from)),
+        }
+    }
+
+    fn made(&self) -> usize {
+        self.counts.iter().flatten().count()
+    }
+}
+
+/// What the changes say of the parts to break.
+struct Changed {
+    model: u64,
+    looks: Arc<Looks>,
+    /// See [`Wanted::parts`].
+    parts: Vec<(usize, bool, bool)>,
+    /// Those that have layers or zones, which are not drawn on their pieces.
+    bare: Vec<usize>,
+}
+
+/// A line of the list: parts that are said to be the same.
+#[derive(Clone)]
+struct Line {
+    /// The first of them, in the list of the parts.
+    row: Option<usize>,
+    name: SharedString,
+    times: usize,
+    said: Said,
+}
+
+#[derive(Clone, PartialEq)]
+enum Said {
+    /// None until it is known.
+    Count(Option<(usize, f64)>),
+    /// In a few words, then whole.
+    Why(SharedString, SharedString),
+    Only(SharedString),
+}
+
+#[derive(Default)]
+struct Lines {
+    /// What is broken, then what cannot be.
+    broken: Vec<Line>,
+    /// What nothing asks to break.
+    whole: Vec<Line>,
+}
+
+/// The model, and how many times more was known of its pieces, for the lines that were found.
+type LinesOf = (u64, usize);
+
+pub struct Breaking {
+    is_on: bool,
+    in_colours: bool,
+    /// How much of the look is there: the cracks, and a share of the next two.
+    look: Motion,
+    apart: Motion,
+    colours: Motion,
+    wanted: Option<Wanted>,
+    work: Option<Work>,
+    known: Known,
+    /// How many times more was known.
+    heard: usize,
+    /// The pieces that are on the card.
+    scene: Option<u64>,
+    /// Those that the card refused, and why.
+    refused: Option<(u64, SharedString)>,
+    changed: Option<Changed>,
+    lines: Option<(LinesOf, Rc<Lines>)>,
+    /// What nothing asks to break is listed.
+    has_whole: bool,
+}
+
+impl Default for Breaking {
+    fn default() -> Self {
+        Self {
+            is_on: false,
+            in_colours: false,
+            look: Motion::settled(0.0),
+            apart: Motion::settled(0.0),
+            colours: Motion::settled(0.0),
+            wanted: None,
+            work: None,
+            known: Known::default(),
+            heard: 0,
+            scene: None,
+            refused: None,
+            changed: None,
+            lines: None,
+            has_whole: false,
+        }
+    }
+}
+
+impl Breaking {
+    /// Nothing is looked at any more, nor made. What is seen of it goes away by itself.
+    pub fn turn_off(&mut self) {
+        self.is_on = false;
+        if self.is_making() {
+            self.give_up();
+        }
+    }
+
+    /// Another model is looked at: nothing is held of the pieces but what is still in the picture.
+    pub fn let_go(&mut self) {
+        self.is_on = false;
+        self.wanted = None;
+        self.work = None;
+    }
+
+    /// They are asked for, and not there yet.
+    fn is_making(&self) -> bool {
+        let work = self.work.as_ref();
+        work.is_some_and(|work| !work.0.is_stopped()) && self.known.end.is_none()
+    }
+
+    /// What is made of them is kept, for the next ones.
+    fn give_up(&mut self) {
+        if let Some(work) = &self.work {
+            work.0.stop();
+        }
+        self.wanted = None;
+    }
+
+    /// Whether the model is drawn in its pieces now, side by side or not.
+    pub fn is_seen(&self, now: Instant) -> bool {
+        self.scene.is_some() && (self.look.target() > 0.0 || self.look.value(now) > 0.0)
+    }
+
+    /// Whether the parts are not where the model has them.
+    pub fn is_apart(&self, now: Instant) -> bool {
+        self.is_seen(now) && self.asked(now).apart > TOGETHER
+    }
+
+    fn is_moving(&self, now: Instant) -> bool {
+        let mut all = [&self.look, &self.apart, &self.colours].into_iter();
+        all.any(|motion| motion.is_running(now))
+    }
+
+    /// What a picture asks of the pieces.
+    fn asked(&self, now: Instant) -> Asked {
+        let look = self.look.value(now);
+        Asked {
+            apart: self.apart.value(now) * look,
+            colours: self.colours.value(now) * look,
+            faint: 1.0 - look,
+        }
+    }
+}
+
+/// Whether something asks to break a part, and it can be: it is known before any is.
+fn is_to_break(made_of: &MadeOf, part: usize) -> bool {
+    let asks = made_of
+        .matter(part)
+        .is_some_and(|matter| matter.pieces.is_some());
+    asks && made_of.not_broken.get(part).copied().flatten().is_none()
+}
+
+fn in_words(why: NotBroken) -> SharedString {
+    match why {
+        NotBroken::Shapes(count) => format!("{count} shapes").into(),
+        NotBroken::Open => "open".into(),
+        NotBroken::File => "a file".into(),
+    }
+}
+
+/// Adds a part to the line that says the same of the same name, or gives it its own.
+fn count_in(lines: &mut Vec<Line>, line: Line) {
+    let same = lines
+        .iter_mut()
+        .find(|other| other.name == line.name && other.said == line.said);
+    match same {
+        Some(other) => other.times += 1,
+        None => lines.push(line),
+    }
+}
+
+impl ModelView {
+    /// What its script says of the parts of the model that is shown, when it asks for pieces.
+    fn made_to_break(&self) -> Option<&Loaded> {
+        let read = self.shown.as_ref()?.read.as_ref()?;
+        read.script.made_of.asks_for_destruction().then_some(read)
+    }
+
+    /// Whether the pieces of the model that is shown may be seen: its script asks for some, and its
+    /// project turns `destruction` on.
+    fn can_break(&self) -> bool {
+        self.made_to_break().is_some_and(|read| {
+            let modules = read.modules().as_ref();
+            modules.is_ok_and(|modules| modules.destruction == Some(true))
+        })
+    }
+
+    /// Whether it was the key that shows them.
+    pub(super) fn pieces_key(&mut self, pressed: &Keystroke, cx: &mut Context<Self>) -> bool {
+        let is_it = pressed.key == KEY && pressed.modifiers == Modifiers::shift();
+        if is_it {
+            self.turn_pieces(cx);
+        }
+        is_it
+    }
+
+    /// The key, and the button of the bar.
+    fn turn_pieces(&mut self, cx: &mut Context<Self>) {
+        let is_on = !self.breaking.is_on;
+        self.see_pieces(is_on, cx);
+    }
+
+    fn see_pieces(&mut self, is_on: bool, cx: &mut Context<Self>) {
+        if !self.can_break() || is_on == self.breaking.is_on {
+            return;
+        }
+        match is_on {
+            true => {
+                // The two write where the parts are.
+                self.stop_motion(cx);
+                self.stop_playing(cx);
+                self.breaking.is_on = true;
+            }
+            false => self.breaking.turn_off(),
+        }
+        self.frame_pieces(cx);
+        cx.notify();
+    }
+
+    /// The slider: a hand is followed at once, and what is typed is gone to.
+    fn draw_apart(&mut self, change: NumberChange, cx: &mut Context<Self>) {
+        let to = (change.value() / 100.0).clamp(0.0, 1.0) as f32;
+        let at = moment(cx);
+        self.see_pieces(true, cx);
+        match change {
+            NumberChange::Changing(_) => self.breaking.apart = Motion::settled(to),
+            NumberChange::Done(_) => {
+                self.breaking.apart.animate(to, PANEL, at.now, at.is_calm);
+                self.frame_pieces(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn colour_pieces(&mut self, in_colours: bool, cx: &mut Context<Self>) {
+        self.see_pieces(true, cx);
+        self.breaking.in_colours = in_colours;
+        let at = moment(cx);
+        let to = f32::from(u8::from(in_colours));
+        self.breaking.colours.animate(to, PANEL, at.now, at.is_calm);
+        cx.notify();
+    }
+
+    /// The pieces that the camera has to hold, and how far they go.
+    pub(super) fn pieces_framed(&self) -> Option<(&Arc<Prepared>, f32)> {
+        let prepared = self.prepared_pieces()?;
+        let is_there = self.breaking.is_on && self.breaking.scene == Some(prepared.id);
+        is_there.then(|| (prepared, self.breaking.apart.target()))
+    }
+
+    /// The camera holds the pieces where they go, and not where they are on their way.
+    fn frame_pieces(&mut self, cx: &mut Context<Self>) {
+        let framed = self.pieces_framed();
+        let whole = framed.and_then(|(prepared, apart)| prepared.bounds_apart(apart));
+        let alone = self.alone_bounds().filter(|_| self.lonely.is_on());
+        self.pose.spread(whole, alone, moment(cx));
+    }
+
+    /// The pieces of the very model that is shown, once they are made.
+    fn prepared_pieces(&self) -> Option<&Arc<Prepared>> {
+        let id = self.shown.as_ref()?.id();
+        let wanted = self.breaking.wanted.as_ref();
+        wanted.filter(|wanted| wanted.model == id)?;
+        self.breaking.known.end.as_ref()?.as_ref().ok()
+    }
+
+    /// The scene that is drawn: the model in its pieces as long as something is seen of them.
+    pub(super) fn scene_drawn(&self) -> Option<u64> {
+        let model = self.shown.as_ref()?.id();
+        let pieces = self
+            .breaking
+            .scene
+            .filter(|_| self.breaking.is_seen(self.now));
+        let is_there = |id: &u64| self.card.as_ref().is_some_and(|card| card.has(*id));
+        Some(pieces.filter(is_there).unwrap_or(model))
+    }
+
+    /// Whether this is the model that is shown, whole or in its pieces.
+    pub(super) fn is_shown_as(&self, id: u64) -> bool {
+        self.shown.as_ref().map(Model::id) == Some(id) || self.breaking.scene == Some(id)
+    }
+
+    /// The pieces that the card has to have.
+    pub(super) fn pieces_wanted(&self) -> Option<u64> {
+        let prepared = self.prepared_pieces().filter(|_| self.breaking.is_on)?;
+        let refused = self.breaking.refused.as_ref();
+        let is_refused = refused.is_some_and(|(id, _)| *id == prepared.id);
+        (!is_refused).then_some(prepared.id)
+    }
+
+    /// Sends them beside the model. Whether there was something to send.
+    pub(super) fn send_pieces(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.pieces_wanted() else {
+            return false;
+        };
+        let light = self.pose.light(moment(cx).now);
+        let (Some(prepared), Some(card)) = (self.prepared_pieces().cloned(), &mut self.card) else {
+            return false;
+        };
+        if card.has(id) {
+            return false;
+        }
+        card.send((prepared, As::Shown), light, None, Vec::new(), cx);
+        true
+    }
+
+    /// The card does not take them: what was seen before goes first, and they are tried again. Whether it
+    /// was about them.
+    pub(super) fn pieces_not_sent(
+        &mut self,
+        id: u64,
+        error: &Error,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(prepared) = self.prepared_pieces().filter(|it| it.id == id).cloned() else {
+            return false;
+        };
+        let light = self.pose.light(moment(cx).now);
+        if let Some(card) = &mut self.card
+            && matches!(error, Error::Memory(_))
+        {
+            let before = card.make_room_beside(self.shown.as_ref().map(Model::id));
+            if !before.is_empty() {
+                card.send((prepared, As::Shown), light, None, before, cx);
+                return true;
+            }
+        }
+        self.breaking.refused = Some((id, error.to_string().into()));
+        true
+    }
+
+    /// Another model takes the place of the one that is shown, or the same one with other settings: its
+    /// pieces go with it, and what is looked at stays for the same one.
+    pub(super) fn pieces_leave(&mut self, is_same: bool, cx: &mut Context<Self>) {
+        if let (Some(scene), Some(card)) = (self.breaking.scene.take(), &mut self.card) {
+            card.forget(scene, cx);
+        }
+        self.pose.gather(is_same);
+        if !is_same || !self.breaking.is_on {
+            self.breaking = Breaking::default();
+            return;
+        }
+        self.breaking.look = Motion::settled(0.0);
+        self.breaking.give_up();
+    }
+
+    /// The pieces that were asked for are on their way.
+    pub fn breaks_into(&mut self, shards: Shards, cx: &mut Context<Self>) {
+        self.breaking.work = Some(Work(shards));
+        // What is said of them stays until there is something newer to say.
+        self.breaking.known.end = None;
+        cx.notify();
+    }
+
+    /// Those that are there or on their way: what they have is not made again.
+    pub fn shards(&self) -> Option<Shards> {
+        let work = self.breaking.work.as_ref();
+        work.map(|work| work.0.clone())
+    }
+
+    /// Whether there is more to say of the pieces than at the last look.
+    pub(super) fn has_broken(&self) -> bool {
+        self.breaking.is_making()
+    }
+
+    /// At each image: what is asked for, what is there, and how much of it is seen.
+    pub(super) fn settle_pieces(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let at = moment(cx);
+        if self.breaking.is_on && !self.can_break() {
+            self.breaking.turn_off();
+            self.frame_pieces(cx);
+        }
+        let is_at_rest = self.breaking.is_on && self.is_at_rest();
+        if is_at_rest {
+            self.ask_for_pieces(cx);
+        } else if self.breaking.is_making() {
+            self.breaking.give_up();
+        }
+        self.look_at_parts();
+        self.hear_pieces();
+
+        let there = self.pieces_wanted().filter(|id| {
+            let card = self.card.as_ref();
+            card.is_some_and(|card| card.has(*id))
+        });
+        if there.is_some() && self.breaking.scene != there {
+            let before = self.breaking.scene.take();
+            if let (Some(before), Some(card)) = (before, &mut self.card) {
+                card.forget(before, cx);
+            }
+            self.breaking.scene = there;
+            self.frame_pieces(cx);
+        }
+        let is_there = there.is_some() && is_at_rest;
+        let look = f32::from(u8::from(is_there));
+        if self.breaking.look.target() != look {
+            let look_there = &mut self.breaking.look;
+            look_there.animate(look, PANEL, at.now, at.is_calm);
+        }
+        if self.breaking.is_moving(at.now) {
+            window.request_animation_frame();
+        } else if self.breaking.work.is_none() && self.breaking.scene.is_some() {
+            // They were let go of, and are not in the picture any more.
+            self.pieces_leave(false, cx);
+        }
+    }
+
+    /// Whether the model that is shown is the one that is wanted. A hand that gives it other shapes, a
+    /// movement and a zone that is chosen are seen on the whole model.
+    fn is_at_rest(&self) -> bool {
+        let is_held = self.is_setting_moved()
+            || self.moved_by().is_some()
+            || self.choosing.is_open()
+            || self.is_with_zones_soon();
+        let is_coming = self.waiting.is_some() || self.coming.is_some() || self.next.is_some();
+        let with = self.shown.as_ref().map(|shown| &shown.settings.with);
+        !is_held && !is_coming && with == Some(&self.with())
+    }
+
+    fn ask_for_pieces(&mut self, cx: &mut Context<Self>) {
+        self.look_at_parts();
+        let (Some(read), Some(changed)) = (self.made_to_break(), &self.breaking.changed) else {
+            return;
+        };
+        let wanted = Wanted {
+            model: changed.model,
+            parts: changed.parts.clone(),
+        };
+        if self.breaking.wanted.as_ref() == Some(&wanted) {
+            return;
+        }
+        let asked = BreakUp {
+            read: read.clone(),
+            changes: self.trials.seen().cloned().unwrap_or_default(),
+        };
+        // Those of before are not these.
+        self.breaking.give_up();
+        self.breaking.known.end = None;
+        self.breaking.wanted = Some(wanted);
+        cx.emit(asked);
+    }
+
+    /// What the changes say of the parts to break, once for the same changes.
+    fn look_at_parts(&mut self) {
+        if !self.can_break() {
+            return;
+        }
+        let (Some(shown), Some(read)) = (&self.shown, self.made_to_break()) else {
+            return;
+        };
+        let Some(looks) = self.trials.looks() else {
+            return;
+        };
+        let changed = self.breaking.changed.as_ref();
+        if changed.is_some_and(|it| it.model == shown.id() && Arc::ptr_eq(&it.looks, looks)) {
+            return;
+        }
+        let made_of = &read.script.made_of;
+        let tree = self.parts.tree();
+        // For each, whether what is changed keeps it whole, and whether it has layers.
+        let mut said: HashMap<usize, (bool, bool)> = HashMap::new();
+        for piece in tree.pieces(0) {
+            if is_to_break(made_of, piece.part) {
+                let look = looks.of(piece);
+                let (is_changed, has_more) = said.entry(piece.part).or_default();
+                *is_changed |= look.hidden || look.texture.is_some();
+                *has_more |= !look.layers.is_empty();
+            }
+        }
+        let rows = (0..).map_while(|row| Some((row, tree.get(row)?)));
+        for (row, zone) in rows.filter(|(_, part)| part.is_zone()) {
+            let is_seen = zone.piece.is_none_or(|piece| !looks.hides(piece.part));
+            let on = tree.object_of(row).filter(|_| is_seen);
+            if let Some((_, has_more)) = on.and_then(|on| said.get_mut(&on)) {
+                *has_more = true;
+            }
+        }
+        let mut parts: Vec<(usize, (bool, bool))> = said.into_iter().collect();
+        parts.sort_unstable();
+        let bare = parts.iter().filter(|(_, (_, has_more))| *has_more);
+        let bare = bare.map(|(part, _)| *part).collect();
+        let parts = parts.into_iter();
+        let parts = parts.map(|(part, (is_changed, _))| (part, looks.hides(part), is_changed));
+        self.breaking.changed = Some(Changed {
+            model: shown.id(),
+            looks: looks.clone(),
+            parts: parts.collect(),
+            bare,
+        });
+    }
+
+    /// Takes what is known of the pieces by now.
+    fn hear_pieces(&mut self) {
+        let breaking = &mut self.breaking;
+        let Some(work) = breaking.work.as_ref().filter(|_| breaking.wanted.is_some()) else {
+            return;
+        };
+        if breaking.known.end.is_some() || work.0.is_stopped() {
+            return;
+        }
+        let told = work.0.told();
+        // The script did not run yet: what was said before is still there.
+        if told.parts.is_empty() && told.end.is_none() {
+            return;
+        }
+        let made = told.breaks.iter().flatten().count();
+        let is_same =
+            made == breaking.known.made() && Arc::ptr_eq(&told.parts, &breaking.known.parts);
+        if !is_same || told.end.is_some() {
+            breaking.known = Known::of(told);
+            breaking.heard += 1;
+        }
+    }
+
+    /// What a picture of the scene that is drawn asks of its pieces, and whether they move.
+    pub(super) fn pieces_asked(&self) -> (Asked, bool) {
+        let breaking = &self.breaking;
+        (breaking.asked(self.now), breaking.is_moving(self.now))
+    }
+
+    /// `Pieces`, in the bar, for a model that may be broken.
+    pub(super) fn pieces_button(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let is_there = self.can_break();
+        let there = fade("pieces-there", is_there, HOVER, window, cx);
+        if there <= 0.0 {
+            return None;
+        }
+        let button = Button::choice("see-pieces", "Pieces", self.breaking.is_on)
+            .icon_only(true)
+            .leading(Icon::Lucide("puzzle"))
+            .tooltip("What it breaks into (Shift B)")
+            .disabled(!is_there)
+            .on_click(cx.listener(|view, _, _, cx| view.turn_pieces(cx)));
+        let button = div().flex_none().opacity(there).child(button);
+        Some(button.into_any_element())
+    }
+
+    /// `Pieces`, for the whole model or for the part that is chosen. None where nothing asks for it.
+    pub(super) fn pieces_section(
+        &mut self,
+        is_whole: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Drawn> {
+        let read = self.made_to_break()?.clone();
+        let (note, body) = match read.modules() {
+            Ok(modules) => match modules.destruction {
+                Some(true) if is_whole => self.all_pieces(window, cx),
+                Some(true) => self.pieces_of_part(&read, cx)?,
+                None if is_whole => (None, to_write(cx)),
+                Some(false) | None => return None,
+            },
+            Err(why) if is_whole => {
+                let why = format!("{}: {why}. No module is on", project::FILE);
+                (None, wrong("pieces-module", &why, cx))
+            }
+            Err(_) => return None,
+        };
+        let is_making = self.breaking.is_making();
+        let making = fade("pieces-making-there", is_making, HOVER, window, cx);
+        let ring = (making > 0.0).then(|| {
+            let ring = ProgressRing::unknown("pieces-making")
+                .size(px(14.0))
+                .label("The pieces are being made");
+            div().flex_none().opacity(making).child(ring)
+        });
+        Some(Drawn {
+            section: Section::Pieces,
+            label: note.clone().map(|note| format!("Pieces, {note}").into()),
+            note: note.map(|note| (note, 1.0)),
+            dot: 0.0,
+            beside: ring.map(IntoElement::into_any_element),
+            focus: self.sections.title(Section::Pieces, cx),
+            body: body.pb(px(8.0)).into_any_element(),
+        })
+    }
+
+    /// How far they are, and what tells them apart.
+    fn pieces_controls(&self, cx: &mut Context<Self>) -> Div {
+        let (view, told) = (cx.weak_entity(), cx.weak_entity());
+        let breaking = &self.breaking;
+        let apart = f64::from(breaking.apart.target() * 100.0).round();
+        let slider = Slider::new("pieces-apart", "Apart", apart, 0.0..=100.0)
+            .step(1.0)
+            .written(
+                |value| format!("{value:.0} %"),
+                |text| text.trim().trim_end_matches('%').trim().parse().ok(),
+            )
+            .on_change(move |change: NumberChange, _, cx| {
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| view.draw_apart(change, cx));
+            });
+        let shows = Segmented::new(
+            "pieces-show",
+            "Show",
+            WAYS,
+            usize::from(breaking.in_colours),
+        )
+        .on_choose(move |at, _, cx| {
+            let _ = told.update(cx, |view, cx| view.colour_pieces(at == 1, cx));
+        });
+        div()
+            .flex()
+            .flex_col()
+            .child(control_line("Apart", breaking.is_on, slider, cx))
+            .child(control_line("Show", breaking.is_on, shows, cx))
+    }
+
+    fn all_pieces(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Option<SharedString>, Div) {
+        let lines = self.piece_lines();
+        let breaking = &self.breaking;
+        let to_break = breaking.changed.as_ref().map_or(0, |it| it.parts.len());
+        let known = &breaking.known;
+        let note = match (known.parts.is_empty(), breaking.is_making()) {
+            (true, _) => match to_break {
+                0 => None,
+                1 => Some("1 part to break".to_owned()),
+                count => Some(format!("{} parts to break", grouped(count as u64))),
+            },
+            (false, true) => Some(format!("{} of {}", known.made(), known.counts.len())),
+            (false, false) => {
+                let own = known.parts.iter().flatten().flatten();
+                let counts = own.filter_map(|at| known.counts.get(*at)?.as_ref()?.as_ref().ok());
+                let all: usize = counts.map(|(count, _)| count).sum();
+                Some(format!("{} in all", grouped(all as u64)))
+            }
+        };
+        let wrong_ones = self.wrong_lines(cx);
+        let has_whole = self.breaking.has_whole;
+        let broken = self.lines_of("pieces", &lines.broken, cx);
+        let whole = self.lines_of("pieces-whole", &lines.whole, cx);
+        let fold = (!lines.whole.is_empty()).then(|| {
+            let count: usize = lines.whole.iter().map(|line| line.times).sum();
+            let turned = fade("pieces-whole-turned", has_whole, PANEL, window, cx);
+            let colors = palette(cx);
+            let chevron = icon(Icon::Lucide("chevron-right"))
+                .flex_none()
+                .size(px(12.0))
+                .text_color(colors.faint)
+                .with_transformation(Transformation::rotate(radians(
+                    std::f32::consts::FRAC_PI_2 * turned,
+                )));
+            let fold = div()
+                .id("pieces-whole-fold")
+                .role(Role::Button)
+                .aria_label(format!("Not to be broken, {count}"))
+                .aria_expanded(has_whole)
+                .tab_index(0)
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .h(px(LINE))
+                .px(px(SIDE))
+                .text_size(px(12.5))
+                .text_color(colors.mute)
+                .cursor_pointer()
+                .focus_visible(|line| line.bg(colors.hover))
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.breaking.has_whole = !view.breaking.has_whole;
+                    cx.notify();
+                }))
+                .child(chevron)
+                .child(div().flex_1().min_w_0().child("Not to be broken"))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.5))
+                        .child(count.to_string()),
+                );
+            hoverable(fold, move |line, hover| {
+                line.bg(colors.hover.opacity(hover))
+            })
+        });
+        let body = div()
+            .flex()
+            .flex_col()
+            .child(self.pieces_controls(cx))
+            .children(wrong_ones)
+            .child(broken)
+            .children(fold)
+            .child(presence("pieces-whole-there", has_whole, whole));
+        (note.map(SharedString::from), body)
+    }
+
+    /// Why nothing is seen of the pieces, and what they do not show.
+    fn wrong_lines(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        let breaking = &self.breaking;
+        let mut said = Vec::new();
+        if let Some(Err(why)) = &breaking.known.end {
+            said.push(wrong("pieces-wrong", why, cx));
+        } else if let Some((_, why)) = &breaking.refused {
+            said.push(wrong("pieces-wrong", why, cx));
+        }
+        let bare = breaking.changed.as_ref().map(|it| it.bare.as_slice());
+        let bare = bare.filter(|bare| !bare.is_empty() && breaking.is_on);
+        if let (Some(bare), Some(model)) = (bare, &self.shown) {
+            let paths = bare.iter().filter_map(|part| model.facts.parts.get(*part));
+            let paths: Vec<String> = paths.map(|part| format!("{:?}", part.path)).collect();
+            let what = format!(
+                "the layers and the zones of a part are not drawn on its pieces: {}",
+                paths.join(", ")
+            );
+            said.push(says("pieces-bare", &what, cx));
+        }
+        said
+    }
+
+    /// What is said of the parts, found again when there is more to say.
+    fn piece_lines(&mut self) -> Rc<Lines> {
+        let (Some(model), Some(read)) = (&self.shown, self.made_to_break()) else {
+            return Rc::default();
+        };
+        let known = &self.breaking.known;
+        let of = (model.id(), self.breaking.heard);
+        if let Some((_, lines)) = self.breaking.lines.as_ref().filter(|(it, _)| *it == of) {
+            return lines.clone();
+        }
+        let made_of = &read.script.made_of;
+        let tree = self.parts.tree();
+        let mut rows: HashMap<usize, usize> = HashMap::new();
+        for row in (0..).take_while(|row| tree.get(*row).is_some()) {
+            if let Some(part) = tree.object_of(row) {
+                rows.entry(part).or_insert(row);
+            }
+        }
+        let parts = &model.facts.parts;
+        let line = |part: usize, said: Said| Line {
+            row: rows.get(&part).copied(),
+            name: shown(&parts[part].name).into(),
+            times: 1,
+            said,
+        };
+        // Those of a model before may be other parts.
+        let is_of_these = known.parts.len() == parts.len();
+        let mut lines = Lines::default();
+        let mut cannot = Vec::new();
+        // The line of each break.
+        let mut of_breaks: HashMap<usize, usize> = HashMap::new();
+        for (part, facts) in parts.iter().enumerate() {
+            if let Some(why) = made_of.not_broken.get(part).copied().flatten() {
+                let said = Said::Why(in_words(why), sentence(&why.to_string()).into());
+                count_in(&mut cannot, line(part, said));
+                continue;
+            }
+            if facts.triangles == 0 {
+                continue;
+            }
+            let matter = made_of.matter(part);
+            if matter.is_none_or(|matter| matter.pieces.is_none()) {
+                let said = match matter {
+                    Some(matter) => format!("{}, a name", shown(&matter.name)),
+                    None => "no matter".to_owned(),
+                };
+                count_in(&mut lines.whole, line(part, Said::Only(said.into())));
+                continue;
+            }
+            let own = known.parts.get(part).filter(|_| is_of_these);
+            match own.and_then(Option::as_ref) {
+                None => {}
+                Some(Err(why)) => {
+                    let said = Said::Why("changed".into(), sentence(why).into());
+                    count_in(&mut cannot, line(part, said));
+                }
+                Some(Ok(at)) => {
+                    let count = match known.counts.get(*at).and_then(Option::as_ref) {
+                        Some(Err(why)) => {
+                            let said = Said::Why("refused".into(), sentence(why).into());
+                            count_in(&mut cannot, line(part, said));
+                            continue;
+                        }
+                        Some(Ok(count)) => Some(*count),
+                        None => None,
+                    };
+                    match of_breaks.get(at) {
+                        Some(place) => lines.broken[*place].times += 1,
+                        None => {
+                            of_breaks.insert(*at, lines.broken.len());
+                            lines.broken.push(line(part, Said::Count(count)));
+                        }
+                    }
+                }
+            }
+        }
+        lines.broken.extend(cannot);
+        let lines = Rc::new(lines);
+        self.breaking.lines = Some((of, lines.clone()));
+        lines
+    }
+
+    fn lines_of(&self, key: &'static str, lines: &[Line], cx: &mut Context<Self>) -> Div {
+        let rest = lines.len().saturating_sub(MOST_LINES);
+        let rest = (rest > 0).then(|| {
+            let rest = format!("And {} more", grouped(rest as u64));
+            div()
+                .px(px(SIDE))
+                .text_size(px(11.5))
+                .text_color(palette(cx).faint)
+                .child(rest)
+        });
+        let there = lines.iter().take(MOST_LINES).enumerate();
+        let there: Vec<AnyElement> = there
+            .map(|(at, line)| self.line_of(key, at, line, cx))
+            .collect();
+        div().flex().flex_col().children(there).children(rest)
+    }
+
+    fn line_of(
+        &self,
+        key: &'static str,
+        at: usize,
+        line: &Line,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let colors = palette(cx);
+        let number = |text: String| {
+            let text = div().flex_none().mono(11.5).child(text);
+            text.text_color(colors.mute).into_any_element()
+        };
+        let words = |text: SharedString, ink: Hsla| {
+            let text = div().flex_none().text_size(px(11.5)).child(text);
+            text.text_color(ink).into_any_element()
+        };
+        let (label, whole, said) = match &line.said {
+            Said::Count(None) => (String::new(), None, Vec::new()),
+            Said::Count(Some((count, mean))) => {
+                let (count, mean) = (grouped(*count as u64), format!("{mean:.2} m"));
+                let label = format!("{count} pieces, {mean} on average");
+                (label, None, vec![number(count), number(mean)])
+            }
+            Said::Why(short, whole) => {
+                let said = vec![words(short.clone(), colors.wait)];
+                (whole.to_string(), Some(whole.clone()), said)
+            }
+            Said::Only(text) => (
+                text.to_string(),
+                None,
+                vec![words(text.clone(), colors.faint)],
+            ),
+        };
+        let times = (line.times > 1).then(|| format!("×{}", line.times));
+        let name = line.name.clone();
+        let all = [Some(name.to_string()), times.clone(), Some(label)];
+        let all: Vec<String> = all
+            .into_iter()
+            .flatten()
+            .filter(|it| !it.is_empty())
+            .collect();
+        let row = line.row;
+        let id = SharedString::from(format!("{key}-{at}"));
+        let own = div()
+            .id(id.clone())
+            .role(Role::Button)
+            .aria_label(all.join(", "))
+            .tab_index(0)
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(LINE))
+            .px(px(SIDE))
+            .text_size(px(12.5))
+            .text_color(colors.text)
+            .cursor_pointer()
+            .focus_visible(|line| line.bg(colors.hover))
+            .on_click(cx.listener(move |view, _, _, cx| {
+                if let Some(row) = row {
+                    view.choose_part(row, How::Alone, cx);
+                }
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(CutText::new(SharedString::from(format!("{id}-name")), name)),
+            )
+            .children(times.map(|times| words(times.into(), colors.faint)))
+            .children(said);
+        let own = match whole {
+            Some(whole) => own.tooltip(move |_, cx| Tooltip::view(whole.clone(), cx)),
+            None => own,
+        };
+        let own = hoverable(own, move |line, hover| line.bg(colors.hover.opacity(hover)));
+        own.into_any_element()
+    }
+
+    /// Those of the part that is chosen. None for several, for a zone, and for one that only holds others.
+    fn pieces_of_part(
+        &self,
+        read: &Loaded,
+        cx: &mut Context<Self>,
+    ) -> Option<(Option<SharedString>, Div)> {
+        let [row] = self.parts.chosen() else {
+            return None;
+        };
+        let tree = self.parts.tree();
+        let part = tree
+            .object_of(*row)
+            .filter(|_| tree.get(*row).is_some_and(|part| !part.is_zone()))?;
+        let made_of = &read.script.made_of;
+        let known = &self.breaking.known;
+        let facts = &self.shown.as_ref()?.facts.parts;
+        let is_of_these = known.parts.len() == facts.len();
+        let own = known.parts.get(part).filter(|_| is_of_these);
+        let own = own.and_then(Option::as_ref);
+        let count = match own {
+            Some(Ok(at)) => known.counts.get(*at).and_then(Option::as_ref),
+            _ => None,
+        };
+        let before = made_of.not_broken.get(part).copied().flatten();
+        let why = match (before, own, count) {
+            (Some(why), ..) => Some(why.to_string()),
+            (None, Some(Err(why)), _) => Some(why.clone()),
+            (None, _, Some(Err(why))) => Some(why.to_string()),
+            _ => None,
+        };
+        if let Some(why) = why {
+            return Some((
+                Some("Cannot be broken".into()),
+                div().child(says("pieces-why", &why, cx)),
+            ));
+        }
+        if facts.get(part)?.triangles == 0 {
+            return None;
+        }
+        let Some(matter) = made_of.matter(part) else {
+            return Some((Some("No matter".into()), div()));
+        };
+        let name = shown(&matter.name);
+        let Some(size) = matter.pieces else {
+            let said = pair("pieces-matter", "Matter", name, cx);
+            return Some((Some("Not to be broken".into()), div().child(said)));
+        };
+        let note = count
+            .and_then(|count| count.as_ref().ok())
+            .map(|(count, mean)| {
+                let count = grouped(*count as u64);
+                SharedString::from(format!("{count}, {mean:.2} m on average"))
+            });
+        let inside = match &matter.inside {
+            Some(inside) => shown(inside),
+            None => "As outside".to_owned(),
+        };
+        let asked = format!("{name}, pieces = {size}");
+        let body = div()
+            .flex()
+            .flex_col()
+            .child(self.pieces_controls(cx))
+            .children(self.wrong_lines(cx))
+            .child(pair("pieces-matter", "Matter", asked, cx))
+            .child(pair("pieces-inside", "Inside", inside, cx));
+        Some((note, body))
+    }
+
+    /// How the pieces were in the last picture. None for a model that was whole in it.
+    #[cfg(test)]
+    pub fn pieces_drawn(&self) -> Option<Asked> {
+        let is_whole = self.scene_drawn() == self.shown.as_ref().map(Model::id);
+        (!is_whole).then(|| self.breaking.asked(self.now))
+    }
+}
+
+/// A sentence of the section.
+fn says(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
+    let said = SharedString::from(sentence(what));
+    let said = div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label(said.clone())
+        .px(px(SIDE))
+        .py(px(4.0))
+        .text_size(px(12.0))
+        .line_height(px(17.0))
+        .text_color(palette(cx).mute)
+        .child(said)
+        .test_support();
+    div().child(said)
+}
+
+/// The same, for what is wrong.
+fn wrong(id: &'static str, what: &str, cx: &mut Context<ModelView>) -> Div {
+    let said = SharedString::from(sentence(what));
+    let said = div()
+        .id(id)
+        .role(Role::Status)
+        .aria_label(said.clone())
+        .px(px(SIDE))
+        .py(px(4.0))
+        .text_size(px(12.0))
+        .line_height(px(17.0))
+        .text_color(palette(cx).wait)
+        .child(said)
+        .test_support();
+    div().child(said)
+}
+
+/// A name, and what it is.
+fn pair(id: &'static str, name: &'static str, said: String, cx: &mut Context<ModelView>) -> Div {
+    let colors = palette(cx);
+    let line = div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label(format!("{name}: {said}"))
+        .flex()
+        .items_center()
+        .h(px(22.0))
+        .px(px(SIDE))
+        .text_size(px(12.0))
+        .child(
+            div()
+                .flex_none()
+                .w(px(LABEL))
+                .text_color(colors.mute)
+                .child(name),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(colors.text)
+                .child(CutText::new(SharedString::from(format!("{id}-said")), said)),
+        )
+        .test_support();
+    div().child(line)
+}
+
+/// For a project that does not say whether its models break: the lines that turn it on.
+fn to_write(cx: &mut Context<ModelView>) -> Div {
+    let colors = palette(cx);
+    let copy = Button::icon("pieces-copy", Icon::Lucide("clipboard"), "Copy the lines").on_click(
+        cx.listener(|_, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(TO_WRITE.to_owned()));
+            toast(Toast::success("Lines copied").keyed("copied"), cx);
+        }),
+    );
+    let lines = TO_WRITE.lines().map(|line| div().child(line));
+    let lines = div()
+        .flex()
+        .items_center()
+        .mx(px(SIDE))
+        .my(px(4.0))
+        .pl(px(9.0))
+        .pr(px(3.0))
+        .py(px(3.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(colors.line)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .mono(11.5)
+                .line_height(px(LINE - 6.0))
+                .text_color(colors.text)
+                .children(lines),
+        )
+        .child(copy);
+    let what = "This project does not say whether its models break";
+    div()
+        .child(says("pieces-unsaid", what, cx))
+        .child(lines)
+        .child(says("pieces-where", &format!("In {}", project::FILE), cx))
+}
