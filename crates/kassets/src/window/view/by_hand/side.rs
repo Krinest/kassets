@@ -316,7 +316,7 @@ impl ModelView {
         };
         let gone = there
             .iter()
-            .filter(|piece| piece.does == Does::TakesAway)
+            .filter(|piece| matches!(piece.does, Does::TakesAway { .. }))
             .take(MOST_LINES)
             .enumerate();
         let gone = gone.map(|(rank, piece)| {

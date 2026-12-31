@@ -193,7 +193,7 @@ impl OfMoves {
         let has_at = |piece: &&Piece| match &piece.does {
             Does::Moves(moved) => moved.at.is_some(),
             Does::Adds(added) => added.at.is_some(),
-            Does::TakesAway => false,
+            Does::TakesAway { .. } => false,
         };
         let fixed = pieces.iter().filter(has_at);
         let fixed = fixed.filter_map(|piece| Some(placer.at(&piece.key, &[])?.0));
@@ -330,7 +330,7 @@ fn judged(
         let part = placer.at(&piece.key, pieces).map(|it| it.0);
         let before = part.and_then(|part| placer.before(part));
         match &piece.does {
-            Does::TakesAway => false,
+            Does::TakesAway { .. } => false,
             Does::Moves(_) => before.is_some_and(|it| !it.is_added),
             Does::Adds(_) => before.is_some_and(|it| it.is_added),
         }
@@ -431,8 +431,8 @@ impl ModelView {
     /// placed. Never while a movement is played.
     fn is_awaiting_moves(&self) -> bool {
         let there = self.by_hand.there.as_ref();
-        let has_pieces =
-            there.is_some_and(|there| there.iter().any(|it| it.does != Does::TakesAway));
+        let is_there = |piece: &Piece| !matches!(piece.does, Does::TakesAway { .. });
+        let has_pieces = there.is_some_and(|there| there.iter().any(is_there));
         let shown = self.shown.as_ref().filter(|_| has_pieces);
         let shown = shown.and_then(|shown| Some((shown.read_id(), shown.read.as_ref()?)));
         let Some((id, read)) = shown.filter(|_| self.is_placing() && self.moved_by().is_none())

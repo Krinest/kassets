@@ -27,11 +27,14 @@ pub enum Gesture {
     Moves {
         at: Option<[f64; 3]>,
         turn: Option<f64>,
-        /// Where the script puts it. Only with `at`, and for a piece of the script.
+        /// Where the script puts it. Only for a piece of the script.
         was: Option<[f64; 3]>,
     },
     /// A piece of the script is not there any more.
-    TakesAway,
+    TakesAway {
+        /// Where the script puts it.
+        was: Option<[f64; 3]>,
+    },
     /// One more, of the model at this path from the folder of the script.
     Adds {
         model: String,
@@ -46,6 +49,9 @@ pub enum Gesture {
     Means(String),
     /// It is not right any more that it meets this: the word leaves [`meant`](super::Piece::meant).
     TakesBack(String),
+    /// A gesture brought it back where its script puts it, and as turned: its table goes, unless it says
+    /// something else than a place. That stays, in a table that moves nothing.
+    Returns,
     /// Nothing is said of it any more: a piece of the script is where it puts it, and one that a hand
     /// put down is gone.
     Leaves,
@@ -109,10 +115,13 @@ fn write(
 ) -> bool {
     let is_it = |table: &Table| is_of(table, key);
     match (gesture, table_of(tables, key)) {
-        (Gesture::Leaves | Gesture::TakesBack(_), None) => return false,
+        (Gesture::Leaves | Gesture::Returns | Gesture::TakesBack(_), None) => return false,
         (Gesture::Means(word), Some(at)) => return means(&mut tables[at], word),
         (Gesture::TakesBack(word), Some(at)) => return takes_back(&mut tables[at], word),
-        (Gesture::Leaves, Some(_)) => {
+        (Gesture::Returns, Some(at)) if says_more(&tables[at]) => {
+            change(&mut tables[at], gesture);
+        }
+        (Gesture::Leaves | Gesture::Returns, Some(_)) => {
             // All of them: another one would be read in its place.
             while let Some(at) = tables.iter().position(is_it) {
                 take_away(document, tables, at);
@@ -153,6 +162,20 @@ fn table_of(tables: &[Table], key: &str) -> Option<usize> {
     found.or_else(|| tables.iter().position(|table| is_of(table, key)))
 }
 
+/// Whether a table says something else than a place: any other key, or a comment on it.
+fn says_more(table: &Table) -> bool {
+    let is_place = |name: &str| [KEY, AT, TURN, WAS, GONE].contains(&name);
+    let has_more = table.iter().any(|(name, _)| !is_place(name));
+    let key = table.get(KEY).and_then(Item::as_value);
+    let beside = [
+        table.decor().suffix(),
+        key.and_then(|key| key.decor().suffix()),
+    ];
+    has_more
+        || !parted(&above(table)).1.trim().is_empty()
+        || beside.into_iter().any(|it| said(it).contains('#'))
+}
+
 /// What a text has in the place of the paths that a piece may meet and that is none, as it is written:
 /// [`Gesture::Means`] takes it out.
 pub fn not_words(text: &str, key: &str) -> Vec<String> {
@@ -190,11 +213,25 @@ fn change(table: &mut Table, gesture: &Gesture) {
             put(table, MODEL, Some(on_one_line(model)));
             (Some(*at), *turn)
         }
-        Gesture::TakesAway => {
-            for name in [AT, TURN, WAS] {
+        Gesture::TakesAway { was } => {
+            for name in [AT, TURN] {
                 table.remove(name);
             }
             put(table, GONE, Some(true.into()));
+            if was.is_none() {
+                table.remove(WAS);
+            }
+            put_place(table, WAS, *was);
+            return;
+        }
+        Gesture::Returns => {
+            for name in [GONE, AT, WAS] {
+                table.remove(name);
+            }
+            // A table that says no place at all is not read.
+            if number(table.get(TURN).and_then(Item::as_value)) != Some(0.0) {
+                put(table, TURN, Some(written_number(0.0)));
+            }
             return;
         }
         Gesture::Means(word) => {
@@ -736,7 +773,7 @@ turn = 1.50e1
         let first = "[[placed]]\nkey = \"yard/crate_1\"\ngone = true\n";
         let between = first.replace("crate_1", "crate_5");
         let last = first.replace("crate_1", "crate_9");
-        let gone = |key: &str| done(TEXT, key, &Gesture::TakesAway);
+        let gone = |key: &str| done(TEXT, key, &Gesture::TakesAway { was: None });
         let expected = TEXT.replace("# Against", &format!("{first}\n# Against"));
         assert_eq!(gone("yard/crate_1"), expected);
         let seventh = "[[placed]]\nkey = \"yard/crate_7\"";
@@ -747,7 +784,8 @@ turn = 1.50e1
         // Whatever was added first.
         let keys = ["yard/crate_1", "yard/crate_5", "yard/crate_9"];
         let all = |keys: &[&str]| {
-            let add = |text: String, key: &&str| done(&text, key, &Gesture::TakesAway);
+            let add =
+                |text: String, key: &&str| done(&text, key, &Gesture::TakesAway { was: None });
             keys.iter().fold(TEXT.to_owned(), add)
         };
         assert_eq!(all(&keys), all(&[keys[2], keys[0], keys[1]]));
@@ -758,6 +796,59 @@ turn = 1.50e1
     }
 
     #[test]
+    fn a_piece_that_comes_back_home_keeps_what_else_its_table_says() {
+        let place = "at = [1.5, 0, 0]\nturn = 15\nwas = [1, 0, 0]\n";
+        let text = |table: &str| format!("version = 1\n\n{table}");
+        let returns = |table: &str| done(&text(table), "yard/a", &Gesture::Returns);
+        // What Kassets wrote alone goes, with its table.
+        let bare = "[[placed]]\nkey = \"yard/a\"\n";
+        for does in [place, "gone = true\n", "turn = 5\nwas = [1, 0, 0]\n"] {
+            assert_eq!(returns(&format!("{bare}{does}")), "version = 1\n", "{does}");
+        }
+        // What a person wrote stays, whatever it is: a word that is not known here too.
+        for (above, key, more) in [
+            ("", "", "meant = [\"yard/slab\"]\n"),
+            ("", "", "onto = \"yard/fence\"\n"),
+            ("# Sunk on purpose, ask before moving.\n", "", ""),
+            ("", " # the red one", ""),
+        ] {
+            let table = |does: &str| {
+                format!("{above}[[placed]]\nkey = \"yard/a\"{key}\nturn = {does}{more}")
+            };
+            let left = text(&table("0\n"));
+            let moved = table("15\nat = [1.5, 0, 0]\nwas = [1, 0, 0]\n");
+            assert_eq!(returns(&moved), left, "{moved}");
+            assert_eq!(returns(&table("0\n")), left);
+            // Only a person asks for all of it to go.
+            let gone = done(&left, "yard/a", &Gesture::Leaves);
+            assert!(!gone.contains("yard/a"), "{gone}");
+        }
+        // One without a table has nothing to lose.
+        assert_eq!(done(TEXT, "yard/crate_5", &Gesture::Returns), TEXT);
+    }
+
+    #[test]
+    fn a_table_says_where_its_script_had_the_piece() {
+        let was = Some([-1.5, 0.0, 1.2]);
+        let away = done("", "yard/a", &Gesture::TakesAway { was });
+        let table = "version = 1\n\n[[placed]]\nkey = \"yard/a\"\n";
+        assert_eq!(away, format!("{table}gone = true\nwas = [-1.5, 0, 1.2]\n"));
+        // The same again says where it is since.
+        let was = Some([2.0, 0.0, 1.2]);
+        let again = done(&away, "yard/a", &Gesture::TakesAway { was });
+        assert_eq!(again, away.replace("[-1.5,", "[2,"));
+        assert_eq!(done(&again, "yard/a", &Gesture::TakesAway { was }), again);
+        let turned = Gesture::Moves {
+            at: None,
+            turn: Some(15.0),
+            was,
+        };
+        let text = done("", "yard/a", &turned);
+        assert_eq!(text, format!("{table}turn = 15\nwas = [2, 0, 1.2]\n"));
+        assert!(super::super::read(&text).unwrap().wrong.is_empty());
+    }
+
+    #[test]
     fn several_gestures_are_written_as_one_after_the_other() {
         let turned = Gesture::Moves {
             at: None,
@@ -765,7 +856,7 @@ turn = 1.50e1
             was: None,
         };
         let all = [
-            ("yard/crate_9", Gesture::TakesAway),
+            ("yard/crate_9", Gesture::TakesAway { was: None }),
             ("yard/crate_2", moves([2.0, 0.05, 0.3])),
             ("yard/crate_9", Gesture::Leaves),
             ("yard/crate_7", Gesture::Leaves),
@@ -817,7 +908,7 @@ turn = 1.50e1
         let read = super::super::read(&text).unwrap();
         assert_eq!((read.pieces.len(), read.wrong), (1, vec![]));
         // Then it is taken away, and comes back.
-        let away = done(&text, "yard/crate_7", &Gesture::TakesAway);
+        let away = done(&text, "yard/crate_7", &Gesture::TakesAway { was: None });
         let table = "version = 1\n\n[[placed]]\nkey = \"yard/crate_7\"\n";
         assert_eq!(away, format!("{table}gone = true\n"));
         assert_eq!(done(&away, "yard/crate_7", &gesture), expected);
@@ -854,7 +945,7 @@ turn = 1.50e1
                 "version = 1\n\n# The yard.\n\n",
             ),
         ] {
-            let away = done(text, "yard/a", &Gesture::TakesAway);
+            let away = done(text, "yard/a", &Gesture::TakesAway { was: None });
             assert_eq!(away, format!("{above}{first}"), "{text}");
             // They are of the text, and not of its first table: they stay when it goes.
             assert_eq!(done(&away, "yard/a", &Gesture::Leaves), above, "{text}");

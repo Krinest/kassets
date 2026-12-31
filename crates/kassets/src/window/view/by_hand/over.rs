@@ -153,13 +153,21 @@ impl Around {
             let puts = placer.put(&chosen.there).ok()?;
             let parts: Vec<usize> = chosen.pieces.iter().map(|(part, _)| *part).collect();
             let bounds = bounds_of(model, &puts, &parts)?;
-            let size = bounds.size();
-            let middle = ((bounds.min + bounds.max) / 2.0).with_y(bounds.min.y);
-            let moved = puts.moved.iter().find(|put| put.part == *part);
-            let world = moved.map_or(model.parts.get(*part)?.world, |put| put.world);
+            let pivot = |part: usize| {
+                let moved = puts.moved.iter().find(|put| put.part == part);
+                let world = moved.map_or(model.parts.get(part)?.world, |put| put.world);
+                Some(world.w_axis.truncate())
+            };
+            // What they turn around, as `Load::turned` has it, on the foot of them all.
+            let pivots = parts.iter().map(|part| pivot(*part));
+            let pivots: Vec<Vec3> = pivots.collect::<Option<_>>()?;
+            let middle = pivots.iter().sum::<Vec3>() / pivots.len() as f32;
+            let middle = middle.with_y(bounds.min.y);
             let (_, turn) = stood(placer, &chosen.there, key)?;
-            let wide = Vec2::new(size.x, size.z).length() / 2.0;
-            (wide, middle - world.w_axis.truncate(), turn)
+            // As far as the farthest corner of the box around them.
+            let far = (middle - bounds.min).max(bounds.max - middle);
+            let wide = Vec2::new(far.x, far.z).length();
+            (wide, middle - pivots[0], turn)
         };
         Some(Self {
             wide: wide + (wide * WIDER).clamp(LEAST, MOST),

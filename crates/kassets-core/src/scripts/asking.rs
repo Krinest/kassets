@@ -2,9 +2,12 @@
 //! written in its text. Only the text is read: a run says whether the line does what it is there for.
 
 use std::ffi::OsStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::{Words, depth_after, quoted, words_of};
+use super::{MOST_BYTES, Words, depth_after, is_script, quoted, words_of};
+use crate::by_hand::{ENDING, is_by_hand};
+use crate::report::{Finding, FindingKind};
+use crate::{Folder, project};
 
 /// How the line begins.
 const PLACED: &str = "placed";
@@ -73,12 +76,53 @@ pub fn asking(text: &str, places: &str) -> Option<String> {
 
 /// Whether a script has a plain text that leads to a file of this name. What a comment says is none.
 pub fn names(text: &str, file: &str) -> bool {
-    let mut plain = Words(text.as_bytes()).filter_map(quoted);
+    let mut plain = plain_texts(text);
     plain.any(|written| Path::new(written).file_name() == Some(OsStr::new(file)))
+}
+
+fn plain_texts(text: &str) -> impl Iterator<Item = &str> {
+    Words(text.as_bytes()).filter_map(quoted)
+}
+
+/// Says that the places of a script that asks for none are beside it, under its name, with the line to write: Git
+/// may have brought back the script without them. None when they are not there, or when a script of the project
+/// has a plain text that leads to them. No script runs for it. `script` may be a link.
+pub fn not_asked(folder: &Folder, script: &Path) -> Option<Finding> {
+    let script = folder.locate(script).ok()?;
+    let own = script.with_extension(&ENDING[1..]);
+    let real = folder.locate(&own).ok()?;
+    // The project may be above the folder that is opened.
+    let project = project::open(folder).ok()?;
+    let is_asked_by = |file: &PathBuf| {
+        let text = project.read(file, MOST_BYTES).ok();
+        let text = text.and_then(|bytes| String::from_utf8(bytes).ok());
+        let from = file.parent();
+        text.zip(from).is_some_and(|(text, from)| {
+            let mut places = plain_texts(&text).filter(|it| is_by_hand(Path::new(it)));
+            places.any(|written| project.find(from, written).is_ok_and(|it| it == real))
+        })
+    };
+    let files = project.models_and_scripts().files;
+    let mut scripts = files.iter().filter(|file| is_script(file));
+    if scripts.any(is_asked_by) {
+        return None;
+    }
+    let name = |path: &Path| {
+        let name = path.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    };
+    let (places, script) = (name(&own), name(&script));
+    let line = format!("placed = {:?}", ["./", places.as_str()].concat());
+    let what = format!(
+        "{places} is beside it, and {script} does not ask for it: write {line} in its ka.model"
+    );
+    Some(Finding::new(FindingKind::NotPlaced, "", what))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     const PLACES: &str = "./yard.placed.toml";
@@ -126,6 +170,41 @@ mod tests {
         ] {
             assert!(!is_named(text), "{text}");
         }
+    }
+
+    #[test]
+    fn a_file_of_places_that_no_script_asks_for_is_said() {
+        let home = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let file = home.path().join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        let plain = "return ka.model({ version = 1, make = f })";
+        write("yard.kasset", plain);
+        let folder = Folder::open(home.path()).unwrap();
+        let said = || {
+            let found = not_asked(&folder, &home.path().join("yard.kasset"));
+            found.map(|it| (it.kind, it.place, it.what))
+        };
+        assert_eq!(said(), None);
+        write("yard.placed.toml", "version = 1\n");
+        let what = "yard.placed.toml is beside it, and yard.kasset does not ask for it: write placed = \
+                    \"./yard.placed.toml\" in its ka.model";
+        let expected = (FindingKind::NotPlaced, String::new(), what.to_owned());
+        assert_eq!(said(), Some(expected.clone()));
+        // That of another folder has the same name, and a comment asks for nothing.
+        let asks = "return ka.model({ placed = './yard.placed.toml' })";
+        write("other/yard.kasset", asks);
+        write("other/yard.placed.toml", "version = 1\n");
+        write("shed.kasset", "-- placed = './yard.placed.toml'\nreturn 1");
+        assert_eq!(said(), Some(expected));
+        // Another script asks for that one.
+        write(
+            "other/town.kasset",
+            "return ka.model({ placed = '../yard.placed.toml' })",
+        );
+        assert_eq!(said(), None);
     }
 
     #[test]
