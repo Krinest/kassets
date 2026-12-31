@@ -518,8 +518,7 @@ impl<'a> Split<'a> {
                 points.push(self.number(last.name, last.place));
             }
             let [a, b, c] = line.cells;
-            for part in points.chunks_exact(2) {
-                let (from, to) = (part[0], part[1]);
+            for &[from, to] in points.as_chunks::<2>().0 {
                 // Around the line, each of the three planes is met from the cell before it.
                 for (both, side) in [
                     ((a, b), (from, to)),
@@ -578,10 +577,20 @@ impl<'a> Split<'a> {
         lines
     }
 
-    /// Makes one of the points that are nearer than [`ON`] along a side, then takes off those that are
-    /// only on a straight line between two others: where the outside was split inside a flat piece, there
-    /// is a point on the way for nothing. Both are done for all the pieces at once.
+    /// Takes off the points that are only on a straight line between two others: where the outside was
+    /// split inside a flat piece, there is one on the way for nothing. Then makes one of those that are
+    /// nearer than [`ON`] along a side. In this order, as a point that moves bends the lines through it,
+    /// and what is on them would stay. All is done for all the pieces at once.
     fn join_points(&mut self) {
+        // The sides inside a flat piece go there and back.
+        let same: Vec<u32> = (0..self.names.len() as u32).collect();
+        self.rename(&same);
+        self.take_straight();
+        self.join_near();
+        self.take_straight();
+    }
+
+    fn join_near(&mut self) {
         let mut one: Vec<u32> = (0..self.names.len() as u32).collect();
         for &(p, q) in self.skins.values().chain(self.facets.values()).flatten() {
             let (p, q) = (last_of(&one, p), last_of(&one, q));
@@ -597,7 +606,9 @@ impl<'a> Split<'a> {
             }
         }
         self.rename(&one);
+    }
 
+    fn take_straight(&mut self) {
         let mut beside: Vec<Vec<u32>> = vec![Vec::new(); self.names.len()];
         for &(p, q) in self.skins.values().chain(self.facets.values()).flatten() {
             beside[p as usize].push(q);
