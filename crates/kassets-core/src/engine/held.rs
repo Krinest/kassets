@@ -293,7 +293,8 @@ mod tests {
         take(&mut left, 8, "").unwrap();
         assert_eq!(left, 0);
         let refused = take(&mut left, 1, "yard.kasset:3: ").unwrap_err();
-        let what = format!("yard.kasset:3: its description takes more than {MOST_TEXT} bytes");
+        let most = grouped(MOST_TEXT as u64);
+        let what = format!("yard.kasset:3: its description takes more than {most} bytes");
         assert_eq!(refused.to_string(), what);
     }
 }
