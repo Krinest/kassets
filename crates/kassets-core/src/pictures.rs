@@ -176,7 +176,8 @@ pub fn photo(bytes: &[u8], most: u64) -> Result<Photo, String> {
     if header.memory() > most {
         return Err(format!(
             "its {} x {} pixels are more than the memory allowed",
-            header.width, header.height
+            grouped(header.width.into()),
+            grouped(header.height.into())
         ));
     }
     let picture = decoded(bytes, &header, &|| true, true)?.into_rgba8();
