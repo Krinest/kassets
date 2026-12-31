@@ -1690,6 +1690,7 @@ mod tests {
             let prepared = prepare(&model, &Limits::default());
             assert_eq!(prepared.findings.len(), 1);
             let what = &prepared.findings[0].what;
+            let [width, height] = [width, height].map(|it| grouped(it.into()));
             let size = format!("its {width} x {height} pixels are more than");
             assert!(what.contains(&size), "{what}");
             assert_eq!(prepared.materials[0].pictures[0].0, CHECKER);
