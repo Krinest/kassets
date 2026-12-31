@@ -108,6 +108,8 @@ pub struct ByHand {
     repeating: Repeating,
     /// Around the numbers of the panel: those of the piece, and those of `Repeat`.
     focuses: [FocusHandle; 2],
+    /// `See it` and the word that it is right so, on the line over the picture: the keyboard reaches them.
+    stops: [FocusHandle; 2],
     /// How many times what stands on a piece was looked for, for a key or a number.
     #[cfg(test)]
     loads: usize,
@@ -155,12 +157,13 @@ struct Glide {
 
 impl ByHand {
     pub fn new(cx: &mut Context<ModelView>) -> Self {
-        Self::around([cx.focus_handle(), cx.focus_handle()])
+        let stops = [(); 2].map(|()| cx.focus_handle().tab_stop(true));
+        Self::around([cx.focus_handle(), cx.focus_handle()], stops)
     }
 
     /// Another model is there, or none.
     pub fn leave(&mut self) {
-        *self = Self::around(self.focuses.clone());
+        *self = Self::around(self.focuses.clone(), self.stops.clone());
     }
 
     /// What the disk has is to be read once more, whatever is being read: that may be from before.
@@ -170,7 +173,7 @@ impl ByHand {
         self.arrived = None;
     }
 
-    fn around(focuses: [FocusHandle; 2]) -> Self {
+    fn around(focuses: [FocusHandle; 2], stops: [FocusHandle; 2]) -> Self {
         Self {
             is_on: false,
             is_due: true,
@@ -206,6 +209,7 @@ impl ByHand {
             met: Met::default(),
             repeating: Repeating::default(),
             focuses,
+            stops,
             #[cfg(test)]
             loads: 0,
             #[cfg(test)]
