@@ -21,7 +21,8 @@ namespace Kassets
     {
         // That of the node of its point.
         public string Id;
-        // The rope, by the ids of a path, as that of the end of a fixing, and how many metres along it.
+        // The rope, by the ids of a path, as that of the end of a fixing, and how many metres along it. A Kassets of now also gives
+        // the "position" there, which is not read: the line has it.
         public string[] Rope;
         public double Along;
         // The place on the part at the other end, null for what is outside.

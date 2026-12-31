@@ -18,8 +18,8 @@ namespace Kassets
             var ropes = asset.ropes.Select(r => r.id).Where(id => output.Ropes.All(r => r.Id != id)).ToList();
             if (ropes.Count > 0)
                 found.Going.Add(Shown(output) + ": " + Counted(ropes.Count, "rope") + ", " + FewOf(ropes.Select(id => "\"" + id + "\"").ToList()) + ": its script does not draw " + (ropes.Count == 1 ? "it" : "them") + " any more");
-            // What a rope that goes was tied to goes with it.
-            var ties = asset.ties.Where(t => !going.Contains(t.id) && !ropes.Contains(t.ids[0]) && output.Ties.All(tie => tie.Id != t.id)).Select(t => t.id).Distinct().ToList();
+            // What a rope that goes was tied to goes with it. Two ropes that are tied to each other have a tie each, with one id.
+            var ties = asset.ties.Where(t => !going.Contains(t.id) && !ropes.Contains(t.ids[0]) && output.Ties.All(tie => tie.Id != t.id || !tie.Rope.SequenceEqual(t.ids))).Select(t => t.id).Distinct().ToList();
             if (ties.Count > 0)
                 found.Going.Add(Shown(output) + ": what holds a rope by " + FewOf(ties.Select(id => "\"" + id + "\"").ToList()) + ": its script does not say it any more, or it does not hold, and ka export says why");
         }

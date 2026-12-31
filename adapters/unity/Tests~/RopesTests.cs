@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace Kassets.Tests
 {
@@ -12,7 +13,13 @@ namespace Kassets.Tests
         const string Mast = "outputs/mast.json", Quay = "outputs/quay.json", Street = "outputs/street.json";
 
         // What is done with a copy of that build, where one text of one file is another.
-        static void With(string file, string from, string to, Action<string> does)
+        static void With(string file, string from, string to, Action<string> does) => With(file, text =>
+        {
+            Check.That(text.Contains(from), file + " does not hold " + from);
+            return text.Replace(from, to);
+        }, does);
+
+        static void With(string file, Func<string, string> change, Action<string> does)
         {
             var data = BuildTests.Data(Path.Combine("tied", "build"));
             var folder = Path.Combine(Path.GetTempPath(), "kassets-build-" + Guid.NewGuid().ToString("N"));
@@ -24,9 +31,7 @@ namespace Kassets.Tests
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     File.Copy(path, target, true);
                 }
-                var text = File.ReadAllText(Path.Combine(folder, file));
-                Check.That(text.Contains(from), file + " does not hold " + from);
-                File.WriteAllText(Path.Combine(folder, file), text.Replace(from, to));
+                File.WriteAllText(Path.Combine(folder, file), change(File.ReadAllText(Path.Combine(folder, file))));
                 does(folder);
             }
             finally
@@ -90,11 +95,38 @@ namespace Kassets.Tests
         public static void a_tie_on_what_is_not_there_is_refused()
         {
             Refused(Mast, "{\"id\":\"stay_top\",\"rope\"", "{\"id\":\"pole\",\"rope\"", "the tie \"pole\"", "no point has its id");
-            Refused(Mast, "\"rope\":{\"path\":[\"stay\"],\"along\":0}", "\"rope\":{\"path\":[\"pole\"],\"along\":0}", "stay_top", "\"pole\" is no rope of \"mast\"");
+            Refused(Mast, "\"rope\":{\"path\":[\"stay\"],\"along\":0", "\"rope\":{\"path\":[\"pole\"],\"along\":0", "stay_top", "\"pole\" is no rope of \"mast\"");
             Refused(Mast, "\"along\":6.502584", "\"along\":6.6", "stay_foot", "has no place at 6.6 m");
             Refused(Mast, "\"to\":\"outside\"", "\"to\":\"above\"", "stay_foot", "it is tied to nothing");
             Refused(Quay, "\"path\":[\"boat\",\"hull\"]", "\"path\":[\"boat\",\"mast\"]", "line_bow", "\"mast\" is no part that outputs/boat.json draws");
             Refused(Street, "\"other\":{\"path\":[\"lamp\"]", "\"other\":{\"path\":[]", "cord_middle", "its path is empty");
+        }
+
+        // A Kassets of now says where on the rope a tie is, and does not name in the index an output whose fixings are all on ropes.
+        public static void a_build_of_before_and_one_of_now_are_read_the_same()
+        {
+            string Ties(string folder)
+            {
+                var build = Build.Read(folder);
+                var mast = build.Outputs.Single(o => o.Id == "mast");
+                return string.Join("\n", mast.Ties.Select(t => string.Join(" | ", t.Id, build.RopeOf(mast, t).Names, Written(t.Along), t.Other == null ? "outside" : Written(t.Other.Position))));
+            }
+            string On(string text, string position) => Regex.Replace(text, "(\"rope\":\\{[^}]*\"along\":[^,}]+)[^}]*\\}", "$1" + position + "}");
+            const string expected = "stay_top | stay | 0 | 0.06 5.8 0\nstay_foot | stay | 6.503 | outside";
+            With(Mast, text => On(text, ""), folder => Check.Equal(expected, Ties(folder), "without the place on the rope"));
+            With(Mast, text => On(text, ",\"position\":[1,2,3]"), folder => Check.Equal(expected, Ties(folder), "with it"));
+
+            string Index(string text, string leftOut) => Regex.Replace(text, ",\n  \"left_out\": [^\n]*", "").Replace("\"version\": 1,", "\"version\": 1," + leftOut);
+            With("index.json", text => Index(text, " \"left_out\": { \"destruction\": [], \"fixings\": [\"mast\"] },"), folder =>
+            {
+                Check.Equal("mast", string.Join(",", Build.Read(folder).FixingsLeftOut), "named before");
+                Check.Equal(expected, Ties(folder), "its ties are there");
+            });
+            With("index.json", text => Index(text, ""), folder =>
+            {
+                Check.Equal(0, Build.Read(folder).FixingsLeftOut.Count, "not named now");
+                Check.Equal(expected, Ties(folder), "and they still are");
+            });
         }
 
         public static void a_build_without_ropes_is_read_as_before()

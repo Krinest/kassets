@@ -7,7 +7,9 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
@@ -142,6 +144,44 @@ namespace Kassets.Tests
             Assert.That(Export.Check(folders).Going, Is.Empty, "it is asked once");
         }
 
+        [Test]
+        public void one_of_the_two_ties_of_a_knot_does_not_go_in_silence()
+        {
+            Tied();
+            Export.Run(folders);
+            // The other one has the same id, and stays.
+            Edit("outputs/street.json", t => Regex.Replace(t, "    {\"id\":\"knot\",\"rope\":{\"path\":\\[\"pull\"[^\n]*\n", ""));
+
+            var going = Export.Check(folders).Going;
+
+            Assert.That(going.Count, Is.EqualTo(1), string.Join("\n", going));
+            Assert.That(going[0], Does.Contain(Base("street")).And.Contain("what holds a rope by \"knot\""));
+        }
+
+        // A Kassets of now does not name in its index an output whose fixings are all on ropes: they are in its ties.
+        [Test]
+        public void a_fixing_on_a_rope_that_the_project_leaves_out_is_said_so()
+        {
+            Tied();
+            const string Fixings = "\n  \"fixings\": [{\"id\":\"stay_top\",\"between\":[{\"path\":[\"pole\"],\"position\":[0.06,5.8,0],\"rotation\":[0,0,0,1]},{\"path\":[\"stay\"],\"position\":[0.06,5.8,0],\"rotation\":[0,0,0,1]}]}],";
+            Edit(MastFile, t => t.Replace("\"movements\": [],", "\"movements\": []," + Fixings));
+            Export.Run(folders);
+            Assert.That(Pieces("mast").fixings.Single().id, Is.EqualTo("stay_top"));
+            Edit(MastFile, t => t.Replace(Fixings, ""));
+
+            foreach (var isNamed in new[] { false, true })
+            {
+                var index = Path.Combine(build, "index.json");
+                var text = Regex.Replace(File.ReadAllText(index), ",\n  \"left_out\": [^\n]*", "");
+                File.WriteAllText(index, isNamed ? text.Replace("\"version\": 1,", "\"version\": 1, \"left_out\": { \"destruction\": [], \"fixings\": [\"mast\"] },") : text);
+
+                var going = Export.Check(folders).Going;
+
+                Assert.That(going.Count, Is.EqualTo(1), string.Join("\n", going));
+                Assert.That(going[0], Does.Contain(Base("mast")).And.Contain("\"stay_top\"").And.Contain("destruction = false"), "named: " + isNamed);
+            }
+        }
+
         // What the sample gives, called by its names: it is not in the assembly of the tests.
         sealed class Hung
         {
@@ -219,7 +259,7 @@ namespace Kassets.Tests
 
         Dictionary<string, Hung> Hang(GameObject root)
         {
-            hung.Add(root);
+            if (!hung.Contains(root)) hung.Add(root);
             return ((IEnumerable)rope.GetMethod("Hang").Invoke(null, new object[] { root, 0.1f })).Cast<object>().Select(r => new Hung(r)).ToDictionary(r => r.Real.name);
         }
 
@@ -469,6 +509,251 @@ namespace Kassets.Tests
                 one.Step(0.02f);
                 one.Draw(1);
             }, UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), "nothing is left for the collector");
+        }
+
+        // One of the two moves both, and a game cannot know which.
+        [UnityTest]
+        public IEnumerator a_rope_goes_on_when_the_one_it_is_tied_to_is_disabled()
+        {
+            for (var making = WithRopes(); making.MoveNext();) yield return null;
+            foreach (var (off, on, knot) in new[] { ("cord", "pull", 0f), ("pull", "cord", 4.5600915f) })
+            {
+                var street = Hang("street");
+                var root = street[off].Real.transform.parent;
+                // By its component, then by its object.
+                void Enable(bool yes)
+                {
+                    if (off == "cord") ((Behaviour)street[off].Real).enabled = yes;
+                    else street[off].Real.gameObject.SetActive(yes);
+                }
+                foreach (var one in street.Values) one.Step(40);
+                Assert.That(street[on].Sleeps);
+                var rest = street[on].PlaceAt(knot);
+
+                Enable(false);
+                root.position += Vector3.forward;
+                street[on].Step(0.2f);
+
+                Assert.That(street[on].Sleeps, Is.False, on + " moves without " + off);
+                Enable(true);
+                foreach (var one in street.Values) one.Step(0.02f);
+                Assert.That(street[on].Sleeps, Is.False, off + " slept when it was disabled, and does not stop " + on);
+                foreach (var one in street.Values) one.Step(20);
+                AreNear(street[on].PlaceAt(knot), rest + Vector3.forward, 0.05f, on + " is with its instance");
+            }
+        }
+
+        static List<string> WarningsOf(Action does)
+        {
+            var said = new List<string>();
+            void Hear(string text, string from, LogType type)
+            {
+                if (type == LogType.Warning) said.Add(text);
+            }
+            Application.logMessageReceived += Hear;
+            try
+            {
+                does();
+            }
+            finally
+            {
+                Application.logMessageReceived -= Hear;
+            }
+            return said;
+        }
+
+        [UnityTest]
+        public IEnumerator an_object_that_is_gone_is_passed_over_and_the_others_hang()
+        {
+            for (var making = WithRopes(); making.MoveNext();) yield return null;
+            foreach (var (name, hangs, tied) in new[]
+            {
+                ("lamp", new[] { "cord", "pull" }, new[] { "cord_left", "knot", "cord_right" }),
+                ("pull", new[] { "cord" }, new[] { "cord_left", "cord_middle", "cord_right" }),
+            })
+            {
+                var root = (GameObject)PrefabUtility.InstantiatePrefab(Load(Variant("street")));
+                root.transform.Find(name).name = "renamed";
+                Dictionary<string, Hung> street = null;
+
+                var said = WarningsOf(() => street = Hang(root));
+
+                Assert.That(said.Count, Is.EqualTo(1), string.Join("\n", said));
+                Assert.That(said[0], Does.Contain("\"" + name + "\" is not there"));
+                Assert.That(street.Keys, Is.EquivalentTo(hangs));
+                Assert.That(street["cord"].Tied, Is.EqualTo(tied));
+                foreach (var one in street.Values)
+                {
+                    one.Step(1);
+                    one.Draw(1);
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator a_rope_does_not_hang_before_it_has_a_size()
+        {
+            for (var making = WithRopes(); making.MoveNext();) yield return null;
+            var root = (GameObject)PrefabUtility.InstantiatePrefab(Load(Variant("mast")));
+            root.transform.localScale = Vector3.zero;
+            Dictionary<string, Hung> mast = null;
+
+            var said = WarningsOf(() => mast = Hang(root));
+
+            Assert.That(mast, Is.Empty);
+            Assert.That(said.Count, Is.EqualTo(1), string.Join("\n", said));
+            Assert.That(said[0], Does.Contain("\"stay\" has a size of 0"));
+            root.transform.localScale = Vector3.one;
+            Assert.That(WarningsOf(() => mast = Hang(root)), Is.Empty);
+            mast["stay"].Step(1);
+            AreNear(mast["stay"].PlaceAt(0), root.transform.Find("stay_top").position, 1e-4f, "it hangs once it has one");
+        }
+
+        // In 32 bits, half the last digit of a place at 1 km is as much as the fall of a part of a step.
+        [UnityTest]
+        public IEnumerator a_rope_that_is_carried_far_still_falls_and_sleeps()
+        {
+            for (var making = WithRopes(); making.MoveNext();) yield return null;
+            var cord = Cord();
+            for (var step = 0; step < 120; step++)
+            {
+                cord.Real.transform.parent.position += 25 * Vector3.up;
+                cord.Step(0.02f);
+            }
+            var end = cord.PlaceAt(10).y;
+            Assert.That(end, Is.EqualTo(3003f).Within(0.01f));
+
+            cord.LetGo("right");
+            cord.Step(1);
+
+            Assert.That(end - cord.PlaceAt(10).y, Is.GreaterThan(3), "it falls as it would from where it was hung");
+
+            // By the rule outside of Unity, it sleeps after 29 s, and never does when its places are counted from where it was.
+            var line = Hang("quay")["line"];
+            line.Real.transform.parent.position += 5000 * Vector3.right;
+            line.Step(60);
+            Assert.That(line.Sleeps, "it is still once it is there");
+        }
+
+        [UnityTest]
+        public IEnumerator a_rope_that_sleeps_wakes_when_its_tie_moves()
+        {
+            for (var making = WithRopes(); making.MoveNext();) yield return null;
+            var stay = Hang("mast")["stay"];
+            var tie = Pieces("mast").ties[0].other[0];
+            var pole = stay.Real.transform.parent.Find(tie.path);
+            stay.Step(2);
+            Assert.That(stay.Sleeps);
+
+            pole.localRotation = Quaternion.Euler(0, 0, 5);
+            stay.Step(0.02f);
+
+            Assert.That(stay.Sleeps, Is.False);
+            AreNear(stay.PlaceAt(0), pole.TransformPoint(tie.position), 1e-4f, "it is on the pole");
+        }
+
+        [UnityTest]
+        public IEnumerator a_rope_hangs_in_an_instance_that_is_moved_turned_and_scaled()
+        {
+            for (var making = WithRopes(); making.MoveNext();) yield return null;
+            var root = (GameObject)PrefabUtility.InstantiatePrefab(Load(Variant("quay")));
+            root.transform.SetPositionAndRotation(new Vector3(3, 1, -2), Quaternion.Euler(0, 90, 0));
+            root.transform.localScale = 2 * Vector3.one;
+            var made = Pieces("quay").ropes[0];
+
+            var line = Hang(root)["line"];
+            line.Step(5);
+            line.Draw(1);
+
+            var at = line.Real.transform;
+            for (var i = 0; i < made.line.Length; i++) AreNear(line.PlaceAt(made.metres[i]), at.TransformPoint(made.line[i]), 0.06f, "at " + made.metres[i] + " m");
+            Assert.That(line.Way(), Is.EqualTo(14f).Within(1).Percent, "its metres have the size of the instance");
+            Assert.That(line.Moved);
+            // A ring for each point, whose first corner is there twice, then the two discs.
+            const int sides = 8;
+            var corners = line.Tube.vertices;
+            foreach (var (first, end) in new[] { (0, 0f), (corners.Length - 2 * sides - (sides + 1), 7f) })
+                for (var s = 0; s <= sides; s++)
+                    Assert.That(Vector3.Distance(corners[first + s], at.InverseTransformPoint(line.PlaceAt(end))), Is.EqualTo(made.width / 2).Within(1e-4f), "the tube is around the rope at " + end + " m");
+            var boat = root.transform.Find("boat").gameObject.AddComponent<Rigidbody>();
+            line.Tighten();
+            Assert.That(boat.GetComponent<ConfigurableJoint>().linearLimit.limit, Is.EqualTo(14f).Within(1e-4f), "and so has its joint");
+        }
+
+        [UnityTest]
+        public IEnumerator a_rope_falls_from_what_is_destroyed()
+        {
+            for (var making = WithRopes(); making.MoveNext();) yield return null;
+            var cord = Cord();
+
+            Object.DestroyImmediate(cord.Real.transform.parent.Find("left").gameObject);
+            cord.Step(1);
+
+            Assert.That(cord.Tied, Is.EqualTo(new[] { "lamp", "right" }));
+            Assert.That(cord.PlaceAt(0).y, Is.LessThan(1), "it falls from that end");
+            AreNear(cord.PlaceAt(5), new Vector3(5, 3, 0), 1e-4f, "the lamp still holds it");
+        }
+
+        // That it then falls is for the physics: to be seen in play.
+        [UnityTest]
+        public IEnumerator a_body_that_sleeps_is_awake_once_its_rope_lets_go()
+        {
+            for (var making = WithRopes(); making.MoveNext();) yield return null;
+            foreach (var isCut in new[] { false, true })
+            {
+                var cord = Hang("street")["cord"];
+                var lamp = cord.Real.transform.parent.Find("lamp").gameObject.AddComponent<Rigidbody>();
+                cord.LetGo("cord_left");
+                lamp.Sleep();
+                Assert.That(lamp.IsSleeping(), "the lamp is still");
+
+                if (isCut) cord.Cut(5);
+                else cord.LetGo("cord_right");
+
+                Assert.That(lamp.GetComponents<Joint>(), Is.Empty);
+                Assert.That(lamp.IsSleeping(), Is.False, isCut ? "the cord is cut" : "the cord is let go of");
+            }
+
+            var line = Hang("quay")["line"];
+            var bodies = new[] { "boat", "post" }.Select(name => line.Real.transform.parent.Find(name).gameObject.AddComponent<Rigidbody>()).ToArray();
+            line.Tighten();
+            foreach (var body in bodies) body.Sleep();
+            line.LetGo("line_bow");
+            Assert.That(bodies.Select(body => body.IsSleeping()), Is.All.False, "both ends are awake");
+        }
+
+        [UnityTest]
+        public IEnumerator a_bit_that_is_cut_is_where_its_rope_is_and_drawn_as_it()
+        {
+            for (var making = WithRopes(); making.MoveNext();) yield return null;
+            // A rope that is the root of its output, in a scene that is not the active one.
+            var root = new GameObject("cord", typeof(MeshFilter), typeof(MeshRenderer)) { layer = 4 };
+            var pieces = ScriptableObject.CreateInstance<PiecesOfOutput>();
+            pieces.ropes = new[] { new RopeOfOutput { id = "", path = "", width = 0.02f, line = new[] { new Vector3(0, 3, 0), new Vector3(10, 3, 0) }, metres = new[] { 0f, 10 } } };
+            root.AddComponent<HasPieces>().pieces = pieces;
+            var drawn = root.GetComponent<MeshRenderer>();
+            drawn.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            drawn.receiveShadows = false;
+            drawn.renderingLayerMask = 2;
+            var scene = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                SceneManager.MoveGameObjectToScene(root, scene);
+
+                var bit = Hang(root)["cord"].Cut(4).Real.gameObject;
+                hung.Add(bit);
+
+                Assert.That(bit.scene == scene, "it goes with the scene of its rope");
+                Assert.That(bit.layer, Is.EqualTo(4));
+                var renderer = bit.GetComponent<MeshRenderer>();
+                Assert.That((renderer.shadowCastingMode, renderer.receiveShadows, renderer.renderingLayerMask), Is.EqualTo((UnityEngine.Rendering.ShadowCastingMode.Off, false, 2u)));
+            }
+            finally
+            {
+                // Before their scene, which would leave their meshes.
+                TakeRopesAway();
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
         }
 #else
         // For a project of tests without that package.

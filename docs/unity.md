@@ -489,11 +489,14 @@ breaks nothing. An output that has a rope and neither piece nor fixing has a fil
 - **A rope that goes, or what one is tied to, is asked for** as [a fixing that goes](#what-holds-two-parts).
 - **The model of an output that has a rope is imported with Read/Write on**, all of it: how a picture lies on a rope is only
   known by its mesh at rest, which a player could not read otherwise. The meshes of that model are then in the memory of a player
-  twice. No other model is changed.
+  twice. No other model is changed. It stays on once the rope is gone: a clone that was made after has it off, and its `.meta` differs.
+- **A build made by a Kassets of before is read as one of now.** One of now adds `position` to the rope of a tie, which is not read:
+  `along` says the same place. Its index does not name any more, in `left_out`, an output whose fixings are all on ropes: a fixing
+  that goes while its tie stays is said to go by `destruction = false`, in both.
 
 #### Hang a rope
 
-The sample **Hang a rope** is one file, `HangingRope`, that needs nothing but `UnityEngine` and the types above. All that a game writes:
+The sample **Hang a rope** is two files, `HangingRope`, and `RopeTube` that draws it. They need nothing but `UnityEngine` and the types above. All that a game writes:
 
 ```csharp
 using System.Linq;
@@ -513,7 +516,10 @@ public sealed class Mast : MonoBehaviour
     // The pole breaks: it is a body now, that the stay holds back.
     public void Fall()
     {
-        transform.Find("pole").gameObject.AddComponent<Rigidbody>().mass = 40;
+        var pole = transform.Find("pole").gameObject;
+        // Without one it falls through the ground: only a volume has a collider already.
+        pole.AddComponent<BoxCollider>();
+        pole.AddComponent<Rigidbody>().mass = 40;
         stay.Tighten();
     }
 
@@ -530,24 +536,29 @@ public sealed class Mast : MonoBehaviour
   that is all that makes a rope of it. Points that are 64 apart are put right as those that follow each other are, down to these: else
   a cable of 10 m stretches by some 20 cm.
 - **A step is 0.02 s, whatever the images** and whatever the fixed step of the project: `Step(seconds)`, which `FixedUpdate` calls,
-  takes as many as there are in that time.
+  takes as many as there are in that time. It is smooth up to a fixed step of 0.02 s: with a longer one, as 1/30 s, it moves in jerks.
 - **It starts on the line at rest.** By the same rule run outside of Unity, with places in 32 bits, the farthest that a point is
   from the line after five seconds: 0 for the taut stay of 6.5 m of the tests, 7 mm for their mooring line of 7 m, 9 mm for a cord of 6.1 m with a lamp in
   its middle, 12 mm for a cable of 10 m whose ends are 9.8 m apart, after 18 mm at most on the way. The first image is 2 mm off.
   **A rope that is drawn through a place where nothing but another rope holds it goes farther**, 10 cm for the cord of the tests:
   Kassets [does not know what weighs there](ropes.md#its-shape-at-rest).
 - **A tie holds its point where its other end is, at each step.** Two ropes that are tied to each other share that point, and
-  move together.
+  move together, when one of them is disabled too.
+- **`Hang` is called once, when the instance has its size**: a rope whose size is 0 does not hang, and one that changes later is not
+  followed. What the project renamed or took away is passed over, and the others hang. One warning says all of it.
+- **What is tied outside stays in the world where it was at `Hang`.** For a mast on a ship: `tie.isOutside = false; tie.to = deck;
+  tie.place = deck.InverseTransformPoint(tie.place);`, then `Tighten`. For a pool, make a new instance: a rope does not go back to its rest.
 - **A body that is tied is held by a joint, and not by the points**: a `ConfigurableJoint` that the sample makes, whose
   `linearLimit` is the metres of rope between two ties that follow each other. It lets the body come nearer, and stops it when the rope is
   taut. The points know neither the mass of the body nor what it lies on: put back by its place at each step, it would lose its
   speed or be thrown, and a heavy one would stretch the rope. **Call `Tighten` once something that is tied gets a `Rigidbody`, or
   loses it.** The points weigh nothing for the body. A body that hangs from a rope, itself tied to another rope and to nothing else, has no joint.
 - **A piece that comes off with the end of a rope**: give `tie.to` the object of that piece, whose space is that of the part, then call
-  `Tighten`. The [fixing](#what-holds-two-parts) of the same `id` says which piece carries it. What is destroyed lets go by itself.
+  `Tighten`. The [fixing](#what-holds-two-parts) of the same `id` says which piece carries it. What is destroyed lets go by itself. What is
+  disabled does not, and a rope that is disabled still holds the bodies that are tied to it.
 - **`Cut(metres)` is in the metres of the rope as it was made**, whatever was cut since. It gives the bit that goes from there to the
   end, and `null` when that bit has not this place: ask each bit, whose `From` and `To` say what it has. A tie that is right there stays on the first. The new
-  ends are closed.
+  ends are closed. The new bit has the materials, the shadows and the layers of the first, and not its property block.
 - **Its tube takes the place of the mesh at rest once a point has moved by 1 mm**, with what the `MeshRenderer` wears and the picture
   where it was. Nothing is allocated at an image after the first one. A rope that is still for a second sleeps, until something that
   holds it moves, or `Wake`. `PlaceAt(metres)` is where it is now.
@@ -579,6 +590,7 @@ Unity reads the asset. One case is left: a game that has the pieces in asset bun
 ## Not there yet
 
 - What the sample **Hang a rope** costs in a player: it was not measured. Its joint was tested by its numbers, not by a body that falls.
+  To try it in play: hang a lamp that has a `Rigidbody`, wait until it sleeps, then `LetGo` or `Cut`. It is to fall at once.
 - The tangents of the pieces: the game has Unity compute them. Whether a normal map is then the same in a mirror has a
   test, which did not run yet.
 - [The pieces in a player](#in-a-player) with IL2CPP: it was not run.

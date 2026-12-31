@@ -34,7 +34,8 @@ namespace Kassets
     // All that the package reads of the fixings of a build.
     public sealed partial class Build
     {
-        // The id of each output whose fixings the project of Kassets chose not to have.
+        // The id of each output whose fixings the project of Kassets chose not to have. One whose fixings are all on ropes is named by
+        // a Kassets of before, and not by one of now: they are in its ties.
         public List<string> FixingsLeftOut = new List<string>();
 
         Dictionary<string, Output> byId;
