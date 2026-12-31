@@ -285,7 +285,7 @@ impl<'a> Making<'a> {
             let places = Places::of(&model);
             return Some(variants::gone(&model, &places, &Known::default(), changes));
         }
-        // It ran already, as in `moves`.
+        // It ran already, as in `clips::script_alone`.
         let script = Trusted::for_this_run(self.project).ok()?.script(&real);
         let script = Script::of(script.ok()?, &real);
         let asked = kassets_script::Asked {

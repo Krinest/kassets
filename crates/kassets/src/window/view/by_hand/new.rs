@@ -264,6 +264,11 @@ impl ModelView {
             let taken = self.taken_new((&trees, &placer), &made.key, before);
             taken.ok_or_else(|| self.why_not_there(&made.key, &placer))
         });
+        let shown = self.shown.as_ref();
+        if taken.is_err() && shown.is_some_and(|shown| shown.waits_for_facts()) {
+            // Why it is not there is among what is judged of the model, which comes after its picture.
+            return;
+        }
         match taken {
             Ok(held) => {
                 self.by_hand.held = Some(held);

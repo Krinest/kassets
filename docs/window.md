@@ -620,8 +620,9 @@ They are drawn in place of the model: with its cracks, then away from each other
   without it. The script then runs once more, away from the window, and the section says how far the breaking is. It
   stops once nobody waits for it, inside a shape too: when they are let go of, a hand takes a setting, or another model
   or tab is shown.
-- **A hand on a setting, a movement and a zone that is chosen are seen on the whole model.** The pieces come back once
-  the hand rests, as far as they were, and only the shapes that changed are broken again. A movement that is played, or
+- **A hand on a setting, a movement, a zone that is chosen and [`Place`](#placing-the-pieces-by-hand) are seen on the
+  whole model.** The pieces come back once the hand rests, or out of that mode, as far as they were, and only the shapes
+  that changed are broken again. They are where a hand put what they are of, saved or not: the script runs once for it. A movement that is played, or
   gone along by hand, puts the model together first, and lets go of the pieces.
 - **A script that is saved with its pieces apart is seen whole at once**, without a fade: two models are not held for it.
   The new pieces then go away from each other as the first ones did.
@@ -1045,8 +1046,8 @@ model that is shown, from a file or from a script, in the library and in a tab.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
 - **What is chosen is in sections, one under the other**: for the whole model `Settings`,
-  [`Animations`](#the-movements) when its script declares movements, [`Pieces`](#what-a-model-breaks-into) when it
-  breaks, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces` and the
+  [`Animations`](#the-movements) when its script declares movements, [`Placed by hand`](#placing-the-pieces-by-hand)
+  when a hand placed some of its pieces or in that mode, [`Pieces`](#what-a-model-breaks-into) when it breaks, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces` and the
   [`Settings`](#the-occurrences-of-an-assembly) it was made with when it is an occurrence, and
   [`Place`](#placing-the-pieces-by-hand) before them when it is placed by hand or in that mode.
   They scroll together under the name of what is
@@ -1957,8 +1958,8 @@ them**: how many tabs, how many with something tried, and on which models. No ta
 | `Throw the trials away` | The tabs go, and the models and their variants are as they were kept |
 | `Cancel`, or Escape | All the tabs stay |
 
-**What is not a trial stays as it is**, whatever is answered: a script that is not saved and a picture of reference
-have lines of their own, and go only when these are ticked. Nothing is written in the project from there: a tab
+**What is not a trial stays as it is**, whatever is answered: a script that is not saved, [what a hand
+placed](#placing-the-pieces-by-hand) and is not saved, and a picture of reference have lines of their own, and go only when these are ticked. Nothing is written in the project from there: a tab
 closed alone asks for the names.
 
 **`Throw away all that is tried`** closes no tab. It is offered by a click on `Not kept`, at the foot of the panel, and

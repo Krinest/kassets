@@ -9,6 +9,7 @@ use kassets_core::watch::Changes;
 use kassets_render::{Breaking, InPieces, Noting, Shards};
 
 use super::again::paint;
+use super::by_hand::{enters, pivot, reading};
 use super::scripts::trusted;
 use super::*;
 use crate::window::choice::How;
@@ -520,6 +521,63 @@ fn a_piece_is_let_go_of_when_its_part_breaks_otherwise(cx: &mut TestAppContext) 
     assert_eq!((bench.parts_of_choice(), bench.piece()), (vec![WALL], None));
     assert_eq!(bench.piece_lines(), [0; 3]);
     assert_eq!(bench.label("piece"), "No piece chosen");
+}
+
+#[gpui_kit::test]
+fn a_hand_that_places_a_wall_sees_it_whole_then_in_its_pieces_there(cx: &mut TestAppContext) {
+    let wall = "\
+local concrete = ka.matter('concrete', { pieces = 0.5 })
+return ka.model({ version = 1, make = function()
+return ka.part('wall', { ka.box(2, 1.5, 0.2):move(0, 0.75, 0) }, { matter = concrete })
+end })
+";
+    let yard = "\
+local wall = require('./yard_wall.kasset')
+return ka.model({
+version = 1,
+make = function()
+return ka.part('yard', {
+wall:make():named('wall_1'),
+wall:make():move(3, 0, 0):named('wall_2'),
+})
+end,
+})
+";
+    let files = [
+        ("yard.kasset", yard),
+        ("yard_wall.kasset", wall),
+        ("kassets.toml", ON),
+    ];
+    let (mut bench, _) = trusted(&files, cx);
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.resize(1500.0, 1200.0);
+    bench.press("enter");
+    bench.rests();
+    bench.breaks();
+    let ran = reading(&bench);
+
+    // In the mode, what moves is what is in the picture.
+    bench.chooses_row(WALL);
+    enters(&mut bench);
+    assert!(bench.is_whole_drawn());
+    bench.press("right");
+    let there = pivot(&bench, "wall_1");
+    assert!((there.length() - 0.1).abs() < 1e-3, "{there}");
+    assert!(bench.is_whole_drawn() && reading(&bench) == ran);
+
+    // Out of it the pieces are back, where the wall is now, though nothing is saved.
+    bench.press("g");
+    bench.wait("the run", |bench| reading(bench) != ran);
+    bench.waits_for_pieces();
+    let seen = bench.in_pieces().piece_apart(WALL, [0.0; 3], 0.0);
+    assert!(seen.w_axis.truncate().distance(there) < 1e-4);
+
+    // To see them leaves the mode.
+    bench.press("shift-b");
+    enters(&mut bench);
+    bench.press("shift-b");
+    bench.waits_for_pieces();
+    assert!(!bench.sees_in(ModelView::is_ready_to_place));
 }
 
 #[gpui_kit::test]

@@ -371,6 +371,13 @@ impl ModelView {
         cx.notify();
     }
 
+    /// Out of the mode, for what is looked at in its place.
+    pub(super) fn leave_place(&mut self, cx: &mut Context<Self>) {
+        if self.by_hand.is_on {
+            self.turn_place(cx);
+        }
+    }
+
     /// The file of the places of the model that is shown, there or not. None while it is not known.
     pub(super) fn places_file(&self) -> Option<PathBuf> {
         let shown = self.shown.as_ref()?;
@@ -595,8 +602,10 @@ impl ModelView {
                 self.glide_to(to.clone(), cx);
             }
             let is_judged = |put: &Put| put.read == id && put.pieces == to;
-            if is_new || !self.by_hand.put.as_ref().is_some_and(is_judged) {
-                self.judge_places(text.as_ref(), &to, cx);
+            // Only a run gives the pieces that the model breaks into where a hand put what it holds.
+            let is_late = self.are_pieces_looked_at() && !self.is_made_as_placed();
+            if is_new || is_late || !self.by_hand.put.as_ref().is_some_and(is_judged) {
+                self.judge_places(text.as_ref(), &to, is_late, cx);
             }
         }
         let now = moment(cx).now;
@@ -629,12 +638,13 @@ impl ModelView {
         }
     }
 
-    /// Asks for a run when a text says more than places. Only that of a hand: when a file changed, the script
-    /// runs already.
+    /// Asks for a run when a text says more than places, or when `is_late`: what is looked at is of the last
+    /// run. Only that of a hand: when a file changed, the script runs already.
     fn judge_places(
         &mut self,
         text: Option<&Arc<str>>,
         pieces: &Arc<[Piece]>,
+        is_late: bool,
         cx: &mut Context<Self>,
     ) {
         let Some(text) = text.filter(|text| self.by_hand.asks.as_ref() != Some(text)) else {
@@ -652,7 +662,7 @@ impl ModelView {
             return;
         }
         let put = self.placer().map(|placer| placer.put(pieces));
-        if has_more || matches!(put, Some(Err(NotPut::Runs))) {
+        if has_more || is_late || matches!(put, Some(Err(NotPut::Runs))) {
             self.by_hand.asks = Some(text.clone());
             // Whoever runs the scripts looks at what they are to run with.
             cx.notify();

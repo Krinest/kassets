@@ -416,6 +416,31 @@ fn a_piece_that_the_script_does_not_ask_for_says_so(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_model_that_holds_no_piece_of_its_own_says_why(cx: &mut TestAppContext) {
+    let given_back = "\
+local shed = require('./yard_shed.kasset')
+return ka.model({
+version = 1,
+make = function()
+return shed:make()
+end,
+})
+";
+    let files = [
+        ("yard.kasset", given_back),
+        ("yard_crate.kasset", CRATE),
+        ("yard_shed.kasset", SHED),
+    ];
+    let (mut bench, folder) = placing_in(&files, cx);
+    chooses(&mut bench, NEW);
+    // It is known once the model is judged, which comes after its picture.
+    bench.wait("why", |bench| told(bench).contains("not put down"));
+    let said = told(&bench);
+    assert!(said.contains("is a model that is placed"), "{said}");
+    assert_eq!(unsaved(&bench, &folder), None);
+}
+
+#[gpui_kit::test]
 fn ctrl_and_an_arrow_move_a_piece_alone(cx: &mut TestAppContext) {
     let (mut bench, folder) = piles(cx);
     picks(&mut bench, "yard/low");

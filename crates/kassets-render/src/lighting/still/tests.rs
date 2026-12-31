@@ -5,7 +5,9 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
+use kassets_core::by_hand::standing::{Put, Puts};
 use kassets_core::changes::{Changes, Look, Places, Said, Settings, Target, TextureFile, Worn};
+use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::motions::Noted;
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Limits, Role};
@@ -156,6 +158,29 @@ impl Yard {
     /// The gate is open so far, from 0 to 1.
     fn open(&mut self, share: f32) {
         self.scene.pose(&self.motions[0], share);
+    }
+
+    /// The crate of this name so far from its place, as a hand puts it.
+    fn puts(&self, name: &str, by: Vec3) -> Puts {
+        let parts = &self.looking.made.reading.model.parts;
+        let part = parts.iter().position(|part| part.name == name).unwrap();
+        // The yard that holds it is at the origin.
+        let place = Mat4::from_translation(by) * parts[part].world;
+        let put = Put {
+            part,
+            local: place,
+            world: place,
+        };
+        Puts {
+            moved: vec![put],
+            gone: Vec::new(),
+        }
+    }
+
+    /// The first of the maps of the light that is seen: it is another one each time a light is shown.
+    fn shown_from(&self) -> usize {
+        let state = self.scene.lighting.state.borrow();
+        state.shown.as_ref().unwrap().maps.start
     }
 
     /// The next image of a window, and the triangles its light took.
@@ -402,6 +427,71 @@ fn other_pieces_that_move_let_go_of_what_was_kept() {
     assert!(seen == yard.truth(&mut there));
     yard.scene.pose(&yard.motions[1], 0.8);
     assert_eq!(yard.image().1, BARRIER * FEWEST);
+}
+
+#[test]
+fn what_a_hand_drags_has_the_shadow_of_its_place() {
+    let mut yard = Yard::new(four_images);
+    let puts = yard.puts("crate_3", Vec3::new(0.1, 0.4, 0.0));
+    yard.scene.place(&puts);
+    let (_, images, _) = yard.settled();
+    assert!(images <= 4, "{images} images");
+    for step in 2..6 {
+        let puts = yard.puts("crate_3", Vec3::new(0.1 * step as f32, 0.4, 0.2));
+        yard.scene.place(&puts);
+        // What stays is there: in this very image, and to the bit.
+        let (seen, asked) = yard.image();
+        assert!(yard.is_lit(), "the shadow comes later");
+        assert_eq!(asked, BOX * FEWEST);
+        let mut there = yard.fresh();
+        there.place(&puts);
+        assert!(seen == yard.truth(&mut there), "at {step}");
+    }
+
+    // One that is taken away is of what stays: all of it is drawn again, without it.
+    let mut puts = yard.puts("crate_3", Vec3::new(0.5, 0.4, 0.2));
+    let parts = &yard.looking.made.reading.model.parts;
+    puts.gone = vec![parts.iter().position(|it| it.name == "crate_9").unwrap()];
+    yard.scene.place(&puts);
+    let (seen, _, asked) = yard.settled();
+    assert_eq!(asked, (yard.triangles - BOX) * FEWEST);
+    let mut there = yard.fresh();
+    there.place(&puts);
+    assert!(seen == yard.truth(&mut there));
+
+    // Let go of, it has the exact light of its place.
+    let mut there = yard.renderer.upload(&yard.prepared).unwrap();
+    there.place(&puts);
+    let exact = yard.renderer.picture(&there, &yard.request).unwrap();
+    yard.scene.hold(false);
+    let mut images = 0;
+    while !yard.scene.has_exact_light() {
+        yard.image();
+        images += 1;
+        assert!(images < 200, "the light is never there");
+    }
+    assert!(yard.image().0 == exact);
+}
+
+#[test]
+fn the_shadow_follows_what_a_hand_takes_out_of_the_model() {
+    let mut yard = Yard::new(four_images);
+    // The ball around the model is another one at each image.
+    let at = |step: usize| Vec3::new(3.0 + 0.2 * step as f32, 0.0, 0.0);
+    let mut moves = 0;
+    for step in 1..=20 {
+        let before = yard.shown_from();
+        let puts = yard.puts("crate_9", at(step));
+        yard.scene.place(&puts);
+        yard.image();
+        moves += usize::from(yard.shown_from() != before);
+    }
+    assert!(moves >= 3, "the shadow moved {moves} times");
+    // The hand stays there: the shadow is that of the place, and not of one on the way.
+    let (seen, ..) = yard.settled();
+    let mut there = yard.fresh();
+    there.place(&yard.puts("crate_9", at(20)));
+    assert!(seen == yard.truth(&mut there));
 }
 
 #[test]

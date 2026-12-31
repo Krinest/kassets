@@ -647,7 +647,14 @@ impl ModelView {
     }
 
     fn see_pieces(&mut self, is_on: bool, cx: &mut Context<Self>) {
-        if !self.can_break() || is_on == self.breaking.is_on {
+        if !self.can_break() {
+            return;
+        }
+        if is_on {
+            // The two write where the parts are.
+            self.leave_place(cx);
+        }
+        if is_on == self.breaking.is_on {
             return;
         }
         match is_on {
@@ -876,12 +883,18 @@ impl ModelView {
         }
     }
 
-    /// Whether the model that is shown is the one that is wanted. A hand that gives it other shapes, a
-    /// movement and a zone that is chosen are seen on the whole model.
+    /// Whether the pieces are to be in the picture: they are those of what the last run made.
+    pub(super) fn are_pieces_looked_at(&self) -> bool {
+        self.breaking.is_on && !self.is_placing()
+    }
+
+    /// Whether the model that is shown is the one that is wanted. A hand that gives it other shapes, or that
+    /// places what it holds, a movement and a zone that is chosen are seen on the whole model.
     fn is_at_rest(&self) -> bool {
         let is_held = self.is_setting_moved()
             || self.moved_by().is_some()
             || self.choosing.is_open()
+            || self.is_placing()
             || self.is_with_zones_soon();
         let is_coming = self.waiting.is_some() || self.coming.is_some() || self.next.is_some();
         let with = self.shown.as_ref().map(|shown| &shown.settings.with);

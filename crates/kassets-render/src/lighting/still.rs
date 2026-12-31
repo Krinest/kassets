@@ -21,11 +21,10 @@ pub(super) struct Still {
     making: Making,
 }
 
-/// What these maps are made from, beside their light: they are drawn again as soon as it is not the same.
-/// Nothing else says that they are old.
+/// What these maps are made from, beside their light and their place: they are drawn again as soon as it is
+/// not the same. Nothing else says that they are old.
 #[derive(PartialEq)]
 struct Of {
-    seen: SeenByMaps,
     /// The pieces that are shown and do not move: see [`Scene::casting`].
     runs: Vec<Range<usize>>,
     /// What those with holes wear, for each of the runs that have some.
@@ -74,7 +73,8 @@ impl Scene {
     }
 
     /// Draws the maps of what does not move, by what is `left` of what an image may ask, unless they are
-    /// there. Gives their light once they are, even if nothing is left to draw over them in this image.
+    /// there. Gives their light and their place once they are, even if nothing is left to draw over them in
+    /// this image.
     pub(super) fn keep_still(
         &self,
         common: &Common,
@@ -82,12 +82,14 @@ impl Scene {
         moving: &[u32],
         light: Light,
         left: &mut [usize; 2],
-    ) -> Option<Light> {
-        let of = self.still_of(moving);
-        // Those that are half way are finished even if the light has moved since: else a shadow would not
-        // move as long as the light does.
+    ) -> Option<(Light, SeenByMaps)> {
+        let (of, seen) = (self.still_of(moving), self.seen_by_maps());
+        // Those that are half way are finished even if the light has moved since, or the ball around the
+        // model, as when a hand takes a piece out of it: else a shadow would not move as long as they do.
         let is_it = |still: &Still| {
-            still.of == of && (still.making.main.light == light || !still.making.is_drawn())
+            let making = &still.making;
+            let is_now = making.main.light == light && making.seen == seen;
+            still.of == of && (is_now || !making.is_drawn())
         };
         if !still.as_ref().is_some_and(is_it) {
             let first = self.lighting.first_still();
@@ -97,15 +99,16 @@ impl Scene {
                 maps: maps.clone(),
                 step: 1,
             };
-            self.lighting.write_rays(common, of.seen, &main, first);
-            let making = Making::new(maps.collect(), main);
+            self.lighting.write_rays(common, seen, &main, first);
+            let making = Making::new(maps.collect(), main, seen);
             *still = Some(Still { of, making });
         }
         let Still { of, making } = still.as_mut()?;
         while has_room(*left) && !making.is_drawn() {
             self.draw_some(common, making, &of.runs, left);
         }
-        making.is_drawn().then_some(making.main.light)
+        let is_drawn = making.is_drawn();
+        is_drawn.then_some((making.main.light, making.seen))
     }
 
     /// What the maps of all but these pieces are made from now.
@@ -121,7 +124,6 @@ impl Scene {
             Holes(worn.map_or_else(Weak::new, Arc::downgrade))
         });
         Of {
-            seen: self.seen_by_maps(),
             worn: worn.collect(),
             runs,
         }

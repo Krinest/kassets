@@ -178,10 +178,14 @@ struct Making {
     /// The pieces that are drawn, by their places in the scene, over a copy of the maps of what does not
     /// move. None when all of them are, over nothing.
     over: Option<Arc<[u32]>>,
+    /// What its maps are drawn with: a hand may take a piece out of the ball around the model meanwhile.
+    seen: SeenByMaps,
+    /// Something moved since it began: it is shown, and drawn again.
+    is_late: bool,
 }
 
 impl Making {
-    fn new(maps: Vec<usize>, main: Main) -> Self {
+    fn new(maps: Vec<usize>, main: Main, seen: SeenByMaps) -> Self {
         Self {
             main,
             maps,
@@ -189,6 +193,8 @@ impl Making {
             caster: 0,
             triangle: 0,
             over: None,
+            seen,
+            is_late: false,
         }
     }
 
@@ -393,6 +399,9 @@ impl Lighting {
         state.known = 0;
         state.is_old = true;
         state.making.take_if(|making| making.main.maps == EXACT);
+        if let Some(making) = &mut state.making {
+            making.is_late = true;
+        }
     }
 
     /// Starts to draw the maps of a light, or goes on when it was started already. `half` is that of
@@ -437,7 +446,7 @@ impl Lighting {
                 *map >= first && is_among(*map, main.step) && !is_there
             };
             let maps = (0..AROUND).chain(main.maps.clone()).filter(is_wanted);
-            *making = Some(Making::new(maps.collect(), main));
+            *making = Some(Making::new(maps.collect(), main, seen));
         }
         making.as_mut().expect("it was just made")
     }
@@ -644,7 +653,8 @@ impl Scene {
         // a huge model would not move before the hand stops.
         let is_half_way = (state.making.as_ref()).is_some_and(|making| making.main.maps != EXACT);
         let mut left = [common.triangles_an_image, DRAWS_AN_IMAGE];
-        let mut over = None;
+        let (mut over, now) = (None, self.seen_by_maps());
+        let mut seen = now;
         let next = match &state.making {
             _ if shown.light == light && !is_old => exact.clone(),
             Some(making) if is_half_way => making.main.clone(),
@@ -656,7 +666,7 @@ impl Scene {
                 if let Some(moving) = self.moving() {
                     let still = &mut state.still;
                     let there = self.keep_still(common, still, &moving, light, &mut left);
-                    let Some(there) = there else {
+                    let Some((there, by)) = there else {
                         // The shadows stay where they were until then, as those of all of it would.
                         return Followed {
                             light: shown.light,
@@ -664,7 +674,7 @@ impl Scene {
                             is_changed: false,
                         };
                     };
-                    light = there;
+                    (light, seen) = (there, by);
                     over = Some(moving);
                 }
                 Main {
@@ -674,9 +684,10 @@ impl Scene {
                 }
             }
         };
-        let making = self.lighting.make(common, self.seen_by_maps(), state, next);
+        let making = self.lighting.make(common, seen, state, next);
         if over.is_some() {
             making.over = over;
+            making.is_late = seen != now;
         }
         let runs = match &making.over {
             Some(moving) => self.casting(|piece| moving.binary_search(&piece).is_ok()),
@@ -722,10 +733,15 @@ impl Scene {
     /// Draws the model with the light whose maps have just been drawn.
     fn show_light(&self, common: &Common, state: &mut State) -> Option<wgpu::SubmissionIndex> {
         let lighting = &self.lighting;
-        let Making { main, .. } = state.making.take()?;
+        let Making {
+            main,
+            seen: (half_map, _),
+            is_late,
+            ..
+        } = state.making.take()?;
         let Light { yaw, pitch } = main.light;
         let mut lights = LightsValues::zeroed();
-        lights.center = self.half_map();
+        lights.center = half_map;
         lights.ground = state.ground.unwrap_or(self.ground);
         lights.reach = self.radius * GROUND_REACH;
         // A pixel and a half of a map: less, and a surface would be in its own shadow.
@@ -751,7 +767,7 @@ impl Scene {
             .queue
             .write_buffer(&lighting.lights, 0, bytes_of(&lights));
         let step = lighting.draw_ground(common);
-        state.is_old = false;
+        state.is_old = is_late;
         state.shown = Some(main);
         step
     }
