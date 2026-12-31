@@ -67,6 +67,8 @@ pub(super) struct Vertex {
     pub uv: DVec2,
     /// How long the picture is until it meets itself. 0 when it does not go round.
     pub around: f64,
+    /// Which piece of the picture it is on.
+    pub piece: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -93,6 +95,8 @@ type Faced = (Vec<DVec3>, Vec<Spot>, Vec<Face>);
 pub(super) struct Spot {
     pub uv: DVec2,
     pub around: f64,
+    /// The number of what is laid together there: the first of its spots, or what a cut gave.
+    pub piece: u32,
 }
 
 /// Rings that follow each other and are laid on the picture in one piece.
@@ -209,6 +213,12 @@ impl Skin {
 
     pub fn is_open(&self) -> bool {
         self.is_open
+    }
+
+    /// Whether a function that gave this skin from the one before turned its outside to the other side of
+    /// its rings. Both are dressed.
+    pub fn mirrors(&self, before: &Self) -> bool {
+        self.outside != before.outside
     }
 
     /// Its side, as its author said it: the other one than its volume says when `flip`.
@@ -732,6 +742,7 @@ impl Dressing<'_> {
         let nowhere = Spot {
             uv: DVec2::ZERO,
             around: 0.0,
+            piece: run.base as u32,
         };
         self.spots.resize(run.base + count, nowhere);
         let mut before = inner;
@@ -774,7 +785,11 @@ impl Dressing<'_> {
             let mut u = 0.0;
             for side in 0..=sides {
                 let uv = DVec2::new(u * self.outside, v);
-                self.spots.push(Spot { uv, around });
+                self.spots.push(Spot {
+                    uv,
+                    around,
+                    piece: run.base as u32,
+                });
                 u += ways.get(side).copied().unwrap_or(0.0) / weights;
             }
             // V goes down.
@@ -819,7 +834,11 @@ impl Dressing<'_> {
                 } else {
                     plane.lay(step)
                 };
-                self.spots.push(Spot { uv, around: 0.0 });
+                self.spots.push(Spot {
+                    uv,
+                    around: 0.0,
+                    piece: first as u32,
+                });
             }
             first
         });
@@ -831,6 +850,7 @@ impl Dressing<'_> {
             self.spots.push(Spot {
                 uv: DVec2::ZERO,
                 around: 0.0,
+                piece: self.spots[first].piece,
             });
         }
         let round = skin.round_rings[ring];
@@ -926,12 +946,13 @@ pub(super) fn finish(
             match known.entry((group, spot)) {
                 Entry::Occupied(known) => *known.get(),
                 Entry::Vacant(new) => {
-                    let Spot { uv, around } = spots[spot as usize];
+                    let Spot { uv, around, piece } = spots[spot as usize];
                     vertices.push(Vertex {
                         place: points[face.points[corner] as usize],
                         normal: normals[group as usize].normalize_or(DVec3::Y),
                         uv,
                         around,
+                        piece,
                     });
                     *new.insert(vertices.len() as u32 - 1)
                 }

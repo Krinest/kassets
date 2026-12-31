@@ -68,6 +68,8 @@ texels.
 
 - **Never turned, never between two texels.** A texel of the picture is one of the metres: nothing is resampled, the
   normals of a picture are copied as they are, and its tangents are those of the material.
+- **[`:lay`](scripts.md#where-the-pattern-starts) moves and turns the metres themselves**, before any texel: the material
+  is painted from where the script starts its pattern, and an island turned there lies turned here.
 - **On blocks of 4 x 4 texels**: an island starts and ends on them. A compressed picture (BC, ETC, ASTC 4x4) never
   mixes two islands in one block.
 - **Laid from the highest**, then the widest, then by the name of its material and its metres; each goes where it ends

@@ -180,6 +180,7 @@ impl Mesh {
             .map(|vertex| Spot {
                 uv: vertex.uv,
                 around: vertex.around,
+                piece: vertex.piece,
             })
             .collect();
         if mirrors {
@@ -546,6 +547,7 @@ impl Divider {
                         normal: s.normal.lerp(t.normal, share).normalize_or(s.normal),
                         uv: s.uv.lerp(t.uv, share),
                         around: s.around + (t.around - s.around) * share,
+                        piece: s.piece,
                     });
                 }
                 *new.insert(laid)
@@ -579,6 +581,7 @@ impl Divider {
             normal: s.normal.lerp(t.normal, share).normalize_or(s.normal),
             uv: s.uv.lerp(t.uv, share),
             around: s.around + (t.around - s.around) * share,
+            piece: s.piece,
         });
         (self.points.len() as u32 - 1, self.vertices.len() as u32 - 1)
     }
@@ -694,6 +697,7 @@ impl Cutter {
                     normal: s.normal.lerp(t.normal, share).normalize_or(s.normal),
                     uv: s.uv.lerp(t.uv, share),
                     around: s.around + (t.around - s.around) * share,
+                    piece: s.piece,
                 });
                 *new.insert(self.vertices.len() as u32 - 1)
             }
@@ -897,7 +901,7 @@ impl Cutter {
         let plane = Plane::facing(way);
         for [a, b, c] in closing {
             let points = if is_seen { [a, b, c] } else { [a, c, b] };
-            let spots = points.map(|point| self.closing_vertex(point, &plane));
+            let spots = points.map(|point| self.closing_vertex(point, &plane, cut));
             self.faces.push(Face {
                 points,
                 spots,
@@ -911,8 +915,9 @@ impl Cutter {
         Ok(())
     }
 
-    /// Flat, its picture in metres on the plane of the cut.
-    fn closing_vertex(&mut self, point: u32, plane: &Plane) -> u32 {
+    /// Flat, its picture in metres on the plane of the cut, one piece of it. Those of a skin are numbered from
+    /// 0: those of the cuts are numbered from the other end.
+    fn closing_vertex(&mut self, point: u32, plane: &Plane, cut: u32) -> u32 {
         // Not one of a side: those are named by two vertices, and no vertex is numbered so far.
         let key = (u32::MAX, point);
         match self.laid.entry(key) {
@@ -924,6 +929,7 @@ impl Cutter {
                     normal: plane.normal(),
                     uv: plane.lay(place),
                     around: 0.0,
+                    piece: u32::MAX - cut,
                 });
                 *new.insert(self.vertices.len() as u32 - 1)
             }

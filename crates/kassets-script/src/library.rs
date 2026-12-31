@@ -457,6 +457,23 @@ pub fn divided(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     give(lua, Shape { solid, ..shape })
 }
 
+pub fn lay(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Some(shape) = held::<Shape>(&call.this) else {
+        return Err(lost());
+    };
+    let at = <[f64; 3]>::try_from(call.numbers("at")).ok();
+    let turn = call.maybe("turn");
+    if at.is_none() && turn.is_none() {
+        let what = "nothing is asked: give where the pattern starts, as { at = { 0, 0, 0 } }, how it is turned, as { turn = 90 }, or both";
+        return Err(call.failed(Said::failed(what)));
+    }
+    let solid = desk.bench.shape(|budget, _| {
+        let made = shape.solid.laid(at, turn.unwrap_or(0.0), budget);
+        made.map_err(|refusal| call.failed(refusal.into()))
+    })?;
+    give(lua, Shape { solid, ..shape })
+}
+
 // Where a shape or a part is.
 
 fn placed(

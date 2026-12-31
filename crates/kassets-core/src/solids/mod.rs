@@ -13,6 +13,7 @@
 mod caps;
 mod forms;
 mod holes;
+mod laid;
 mod lines;
 mod mesh;
 mod place;
@@ -24,6 +25,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use glam::{DVec2, DVec3, Vec2, Vec3};
+use laid::Laid;
 use mesh::{Cut, ON};
 
 use crate::model::Surface;
@@ -169,6 +171,8 @@ struct Made {
     is_bent: bool,
     /// Where each of its signs lies on its picture, by their numbers.
     signs: Arc<[Frame]>,
+    /// Where the pattern starts and how it is turned, once that was asked.
+    laid: Option<Laid>,
 }
 
 /// What [`Solid::sign`] is asked, where the shape is now.
@@ -223,7 +227,7 @@ impl Solid {
         budget: &mut Budget,
         mut function: impl FnMut([f64; 3]) -> Result<[f64; 3], E>,
     ) -> Result<Self, E> {
-        let moved = |point| {
+        let mut moved = |point| {
             let [x, y, z] = function(self.place.point(point).to_array())?;
             let place = |v| number(format_args!("a number the function gives back"), v);
             Ok::<_, E>(DVec3::new(place(x)?, place(y)?, place(z)?))
@@ -235,15 +239,34 @@ impl Solid {
         match &self.geometry.source {
             Source::Skin(skin) => {
                 budget.take_skin(skin.rings(), skin.sides())?;
-                let skin = skin.warped(moved)?;
-                Ok(Self {
+                let warped = skin.warped(&mut moved)?;
+                let mut solid = Self {
                     made,
-                    ..Self::new(skin)?
-                })
+                    ..Self::new(warped)?
+                };
+                // The picture is laid again: so is the pattern on it, from where the function moves its start.
+                if let Some(laid) = &self.made.laid {
+                    let at = laid.at.map(&mut moved).transpose()?;
+                    let mirrors = match &solid.geometry.source {
+                        Source::Skin(after) => after.mirrors(skin),
+                        Source::Mesh(_) => false,
+                    };
+                    solid.made.laid = Some(laid.again(at, mirrors, &solid.geometry));
+                }
+                Ok(solid)
             }
             Source::Mesh(mesh) => {
                 budget.take_faces(mesh.faces())?;
-                let (mesh, mirrors) = mesh.warped(moved)?;
+                let (mesh, mirrors) = mesh.warped(&mut moved)?;
+                // Each point keeps its place on the picture, and the pattern its start: where that is asked
+                // is only for the cuts that follow.
+                let laid = match &self.made.laid {
+                    Some(laid) => {
+                        let at = laid.at.map(&mut moved).transpose()?;
+                        Some(laid.moved(at, mirrors))
+                    }
+                    None => None,
+                };
                 let signs = made
                     .signs
                     .iter()
@@ -253,11 +276,47 @@ impl Solid {
                     place: Place::HERE,
                     made: Made {
                         signs: signs.collect(),
+                        laid,
                         ..made
                     },
                 })
             }
         }
+    }
+
+    /// The same shape, its picture moved and turned: on each piece of it, the pattern of a material starts at
+    /// the place that is the nearest to `at`, where the shape is now, and is turned around there by `turn`
+    /// degrees, the other way to a clock as it is seen. Without `at`, it starts where the shape starts it. It
+    /// takes the place of what was asked before.
+    pub fn laid(
+        &self,
+        at: Option<[f64; 3]>,
+        turn: f64,
+        budget: &mut Budget,
+    ) -> Result<Self, Refusal> {
+        /// What the start of a piece takes at most.
+        const START: u64 = 64;
+        let at = match at {
+            Some([x, y, z]) => {
+                let place = |v| number(format_args!("a number of \"at\""), v);
+                let at = DVec3::new(place(x)?, place(y)?, place(z)?);
+                // A piece has a triangle at least.
+                budget.take(0, self.geometry.triangles.len() as u64 * START)?;
+                Some(self.place.point_back(at))
+            }
+            None => None,
+        };
+        let (sin, cos) = place::sin_cos(number(format_args!("the turn"), turn)?);
+        // The picture is not reversed in a mirror: there, it is the shape that sees it the other way.
+        let sin = if self.place.is_mirrored() { -sin } else { sin };
+        Ok(Self {
+            geometry: Arc::clone(&self.geometry),
+            place: self.place,
+            made: Made {
+                laid: Some(Laid::new(at, (sin, cos), &self.geometry)),
+                ..self.made.clone()
+            },
+        })
     }
 
     /// What is on the side that `way` points to is taken off, by the plane through `point`, both where
@@ -306,11 +365,19 @@ impl Solid {
         Ok(match made {
             Cut::Nothing => Some(self.clone()),
             Cut::All => None,
-            Cut::Made(mesh) => Some(Self {
-                geometry: Arc::new(mesh.dress()),
-                place: self.place,
-                made: self.made.clone(),
-            }),
+            Cut::Made(mesh) => {
+                let geometry = Arc::new(mesh.dress());
+                let laid = self.made.laid.as_ref();
+                let laid = laid.map(|laid| laid.completed(&geometry));
+                Some(Self {
+                    geometry,
+                    place: self.place,
+                    made: Made {
+                        laid,
+                        ..self.made.clone()
+                    },
+                })
+            }
         })
     }
 
@@ -537,6 +604,7 @@ impl Solid {
         budget.take(triangles.len() as u64, bytes as u64)?;
 
         let mirrored = self.place.is_mirrored();
+        let laid = self.made.laid.as_ref();
         let sets = 1 + usize::from(frame.is_some());
         let mut surface = Surface {
             uv_sets: vec![Vec::with_capacity(vertices.len()); sets],
@@ -548,16 +616,18 @@ impl Solid {
             surface
                 .normals
                 .push(rounded(self.place.direction(vertex.normal)));
-            let mut u = vertex.uv.x;
+            let start = laid.map_or(DVec2::ZERO, |laid| laid.start(vertex.piece));
+            let mut at = vertex.uv - start;
             if let Some(pattern) = pattern
                 && vertex.around >= THIN * pattern
             {
                 // Once at least: `THIN` is over a half.
                 let times = (vertex.around / pattern).round();
-                u *= times * pattern / vertex.around;
+                at.x *= times * pattern / vertex.around;
             }
-            let u = if mirrored { -u } else { u };
-            let uv = rounded(DVec3::new(u, vertex.uv.y, 0.0));
+            let at = laid.map_or(at, |laid| laid.turned(at));
+            let u = if mirrored { -at.x } else { at.x };
+            let uv = rounded(DVec3::new(u, at.y, 0.0));
             surface.uv_sets[0].push(Vec2::new(uv.x, uv.y));
             if let Some(frame) = frame {
                 let image = frame.image(vertex.uv, mirrored);
