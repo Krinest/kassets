@@ -34,6 +34,20 @@ pub struct Instead {
     pub typed: BTreeMap<String, String>,
 }
 
+impl Instead {
+    /// What a trial says of some occurrences, by their keys.
+    pub fn of_trial(placed: &BTreeMap<String, Choices>) -> BTreeMap<String, Self> {
+        let all = placed.iter().map(|(key, kept)| {
+            let instead = Self {
+                kept: kept.clone(),
+                typed: BTreeMap::new(),
+            };
+            (key.clone(), instead)
+        });
+        all.collect()
+    }
+}
+
 /// An occurrence that was made again.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Again {

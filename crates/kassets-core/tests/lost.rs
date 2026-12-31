@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use kassets_core::Model;
 use kassets_core::changes::{
-    Changes, Giving, Layer, LayerId, Layers, Lost, MOST_LIKELY, Mask, Places, Reason, Said,
-    Setting, Settings, Share, Target, Tint, Trial, lost,
+    Changes, Choices, Given, Giving, Known, Layer, LayerId, Layers, Lost, MOST_LIKELY, Mask,
+    Places, Reason, Said, Setting, Settings, Share, Target, Tint, Trial, lost, lost_but,
 };
 use kassets_core::glam::Mat4;
 use kassets_core::model::{Material, Mesh, Part, Surface};
@@ -369,4 +369,55 @@ fn forty_thousand_parts_that_are_gone_are_told_in_time() {
     let took = start.elapsed();
     eprintln!("{took:?}");
     assert!(took < Duration::from_secs(20), "{took:?}");
+}
+
+#[test]
+fn what_is_tried_on_a_piece_that_is_gone_is_told_and_given() {
+    let high = |value: f64| {
+        let mut choices = Choices::default();
+        choices.put("high", Some(Given::Number(value)), &[]);
+        choices
+    };
+    let places = places(&[
+        ("yard", "Stone"),
+        ("yard/lamp_b", "Iron"),
+        ("yard/gate", "Wood"),
+    ]);
+    let mut changes = on(&[object("yard/lamp_a")]);
+    changes.put_placed("yard/lamp_a", high(4.0));
+    changes.put_placed("yard/gate", high(2.5));
+    let all = lost(&places, &[&changes]);
+    // With what was set on it, once. The one that is there is not told.
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].part, object("yard/lamp_a"));
+    let mut set = changes.clone();
+    set.put_placed("yard/gate", Choices::default());
+    assert_eq!(all[0].set[&0], set);
+    // Alone, it is told too. One that is there with other settings only sleeps.
+    let alone = |key: &str, value: f64| {
+        let mut changes = Changes::default();
+        changes.put_placed(key, high(value));
+        changes
+    };
+    let gone = alone("yard/lamp_a", 4.0);
+    assert_eq!(lost(&places, &[&gone]).len(), 1);
+    let mut known = Known::default();
+    known.add_place(&object("yard/lamp_a"));
+    assert!(lost_but(&places, &known, &[&gone]).is_empty());
+
+    let (from, to) = (object("yard/lamp_a"), object("yard/lamp_b"));
+    let giving = Giving::new(&places, &from, &to).unwrap();
+    let mut trial = Trial::new(changes.clone());
+    trial.give_part(&giving);
+    let keys: Vec<&String> = trial.changes().placed().keys().collect();
+    assert_eq!(keys, ["yard/gate", "yard/lamp_b"]);
+    assert_eq!(trial.changes().get(&to), rough(0.5));
+    assert!(trial.undo());
+    assert_eq!(trial.changes(), &changes);
+    // What both say otherwise is not dropped: it waits where it was.
+    let mut both = gone.clone();
+    both.put_placed("yard/lamp_b", high(5.0));
+    assert_eq!(both.given(&giving), both);
+    both.put_placed("yard/lamp_b", high(4.0));
+    assert_eq!(both.given(&giving), alone("yard/lamp_b", 4.0));
 }

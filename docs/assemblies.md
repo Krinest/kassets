@@ -273,7 +273,8 @@ Out of it: two that give the same shape by chance, which are two.
 ### Other settings, tried on one
 
 `--set yard/lamp_2:high=4` makes one occurrence again with other settings, [on the command
-line](cli.md#a-setting-of-one-occurrence). It is a look at one piece in its place, and not a change of the assembly.
+line](cli.md#a-setting-of-one-occurrence), and so do its controls [in the
+window](window.md#trying-other-settings-on-one). It is a look at one piece in its place, and not a change of the assembly.
 
 - **The part is made again by its own script, and put where the first was**, under the same key, label and identity. What
   is tried comes over what the assembly gave it: the rest of that stays, its variant and its detail too.
@@ -281,7 +282,8 @@ line](cli.md#a-setting-of-one-occurrence). It is a look at one piece in its plac
   lamp stays there. A piece that was put on a point stays where the point was.
 - **The others stay as they are**, those of the same `:make` too, and still share their mesh. The one that is tried is
   another entry of [what it is made of](#what-it-is-made-of).
-- **Nothing keeps it**: `ka inspect` says the line to write, `lamp:make({ high = 4 })`, and where. The value is that of
+- **Nothing keeps it but the trial** of the window, [with the rest that is tried](changes.md#where-a-trial-is-kept): no variant and no
+  export has it. The window and `ka inspect` say the line to write, `lamp:make({ high = 4 })`, and where. The value is that of
   the run: one that the assembly computes, as `s.high`, is to be put back by hand. So is the name before `:make`, which is
   that of the file, or of the part for a model that stays in its script. `ka export` refuses it, and says the line.
 - **An occurrence inside another one** has its key as any, and both may be tried: the inner one is then that of the new
@@ -668,8 +670,8 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 - **An occurrence that is chosen** says its source, with `Open` for the script, and `All 10 of them`, which chooses
   those of that [configuration](#the-configuration). [`×5`](same.md) stays.
 - **Its `Settings` are all those of its script**, in a section of their own, with the values it was made with and where
-  each comes from: the assembly, the variant, or its script. They are read there, not changed: the script of the
-  assembly says them, and a click on `assembly` goes to the line, as `<>` does.
+  each comes from: the assembly, the variant, or its script. `<>` goes to the line of one that the assembly gave. Those
+  of one occurrence are [tried there](window.md#trying-other-settings-on-one), in its place; those of several are read.
 - **`Open as placed`** opens its script with these values, tried and not written, and the variant it was given.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.

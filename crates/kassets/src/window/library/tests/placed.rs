@@ -1,6 +1,11 @@
-//! What an occurrence that is chosen was made with: every setting of its script, read only, and where its
-//! value comes from. Its script is opened with these values by `Open as placed`.
+//! What an occurrence that is chosen was made with: every setting of its script, and where its value comes
+//! from. One alone is tried with other values in its place: nothing keeps them, the line to write is given.
+//! Its script is opened with these values by `Open as placed`.
 
+use gpui_kit::{Modifiers, MouseButton};
+use kassets_core::changes::{Changes, Choices, Given};
+
+use super::keeping::{the_only, variants};
 use super::scripts::trusted;
 use super::*;
 use crate::window::trials::Way;
@@ -111,8 +116,8 @@ fn the_settings_of_an_occurrence_are_told_from_those_of_the_assembly(cx: &mut Te
         bench.sees("section-placed"),
         "nothing says what the occurrence was made with"
     );
-    // A section of its own, over its look, and nothing in it is a control.
-    assert_eq!(bench.label("placed"), "Settings of tray.kasset, read only");
+    // A section of its own, over its look.
+    assert_eq!(bench.label("placed"), "Settings of tray.kasset");
     assert!(bench.top_of("section-placed") < bench.top_of("section-look"));
     assert!(!bench.sees("section-settings") && !bench.sees("setting-width"));
     // The line under the name does not say them any more.
@@ -124,6 +129,9 @@ fn the_settings_of_an_occurrence_are_told_from_those_of_the_assembly(cx: &mut Te
     assert_eq!(bench.label("placed-width"), width);
     let note = "Of 2. Where they differ, both ends are shown.";
     assert_eq!(bench.label("placed-note"), note);
+    // Several are read, and nothing is a control.
+    assert_eq!(bench.label("placed"), "Settings of tray.kasset, read only");
+    assert!(!bench.sees("placed-width-value"));
     bench.choose_rows(&["wide", "narrow"]);
     let length = "Length, 0.40–0.60 m, not all alike";
     assert_eq!(bench.label("placed-length"), length);
@@ -254,4 +262,414 @@ fn opening_as_placed_keeps_the_trials_of_the_tab(cx: &mut TestAppContext) {
     assert!(bench.library.update(&mut bench.cx, back));
     bench.rests();
     assert_eq!(bench.number("width"), tried);
+}
+
+/// A lamp that does not stand when it is too high, and whose arm can go.
+const LAMP: &str = "\
+return ka.model({
+version = 1,
+settings = { ka.length('high', 2.5, { min = 2, max = 6 }), ka.switch('arm', true) },
+make = function(s)
+if s.high > 5 then error('too high to stand') end
+local things = { ka.box(0.2, s.high, 0.2):move(0, s.high / 2, 0) }
+if s.arm then
+table.insert(things, ka.part('arm', { ka.box(1, 0.1, 0.1) }):move(0, s.high, 0))
+end
+return ka.part('lamp', things)
+end,
+})
+";
+
+/// Three lamps of one `:make`, on its third line, and a cable that hangs where they end.
+const YARD: &str = "\
+local lamp = require('./lamp.kasset')
+return ka.model({ version = 1, settings = { ka.length('high', 3, { min = 2, max = 6 }) }, make = function(s)
+local one = lamp:make({ high = s.high })
+return ka.part('yard', {
+ka.part('cable', { ka.box(8, 0.05, 0.05) }):move(0, s.high, 0),
+one:move(-2, 0, 0):named('lamp_1'),
+one:named('lamp_2'),
+one:move(2, 0, 0):named('lamp_3'),
+})
+end })
+";
+
+const KEY: &str = "yard/lamp_2";
+
+/// The yard in its tab, with its second lamp chosen.
+fn yard(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let files = [("yard.kasset", YARD), ("lamp.kasset", LAMP)];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("a model", |bench| bench.shown().is_some());
+    let row = bench.read(|library| {
+        let rows = (0..library.rows.len()).filter_map(|at| Some((at, library.rows.get(at)?)));
+        let mut rows = rows.map(|(at, row)| (at, row.name.clone()));
+        rows.find(|(_, name)| name.as_str() == "yard")
+            .map(|it| it.0)
+    });
+    let row = row.expect("the yard is listed");
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.show(row, How::Alone, cx);
+    });
+    bench.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    bench.resize(1500.0, 1200.0);
+    bench.enters();
+    bench.rests();
+    assert_eq!(bench.tabs(), (vec!["yard".to_owned()], 1));
+    bench.choose_named("lamp_2");
+    (bench, folder)
+}
+
+/// The settings that a hand gives a piece, as the script writes them.
+fn high_of(choices: &Choices) -> f64 {
+    match choices.get("high") {
+        Some(Given::Number(high)) => *high,
+        other => panic!("{other:?}"),
+    }
+}
+
+impl Bench {
+    /// A hand moves the height of the piece that is chosen through these shares of its line.
+    fn drags_the_piece(&mut self, shares: &[f32]) {
+        let none = Modifiers::none();
+        let mut last = None;
+        for share in shares {
+            let id = SharedString::from("placed-high-value-track");
+            let bounds = self.cx.update(|window, _| window.find(id).bounds());
+            let across = bounds.left() + bounds.size.width * *share;
+            let at = gpui_kit::point(across, bounds.center().y);
+            if last.is_none() {
+                self.cx.simulate_mouse_move(at, None, none);
+                self.cx.simulate_mouse_down(at, MouseButton::Left, none);
+            }
+            self.cx.simulate_mouse_move(at, MouseButton::Left, none);
+            self.cx.run_until_parked();
+            last = Some(at);
+        }
+        let at = last.expect("a share");
+        self.cx.simulate_mouse_up(at, MouseButton::Left, none);
+        self.rests();
+    }
+
+    /// What is tried on the second lamp.
+    fn on_lamp(&self) -> Choices {
+        let tried = self.tried();
+        tried.placed().get(KEY).cloned().unwrap_or_default()
+    }
+
+    /// How high each lamp of the model that is shown was made.
+    fn highs(&self) -> Vec<f64> {
+        self.library.read_with(&self.cx, |library, cx| {
+            let facts = &library.view.read(cx).shown().expect("a model").facts;
+            let sources = facts.sources.as_deref().unwrap_or_default();
+            let given = facts.parts.iter().filter_map(|part| {
+                let with = &sources[part.source?].made_with;
+                let at = with.settings.iter().position(|it| it.name == "high")?;
+                let is_lamp = part.path.contains("lamp_");
+                match (&with.values[at].value, is_lamp) {
+                    (Given::Number(high), true) => Some(*high),
+                    _ => None,
+                }
+            });
+            given.collect()
+        })
+    }
+
+    fn line_copied(&self) -> Option<String> {
+        self.cx.read_from_clipboard().and_then(|item| item.text())
+    }
+
+    /// What the question of a tab that is closed says.
+    fn asks_of_the_tab(&self) -> String {
+        self.read(|library| library.closing.sentence())
+    }
+}
+
+#[gpui_kit::test]
+fn one_occurrence_is_tried_with_other_settings_in_its_place(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    let before = content(&folder);
+    assert_eq!(bench.highs(), [3.0; 3]);
+    assert!(!bench.sees("placed-write") && !bench.sees("placed-high-back"));
+    bench.drags_the_piece(&[0.4, 0.45, 0.5]);
+    let high = high_of(&bench.on_lamp());
+    assert!(high > 3.0 && high < 5.0, "{high}");
+    assert_eq!(bench.highs(), [3.0, high, 3.0]);
+    assert!(bench.label("placed-high").ends_with(", tried"));
+    assert_eq!(bench.label("placed"), "Settings of lamp.kasset, 1 changed");
+
+    // A part of it goes: the lamp is still the one that is chosen.
+    bench.click("placed-arm-value");
+    bench.rests();
+    assert_eq!(bench.label("placed"), "Settings of lamp.kasset, 2 changed");
+    let line = format!("lamp:make({{ high = {high}, arm = false }})");
+    assert_eq!(bench.label("placed-write"), line);
+    bench.click("placed-copy");
+    assert_eq!(bench.line_copied(), Some(line));
+    let said = bench.toasts().pop().unwrap_or_default();
+    let where_to = "yard.kasset:3 places 3 of them: give lamp_2 its own.";
+    assert_eq!(said, format!("The line is copied | {where_to}"));
+    // The settings of the yard are not touched, and nothing is written in the project.
+    assert!(bench.choices().is_empty());
+    assert_eq!(content(&folder), before);
+}
+
+#[gpui_kit::test]
+fn the_others_of_its_source_stay_as_they_are(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(cx);
+    bench.drags_the_piece(&[0.5]);
+    let high = high_of(&bench.on_lamp());
+    assert_eq!(bench.highs(), [3.0, high, 3.0]);
+    let placed = bench.tried().placed().len();
+    assert_eq!(placed, 1);
+    for other in ["lamp_1", "lamp_3"] {
+        bench.choose_named(other);
+        assert_eq!(bench.label("placed"), "Settings of lamp.kasset");
+        let said = "High, 3.00 m, given by yard.kasset";
+        assert_eq!(bench.label("placed-high"), said);
+        assert!(!bench.sees("placed-write"), "{other}");
+    }
+}
+
+#[gpui_kit::test]
+fn what_the_assembly_computed_does_not_follow_and_it_is_said(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(cx);
+    let note = "1 given by yard.kasset, the others as written.";
+    assert_eq!(bench.label("placed-note"), note);
+    bench.drags_the_piece(&[0.5]);
+    let note = "Only here: yard.kasset does not follow.";
+    assert_eq!(bench.label("placed-note"), note);
+    // What it computed from what it gave is still of that.
+    let given = bench.library.read_with(&bench.cx, |library, cx| {
+        let shown = library.view.read(cx).shown().cloned().expect("a model");
+        let Some(Ok(again)) = shown.settings.tried.get(KEY) else {
+            panic!("the lamp was not made again");
+        };
+        again.given.values[0].value.clone()
+    });
+    assert_eq!(given, Given::Number(3.0));
+}
+
+#[gpui_kit::test]
+fn a_trial_of_an_occurrence_is_undone(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(cx);
+    bench.drags_the_piece(&[0.3, 0.4, 0.5]);
+    let high = high_of(&bench.on_lamp());
+    bench.click("placed-arm-value");
+    bench.rests();
+    assert_eq!(bench.on_lamp().len(), 2);
+    // One gesture is one step, whatever its shares.
+    bench.press("ctrl-z");
+    bench.rests();
+    assert_eq!(
+        (bench.on_lamp().len(), high_of(&bench.on_lamp())),
+        (1, high)
+    );
+    bench.press("ctrl-z");
+    bench.rests();
+    assert!(bench.tried().is_empty() && !bench.sees("part-unkept"));
+    assert_eq!(bench.highs(), [3.0; 3]);
+    bench.press("ctrl-shift-z");
+    bench.rests();
+    assert_eq!(bench.highs(), [3.0, high, 3.0]);
+
+    // The arrow gives one back, and the menu all those of the lamp.
+    bench.click("placed-high-back");
+    bench.rests();
+    assert!(bench.tried().is_empty());
+    bench.press("ctrl-z");
+    bench.rests();
+    bench.click("placed-arm-value");
+    bench.rests();
+    bench.click("placed-menu");
+    bench.click("placed-as-placed");
+    bench.rests();
+    assert!(bench.tried().is_empty());
+    assert_eq!(bench.highs(), [3.0; 3]);
+}
+
+#[gpui_kit::test]
+fn what_is_tried_on_a_piece_goes_on_after_a_keep(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    let file = folder.join("yard.kasset");
+    bench.drags_the_piece(&[0.5]);
+    let on_lamp = bench.on_lamp();
+    let high = high_of(&on_lamp);
+    // Alone, there is nothing to keep, and it is said to be tried.
+    let foot = "Not kept, 1 setting of lamp_2 changed: lamp_2: High";
+    assert_eq!(bench.label("part-unkept"), foot);
+    assert!(!bench.sees("part-keep") && bench.is_dotted(&file));
+    bench.press("ctrl-s");
+    assert!(!bench.sees("part-name-field"));
+
+    // With a setting of the yard, that one is kept, and the lamp is still tried on the variant.
+    bench.click_row(0);
+    bench.drags("high", &[0.6]);
+    let all = bench.number("high");
+    let before = bench.tried();
+    bench.keeps("part-keep", "Tall");
+    bench.rests();
+    let tall = the_only(&file);
+    assert_eq!(tall.changes, before.without_placed());
+    assert!(tall.changes.placed().is_empty());
+    assert_eq!(bench.worn(), "Variant: Tall, changed");
+    assert_eq!(
+        (bench.on_lamp(), bench.highs()),
+        (on_lamp.clone(), vec![all, high, all])
+    );
+    let said = bench.toasts().pop().unwrap_or_default();
+    let still = "lamp_2 is still tried: only yard.kasset can keep it.";
+    assert!(
+        said.starts_with("Tall kept") && said.ends_with(still),
+        "{said}"
+    );
+    assert!(!bench.sees("part-keep"));
+
+    // It waits on the variant while the model wears something else.
+    bench.wears(None);
+    bench.rests();
+    assert!(bench.tried().is_empty());
+    assert_eq!(bench.highs(), [3.0; 3]);
+    bench.wears(Some(&tall));
+    bench.rests();
+    assert_eq!(
+        (bench.on_lamp(), bench.highs()),
+        (on_lamp, vec![all, high, all])
+    );
+
+    // Taken back, all of it is tried again where it was.
+    bench.press("ctrl-z");
+    bench.rests();
+    assert!(variants(&file).is_empty());
+    assert_eq!(bench.tried(), before);
+    // Of the trials, only that of the model is left.
+    bench.rest();
+    assert_eq!(super::kept::files(&bench.home), 1);
+}
+
+#[gpui_kit::test]
+fn closing_a_tab_with_a_piece_that_is_tried_gives_its_line(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    let file = folder.join("yard.kasset");
+    bench.drags_the_piece(&[0.5]);
+    let tried = bench.tried();
+    let line = bench.label("placed-write");
+    bench.press("ctrl-w");
+    // No name is asked, and nothing is said to keep it: it is left.
+    assert_eq!(bench.label("leave-action"), "Leave it");
+    assert!(!bench.sees("leave-field"));
+    assert_eq!(bench.label("leave-write-0"), line);
+    let asked = "Not kept: 1 setting of lamp_2. Only yard.kasset can keep lamp_2. Left as it is, it \
+                 is there the next time.";
+    assert_eq!(bench.asks_of_the_tab(), asked);
+    bench.click("leave-copy-0");
+    assert_eq!(bench.line_copied(), Some(line));
+    bench.click("leave-action");
+    assert!(bench.tabs().0.is_empty() && bench.is_dotted(&file));
+    assert!(variants(&file).is_empty());
+    assert_eq!(bench.tried(), tried);
+
+    // With a setting of the yard, that one is kept, and the lamp waits on the variant.
+    bench.enters();
+    bench.rests();
+    bench.click_row(0);
+    bench.drags("high", &[0.6]);
+    let before = bench.tried();
+    bench.press("ctrl-w");
+    bench.write("Tall");
+    bench.press("enter");
+    bench.rests();
+    assert!(bench.tabs().0.is_empty());
+    assert_eq!(the_only(&file).changes, before.without_placed());
+    let tried = bench.tried();
+    assert_eq!(tried.placed(), before.placed());
+    let said = bench.toasts().pop().unwrap_or_default();
+    assert!(said.contains("lamp_2 is still tried"), "{said}");
+    assert!(bench.is_dotted(&file));
+}
+
+#[gpui_kit::test]
+fn an_export_says_that_a_piece_is_left_out(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    bench.drags_the_piece(&[0.5]);
+    let tried = bench.tried();
+    bench.click("export-pill");
+    // There is nothing to keep first.
+    assert_eq!(bench.label("export-do"), "Export");
+    let notice = "lamp_2 is exported as yard.kasset makes it, without what is tried.";
+    assert_eq!(bench.label("export-notice"), notice);
+    bench.click("export-do");
+    let file = folder.join("yard.glb");
+    bench.wait("the export", |_| file.is_file());
+    bench.settle();
+    let made = Folder::open(&folder).unwrap();
+    let made = kassets_core::read_model(&made, &file, &Limits::default());
+    // As high as the yard makes its lamps, with half of an arm.
+    let high = made.unwrap().model.bounds().unwrap().size().y;
+    assert!((high - 3.05).abs() < 0.01, "{high}");
+    assert_eq!(bench.tried(), tried);
+}
+
+#[gpui_kit::test]
+fn a_piece_that_is_refused_leaves_the_last_model(cx: &mut TestAppContext) {
+    let (mut bench, _) = yard(cx);
+    bench.drags_the_piece(&[0.4]);
+    let high = high_of(&bench.on_lamp());
+    bench.drags_the_piece(&[0.98]);
+    assert!(high_of(&bench.on_lamp()) > 5.0);
+    let (title, what) = bench.wrong().expect("nothing is said");
+    assert_eq!(
+        title,
+        "lamp_2 is not made with this: this is the last model it gave"
+    );
+    assert!(what.contains("oo high to stand"), "{what}");
+    assert_eq!(bench.highs(), [3.0, high, 3.0]);
+    // The line of a value that is refused is not given.
+    assert!(!bench.sees("placed-write"));
+    bench.click("wrong-as-placed");
+    bench.rests();
+    assert_eq!(bench.wrong(), None);
+    assert_eq!(bench.tried(), Changes::default());
+    assert_eq!(bench.highs(), [3.0; 3]);
+}
+
+#[gpui_kit::test]
+fn a_piece_that_the_assembly_has_no_more_is_said_and_let_go_of(cx: &mut TestAppContext) {
+    let (mut bench, folder) = yard(cx);
+    bench.drags_the_piece(&[0.5]);
+    let tried = bench.tried();
+    let first = bench.reading();
+    let other = YARD.replace("'lamp_2'", "'lamp_b'");
+    bench.save(&folder.join("yard.kasset"), &other);
+    bench.wait_for_another(first);
+    bench.rests();
+    bench.wait("what is gone", |bench| {
+        bench.read(|library| library.making.is_at_rest())
+    });
+    bench.settle();
+    // It is said, and nothing takes it away by itself.
+    assert!(bench.sees("waits"), "nothing says that the lamp is gone");
+    assert_eq!(bench.tried(), tried);
+    bench.click("waits");
+    bench.click("waits-let-go-0");
+    bench.rests();
+    assert!(bench.tried().is_empty() && !bench.sees("waits"));
+    bench.press("ctrl-z");
+    bench.rests();
+    assert_eq!(bench.tried(), tried);
+
+    // One that is there, and that no `:make` gives, is said too.
+    let first = bench.reading();
+    let other = YARD.replace(
+        "one:named('lamp_2')",
+        "ka.part('lamp_2', { ka.box(1, 1, 1) })",
+    );
+    bench.save(&folder.join("yard.kasset"), &other);
+    bench.wait_for_another(first);
+    bench.rests();
+    assert!(
+        bench.sees("waits"),
+        "nothing says that the lamp has no setting"
+    );
+    assert_eq!(bench.tried(), tried);
 }

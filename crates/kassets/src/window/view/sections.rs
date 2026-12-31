@@ -26,7 +26,7 @@ const NEAR_FOOT: f32 = 120.0;
 pub enum Section {
     /// Those of the script, for the whole model.
     Settings,
-    /// Those that the occurrences that are chosen were made with, read only.
+    /// Those that the occurrences that are chosen were made with. Those of one alone are tried there.
     Placed,
     /// The movements that the script declares.
     Animations,

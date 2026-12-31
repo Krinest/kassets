@@ -4,6 +4,7 @@
 //! One script runs at a time. That of the model that is looked at goes first: one that runs for a
 //! small picture is stopped, and is run again later.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -24,8 +25,8 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{
-    Asked, Chosen, Files, Inscribed, Lines, Made, ScriptError, ScriptErrorKind, Sleeping, Stop,
-    Took, Unmet, inscribe,
+    Again, Asked, Chosen, Files, Inscribed, Instead, Lines, Made, ScriptError, ScriptErrorKind,
+    Sleeping, Stop, Took, Unmet, Untried, inscribe,
 };
 
 /// How often it is asked whether a model is still wanted.
@@ -145,6 +146,8 @@ impl std::error::Error for Unread {}
 pub struct With {
     /// What a variant or a trial says of its settings.
     pub kept: Choices,
+    /// What a trial says of the settings of single pieces of an assembly, by their keys.
+    pub placed: BTreeMap<String, Choices>,
     pub detail: Detail,
     /// The texts that are not saved, which stand for those of the disk.
     pub typed: Typed,
@@ -154,6 +157,7 @@ impl Default for With {
     fn default() -> Self {
         Self {
             kept: Choices::default(),
+            placed: BTreeMap::new(),
             detail: Detail::Fine,
             typed: Typed::default(),
         }
@@ -168,6 +172,8 @@ pub struct Scripted {
     pub settings: Vec<Chosen>,
     /// What was kept of them, and that it does not take as it is.
     pub unmet: Vec<Unmet>,
+    /// What came of each piece of [`With::placed`].
+    pub tried: BTreeMap<String, Result<Again, Untried>>,
     /// The lines that led to each of its parts.
     pub lines: Arc<Lines>,
     /// The movements it declares, in its order: see [`Loader::note`](crate::Loader::note).
@@ -325,6 +331,7 @@ impl Scripts {
         };
         let asked = Asked {
             kept: how.with.kept.clone(),
+            placed: Instead::of_trial(&how.with.placed),
             detail: how.with.detail,
             ..Asked::default()
         };
@@ -340,6 +347,7 @@ impl Scripts {
                 with: how.with.clone(),
                 settings: made.settings,
                 unmet: made.unmet,
+                tried: made.tried,
                 lines: Arc::new(made.lines),
                 motions: made.motions,
                 took: made.took,
@@ -447,6 +455,7 @@ impl Scripts {
         };
         let asked = Asked {
             kept: with.kept.clone(),
+            placed: Instead::of_trial(&with.placed),
             detail: with.detail,
             ..Asked::default()
         };

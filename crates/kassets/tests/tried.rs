@@ -13,8 +13,11 @@ use std::process::Output;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use common::{demo, document, run, text};
+use common::{command, demo, document, run, text};
 use compare::Difference;
+use kassets_core::changes::{Changes, Choices, Given};
+use kassets_core::trials::Trials;
+use kassets_core::{Folder, state};
 use kassets_render::Picture;
 
 const LAMP: &str = "\
@@ -248,4 +251,40 @@ fn what_is_tried_on_an_occurrence_is_not_exported() {
         "yard.kasset",
     ];
     assert_eq!(names, left, "nothing is written");
+}
+
+#[test]
+fn a_trial_has_what_the_window_tries_on_an_occurrence() {
+    let (project, home) = (project(), TempDir::new().unwrap());
+    let from = fs::canonicalize(project.path()).unwrap();
+    let mut changes = Changes::default();
+    for (key, high) in [("yard/lamp_2", 4.0), ("yard/lamp_9", 5.0)] {
+        let mut choices = Choices::default();
+        choices.put("high", Some(Given::Number(high)), &[]);
+        changes.put_placed(key, choices);
+    }
+    let state = state::path(Some(home.path().as_os_str()), None).unwrap();
+    let folder = Folder::open(&from).unwrap();
+    let trial = Trials::beside(&state).open(&folder, &from.join("yard.kasset"));
+    let trial = trial.unwrap().file;
+    trial.give(changes);
+    trial.write().unwrap();
+
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let inspected = |more: &[&str]| {
+        let args = [&["inspect", "yard.kasset", "--json"][..], more].concat();
+        let output = command(binary, &from, &home).args(args).output().unwrap();
+        ended(&output, 0);
+        (document(&output)["tried"].clone(), text(&output.stderr))
+    };
+    let (tried, said) = inspected(&["--trial"]);
+    let writes = |tried: &Value| tried[0]["write"].as_str().map(str::to_owned);
+    assert_eq!(tried.as_array().unwrap().len(), 1);
+    assert_eq!(writes(&tried).as_deref(), Some("lamp:make({ high = 4 })"));
+    // A piece that is not there any more is said, and stops nothing.
+    assert!(said.contains("yard/lamp_9"), "{said}");
+    // What is typed comes over it, and without `--trial` there is nothing.
+    let (tried, _) = inspected(&["--trial", "--set", "yard/lamp_2:high=4.5"]);
+    assert_eq!(writes(&tried).as_deref(), Some("lamp:make({ high = 4.5 })"));
+    assert_eq!(inspected(&[]).0, json!([]));
 }

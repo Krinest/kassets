@@ -7,6 +7,7 @@ pub use kassets_core::changes::Given;
 use kassets_core::changes::{Choices, Trial};
 use kassets_core::declared::said;
 pub use kassets_core::declared::{Chosen, Setting, SettingKind};
+use kassets_core::made_of::MadeWith;
 
 use crate::words::{or_which, quoted};
 
@@ -35,16 +36,40 @@ pub fn choose(trial: &mut Trial, settings: &[Chosen], name: &str, value: Given) 
     let Some(chosen) = settings.iter().find(|it| it.setting.name == name) else {
         return false;
     };
-    let setting = &chosen.setting;
-    let value = if setting.is_as_written(&value) {
-        None
-    } else {
-        let value = setting.nearest(&value.tidy());
-        (!setting.is_as_written(&value)).then_some(value)
-    };
     let order: Vec<&str> = settings.iter().map(|it| it.setting.name.as_str()).collect();
-    trial.choose(name, value, &order);
+    trial.choose(name, differing(&chosen.setting, value), &order);
     true
+}
+
+/// The same for one piece of an assembly, by its key: `given` is what the assembly made it with, and leaves
+/// nothing.
+pub fn choose_placed(
+    trial: &mut Trial,
+    key: &str,
+    given: &MadeWith,
+    name: &str,
+    value: Given,
+) -> bool {
+    let mut all = given.settings.iter().zip(&given.values);
+    let Some((setting, made)) = all.find(|(it, _)| it.name == name) else {
+        return false;
+    };
+    let as_placed = Setting {
+        written: made.value.clone(),
+        ..setting.clone()
+    };
+    let order: Vec<&str> = given.settings.iter().map(|it| it.name.as_str()).collect();
+    trial.choose_placed(key, name, differing(&as_placed, value), &order);
+    true
+}
+
+/// The nearest value that a setting can have. None for the one that is written.
+fn differing(setting: &Setting, value: Given) -> Option<Given> {
+    if setting.is_as_written(&value) {
+        return None;
+    }
+    let value = setting.nearest(&value.tidy());
+    (!setting.is_as_written(&value)).then_some(value)
 }
 
 /// Finds the settings of a script that were kept, by their ranks, and says what it does not take.

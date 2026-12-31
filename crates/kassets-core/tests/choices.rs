@@ -412,3 +412,206 @@ fn a_trial_keeps_the_settings_that_are_tried() {
     opened.file.write().unwrap();
     assert!(home.tried().is_empty());
 }
+
+const LAMP: &str = "yard/lamp_2";
+
+/// The same changes, with these settings tried on a piece.
+fn on_piece<const N: usize>(mut changes: Changes, key: &str, all: [(&str, Given); N]) -> Changes {
+    changes.put_placed(key, choices(all));
+    changes
+}
+
+fn read_trial(text: &str) -> text::Read {
+    common::keep_as_seed(Path::new("seed.changes"), text.as_bytes());
+    text::read_trial(text).unwrap()
+}
+
+#[test]
+fn a_gesture_on_a_piece_is_one_step() {
+    let mut trial = Trial::default();
+    trial.choose("width", Some(number(2.0)), &ORDER);
+    trial.begin();
+    for step in 1..=10 {
+        trial.choose_placed(LAMP, "height", Some(number(f64::from(step))), &ORDER);
+    }
+    trial.end();
+    trial.choose_placed("yard/lamp_3", "arms", Some(Given::Switch(false)), &ORDER);
+    let one = on_piece(
+        with([("width", number(2.0))]),
+        LAMP,
+        [("height", number(10.0))],
+    );
+    let both = on_piece(one.clone(), "yard/lamp_3", [("arms", Given::Switch(false))]);
+    assert_eq!(trial.changes(), &both);
+    assert_ne!(one, both);
+    assert_eq!(both.without_placed(), with([("width", number(2.0))]));
+
+    // What changes nothing is no step.
+    trial.choose_placed(LAMP, "height", Some(number(10.0)), &ORDER);
+    assert!(trial.undo());
+    assert_eq!(trial.changes(), &one);
+    assert!(trial.undo() && trial.changes().placed().is_empty());
+    assert!(trial.redo() && trial.redo() && !trial.can_redo());
+    assert_eq!(trial.changes(), &both);
+
+    // One that is given up, one piece that is let go of, and all that goes at once.
+    trial.begin();
+    trial.choose_placed(LAMP, "height", None, &ORDER);
+    trial.give_up();
+    assert_eq!(trial.changes(), &both);
+    trial.leave_placed("yard/lamp_3");
+    assert_eq!(trial.changes(), &one);
+    trial.all_as_opened();
+    assert!(trial.changes().is_empty() && trial.undo());
+    assert_eq!(trial.changes(), &one);
+    trial.all_as(&both);
+    assert_eq!(trial.changes(), &both);
+}
+
+#[test]
+fn the_text_of_a_trial_has_its_pieces() {
+    let all = [("height", number(4.0)), ("arms", Given::Switch(false))];
+    let tried = on_piece(rougher(with([("width", number(2.0))])), LAMP, all);
+    let text = text::write(&tried, &Unknown::default()).unwrap();
+    let expected = "\
+version = 1
+
+[settings]
+width = 2
+
+[[placed]]
+key = \"yard/lamp_2\"
+settings = { height = 4, arms = false }
+
+[[change]]
+on = \"model\"
+roughness = 0.5
+";
+    assert_eq!(text, expected);
+    let again = read_trial(&text);
+    assert_eq!((&again.changes, again.wrong.len()), (&tried, 0));
+    assert_eq!(text::write(&again.changes, &again.unknown).unwrap(), text);
+    // Anywhere else it is not known: it is kept, and changes nothing.
+    let other = read(&text);
+    assert_eq!(other.changes, tried.without_placed());
+    assert_eq!(text::write(&other.changes, &other.unknown).unwrap(), text);
+}
+
+#[test]
+fn what_is_not_understood_of_a_piece_stays_in_the_trial() {
+    let text = "\
+version = 1
+
+# The one by the door.
+[[placed]]
+key = \"yard/lamp_2\"
+variant = \"worn-2k4p\"
+settings = { height = 4, \"no name\" = 1 }
+
+[[placed]]
+key = \"yard/lamp_4\"
+variant = \"worn-2k4p\"
+
+[[placed]]
+settings = { height = 5 }
+
+[[placed]]
+key = \"yard/lamp_2\"
+settings = { height = 6 }
+
+[[placed]]
+key = \"yard/lamp_5\"
+settings = 3
+";
+    let read = read_trial(text);
+    let expected = on_piece(Changes::default(), LAMP, [("height", number(4.0))]);
+    assert_eq!(read.changes, expected);
+    let at: Vec<At> = read.wrong.iter().map(|wrong| wrong.at.clone()).collect();
+    let name = At::Setting("no name".into());
+    assert_eq!(at, [name, At::Piece(3), At::Piece(4), At::Piece(5)]);
+    assert_eq!(text::write(&read.changes, &read.unknown).unwrap(), text);
+
+    // Another value is one word of the file, and one that is given back leaves what is not known.
+    let higher = on_piece(Changes::default(), LAMP, [("height", number(5.5))]);
+    let written = text::write(&higher, &read.unknown).unwrap();
+    assert_eq!(written, text.replace("{ height = 4,", "{ height = 5.5,"));
+    let left = text::write(&Changes::default(), &read.unknown).unwrap();
+    for kept in [
+        "# The one by the door.",
+        "worn-2k4p",
+        "\"no name\" = 1",
+        "height = 6",
+    ] {
+        assert!(left.contains(kept), "{kept}: {left}");
+    }
+    assert!(!left.contains("height = 4"), "{left}");
+
+    // What is no list is not guessed: the file is set aside as it is.
+    let no_list = text::read_trial("version = 1\nplaced = 3\n");
+    assert!(matches!(no_list, Err(TextError::NotUnderstood(_))));
+}
+
+#[test]
+fn no_variant_keeps_what_is_tried_on_a_piece() {
+    let home = Home::new();
+    let variants = home.variants();
+    let low = with([("height", number(0.6))]);
+    let tried = on_piece(low.clone(), LAMP, [("height", number(4.0))]);
+    let text = |variant: &Variant| fs::read_to_string(home.file(variant)).unwrap();
+
+    let kept = variants.keep(&home.model(), "Low", &tried).unwrap();
+    assert_eq!(kept.changes, low);
+    assert!(!text(&kept).contains("placed"), "{}", text(&kept));
+    // The same variant with a piece that is tried is the same: nothing is written.
+    assert!(variants.keep_over(&kept, &tried).unwrap().is_as(&kept));
+    let number_before = kept.number.clone();
+
+    // Written by hand, it is kept to the letter and changes nothing, in a copy too.
+    let by_hand = "\n[[placed]]\nkey = \"yard/lamp_2\"\nsettings = { height = 9 } # Mine.\n";
+    fs::write(home.file(&kept), format!("{}{by_hand}", text(&kept))).unwrap();
+    let read = variants.open(&kept.file).unwrap();
+    assert_eq!((&read.changes, read.wrong.len()), (&low, 0));
+    assert_eq!(read.number, number_before);
+    let lower = on_piece(
+        with([("height", number(0.5))]),
+        LAMP,
+        [("height", number(4.0))],
+    );
+    let over = variants.keep_over(&read, &lower).unwrap();
+    let new = variants.keep_as_new(&over, "New", &lower).unwrap();
+    for kept in [&over, &new] {
+        assert!(text(kept).contains(by_hand), "{}", text(kept));
+        assert_eq!(kept.changes, lower.without_placed());
+    }
+}
+
+#[test]
+fn a_trial_goes_on_with_its_pieces() {
+    let home = Home::new();
+    let (folder, trials, variants) = (home.folder(), home.trials(), home.variants());
+    let low = with([("height", number(0.6))]);
+    let kept = variants.keep(&home.model(), "Low", &low).unwrap();
+    let tried = on_piece(low.clone(), LAMP, [("height", number(4.0))]);
+    let opened = trials.open_on(&folder, &kept).unwrap();
+    opened.file.give(tried.clone());
+    opened.file.write().unwrap();
+    let again = trials.open_on(&folder, &kept).unwrap();
+    assert_eq!((&again.changes, again.has_moved), (&tried, false));
+
+    // The rest is kept over: the piece is still tried, on what the variant says now.
+    let lower = on_piece(
+        with([("height", number(0.5))]),
+        LAMP,
+        [("height", number(4.0))],
+    );
+    let kept = variants.keep_over(&kept, &lower).unwrap();
+    again.file.stands_on(&kept);
+    again.file.give(lower.clone());
+    again.file.write().unwrap();
+    let after = trials.open_on(&folder, &kept).unwrap();
+    assert_eq!((&after.changes, after.has_moved), (&lower, false));
+    // Let go of, nothing is left to try.
+    after.file.give(kept.changes.clone());
+    after.file.write().unwrap();
+    assert!(home.tried().is_empty());
+}

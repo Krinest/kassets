@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use kassets_core::facts;
+use kassets_core::facts::{self, SourceFacts};
 use kassets_core::made_of::Source;
 use kassets_script::{Again, Given};
 use serde::Serialize;
@@ -94,27 +94,45 @@ impl TriedFacts {
     }
 }
 
-/// The call to `:make` that gives this source. What the script calls the model is not known: it goes by
+/// The call to `:make` that gives a source. What the script calls the model is not known: it goes by
 /// the name of its file, or by that of its part when it stays in the script.
 fn call(source: &Source) -> String {
+    let name = called(
+        source.file.as_deref(),
+        source.part.as_deref(),
+        &source.script,
+    );
+    make(&name, &source.settings, source.variant.as_deref())
+}
+
+/// The same for the window, which has the facts of the model.
+pub fn call_of(source: &SourceFacts) -> String {
+    let file = source.file.as_deref().map(Path::new);
+    let name = called(file, source.part.as_deref(), Path::new(&source.script));
+    make(&name, &source.settings, source.variant.as_deref())
+}
+
+fn called(file: Option<&Path>, part: Option<&str>, script: &Path) -> String {
     let of_file = |path: &Path| {
         let stem = path.file_stem().unwrap_or_default();
         stem.to_string_lossy().into_owned()
     };
-    let name = match (&source.file, &source.part) {
+    let name = match (file, part) {
         (Some(file), _) => of_file(file),
-        (None, Some(part)) => part.to_string(),
-        (None, None) => of_file(&source.script),
+        (None, Some(part)) => part.to_owned(),
+        (None, None) => of_file(script),
     };
     let is_of_no_name = |letter: char| !letter.is_ascii_alphanumeric() && letter != '_';
-    let name = name.replace(is_of_no_name, "_");
-    let settings = source.settings.iter();
-    let settings = settings.map(|(name, value)| match value {
+    name.replace(is_of_no_name, "_")
+}
+
+fn make(name: &str, settings: &[(String, Given)], variant: Option<&str>) -> String {
+    let settings = settings.iter().map(|(name, value)| match value {
         Given::Word(word) => format!("{name} = {word:?}"),
         other => format!("{name} = {}", typed(other)),
     });
     let settings = settings.collect::<Vec<_>>().join(", ");
-    match (settings.as_str(), &source.variant) {
+    match (settings.as_str(), variant) {
         ("", None) => format!("{name}:make()"),
         ("", Some(variant)) => format!("{name}:make({{}}, {{ variant = {variant:?} }})"),
         (settings, None) => format!("{name}:make({{ {settings} }})"),

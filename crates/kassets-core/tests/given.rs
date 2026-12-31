@@ -6,7 +6,8 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use kassets_core::changes::{
-    Changes, Giving, Places, Reason, Said, Setting, Settings, Share, Target,
+    Changes, Choices, Given as Value, Giving, Places, Reason, Said, Setting, Settings, Share,
+    Target,
 };
 use kassets_core::exports::Numbers;
 use kassets_core::folder::FolderError;
@@ -562,4 +563,33 @@ fn no_link_is_followed_to_give() {
     let is_link = matches!(refused, Err(GiveError::Files(VariantError::Link(_))));
     assert!(is_link, "{refused:?}");
     assert!(home.give_seat().is_err());
+}
+
+#[test]
+fn what_is_tried_on_a_piece_follows_it_in_the_trials() {
+    let home = Home::new();
+    let mut choices = Choices::default();
+    choices.put("high", Some(Value::Number(4.0)), &[]);
+    let mut changes = Changes::default();
+    changes.put_placed("chair/seat", choices.clone());
+    write(&home.open(CHAIR), &changes);
+    // With what a later Kassets says of it.
+    let trials = fs::read_dir(home.path("state/kassets/trials")).unwrap();
+    let trials = trials.map(|entry| entry.unwrap().path());
+    let mut trials = trials.filter(|path| path.extension().is_some_and(|it| it == "toml"));
+    let file = trials.next().expect("a trial");
+    let text = fs::read_to_string(&file).unwrap();
+    let line = "key = \"chair/seat\"\n";
+    let text = text.replace(line, &format!("{line}variant = \"worn\"\n"));
+    fs::write(&file, &text).unwrap();
+
+    let given = home.give_seat().unwrap();
+    assert_eq!(given.holders, [Holder::Trial(None)]);
+    let now = fs::read_to_string(&file).unwrap();
+    assert_eq!(now, text.replace("chair/seat", "chair/seat_01"));
+    let mut expected = Changes::default();
+    expected.put_placed("chair/seat_01", choices);
+    assert_eq!(home.open(CHAIR).changes, expected);
+    home.take_back(&given).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), text);
 }

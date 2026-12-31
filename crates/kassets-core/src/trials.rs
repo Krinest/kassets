@@ -625,7 +625,7 @@ fn find(path: &Path, of: Of<'_>) -> Result<Option<Found>, TrialError> {
     let Some(bytes) = bytes_of(path)? else {
         return Ok(None);
     };
-    let read = read(&bytes).map_err(|why| match why {
+    let read = read_trial(&bytes).map_err(|why| match why {
         TextError::Newer(version) => TrialError::Later(path.to_owned(), version),
         why => why.into(),
     })?;
@@ -650,12 +650,21 @@ fn find(path: &Path, of: Of<'_>) -> Result<Option<Found>, TrialError> {
     Ok(Some(Found { bytes, read, from }))
 }
 
+/// What a file holds that is not a trial.
 pub(crate) fn read(bytes: &[u8]) -> Result<text::Read, TextError> {
+    text::read(text_of(bytes)?)
+}
+
+/// The same for a trial, which alone has what is tried on single pieces.
+pub(crate) fn read_trial(bytes: &[u8]) -> Result<text::Read, TextError> {
+    text::read_trial(text_of(bytes)?)
+}
+
+fn text_of(bytes: &[u8]) -> Result<&str, TextError> {
     if bytes.len() > MOST_BYTES {
         return Err(TextError::TooLarge);
     }
-    let text = str::from_utf8(bytes);
-    text::read(text.map_err(|_| TextError::NotUnderstood("it is not UTF-8".into()))?)
+    str::from_utf8(bytes).map_err(|_| TextError::NotUnderstood("it is not UTF-8".into()))
 }
 
 /// None without a file. No more is read than it takes to know that one is too large.

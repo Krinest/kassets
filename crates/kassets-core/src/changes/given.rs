@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::layers::MOST_HELD;
-use super::{Changes, Layer, LayerId, Layers, Places, Settings, Target, Trial, Whole};
+use super::{Changes, Choices, Layer, LayerId, Layers, Places, Settings, Target, Trial, Whole};
 
 /// A part that is gone, and the one that takes what was set on it.
 ///
@@ -63,6 +63,11 @@ impl<'a> Giving<'a> {
             return object.map(|object| Target::Zone { object, zone });
         }
         Target::of_names(object, material)
+    }
+
+    /// The new key of a piece of an assembly. None when it stays.
+    pub(super) fn key(&self, key: &str) -> Option<String> {
+        self.names(Some(key), None)?.0
     }
 
     fn object(&self, from: &str, to: &str, path: &str) -> Option<String> {
@@ -134,6 +139,22 @@ impl Changes {
             self.put_whole(to, there);
             self.put_whole(from, rest);
         }
+        let moves = self.placed.keys();
+        let moves = moves.filter_map(|from| Some((from.clone(), giving.key(from)?)));
+        for (from, to) in moves.collect::<Vec<_>>() {
+            let given = self.placed.remove(&from).unwrap_or_default();
+            let there = self.placed.entry(to).or_default();
+            let mut rest = Choices::default();
+            for (name, value) in given.iter() {
+                if there.get(name).is_none() {
+                    there.put(name, Some(value.clone()), &[]);
+                }
+                if there.get(name) != Some(value) {
+                    rest.put(name, Some(value.clone()), &[]);
+                }
+            }
+            self.put_placed(&from, rest);
+        }
         stay
     }
 }
@@ -200,6 +221,7 @@ impl Trial {
             for (target, whole) in now.by_target {
                 trial.put_whole(target, whole);
             }
+            trial.put_all_placed(&now.placed);
         });
     }
 }

@@ -1,7 +1,7 @@
 //! The settings of a script, the first section of the whole model: a control for each. What they say
 //! is tried, as the changes of a part are, and the model follows the hand.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use gpui_design_system::motion::{HOVER, PANEL};
@@ -18,16 +18,17 @@ use gpui_kit::{
 use kassets_core::changes::Choices;
 use kassets_core::solids::Detail;
 use kassets_render::With;
-use kassets_script::{Given, Setting};
+use kassets_script::{Given, Setting, Unmet};
 
 use super::changing::{self, ink};
 use super::panel;
+use super::placed::OfPiece;
 use super::playing;
 use super::script::WriteSettings;
 use super::sections::{Drawn as Sectioned, Section};
 use super::{Model, ModelView};
 use crate::output::shown;
-use crate::window::parts::Unkept;
+use crate::window::parts::{Unkept, last_step};
 use crate::window::said::{self, MOST_LINES, NOTICE};
 use crate::window::settings::{Control, LINE, Line, Number, Settings, control, title, value};
 
@@ -52,7 +53,28 @@ const WRITE: &str = "settings-write";
 /// Why they are not written there.
 const OF_A_VARIANT: &str = "Those of a variant stay in it";
 
+/// Whose settings the controls change.
+#[derive(Clone)]
+pub(super) enum Whose {
+    /// The model that is shown.
+    Model,
+    /// One piece of it, by its key.
+    Piece(SharedString),
+}
+
+impl Whose {
+    /// The key of the control of a setting.
+    fn control(&self, name: &str) -> SharedString {
+        match self {
+            Self::Model => format!("setting-{name}").into(),
+            Self::Piece(_) => format!("placed-{name}-value").into(),
+        }
+    }
+}
+
 pub struct Deciding {
+    /// Those of the piece that is chosen.
+    pub(super) piece: OfPiece,
     /// Of their title.
     title: FocusHandle,
     /// Around the controls.
@@ -118,6 +140,7 @@ impl Deciding {
             )
         });
         Self {
+            piece: OfPiece::new(cx),
             title: cx.focus_handle().tab_stop(true),
             focus: cx.focus_handle(),
             menu,
@@ -131,7 +154,7 @@ impl Deciding {
     }
 
     pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
-        self.focus.contains_focused(window, cx)
+        self.focus.contains_focused(window, cx) || self.piece.has_keys(window, cx)
     }
 
     /// Whether the keyboard writes in one of them.
@@ -158,12 +181,16 @@ impl ModelView {
     /// what is tried or pointed at and what is played, or as it is written while the model is
     /// compared with that.
     pub fn with(&self) -> With {
-        let kept = match self.comparing.is_on() {
-            true => Choices::default(),
-            false => self.posed_over(self.played_over(self.trials.choices())),
+        let (kept, placed) = match self.comparing.is_on() {
+            true => (Choices::default(), BTreeMap::new()),
+            false => {
+                let kept = self.posed_over(self.played_over(self.trials.choices()));
+                (kept, self.trials.placed())
+            }
         };
         With {
             kept,
+            placed,
             detail: self.deciding.detail,
             typed: self.typed(),
         }
@@ -210,7 +237,13 @@ impl ModelView {
     }
 
     /// What a control says. The model follows.
-    fn choose_setting(&mut self, name: &str, to: Given, is_done: bool, cx: &mut Context<Self>) {
+    pub(super) fn choose_setting(
+        &mut self,
+        whose: &Whose,
+        (name, to): (&str, Given),
+        is_done: bool,
+        cx: &mut Context<Self>,
+    ) {
         // The control may be of the model before.
         let Some(settings) = self.shown.as_ref().map(|shown| shown.settings.clone()) else {
             return;
@@ -218,7 +251,16 @@ impl ModelView {
         // A hand takes it where it is.
         self.stop_playing(cx);
         self.stop_motion(cx);
-        self.trials.choose(&settings.chosen, name, to, is_done);
+        match whose {
+            Whose::Model => self.trials.choose(&settings.chosen, name, to, is_done),
+            Whose::Piece(key) => {
+                // It may be gone since the control was drawn.
+                let Some(given) = self.given_to(key) else {
+                    return;
+                };
+                self.trials.choose_placed((key, &given), name, to, is_done);
+            }
+        }
         // The outline of a part would hide what it changes.
         self.changing.is_judged = true;
         cx.notify();
@@ -228,7 +270,13 @@ impl ModelView {
     /// the corner of the picture. It stays there until a hand forgets it: the script may take it again.
     pub(super) fn unmet(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let settings = &self.shown.as_ref()?.settings;
-        let title = match settings.unmet.len() {
+        let own = settings.unmet.iter().map(|unmet| (None, unmet));
+        let pieces = settings.tried.iter().flat_map(|(key, came)| {
+            let unmet = came.iter().flat_map(|again| &again.unmet);
+            unmet.map(move |unmet| (Some(key), unmet))
+        });
+        let all: Vec<(Option<&String>, &Unmet)> = own.chain(pieces).collect();
+        let title = match all.len() {
             0 => return None,
             1 => "1 setting the script does not take".to_owned(),
             many => format!("{many} settings the script does not take"),
@@ -243,21 +291,32 @@ impl ModelView {
                 .line_height(px(17.0))
                 .text_color(colors.mute)
         };
-        let lines = settings.unmet.iter().take(MOST_LINES).map(|unmet| {
-            let name = unmet.name.clone();
-            let id = SharedString::from(format!("unmet-forget-{name}"));
+        let lines = all.iter().take(MOST_LINES).map(|&(key, unmet)| {
+            let (key, name) = (key.cloned(), unmet.name.clone());
+            let id = SharedString::from(match &key {
+                Some(key) => format!("unmet-forget-{key}-{name}"),
+                None => format!("unmet-forget-{name}"),
+            });
+            let what = shown(&unmet.what);
+            let what = match &key {
+                Some(key) => format!("{}: {what}", last_step(key)),
+                None => what,
+            };
             let forget = Button::quiet(id, "Forget it")
                 .tooltip("The others stay. Ctrl Z brings it back")
                 .on_click(cx.listener(move |view, _, _, cx| {
-                    view.trials.forget_setting(&name);
+                    match &key {
+                        Some(key) => view.trials.forget_placed(key, &name),
+                        None => view.trials.forget_setting(&name),
+                    }
                     cx.notify();
                 }));
-            let what = said::sentence(&shown(&unmet.what));
+            let what = said::sentence(&what);
             let what = div().flex_1().min_w_0().child(what);
             line().child(what).child(forget)
         });
         let lines: Vec<Div> = lines.collect();
-        let more = settings.unmet.len().saturating_sub(MOST_LINES);
+        let more = all.len().saturating_sub(MOST_LINES);
         let more = (more > 0).then(|| line().child(format!("And {more} more.")));
         let body = div()
             .id("unmet-lines")
@@ -269,7 +328,7 @@ impl ModelView {
             .overflow_y_scroll()
             .children(lines)
             .children(more);
-        let is_short = settings.unmet.len() <= UNFOLDED;
+        let is_short = all.len() <= UNFOLDED;
         let is_open = self.deciding.is_unmet_open.unwrap_or(is_short);
         let title = title.into();
         let card = said::unfolding(
@@ -436,7 +495,7 @@ impl ModelView {
         // What is played is seen on its control, and is no trial: a movement too.
         let moved = self.moved_value(&name).map(|value| on_step(setting, value));
         let seen = self.played_value(&name).or(moved.as_ref()).or(said);
-        let control = self.setting_control(setting, (label, seen), menu, cx);
+        let control = self.setting_control(&Whose::Model, setting, (label, seen), menu, cx);
         let written = setting.written.clone();
         let by_key = name.clone();
         let played = setting.clone();
@@ -470,7 +529,10 @@ impl ModelView {
                     return;
                 }
                 match pressed.key.as_str() {
-                    "delete" => view.choose_setting(&by_key, written.clone(), true, cx),
+                    "delete" => {
+                        let to = (&*by_key, written.clone());
+                        view.choose_setting(&Whose::Model, to, true, cx);
+                    }
                     "space" if playing::ends(&played).is_some() => view.play(&played, cx),
                     _ => return,
                 }
@@ -522,22 +584,27 @@ impl ModelView {
         div().child(row)
     }
 
-    fn setting_control(
+    /// The control of a setting: its mark is at the value that it has without what is said here.
+    pub(super) fn setting_control(
         &self,
+        whose: &Whose,
         setting: &Setting,
         (label, said): (SharedString, Option<&Given>),
         menu: &FocusHandle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name = setting.name.clone();
-        let id = SharedString::from(format!("setting-{name}"));
+        let id = whose.control(&name);
         let now = value(setting, said);
-        // What is played gives it another value at each image.
-        let is_driven = self.played() == Some(name.as_str()) || self.moved_value(&name).is_some();
-        let view = cx.weak_entity();
+        // What is played gives it another value at each image. It is never one of a piece.
+        let is_driven = matches!(whose, Whose::Model)
+            && (self.played() == Some(name.as_str()) || self.moved_value(&name).is_some());
+        let (view, whose) = (cx.weak_entity(), whose.clone());
         let tell = move |to: Given, is_done: bool, cx: &mut App| {
             // The view may be closed.
-            let _ = view.update(cx, |view, cx| view.choose_setting(&name, to, is_done, cx));
+            let _ = view.update(cx, |view, cx| {
+                view.choose_setting(&whose, (name.as_str(), to), is_done, cx);
+            });
         };
         let by_number = {
             let tell = tell.clone();
@@ -709,7 +776,8 @@ impl ModelView {
             let button = Button::icon(id(""), Icon::Lucide("rotate-ccw"), what)
                 .disabled(!is_changed)
                 .on_click(cx.listener(move |view, _, _, cx| {
-                    view.choose_setting(&name, written.clone(), true, cx);
+                    let to = (name.as_str(), written.clone());
+                    view.choose_setting(&Whose::Model, to, true, cx);
                 }));
             div().opacity(there).child(button)
         });
@@ -751,7 +819,7 @@ fn slider(id: SharedString, label: SharedString, value: f64, how: Number) -> Sli
 }
 
 /// What the name does not say: all of it, the words of the script, and why it is grey.
-fn tip(setting: &Setting, words: &SharedString, is_read: bool) -> SharedString {
+pub(super) fn tip(setting: &Setting, words: &SharedString, is_read: bool) -> SharedString {
     let note = setting.note.as_deref().map(shown);
     let idle = (!is_read).then(|| "It changes nothing with the others as they are.".to_owned());
     let all = [Some(words.to_string()), note, idle];

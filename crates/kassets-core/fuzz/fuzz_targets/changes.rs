@@ -1,11 +1,12 @@
 #![no_main]
-//! Reads the bytes as the text of some changes, then as a look that is pasted, and writes them again.
+//! Reads the bytes as the text of some changes, then as that of a trial and as a look that is pasted, and
+//! writes them again.
 
 use std::path::Path;
 use std::sync::LazyLock;
 
 use kassets_core::Folder;
-use kassets_core::changes::text::{TextError, read, write};
+use kassets_core::changes::text::{Read, TextError, read, read_trial, write};
 use kassets_core::looks::KeptLooks;
 
 static LOOKS: LazyLock<KeptLooks> =
@@ -16,6 +17,11 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
         return;
     };
     look(text);
+    changes(text, read);
+    changes(text, read_trial);
+});
+
+fn changes(text: &str, read: fn(&str) -> Result<Read, TextError>) {
     let first = match read(text) {
         Ok(read) => read,
         Err(error) => return assert!(!error.to_string().is_empty()),
@@ -32,7 +38,7 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
     assert_eq!(second.changes, first.changes, "{written}");
     let again = write(&second.changes, &second.unknown).unwrap();
     assert_eq!(again, written);
-});
+}
 
 fn look(text: &str) {
     let start = "# A look, copied by Kassets\nfolder = \"/a\"\n";

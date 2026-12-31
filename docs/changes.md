@@ -48,6 +48,18 @@ arms = false
 
 They are changes as the others: what is seen, undone, kept and compared holds both.
 
+**A trial alone** may also say what is [tried on single pieces](assemblies.md#other-settings-tried-on-one) of an
+assembly, each by the path of its part:
+
+```toml
+[[placed]]
+key = "yard/lamp_2"
+settings = { high = 4 }
+```
+
+It is undone with the rest, and nothing keeps it but the trial: the script of the assembly is what can say it. A
+variant that has such a table was written by hand: it is kept to the letter, and changes nothing.
+
 ## `on`: the place
 
 | `on` | What it is |
@@ -327,6 +339,7 @@ one](window.md#a-part-that-is-gone) only when no other is there for as good a re
 - **What the new part says already stays**, and the rest is added. Its layers stay over those that are
   given. What both say otherwise is not dropped: it stays on the part that is gone, and still waits.
 - What is not known follows its part, also when it is in `on`.
+- What is tried on the settings of a piece follows it, in the trials.
 
 ## How it is written
 
@@ -335,7 +348,8 @@ one](window.md#a-part-that-is-gone) only when no other is there for as good a re
 - **What is not known is kept**: a setting, a table, a key of a layer, a key beside the changes. Comments stay with what
   they are about, and go away with it.
 - **A change whose `on` holds something not known is kept, and changes nothing**: put on a wider place
-  than the one it was made for, it would be wrong.
+  than the one it was made for, it would be wrong. So is a piece of a trial without its `key`, with one that another
+  piece has, or past 1,000 pieces.
 - **The settings of a script are not touched where they say the same**, to the byte: a value that is
   changed is one line of a Git diff. What is wrong there is said, and stays.
 - A value that is wrong in a change is said and left out, alone. So is what a second change says again of the same

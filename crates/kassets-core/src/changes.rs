@@ -22,6 +22,9 @@
 //! Its [`Choices`] are the settings that are not as the script says. They are changes like the
 //! others: compared, undone and kept with them.
 //!
+//! What is tried on [single pieces](Changes::placed) of an assembly is beside them, in a trial alone:
+//! nothing keeps it.
+//!
 //! # A zone
 //!
 //! It is a place too, inside its object, and is kept with what was done to make it. It wins over all
@@ -372,7 +375,12 @@ pub struct Changes {
     by_target: BTreeMap<Target, Whole>,
     /// For the model of a script.
     choices: Choices,
+    /// For the pieces of an assembly, by their keys. None says nothing.
+    placed: BTreeMap<String, Choices>,
 }
+
+/// The pieces of an assembly that something is tried on, at most.
+pub const MOST_PLACED: usize = 1_000;
 
 impl PartialEq for Changes {
     fn eq(&self, other: &Self) -> bool {
@@ -380,6 +388,7 @@ impl PartialEq for Changes {
             at == other_at && whole.says(other)
         };
         self.choices == other.choices
+            && self.placed == other.placed
             && self.by_target.len() == other.by_target.len()
             && self.by_target.iter().zip(&other.by_target).all(says)
             && self
@@ -393,7 +402,7 @@ impl Eq for Changes {}
 
 impl Changes {
     pub fn is_empty(&self) -> bool {
-        self.by_target.is_empty() && self.choices.is_empty()
+        self.by_target.is_empty() && self.choices.is_empty() && self.placed.is_empty()
     }
 
     /// The settings of the script that are not as it says.
@@ -403,6 +412,30 @@ impl Changes {
 
     pub fn put_choices(&mut self, choices: Choices) {
         self.choices = choices;
+    }
+
+    /// What is tried on the settings of single pieces of an assembly, by their keys, which are the
+    /// paths of their parts. Only a trial has it: the script of the assembly does not say it, and
+    /// [no variant keeps it](Self::without_placed).
+    pub fn placed(&self) -> &BTreeMap<String, Choices> {
+        &self.placed
+    }
+
+    /// All that is tried on the settings of a piece, as it is given. Nothing is, with none.
+    pub fn put_placed(&mut self, key: &str, choices: Choices) {
+        if choices.is_empty() {
+            self.placed.remove(key);
+        } else if self.placed.len() < MOST_PLACED || self.placed.contains_key(key) {
+            self.placed.insert(key.to_owned(), choices);
+        }
+    }
+
+    /// What a variant can keep: all but what is tried on single pieces.
+    pub fn without_placed(&self) -> Self {
+        Self {
+            placed: BTreeMap::new(),
+            ..self.clone()
+        }
     }
 
     /// The settings of each place, from the widest to the most precise, then by name. They are

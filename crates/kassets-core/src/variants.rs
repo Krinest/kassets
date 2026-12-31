@@ -487,6 +487,8 @@ impl Variants {
     ) -> Result<Variant, VariantError> {
         let made = kept::not_there(self.root(), &FOLDERS);
         let mut copied = Vec::new();
+        // What is tried on single pieces of an assembly stays in the trial.
+        let changes = changes.without_placed();
         let changes = changes.rebased(&self.opened, &self.root);
         let shelf = Shelf(&self.project);
         let inside = shelf.with_copies(&changes, &mut copied);

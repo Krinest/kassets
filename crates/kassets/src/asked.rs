@@ -181,9 +181,10 @@ impl Making {
             .collect()
     }
 
-    /// What was typed for some occurrences, by their keys.
-    fn placed(&self) -> BTreeMap<String, Instead> {
-        let mut placed: BTreeMap<String, Instead> = BTreeMap::new();
+    /// What a trial says of some occurrences, by their keys, and what was typed for some, which comes over
+    /// it.
+    fn placed(&self, changes: &Changes) -> BTreeMap<String, Instead> {
+        let mut placed = Instead::of_trial(changes.placed());
         for (name, value) in &self.settings {
             if let Some((key, name)) = of_occurrence(name) {
                 let instead = placed.entry(key.to_owned()).or_default();
@@ -191,6 +192,15 @@ impl Making {
             }
         }
         placed
+    }
+
+    /// Whether something was typed for this occurrence.
+    fn is_typed(&self, key: &str) -> bool {
+        let mut keys = self
+            .settings
+            .iter()
+            .filter_map(|(name, _)| of_occurrence(name));
+        keys.any(|(of, _)| of == key)
     }
 
     /// Why nothing was tried on a key.
@@ -362,18 +372,29 @@ impl Asked<'_> {
             detail: self.making.detail(),
             on_grid: self.making.on_grid,
             placed_with: self.making.placed_with.clone(),
-            placed: self.making.placed(),
+            placed: self.making.placed(&changes),
         };
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;
         let run_with = Some(asked);
         let mut tried = BTreeMap::new();
         for (key, came) in made.tried {
-            let again = came.map_err(|why| {
-                let what = self.making.untried(&key, &why);
-                Failure::usage_of(self.model, what)
-            })?;
-            tried.insert(key, again);
+            match came {
+                Ok(again) => {
+                    for unmet in &again.unmet {
+                        self.warn(&format!("{key}: {unmet}"));
+                    }
+                    tried.insert(key, again);
+                }
+                Err(why) => {
+                    let what = self.making.untried(&key, &why);
+                    if self.making.is_typed(&key) {
+                        return Err(Failure::usage_of(self.model, what));
+                    }
+                    // A trial stays as it is when the script changes.
+                    self.warn(&format!("{what}. What is tried on it waits"));
+                }
+            }
         }
         for unmet in &made.unmet {
             self.warn(&unmet.to_string());

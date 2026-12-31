@@ -770,7 +770,8 @@ For what a picture shows to be what is seen in the window, three things have to 
 - **The filter**: `textures` in `--json` says which one was used and where it comes from. The window says
   its own in its bar, `Smooth` or `Sharp`. When it is only tried there, `--textures` gives it.
 
-What is tried on the model is only there with `--trial`.
+What is tried on the model is only there with `--trial`, what is tried on [one of its
+pieces](assemblies.md#other-settings-tried-on-one) too. A piece that is not there any more is a warning.
 
 ### The light of the inside
 

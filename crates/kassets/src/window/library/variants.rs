@@ -48,6 +48,7 @@ use super::waiting::GivenUp;
 use super::written::{Disk, Orphan, Place, Read};
 use super::{Library, kept};
 use crate::output::{message_line, shown};
+use crate::window::parts::still_tried;
 use crate::window::rows::{self, Row};
 use crate::window::said::sentence;
 use crate::window::trials::{Left, Step};
@@ -891,7 +892,10 @@ impl Library {
         let step = self.is_kept(&writing, kept.clone(), cx);
         self.view.update(cx, |view, _| view.was_kept());
         let Writing {
-            model, then_export, ..
+            model,
+            changes,
+            then_export,
+            ..
         } = writing;
         let script = then_export.then(|| model.clone());
         self.varying.steps.push(Done::Kept(Box::new((model, step))));
@@ -899,8 +903,15 @@ impl Library {
         self.say_last(cx);
         toast::withdraw(REFUSED, cx);
         let library = cx.weak_entity();
+        // The variant says nothing of single pieces: what is tried on them goes on there.
+        let view = self.view.read(cx);
+        let left = still_tried(&changes, view.script_of_pieces().as_deref());
+        let detail = match left {
+            Some(left) => format!("{}. {left}", path_said(&kept)),
+            None => path_said(&kept),
+        };
         let said = Toast::success(format!("{} kept", shown(&kept.name)))
-            .detail(path_said(&kept))
+            .detail(detail)
             .action("Undo", move |_, cx: &mut App| {
                 // The window may be closed.
                 let _ = library.update(cx, Self::undo);

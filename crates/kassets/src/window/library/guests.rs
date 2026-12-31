@@ -279,6 +279,7 @@ impl Library {
         let with = match is_script(&asked.path) {
             true => With {
                 kept: asked.changes.choices().clone(),
+                placed: asked.changes.placed().clone(),
                 detail: Detail::Fine,
                 typed: self.view.read(cx).typed(),
             },

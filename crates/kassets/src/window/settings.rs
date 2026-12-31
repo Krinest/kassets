@@ -1,9 +1,11 @@
 //! The settings of a script as the panel lays them out: which control each has, how its value is
 //! read, and where its line is. Plain values, which know nothing of a window.
 
+use std::collections::BTreeMap;
+
 use gpui_kit::SharedString;
 use kassets_render::{Scripted, With};
-use kassets_script::{Chosen, Given, Setting, SettingKind, Unmet};
+use kassets_script::{Again, Chosen, Given, Setting, SettingKind, Unmet, Untried};
 
 use crate::output::shown;
 
@@ -31,6 +33,8 @@ pub struct Settings {
     pub with: With,
     pub chosen: Vec<Chosen>,
     pub unmet: Vec<Unmet>,
+    /// What came of the pieces that something was tried on, by their keys.
+    pub tried: BTreeMap<String, Result<Again, Untried>>,
     /// Each with its top.
     lines: Vec<(f32, Line)>,
     pub height: f32,
@@ -91,6 +95,7 @@ impl Settings {
         Self {
             with: script.with.clone(),
             unmet: script.unmet.clone(),
+            tried: script.tried.clone(),
             chosen,
             lines,
             height,
@@ -292,8 +297,6 @@ impl Unit {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use kassets_core::changes::Tint;
 
     use super::*;

@@ -1,7 +1,7 @@
 //! What is tried on the models of the opened folder: the changes of each of them, and what a hand is
 //! doing to the one that is shown. Plain values, which know nothing of a window.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,6 +13,7 @@ use kassets_core::changes::{
 };
 use kassets_core::facts::{Facts, MaterialFacts};
 use kassets_core::glam::Vec3;
+use kassets_core::made_of::MadeWith;
 use kassets_core::model::Material;
 use kassets_core::sisters::name_of;
 use kassets_core::variants::Variant;
@@ -261,6 +262,8 @@ pub struct History {
     pub is_changed: bool,
     /// It is not as it was kept, or opened when it wears no variant.
     pub is_unkept: bool,
+    /// Some of that can be kept: see [`Trials::has_to_keep`].
+    pub has_to_keep: bool,
 }
 
 /// What changed on a model or on one of its variants.
@@ -691,6 +694,7 @@ impl Now {
             },
         );
         unkept.settings = other_settings(kept.choices(), tried.choices());
+        self.tree.say_tried(tried.placed(), &mut unkept);
         self.unkept = Arc::new(unkept);
     }
 
@@ -714,8 +718,9 @@ pub struct Trials {
     pointed: Option<Of>,
     now: Option<Now>,
     gesture: Option<Gesture>,
-    /// The setting of the script that a hand is changing, from its first value to its last.
-    choosing: Option<String>,
+    /// The setting of the script that a hand is changing, from its first value to its last, and the key
+    /// of the piece that it is of. None for one of the model itself.
+    choosing: Option<(Option<SharedString>, String)>,
     /// Those that changed and were not [taken](Self::take_changed) since.
     changed: HashSet<Of>,
     /// What was kept last, if that is what is to be undone next.
@@ -804,9 +809,11 @@ impl Trials {
         self.choosing.is_some()
     }
 
-    /// The setting that a hand is changing, by its name.
+    /// The setting of the model that a hand is changing, by its name. One of a piece moves nothing of the
+    /// rest.
     pub fn chosen_setting(&self) -> Option<&str> {
-        self.choosing.as_deref()
+        let (piece, name) = self.choosing.as_ref()?;
+        piece.is_none().then_some(name.as_str())
     }
 
     pub fn has_changed(&self) -> bool {
@@ -845,6 +852,24 @@ impl Trials {
         }
     }
 
+    /// Whether something is tried there that a variant can keep: more than the settings of single pieces.
+    pub fn has_to_keep(&self, of: &Of) -> bool {
+        if let Some(gesture) = self.gesture.as_ref().filter(|it| it.is_tried)
+            && self.worn().as_ref() == Some(of)
+        {
+            return gesture.before.has_to_keep;
+        }
+        let tried = self.by_worn.get(of).map(Trial::changes);
+        let Some(tried) = tried.filter(|tried| !tried.placed().is_empty()) else {
+            return self.is_unkept(of);
+        };
+        let tried = tried.without_placed();
+        match self.variants.kept(of) {
+            Some(kept) => tried != *kept,
+            None => !tried.is_empty(),
+        }
+    }
+
     /// Whether a variant is not the one that was tried on any more: it is not to be kept over.
     pub fn has_moved(&self, of: &Of) -> bool {
         self.moved.contains_key(of)
@@ -858,9 +883,14 @@ impl Trials {
     }
 
     /// What is worn is as the disk has it, in one step: undoing it gives back what was tried, which can
-    /// then be kept over what was seen.
+    /// then be kept over what was seen. What is tried on single pieces is not of the variant: it stays.
     pub fn take_the_disk(&mut self) {
-        self.all_as_kept();
+        let kept = self.worn().and_then(|worn| self.variants.kept(&worn));
+        let kept = kept.cloned().unwrap_or_default();
+        self.in_one_step(|trial, _| {
+            let kept = with_placed(kept, trial.changes().placed());
+            trial.all_as(&kept);
+        });
         if let Some(worn) = self.worn() {
             self.moved.remove(&worn);
         }
@@ -888,7 +918,7 @@ impl Trials {
     /// All that is tried on the models that were looked at, once this variant is not kept any more.
     pub fn every_without(&self, kept: &Of) -> impl Iterator<Item = &Changes> {
         let all = self.by_worn.iter();
-        let all = all.filter(move |(of, _)| *of != kept || self.is_other(of));
+        let all = all.filter(move |(of, _)| *of != kept || self.has_to_keep(of));
         all.map(|(_, trial)| trial.changes())
     }
 
@@ -1059,7 +1089,7 @@ impl Trials {
 
     /// What is seen on `from` was written in a variant, which is worn from now on. What was tried
     /// goes with it, and leaves `from` as it was. `changes` are those that were written: what was
-    /// done since is on the variant.
+    /// done since is on the variant, and so is what was tried on single pieces, which it does not keep.
     pub fn keep(
         &mut self,
         from: &Of,
@@ -1079,8 +1109,11 @@ impl Trials {
         let moved = self.moved.remove(from);
         let moved = moved.or_else(|| Some(Moved(Some(number?))));
         self.moved.remove(&to);
+        let left = with_placed(kept.changes.clone(), changes.placed());
         if trial.changes() != changes {
             self.by_worn.insert(to.clone(), trial.clone());
+        } else if left != kept.changes {
+            self.by_worn.insert(to.clone(), Trial::new(left));
         }
         let is_worn = self.variants.worn(&from.file) == *from;
         self.variants.put(&from.file, kept.clone());
@@ -1154,7 +1187,10 @@ impl Trials {
         if self.worn().is_some_and(|worn| worn.file == to.file) {
             self.finish();
         }
-        let is_since = self.is_unkept(&to);
+        // What is tried on single pieces was left there: it goes back with the rest, as it is now.
+        let placed = self.of(&to).map(|now| now.placed().clone());
+        let placed = placed.unwrap_or_default();
+        let is_since = self.has_to_keep(&to);
         let since = self.by_worn.remove(&to).filter(|_| is_since);
         let is_worn = self.variants.worn(&to.file) == to;
         match step.before {
@@ -1164,7 +1200,12 @@ impl Trials {
         if let Some(covered) = step.covered {
             self.by_worn.insert(to.clone(), covered);
         }
-        let trial = since.unwrap_or(step.trial);
+        let trial = since.unwrap_or_else(|| {
+            let mut trial = step.trial;
+            let now = with_placed(trial.changes().clone(), &placed);
+            trial.all_as(&now);
+            trial
+        });
         self.by_worn.insert(step.from.clone(), trial);
         self.moved.remove(&to);
         if let Some(moved) = step.moved {
@@ -1192,18 +1233,58 @@ impl Trials {
             .unwrap_or_default()
     }
 
+    /// What is seen says these settings of single pieces, by their keys.
+    pub fn placed(&self) -> BTreeMap<String, Choices> {
+        let seen = self.seen();
+        seen.map(|changes| changes.placed().clone())
+            .unwrap_or_default()
+    }
+
+    /// The same of one piece.
+    pub fn placed_on(&self, key: &str) -> Choices {
+        let said = self.seen().and_then(|changes| changes.placed().get(key));
+        said.cloned().unwrap_or_default()
+    }
+
     /// What a control says of a setting of the script. All of a gesture is one step of the trial.
     pub fn choose(&mut self, settings: &[Chosen], name: &str, value: Value, is_done: bool) {
-        if self.choosing.as_deref() != Some(name) {
+        self.choose_in(None, name, is_done, |trial| {
+            kassets_script::choose(trial, settings, name, value);
+        });
+    }
+
+    /// The same of a setting of one piece, by its key: `given` is what the assembly made it with.
+    pub fn choose_placed(
+        &mut self,
+        (key, given): (&SharedString, &MadeWith),
+        name: &str,
+        value: Value,
+        is_done: bool,
+    ) {
+        self.choose_in(Some(key), name, is_done, |trial| {
+            kassets_script::choose_placed(trial, key, given, name, value);
+        });
+    }
+
+    /// A gesture on a setting, of the model or of a piece.
+    fn choose_in(
+        &mut self,
+        piece: Option<&SharedString>,
+        name: &str,
+        is_done: bool,
+        choose: impl FnOnce(&mut Trial),
+    ) {
+        let is_it = |(of, on): &(Option<SharedString>, String)| of.as_ref() == piece && on == name;
+        if !self.choosing.as_ref().is_some_and(is_it) {
             self.finish();
             let Some((trial, _)) = self.trial() else {
                 return;
             };
             trial.begin();
-            self.choosing = Some(name.to_owned());
+            self.choosing = Some((piece.cloned(), name.to_owned()));
         }
         if let Some((trial, _)) = self.trial() {
-            kassets_script::choose(trial, settings, name, value);
+            choose(trial);
         }
         self.look();
         if is_done {
@@ -1218,6 +1299,25 @@ impl Trials {
                 trial.choose(&chosen.setting.name, None, &[]);
             }
         });
+    }
+
+    /// A piece is as the assembly places it, in one step. It may not be there any more.
+    pub fn as_placed(&mut self, key: &str) {
+        self.in_one_step(|trial, _| trial.leave_placed(key));
+    }
+
+    /// The same of several.
+    pub fn leave_pieces(&mut self, keys: &[String]) {
+        self.in_one_step(|trial, _| {
+            for key in keys {
+                trial.leave_placed(key);
+            }
+        });
+    }
+
+    /// Takes away what is said of one setting of a piece, in one step.
+    pub fn forget_placed(&mut self, key: &str, name: &str) {
+        self.in_one_step(|trial, _| trial.choose_placed(key, name, None, &[]));
     }
 
     /// Takes away what is said of one setting, which the script may not have any more, in one step.
@@ -1258,7 +1358,17 @@ impl Trials {
         let waiting = waiting.filter(|place| {
             !matches!(place, Target::Zone { .. }) || now.opened.zones.contains(*place)
         });
-        waiting.cloned().collect()
+        let mut waiting: Vec<Target> = waiting.cloned().collect();
+        // So does what is tried on a piece that is not there.
+        let pieces = self
+            .seen()
+            .into_iter()
+            .flat_map(|seen| seen.placed().keys());
+        let pieces = pieces.cloned().map(Target::Object);
+        let gone = pieces.filter(|piece| !now.opened.places.has(piece) && !waiting.contains(piece));
+        let gone: Vec<Target> = gone.collect();
+        waiting.extend(gone);
+        waiting
     }
 
     /// Makes a zone of the model that is shown, changes what makes it, or takes it away with all that is
@@ -1339,10 +1449,12 @@ impl Trials {
         let none = Changes::default();
         let kept = self.variants.kept(of).unwrap_or(&none);
         let is_same = kept.iter().eq(tried.iter()) && kept.layered().eq(tried.layered());
-        let settings = Unkept {
+        let mut settings = Unkept {
             settings: other_settings(kept.choices(), tried.choices()),
             ..Unkept::default()
         };
+        // Of no model that is shown: its rows are not known.
+        Tree::default().say_tried(tried.placed(), &mut settings);
         let parts = (!is_same).then(|| "some parts".to_owned());
         let all: Vec<String> = parts.into_iter().chain(settings.counted()).collect();
         (!all.is_empty()).then(|| all.join(", "))
@@ -1373,6 +1485,7 @@ impl Trials {
             can_redo: trial.is_some_and(Trial::can_redo),
             is_changed: self.of(&worn).is_some_and(|changes| !changes.is_empty()),
             is_unkept: self.is_unkept(&worn),
+            has_to_keep: self.has_to_keep(&worn),
         }
     }
 
@@ -1751,6 +1864,15 @@ impl Trials {
             now.compare(tried, self.variants.kept(&worn));
         }
     }
+}
+
+/// The same changes, with this tried on single pieces.
+fn with_placed(changes: Changes, placed: &BTreeMap<String, Choices>) -> Changes {
+    let mut changes = changes.without_placed();
+    for (key, choices) in placed {
+        changes.put_placed(key, choices.clone());
+    }
+    changes
 }
 
 /// The names of the settings of a script that do not say the same, or that only one of them says.

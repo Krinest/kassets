@@ -1,24 +1,33 @@
-//! The settings of the occurrences that are chosen, as they were placed: read, not changed. Their script
-//! is opened with these values by `Open as placed`, tried as a hand would.
+//! The settings of the occurrences that are chosen, as they were placed. Those of one alone have the
+//! controls of a script: what they say is tried on that piece, in its place, and nothing keeps it but the
+//! line to write in the script of the assembly, which is given. Those of several are read, not changed.
+//! Their script is opened with these values by `Open as placed`, tried as a hand would.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
-use gpui_design_system::{Tooltip, Type, hoverable, palette};
+use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::{
+    Button, CutText, Icon, Menu, Toast, Tooltip, Type, changed, fade, hoverable, icon, look,
+    palette, presence, space, toast,
+};
 use gpui_kit::{
-    Context, EventEmitter, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, div, px,
+    App, AppContext, ClipboardItem, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::changes::Given;
 use kassets_core::declared::Setting;
-use kassets_core::made_of::ValueFrom;
+use kassets_core::made_of::{MadeWith, ValueFrom};
 
 use super::ModelView;
-use super::changing::colour_of;
+use super::changing::{colour_of, ink};
 use super::sections::{Drawn, Section};
-use super::setting::{self, IDLE, LABEL, SIDE};
+use super::setting::{self, IDLE, LABEL, SIDE, Whose};
 use crate::output::shown;
-use crate::window::parts::{Placed, PlacedValue};
-use crate::window::settings::{ends, said, title};
+use crate::tried::call_of;
+use crate::window::parts::{Placed, PlacedValue, last_step};
+use crate::window::settings::{LINE as CONTROL, ends, said, title, value};
 
 /// The height of the line of a setting.
 const LINE: f32 = 24.0;
@@ -36,25 +45,472 @@ pub struct OpenPlaced {
 
 impl EventEmitter<OpenPlaced> for ModelView {}
 
+/// The key of the menu of the settings of a piece.
+const MENU: &str = "placed-menu";
+
+/// What the settings of a piece are drawn with.
+pub struct OfPiece {
+    /// Around the controls.
+    focus: FocusHandle,
+    menu: Entity<Menu>,
+    /// Of the lists of words, by the names of their settings.
+    lists: HashMap<String, FocusHandle>,
+    /// How many settings are tried, and the line to write: said while they go away.
+    count: usize,
+    line: Option<ToWrite>,
+}
+
+/// What the script of an assembly needs for what is tried on a piece to stay.
+struct ToWrite {
+    /// `lamp:make({ high = 4 })`.
+    call: SharedString,
+    /// Where `:make` is called for it: the name of the script, and the line.
+    place: Option<(SharedString, u32)>,
+    /// It is of what is tried now, and not of the value before.
+    is_now: bool,
+}
+
+impl OfPiece {
+    pub fn new(cx: &mut Context<ModelView>) -> Self {
+        let view = cx.weak_entity();
+        let menu = cx.new(|cx| {
+            Menu::new(MENU, "More for the settings", cx).entry(
+                "placed-as-placed",
+                "As placed",
+                Some(Icon::Lucide("rotate-ccw")),
+                move |_, cx| {
+                    // The view may be closed.
+                    let _ = view.update(cx, |view, cx| {
+                        let placed = view.panel.said().placed;
+                        if let Some((key, _)) = placed.and_then(|placed| placed.piece.clone()) {
+                            view.as_placed(&key, cx);
+                        }
+                    });
+                },
+            )
+        });
+        Self {
+            focus: cx.focus_handle(),
+            menu,
+            lists: HashMap::new(),
+            count: 0,
+            line: None,
+        }
+    }
+
+    pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+}
+
 impl ModelView {
-    /// `Settings`, for the occurrences that are chosen: each setting of their script with its value, and
-    /// where it comes from.
-    pub(super) fn placed_section(&mut self, placed: &Placed, cx: &mut Context<Self>) -> Drawn {
+    /// `Settings`, for the occurrences that are chosen.
+    pub(super) fn placed_section(
+        &mut self,
+        placed: &Placed,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Drawn {
+        let piece = placed.piece.as_ref();
+        let piece = piece.and_then(|(key, now)| Some((key, now, self.given_to(key)?)));
+        match piece {
+            Some((key, now, given)) => self.piece_section(placed, (key, now, &given), window, cx),
+            None => self.read_only_section(placed, cx),
+        }
+    }
+
+    /// What the assembly made a piece with, whatever is tried on it.
+    pub(super) fn given_to(&self, key: &str) -> Option<MadeWith> {
+        let tried = &self.shown.as_ref()?.settings.tried;
+        if let Some(Ok(again)) = tried.get(key) {
+            return Some(again.given.clone());
+        }
+        let tree = self.parts.tree();
+        tree.made_with(tree.piece(key)?)
+            .map(|with| MadeWith::clone(with))
+    }
+
+    /// Nothing is tried any more on a piece, there or not.
+    pub fn as_placed(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.stop_playing(cx);
+        self.stop_motion(cx);
+        self.trials.as_placed(key);
+        cx.notify();
+    }
+
+    /// Those of one piece: a control for each, then the line that the script of the assembly needs.
+    fn piece_section(
+        &mut self,
+        placed: &Placed,
+        (key, now, given): (&SharedString, &MadeWith, &MadeWith),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Drawn {
+        let is_open = self.sections.is_open(Section::Placed, false);
+        if !is_open && self.deciding.piece.has_keys(window, cx) {
+            self.panel.focus(window, cx);
+        }
+        let tried = self.trials.placed_on(key);
+        let count = tried.len();
+        if count > 0 {
+            self.deciding.piece.count = count;
+        }
+        let there = fade("placed-changed-there", count > 0, HOVER, window, cx);
+        let words = SharedString::from(match count {
+            0 => note_of(placed),
+            _ => format!("Only here: {} does not follow.", placed.by),
+        });
+        let read = changed(&ElementId::from("placed-note-read"), &words, window, cx);
+        let mut body = div()
+            .track_focus(&self.deciding.piece.focus)
+            .flex()
+            .flex_col()
+            .pb(px(8.0))
+            .child(note(words, cx).opacity(read).test_support());
+        let mut group = None;
+        for (at, (setting, made)) in given.settings.iter().zip(&given.values).enumerate() {
+            let its = setting.group.as_ref();
+            if its != group {
+                group = its;
+                let name = shown(its.map_or("", |it| it));
+                body = body.child(setting::group(name.into(), cx));
+            }
+            let list = self.deciding.piece.lists.entry(setting.name.clone());
+            let list = list.or_insert_with(|| cx.focus_handle().tab_stop(true));
+            let list = list.clone();
+            // Its mark, and what gives it back, are of the value that the assembly gave.
+            let as_placed = Setting {
+                written: made.value.clone(),
+                ..setting.clone()
+            };
+            // What is read may be another thing with what is tried.
+            let is_read = now.values.get(at).unwrap_or(made).is_read;
+            let row = self.piece_row(
+                (key, placed),
+                (&as_placed, made.from, is_read),
+                (tried.get(&setting.name), &list),
+                window,
+                cx,
+            );
+            body = body.child(row);
+        }
+        let line = self.to_write(key);
+        let is_there = line.is_some();
+        self.deciding.piece.line = line.or(self.deciding.piece.line.take());
+        let line = self.line_to_write(key, cx);
+        let body = body.child(presence("placed-write-there", is_there, line));
+        let menu = (there > 0.0).then(|| {
+            let menu = div().flex_none().opacity(there);
+            menu.child(self.deciding.piece.menu.clone())
+                .into_any_element()
+        });
+        let changed = SharedString::from(format!("{} changed", self.deciding.piece.count));
+        let what = match count {
+            0 => format!("Settings of {}", placed.source),
+            _ => format!("Settings of {}, {changed}", placed.source),
+        };
+        Drawn {
+            section: Section::Placed,
+            note: Some((changed, there)),
+            label: Some(what.into()),
+            dot: there,
+            beside: menu,
+            focus: self.sections.title(Section::Placed, cx),
+            body: body.into_any_element(),
+        }
+    }
+
+    /// A setting of a piece: its control, and at its end what gives it back, or where its value comes
+    /// from.
+    fn piece_row(
+        &self,
+        (key, placed): (&SharedString, &Placed),
+        (setting, from, is_read): (&Setting, ValueFrom, bool),
+        (tried, list): (Option<&Given>, &FocusHandle),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let name = setting.name.clone();
+        let id = |part: &str| ElementId::Name(format!("placed-{name}{part}").into());
+        let is_tried = tried.is_some();
+        let read = fade(id("-read"), is_read, PANEL, window, cx);
+        let dotted = fade(id("-dot-there"), is_tried, HOVER, window, cx);
+        let words = title(&name);
+        let whose = Whose::Piece(key.clone());
+        let mut label = format!("{words}, {}", said(setting, &value(setting, tried)));
+        label.push_str(&match from {
+            _ if is_tried => ", tried".to_owned(),
+            ValueFrom::Given => format!(", given by {}", placed.by),
+            ValueFrom::Variant => format!(", from {}", variant_of(placed)),
+            ValueFrom::Script => ", as written".to_owned(),
+        });
+        let mut of_control = words.clone();
+        if !is_read {
+            label.push_str(", changes nothing for now");
+            of_control = format!("{words}, changes nothing for now").into();
+        }
+        let control = self.setting_control(&whose, setting, (of_control, tried), list, cx);
+        let tip = setting::tip(setting, &words, is_read);
+        let (by_key, given) = (name.clone(), setting.written.clone());
+        div()
+            .id(id(""))
+            .role(Role::Label)
+            .aria_label(SharedString::from(label))
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                let pressed = &event.keystroke;
+                // In a field it takes a letter away.
+                let is_typed = view.deciding.is_typed(window, cx);
+                if pressed.key == "delete" && !pressed.modifiers.modified() && !is_typed {
+                    view.choose_setting(&whose, (by_key.as_str(), given.clone()), true, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .relative()
+            .flex()
+            .items_center()
+            .gap(space::SM)
+            .h(px(CONTROL))
+            .px(px(SIDE))
+            .children((dotted > 0.0).then(|| {
+                let place = div()
+                    .absolute()
+                    .left(px(5.0))
+                    .top(px((CONTROL - 5.0) / 2.0));
+                place.child(setting::dot(id("-dot"), dotted, cx))
+            }))
+            .child(
+                div()
+                    .id(id("-name"))
+                    .flex_none()
+                    .w(px(LABEL))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(12.5))
+                    // What its own script says is what nobody asked for here.
+                    .text_color(ink(is_tried || from != ValueFrom::Script, cx))
+                    .opacity(IDLE + (1.0 - IDLE) * read)
+                    .tooltip(move |_, cx| Tooltip::view(tip.clone(), cx))
+                    .child(words.clone()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .opacity(IDLE + (1.0 - IDLE) * read)
+                    .child(control),
+            )
+            .child(self.piece_slot((key, placed), (setting, from, is_tried), window, cx))
+            .test_support()
+    }
+
+    /// At the end of the line: the arrow that gives a value back, the way to the line that gave it, or
+    /// the sign of a variant. Each comes and goes in the same place.
+    fn piece_slot(
+        &self,
+        (key, placed): (&SharedString, &Placed),
+        (setting, from, is_tried): (&Setting, ValueFrom, bool),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let id = |part: &str| SharedString::from(format!("placed-{}{part}", setting.name.as_str()));
+        let is_from = |it: ValueFrom| !is_tried && from == it;
+        let can_go = self.lines_button(cx).is_some();
+        let mut slot = div().relative().flex_none().size(look().sizes.icon_button);
+        let back = fade(id("-back-there"), is_tried, PANEL, window, cx);
+        if back > 0.0 {
+            let what = format!("{} as placed (Delete)", title(&setting.name));
+            let (whose, name) = (Whose::Piece(key.clone()), setting.name.clone());
+            let given = setting.written.clone();
+            let button = Button::icon(id("-back"), Icon::Lucide("rotate-ccw"), what)
+                .disabled(!is_tried)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.choose_setting(&whose, (name.as_str(), given.clone()), true, cx);
+                }));
+            slot = slot.child(div().absolute().inset_0().opacity(back).child(button));
+        }
+        let is_given = is_from(ValueFrom::Given) && can_go;
+        let given = fade(id("-from-there"), is_given, PANEL, window, cx);
+        if given > 0.0 {
+            let what = format!("Given by {}: its line", placed.by);
+            let button = Button::icon(id("-from"), Icon::Lucide("code"), what)
+                .disabled(!is_given)
+                .on_click(cx.listener(|view, _, window, cx| view.goes_to_its_line(window, cx)));
+            slot = slot.child(div().absolute().inset_0().opacity(given).child(button));
+        }
+        let is_variant = is_from(ValueFrom::Variant);
+        let variant = fade(id("-variant-there"), is_variant, PANEL, window, cx);
+        if variant > 0.0 {
+            let what = SharedString::from(format!("From {}", variant_of(placed)));
+            let tip = what.clone();
+            let sign = icon(Icon::Lucide("bookmark"))
+                .size(px(13.0))
+                .text_color(palette(cx).faint);
+            let sign = div()
+                .id(id("-variant"))
+                .role(Role::Image)
+                .aria_label(what)
+                .tooltip(move |_, cx| Tooltip::view(tip.clone(), cx))
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(variant)
+                .child(sign);
+            slot = slot.child(sign);
+        }
+        slot
+    }
+
+    /// The script side, at the line that placed what is chosen, as `<>` does.
+    fn goes_to_its_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.turn_side(true, false, window, cx);
+        self.goes_to_part();
+    }
+
+    /// The line to write for what is tried on a piece. None when nothing is, or when its script does not
+    /// take it.
+    fn to_write(&self, key: &str) -> Option<ToWrite> {
+        let tried = self.trials.placed_on(key);
+        let shown_now = self.shown.as_ref()?;
+        let settings = &shown_now.settings;
+        let is_now = settings.with.placed.get(key) == Some(&tried);
+        // Under a hand and while the script runs, that of the value before stays there.
+        let is_on_its_way = self.is_setting_moved() || self.is_running();
+        if tried.is_empty() || !(is_now || is_on_its_way) {
+            return None;
+        }
+        let again = settings.tried.get(key)?.as_ref().ok()?;
+        let source = shown_now.facts.parts.get(again.part)?.source?;
+        let source = shown_now.facts.sources.as_ref()?.get(source)?;
+        let place = again.at.and_then(|at| {
+            let script = shown_now.lines.scripts().get(at.script as usize)?;
+            let name = script.path.file_name().unwrap_or_default();
+            Some((shown(&name.to_string_lossy()).into(), at.line))
+        });
+        Some(ToWrite {
+            call: call_of(source).into(),
+            place,
+            is_now,
+        })
+    }
+
+    /// The pieces that something is tried on in what is seen, each with the line to write for it. None as
+    /// long as the model that is shown is not made with all of it.
+    pub fn lines_to_write(&self) -> Option<Vec<SharedString>> {
+        let placed = self.trials.placed();
+        let is_now = self.shown.as_ref()?.settings.with.placed == placed;
+        let lines = placed.keys().filter_map(|key| self.to_write(key));
+        is_now.then(|| lines.map(|line| line.call).collect())
+    }
+
+    /// The name of the script that places all the pieces that something is tried on in what is seen: only
+    /// it can keep that. None when it is not known, or when there are several.
+    pub fn script_of_pieces(&self) -> Option<SharedString> {
+        let placed = self.trials.placed();
+        let mut scripts = placed.keys().map(|key| Some(self.to_write(key)?.place?.0));
+        let first = scripts.next()??;
+        let is_first = |script: Option<SharedString>| script.as_ref() == Some(&first);
+        scripts.all(is_first).then(|| first.clone())
+    }
+
+    /// The line to write, or the last one while it goes away.
+    fn line_to_write(&self, key: &SharedString, cx: &mut Context<Self>) -> Div {
+        let Some(line) = &self.deciding.piece.line else {
+            return div();
+        };
         let colors = palette(cx);
+        let of = key.clone();
+        let copy = Button::icon("placed-copy", Icon::Lucide("clipboard"), "Copy the line")
+            .disabled(!line.is_now)
+            .on_click(cx.listener(move |view, _, _, cx| view.copy_line(&of, cx)));
+        let call = div()
+            .id("placed-write")
+            .role(Role::Label)
+            .aria_label(line.call.clone())
+            .flex_1()
+            .min_w_0()
+            .mono(11.5)
+            .text_color(colors.text)
+            .child(CutText::new("placed-write-call", line.call.clone()))
+            .test_support();
+        let can_go = self.lines_button(cx).is_some();
+        let place = line.place.as_ref().map(|(script, line)| {
+            let place = SharedString::from(format!("{script}:{line}"));
+            let small = |it: Div| it.text_size(px(11.5)).line_height(px(16.0));
+            if !can_go {
+                let place = small(div()).text_color(colors.faint).child(place);
+                return place.into_any_element();
+            }
+            let link = div()
+                .id("placed-write-line")
+                .role(Role::Button)
+                .aria_label(SharedString::from(format!("{place}: its line")))
+                .tab_index(0)
+                .rounded(px(5.0))
+                .cursor_pointer()
+                .underline()
+                .text_color(colors.faint)
+                .focus_visible(|link| link.bg(colors.hover))
+                .on_click(cx.listener(|view, _, window, cx| view.goes_to_its_line(window, cx)))
+                .child(place);
+            let link = hoverable(link, move |link, hover| {
+                link.bg(colors.hover.opacity(hover))
+            });
+            small(div()).flex().child(link).into_any_element()
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .px(px(SIDE))
+            .pt(px(8.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .pl(px(8.0))
+                    .rounded(px(7.0))
+                    .border_1()
+                    .border_color(colors.field_line)
+                    .bg(colors.field)
+                    .child(call)
+                    .child(copy),
+            )
+            .children(place)
+    }
+
+    /// Copies the line to write for a piece, and says where it goes.
+    fn copy_line(&mut self, key: &SharedString, cx: &mut Context<Self>) {
+        let Some(line) = self.to_write(key).filter(|line| line.is_now) else {
+            return;
+        };
+        let Some(model) = &self.shown else { return };
+        let again = model.settings.tried.get(&**key);
+        let at = again.and_then(|came| came.as_ref().ok()?.at);
+        // Its copies come from the same line.
+        let count = at.map_or(0, |at| model.parts.placed_by(at, &model.lines));
+        let name = last_step(key);
+        let detail = match &line.place {
+            Some((script, line)) if count > 1 => {
+                format!("{script}:{line} places {count} of them: give {name} its own.")
+            }
+            Some((script, line)) => format!("It goes in {script}, line {line}."),
+            None => format!("It goes where the script places {name}."),
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(line.call.to_string()));
+        let copied = Toast::success("The line is copied").detail(detail);
+        toast(copied.keyed("copied"), cx);
+    }
+
+    /// Those of several: each setting of their script with its value, and where it comes from.
+    fn read_only_section(&mut self, placed: &Placed, cx: &mut Context<Self>) -> Drawn {
         // The line that gave them is gone to, as `<>` does.
         let can_go = self.lines_button(cx).is_some();
-        let note = div()
-            .id("placed-note")
-            .role(Role::Label)
-            .aria_label(SharedString::from(note_of(placed)))
-            .px(px(SIDE))
-            .pt(px(4.0))
-            .pb(px(2.0))
-            .text_size(px(11.5))
-            .line_height(px(16.0))
-            .text_color(colors.mute)
-            .child(note_of(placed))
-            .test_support();
+        let words = SharedString::from(note_of(placed));
+        let note = note(words, cx).test_support();
         let mut body = div().flex().flex_col().pb(px(8.0)).child(note);
         let mut group = None;
         for (setting, value) in placed.settings.iter().zip(&placed.values) {
@@ -134,10 +590,7 @@ impl ModelView {
                     .cursor_pointer()
                     .underline()
                     .focus_visible(|link| link.bg(colors.hover))
-                    .on_click(cx.listener(|view, _, window, cx| {
-                        view.turn_side(true, false, window, cx);
-                        view.goes_to_part();
-                    }))
+                    .on_click(cx.listener(|view, _, window, cx| view.goes_to_its_line(window, cx)))
                     .child("assembly");
                 let link = hoverable(link, move |link, hover| {
                     link.bg(colors.hover.opacity(hover))
@@ -249,6 +702,21 @@ impl ModelView {
     }
 }
 
+/// What sums them up, over their lines.
+fn note(words: SharedString, cx: &App) -> Stateful<Div> {
+    div()
+        .id("placed-note")
+        .role(Role::Label)
+        .aria_label(words.clone())
+        .px(px(SIDE))
+        .pt(px(4.0))
+        .pb(px(2.0))
+        .text_size(px(11.5))
+        .line_height(px(16.0))
+        .text_color(palette(cx).mute)
+        .child(words)
+}
+
 /// The value, both ends of the numbers that are not alike, or that they are not.
 fn words_of(setting: &Setting, value: &PlacedValue) -> SharedString {
     match (&value.low, &value.high) {
@@ -332,6 +800,7 @@ mod tests {
             by: "room.kasset".into(),
             variant: Some("narrow".into()),
             count,
+            piece: None,
         }
     }
 
