@@ -15,12 +15,12 @@ namespace Kassets.Tests
         }
 
         // A file whose format has comments says it at its head. The others (JSON, the .meta of Unity,
-        // pictures, models) cannot: the LICENSE of their adapter says it, and package.json.
+        // pictures, models, pieces) cannot: the LICENSE of their adapter says it, and package.json.
         public static void every_file_of_an_adapter_says_mit()
         {
             var adapters = Adapters();
-            var said = new[] { ".cs", ".csproj", ".luau", ".kasset", ".toml", ".sh" };
-            var silent = new[] { ".json", ".asmdef", ".meta", ".png", ".fbx" };
+            var said = new[] { ".cs", ".csproj", ".luau", ".kasset", ".toml", ".sh", ".md", ".shader" };
+            var silent = new[] { ".json", ".asmdef", ".meta", ".png", ".fbx", ".pieces", ".txt" };
             var wrong = new System.Collections.Generic.List<string>();
             var files = Directory.GetFiles(adapters, "*", SearchOption.AllDirectories)
                 .Where(f => !f.Split(Path.DirectorySeparatorChar).Any(p => p == "bin" || p == "obj")).ToList();

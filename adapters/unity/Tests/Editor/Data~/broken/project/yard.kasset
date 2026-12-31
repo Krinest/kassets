@@ -1,0 +1,27 @@
+--!strict
+-- SPDX-License-Identifier: MIT
+-- yard.kasset: what breaks, and what does not: a round column, a bench, a wall that is placed, and its mirror.
+local concrete = require("./concrete.luau")
+local wall = require("./parts/wall.kasset")
+local stone = ka.material("stone", { tint = "#9a9a94", roughness = 0.8 })
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("yard", {
+			-- Of no matter: it does not break.
+			ka.part("floor", { ka.box(8, 0.2, 4):move(0, -0.1, 0):paint(stone) }),
+			ka.part("post", {
+				-- Its sides are more than the triangles that an engine takes around a piece.
+				ka.part("column", { ka.turned({ { 0.2, 0 }, { 0.2, 2 } }, { sides = 80 }):paint(stone) }, { matter = concrete }),
+			}):move(-3, 0, 1),
+			ka.part("bench", { ka.box(1.2, 0.4, 0.5):move(0, 0.2, 0):paint(stone) }, { matter = concrete }):move(0, 0, 1),
+			-- Of two shapes: Kassets cannot break it.
+			ka.part("steps", {
+				ka.box(1, 0.2, 1):move(0, 0.1, 0):paint(stone),
+				ka.box(1, 0.2, 0.5):move(0, 0.3, -0.25):paint(stone),
+			}, { matter = concrete }):move(3, 0, 1),
+			wall:make():move(-1.5, 0, -1):named("wall"),
+			wall:make():mirror("x"):move(1.5, 0, -1):named("wall_mirrored"),
+		})
+	end,
+})

@@ -263,6 +263,7 @@ and of the picture. The window shows it and adds nothing to it.
 | Say `Always`, `On demand` or `Never` of it | The three words of the panel | Tab to them, then ← → |
 | Go to what places it, or to what it places | Click on its name in the panel | Tab to them, ↑ ↓, then Enter |
 | See those that are the same | `Show` | Tab to it, then Enter |
+| See all that became of the parts of an output | `Show 3 more` | Tab to it, then Enter |
 | Write the build | `Export 3` | Tab to it, then Enter |
 
 - **Nothing is written by itself.** One of the three words writes its line, in `kassets.toml` for a model and in its
@@ -285,6 +286,10 @@ and of the picture. The window shows it and adds nothing to it.
   chosen by itself.
 - **A word that cannot be said stays there, faded, and the line under it says why**: `Always` of a file, which an engine
   gets with what places it, and any word of a model that stays in the script of another one.
+- **What became of the parts of an output is under its line**, in the words of [the command](engine.md#the-plan): those
+  that went, that came, and that have other pieces or none any more. What was noted of them that is lost has the mark of
+  a warning and comes first; a part that only came has none. More than two lines are folded under the first one. They
+  stay once the build is written, until the next plan.
 - What the build does not say as the models do is said over the lines, as the command says it. A material or a picture
   that changed is in the first line of the page: the outputs that wear it may be the same, and there is something to
   export. So it is when only what is said of the outputs changed, as why one is there, and when a file of the build is
@@ -319,7 +324,7 @@ the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
 instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
-that becomes an icon; `Points`, just before it, has no button any more, and Shift P is left. In the narrowest
+that becomes an icon; `Points` and `Pieces`, just before it, have no button any more, and Shift P and Shift B are left. In the narrowest
 picture the sizes, the light and the middle have no button either: S, L, Shift I, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
@@ -569,10 +574,62 @@ the button that plays it again and again. The section is there only for a script
   of the question of a tab, are drawn from the model as it is made. The slider of its setting shows the value it
   goes by, written to its step as a hand writes it; the model is not rounded.
 - **They are noted once the model rests**: at once in a tab, after a second for a model chosen in the list, never
-  for one that is only gone through, nor for a model beside it. One that is asked to be played is noted at once;
-  until then its button waits, with the sign of what is on its way, and it is played as soon as it is noted.
+  for one that is only gone through, nor for a model beside it. That of a setting under a hand is noted while the
+  hand holds it, and [the one that is waited for](movements.md#a-moment-without-the-script) goes before the others.
+  One that is asked to be played is noted at once; until then its button waits, with the sign of what is on its way,
+  and it is played as soon as it is noted.
 - **One that is refused says why**: its line is in the colour of what is wrong, with the whole sentence under it,
   and it has no button.
+
+### What a model breaks into
+
+**The [pieces](broken.md) that the parts of a script break into are under `Pieces`**, in the panel, for a script that
+[asks for some](scripts.md#what-a-part-is-made-of) in a project that [turns `destruction` on](kassets-toml.md#modules).
+They are drawn in place of the model: with its cracks, then away from each other, as far as the hand says.
+
+| | Mouse | Keys |
+|---|---|---|
+| See them, or the model again | `Pieces`, in the bar | Shift B |
+| Draw them apart, and back together | `Apart` | ← →, with the keyboard in the slider |
+| See what is inside, or tell each from its neighbours | `Show`: `Materials` or `Colours` | |
+| Choose a part of the list | Its line | |
+| Choose a piece, with its part | Click on it in the picture | ↑ ↓, with the keyboard in the line of the piece |
+| Let go of the piece | The cross of its line | Escape |
+
+- **`Apart` and `Show` are there while the pieces are.** How far apart they were is kept for when they come back.
+- **Everything goes away from the foot of the model**, what is not broken too: nothing goes through anything. When the
+  hand is off, the camera steps back if they left the picture. It goes back to where it was once they are together or
+  let go of, out of [what is seen alone](#seen-alone) and in a tab that was left too, unless it was moved since. The
+  points and the pivot, which are those of the model, are not over pieces that are apart.
+- **In colours, two pieces that touch are not alike**, and what is not broken is grey.
+- **For the whole model, the section says how many pieces there are**, then each thing that is broken once, with how
+  many times it is there, its pieces and their mean size. A part that is hidden is not counted, nor broken. After them
+  comes what cannot be broken, with why, then, folded, what nothing asks to break. For a part it says its own, its
+  matter and what it has inside, or why it is not broken.
+- **A click on a piece chooses its part, and the piece in it.** The piece has a thick line around it, and those that
+  touch it a thin one, over the picture and seen through the model; no colour changes. The section of the part says its
+  number, [as a build has it](pieces.md), from 0, its size along the axes of the part, its volume and how many pieces it
+  touches. Its weight and its strength are not said: Kassets knows none. With [`Points`](#points-and-pivots) its
+  envelope is drawn too, the form that a game collides with. Neighbours that are finely round, more than 50,000
+  triangles together, are counted and not outlined. A click on the same piece again goes to what holds the part, as it
+  does on a whole model.
+- **A piece is a place, and no identity**: it is let go of with the look, with its part, and once the pieces are made
+  again. Escape lets go of it before anything else, then does what it does without one.
+- **Nothing is broken before somebody asks to see it.** Which parts there are to break, and why some cannot be, is known
+  without it. The script then runs once more, away from the window, and the section says how far the breaking is. It
+  stops once nobody waits for it, inside a shape too: when they are let go of, a hand takes a setting, or another model
+  or tab is shown.
+- **A hand on a setting, a movement and a zone that is chosen are seen on the whole model.** The pieces come back once
+  the hand rests, as far as they were, and only the shapes that changed are broken again. A movement that is played, or
+  gone along by hand, puts the model together first, and lets go of the pieces.
+- **A script that is saved with its pieces apart is seen whole at once**, without a fade: two models are not held for it.
+  The new pieces then go away from each other as the first ones did.
+- **The layers and the zones of a part are not drawn on its pieces**, and the section says of which parts.
+- **It is looked at, and never kept**: no trial, no dot on the tab, no history, nothing written. Nothing falls: what
+  a wall resists is known by the game alone. Another model, or another tab, lets go of it.
+- **Without a line for `destruction`** in `kassets.toml`, the section only has the lines to write, and a button that copies
+  them. With `false`, there is nothing at all.
+- [`ka render --broken`](cli.md#a-model-in-its-pieces) makes the same picture, and `ka inspect --pieces` counts the same.
 
 ### The script beside its model
 
@@ -725,6 +782,9 @@ not saved. A text is then written as `Save` does, and nothing is exported when i
 What is tried is then kept as `Keep` does, with its name asked when it has none, and exported after. Escape in place
 of the name keeps nothing and exports nothing; the text is saved by then.
 
+What is tried on [single pieces](#trying-other-settings-on-one) of an assembly is never exported, and there is nothing to
+keep for it: `lamp_2 is exported as yard.kasset makes it, without what is tried.` is said before.
+
 The file of an export is not in the list of the models: its script is, and leads to it. It comes in the list as
 soon as [its record does not say so any more](scripts.md#an-export-and-what-it-was-made-from), and leaves it
 when it does again. The tab it was opened in stays, without its star and its category. So does the picture when
@@ -796,14 +856,16 @@ model is opened. The list slides away, and the model stays as it was, seen from 
 | Another tab | Click | Ctrl Tab, Ctrl Shift Tab, Ctrl Page Down, Ctrl Page Up |
 | The same, once the row of the tabs has the keyboard | | ← → ↑ ↓, Home, End |
 | Close a tab | The cross, the middle button | Ctrl W, or Delete on the row of the tabs |
+| Close a tab, the others, or all of them | Right click on it | Menu or Shift F10 on the row of the tabs, for the one that is shown |
+| Close all of them | | Ctrl Shift W, wherever the keyboard is |
 
 A model has one tab: opened again, that one is shown. Closing the tab that is shown goes back to the
 one shown before it. The keyboard goes with it, to the list or to the picture, and stays on the row
 of the tabs when it is there.
 
 A model gets a tab by its first change too, and its tab then has a dot: see
-[what is tried is not lost](#what-is-tried-is-not-lost). Closing such a tab [asks](#closing-a-tab), and
-`Undo` brings it back at its place.
+[what is tried is not lost](#what-is-tried-is-not-lost). Closing such a tab [asks](#closing-a-tab), once for
+[several of them](#closing-several-tabs), and `Undo` brings it back at its place.
 
 Each tab keeps its camera, its light, its sizes and its eye level. The three numbers of the eyes are
 of the tab too: they are where its camera is, which nothing done in another tab moves. A new tab
@@ -975,8 +1037,8 @@ model that is shown, from a file or from a script, in the library and in a tab.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
 - **What is chosen is in sections, one under the other**: for the whole model `Settings`,
-  [`Animations`](#the-movements) when its script declares movements, `Look`, `Numbers` and `Made of`, the look
-  folded at first; for a part, its `Look`, after the [`Settings`](#the-occurrences-of-an-assembly) it was made with
+  [`Animations`](#the-movements) when its script declares movements, [`Pieces`](#what-a-model-breaks-into) when it
+  breaks, `Look`, `Numbers` and `Made of`, the look folded at first; for a part, its `Look`, after its `Pieces` and the [`Settings`](#the-occurrences-of-an-assembly) it was made with
   when it is an occurrence. They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
@@ -1164,15 +1226,14 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 - **An occurrence comes folded**, however few parts there are, and so does all that holds none. What holds some is
   unfolded. What a hand unfolds stays so from a shape to the next, and an occurrence that comes meanwhile is folded.
 - **One that is chosen says its source, and all the settings of its script in `Settings`**, a section of its own before
-  its look, which says `read only`: each with its name and its value, with its unit, its colour or its word, in the order
-  and the groups of the script. Nothing there is a control: the script of the assembly says them. What the script did
-  not read is grey, as in its own tab.
-- **Where a value comes from is said when it is known**: `assembly` for one it was given, which goes to the line as
-  [`<>`](#from-a-part-to-its-lines-and-back) does; the name of the [variant](assemblies.md#with-settings-a-variant-or-a-file)
-  it was given; nothing for one as the script writes it, which is fainter. That a value is computed from a setting of the
-  assembly is not known: its line says it. A line over them sums it up: `1 given by room.kasset, 1 from narrow, the others
-  as written.`
-- **Several occurrences of one script** have the section too: a number that is not alike has both its ends, `1.20–1.50 m`,
+  its look: each has the control that it has [in its own tab](#its-settings), in the order and the groups of the script,
+  and [is tried there](#trying-other-settings-on-one). What the script did not read is grey, as in its own tab.
+- **Where a value comes from is said when it is known**: `<>` at the end of its line for one it was given, which goes to
+  the line as [the one of a part](#from-a-part-to-its-lines-and-back) does; a sign that has the name of the
+  [variant](assemblies.md#with-settings-a-variant-or-a-file) it was given; nothing for one as the script writes it, which
+  is fainter. That a value is computed from a setting of the assembly is not known: its line says it. A line over them
+  sums it up: `1 given by room.kasset, 1 from narrow, the others as written.`
+- **Several occurrences of one script** have the section too, which says `read only`: a number that is not alike has both its ends, `1.20–1.50 m`,
   a word `Mixed`, and what does not come from the same place says `not all alike`. Of several scripts, there is none.
 - **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
   then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
@@ -1201,6 +1262,43 @@ and what is in all of each line makes the triangles that are drawn. No line says
 The triangles of one are those of the first: where a script draws by chance, the others may have more or less. One whose part
 another model gave back as it is has no occurrence of its own, and says which one. A part that is hidden is counted, as in the
 numbers over it. After twelve lines, the others are counted together with their triangles; `ka inspect --json` has them all.
+
+#### Trying other settings on one
+
+The settings of one occurrence that is chosen are changed as those of the model are: the piece is [made again in its
+place](assemblies.md#other-settings-tried-on-one), under the hand, and all the rest stays as it is.
+
+- **Another variant of its model is tried in the same way**, in the first line of the section: `As placed`, then those of
+  that model by their names, and `No variant` when the assembly gave one. Its settings, its colours and what it hides are
+  seen on the piece alone. What the assembly gave goes over what the variant says, and what is tried on a setting over both:
+  each line says where its value comes from, and the arrow of a setting gives back that of the variant. A piece of a file
+  has that line alone, when the file has variants, under the title `Variant`.
+- **It is a look at one piece, and not a change of the assembly**: `Only here: yard.kasset does not follow.` takes the
+  place of the line that sums the values up. What the assembly computed from what it gave stays.
+- **It is a trial as another**: a dot on the line, on the row of the piece, on the tab and on the model; one step of [the
+  history](#taking-it-back) for a gesture, that of the whole model; and it waits with the model from one start to the next.
+  The arrow at the end of a line, or Delete, gives one value back, `As placed` in the menu of the title all those of the
+  piece. The mark of a slider is at the value that it gives back.
+- **Nothing keeps it but the trial.** The line to write is under the settings,
+  `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, with a button that copies it and the place where it goes. The
+  message of the copy says when that line of the script places others too: the piece then needs a line of its own. The value
+  is the one that is seen: `s.high` is to be put back by hand.
+- **`Keep` keeps the rest**, and what is tried on a piece is still tried, on the variant that is then worn. The message
+  says it. With nothing else that is tried, there is no `Keep`. Kept over a variant that has pieces tried, both go on
+  there, that of what is kept where a piece is in both, and `Undo` gives each back to where it was.
+- **A variant that something else writes** is seen as it is now, with its pieces: nothing is asked when only pieces are
+  tried on it, and the steps before that are not undone any more.
+- A piece whose script draws from `math.random` may be another one once its line is written in the assembly.
+- **A thousand pieces at most** are tried at once: on one more, nothing is, and a message says it.
+- **A variant that is not there any more**, or that cannot be read, leaves the piece with that of the assembly. It is said
+  over the picture with the settings that a script does not take, and stays tried until `Forget it`: it is worn again when
+  it comes back. One that is changed on the disk is seen as it is now.
+- **What its script refuses** leaves the last model that was made, with why over it, and `As placed`.
+- **A piece that is not there any more**, as its script was changed, is said [with the parts that are
+  gone](changes.md#a-part-that-is-gone), and nothing takes it away: `Let go` does. So is one that `:make` does not give any
+  more. One that a setting of the assembly takes away waits in silence, as any part.
+- The small pictures of the library, of a model or of a variant, are of what is kept: they never have it. Those of the
+  list over the picture do, as they are of what is seen now, and so does another model that it is compared with.
 
 ### Beside the list
 
@@ -1556,6 +1654,8 @@ start.
   `Keep`, so this is asked too when nobody told the window.
 - The dots, and what is `Not kept`, are said from what they wrote.
 - The settings of a script count as the rest.
+- What is tried on [single pieces](#trying-other-settings-on-one) is of no variant: alone, it asks nothing, and `Take it`
+  leaves it tried.
 - The same change on both sides asks nothing, nor does another name or a comment, nor a variant that says again
   what it did, as when a branch is left then taken again.
 - Only the variant that is looked at asks. A branch that changes fifty of them says nothing more.
@@ -1684,6 +1784,11 @@ of its variants, worn or not, each with its picture, in the shape that its setti
   under the name that is said: `Blue 2`. What waits for a variant that is gone makes it again.
 - **A picture is kept as a reference named after its file**, seen from where its model is now, and one that was
   changed is saved. Left, it waits on its model until the window is closed.
+- **What is tried on [single pieces](#trying-other-settings-on-one) of an assembly is kept by no variant.** The question
+  gives the line to write for each piece of the model that is shown, to copy, up to five, and names the script that they go
+  in. `Keep` keeps the rest, and leaves them tried on the variant. The name of a variant that has pieces tried cannot be
+  given to what is tried on the model. With nothing else, there is no `Keep` and no name:
+  `Leave it` is the main button. `Throw away` gives them up with the rest.
 - When something cannot be written, the tab stays, with what is not kept.
 
 **`Undo` brings the tab back**, in the message or by `Ctrl Z` as long as nothing else is tried: at its place, seen
@@ -1691,6 +1796,28 @@ from where it was, with all that was not kept, whatever was answered. It does no
 the model.
 
 Closing the window asks nothing.
+
+### Closing several tabs
+
+`Close the others` and `Close all` close at once when nothing waits on the models. Else **one question is for all of
+them**: how many tabs, how many with something tried, and on which models. No tab goes before the answer.
+
+| | What it does |
+|---|---|
+| `Keep the trials`, or Enter | The tabs go, and what is tried stays with its models, as `Leave it` does |
+| `Throw the trials away` | The tabs go, and the models and their variants are as they were kept |
+| `Cancel`, or Escape | All the tabs stay |
+
+**What is not a trial stays as it is**, whatever is answered: a script that is not saved and a picture of reference
+have lines of their own, and go only when these are ticked. Nothing is written in the project from there: a tab
+closed alone asks for the names.
+
+**`Throw away all that is tried`** closes no tab. It is offered by a click on `Not kept`, at the foot of the panel, and
+asks first: it says on how many models, those without a tab included.
+
+**One `Undo`**, in the message or by `Ctrl Z`, brings back all of it: the tabs in their order, the one that was in
+front, each seen from where it was, and what was thrown away. It does nothing once something else is tried on one of
+these models.
 
 ## Eye level
 
@@ -1931,6 +2058,9 @@ checks and the exports go on.
 
 The digits of a French keyboard work without Shift, but for 6, whose key is the minus.
 
+The keys of the view work from its panel too, but in a field. When the line or the button that has the keyboard goes, the
+picture takes it.
+
 ## The times
 
 With `KASSETS_TIMES=1` in the environment, the window writes on the error output:
@@ -1984,9 +2114,10 @@ tools/measure.sh ./kassets ./large-models
 **An assembly while the camera turns around it**: a few pieces placed ten, a hundred, a thousand and ten
 thousand times, then as many that are all different, made by a script. For each, the time of its first
 picture, then of those while the camera moves and while the light moves: on the processor step by step,
-until the card is done, and of its commands on the card by its own clock; what a picture asks of the card;
-and a click; then two of its pieces that turn along a movement, held as the window plays it, without the script,
-with the same line as `moment` above. No time makes the test fail. CI times up to a thousand pieces with its software driver
+until the card is done, and of its commands on the card by its own clock; the draws and the triangles of a
+picture, from where all of it is seen and from close by; and a click; then two of its pieces that turn along
+a movement, held as the window plays it, without the script, with the same line as `moment` above. No time
+makes the test fail. CI times up to a thousand pieces with its software driver
 (`the_pictures_of_a_large_assembly_are_timed`), and ten thousand when
 `the_pictures_of_the_largest_assembly_are_timed` is asked for by its name. A card is timed by
 the third program of the same archive, without a window. The light of ten thousand pieces is drawn again
@@ -2005,6 +2136,8 @@ What the window holds in the memory of the machine, beside what is on the card:
 | The decoded pixels of a model: four bytes each, and a third more for the smaller levels | The card has them, or another model is given before they were sent |
 | The files of its textures as they were read, and its shapes: once to be drawn, once to be given [zones](#choosing-a-zone) | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
 | The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
+| The [shapes that a script made](scripts.md#speed), for its next run | The window is closed: 256 MiB at most, counted by what a run may take to make them, which is over what they hold. Those that no run asked for since the longest leave first |
+| The meshes of the parts that were laid from these shapes, for its next run too | The same, beside them: 64 MiB at most, counted by what they hold |
 | The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
 
 **Two poses of a script share what did not change.** A shape whose mesh is the same to the last bit, as

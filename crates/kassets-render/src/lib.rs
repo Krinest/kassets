@@ -13,6 +13,9 @@
 //! [`Wardrobe`] does the same with their textures and their layers, which it makes ready in the
 //! background.
 //!
+//! [`Prepared::with_pieces`] gives a model whose parts are broken into the pieces of a shape, which
+//! [`Shattered`] makes for the model of a script. A [`Request`] says how far they are from each other.
+//!
 //! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
 //! its pointer with [`Renderer::ask`]. With a [`Guest`], another model takes a side of the picture: a
 //! [`Company`] says how both are framed, and a [`Cut`] what each has of it.
@@ -25,10 +28,12 @@
 //! When the device is lost, the renderer and its scenes are dropped. A new renderer takes the same
 //! [`Prepared`] and gives the same pictures, decoded again when the card alone had them.
 
+mod broken;
 mod camera;
 mod company;
 mod decoded;
 mod draft;
+mod drawn;
 mod freed;
 mod gpu;
 mod laid;
@@ -60,6 +65,7 @@ pub mod thumbnails;
 mod wardrobe;
 mod wearing;
 
+pub use broken::{InPieces, Shattered, Unshattered};
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use company::{Company, Cut};
 pub use draft::Draft;
@@ -73,7 +79,9 @@ pub use kassets_core::eyes::EyeLevel;
 /// How a texture is seen from close.
 pub use kassets_core::pixels::Filter;
 pub use laid::Laid;
-pub use loader::{Judging, Loaded, Loader, Noting, Ready, Spent, Times, panicked};
+pub use loader::{
+    Judging, Loaded, Loader, Noting, Ready, Shards, Spent, Times, Told, Wanted, panicked,
+};
 pub use memory::{memory, memory_in_picture};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
 pub use parts::{Answer, Marked, Outline, Question};
@@ -81,8 +89,8 @@ pub use portrait::Portrait;
 pub use posed::Posing;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
-pub use renderer::{Companion, Guest, Renderer, Uploader};
-pub use request::{Background, Growth, Light, Request};
+pub use renderer::{Companion, Guest, Progress, Renderer, Uploader};
+pub use request::{Background, Breaking, Growth, Light, Request};
 pub use scene::{Counted, Scene};
 pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With, sources_of};
 pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};

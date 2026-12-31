@@ -683,14 +683,30 @@ return ka.model({
 /// another name on one side alone is seen here, or there.
 #[test]
 fn the_build_of_the_tests_is_the_one_that_kassets_makes() {
-    let made =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters/unity/Tests/Editor/Data~/made");
+    is_the_one_of_the_tests("made", &["project"], "build");
+}
+
+/// The same of those that have pieces: another way to break shapes is seen here.
+#[test]
+fn the_builds_of_the_tests_with_pieces_are_those_that_kassets_makes() {
+    is_the_one_of_the_tests("broken", &["project"], "build");
+    is_the_one_of_the_tests("broken", &["project", "second/project"], "second/build");
+}
+
+/// `projects` are put one over the other. All are in a folder that `make.sh` knows by that name.
+fn is_the_one_of_the_tests(name: &str, projects: &[&str], build: &str) {
+    let made = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let made = made
+        .join("../../adapters/unity/Tests/Editor/Data~")
+        .join(name);
     let workshop = Workshop {
         project: TempDir::new().unwrap(),
         home: TempDir::new().unwrap(),
     };
-    for (name, content) in files_of(&made.join("project")) {
-        workshop.put(&name, content);
+    for project in projects {
+        for (name, content) in files_of(&made.join(project)) {
+            workshop.put(&name, content);
+        }
     }
     let output = workshop.run(&["export", "--all", "--engine", "--trust"]);
     ended(&output, 0);
@@ -698,7 +714,7 @@ fn the_build_of_the_tests_is_the_one_that_kassets_makes() {
     let mut now = workshop.files();
     // It would keep the build out of Git.
     now.remove(".gitignore");
-    let mut kept = files_of(&made.join("build"));
+    let mut kept = files_of(&made.join(build));
     for files in [&mut now, &mut kept] {
         if let Some(index) = files.get_mut("index.json") {
             // The next version makes the same build.
@@ -713,7 +729,7 @@ fn the_build_of_the_tests_is_the_one_that_kassets_makes() {
     assert!(
         differing.is_empty(),
         "the build that the package for Unity is tested on is not the one that Kassets makes: {differing:?}. \
-         Write it again, and look at what changed: KA=<kassets> 'adapters/unity/Tests/Editor/Data~/make.sh' made"
+         Write it again, and look at what changed: KA=<kassets> 'adapters/unity/Tests/Editor/Data~/make.sh' {name}"
     );
 }
 
@@ -1088,6 +1104,55 @@ end })
     assert_ne!(of("steel~red")["color"], of("steel")["color"]);
     let name = "models/parts.lamp.fbx";
     assert!(workshop.files()[name] == alone.1[name]);
+}
+
+#[test]
+fn a_piece_that_a_variant_around_it_changes_is_refused_with_its_name() {
+    let block = "\
+local wood = ka.material('wood', { tint = '#8a5a3c' })
+return ka.model({ version = 1, make = function()
+	return ka.part('block', { ka.box(1, 1, 1):paint(wood) })
+end })
+";
+    let yard = "\
+local block = require('./block.kasset')
+return ka.model({ version = 1, make = function()
+	local all = {}
+	for i = 1, 5 do all[i] = block:make():move(2 * i, 0, 0):named('block_' .. i) end
+	return ka.part('yard', all)
+end })
+";
+    let town = "\
+local yard = require('./yard.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('town', { yard:make({}, { variant = 'night' }) })
+end })
+";
+    let night = |on: &str| {
+        format!(
+            "version = 1\nname = \"Night\"\nmodel = \"yard.kasset\"\n\n\
+             [[change]]\non = {on}\ntint = \"#101020\"\n"
+        )
+    };
+    let workshop = Workshop::with(&[
+        ("block.kasset", block),
+        ("yard.kasset", yard),
+        ("town.kasset", town),
+        (
+            "kassets/variants/night.toml",
+            &night("{ material = \"wood\" }"),
+        ),
+    ]);
+    let said = workshop.refuses(&["town.kasset"], 1);
+    let wanted = "\"town/yard/block_1\", \"town/yard/block_2\", \"town/yard/block_3\" and 2 more \
+                  are changed by the variant \"night\" of what places them";
+    assert!(said.contains(wanted), "{said}");
+
+    let one = night("{ object = \"yard/block_4\" }");
+    workshop.put("kassets/variants/night.toml", &one);
+    let said = workshop.refuses(&["town.kasset"], 1);
+    let wanted = "\"town/yard/block_4\" is changed by the variant \"night\" of what places it";
+    assert!(said.contains(wanted), "{said}");
 }
 
 #[test]

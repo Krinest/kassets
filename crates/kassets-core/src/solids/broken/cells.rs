@@ -90,8 +90,8 @@ pub(super) struct Cells {
 
 impl Cells {
     /// Those of a number of chance. Another `trial` gives other points. None when the cells do not fit,
-    /// as where four planes meet almost at one point.
-    pub fn new(grid: &Grid, seed: u64, trial: u32) -> Option<Self> {
+    /// as where four planes meet almost at one point, and when `go_on`, asked before each cell, says false.
+    pub fn new(grid: &Grid, seed: u64, trial: u32, go_on: &dyn Fn() -> bool) -> Option<Self> {
         let Grid { low, high, counts } = *grid;
         let [across, up, deep] = counts;
         let step = (high - low) / DVec3::from_array(counts.map(f64::from));
@@ -119,7 +119,10 @@ impl Cells {
             within: [low - more, high + more],
             facets: Vec::new(),
         };
-        let facets = (0..cells.count()).map(|cell| cells.around(cell));
+        let facets = (0..cells.count()).map(|cell| match go_on() {
+            true => cells.around(cell),
+            false => None,
+        });
         cells.facets = facets.collect::<Option<_>>()?;
         Some(cells)
     }
@@ -374,10 +377,15 @@ pub(super) fn sorted<const N: usize>(mut of: [u32; N]) -> [u32; N] {
 
 /// From 0 up to 1, which is never reached: the share of `ka.random`, as `docs/scripts.md` says it.
 fn chance(seed: u64, key: &str) -> f64 {
+    whole(seed, key) as f64 / (1_u64 << 53) as f64
+}
+
+/// The same share, before it is one: how many times the least of them it is, as many as 53 bits say.
+pub(super) fn whole(seed: u64, key: &str) -> u64 {
     let digest = Sha256::digest(format!("{seed}\n{key}"));
     let first = digest.iter().take(8);
     let bits = first.fold(0_u64, |bits, &byte| (bits << 8) | u64::from(byte));
-    (bits >> 11) as f64 / (1_u64 << 53) as f64
+    bits >> 11
 }
 
 #[cfg(test)]
@@ -396,7 +404,7 @@ mod tests {
         // Flat on an axis, long on another: the squares are not cubes.
         let grid = Grid::new(DVec3::ZERO, DVec3::new(2.0, 1.4, 0.4), 0.25);
         for seed in 0..4 {
-            let cells = Cells::new(&grid, seed, 0).expect("cells that fit");
+            let cells = Cells::new(&grid, seed, 0, &|| true).expect("cells that fit");
             for cell in 0..cells.count() {
                 let cut = |facets: Vec<Facet>, other| cells.cut(cell, other, facets);
                 let mut others = (0..cells.count()).filter(|&other| other != cell);

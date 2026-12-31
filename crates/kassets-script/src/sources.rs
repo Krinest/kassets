@@ -43,6 +43,7 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
         made_of.apart.push(part.apart);
         made_of.matter_of.push(part.matter);
         made_of.not_broken.push(part.not_broken);
+        made_of.breakable.push(part.breakable.clone());
         let given = part.given_by.as_ref().and_then(|all| all.first());
         if let Some(given) = given {
             bench.keep(given.name.len())?;
@@ -160,7 +161,7 @@ fn settings_of(given: &Occurrence) -> Vec<(String, Given)> {
 
 /// The value of each setting of its model, and where it comes from: what was given comes over the
 /// variant, which comes over the script.
-fn values_of(given: &Occurrence) -> Vec<MadeValue> {
+pub fn values_of(given: &Occurrence) -> Vec<MadeValue> {
     let mut from = vec![(ValueFrom::Script, None); given.declared.len()];
     let of_variant = given.variant.iter().flat_map(|it| &it.settings);
     for (at, value) in of_variant {

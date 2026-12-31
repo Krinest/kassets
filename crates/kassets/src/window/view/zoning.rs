@@ -62,6 +62,11 @@ impl Zoning {
 }
 
 impl ModelView {
+    /// Whether some are on their way: the model with them is another one.
+    pub(super) fn is_with_zones_soon(&self) -> bool {
+        self.zoning.putting.is_some()
+    }
+
     /// Puts on a model that is about to be shown the zones of what it wears. Whether there are some: it then
     /// comes with them, and not as it was opened first.
     pub(super) fn has_zones_first(&mut self, model: &Model, cx: &mut Context<Self>) -> bool {
@@ -76,6 +81,15 @@ impl ModelView {
         }
         self.put_zones(model.clone(), wanted, cx);
         true
+    }
+
+    /// Whether another model than the one that is shown was read, and is about to be there.
+    pub fn is_another_coming(&self) -> bool {
+        let read = self.shown.as_ref().map(Model::read_id);
+        let putting = self.zoning.putting.as_ref();
+        self.coming.is_some()
+            || self.after.is_some()
+            || putting.is_some_and(|putting| Some(putting.read) != read)
     }
 
     fn put_zones(&mut self, model: Model, wanted: Wanted, cx: &mut Context<Self>) {

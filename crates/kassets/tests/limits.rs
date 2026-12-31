@@ -684,3 +684,31 @@ fn a_part_says_how_far_its_pieces_may_be() {
     );
     assert_eq!((code, said), (Some(1), vec![what]));
 }
+
+#[test]
+fn pieces_of_one_part_that_touch_nothing_are_told_apart() {
+    // A hub on each side of the body, in one part, as far from it.
+    let car = "return ka.model({ version = 1, make = function()\n\
+        return ka.part('car', {\n\
+        ka.box(1, 0.3, 1),\n\
+        ka.box(0.1, 0.1, 0.1):move(-0.57, 0, 0),\n\
+        ka.box(0.1, 0.1, 0.1):move(0.57, 0, 0),\n\
+        })\n\
+        end })\n";
+    let folder = folder(&[("car.kasset", car)]);
+    limit(&folder, "[limits]\napart = 0.002\n");
+    let output = run(folder.path(), &["validate", "car.kasset", "--json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let found = document(&output);
+    let said: Vec<&str> = over(&found["models"][0])
+        .into_iter()
+        .map(|it| it["message"].as_str().unwrap())
+        .collect();
+    let wanted = ["-0.57", "0.57"].map(|x| {
+        format!(
+            "a piece of the part \"car\", around ({x}, 0, 0), is 20 mm away from the rest of it, \
+             2 mm at most"
+        )
+    });
+    assert_eq!(said, wanted);
+}

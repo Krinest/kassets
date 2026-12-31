@@ -45,6 +45,7 @@ impl Portrait<'_> {
     ) -> Option<Result<Picture, String>> {
         let with = With {
             kept: changes.choices().clone(),
+            placed: changes.placed().clone(),
             detail: Detail::Light,
             typed: typed.clone(),
         };
@@ -52,6 +53,7 @@ impl Portrait<'_> {
             who: Who::Small,
             with: &with,
             is_stopped: &|| false,
+            breaks: false,
         };
         let (limits, mut sources) = (&self.limits, Sources::default());
         let read = scripts.read(self.folder, path, limits, how, &mut sources, &|| true);

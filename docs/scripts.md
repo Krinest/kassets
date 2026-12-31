@@ -298,7 +298,7 @@ two. What is done is done in the order it is written.
 | `:lay({ at, turn })`, on a shape | The same shape, with the pattern of its material [starting](#where-the-pattern-starts) at a point, and turned |
 | `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
 | `:point(path)`, on a part | [The point](#a-piece-on-a-point) of that name that the part holds, where the part is as it is placed |
-| `:onto(name, point, { facing })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other |
+| `:onto(name, point, { facing, turn })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other, and `turn` by as many degrees, [as a hinge](#a-hinge) |
 | `:xyz()`, on a point | Its place, `{ x, y, z }`, to count with. Of another part, that of its pivot |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
@@ -438,7 +438,8 @@ is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its
 that it holds a whole number of times, by a half at most: no seam is seen there. Round a hole too, by itself. **When less than three
 quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
-together: a cone is laid in one way from end to end.
+together: a cone is laid in one way from end to end. A box that is told [where the pattern
+starts](#where-the-pattern-starts) keeps its metres too.
 
 #### Where the pattern starts
 
@@ -451,21 +452,57 @@ local top = ka.box(s.width, 0.02, 0.40):lay({ at = { -s.width / 2, 0.01, 0.20 } 
 
 - **`at` is a point of the shape, where it is now. Each piece of the picture is moved whole, for a pattern to start at
   its place that is the nearest to that point**: at a corner, the faces that share it all start there, and what is so far
-  from it is the same of the pattern whatever the lengths are. A piece is what is laid together: what goes round, an
-  end, the face of a cut.
+  from it is the same of the pattern whatever the lengths are, that of the pattern too, which a variant may change. A
+  piece is what is laid together: what goes round, an end, the face of a cut.
+- **Out of the shape, a flat face goes on to `at`**: the pattern is where it would be if it had started there. On what goes
+  round, it is the face whose plane passes the nearest to `at`, and the others follow it. So [several
+  walls](#a-pattern-over-several-shapes) start at one point. Round a drum or a pipe, which has no flat face, the pattern
+  starts at the place that is the nearest to `at`.
 - **`turn` is in degrees, the other way to a clock as each face is seen from outside**, around where the pattern starts,
   or where the shape starts it without `at`. On a box, the pattern lies along X on the four faces that have X, and
   `turn = 90` makes the grain go across. A plank is best made along X, laid, then turned.
-- **Nothing is stretched, and no point is made**: it is the pattern that moves. A shape that never calls `:lay` is as
+- **No place is made**: it is the pattern that moves. A shape that never calls `:lay` is as
   before, to the byte. One of the two is needed; given both ways, in two calls, the last call is right and is not added
   to the first.
-- **Round a shape, the pattern still meets itself** wherever it starts, and once turned by 90, 180 or 270 degrees. With
-  any other `turn`, it has a seam along the line where the shape starts, which a box has on an edge.
+- **With `at`, what goes round and has a flat face keeps its metres**, and is not stretched: a box, a board, a bar with
+  flat sides. Its pattern does not meet itself: it has a seam along the line of the shape that is the farthest from
+  the start. On a box laid from a corner, it is the edge across.
+- **Round a drum, a pipe or a hole, the pattern still meets itself** wherever it starts, and once turned by 90, 180 or 270
+  degrees. With any other `turn`, it has a seam there too, or along the line where the shape starts without `at`.
+- A face is flat when its edges are sharp. When they are round, it is when it takes more than about a seventh of what is
+  laid together.
 - **What is done afterwards keeps it.** The pattern goes with a shape that is moved or turned; in a mirror, it leans as the
   shape does, and is not reversed. What is left of a cut keeps its pattern, and the face of the cut is laid by the same
   rule. `:warp`, which lays the picture again, lays it from where its function moves `at`: the function is asked for that
   point too.
 - A [sign](#a-sign) stays where it is: only the pattern under it moves.
+
+##### A pattern over several shapes
+
+For bricks to go on from one wall to the next, each wall starts at the same point, said where that wall is:
+
+```lua
+local brick = ka.material("brick", { texture = { color = "./brick.png" }, pattern = 0.4 })
+
+return ka.model({
+	version = 1,
+	make = function()
+		local walls, x = {}, 0
+		for i, long in { 1.0, 0.5, 1.0 } do
+			-- The start is the left end of the first, in front: `x` further to the left for this one.
+			local wall = ka.box(long, 0.8, 0.2):move(long / 2, 0.4, 0):lay({ at = { -x, 0, 0.1 } })
+			walls[i] = ka.part("w" .. i, { wall:paint(brick) }):move(x, 0, 0)
+			x += long
+		end
+		return ka.part("row", walls)
+	end,
+})
+```
+
+- **They go on in front and above, whatever their lengths are**: `at` is in the plane of these faces.
+- **Behind, they go on when each length is a whole number of half patterns**, as the pattern comes there round the end of
+  each wall. Of other lengths, the bricks break at each joint behind.
+- A wall that turns a corner is another row: it starts at the corner, which is then `at` for the walls on both sides.
 
 #### A cut
 
@@ -601,11 +638,16 @@ return ka.model({
   part it is a point of that part. It keeps the name, the label, the `id` and the `role` of the one it was read from.
 - `path` is the names from the part down to the point, as the script gave them: `"rack/tap/in"`. A name alone finds the
   point wherever it is under the part. When several have it, the one that the part holds itself is meant, or else it is
-  an error that says their paths. Two of one name in one part are `in` and `in#2`, as in any path.
+  an error that says their paths. Two of one name in one part are an error too, `the part "rail" has 2 points "end": only
+  their order tells them apart, give each a name of its own`: the first of them is not taken for the other. In what is
+  not yours to name, the second is `end#2`, as in any path.
 - **A point that is not there with these settings is an error** that says the nearest name:
   `the part "pipe" has no point "outt": "out"?`.
 - **`part:onto(name, point)`** gives the two points one place, one +Z and one +Y. Where the part was before does not
   matter. It stays the occurrence it was, with [its key](assemblies.md#the-key).
+- **`{ facing = true }` turns the part by half a circle around the +Y of the point it goes to**, for two faces that look
+  at each other, and **`{ turn = degrees }` by that many around the same +Y**, by the right hand, as `:turn("y", degrees)`
+  does. With both, it is turned by their sum.
 - **In a mirror, a point is where the mirror puts it**, with its +Z and its +Y mirrored. The third axis follows from
   these two, so nothing that is placed on a point is mirrored by it. A part that is mirrored, then placed with `:onto`,
   stays mirrored.
@@ -617,6 +659,48 @@ return ka.model({
 - A turn that is undone leaves nothing: a piece with no turn between it and the point is not turned at all.
 - Pieces are placed in the order of the script, once. Nothing holds them together afterwards, and nothing says whether
   they go together: that is a rule of the project.
+
+#### A hinge
+
+A door hangs from its post by a point of each, and `turn` opens it. [`gate.kasset`](scripts/gate.kasset), whole:
+
+```lua
+--!strict
+-- A gate: a door that hangs from a post by a point of each, wherever the post stands.
+
+local steel = ka.material("steel", { tint = "#8d9096", roughness = 0.35, metallic = 1 })
+local oak = ka.material("oak", { tint = "#b98f5d", roughness = 0.6 })
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.angle("open", 0, { min = 0, max = 90, note = "How far the door is open" }),
+	},
+
+	motions = { ka.motion("open", "open", 0, 90, { seconds = 2 }) },
+
+	make = function(s)
+		local post = ka.part("post", {
+			ka.box(0.1, 2, 0.1, { round = 0.004 }):move(0, 1, 0):paint(steel),
+			ka.point("hinge"):move(0.06, 0, 0),
+		}):move(-0.5, 0, 0)
+		local door = ka.part("door", {
+			ka.box(0.8, 1.9, 0.04, { round = 0.004 }):move(0.4, 1, 0):paint(oak),
+			ka.point("hinge"),
+		})
+		return ka.part("gate", { post, door:onto("hinge", post:point("hinge"), { turn = -s.open }) })
+	end,
+})
+```
+
+- **`:turn` on a point goes around the origin of the model**, as on all that is placed, and not around the point:
+  `post:point("hinge"):turn("y", -s.open)` carries the hinge around that origin, and the door with it, away from its
+  post. Write `{ turn = -s.open }` in `:onto`.
+- **A turn of the door before `:onto` does nothing**: `:onto` gives it that of the point.
+- `turn` goes around the +Y of the point. A hinge that lies along another way is a point whose +Y is along it: that of a
+  lid that opens upwards is `ka.point("hinge"):turn("z", 90)`, in the box and in the lid.
+- [The movement](movements.md) is declared as any other: only the door moves along it.
 
 ### What a part is made of
 
@@ -635,20 +719,54 @@ return ka.part("wall", { body, sign }, { matter = concrete })
   of [`ka.random`](#a-number-of-chance), gives other pieces: without it, it is 0, so they are always the same. Without
   `pieces`, a matter is a name only, and `inside` or `seed` is then an error: it would do nothing.
 - **What a part holds has its matter**, unless it says its own. A point and a volume have none.
+- **Nothing says that a part has none.** To keep one whole in a part that is broken, give it the matter without `pieces`,
+  `ka.matter("concrete")`: it is still concrete for the game.
 - **It stops at a model that is placed**, a file too: that model is one output for an engine, the same wherever it is
   placed, so what places it cannot change what it is made of. Say it in the script of that model. `matter` given to
-  `:make` is an error that says so.
-- It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. Two matters of one
-  name say the same, or it is an error with the line of the first. `id` is the name it had, once it is renamed, as for a
-  material.
-- **It changes nothing else**: neither a shape, a picture, [a key](assemblies.md#the-key), nor an export. A
+  `:make` is an error that says so, and a matter with `pieces` on a part that holds nothing but such models is a warning.
+- **Pieces that are too large leave a part in one**, as those of 3 m do of a wall of 2 m: it is a warning, as nothing of it
+  can come off. Half of its longest side or less gives several. A crumb is
+  no piece, so a thin pole on a disc may stay in one all the same: the build says it, and `ka validate`, which breaks
+  nothing, does not.
+- It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. `id` is the name it
+  had, once it is renamed, as for a material. One name has one `id`, and one `id` has one name, or it is an error with the
+  line of the first.
+- **How it breaks is of each call.** `pieces`, `inside` and `seed` may differ from one `ka.matter("concrete", …)` to
+  another: it is one matter for the game. So a wall whose `seed` or `pieces` is a setting is placed twice in a street, and
+  each breaks in its own way.
+- **It changes nothing else**: neither a shape, a picture, [a key](assemblies.md#the-key), nor an export of one model. A
   [movement](movements.md) does not change it.
 - `ka inspect` says the matter of each part.
 
 **The pieces are for a project that turns `destruction` on**, in [`kassets.toml`](kassets-toml.md#modules). A script is
-understood either way. Where it is on, `ka validate` says which parts cannot be broken: a part that is broken is one closed
+understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken, but for too many pieces: `ka inspect --pieces` says that. A part that is broken is one closed
 shape that a script makes. Two boxes in one part are two shapes: give each its own part. A [sign](#a-sign) is no shape
 more, as it is cut in the faces of the one it lies on.
+
+A wall with a window is one shape: an outline with a hole, drawn on the ground, made thick, then stood up.
+
+```lua
+-- window.kasset
+local concrete = ka.matter("concrete", { pieces = 0.25 })
+
+return ka.model({
+	version = 1,
+
+	make = function()
+		-- 4 m wide and 3 m high. The third number of a corner is its height once the wall stands.
+		local wall = { { 0, 0, 0 }, { 4, 0, 0 }, { 4, 0, 3 }, { 0, 0, 3 } }
+		local window = { { 1.5, 0, 1 }, { 2.5, 0, 1 }, { 2.5, 0, 2.2 }, { 1.5, 0, 2.2 } }
+		-- 0.2 m thick. Turned so, its foot is on the ground, its front at 0 and its back behind.
+		local standing = ka.extruded(wall, 0.2, { holes = { window } }):turn("x", -90)
+		return ka.part("wall", { standing }, { matter = concrete })
+	end,
+})
+```
+
+- **What is of several parts is held together by the game.** A crate of six boards is six parts, each with its pieces,
+  and [no contact goes from one to another](pieces.md#contacts).
+- **It breaks as concrete does, whatever its name**: a wall of bricks does not break along its joints. For that, each
+  brick is a part.
 
 ### A number of chance
 
@@ -1272,7 +1390,7 @@ triangles, made then warped), and the star 4 ms. The whole chair takes 80 ms the
 until the model can be sent to the card, of which 31 in the scripts, 46 in the shapes, and 215 to prepare its
 geometry. In `Light`: 89 ms, of which 13, 10 and 66. From the move of the hand to the picture there is 1 s, as the CI
 draws with its processor. When the pictures were decoded and sent for each value, and all the light looked for, these
-were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
+were 580 ms, 330 ms and 3 s. A memory of shapes would save little there.
 
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,
@@ -1282,10 +1400,21 @@ were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
    leaves with the last of them.
 3. **What is known to change is not computed during the gesture**: the small pictures, the masks of the layers,
    what is checked and measured of the model, and how far each piece is from the others wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
-   and the others come over the images that follow.
-4. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
-   shape: a wheel does not change when the back leans. `:warp` is left out, as its function cannot be
-   compared. To be decided on figures, not before.
+   or of eight when it is very large, and the others come over the images that follow.
+4. **A shape made from the same numbers is not made again**: a wheel does not change when the back leans. The
+   window keeps what `ka.box`, `ka.turned`, `ka.swept`, `ka.extruded` and `ka.skin` gave to the model that is looked at, by
+   all that they were given, to the last bit, and by the detail. What it keeps [is bounded](window.md#the-memory) and
+   never on the disk. A shape that is taken counts in the [limits](closed-scripts.md#what-bounds-it) of the run as if it
+   was made. Only the time differs: a model that takes too long from nothing, as for an export, may be made in the
+   window. Past some 380,000 triangles of shapes that are all different, fewer and fewer are kept from a run to the
+   next. `:warp` is left out, as its function cannot be compared, and so is what starts from another shape, as
+   `:cut`. **Each `make` still runs, each time**: it may read what is around it, as a counter or a table of a module, and
+   nothing says so from outside. The command line and the exports make all from nothing.
+   **A part whose shapes are all taken so is not laid again either**, when it has the same name, its shapes are at the
+   same places in it, and their materials have the same patterns and the same places in the list of the model: its mesh
+   is that of the run before. It may be moved, turned, or there four hundred times. A new material that comes before
+   the others moves them all, and their parts are laid again once. One shape that is warped, cut, divided or signed, or
+   whose pattern is laid with `:lay`, and its whole part is laid each time.
 5. The camera does not move while a setting is dragged. It steps back at the end, if the model left the
    picture.
 6. Small pictures of the library are made from the light one, once the project is trusted.

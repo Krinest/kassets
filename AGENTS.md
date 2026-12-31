@@ -36,13 +36,14 @@ there. CI builds and tests; the binary to try is downloaded from it.
   time of each job and the step that failed.
 - `tools/ci-scope.sh` decides what is built: nothing for documents, the job `adapters` alone for
   `adapters/`, everything for any other path, `crates/kassets-core/` included.
-- The long tests and the scenes of the window are shared out between jobs, `window (2-of-5)` and
-  `scenes (3-of-9)`: a new one falls in a share by itself. For more shares, write the longer list in
-  `ci.yml`: 16 jobs that build, at the most.
+- The long tests and the scenes of the window are built once, by the job `build`, then shared out
+  between jobs, `window (2-of-5)` and `scenes (3-of-9)`: a new one falls in a share by itself. The
+  longest, with their seconds, are in `tools/slow.txt`: they are dealt out first (`tools/deal.sh`). For
+  more shares, write the longer list in `ci.yml`: 16 jobs at the most.
 - A merge that gives the very files its pull request tested is not tested again
   (`tools/ci-tested.sh`): merge the base in before the last run.
 - A title corrected after a red run: `gh run rerun <id> --failed`. A title changed after a green one
-  is judged by the check `title`.
+  is judged by the check `title`. After three days what was built is gone: run all the jobs again.
 - One test, clippy on a crate, one binary, or the tests of the adapters, from a branch:
 
   ```

@@ -4,8 +4,9 @@
 
 use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, px, size};
 use kassets_core::glam::Vec3;
-use kassets_render::Noting;
+use kassets_render::{Noting, Wanted};
 
+use super::super::again::PATIENCE;
 use super::exports::{records, width_of};
 use super::scripts::trusted;
 use super::*;
@@ -46,6 +47,37 @@ const LID: &str = "return ka.model({ version = 1,
         return ka.part('lid', { ka.box(1, 0.1, 1):turn('x', s.open) })
     end })";
 
+/// Three gates, each with its setting and its movement. Each run takes a while: what is noted is seen
+/// on its way.
+const YARD: &str = "local settings, motions = {}, {}
+    for i = 1, 3 do
+        settings[i] = ka.angle('gate_' .. i, 0, { min = 0, max = 90 })
+        motions[i] = ka.motion('open_' .. i, 'gate_' .. i, 0, 90, { seconds = 1 })
+    end
+    return ka.model({ version = 1, settings = settings, motions = motions, make = function(s)
+        local sum = 0
+        for i = 1, 5000000 do sum += i end
+        local all = {}
+        for i = 1, 3 do
+            local leaf = ka.part('leaf_' .. i, { ka.box(0.9, 2, 0.04):move(0.45, 1, 0) })
+            table.insert(all, leaf:turn('y', -s['gate_' .. i]):move(i * 2, 0, 0))
+        end
+        return ka.part('yard', all)
+    end })";
+
+/// The yard, its panel open, before its movements begin to be noted: less than a second goes by.
+fn yard(cx: &mut TestAppContext) -> Bench {
+    let (mut bench, _) = trusted(&[("yard.kasset", YARD)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.press("p");
+    bench.cx.simulate_resize(size(px(1500.0), px(1200.0)));
+    bench.pass(16);
+    for motion in ["open_1", "open_2", "open_3"] {
+        assert_eq!(bench.noting(motion), Some(Noting::Waits));
+    }
+    bench
+}
+
 /// A script in the list, its panel open in a window that has room for all of it.
 fn opened(name: &str, text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = trusted(&[(name, text)], cx);
@@ -78,6 +110,20 @@ impl Bench {
             !waits("open") && !waits("close")
         });
         self.settle();
+    }
+
+    /// The movements that the window asks for before the others.
+    fn wanted(&self) -> Wanted {
+        self.library.read_with(&self.cx, |library, cx| {
+            library.view.read(cx).wanted_motions()
+        })
+    }
+
+    /// The pointer goes on the line of a setting, with nothing pressed.
+    fn points_at(&mut self, setting: &str) {
+        let at = self.on_line(&format!("setting-{setting}"), 0.5);
+        self.cx.simulate_mouse_move(at, None, Modifiers::none());
+        self.pass(16);
     }
 
     /// How many times the script ran again for the settings.
@@ -124,17 +170,21 @@ impl Bench {
 
     /// A hand takes the slider of the time of a movement, goes, and lets go.
     fn goes_along(&mut self, motion: &str, shares: &[f32]) {
-        let slider = format!("motion-{motion}-time");
-        let at = self.on_line(&slider, shares[0]);
+        self.slides(&format!("motion-{motion}-time"), shares);
+    }
+
+    /// The same for any slider.
+    pub(super) fn slides(&mut self, slider: &str, shares: &[f32]) {
+        let at = self.on_line(slider, shares[0]);
         self.cx.simulate_mouse_move(at, None, Modifiers::none());
         (self.cx).simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
         self.cx.run_until_parked();
         for share in shares {
-            let at = self.on_line(&slider, *share);
+            let at = self.on_line(slider, *share);
             (self.cx).simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
             self.cx.run_until_parked();
         }
-        let at = self.on_line(&slider, shares[shares.len() - 1]);
+        let at = self.on_line(slider, shares[shares.len() - 1]);
         (self.cx).simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
         self.cx.run_until_parked();
         self.settle();
@@ -259,6 +309,64 @@ fn opened_at(degrees: f64) -> f32 {
 
 fn is_near(moment: Option<f32>, of: f32, slack: f32) -> bool {
     moment.is_some_and(|moment| (moment - of).abs() < slack)
+}
+
+#[gpui_kit::test]
+fn the_movement_under_the_hand_is_tried_first(cx: &mut TestAppContext) {
+    let mut bench = yard(cx);
+    bench.takes("gate_3", 0.25);
+    bench.made();
+    bench.settle();
+    // The hand still holds it, and nothing else is noted for a value that it is about to leave.
+    bench.wait("the movement under the hand", |bench| {
+        matches!(bench.noting("open_3"), Some(Noting::Noted(_)))
+    });
+    for motion in ["open_1", "open_2"] {
+        assert_eq!(bench.noting(motion), Some(Noting::Waits), "{motion}");
+    }
+    // The model follows it without the script from there.
+    let runs = bench.script_runs();
+    bench.moves("gate_3", 0.5);
+    bench.settle();
+    assert!(bench.moment().is_some());
+    assert_eq!(bench.script_runs(), runs);
+    // Once it is off, the others come.
+    bench.lets_go("gate_3", 0.5);
+    bench.rests();
+    bench.pass(1000);
+    bench.wait("the others", |bench| {
+        let is_noted = |motion| matches!(bench.noting(motion), Some(Noting::Noted(_)));
+        is_noted("open_1") && is_noted("open_2")
+    });
+}
+
+#[gpui_kit::test]
+fn the_movement_near_the_hand_goes_before_the_others(cx: &mut TestAppContext) {
+    let mut bench = yard(cx);
+    assert_eq!(bench.wanted(), Wanted::default());
+    bench.points_at("gate_2");
+    let first =
+        |motions: &[&str]| -> Vec<String> { motions.iter().map(|it| (*it).to_owned()).collect() };
+    let near = |motions: &[&str]| Wanted {
+        first: first(motions),
+        is_held: false,
+    };
+    assert_eq!(bench.wanted(), near(&["open_2"]));
+    // One that is asked to be played goes before that.
+    bench.presses("motion-open_3-play");
+    let wanted = bench.wanted();
+    assert_eq!(wanted.first.first().map(String::as_str), Some("open_3"));
+    // And a hand before all.
+    bench.takes("gate_1", 0.25);
+    let held = Wanted {
+        first: first(&["open_1"]),
+        is_held: true,
+    };
+    assert_eq!(bench.wanted(), held);
+    // Let go, its slider keeps the keyboard, which goes before the pointer.
+    bench.lets_go("gate_1", 0.25);
+    bench.points_at("gate_2");
+    assert_eq!(bench.wanted(), near(&["open_1", "open_2"]));
 }
 
 #[gpui_kit::test]
@@ -587,6 +695,65 @@ fn a_value_refused_at_the_release_shows_the_model_as_for_any_setting(cx: &mut Te
     assert_eq!(bench.moment(), None, "{:?}", bench.pictures());
     assert_eq!(bench.reading(), model);
     assert_eq!(bench.number("open"), value);
+}
+
+impl Bench {
+    /// A hand takes the door to a value and lets go. As long as the model of that value is not given, the
+    /// one that is there does not ask its exact light.
+    fn waits_in_a_coarse_light(&mut self) {
+        let model = self.reading();
+        self.takes("open", 0.25);
+        self.moves("open", 0.5333);
+        self.settle();
+        assert!(!self.is_whole()[0], "the exact light under the hand");
+        self.lets_go("open", 0.5333);
+        for _ in 0..20 {
+            self.pass(16);
+            assert_eq!(self.reading(), model);
+            assert!(!self.is_whole()[0], "it is about to leave");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_model_that_is_about_to_leave_does_not_ask_its_exact_light(cx: &mut TestAppContext) {
+    let (mut bench, _) = door(cx);
+    let model = bench.reading();
+    bench.waits_in_a_coarse_light();
+    bench.rests();
+    assert_ne!(bench.reading(), model);
+    assert!(bench.is_whole()[0], "no exact light at rest");
+}
+
+#[gpui_kit::test]
+fn a_model_whose_next_value_is_refused_has_its_exact_light_after_all(cx: &mut TestAppContext) {
+    let (mut bench, _) = opened("door.kasset", &refusing_door(), cx);
+    bench.noted();
+    let model = bench.reading();
+    bench.waits_in_a_coarse_light();
+    bench.wait("the error", |bench| bench.wrong().is_some());
+    bench.settle();
+    assert_eq!(bench.reading(), model);
+    assert!(bench.is_whole()[0], "no exact light at rest");
+}
+
+#[gpui_kit::test]
+fn a_model_whose_script_is_gone_at_the_release_has_its_exact_light_after_all(
+    cx: &mut TestAppContext,
+) {
+    let (mut bench, folder) = door(cx);
+    let model = bench.reading();
+    // Under the hand, the noted places are enough: the script is only looked for once it is off.
+    fs::remove_file(folder.join("door.kasset")).unwrap();
+    bench.waits_in_a_coarse_light();
+    bench.wait("the error", Bench::holds_an_error);
+    // It may be on its way back.
+    assert!(bench.moment().is_some());
+    bench.pass(PATIENCE.as_millis() as u64);
+    bench.settle();
+    assert!(bench.is_gone());
+    assert_eq!((bench.reading(), bench.moment()), (model, None));
+    assert!(bench.is_whole()[0], "no exact light at rest");
 }
 
 #[gpui_kit::test]

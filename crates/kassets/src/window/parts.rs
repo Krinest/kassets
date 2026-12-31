@@ -3,14 +3,14 @@
 
 mod made_of;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use gpui_kit::SharedString;
 use kassets_core::Model;
-use kassets_core::changes::{Given, Target};
+use kassets_core::changes::{Changes, Given, PieceTried, Target, TriedVariant};
 use kassets_core::declared::Setting;
 use kassets_core::facts::Facts;
 use kassets_core::made_of::{MadeWith, ValueFrom};
@@ -30,6 +30,10 @@ const MANY: usize = 24;
 
 /// The objects that are said to hold a part, at most: the nearest ones.
 const HOLDERS: usize = 6;
+
+/// The pieces that something is tried on and that are counted by their names. Past it, they are counted
+/// together.
+const COUNTED: usize = 3;
 
 /// How many of the changed parts are named, at most.
 const LISTED: usize = 12;
@@ -60,10 +64,12 @@ pub struct Tree {
     points: Vec<usize>,
     /// How many objects the model has.
     objects: usize,
+    /// The row of each occurrence, by its key. Made by the first that is looked for.
+    by_key: OnceLock<HashMap<String, usize>>,
 }
 
 /// How many of each: `2 parts, 1 setting`. What is not there is not said.
-fn of_each(counts: &[(usize, &str)]) -> String {
+pub fn of_each(counts: &[(usize, &str)]) -> String {
     let there = counts.iter().filter(|(count, _)| *count > 0);
     let said = there.map(|(count, what)| match count {
         1 => format!("1 {what}"),
@@ -85,25 +91,107 @@ pub struct Unkept {
     pub names: Vec<SharedString>,
     /// The settings of the script that are not as they were kept, by their names.
     pub settings: Vec<SharedString>,
+    /// The pieces of an assembly that something is tried on. Nothing keeps it.
+    pub pieces: Vec<UnkeptPiece>,
+}
+
+/// What is tried on a piece of an assembly.
+#[derive(Debug, PartialEq)]
+pub struct UnkeptPiece {
+    /// What it is called.
+    pub name: SharedString,
+    /// The names of its settings.
+    pub settings: Vec<SharedString>,
+    /// Another variant is tried on it, or none.
+    pub has_variant: bool,
+}
+
+/// What a piece is called, by its key: its own name, without what holds it.
+pub fn last_step(key: &str) -> SharedString {
+    shown(key.rsplit('/').next().unwrap_or(key)).into()
+}
+
+/// The pieces that something is tried on in these changes, as a sentence says them, and whether they are
+/// several.
+pub fn pieces_said(changes: &Changes) -> Option<(String, bool)> {
+    let count = changes.placed().len();
+    let said = match count {
+        0 => return None,
+        1..=COUNTED => {
+            let names = changes
+                .placed()
+                .keys()
+                .map(|key| last_step(key).to_string());
+            names.collect::<Vec<_>>().join(", ")
+        }
+        many => format!("{many} pieces"),
+    };
+    Some((said, count > 1))
+}
+
+/// What is said of the pieces that a variant did not keep: `by` is the script that places them, when it is
+/// known.
+pub fn still_tried(changes: &Changes, by: Option<&str>) -> Option<String> {
+    let (names, are_many) = pieces_said(changes)?;
+    let (are, them) = if are_many {
+        ("are", "them")
+    } else {
+        ("is", "it")
+    };
+    let by = by.map_or_else(|| format!("the script that places {them}"), str::to_owned);
+    Some(format!(
+        "{names} {are} still tried: only {by} can keep {them}."
+    ))
 }
 
 impl Unkept {
     /// What is not kept as it is read, and how much more there is.
     pub fn listed(&self) -> Vec<SharedString> {
         let settings = self.settings.iter().map(|name| title(name));
-        let mut all: Vec<SharedString> = settings.chain(self.names.iter().cloned()).collect();
+        let pieces = self.pieces.iter().map(|piece| {
+            let variant = piece.has_variant.then(|| SharedString::from("Variant"));
+            let settings = piece.settings.iter().map(|it| title(it));
+            let all: Vec<SharedString> = variant.into_iter().chain(settings).collect();
+            format!("{}: {}", piece.name, all.join(", ")).into()
+        });
+        let all = settings.chain(pieces).chain(self.names.iter().cloned());
+        let mut all: Vec<SharedString> = all.collect();
         all.truncate(LISTED);
-        let more = (self.settings.len() + self.count).saturating_sub(all.len());
+        let count = self.settings.len() + self.pieces.len() + self.count;
+        let more = count.saturating_sub(all.len());
         if more > 0 {
             all.push(format!("and {more} more").into());
         }
         all
     }
 
-    /// How many of each: `2 parts, 1 setting`. None when nothing can be counted.
+    /// How many of each: `2 parts, 1 setting, 1 setting of lamp_2`. None when nothing can be counted.
     pub fn counted(&self) -> Option<String> {
         let said = of_each(&[(self.count, "part"), (self.settings.len(), "setting")]);
-        (!said.is_empty()).then_some(said)
+        let both = |settings: usize, variant: String| {
+            let settings = of_each(&[(settings, "setting")]);
+            let both = [settings, variant].into_iter().filter(|it| !it.is_empty());
+            both.collect::<Vec<_>>().join(" and ")
+        };
+        let pieces: Vec<String> = match self.pieces.len() {
+            0..=COUNTED => {
+                let each = self.pieces.iter().map(|piece| {
+                    let variant = if piece.has_variant { "the variant" } else { "" };
+                    let what = both(piece.settings.len(), variant.to_owned());
+                    format!("{what} of {}", piece.name)
+                });
+                each.collect()
+            }
+            many => {
+                let settings = self.pieces.iter().map(|it| it.settings.len()).sum();
+                let variants = self.pieces.iter().filter(|it| it.has_variant).count();
+                let what = both(settings, of_each(&[(variants, "variant")]));
+                vec![format!("{what} of {many} pieces")]
+            }
+        };
+        let all = (!said.is_empty()).then_some(said).into_iter();
+        let all: Vec<String> = all.chain(pieces).collect();
+        (!all.is_empty()).then(|| all.join(", "))
     }
 }
 
@@ -353,6 +441,7 @@ impl Tree {
             has_labels: objects.iter().any(|object| object.label.is_some()),
             points,
             objects: objects.len(),
+            by_key: OnceLock::new(),
         }
     }
 
@@ -388,9 +477,53 @@ impl Tree {
     }
 
     /// What an occurrence was made with. None for any other row.
-    fn made_with(&self, row: usize) -> Option<&MadeWith> {
+    pub fn made_with(&self, row: usize) -> Option<&Arc<MadeWith>> {
         let asked = self.asked.get(self.parts.get(row)?.source?)?;
         Some(&asked.made_with)
+    }
+
+    /// The key of an occurrence, which is the path of its part. None for any other row.
+    pub fn piece_key(&self, row: usize) -> Option<&str> {
+        let part = self.parts.get(row).filter(|part| part.source.is_some())?;
+        match &part.target {
+            Target::Object(object) | Target::MaterialOf { object, .. } => Some(object),
+            Target::Model | Target::Material(_) | Target::Zone { .. } => None,
+        }
+    }
+
+    /// The row of an occurrence, by its key.
+    pub fn piece(&self, key: &str) -> Option<usize> {
+        let by_key = self.by_key.get_or_init(|| {
+            let mut rows = HashMap::new();
+            for row in 0..self.parts.len() {
+                if let Some(key) = self.piece_key(row) {
+                    rows.entry(key.to_owned()).or_insert(row);
+                }
+            }
+            rows
+        });
+        by_key.get(key).copied()
+    }
+
+    /// The occurrence that a place which is not there any more was of. One that is one part with its
+    /// material has another place once a setting gives it another material.
+    pub fn piece_of(&self, gone: &Target) -> Option<usize> {
+        match gone {
+            Target::Object(object) | Target::MaterialOf { object, .. } => self.piece(object),
+            Target::Model | Target::Material(_) | Target::Zone { .. } => None,
+        }
+    }
+
+    /// How many occurrences a line of a script placed, without those that they hold.
+    pub fn placed_by(&self, line: Line, lines: &Lines) -> usize {
+        let is_by = |row: usize| {
+            let object = self.parts[row].object.into_iter();
+            let mut calls = object.flat_map(|at| lines.of_part(at));
+            calls.any(|calls| calls.contains(&line))
+        };
+        let all = (1..self.parts.len()).filter(|row| self.source_of(*row).is_some());
+        let all = all.filter(|row| is_by(*row) && !self.around(*row).is_some_and(is_by));
+        all.count()
     }
 
     /// The nearest occurrence that a row is in, without itself. None for one that only the script
@@ -531,9 +664,20 @@ impl Tree {
         self.at(piece).map(|at| &self.parts[at].target)
     }
 
-    fn at(&self, piece: PieceKey) -> Option<usize> {
+    /// The row of a piece.
+    pub fn at(&self, piece: PieceKey) -> Option<usize> {
         let mut parts = self.parts.iter();
         parts.position(|part| part.own().any(|own| own == piece))
+    }
+
+    /// The piece itself, or one of its part when no row has it: what is between two broken pieces may show a
+    /// material that the part has nowhere else.
+    pub fn known(&self, piece: PieceKey) -> PieceKey {
+        if self.at(piece).is_some() {
+            return piece;
+        }
+        let other = self.pieces(0).find(|other| other.part == piece.part);
+        other.unwrap_or(piece)
     }
 
     /// The rows of the pieces that are inside a place. `places` are those of [`Self::places`].
@@ -628,6 +772,30 @@ impl Tree {
             }
         }
         unkept
+    }
+
+    /// Says of the pieces that something is tried on that they are not kept: `tried` has what, by their
+    /// keys.
+    pub fn say_tried(&self, tried: &BTreeMap<String, PieceTried>, unkept: &mut Unkept) {
+        for (key, tried) in tried {
+            let names = tried
+                .settings
+                .iter()
+                .map(|(name, _)| name.to_owned().into());
+            unkept.pieces.push(UnkeptPiece {
+                name: last_step(key),
+                settings: names.collect(),
+                has_variant: tried.variant != TriedVariant::AsPlaced,
+            });
+            let Some(row) = self.piece(key) else {
+                continue;
+            };
+            unkept.holding.remove(&row);
+            unkept.rows.insert(row);
+            let above = self.above(row).filter(|up| !unkept.rows.contains(up));
+            let above: Vec<usize> = above.collect();
+            unkept.holding.extend(above);
+        }
     }
 
     /// How a part is read out of the tree: a material is said with the object it is of.
@@ -812,6 +980,11 @@ pub struct Placed {
     pub variant: Option<SharedString>,
     /// How many occurrences are chosen.
     pub count: usize,
+    /// The key of the only one that is chosen, and what it is made with now.
+    pub piece: Option<(SharedString, Arc<MadeWith>)>,
+    /// What the variants of the only one are of, from the opened folder: its script, or the file it is.
+    /// None for a model that stays in its script, which has none, and for several.
+    pub model: Option<PathBuf>,
 }
 
 /// The value of a setting over the occurrences that are chosen.
@@ -915,10 +1088,17 @@ impl Parts {
             });
             let places = self.tree.places();
             let now = |old: &usize| places.get(&before.tree.get(*old)?.target).copied();
+            // An occurrence stays chosen, whatever its settings make of it. It comes first: what was its only
+            // material has the same place once it has a row under it.
+            let chosen_now = |old: &usize| {
+                let is_piece = before.tree.piece_key(*old).is_some();
+                let piece = || self.tree.piece_of(&before.tree.get(*old)?.target);
+                is_piece.then(piece).flatten().or_else(|| now(old))
+            };
             let mut seen = HashSet::new();
-            let chosen = before.chosen.iter().filter_map(now);
+            let chosen = before.chosen.iter().filter_map(chosen_now);
             self.chosen = chosen.filter(|part| seen.insert(*part)).collect();
-            self.from = before.from.as_ref().and_then(now);
+            self.from = before.from.as_ref().and_then(chosen_now);
             self.clicked = before.clicked.as_ref().and_then(now);
             self.folded = before.folded.iter().filter_map(now).collect();
             if !self.tree.sources.is_empty() {
@@ -1228,7 +1408,7 @@ impl Parts {
     }
 
     /// What the row that is chosen was made with, when it is an occurrence.
-    pub fn made_with(&self) -> Option<&MadeWith> {
+    pub fn made_with(&self) -> Option<&Arc<MadeWith>> {
         match self.chosen[..] {
             [one] if self.material.is_none() => self.tree.made_with(one),
             _ => None,
@@ -1260,8 +1440,8 @@ impl Parts {
     }
 
     /// What the occurrences that are chosen were made with. None unless each row is one, all of the
-    /// same script, which has settings. Each way they were asked for is read once: its occurrences were
-    /// made with the same values.
+    /// same script, which has settings, or there is only one, whose model may have variants. Each way
+    /// they were asked for is read once: its occurrences were made with the same values.
     fn placed(&self) -> Option<Arc<Placed>> {
         if self.material.is_some() {
             return None;
@@ -1287,7 +1467,11 @@ impl Parts {
                 && (Arc::ptr_eq(&with.settings, settings) || with.settings == *settings)
                 && with.values.len() == settings.len()
         };
-        if first.is_file || settings.is_empty() || !made.iter().all(is_one_script) {
+        let is_alone = self.chosen.len() == 1;
+        let model = (is_alone && first.line.is_none()).then(|| first.script.clone());
+        let is_plain = first.is_file || settings.is_empty();
+        let is_of_one = first.is_file || made.iter().all(is_one_script);
+        if (is_plain && model.is_none()) || !is_of_one {
             return None;
         }
         let values = (0..settings.len()).map(|at| {
@@ -1321,6 +1505,10 @@ impl Parts {
         let around = self.tree.around(self.chosen[0]);
         let by = around.and_then(|row| self.tree.source_of(row));
         let by = by.or(self.tree.sources.first())?;
+        let piece = match self.chosen[..] {
+            [one] => self.tree.piece_key(one).zip(self.tree.made_with(one)),
+            _ => None,
+        };
         Some(Arc::new(Placed {
             settings: settings.clone(),
             values,
@@ -1328,6 +1516,8 @@ impl Parts {
             by: by.short.clone(),
             variant: first.variant.clone(),
             count: self.chosen.len(),
+            piece: piece.map(|(key, with)| (key.to_owned().into(), with.clone())),
+            model,
         }))
     }
 

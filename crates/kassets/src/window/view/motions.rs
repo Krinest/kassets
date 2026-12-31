@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use kassets_core::changes::Choices;
 use kassets_core::motions::{Motion, Noted};
-use kassets_render::Noting;
+use kassets_render::{Noting, Wanted};
 use kassets_script::Given;
 
 use super::ModelView;
@@ -34,6 +34,11 @@ const SIDE: f32 = 14.0;
 pub struct NoteMotions;
 
 impl EventEmitter<NoteMotions> for ModelView {}
+
+/// Another setting has the keyboard or the pointer: its movement goes before the others.
+pub struct WantMotions;
+
+impl EventEmitter<WantMotions> for ModelView {}
 
 #[derive(Default)]
 pub struct Motions {
@@ -110,6 +115,10 @@ impl ModelView {
     /// None at rest.
     pub(super) fn moment_now(&mut self) -> Option<(Arc<Noted>, f32)> {
         if let Some(goes) = self.motions.goes {
+            if self.breaking.is_seen(self.now) {
+                // Pieces that are apart come together first, on the model at rest.
+                return None;
+            }
             let noted = self.noted(self.motions.chosen.as_deref()?)?;
             let seconds = match goes {
                 Goes::Played(since) => self.played_for(since?, noted.seconds()),
@@ -129,6 +138,12 @@ impl ModelView {
         let moment = (held.1.clone(), held.2);
         self.motions.by_hand = Some(held);
         Some(moment)
+    }
+
+    /// Whether the moment that is shown is that of a hand, which may have let it go: the model of its value
+    /// is on its way then, and the exact light of this one would be for nothing.
+    pub(super) fn is_moment_held(&self) -> bool {
+        self.motions.goes.is_none() && self.motions.by_hand.is_some()
     }
 
     /// The moment that a hand let go stays no longer: the model of its value is not coming.
@@ -167,13 +182,38 @@ impl ModelView {
         self.played().or_else(|| self.trials.chosen_setting())
     }
 
-    /// The moment of the value under a hand, when the first movement along its setting whose ends
-    /// hold that value is noted. None when the script is to follow the hand.
-    fn under_hand(&self) -> Option<(Arc<Noted>, f32)> {
-        let name = self.setting_under_hand()?;
-        let value = self.number_of(name)?;
+    /// The first movement along a setting whose ends hold its value, and that value.
+    fn motion_along(&self, setting: &str) -> Option<(&Motion, f64)> {
+        let value = self.number_of(setting)?;
         let mut motions = self.motions().iter();
-        let motion = motions.find(|motion| motion.setting == name && is_within(motion, value))?;
+        let motion = motions.find(|it| it.setting == setting && is_within(it, value))?;
+        Some((motion, value))
+    }
+
+    /// The movements to note before the others: that of the setting that is held, or the one that is
+    /// played, then those of the settings that have the keyboard and the pointer.
+    pub fn wanted_motions(&self) -> Wanted {
+        let of = |setting: &str| Some(self.motion_along(setting)?.0.name.clone());
+        if let Some(held) = self.setting_under_hand().and_then(of) {
+            return Wanted {
+                first: vec![held],
+                is_held: true,
+            };
+        }
+        let is_played = matches!(self.motions.goes, Some(Goes::Played(_)));
+        let played = self.motions.chosen.clone().filter(|_| is_played);
+        let near = [&self.deciding.keyed, &self.deciding.pointed];
+        let near = near.into_iter().flatten().filter_map(|name| of(name));
+        Wanted {
+            first: played.into_iter().chain(near).collect(),
+            is_held: false,
+        }
+    }
+
+    /// The moment of the value under a hand, when the movement along its setting is noted. None when
+    /// the script is to follow the hand.
+    fn under_hand(&self) -> Option<(Arc<Noted>, f32)> {
+        let (motion, value) = self.motion_along(self.setting_under_hand()?)?;
         let noted = self.noted(&motion.name)?;
         let share = (value - motion.from) / (motion.to - motion.from);
         Some((noted.clone(), share as f32 * noted.seconds()))
@@ -237,10 +277,13 @@ impl ModelView {
             return self.stop_motion(cx);
         }
         self.stop_playing(cx);
+        self.let_go_of_pieces(cx);
         self.motions.chosen = Some(name.to_owned());
         self.motions.is_again = is_again;
         let now = cx.background_executor().now();
+        // Pieces that are apart come together first.
         let since = self.noted(name).map(|_| now);
+        let since = since.filter(|now| !self.breaking.is_seen(*now));
         self.motions.goes = Some(Goes::Played(since));
         if self.noting(name) == Some(Noting::Waits) {
             cx.emit(NoteMotions);
@@ -270,6 +313,7 @@ impl ModelView {
     /// Its slider: it stays on the moment where the hand leaves it.
     fn go_along(&mut self, name: &str, seconds: f32, cx: &mut Context<Self>) {
         self.stop_playing(cx);
+        self.let_go_of_pieces(cx);
         self.motions.chosen = Some(name.to_owned());
         self.motions.goes = Some(Goes::At(seconds));
         self.motions.ticker = None;
@@ -338,7 +382,9 @@ impl ModelView {
         let now = cx.background_executor().now();
         match (self.noting(&name), since) {
             (Some(Noting::Noted(_)), None) => {
-                self.motions.goes = Some(Goes::Played(Some(now)));
+                if !self.breaking.is_seen(now) {
+                    self.motions.goes = Some(Goes::Played(Some(now)));
+                }
             }
             (Some(Noting::Noted(noted)), Some(since)) => {
                 let gone = now.saturating_duration_since(since).as_secs_f32();

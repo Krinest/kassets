@@ -1,0 +1,16 @@
+{
+  "name": "Kassets.Player.Tests",
+  "rootNamespace": "Kassets.Tests",
+  "references": ["Kassets.Pieces"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS", "KASSETS_PIECES"],
+  "versionDefines": [
+    { "name": "com.kassets.unity.pieces", "expression": "[0.1.0,0.2.0)", "define": "KASSETS_PIECES" }
+  ],
+  "noEngineReferences": false
+}

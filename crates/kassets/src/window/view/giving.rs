@@ -17,9 +17,10 @@ use gpui_kit::{
     ObjectFit, ParentElement, RenderImage, Role, SharedString, StatefulInteractiveElement, Styled,
     StyledImage, TestSupportExt, Window, div, img, px,
 };
-use kassets_core::changes::{Changes, Lost, Target};
+use kassets_core::changes::{Changes, Lost, PieceTried, Target, TriedVariant};
 use kassets_core::scripts::is_script;
 use kassets_render::PieceKey;
+use kassets_script::{Again, Untried};
 
 use super::ModelView;
 use crate::output::shown;
@@ -78,15 +79,19 @@ pub struct Taker {
 }
 
 /// A part that is gone, as it is said.
+#[derive(Clone)]
 struct Line {
     part: Target,
     /// All that comes back with it.
     places: Vec<Target>,
     name: SharedString,
     settings: SharedString,
+    /// The keys of the pieces whose settings are tried, among what comes back.
+    pieces: Vec<String>,
     likely: Likely,
 }
 
+#[derive(Clone)]
 enum Likely {
     /// This one, and no other is as likely.
     One(Target),
@@ -169,6 +174,7 @@ fn place(target: &Target) -> String {
 fn settings(changes: &Changes) -> String {
     let all = || changes.iter();
     let has = |is: fn(&kassets_core::changes::Settings) -> bool| all().any(|(_, it)| is(it));
+    let on_pieces = |is: fn(&PieceTried) -> bool| changes.placed().values().any(is);
     let words = [
         ("texture", has(|it| it.texture.is_some())),
         ("pattern", has(|it| it.pattern.is_some())),
@@ -177,6 +183,11 @@ fn settings(changes: &Changes) -> String {
         ("metal", has(|it| it.metallic.is_some())),
         ("hidden", has(|it| it.hidden)),
         ("layers", changes.layered().next().is_some()),
+        ("its settings", on_pieces(|it| !it.settings.is_empty())),
+        (
+            "its variant",
+            on_pieces(|it| it.variant != TriedVariant::AsPlaced),
+        ),
     ];
     let said = words.into_iter().filter(|(_, is_said)| *is_said);
     let said: Vec<&str> = said.map(|(word, _)| word).collect();
@@ -187,13 +198,33 @@ impl Line {
     /// `lost` is of what is seen first.
     fn of(lost: &Lost) -> Option<Self> {
         let set = lost.set.get(&0)?;
+        let pieces: Vec<String> = set.placed().keys().cloned().collect();
+        let places = set.iter().map(|(place, _)| place.clone());
         Some(Self {
             part: lost.part.clone(),
-            places: set.iter().map(|(place, _)| place.clone()).collect(),
+            places: places
+                .chain(pieces.iter().cloned().map(Target::Object))
+                .collect(),
+            pieces,
             name: last_of(&lost.part),
             settings: settings(set).into(),
             likely: Likely::of(lost),
         })
+    }
+
+    /// A part that is there, and that `:make` does not give any more: it has no setting.
+    fn of_no_piece(key: &str, tried: &PieceTried) -> Self {
+        let mut changes = Changes::default();
+        changes.put_placed(key, tried.clone());
+        let what = settings(&changes);
+        Self {
+            part: Target::Object(key.to_owned()),
+            places: Vec::new(),
+            name: last_step(key).to_owned().into(),
+            settings: format!("{what}: it is no model of a script any more").into(),
+            pieces: vec![key.to_owned()],
+            likely: Likely::None,
+        }
     }
 }
 
@@ -337,14 +368,35 @@ impl ModelView {
         let file = self.shown.as_ref().map(|shown| shown.file.clone());
         let lost = self.giving.lost.as_ref();
         let lost = lost.filter(|(of, _)| Some(of) == file.as_ref());
+        let tried = self.trials.placed();
         let now = lost.map(|(of, lines)| {
             // What is seen may have changed since they were looked for.
             let waiting = self.trials.waiting();
             let is_there = |line: &Line| line.places.iter().any(|it| waiting.contains(it));
             let there = (0..lines.len()).filter(|at| is_there(&lines[*at]));
-            let there: Vec<usize> = there.collect();
-            (title(there.len(), of), lines.clone(), there)
+            (of.clone(), lines.clone(), there.collect::<Vec<usize>>())
         });
+        // Those that the script gives otherwise now: its run says it.
+        let settings = self.shown.as_ref().map(|shown| shown.settings.clone());
+        let of_run = settings.iter().flat_map(|settings| &settings.tried);
+        let is_gone = |came: &Result<Again, Untried>| {
+            matches!(came, Err(Untried::NotGiven | Untried::Itself))
+        };
+        let of_run = of_run.filter(|(key, came)| is_gone(came) && tried.contains_key(*key));
+        let of_run = of_run.map(|(key, _)| Line::of_no_piece(key, &tried[key]));
+        let of_run: Vec<Line> = of_run.collect();
+        let now = match (now, file.filter(|_| !of_run.is_empty())) {
+            (now, None) => now,
+            (now, Some(file)) => {
+                let before = now
+                    .iter()
+                    .flat_map(|(_, lines, there)| there.iter().map(move |at| lines[*at].clone()));
+                let all: Rc<[Line]> = before.chain(of_run).collect();
+                let there = (0..all.len()).collect();
+                Some((file, all, there))
+            }
+        };
+        let now = now.map(|(of, lines, there)| (title(there.len(), &of), lines, there));
         let unfound: Vec<(Target, SharedString)> = self
             .unfound()
             .iter()
@@ -501,6 +553,19 @@ impl ModelView {
             }
             Likely::Several(_) | Likely::None => None,
         };
+        let let_go = (!line.pieces.is_empty()).then(|| {
+            let id = SharedString::from(format!("waits-let-go-{at}"));
+            let pieces = line.pieces.clone();
+            let button = Button::quiet(id, "Let go")
+                .tooltip("Its settings are not tried any more. Ctrl Z brings them back")
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.trials.leave_pieces(&pieces);
+                    cx.notify();
+                }));
+            div().flex_none().child(button)
+        });
+        // One that is there takes nothing from itself.
+        let can_be_given = !line.places.is_empty();
         let is_taken = self.giving.taken.as_ref() == Some(&line.part);
         let part = line.part.clone();
         let id = SharedString::from(format!("waits-aim-{at}"));
@@ -520,9 +585,11 @@ impl ModelView {
             .py(px(4.0))
             .child(words)
             .children(give)
+            .children(let_go)
             // Nothing else can be a zone.
             .children(
-                (!matches!(line.part, Target::Zone { .. })).then(|| div().flex_none().child(aim)),
+                (can_be_given && !matches!(line.part, Target::Zone { .. }))
+                    .then(|| div().flex_none().child(aim)),
             )
     }
 

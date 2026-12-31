@@ -96,6 +96,11 @@ impl ModelView {
         }
     }
 
+    /// A script runs for the model that is looked at.
+    pub(super) fn is_running(&self) -> bool {
+        self.running.timer.is_some()
+    }
+
     pub(super) fn is_run_said(&self) -> bool {
         self.running.timer.is_some() && self.running.is_late
     }

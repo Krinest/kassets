@@ -1,23 +1,26 @@
 //! `ka render`: a picture of a model, without a window.
 
+use std::collections::HashSet;
 use std::fs::{self, File, Permissions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
-use kassets_core::changes::{Looks, MOST_LAYERS, Places, TextureFile};
+use kassets_core::changes::{Looks, MOST_LAYERS, Piece, Places, TextureFile};
 use kassets_core::declared::quoted;
+use kassets_core::engine::breaks::Breaks;
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::{Bounds, TextureSource};
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::views::{Views, taken};
-use kassets_core::{Finding, FindingKind, Folder, Limits, zones};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model, zones};
 use kassets_render::{
-    Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, Guest, LONGEST_SIDE, Light,
-    Prepared, Renderer, Request, SIDE, Scene, View, Viewpoint, Wardrobe, with_signs_shown,
+    Background, Breaking, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, Guest, LONGEST_SIDE,
+    Light, Prepared, Renderer, Request, SIDE, Scene, Shattered, Unshattered, View, Viewpoint,
+    Wardrobe, with_signs_shown,
 };
 use kassets_script::{or_which, plain};
 use serde::{Deserialize, Serialize};
@@ -26,7 +29,7 @@ use crate::against::{Against, Way};
 use crate::asked::{Asked, Making, Opened};
 use crate::clips;
 use crate::export;
-use crate::inspect::{counted, not_misnamed};
+use crate::inspect::{self, counted, not_misnamed};
 use crate::named::Named;
 use crate::output::{self, Code, Failure, shown};
 use crate::references::Referred;
@@ -81,6 +84,19 @@ pub struct Options {
     /// time in seconds [default: its start]
     #[arg(long, value_name = "NAME", conflicts_with = "curtain")]
     motion: Option<String>,
+    /// With a script, the parts that its matters break in their pieces, so far from each other: from 0,
+    /// the whole model with its cracks, to 1. In a project that turns `destruction` on
+    #[arg(
+        long,
+        value_name = "0 TO 1",
+        value_parser = share,
+        conflicts_with = "motion",
+        allow_hyphen_values = true
+    )]
+    broken: Option<f32>,
+    /// With --broken, a colour for each piece, and grey for what is not broken
+    #[arg(long, requires = "broken")]
+    piece_colours: bool,
     #[command(flatten)]
     against: Against,
     /// [default: studio]
@@ -156,6 +172,16 @@ fn size(text: &str) -> Result<(u32, u32), String> {
     text.split_once('x')
         .and_then(|(width, height)| Some((side(width)?, side(height)?)))
         .ok_or_else(|| format!("a size is WIDTHxHEIGHT, each from 1 to {LONGEST_SIDE} pixels"))
+}
+
+/// How far from each other the pieces are.
+fn share(text: &str) -> Result<f32, String> {
+    let share: Option<f32> = text.parse().ok();
+    let share = share.filter(|share| (0.0..=1.0).contains(share));
+    share.ok_or_else(|| {
+        "the pieces go from 0, where they are the whole model, to 1, the furthest from each other"
+            .to_owned()
+    })
 }
 
 /// The light that is asked for.
@@ -237,6 +263,8 @@ struct Report {
     settings: Option<Vec<SettingFacts>>,
     /// The moment of a movement that was drawn. None for the model at rest.
     motion: Option<Moment>,
+    /// How its pieces were drawn. None for the whole model.
+    broken: Option<BrokenReport>,
     /// The other model of the picture.
     other: Option<OtherReport>,
     adapter: Adapter,
@@ -254,6 +282,17 @@ struct Moment {
     at: f32,
     /// How long it is.
     seconds: f64,
+}
+
+/// The pieces of a script, as they were drawn.
+#[derive(Serialize)]
+struct BrokenReport {
+    /// How far from each other, from 0 to 1.
+    apart: f32,
+    /// How many there are in the picture.
+    pieces: usize,
+    /// Whether each had a colour in place of its material.
+    colours: bool,
 }
 
 /// The fields that it has in common with [`Report`] say the same of the other model.
@@ -300,7 +339,10 @@ struct Laid<'a> {
     opened: Opened,
     findings: Vec<Finding>,
     prepared: Prepared,
+    /// Of the whole model.
     bounds: Bounds,
+    /// How many pieces it is in. None for the whole model.
+    pieces: Option<usize>,
     /// With its changes and those of the variants that its script places, when it has some, and the parts
     /// of a variant that it does not have.
     changed: Option<(Looks, Vec<Finding>)>,
@@ -310,6 +352,7 @@ impl<'a> Laid<'a> {
     fn new(
         asked: Asked<'a>,
         mut opened: Opened,
+        breaks: Option<(&Breaks, bool)>,
         destination: &Destination,
         limits: &Limits,
     ) -> Result<Self, Failure> {
@@ -324,7 +367,7 @@ impl<'a> Laid<'a> {
         // Its signs are drawn as its export paints them.
         let shown = (opened.picture, &opened.signs);
         let folder = &opened.folder;
-        let prepared = with_signs_shown(&mut opened.reading.model, shown, limits, |model| {
+        let mut prepared = with_signs_shown(&mut opened.reading.model, shown, limits, |model| {
             Prepared::new(folder, model, limits)
         });
         let bounds = bounds(&prepared, asked.model)?;
@@ -334,12 +377,27 @@ impl<'a> Laid<'a> {
         let changed = is_changed
             .then(|| changed(&asked, &opened, destination, &unfound))
             .transpose()?;
+        let pieces = match breaks {
+            Some((breaks, has_colours)) => {
+                let looks = changed.as_ref().map(|(looks, _)| looks);
+                let model = &opened.reading.model;
+                Some(break_up(
+                    &asked,
+                    &mut prepared,
+                    model,
+                    (breaks, has_colours),
+                    looks,
+                )?)
+            }
+            None => None,
+        };
         Ok(Self {
             asked,
             opened,
             findings,
             prepared,
             bounds,
+            pieces,
             changed,
         })
     }
@@ -408,11 +466,16 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         let what = "--motion goes with a script: a file declares no movement";
         return Err(Failure::usage_of(model, what));
     }
+    if options.broken.is_some() && !is_script(model) {
+        let what = "--broken goes with a script: a file does not say what it breaks into";
+        return Err(Failure::usage_of(model, what));
+    }
 
+    let breaking = options.broken.map(|_| options.making.breaking());
     let asked = Asked {
         model,
         folder: options.folder.as_deref(),
-        making: &options.making,
+        making: breaking.as_ref().unwrap_or(&options.making),
         variant: options.variant.as_deref(),
         trial: options.trial,
     };
@@ -427,6 +490,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         }
         None => (asked.open(&limits)?, None),
     };
+    let breaks = options.broken.map(|_| breaks_of(&asked, &opened));
+    let breaks = breaks.transpose()?;
     let reference = options.reference.as_deref();
     let reference = reference.map(|given| Referred::of(&opened, model, given));
     let reference = reference.transpose()?;
@@ -440,7 +505,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     // Before all that is long.
     let photo = reference.as_ref().filter(|_| options.with_reference);
     let photo = photo.map(|it| it.photo(&limits)).transpose()?;
-    let laid = Laid::new(asked, opened, &destination, &limits)?;
+    let broken = breaks
+        .as_ref()
+        .map(|breaks| (breaks, options.piece_colours));
+    let laid = Laid::new(asked, opened, broken, &destination, &limits)?;
     let other = match &other {
         Some(other) => {
             let asked = Asked {
@@ -452,7 +520,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
                 trial: false,
             };
             let opened = asked.open(&limits)?;
-            let laid = Laid::new(asked, opened, &destination, &limits)?;
+            let laid = Laid::new(asked, opened, None, &destination, &limits)?;
             Some((laid, other.way))
         }
         None => None,
@@ -460,14 +528,29 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 
     let (width, height) = options.size.unwrap_or((SIDE, SIDE));
     let aspect = width as f32 / height as f32;
+    let bounds = match viewpoint {
+        // Of the pieces where they are drawn: at 1 for all, a wall that is whole would be small.
+        Viewpoint::Side(_) => {
+            let apart = options.broken.unwrap_or(0.0);
+            laid.prepared.bounds_apart(apart).unwrap_or(laid.bounds)
+        }
+        Viewpoint::EyeLevel(..) | Viewpoint::Exact(_) => laid.bounds,
+    };
     let camera = match &other {
         Some((other, way)) => {
             let company = way.company(other.bounds.size());
-            viewpoint.camera_with(&laid.bounds, &company, aspect)
+            viewpoint.camera_with(&bounds, &company, aspect)
         }
-        None => viewpoint.camera(&laid.bounds, aspect),
+        None => viewpoint.camera(&bounds, aspect),
     };
     let mut request = Request::new(camera, width, height);
+    if let Some(apart) = options.broken {
+        request.breaking = Breaking {
+            apart,
+            colours: f32::from(u8::from(options.piece_colours)),
+            faint: 0.0,
+        };
+    }
     let is_inside = match options.light {
         Some(Lit::From(light)) => {
             request.light = light;
@@ -538,6 +621,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         variant: laid.variant(),
         settings: laid.settings(),
         motion: moment,
+        broken: (options.broken.zip(laid.pieces)).map(|(apart, pieces)| BrokenReport {
+            apart,
+            pieces,
+            colours: options.piece_colours,
+        }),
         other,
         adapter: Adapter {
             driver,
@@ -626,6 +714,124 @@ fn pose(
     };
     opened.reading.model.put_places(places);
     Ok(moment)
+}
+
+/// What the parts of a script break into, in a project that turns `destruction` on.
+fn breaks_of(asked: &Asked, opened: &Opened) -> Result<Breaks, Failure> {
+    let made_of = &opened.made_of;
+    if !made_of.asks_for_destruction() {
+        let what = "--broken goes with a script that asks for pieces: none of its parts has a matter with \
+                    `pieces`";
+        return Err(Failure::usage_of(asked.model, what));
+    }
+    let (is_on, unsaid) = inspect::destruction(&opened.folder, made_of);
+    if let Some(unsaid) = unsaid {
+        return Err(inspect::module_not_said(asked.model, &unsaid));
+    }
+    if !is_on {
+        let what = format!(
+            "destruction is off in {}, and nothing is broken: write destruction = true under [modules]",
+            project::FILE
+        );
+        return Err(Failure::usage_of(asked.model, what));
+    }
+    let model = (&opened.reading.model, made_of);
+    inspect::breaks_of(asked.model, &opened.folder, model, &opened.changes)
+}
+
+/// Puts a model in its pieces, and gives how many there are. What is not broken, and what the pieces do not
+/// show, is said with what is prepared. `has_colours` is whether each has its own, and `looks` are those of its
+/// changes.
+fn break_up(
+    asked: &Asked,
+    prepared: &mut Prepared,
+    model: &Model,
+    (breaks, has_colours): (&Breaks, bool),
+    looks: Option<&Looks>,
+) -> Result<usize, Failure> {
+    let refused = |kind: &str, what: String| {
+        Failure::of_kind(Code::ModelErrors, kind, Some(asked.model), what)
+    };
+    let shattered = Shattered::of(breaks, &|| true).map_err(|error| match error {
+        Unshattered::TooMuch { part, why } => {
+            let part = model.part_path(part);
+            let what = format!(
+                "its parts are broken into too many pieces, all together: {why}, and {part:?} goes past them. A larger size makes fewer pieces"
+            );
+            refused("too_large", what)
+        }
+        Unshattered::Stopped => unreachable!("nobody stops it"),
+    });
+    let Shattered { parts, whole } = shattered?;
+    if parts.is_empty() {
+        let whys = whole.iter().map(|(part, why)| {
+            let part = model.part_path(*part);
+            format!("{part:?} cannot be broken into pieces: {why}")
+        });
+        let whys: Vec<String> = whys.collect();
+        let what = match whys.is_empty() {
+            true => {
+                "no part that is seen has a shape to break: there are no pieces to draw".to_owned()
+            }
+            false => whys.join(". "),
+        };
+        return Err(refused("cannot_break", what));
+    }
+    let in_pieces = prepared.with_pieces(model, &parts);
+    *prepared = in_pieces.map_err(|refusal| refused("too_large", refusal.to_string()))?;
+    prepared
+        .findings
+        .extend(whole.into_iter().map(|(part, why)| {
+            let path = model.part_path(part);
+            let what = format!("it cannot be broken into pieces, and is drawn as it is: {why}");
+            Finding::new(FindingKind::CannotBreak, path.clone(), what).about(Some(path), None)
+        }));
+    let has_more = |part: &usize| {
+        looks.is_some_and(|looks| has_layers(model, looks, *part) || has_zones(model, looks, *part))
+    };
+    let broken: Vec<usize> = parts.iter().map(|(part, _)| *part).collect();
+    // A zone is said with what it is on.
+    let zones = model.zones.iter().flatten().map(|zone| zone.part);
+    let left_out: HashSet<usize> = zones.chain(broken.iter().copied()).collect();
+    let coloured = (0..model.parts.len()).filter(|part| has_colours && !left_out.contains(part));
+    let coloured: Vec<usize> = coloured.collect();
+    for (what, parts) in [
+        (
+            "the layers and the zones of a part are not drawn on its pieces",
+            broken,
+        ),
+        (
+            "the layers and the zones of what is whole are not drawn beside the colours of the pieces",
+            coloured,
+        ),
+    ] {
+        let bare = parts.into_iter().filter(has_more);
+        let bare = bare.map(|part| format!("{:?}", model.part_path(part)));
+        let bare: Vec<String> = bare.collect();
+        if !bare.is_empty() {
+            let what = format!("{what}: {}", bare.join(", "));
+            let finding = Finding::new(FindingKind::NotRead, "pieces", what);
+            prepared.findings.push(finding);
+        }
+    }
+    Ok(parts.iter().map(|(_, own)| own.broken.pieces.len()).sum())
+}
+
+fn has_layers(model: &Model, looks: &Looks, part: usize) -> bool {
+    let surfaces = model.parts[part]
+        .mesh
+        .map(|mesh| &model.meshes[mesh].surfaces);
+    let mut surfaces = surfaces.into_iter().flatten();
+    surfaces.any(|surface| {
+        let material = surface.material;
+        let look = looks.of(Piece { part, material });
+        !look.hidden && !look.layers.is_empty()
+    })
+}
+
+fn has_zones(model: &Model, looks: &Looks, part: usize) -> bool {
+    let mut zones = model.zones.iter().flatten();
+    zones.any(|zone| zone.on == part && !looks.hides(zone.part))
 }
 
 /// How the textures look: the option first, then what the project says. When that is not understood,

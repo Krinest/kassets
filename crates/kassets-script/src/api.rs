@@ -960,7 +960,7 @@ pub const FUNCTIONS: &[Function] = &[
         takes: &[needed(
             "name",
             Kind::Name,
-            "What a game finds its own numbers by. Two matters of one name are one, and say the same",
+            "What a game finds its own numbers by. Two matters of one name are one for it, however each breaks",
         )],
         options: &[
             ID,
@@ -999,8 +999,8 @@ pub const FUNCTIONS: &[Function] = &[
                 "the matter \"oak\" has \"seed\" and no \"pieces\": it is broken only once their size is said",
             ),
             mistake(
-                "{ ka.matter(\"oak\"), ka.matter(\"oak\", { pieces = 0.2 }) }",
-                "there is another matter \"oak\" at main.luau:1: \"pieces\" is not the same. One of them needs another name",
+                "{ ka.matter(\"oak\"), ka.matter(\"oak\", { id = \"wood\" }) }",
+                "there is another matter \"oak\" at main.luau:1: \"id\" is not the same. One of them needs another name",
             ),
             mistake(
                 "{ ka.matter(\"oak\"), ka.matter(\"oak_dark\", { id = \"oak\" }) }",
@@ -1536,7 +1536,7 @@ pub const FUNCTIONS: &[Function] = &[
                 "at",
                 Kind::Way,
                 Without::Says("where the shape starts it"),
-                "Where the pattern starts, on the shape: a corner, for the faces that share it to start there whatever the lengths are",
+                "Where the pattern starts: a corner, for the faces that share it to start there whatever the lengths are. Out of the shape, a flat face goes on to it",
             ),
             or(
                 "turn",
@@ -1609,6 +1609,10 @@ pub const FUNCTIONS: &[Function] = &[
                 "ka.part(\"rack\", { ka.part(\"left\", { ka.point(\"in\") }), ka.part(\"right\", { ka.point(\"in\") }) }):point(\"in\")",
                 "the part \"rack\" has 2 points \"in\": the path tells which, as \"left/in\" or \"right/in\"",
             ),
+            mistake(
+                "ka.part(\"rail\", { ka.point(\"end\"), ka.point(\"end\"):move(1, 0, 0) }):point(\"end\")",
+                "the part \"rail\" has 2 points \"end\": only their order tells them apart, give each a name of its own",
+            ),
         ],
         example: POINTS_EXAMPLE,
         does: library::point_of,
@@ -1621,11 +1625,19 @@ pub const FUNCTIONS: &[Function] = &[
             needed("name", Kind::Text, "Its own point, as :point finds it"),
             needed("point", Kind::Point, "Where it goes, as :point gives it"),
         ],
-        options: &[may(
-            "facing",
-            Kind::Switch,
-            "true turns it by half a circle around the +Y of the point, for two faces that look at each other",
-        )],
+        options: &[
+            may(
+                "facing",
+                Kind::Switch,
+                "true turns it by half a circle around the +Y of the point, for two faces that look at each other",
+            ),
+            or(
+                "turn",
+                ANGLE,
+                Without::Says("0"),
+                "Degrees, around the +Y of the point, as a door on its hinge",
+            ),
+        ],
         gives: Gives::Part,
         says: "Placed so that its own point is on the other: same place, same +Z, same +Y.",
         errors: &[mistake(

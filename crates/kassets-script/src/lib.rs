@@ -8,11 +8,13 @@ mod check;
 mod error;
 mod files;
 mod given;
+mod instead;
 mod library;
 mod lines;
 mod maths;
 pub mod motions;
 mod points;
+mod remembered;
 mod scripts;
 mod settings;
 mod shared;
@@ -26,7 +28,7 @@ mod writing;
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -47,8 +49,10 @@ use mlua::InterruptHandle;
 
 pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
+pub use instead::{Again, Instead, Untried};
 pub use lines::{Calls, Line, Lines, RanScript};
-pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose};
+pub use remembered::Remembered;
+pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose, choose_placed, put_placed};
 pub use shared::{InPicture, Shared, Shown};
 pub use sleeping::Sleeping;
 pub use value::Value;
@@ -58,6 +62,7 @@ pub use writing::{Inscribed, inscribe};
 use check::Bench;
 use error::Said;
 use files::Used;
+use instead::{Emptied, Tries, Trying};
 use scripts::Scripts;
 use value::Taking;
 use words::quoted;
@@ -160,6 +165,14 @@ pub struct Asked {
     /// The variant that the model is made with, by the name of its file without `.toml`, as when another
     /// script places it: its changes are then in the model, and its settings come under all those above.
     pub placed_with: Option<String>,
+    /// To break what a project that turns `destruction` on breaks, in a build or to count it: the shapes of the
+    /// parts that are broken are kept in [`MadeOf::breakable`], and the materials that their matters have
+    /// inside are in the model, after the others.
+    pub breaks: bool,
+    /// What is tried on some of its occurrences, by their keys, the paths of their parts. What the script
+    /// computed from the settings it gave them stays. What came of each is told in [`Made::tried`]: one
+    /// that is not there is no error.
+    pub placed: BTreeMap<String, Instead>,
 }
 
 impl Default for Asked {
@@ -172,6 +185,8 @@ impl Default for Asked {
             detail: Detail::Fine,
             on_grid: false,
             placed_with: None,
+            breaks: false,
+            placed: BTreeMap::new(),
         }
     }
 }
@@ -203,6 +218,9 @@ pub struct Made {
     /// What its materials are for the shader of an engine, by their keys: see
     /// [`Material::key`](kassets_core::model::Material::key). Those that say nothing are not there.
     pub numbers: BTreeMap<String, f32>,
+    /// The [number](kassets_core::model::Mesh::number) of each mesh of the model, in their order: two runs
+    /// that give the same one give the same mesh.
+    pub mesh_numbers: Vec<String>,
     /// The movements it declares, in their order, checked against its settings: they are noted only
     /// when it is asked, by [`motions::note`].
     pub motions: Vec<Motion>,
@@ -210,6 +228,8 @@ pub struct Made {
     pub clips: bool,
     /// The images that it lays with `:sign`, by the materials of their faces.
     pub signs: layout::Signs,
+    /// What came of each key of [`Asked::placed`].
+    pub tried: BTreeMap<String, Result<Again, Untried>>,
     pub took: Took,
 }
 
@@ -234,9 +254,35 @@ pub fn model(
     stop: &Stop,
     files: &mut Files,
 ) -> Result<Made, ScriptError> {
+    model_of(script, asked, (limits, stop), files, None)
+}
+
+/// The same model, sooner: the shapes that the runs before made from the same numbers are not made again,
+/// and those of this one are left for the next.
+pub fn model_after(
+    script: &Runnable,
+    asked: &Asked,
+    limits: &Limits,
+    stop: &Stop,
+    files: &mut Files,
+    remembered: &Remembered,
+) -> Result<Made, ScriptError> {
+    let remembered = Some(remembered.clone());
+    model_of(script, asked, (limits, stop), files, remembered)
+}
+
+fn model_of(
+    script: &Runnable,
+    asked: &Asked,
+    (limits, stop): (&Limits, &Stop),
+    files: &mut Files,
+    remembered: Option<Remembered>,
+) -> Result<Made, ScriptError> {
     let used = Used::default();
     let work = Work {
         on_grid: asked.on_grid,
+        is_trying: !asked.placed.is_empty(),
+        remembered,
         ..Work::new(script, limits, asked.detail, used.clone())
     };
     let asked = asked.clone();
@@ -269,6 +315,7 @@ fn watched<T: Send + 'static>(
         file: file.clone(),
         line: None,
         what: what.to_owned(),
+        placed: None,
     };
     if LEFT.load(Ordering::SeqCst) >= MOST_LEFT {
         let what = "it is not started: scripts that were stopped have not ended yet";
@@ -402,6 +449,9 @@ struct Work {
     time: Duration,
     detail: Detail,
     on_grid: bool,
+    /// Whether something is tried on an occurrence.
+    is_trying: bool,
+    remembered: Option<Remembered>,
     used: Used,
     is_over: Arc<AtomicBool>,
 }
@@ -411,7 +461,7 @@ struct Ran<'a> {
     value: mlua::Value,
     bench: &'a Bench,
     folder: &'a Folder,
-    scripts: &'a Scripts,
+    scripts: &'a Rc<Scripts>,
     memory: usize,
     start: Instant,
 }
@@ -428,6 +478,8 @@ impl Work {
             time: limits.time,
             detail,
             on_grid: false,
+            is_trying: false,
+            remembered: None,
             used,
             is_over: Arc::default(),
         }
@@ -445,12 +497,17 @@ impl Work {
             file: self.path.clone(),
             line: None,
             what: format!("Luau does not start: {error}"),
+            placed: None,
         };
         let (lua, given) = given::machine(SEED).map_err(not_run)?;
-        let bench = Bench::new(self.shapes, self.shown, self.detail, self.is_over);
+        let mut bench = Bench::new(self.shapes, self.shown, self.detail, self.is_over);
         bench.until.set(start.checked_add(self.time));
         bench.on_grid.set(self.on_grid);
+        bench.trying = self.is_trying.then(Trying::default);
+        bench.remembered = self.remembered;
         let bench = Rc::new(bench);
+        // The functions that it keeps go before the machine, whatever way this ends.
+        let _emptied = self.is_trying.then(|| Emptied(Rc::clone(&bench)));
         let scripts = Scripts::new(
             &lua,
             (self.folder.clone(), self.typed),
@@ -483,7 +540,10 @@ impl Work {
                 start,
             })
         });
-        value.map_err(|said| scripts.named(said, &self.path))
+        value.map_err(|said| ScriptError {
+            placed: bench.trying.as_ref().and_then(Trying::now),
+            ..scripts.named(said, &self.path)
+        })
     }
 }
 
@@ -527,10 +587,15 @@ impl Ran<'_> {
         let variant = asked.placed_with.as_deref();
         let variant = variant.map(|file| self.scripts.variant(self.bench, &making, file));
         let (part, values) =
-            library::part_of_model(self.bench, &making, given, None, variant.transpose()?)?;
+            library::part_of_model(self.bench, &making, given, None, variant.transpose()?, None)?;
+        // Those of an occurrence that is made again are in the time of what follows.
+        let shapes = self.bench.shaping.get();
         let assembling = Instant::now();
-        let (model, leads, noted, numbers, signs, looks, matters) =
-            assemble::model(&part, self.bench)?;
+        let is_trying = !asked.placed.is_empty();
+        let mut tries =
+            is_trying.then(|| Tries::new(Rc::clone(self.scripts), asked.placed, &part.content));
+        let (model, leads, noted, numbers, signs, looks, matters, mesh_numbers) =
+            assemble::model(&part, self.bench, asked.breaks, tries.as_mut())?;
         if making.picture.is_some() {
             let refused = |what: String| Said {
                 at: making.home.at,
@@ -538,7 +603,6 @@ impl Ran<'_> {
             };
             fits_one_picture(&signs).map_err(refused)?;
         }
-        let shapes = self.bench.shaping.get();
         let took = Took {
             script: (assembling - self.start).saturating_sub(shapes),
             shapes: shapes + assembling.elapsed(),
@@ -551,22 +615,29 @@ impl Ran<'_> {
         });
         let ran = self.scripts.ran();
         let mut made_of = sources::made_of(&noted, &ran, self.bench)?;
-        made_of.matters = matters;
+        let line_of = |at: Option<(usize, u32)>| -> Option<(Arc<Path>, u32)> {
+            let (script, line) = at?;
+            Some((Arc::from(ran.get(script)?.path.as_path()), line))
+        };
+        for (matter, at) in matters {
+            made_of.matters.push(matter);
+            made_of.matter_lines.push(line_of(at));
+        }
         for look in looks {
-            let at = look.at;
-            let at = at.and_then(|(script, line)| Some((ran.get(script)?.path.as_path(), line)));
             made_of.materials.push(look.id);
             made_of.material_files.push(look.of_file);
-            made_of
-                .material_lines
-                .push(at.map(|(script, line)| (Arc::from(script), line)));
+            made_of.material_lines.push(line_of(look.at));
         }
+        let tried = match tries {
+            Some(tries) => tries.end(&model, &noted, &made_of, self.bench)?,
+            None => BTreeMap::new(),
+        };
         let root = self.folder.root();
         let unlike = making
             .kind
             .and_then(|kind| made_of.unlike(kind, &model, root));
         let mut reading = Reading::made(model, self.folder);
-        reading.findings.extend(self.scripts.left());
+        reading.findings.extend(self.scripts.left(&noted));
         let paths: Vec<PathBuf> = ran.iter().map(|ran| ran.path.clone()).collect();
         let found = |kind, said: Said| {
             let ScriptError {
@@ -602,9 +673,11 @@ impl Ran<'_> {
             picture: making.picture,
             sharing: making.sharing.clone(),
             numbers,
+            mesh_numbers,
             motions: making.motions.clone(),
             clips: making.clips,
             signs,
+            tried,
             took,
         })
     }

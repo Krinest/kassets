@@ -98,12 +98,22 @@ pub fn main_rays(yaw: f32, pitch: f32, count: usize) -> impl Iterator<Item = Ray
     (0..count).map(ray)
 }
 
-/// Lets one direction of `step` bring the light of all of them, from the first that it takes on:
-/// those of the middle of each step, so that they stay spread as the others were.
+/// Which direction stands for a step of them, the first step being 0: the one of its middle, so that
+/// they stay spread as the others were. The same as `nth` in `lights.wgsl`.
+///
+/// Eight golden angles are almost whole turns: the middles of steps of 8 would all be on one side of the
+/// light. There, each step takes the one after.
+pub fn nth(at: usize, step: usize) -> usize {
+    let turned = if step == 8 { at } else { 0 };
+    at * step + (step / 2 + turned) % step
+}
+
+/// Lets one direction of `step` bring the light of all of them, those of [`nth`].
 pub fn gather(rays: &mut [Ray], step: usize) {
     let level = |ray: &Ray| ray.light * ray.to_light.y.abs();
     let all: f32 = rays.iter().map(level).sum();
-    let few: f32 = rays.iter().skip(step / 2).step_by(step).map(level).sum();
+    let few = (0..rays.len() / step).map(|at| level(&rays[nth(at, step)]));
+    let few: f32 = few.sum();
     for ray in rays {
         ray.light *= all / few.max(1e-6);
     }
@@ -219,19 +229,32 @@ mod tests {
     }
 
     #[test]
-    fn one_direction_of_four_brings_the_light_of_all() {
+    fn one_direction_of_four_or_of_eight_brings_the_light_of_all() {
         let all = rays(-42.0, 50.0);
-        let mut few = all.clone();
-        let (around, main) = few.split_at_mut(AROUND);
-        let (above, below) = around.split_at_mut(AROUND / 2);
-        for rays in [above, below, main] {
-            gather(rays, 4);
-        }
-        let few: Vec<_> = few.into_iter().skip(2).step_by(4).collect();
-        assert_eq!(few.len(), RAYS / 4);
-        for normal in [Vec3::Y, Vec3::Z, Vec3::X, Vec3::NEG_X, Vec3::NEG_Z] {
-            let (few, all) = (lit(&few, normal), lit(&all, normal));
-            assert!((few - all).abs() < 0.08, "{normal}: {few}, not {all}");
+        let middle = |rays: &[Ray]| {
+            rays.iter()
+                .map(|ray| ray.to_light * ray.light)
+                .sum::<Vec3>()
+        };
+        for (step, most) in [(4, 0.08), (8, 0.1)] {
+            let mut few = all.clone();
+            let (around, main) = few.split_at_mut(AROUND);
+            let (above, below) = around.split_at_mut(AROUND / 2);
+            for rays in [above, below, main] {
+                gather(rays, step);
+            }
+            let few: Vec<_> = (0..RAYS / step).map(|at| few[nth(at, step)]).collect();
+            // The main light does not come from a side of itself.
+            let main = &few[AROUND / step..];
+            let apart = middle(main).angle_between(middle(&all[AROUND..]));
+            assert!(apart.to_degrees() < 1.0, "{step}: {apart}");
+            for normal in [Vec3::Y, Vec3::Z, Vec3::X, Vec3::NEG_X, Vec3::NEG_Z] {
+                let (few, all) = (lit(&few, normal), lit(&all, normal));
+                assert!(
+                    (few - all).abs() < most,
+                    "{step}, {normal}: {few}, not {all}"
+                );
+            }
         }
     }
 

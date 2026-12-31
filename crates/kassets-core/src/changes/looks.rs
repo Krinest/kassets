@@ -397,6 +397,22 @@ impl Places {
         looks
     }
 
+    /// The places whose changes say how long a pattern is, where nothing wears the texture of a change: it
+    /// changes nothing there. Those that are not in the model are not among them.
+    pub fn patterns_alone(&self, changes: &Changes) -> Vec<Target> {
+        let says = |settings: &Settings| matches!(settings.pattern, Some(Said::To(_)));
+        let looks = self.looks_under_layers(changes);
+        let bare = self.everywhere(|piece| looks.of(piece).texture.is_none());
+        let is_alone = |target: &Target| {
+            let place = self.find(target);
+            place.is_some_and(|place| self.is_so(&bare, place))
+        };
+        let alone = changes
+            .iter()
+            .filter(|(target, settings)| says(settings) && is_alone(target));
+        alone.map(|(target, _)| target.clone()).collect()
+    }
+
     /// The pieces that do not look the same: all that a renderer has to be told of.
     pub fn changed(&self, before: &Looks, now: &Looks) -> Vec<Piece> {
         let pieces = self.pieces();

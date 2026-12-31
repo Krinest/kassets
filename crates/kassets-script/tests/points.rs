@@ -225,6 +225,32 @@ fn two_faces_look_at_each_other() {
 }
 
 #[test]
+fn a_piece_is_turned_around_the_point_it_goes_to() {
+    // The +Y of the hook lies along the +X of the model, away from its origin.
+    let made = yard_with(
+        "local wall = ka.part('wall', { ka.point('hook'):turn('z', -90):move(3, 1, 0) })
+        local lamp = ka.part('lamp', { ka.box(0.2, 0.2, 0.2), ka.point('top'):move(0, 0.1, 0.3) })
+        local hook = wall:point('hook')
+        return ka.part('yard', {
+            wall,
+            lamp:onto('top', hook):named('plain'),
+            lamp:onto('top', hook, { turn = 0 }):named('none'),
+            lamp:onto('top', hook, { turn = 30 }):named('turned'),
+            lamp:onto('top', hook, { turn = 30, facing = true }):named('both'),
+        })",
+    );
+    let model = &made.reading.model;
+    let hook = part(model, "yard/wall/hook").world;
+    for (name, degrees) in [("plain", 0.0_f32), ("turned", 30.0), ("both", 210.0)] {
+        let top = part(model, &format!("yard/{name}/top")).world;
+        let turn = Mat4::from_rotation_y(degrees.to_radians());
+        assert_same_place(top, hook * turn, name);
+    }
+    let [plain, none] = ["plain", "none"].map(|it| part(model, &format!("yard/{it}")).local);
+    assert_eq!(plain, none);
+}
+
+#[test]
 fn a_piece_placed_on_a_point_is_still_an_occurrence() {
     let project = yard(
         "local out = pipe:make({ long = 2 }):point('out')
@@ -351,12 +377,31 @@ fn a_point_that_is_not_there_says_the_nearest_name() {
     assert!(there.is_ok(), "{:?}", there.err());
 
     // Two of one name in one part are told by their ranks, as in the paths of the model.
-    let made = made(
+    let second = made(
         "local twice = ka.part('twice', { ka.point('in'), ka.point('in'):move(1, 0, 0) })
         return ka.part('yard', { twice:point('in#2') })",
     );
-    let model = made.unwrap_or_else(|error| panic!("{error}")).reading.model;
+    let model = second
+        .unwrap_or_else(|error| panic!("{error}"))
+        .reading
+        .model;
     assert_eq!(model.parts[1].pivot(), Vec3::X);
+
+    // The name alone, or a path that ends with it, could mean either.
+    let twice = "local twice = ka.part('twice', { ka.point('in'), ka.point('in'):move(1, 0, 0) })
+        local rack = ka.part('rack', { twice })
+        return ka.part('yard', { ";
+    for (read, part, written) in [
+        ("twice:point('in')", "twice", "in"),
+        ("rack:point('twice/in')", "rack", "twice/in"),
+        ("twice:onto('in', ka.point('there'))", "twice", "in"),
+    ] {
+        let error = made(&format!("{twice}{read} }})")).unwrap_err();
+        let why = format!(
+            "the part \"{part}\" has 2 points \"{written}\": only their order tells them apart, give each a name of its own"
+        );
+        assert_error(&error, ScriptErrorKind::Failed, Some(4), &why);
+    }
 
     // One that these settings take away.
     let pipe = PIPE.replace(

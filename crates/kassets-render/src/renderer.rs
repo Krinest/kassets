@@ -8,6 +8,8 @@ use bytemuck::{Pod, Zeroable, bytes_of};
 use kassets_core::glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
+use crate::broken::Through;
+use crate::drawn::Run;
 use crate::gpu::{with_memory, with_support};
 use crate::layers::{Kit, Layered};
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
@@ -16,7 +18,8 @@ use crate::offscreen::{check_size, extent};
 use crate::packed::Packed;
 use crate::parts::Marks;
 use crate::pipelines::{
-    ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT, Zones,
+    Broken, ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT,
+    Zones,
 };
 use crate::prepared::{self, LookKind};
 use crate::scene::{OnCard, Piece, Samplers, Sent, Shape, bind};
@@ -87,6 +90,8 @@ pub(crate) struct Common {
     pub by_faces: OnceLock<Result<Arc<Lit>, String>>,
     /// The same for the first zone, then for the first one with such a layer.
     pub zones: [OnceLock<Result<Zones, String>>; 2],
+    /// Made for the first model in its pieces: see `broken.rs`.
+    pub broken: OnceLock<Arc<Broken>>,
     /// What an image may ask of the card for a light that moves.
     pub triangles_an_image: usize,
     /// The pictures of the models that are there.
@@ -114,6 +119,7 @@ pub struct Uploader(pub(crate) Arc<Common>);
 impl Uploader {
     /// Sends a model and lights it, in small steps: whoever draws with the same device never waits
     /// for more than one of them. It is given up, and gives nothing, once it is not wanted any more.
+    /// It is for a picture that is read: a window has [`Self::upload_seen`].
     ///
     /// The pixels of its textures are then only on the card: see [`Prepared`].
     pub fn upload(
@@ -122,7 +128,18 @@ impl Uploader {
         light: Light,
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
-        self.send(prepared, light, false, still_wanted)
+        self.send(prepared, light, Purpose::Read, still_wanted)
+    }
+
+    /// The same for a window, which sees a large model before its light is exact: [`Renderer::follow`]
+    /// and [`Renderer::go_on`] find the directions that it lacks. A small one has them all.
+    pub fn upload_seen(
+        &self,
+        prepared: &Prepared,
+        light: Light,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Result<Scene, Error>> {
+        self.send(prepared, light, Purpose::Seen, still_wanted)
     }
 
     /// The same for a model that a hand is changing, which another one is about to follow: it is
@@ -133,14 +150,14 @@ impl Uploader {
         light: Light,
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
-        self.send(prepared, light, true, still_wanted)
+        self.send(prepared, light, Purpose::Held, still_wanted)
     }
 
     fn send(
         &self,
         prepared: &Prepared,
         light: Light,
-        is_held: bool,
+        purpose: Purpose,
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
         let common = &*self.0;
@@ -153,8 +170,13 @@ impl Uploader {
             wait(&common.device, step);
             still_wanted()
         };
-        scene.hold(is_held);
-        let is_lit = match is_held {
+        scene.hold(purpose == Purpose::Held);
+        let is_coarse = match purpose {
+            Purpose::Read => false,
+            Purpose::Seen => scene.is_large(),
+            Purpose::Held => true,
+        };
+        let is_lit = match is_coarse {
             true => scene.light_coarsely(common, light, &mut go_on),
             false => scene.light(common, light, &mut go_on),
         };
@@ -176,6 +198,23 @@ impl Uploader {
     }
 }
 
+/// What a model is lit for when it is sent.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Read,
+    Seen,
+    Held,
+}
+
+/// What became of the light of a picture that was drawn: see [`Renderer::go_on`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// Nothing is left to do.
+    pub is_exact: bool,
+    /// The picture is not the one that would be drawn now.
+    pub is_changed: bool,
+}
+
 /// Another model in the same picture: the same camera, the same light and one ground, on which both
 /// have their middle at the same place. Each has its side of a line, and nothing else tells them
 /// apart: neither is resized.
@@ -187,6 +226,13 @@ pub struct Guest<'a> {
     /// The same as [`Request::aside`], for the guest: with the one of the request, the line cuts one
     /// picture. With others, the two are beside each other.
     pub aside: f32,
+}
+
+impl Guest<'_> {
+    /// The first of its columns, in a picture of this width.
+    fn line(&self, width: u32) -> u32 {
+        (self.from.clamp(0.0, 1.0) * width as f32).round() as u32
+    }
 }
 
 /// Where the light of a picture is drawn, before it is a picture.
@@ -214,16 +260,18 @@ pub(crate) struct FrameValues {
     transparent: u32,
     size: [f32; 2],
     inside: f32,
-    unused: f32,
+    apart: f32,
     beside: [f32; 4],
 }
 
 impl FrameValues {
     /// Where the pieces are and how their textures are read, without any light.
-    pub fn of_pieces(view_projection: &Mat4, request: &Request) -> Self {
+    /// `apart` is how far from each other those of the scene are.
+    pub fn of_pieces(view_projection: &Mat4, request: &Request, apart: f32) -> Self {
         Self {
             view_projection: view_projection.to_cols_array(),
             sharp: u32::from(request.textures == Filter::Sharp),
+            apart,
             ..Self::zeroed()
         }
     }
@@ -318,6 +366,7 @@ impl Renderer {
                 kit: OnceLock::new(),
                 by_faces: OnceLock::new(),
                 zones: Default::default(),
+                broken: OnceLock::new(),
                 triangles_an_image: TRIANGLES_AN_IMAGE,
                 sent: Mutex::default(),
                 shapes: Mutex::default(),
@@ -371,8 +420,8 @@ impl Renderer {
     /// The same for one image of a window, which must not wait for a very large model. While the
     /// light of such a model moves, it is approached, and may be a few images late. Whether the
     /// picture is the one of [`Renderer::draw`]: else the same request has to be drawn again, at
-    /// the next image, until it is. One that is [held](Scene::hold) is not the exact one, and has
-    /// nothing more to draw until it is let go.
+    /// the next image, until it is, or [gone on with](Self::go_on). One that is [held](Scene::hold) is
+    /// not the exact one, and has nothing more to draw until it is let go.
     ///
     /// Only this one has an outline. Without any, it asks nothing of the card.
     pub fn follow(
@@ -398,6 +447,26 @@ impl Renderer {
         self.draw_two(scene, request, outline, guest, picture, true)
     }
 
+    /// Finds more of the light of a picture that [`Self::follow`] or [`Self::follow_with`] drew before it
+    /// was exact, by what an image may ask, and draws nothing: as long as the light that is seen is the
+    /// same, so is the picture.
+    pub fn go_on(&self, scene: &Scene, request: &Request, guest: Option<&Guest>) -> Progress {
+        let width = request.width;
+        let line = guest.map_or(width, |guest| guest.line(width));
+        let own = (line > 0).then_some(scene);
+        let theirs = guest.filter(|_| line < width).map(|guest| guest.scene);
+        let mut progress = Progress {
+            is_exact: true,
+            is_changed: false,
+        };
+        for scene in own.into_iter().chain(theirs) {
+            let followed = scene.follow(&self.common, request.light);
+            progress.is_exact &= followed.is_exact;
+            progress.is_changed |= followed.is_changed;
+        }
+        progress
+    }
+
     fn draw_two(
         &mut self,
         scene: &Scene,
@@ -409,7 +478,7 @@ impl Renderer {
     ) -> Result<bool, Error> {
         check_size(&self.common.device, request.width, request.height)?;
         let width = request.width;
-        let line = (guest.from.clamp(0.0, 1.0) * width as f32).round() as u32;
+        let line = guest.line(width);
         let mut theirs = *request;
         theirs.beside = None;
         theirs.growth = Growth::default();
@@ -478,9 +547,11 @@ impl Renderer {
             self.beside = Some(Companion::new(&self.common, &beside)?);
         }
         let common = &*self.common;
+        scene.break_up(request.breaking);
         scene.stand_on(common, request.ground);
         let (light, is_exact) = if is_bounded {
-            scene.follow(common, request.light)
+            let followed = scene.follow(common, request.light);
+            (followed.light, followed.is_exact)
         } else {
             scene.light(common, request.light, &mut |_| true);
             (request.light, true)
@@ -509,11 +580,12 @@ impl Renderer {
         let aspect = request.aspect();
         let other = companion.as_ref().map(|(_, other, _)| *other);
         let view_projection = view_projection(request, scene, other);
+        let breaking = scene.breaking();
         let frame = FrameValues {
             view_projection: view_projection.to_cols_array(),
             eye: camera.eye().extend(1.0).to_array(),
-            right: (right * high * aspect).extend(0.0).to_array(),
-            up: (up * high).extend(0.0).to_array(),
+            right: (right * high * aspect).extend(breaking.faint).to_array(),
+            up: (up * high).extend(breaking.colours).to_array(),
             // What is in the middle of a picture that is slid is beside where the camera looks.
             forward: (-back - right * high * 2.0 * request.aside)
                 .extend(0.0)
@@ -524,7 +596,7 @@ impl Renderer {
             transparent,
             size: [request.width as f32, request.height as f32],
             inside: request.inside,
-            unused: 0.0,
+            apart: breaking.apart,
             beside: companion.as_ref().map_or([0.0; 4], |(shown, other, _)| {
                 let reach = other.radius * GROUND_REACH / request.growth.by;
                 let center = request.growth.beside().transform_point3(other.center);
@@ -563,13 +635,23 @@ impl Renderer {
         if let Some(clock) = clock {
             encoder.write_timestamp(&clock.set, 0);
         }
-        let of_kind = |kind: LookKind, is_zone: bool| {
+        let view = &view_projection;
+        let (runs, numbers) = scene.at_once(view);
+        common
+            .queue
+            .write_buffer(&scene.numbers_in_sight, 0, bytemuck::cast_slice(&numbers));
+        let runs_of = |kind: LookKind| {
+            let runs = runs.iter();
+            runs.filter(move |run| scene.materials[run.piece.material].kind == kind)
+        };
+        let zones_of = |kind: LookKind| {
             scene.pieces_shown().filter(move |piece| {
-                piece.over.is_some() == is_zone && scene.materials[piece.material].kind == kind
+                piece.over.is_some()
+                    && scene.materials[piece.material].kind == kind
+                    && scene.is_in_sight(piece, view)
             })
         };
-        let by_kind = |kind| of_kind(kind, false);
-        let cull = |piece| scene.cull(piece);
+        let pipelines = scene.pipelines(common);
         let within = |pass: &mut wgpu::RenderPass| {
             pass.set_scissor_rect(columns.start, 0, columns.len() as u32, request.height);
         };
@@ -585,9 +667,9 @@ impl Renderer {
         });
         within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
-        for piece in by_kind(LookKind::Opaque) {
-            pass.set_pipeline(common.pipelines.depth.get(cull(piece)));
-            put(&mut pass, scene, piece);
+        for run in runs_of(LookKind::Opaque) {
+            pass.set_pipeline(pipelines.depth.get(scene.cull(run.piece)));
+            put_run(&mut pass, scene, run);
         }
         drop(pass);
 
@@ -614,18 +696,11 @@ impl Renderer {
         });
         within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
-        for piece in by_kind(LookKind::Opaque) {
-            put_lit(
-                &mut pass,
-                common,
-                scene,
-                piece,
-                |lit| &lit.solid,
-                cull(piece),
-            );
+        for run in runs_of(LookKind::Opaque) {
+            put_run_lit(&mut pass, common, scene, run, |lit| &lit.solid);
         }
         // In their order: a later one is over the others.
-        for piece in of_kind(LookKind::Opaque, true) {
+        for piece in zones_of(LookKind::Opaque) {
             put_zone(&mut pass, common, scene, piece, |zones| &zones.solid);
         }
         // Before the cutouts, whose edges mix with what is behind them.
@@ -649,33 +724,24 @@ impl Renderer {
             }
             bind_frame(&mut pass, scene, frame_group);
         }
-        for piece in by_kind(LookKind::Cutout) {
-            put_lit(
-                &mut pass,
-                common,
-                scene,
-                piece,
-                |lit| &lit.cutout,
-                cull(piece),
-            );
+        for run in runs_of(LookKind::Cutout) {
+            put_run_lit(&mut pass, common, scene, run, |lit| &lit.cutout);
         }
-        for piece in of_kind(LookKind::Cutout, true) {
+        for piece in zones_of(LookKind::Cutout) {
             put_zone(&mut pass, common, scene, piece, |zones| &zones.cutout);
         }
-        // The farthest first. The order of the model decides between two that are as far.
-        let mut clear: Vec<_> = by_kind(LookKind::Clear).collect();
-        let nearness = |piece: &Piece| piece.center.dot(back);
-        clear.sort_by(|a, b| nearness(a).total_cmp(&nearness(b)));
-        for piece in clear {
+        let clear = scene.clear_in_sight(view, back);
+        for together in clear.chunk_by(|one, other| one.group == other.group) {
             // Of a hollow object, the inside is behind the outside.
-            let inside = scene.materials[piece.material].double_sided;
-            for faces in [
-                inside.then(|| piece.hidden(true)),
-                Some(piece.hidden(false)),
-            ] {
-                let Some(faces) = faces else { continue };
-                put_lit(&mut pass, common, scene, piece, |lit| &lit.dimmed, faces);
-                put_lit(&mut pass, common, scene, piece, |lit| &lit.added, faces);
+            for backs in [true, false] {
+                for seen in together {
+                    if backs && !scene.materials[seen.piece.material].double_sided {
+                        continue;
+                    }
+                    let faces = seen.piece.hidden(backs);
+                    put_through(&mut pass, common, scene, seen, |lit| &lit.dimmed, faces);
+                    put_through(&mut pass, common, scene, seen, |lit| &lit.added, faces);
+                }
             }
         }
         if let Some(draft) = &scene.draft
@@ -689,6 +755,7 @@ impl Renderer {
             pass.set_vertex_buffer(1, scene.places.slice(..));
             pass.draw(0..*count, piece.index..piece.index + 1);
         }
+        scene.put_cracks(&mut pass);
         drop(pass);
 
         if let Some((marks, outlined)) = &outlined {
@@ -866,7 +933,23 @@ impl Piece {
     }
 }
 
-/// Draws the light of a piece, with its layers.
+/// Draws the light of what is solid or cut out: pieces together, or one with its layers.
+fn put_run_lit(
+    pass: &mut wgpu::RenderPass,
+    common: &Common,
+    scene: &Scene,
+    run: &Run,
+    step: fn(&Lit) -> &ByCull,
+) {
+    let cull = scene.cull(run.piece);
+    if run.piece.layered.is_some() && scene.shows_layers(run.piece) {
+        return put_lit(pass, common, scene, run.piece, step, cull);
+    }
+    pass.set_pipeline(step(&scene.pipelines(common).lit).get(cull));
+    put_run(pass, scene, run);
+}
+
+/// Draws the light of a piece alone, with its layers.
 fn put_lit(
     pass: &mut wgpu::RenderPass,
     common: &Common,
@@ -875,24 +958,52 @@ fn put_lit(
     step: fn(&Lit) -> &ByCull,
     cull: Cull,
 ) {
-    let Some(layered) = &piece.layered else {
-        pass.set_pipeline(step(&common.pipelines.lit).get(cull));
+    let layered = piece.layered.as_ref();
+    let Some(layered) = layered.filter(|_| scene.shows_layers(piece)) else {
+        pass.set_pipeline(step(&scene.pipelines(common).lit).get(cull));
         return put(pass, scene, piece);
     };
     pass.set_pipeline(step(&layered.lit).get(cull));
     pass.set_bind_group(3, &layered.group, &[]);
-    put_layered(pass, scene, piece, layered);
+    put_layered(pass, scene, piece, layered, None);
 }
 
-/// Draws a piece with the pipeline that is set, which has its layers.
-fn put_layered(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece, layered: &Layered) {
+/// Draws the light of what is seen through: a piece, or some of its triangles, those of a broken one.
+fn put_through(
+    pass: &mut wgpu::RenderPass,
+    common: &Common,
+    scene: &Scene,
+    seen: &Through,
+    step: fn(&Lit) -> &ByCull,
+    cull: Cull,
+) {
+    let Some(triangles) = &seen.triangles else {
+        return put_lit(pass, common, scene, seen.piece, step, cull);
+    };
+    pass.set_pipeline(step(&scene.pipelines(common).lit).get(cull));
+    let third = scene.third(seen.piece);
+    put_some(pass, scene, seen.piece, triangles.clone(), third);
+}
+
+/// Draws a piece with the pipeline that is set, which has its layers. `third` is as in [`put_some`].
+fn put_layered(
+    pass: &mut wgpu::RenderPass,
+    scene: &Scene,
+    piece: &Piece,
+    layered: &Layered,
+    third: Option<&wgpu::Buffer>,
+) {
     if layered.shape.is_none() {
-        return put(pass, scene, piece);
+        return put_some(pass, scene, piece, 0..scene.triangles(piece), third);
+    }
+    if let Some(third) = third {
+        pass.set_vertex_buffer(2, third.slice(..));
     }
     pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(1, scene.places.slice(..));
-    let corners = scene.triangles(piece) as u32 * 3;
-    pass.draw(0..corners, piece.index..piece.index + 1);
+    let triangles = scene.triangles(piece);
+    pass.draw(0..triangles as u32 * 3, piece.index..piece.index + 1);
+    scene.asks(triangles);
 }
 
 /// Draws the light of a piece of a zone over what is there. Nothing until a
@@ -907,27 +1018,52 @@ fn put_zone(
     let (Some(over), Some(layered)) = (&piece.over, &piece.layered) else {
         return;
     };
+    if !scene.shows_layers(piece) {
+        return;
+    }
     let made = common.zones[usize::from(layered.shape.is_some())].get();
     let Some(Ok(zones)) = made else {
         return;
     };
     pass.set_pipeline(step(zones).get(scene.cull(piece)));
     pass.set_bind_group(3, &layered.group, &[]);
-    pass.set_vertex_buffer(2, over.weights.slice(..));
-    put_layered(pass, scene, piece, layered);
+    put_layered(pass, scene, piece, layered, Some(&over.weights));
 }
 
-/// Draws a piece with the pipeline that is set.
+/// Draws pieces together with the pipeline that is set, one of those of [`Scene::pipelines`] that draw
+/// what is solid or cut out.
+fn put_run(pass: &mut wgpu::RenderPass, scene: &Scene, run: &Run) {
+    // Its pipelines draw a piece alone.
+    if scene.apart.is_some() {
+        return put(pass, scene, run.piece);
+    }
+    let Some(shape) = &scene.shapes[run.piece.shape] else {
+        return;
+    };
+    pass.set_bind_group(1, scene.values(run.piece), &[]);
+    pass.set_bind_group(3, &scene.places_group, &[]);
+    pass.set_vertex_buffer(0, shape.vertices.slice(..));
+    pass.set_vertex_buffer(1, scene.numbers_in_sight.slice(..));
+    pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
+    pass.draw_indexed(0..shape.count, 0, run.numbers.clone());
+    scene.asks(scene.triangles(run.piece) * run.numbers.len());
+}
+
+/// Draws a piece alone with the pipeline that is set, one of the others of [`Scene::pipelines`] or of a
+/// whole model.
 pub(crate) fn put(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece) {
-    put_some(pass, scene, piece, 0..scene.triangles(piece));
+    let triangles = 0..scene.triangles(piece);
+    put_some(pass, scene, piece, triangles, scene.third(piece));
 }
 
-/// The same for some of its triangles.
-pub(crate) fn put_some(
+/// The same for some of its triangles. `third` is what the pipeline reads beside the vertices and the
+/// places, which is not the same for all of them.
+fn put_some(
     pass: &mut wgpu::RenderPass,
     scene: &Scene,
     piece: &Piece,
     triangles: Range<usize>,
+    third: Option<&wgpu::Buffer>,
 ) {
     let Some(shape) = &scene.shapes[piece.shape] else {
         return;
@@ -935,9 +1071,13 @@ pub(crate) fn put_some(
     pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(0, shape.vertices.slice(..));
     pass.set_vertex_buffer(1, scene.places.slice(..));
+    if let Some(third) = third {
+        pass.set_vertex_buffer(2, third.slice(..));
+    }
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
     let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
     pass.draw_indexed(corners, 0, piece.index..piece.index + 1);
+    scene.asks(triangles.len());
 }
 
 pub(crate) fn depth(

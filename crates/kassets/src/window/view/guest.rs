@@ -480,7 +480,7 @@ impl ModelView {
             && matches!(error, Error::Memory(_))
             && let Some((model, _)) = &guest.read
         {
-            let before = card.make_room_for_guest(self.shown.as_ref().map(Model::id));
+            let before = card.make_room_beside(self.shown.as_ref().map(Model::id));
             if !before.is_empty() {
                 let ready = (model.ready.clone(), As::Guest);
                 card.send(ready, light, None, before, cx);

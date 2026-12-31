@@ -26,6 +26,12 @@ use serde_json::Value;
 use crate::inspect::open;
 use crate::output::{Code, Failure, shown};
 
+/// The words of Luau that name nothing. `continue`, `type` and `export` may.
+pub const RESERVED: [&str; 21] = [
+    "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local",
+    "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
+];
+
 /// How many words of a choice the text says.
 const MOST_WORDS: usize = 8;
 
@@ -86,9 +92,8 @@ impl Script {
 
     /// Whether it is not to run any more.
     pub fn is_stopped(&self) -> bool {
-        self.beside
-            .as_ref()
-            .is_some_and(|(_, stop)| stop.is_asked())
+        let beside = self.beside.as_ref();
+        beside.map_or(&self.alone, |(_, stop)| stop).is_asked()
     }
 
     /// What it used, over all its runs, those that failed too.
@@ -204,7 +209,7 @@ impl Script {
             ScriptErrorKind::Stopped | ScriptErrorKind::NotRun => (Code::ModelErrors, "not_run"),
         };
         let file = self.named_from_here(&error.file);
-        Failure::of_kind(code, kind, Some(&file), error.what).on_line(error.line)
+        Failure::of_kind(code, kind, Some(&file), error.sentence()).on_line(error.line)
     }
 
     /// A script of the project, given by its real path or by the one from the root, as it is found

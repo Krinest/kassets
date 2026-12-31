@@ -9,13 +9,16 @@ use std::time::{Duration, Instant};
 
 use kassets_core::distances::DISTANCES;
 use kassets_core::layout::{DENSITIES, MOST_SHARING};
+use kassets_core::matters::Way;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::{Budget, Detail, Refusal, grouped};
 use mlua::{Lua, Table, Value};
 
 use crate::api::{Function, Kind, On, Unit};
 use crate::error::{Said, ScriptErrorKind};
+use crate::instead::Trying;
 use crate::lines::{self, Calls};
+use crate::remembered::Remembered;
 use crate::things::{Look, Part, Substance, held};
 use crate::words::{key, kind_of, or_which, plain, quoted};
 
@@ -43,9 +46,11 @@ pub struct Bench {
     pub looks: RefCell<BTreeMap<String, Rc<Look>>>,
     /// The same, by what an engine holds them by.
     pub identities: RefCell<HashMap<String, Rc<Look>>>,
-    /// The matters, in the same two ways.
+    /// The first matter of each identity, in the same two ways.
     pub matters: RefCell<HashMap<String, Rc<Substance>>>,
     pub matter_identities: RefCell<HashMap<String, Rc<Substance>>>,
+    /// All of them, by their names and how they are broken: two calls that say the same give one.
+    pub ways: RefCell<HashMap<Way, Rc<Substance>>>,
     /// The lines that led to what was made, each list once.
     calls: RefCell<HashSet<Calls>>,
     pub is_over: Arc<AtomicBool>,
@@ -58,6 +63,10 @@ pub struct Bench {
     warnings: RefCell<Vec<(FindingKind, Said)>>,
     /// The signs laid so far.
     pub signs: Cell<usize>,
+    /// None when nothing is tried on an occurrence: nothing is then noted for it.
+    pub trying: Option<Trying>,
+    /// The shapes of the runs before. None when all of them are to be made.
+    pub remembered: Option<Remembered>,
 }
 
 impl Bench {
@@ -73,12 +82,15 @@ impl Bench {
             identities: RefCell::default(),
             matters: RefCell::default(),
             matter_identities: RefCell::default(),
+            ways: RefCell::default(),
             calls: RefCell::default(),
             is_over,
             shaping: Cell::default(),
             until: Cell::default(),
             warnings: RefCell::default(),
             signs: Cell::default(),
+            trying: None,
+            remembered: None,
         }
     }
 
@@ -274,6 +286,11 @@ impl Call {
         debug_assert!(is_said, "{} has no {name}", self.of.called());
         let found = self.taken.iter().find(|(known, _)| *known == name);
         found.map(|(_, taken)| taken)
+    }
+
+    /// All that it was given, by its names: what was left out is not there.
+    pub fn taken(&self) -> &[(&'static str, Taken)] {
+        &self.taken
     }
 
     /// None when it was left out, as for the others.

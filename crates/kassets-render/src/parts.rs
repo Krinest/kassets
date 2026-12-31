@@ -3,7 +3,7 @@
 //! The card says what is at a point: it draws the pixel that is asked about, with the faces and
 //! the holes of the picture, and is read some images later. Nothing is kept for it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
@@ -11,6 +11,7 @@ use bytemuck::bytes_of;
 use kassets_core::glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
+use crate::broken::{Numbers, number_of};
 use crate::gpu::with_memory;
 use crate::lighting::frame_group;
 use crate::offscreen::extent;
@@ -23,6 +24,8 @@ use crate::{DEPTH_FORMAT, Error, PieceKey, Renderer, Request, SAMPLES};
 /// The samples along a side of the pixel that is asked about: a wire thinner than it is found too.
 /// The same as in `parts.wgsl`.
 const FINER: usize = 5;
+/// How much wider than that pixel the pieces are looked for in: see [`is_away`].
+const WIDER: f32 = 2.0;
 /// How far an outline goes, in pixels of the interface. The sum of those of `outline.wgsl`.
 const REACH: f32 = 3.0;
 /// The pixels of the picture in one of the interface that an outline follows.
@@ -91,8 +94,8 @@ struct Reading {
     device: wgpu::Device,
     buffer: wgpu::Buffer,
     told: Receiver<Result<(), wgpu::BufferAsyncError>>,
-    /// The pieces that may be there, by their number.
-    pieces: Vec<(u32, PieceKey)>,
+    /// The pieces that may be there, by their number, with what says which one of a broken part is seen.
+    pieces: Vec<(u32, PieceKey, Option<Numbers>)>,
 }
 
 /// What was at a point, and all that was asked: the camera or the model may have changed since.
@@ -104,6 +107,9 @@ pub struct Answer {
     pub at: [f32; 2],
     /// None for the background, the ground and what is beside the model.
     pub piece: Option<PieceKey>,
+    /// Of a part that is [in its pieces](crate::Prepared::with_pieces), the number of the one that is there:
+    /// its place among those of [`InPieces::broken`](crate::InPieces::broken).
+    pub broken: Option<u32>,
 }
 
 impl Question {
@@ -123,10 +129,14 @@ impl Question {
             Err(error) => failed(&error),
             Ok(Err(error)) => failed(&error),
             Ok(Ok(())) => match reading.buffer.get_mapped_range(..) {
-                Ok(mapped) => Some(Ok(Answer {
-                    piece: reading.piece(&mapped),
-                    ..self.asked
-                })),
+                Ok(mapped) => {
+                    let there = reading.piece(&mapped);
+                    Some(Ok(Answer {
+                        piece: there.map(|(piece, _)| piece),
+                        broken: there.and_then(|(_, broken)| broken),
+                        ..self.asked
+                    }))
+                }
                 Err(error) => failed(&error),
             },
         }
@@ -134,15 +144,24 @@ impl Question {
 }
 
 impl Reading {
-    fn piece(&self, mapped: &[u8]) -> Option<PieceKey> {
+    fn piece(&self, mapped: &[u8]) -> Option<(PieceKey, Option<u32>)> {
         let rows = mapped.chunks(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
-        let numbers = rows.flat_map(|row| row[..FINER * 4].as_chunks::<4>().0);
-        let numbers: Vec<_> = numbers.map(|bytes| u32::from_le_bytes(*bytes)).collect();
+        let samples = rows.flat_map(|row| row[..FINER * 8].as_chunks::<4>().0.as_chunks::<2>().0);
+        let samples: Vec<[u32; 2]> = samples.map(|it| it.map(u32::from_le_bytes)).collect();
+        let numbers: Vec<u32> = samples.iter().map(|[number, _]| *number).collect();
         let number = seen(&numbers)?;
         let mut pieces = self.pieces.iter();
-        pieces
-            .find(|(index, _)| index + 1 == number)
-            .map(|(_, key)| *key)
+        let (_, key, broken) = pieces.find(|(index, ..)| index + 1 == number)?;
+        let broken = broken.as_ref().and_then(|broken| {
+            // Among the samples of that one alone, from 1 too.
+            let own = samples.iter().map(|[of, corner]| {
+                let there = number_of(broken, *corner).filter(|_| *of == number);
+                there.map_or(0, |there| there + 1)
+            });
+            let own: Vec<u32> = own.collect();
+            seen(&own).map(|there| there - 1)
+        });
+        Some((*key, broken))
     }
 }
 
@@ -171,6 +190,7 @@ impl Renderer {
                 request: *request,
                 at,
                 piece: None,
+                broken: None,
             },
             reading: None,
             #[cfg(test)]
@@ -180,13 +200,15 @@ impl Renderer {
         if (0..2).any(|axis| !(0.0..size[axis]).contains(&at[axis])) {
             return Ok(question);
         }
+        // As in the picture that is asked about.
+        scene.break_up(request.breaking);
         let beside = request.beside.filter(|beside| beside.shown > 0.0);
         let beside = beside.filter(|beside| self.has_beside(beside));
         let beside = beside.and(self.beside.as_ref()).map(|there| &there.scene);
         let to_pixel = around_pixel(at, size) * view_projection(request, scene, beside);
-        let pieces = scene
-            .pieces_shown()
-            .filter(|piece| scene.triangles(piece) > 0 && !is_away(&piece.corners, &to_pixel));
+        let pieces = scene.in_order().filter(|piece| {
+            scene.triangles(piece) > 0 && !is_away(&scene.corners(piece), &to_pixel, WIDER)
+        });
         let pieces: Vec<&Piece> = pieces.collect();
         if pieces.is_empty() {
             return Ok(question);
@@ -217,7 +239,7 @@ impl Common {
     ) -> Reading {
         let device = &self.device;
         // Its own: the one of the scene is for the pictures.
-        let frame = FrameValues::of_pieces(to_pixel, request);
+        let frame = FrameValues::of_pieces(to_pixel, request, scene.breaking().apart);
         let frame = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("frame of a point"),
             contents: bytes_of(&frame),
@@ -269,14 +291,17 @@ impl Common {
             ..Default::default()
         });
         bind_frame(&mut pass, scene, &frame);
-        let is_solid = |piece: &Piece| scene.materials[piece.material].kind == LookKind::Opaque;
+        let kind_of = |piece: &Piece| scene.materials[piece.material].kind;
+        let pipelines = scene.pipelines(self);
         let number = |pass: &mut wgpu::RenderPass, piece: &Piece| {
-            pass.set_pipeline(self.pipelines.number.get(scene.cull(piece)));
+            pass.set_pipeline(pipelines.number.get(scene.cull(piece)));
             put(pass, scene, piece);
         };
         // The first that is drawn is kept where two are as near: in the picture it is the last of
-        // the solid ones, before all the others.
-        for piece in pieces.iter().rev().filter(|piece| is_solid(piece)) {
+        // the solid ones, before all that is cut out, then what is seen through. Their order is that of the
+        // picture: see `Scene::put_in_order`.
+        let solid = pieces.iter().rev();
+        for piece in solid.filter(|piece| kind_of(piece) == LookKind::Opaque) {
             number(&mut pass, piece);
         }
         if let Some(other) = beside {
@@ -285,8 +310,10 @@ impl Common {
                 put(&mut pass, other, piece);
             }
         }
-        for piece in pieces.iter().filter(|piece| !is_solid(piece)) {
-            number(&mut pass, piece);
+        for kind in [LookKind::Cutout, LookKind::Clear] {
+            for piece in pieces.iter().filter(|piece| kind_of(piece) == kind) {
+                number(&mut pass, piece);
+            }
         }
         drop(pass);
         encoder.copy_texture_to_buffer(
@@ -313,7 +340,7 @@ impl Common {
             told,
             pieces: pieces
                 .iter()
-                .map(|piece| (piece.index, piece.key))
+                .map(|piece| (piece.index, piece.key, scene.numbers(piece)))
                 .collect(),
         }
     }
@@ -331,17 +358,17 @@ fn around_pixel(at: [f32; 2], [width, height]: [f32; 2]) -> Mat4 {
     )
 }
 
-/// Whether a box is outside of what is looked at. One that is not sure is not: it goes past the
-/// edges by half of what is seen, more than what the rounding moves.
-fn is_away(corners: &[Vec3; 8], view: &Mat4) -> bool {
+/// Whether a box is outside of what is looked at. One that is not sure is not: what is seen is taken for
+/// `wider` than it is, by more than what the rounding moves.
+pub(crate) fn is_away(corners: &[Vec3; 8], view: &Mat4, wider: f32) -> bool {
     let corners = corners.map(|corner| *view * corner.extend(1.0));
-    let all = |is_out: fn(&Vec4) -> bool| corners.iter().all(is_out);
+    let all = |is_out: &dyn Fn(&Vec4) -> bool| corners.iter().all(is_out);
     // Behind the eye.
-    all(|at| at.w <= 0.0)
-        || all(|at| at.x > at.w * 2.0)
-        || all(|at| at.x < at.w * -2.0)
-        || all(|at| at.y > at.w * 2.0)
-        || all(|at| at.y < at.w * -2.0)
+    all(&|at| at.w <= 0.0)
+        || all(&|at| at.x > at.w * wider)
+        || all(&|at| at.x < at.w * -wider)
+        || all(&|at| at.y > at.w * wider)
+        || all(&|at| at.y < at.w * -wider)
 }
 
 /// Where the marks of what is outlined are drawn.
@@ -354,7 +381,7 @@ pub(crate) struct Marks {
 
 /// The pieces that are outlined in a picture, and where.
 pub(crate) struct Outlined<'a> {
-    chosen: Vec<&'a Piece>,
+    pub chosen: Vec<&'a Piece>,
     pointed: Vec<&'a Piece>,
     /// The first pixel that may change and the one after the last, along each side.
     pub place: [Range<u32>; 2],
@@ -440,7 +467,7 @@ impl Marks {
             ..Default::default()
         });
         bind_frame(&mut pass, scene, frame);
-        let pipelines = &common.pipelines;
+        let pipelines = scene.pipelines(common);
         let (r, g, b, a) = (1.0, 1.0, 1.0, 1.0);
         let none = wgpu::Color::TRANSPARENT;
         for (pieces, pipelines, mark) in [
@@ -508,9 +535,21 @@ impl Scene {
                 return Vec::new();
             }
             let keys: HashSet<_> = marked.pieces.iter().collect();
+            // Whoever asks does not know the faces between the broken pieces: they go with their part, once
+            // all of its outside is asked for.
+            let mut whole: HashMap<usize, bool> = HashMap::new();
+            if self.apart.is_some() {
+                for piece in self.pieces.iter().filter(|it| !self.is_between(it)) {
+                    *whole.entry(piece.key.part).or_insert(true) &= keys.contains(&piece.key);
+                }
+            }
             let pieces = self.pieces.iter();
             let pieces = pieces.filter(|piece| with_hidden || !piece.is_hidden);
-            pieces.filter(|piece| keys.contains(&piece.key)).collect()
+            let pieces = pieces.filter(|piece| {
+                let is_whole = || whole.get(&piece.key.part) == Some(&true);
+                keys.contains(&piece.key) || (self.is_between(piece) && is_whole())
+            });
+            pieces.collect()
         };
         let (chosen, pointed) = (named(&outline.chosen, false), named(&outline.pointed, true));
         let size = [width as f32, height as f32];
@@ -519,7 +558,7 @@ impl Scene {
         for corner in chosen
             .iter()
             .chain(&pointed)
-            .flat_map(|piece| piece.corners)
+            .flat_map(|piece| self.corners(piece))
         {
             let at = *view * corner.extend(1.0);
             for axis in 0..2 {

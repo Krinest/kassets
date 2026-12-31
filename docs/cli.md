@@ -6,7 +6,7 @@
 ka [<folder>]
 ka api [<name>] [--json | --luau]
 ka new <file.kasset> [--json]
-ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--trial] [--folder <path>] [--json]
+ka inspect <model or script> [--set <name>=<value>]... [--set-variant <part>=<name or file>]... [--detail fine|light] [--variant <name or file>] [--trial] [--pieces] [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
 ka categories [--folder <path>] [--json]
@@ -36,7 +36,7 @@ ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
 ka references delete <name or file>
-ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]...
+ka render <model or script> [--set <name>=<value>]... [--set-variant <part>=<name or file>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--motion <name> [--at <seconds>] | --broken <0 to 1> [--piece-colours]] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]... [--other-set-variant <part>=<name or file>]...
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka export <script>... --engine [--folder <path>] [--json]
@@ -74,7 +74,8 @@ The commands below open no window and need no screen.
 
 Files are only read from one folder, the model included. It is the folder of the model, or
 `--folder <path>` when its textures are elsewhere. A model that is not in the folder given is a
-wrong command. A model reached through a link counts where it really is.
+wrong command. A model reached through a link counts where it really is. A script that asks for a file above that folder,
+as `require("../mats")`, is told to give one that holds both with `--folder`.
 
 ## A script
 
@@ -209,10 +210,25 @@ made of (3)
 
 The [label](assemblies.md#the-label) of a part comes after its name, between quotes: `lamp_1 "Lamp by the door"`.
 
+`position` is where a [point](scripts.md#a-piece-on-a-point) is in the model, in metres, to the millimetre. That of the
+other parts is in the [JSON](#inspect-1), with their turns.
+
+With [a setting of one occurrence](#a-setting-of-one-occurrence), it says what to write in the script for it to stay,
+where, and what the assembly gave in its place:
+
+```text
+tried (1)
+  part         to write                 in             in place of
+  yard/lamp_2  lamp:make({ high = 4 })  yard.kasset:7  high = 3
+  only there: yard.kasset does not follow
+```
+
 The [movements](movements.md) that a script declares come after its settings: the setting of each, both ends and how
 long it takes. With `--motions` they are noted, which runs the script again along each: the parts that each moves and
 in how many moments, or why it is refused. One that is long because a part turns around an axis
-[far from its own origin](movements.md#how-the-places-are-noted) is a warning, `far_pivot`, that says what mends it.
+[far from its own origin](movements.md#how-the-places-are-noted) is a warning, `far_pivot`, that says what mends it. One
+that a build for an engine leaves out, in whole or in part, is another, `motion_left_out`, in a project that
+[asks for a build](engine.md#what-an-engine-gets).
 
 ```text
 movements (2)
@@ -228,6 +244,35 @@ it is said once: with a line that says `false`, under `modules`, and without a l
 modules    destruction is off in kassets.toml: no part is broken into pieces
 ```
 
+With `--pieces`, in a project that turns it on, the parts are [broken](broken.md), which may take seconds: how many pieces
+each one gives and their mean size, or why it is not broken. They are those of [the build](pieces.md): the same count, of the
+same pieces. The script is run once more for it. Without the line in `kassets.toml`, it is refused as a build is, with the
+line to write. With `false`, nothing is broken nor said.
+
+```text
+pieces     88, each part once
+...
+parts (7)
+  part        triangles  materials  matter    pieces
+  yard        0
+    ground    12         slate
+    lamp      12         iron       steel
+    corner    0                     concrete
+      wall    32         paint      concrete  78, 0.22 m
+      coping  12         slate      stone     10, 0.23 m
+      steps   24         paint      concrete  not broken: it holds 2 shapes, and one is broken at a time. Give each its own part
+```
+
+Parts that have the same pieces, as those of a wall that is placed ten times, are broken once: the count is on the first,
+with `×10`, and the others say `the same`. The mean size is the side of a cube of the mean volume: a wall that is thinner than
+its pieces has a smaller one than its script asks for. A part that cannot be broken is no error of the command.
+
+All the parts have [one limit](pieces.md#what-is-not-broken) together. Past it, the line of the pieces says how many were
+counted, how many of the parts fit, and from which part on they are not. Those that were not say `not counted`. The code
+is 0 all the same: the limit of a build is for one output, so a model that is not counted to its end may be built.
+[`ka export --all --plan`](engine.md#the-plan) breaks what an engine gets, output by output, and its code is 1 when one
+is refused.
+
 Two parts of one name in one place are [a warning](#validate), as for `validate`.
 
 | Option | |
@@ -237,6 +282,7 @@ Two parts of one name in one place are [a warning](#validate), as for `validate`
 | `--variant <name or file>` | With a [variant](variants.md) of the model, named as for [`render`](#a-variant) |
 | `--trial` | With what is tried on the model in the window, or on the variant with `--variant`, as for [`render`](#render). It is not kept: nothing is written |
 | `--motions` | With the [movements](movements.md) of a script noted |
+| `--pieces` | With the parts of a script [broken into pieces](broken.md), and counted |
 
 All that is said is then of the model so made: `ka inspect chair.kasset --set width=0.62 --detail light` says its size
 and its triangles without an export. The variant and the light detail are said under the name of the model, and so is
@@ -427,9 +473,12 @@ deep, is said too, without changing the code.
 The [variants](variants.md) of the models that are checked are read too, and listed once for the whole
 folder. A part that a variant says and that the model does not have any more is a warning of the model,
 `part_gone`, with the name of the variant and, when one is likely, the part that may be it. It is what to
-run after a model was exported again. A variant whose model should be among those checked and is not
-there is said, and so is a file of variant that is not understood, whatever model it may be for: once
+run after a model was exported again. A `pattern` where no texture of a change is worn changes nothing, and is a
+warning too, `pattern_alone`, with the name of the variant and what to write. A variant whose model should be among
+those checked and is not there is said, and so is a file of variant that is not understood, whatever model it may be for: once
 each, and neither changes the code nor counts as a model. A model checked alone has its variants only.
+A key that is not known in a change, as one typed wrong, is a warning too, `unknown_key`, with its line: it is
+[kept, and changes nothing](changes.md#how-it-is-written).
 Trials are not looked at. In text, and on the error output, what is said of the parts of a model and the
 files of variants stop after 40, with how many more there are.
 
@@ -453,12 +502,18 @@ error: chair.kasset
   part that is drawn, or the first model that is placed, and how many they are. The code is 1.
 - A part that [its matter](scripts.md#what-a-part-is-made-of) breaks into pieces, and that cannot be, is a warning,
   `cannot_break`, in a project that turns [`destruction`](kassets-toml.md#modules) on. It says why and what to do: the
-  part holds more than one shape, its shape is open, or a file gives it. In a project that has no line for it, a script
+  part holds more than one shape, its shape is open, a file gives it, it holds only models that are placed, which keep
+  their own matter, or its pieces are too large and leave it in one. Those that one size leaves so have one line, with
+  how many they are. **Nothing is broken for it**, so a script that is right here may be refused by a build, when all its
+  parts together have [too many pieces](pieces.md#what-is-not-broken): `ka export --all --plan` tells. A size that gives too
+  many pieces is said by [`inspect --pieces`](#inspect). In a project that has no line for it, a script
   that asks for pieces has one warning, `module_not_said`, with the line to write. With `false`, nothing is said.
 - Each [movement](movements.md) of the script as written is noted. One that cannot be, as one that changes the
   shape of a part on its way, is an error, `motion_refused`, that says the first part and the value. The code is 1.
   One that moves no part is a warning, `moves_nothing`, and so is one that takes many moments because a part turns
-  around an axis [far from its own origin](movements.md#how-the-places-are-noted), `far_pivot`, with what mends it.
+  around an axis [far from its own origin](movements.md#how-the-places-are-noted), `far_pivot`, with what mends it. In a
+  project that [asks for a build](engine.md#what-an-engine-gets), one that moves something in a model that is placed is
+  a warning too, `motion_left_out`: a build leaves that out.
 - The runs with other settings take a minute at most for each script, and are 10,000 at most; those of a movement
   take a minute at most for each. What was left out is a warning, `not_tried`.
 - Only the fine detail is made.
@@ -480,7 +535,8 @@ error: stool.kasset
   picture, or the first part, and says how many they are.
 - The density has a line for each part and material.
 - Each group of pieces that [touches nothing](kassets-toml.md#pieces-that-touch-nothing) has a line, with the part of
-  its largest piece. A model too large to be looked at for it has a warning, `not_read`, and no error.
+  its largest piece, and where it is when another line would be the same. A model too large to be looked at for it has
+  a warning, `not_read`, and no error.
 - An export is a file like another: it is judged as well as its script.
 - When the limits are not understood, it is said once on the error output and in `not_judged`, and no limit is
   judged. The code is then 3, unless a model has errors.
@@ -739,14 +795,17 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--reference <name or file>` | From the camera of [a reference of the model](#a-reference-of-the-model), instead of `--view` |
 | `--with-reference` | With its picture, beside the model or over it |
 | `--set <name>=<value>` | With a script, the value of a setting: [see below](#the-settings-of-a-script). With any model, [a zone](#a-zone) |
+| `--set-variant <part>=<name or file>` | With a script that places others, another variant of one of them: [see below](#a-setting-of-one-occurrence) |
 | `--detail fine\|light` | With a script, how round is what is round. `fine` without it |
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
 | `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
 | `--motion <name>` | With a script, the model at a moment of one of its movements: [see below](#a-moment-of-a-movement) |
+| `--broken <0 to 1>` | With a script, its parts in the pieces that they break into, so far from each other: [see below](#a-model-in-its-pieces) |
+| `--piece-colours` | With `--broken`: a colour for each piece, and grey for what is not broken |
 | `--beside <model or script>` | With another model at its right: [see below](#two-models) |
 | `--curtain <model or script>` | With another model at the same place, cut by a line |
 | `--at <0 to 1>` | With `--curtain`: where the line is, from the left. `0.5` without it. With `--motion`, the time in seconds |
-| `--other-variant <name or file>`, `--other-set <name>=<value>` | The variant and the settings of the other model |
+| `--other-variant <name or file>`, `--other-set <name>=<value>`, `--other-set-variant <part>=<name or file>` | The variant and the settings of the other model, and the variant of one that it places |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close. Without it, what [the project says](kassets-toml.md#render), or else `smooth` |
 | `--grid` | Lines on the ground every 10 cm |
@@ -772,7 +831,8 @@ For what a picture shows to be what is seen in the window, three things have to 
 - **The filter**: `textures` in `--json` says which one was used and where it comes from. The window says
   its own in its bar, `Smooth` or `Sharp`. When it is only tried there, `--textures` gives it.
 
-What is tried on the model is only there with `--trial`.
+What is tried on the model is only there with `--trial`, what is tried on [one of its
+pieces](assemblies.md#other-settings-tried-on-one) too. A piece that is not there any more is a warning.
 
 ### The light of the inside
 
@@ -839,6 +899,30 @@ ka render chair.kasset --set base=legs --set width=0.62
 
 The textures of the materials of a script are never written over, whether a shape wears them or not.
 
+### A setting of one occurrence
+
+`--set <part>:<name>=<value>` gives a setting to one model that a script places, and to no other: [what it is, and what
+does not follow](assemblies.md#other-settings-tried-on-one). `<part>` is the `path` that `ka inspect` says:
+
+```text
+ka render yard.kasset --set yard/lamp_2:high=4
+ka inspect yard.kasset --set yard/lamp_2:high=4 --set yard/lamp_2:arm=false
+```
+
+- The value is read as that of any setting, by the script of that model. A name that it does not have is a wrong command,
+  which says those that it has.
+- A part that is not there is a wrong command, which proposes the nearest. So is one that `:make` did not give, and the
+  model itself, whose settings are given without a part.
+- A part whose path has a `=` cannot be named so: what is given is cut at its first `=`.
+- `--set-variant <part>=<name or file>` sees the same model with another of its variants, by [its name or its
+  file](#a-variant): `ka render yard.kasset --set-variant yard/lamp_2=worn-2k4p`. With nothing after the `=`, it has none,
+  whatever the script gave it. A setting that is given with `--set` goes over what the variant says. One that the model
+  does not have is a wrong command, which proposes the nearest.
+- `--other-set` and `--other-set-variant` take them for the other model of a picture.
+- An error of the script of that model says its line, after the part.
+- `ka export` takes neither, and says the line to write in the script. Nor do `ka export --engine` and `ka validate`,
+  which take no setting.
+
 ### A zone
 
 `--set zone.<name>='{ … }'` puts a [zone](zones.md#a-zone-that-is-kept) on the model, to see it without a window nor a file. The
@@ -874,6 +958,43 @@ ka render door.kasset --motion open --at 0.7
   error, `motion_refused`, with its sentence, and the code is 1.
 - `--json` says it: `motion` has its `name`, the time `at` and how long it is, `seconds`. It is null at rest.
 - Not with `--curtain`, whose `--at` is the line.
+
+### A model in its pieces
+
+`--broken` draws what [the matters](scripts.md#what-a-part-is-made-of) of a script [break](broken.md), in a project that
+turns [`destruction`](kassets-toml.md#modules) on:
+
+```text
+ka render yard.kasset --broken 0.3
+ka render yard.kasset --broken 0 --piece-colours
+```
+
+- **`0` is the whole model, with its cracks.** At `1`, the middle of each piece is twice as far from the middle of the
+  ground under the model. What is not broken goes away too, and stays whole. It is no blow and no fall: what a wall
+  resists is known by the game alone.
+- The pieces are those of [the build](pieces.md), with the same material inside, and `ka inspect --pieces` counts them. To
+  break them may take seconds. Without `--broken`, nothing is broken.
+- **The camera** of a side frames the pieces where they are drawn: at `0`, as the whole model, and wider the further they
+  are. For several pictures to be laid over one another, give each the same `--camera`, as for any other: the `camera` that
+  `--json` gives at the largest value holds the others. `--view eye-level`, a view of the project, `--camera` and
+  `--reference` stay where they are without it.
+- `--piece-colours` gives a colour to each piece, another one than those it touches as far as eight colours allow. What is
+  whole is grey, without its layers nor its zones: a warning says of which parts.
+- `--set`, `--variant` and `--trial` are as without it. What they hide is not there, and a part of which they hide some faces,
+  or that they put a texture on, is not broken. They change nothing of the faces inside when the matter says their material.
+- All the parts have [one limit](pieces.md#what-is-not-broken) together, and what is shown has another one, 10,000,000 triangles.
+  Past either, it is the error `too_large`, with the part, and nothing is drawn.
+- **Pieces that are seen through are drawn the farthest first**, from where they went, with their faces inside: of two pieces
+  of glass one behind the other, the near one dims the light of the far one, as another part would. It costs a few draws for
+  each piece of glass shown, whatever the size of the model.
+- A part that cannot be broken is drawn whole, and a warning says why, `cannot_break`. When none can be, it is an error of
+  that name, and the code is 1.
+- **The layers and the zones of a part are not drawn on its pieces.** One warning says of which parts.
+- A file, a script that asks for no piece and a project that says `destruction = false` are a wrong command. Without a line for
+  it, it is the error `module_not_said`, with the line to write, and the code is 1.
+- Not with `--motion`. With `--beside` or `--curtain`, the first model alone is in its pieces: the same one may be whole
+  beside it.
+- `--json` says it: `broken` has `apart`, the number of `pieces` and whether they have `colours`. It is null without it.
 
 ### A variant
 
@@ -914,8 +1035,9 @@ The first one is at the left, with `width` at 0.62. At the right is the chair as
 - **`--beside`** gives half of the picture to each. The PNG has the size of `--size`.
 - **`--curtain`** gives all of it to both, one over the other: the first one is seen at the left of the line, the
   other at its right. `--at 0` shows only the other, and `--at 1` only the first.
-- **The other model has nothing of the first one**: neither `--set`, nor `--variant`, nor `--trial`. `--other-set` and
-  `--other-variant` take what [`--set`](#the-settings-of-a-script) and [`--variant`](#a-variant) take. Only
+- **The other model has nothing of the first one**: neither `--set`, nor `--variant`, nor `--trial`. `--other-set`,
+  `--other-set-variant` and `--other-variant` take what [`--set`](#the-settings-of-a-script),
+  [`--set-variant`](#a-setting-of-one-occurrence) and [`--variant`](#a-variant) take. Only
   `--detail` is for both, when both are scripts, and so is `--folder`.
 - Its files are never written over either.
 
@@ -934,7 +1056,7 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 | Option | |
 |---|---|
 | `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, [in the folder of the models](kassets-toml.md#export) when `kassets.toml` names one, or else beside the script: its name, the one of the variant, and `light` |
-| `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script), but for a zone, which goes in a variant |
+| `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script), but for a zone, which goes in a variant, and for [a setting of one occurrence](#a-setting-of-one-occurrence), which goes in the script |
 
 - A file is replaced only when it is the export of the same script and of the same variant, as it was written.
   Any other is left, and the command is wrong: there is no option to force it. With other settings than the
@@ -1008,7 +1130,8 @@ $ ka export yard.kasset --engine
 kassets/build: 2 outputs, 7 files written
 ```
 
-The code is 1 when a model cannot be described, or two of them together, 2 when the folder holds something else than a
+The code is 1 when a model cannot be described, or two of them together, or when a script asks for
+[a module](kassets-toml.md#modules) that the project has no line for, 2 when the folder holds something else than a
 build, and 3 when it cannot be the one that `kassets.toml` names, or cannot be written. With `--all`, it is 1 too when
 the project is not trusted, or when a model that is never made is needed, each on its line, and 2 when no model is
 asked for, or when one that is always made is not there. A folder that the build cannot take is refused before a script
@@ -1175,7 +1298,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `export --all` with `--plan` or `--engine`: `not_trusted` and `never_made` (code 1); of `engine`: `not_understood` or `unwritable`, about `kassets.toml` or the file of a variant (code 3); of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, or be in a build, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `remove`: `running` (code 1); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `export --all` with `--plan` or `--engine`: `not_trusted` and `never_made` (code 1), and of a build or its plan: `module_not_said`, when a script asks for a module that [`kassets.toml`](kassets-toml.md#modules) has no line for (code 1); of `engine`: `not_understood` or `unwritable`, about `kassets.toml` or the file of a variant (code 3); of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, or be in a build, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `remove`: `running` (code 1); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), with `--broken` `cannot_break`, `module_not_said` and `too_large` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -1245,6 +1368,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
 | `destruction` | Whether the project turns on [the module](kassets-toml.md#modules) that breaks its parts into pieces: `false` with a line that says so, and without one. `null` when no part asks for pieces |
+| `pieces_stopped` | With `--pieces`, when all the parts together are more than [the limit](pieces.md#what-is-not-broken): `at` (the `path` of the part where it stopped) and `why`. The counts are then not all there. `null` otherwise |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown: a mesh counts for each part that shows it |
 | `unique_triangles` | The same with each mesh once, as the file holds it. With `--variant`, the file that would be written |
@@ -1252,12 +1376,15 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
 | `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
 | `parts` | `path` (identifies the part, after another export too), `id` ([what an engine holds it by](assemblies.md#the-identity), the empty text for the root), `kind` (`part`, `point`, `volume`, or `occurrence` for one that `:make` gave; a part of a file is a `part` or a `volume`), `role` (the word that a script gives a [point or a volume](assemblies.md#points-pivots-what-comes-off-volumes) with `role`, or `null`), `matter` (the `name` of [what it is made of](scripts.md#what-a-part-is-made-of), its own or that of what holds it, or `null`), `name`, `label` (the text that a script gives [to read beside the name](assemblies.md#the-label), or `null`), `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys), `source` (the place in `sources` of the model that gave it, or `null` for a part that `:make` did not give) |
+| `parts[].pieces` | With `--pieces`, for a part that is to be broken: `count`, `mean` (the side of a cube of the mean volume of its pieces, in metres, to the micrometre), `same_as` (the `path` of the first part that has the same pieces, or `null`) and `why` (why it is not broken, or `null`: `count` and `mean` are `null` with it). All four are `null` for a part that was not counted: see `pieces_stopped`. `null` without `--pieces`, for any other part, and where `destruction` is off |
 | `parts[].box` | The box around its own triangles, in its own coordinates and unit: `min` and `max`, each `[x, y, z]`. `null` without any |
+| `parts[].position` | Where its pivot is **in the model**, `[x, y, z]` in metres, to the micrometre, once the size of the model is corrected |
+| `parts[].rotation`, `scale` | How it is turned there, a quaternion `[x, y, z, w]`, and its size along each of its axes, `[1, 1, 1]` when nothing sizes it, both to the millionth. They are written as [the build for an engine](engine.md#outputsnamejson) writes those of its nodes, which are in the node that holds them. A part of a file that is as in a mirror has a size under 0. That of a script has none: the mirror is in its shapes. `null` for a part that is sheared or flat |
 | `parts[].volume` | The [volume](assemblies.md#points-pivots-what-comes-off-volumes) that it carries: `[width, height, depth]` in metres, to the micrometre, once its size is corrected and with that of what holds it, those of the box around another shape. `null` without one |
 | `parts[].volume_triangles` | Those of a volume that is not a box, which no other count holds. `null` for a box, and without a volume |
 | `parts[].volume_corners` | The places where the triangles of such a volume meet, each once, as an engine counts the corners of [a convex form](assemblies.md#the-convex-form). `null` for a box, and without a volume |
 | `sources` | What a script is made of, itself first: see below. `null` for a file |
-| `matters` | [What its parts are made of](scripts.md#what-a-part-is-made-of), each once: `name`, `id` (the one that its script says, or else its name), `pieces` (their size in metres, or `null` for a name only), `inside` (the material of the faces inside, by its `id` or else its name, or `null` for that of the shape) and `seed` (`null` without `pieces`). Empty for a file, and when no part has one |
+| `matters` | [What its parts are made of](scripts.md#what-a-part-is-made-of), each once: `name`, `id` (the one that its script says, or else its name) and `breaks`, each way that the model breaks it once, empty for a name only: `pieces` (their size in metres), `inside` (the material of the faces inside, by its `id` or else its name, or `null` for that of the shape) and `seed`. Empty for a file, and when no part has one |
 | `materials` | `key` (identifies the material), `id` ([what an engine holds it by](assemblies.md#the-identity): the one that its script says, or else its `key`; for one of a file that is placed, the path of that file and its key there), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
@@ -1278,8 +1405,10 @@ none, as a JPEG: only the beginning of the picture is read), `too_small` (the lo
 is too large for the model), `not_left_out` (the table `[checks]` of `kassets.toml` is not understood, and
 something is said of the pictures of the model), `animation_only` (the file holds an animation and no mesh) and
 `nothing_shown` (no triangle, for another reason). Of a script, also `far_pivot` (a movement is long for the pivot of
-the part that is its `object`), which `inspect` says with `--motions` only, and `module_not_said` (a part asks for pieces, and
-`kassets.toml` has no line for `destruction`, or for `inspect` its modules are not understood).
+the part that is its `object`) and `motion_left_out` (a movement moves something in a model that is placed, whose first
+part is its `object`, and a build for an engine leaves that out), which `inspect` says with `--motions` only, and
+`module_not_said` (a part asks for pieces, and `kassets.toml` has no line for `destruction`, or for `inspect` its modules
+are not understood).
 
 `inspect` also has:
 
@@ -1304,9 +1433,16 @@ the part that is its `object`), which `inspect` says with `--motions` only, and 
 | `sources[].by` | The place in `sources` of the one that asked for it, which comes before it. `null` for the script itself |
 | `sources[].occurrences` | How many parts have it as their `source`. 0 for one whose part was given back as it is by the one that asked |
 | `sources[].other_settings` | Each other setting of its script, in its order, with the value the model was made with: `name`, `value`, `is_read` (`false` when the script did not ask for it) and `from`: `variant` (the one it was given) or `script` (as it writes it). What a script says of a setting, its kind and its limits, is in `settings` of that script. Empty for a file |
-| `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
+| `tried` | [What is tried on some occurrences](#a-setting-of-one-occurrence), by their paths. Empty without any, `null` for a file |
+| `tried[].part` | The `path` of the part |
+| `tried[].write` | The call that makes it so, `lamp:make({ high = 4 })`, with all that the occurrence is given. The name before `:make` is that of the file, or of the part for a model that stays in its script: the script may call it otherwise |
+| `tried[].script`, `line` | Where that call is, from the opened folder, or `null` when it is not known |
+| `tried[].variant` | The variant, when it is not the one that the assembly gave: `value`, the name of its file, and `given`, that of the assembly, each `null` without any. Else `null` |
+| `tried[].settings` | Those that have not the value that the assembly made it with: `name`, `value`, and `given`, the one of the assembly |
+| `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost`, `patterns_alone` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
 | `variants[].lost[].zone` | The name of a [zone](zones.md) of that object. Only there for one |
+| `variants[].patterns_alone` | The places that it gives a [`pattern`](changes.md#the-length-of-a-pattern) and where no texture of a change is worn, which changes nothing: `object`, `material` and `zone`, as in `lost` |
 | `unread_variants` | The files of variants that are not understood, for any model: `file` (from the root of the project) and `message` |
 
 ### `validate`
@@ -1329,7 +1465,9 @@ the part that is its `object`), which `inspect` says with `--motions` only, and 
 | `helpers` | The `.luau` files of the folder, which were not checked, as a helper gives no model, but for those of `misnamed`: by path, from the opened folder. Empty for a model alone. `complete` does not count them |
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
-message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`,
+message names the variant, and `place` is the part, also in `object` and `material`. `pattern_alone` has the same
+fields: a variant gives a pattern to a place where no texture of a change is worn. They also include `unknown_key`, whose
+`place` is the line of the variant, `kassets/variants/blue.toml:7`. Those of a script also include `same_name`,
 which `inspect` says too, `cannot_break`, whose `object` is the part that cannot be broken, `setting_unmet`, `not_tried`,
 `side_not_sure` and `wrong_kind`, whose `place` is the line
 of the script, `chair.kasset:14`: [see above](#validate), and `motion_refused` and
@@ -1498,11 +1636,12 @@ After `give`, `variant` and `file` are not there, and these are:
 | `model` | The model, as it was given |
 | `variant` | The one that was drawn: `name` and `file`. `null` without `--variant` |
 | `settings` | Those of a script, in the form of [`inspect`](#inspect-1), `value` being the one that was drawn. `null` for a file |
+| `broken` | [The pieces](#a-model-in-its-pieces) that were drawn: `apart`, from 0 to 1, `pieces`, how many there are in the picture, and `colours`, whether each had its own. `null` without `--broken` |
 | `other` | [The other model](#two-models), or `null`: `way` (`beside` or `curtain`), `at` (where the line of the curtain is, or `null`), and its own `model`, `variant`, `settings`, `findings` and `drawing_findings` |
 | `textures` | How the pixels of a texture look from close: `filter` (`smooth` or `sharp`), and `from`, what said it: `option` (`--textures`), `project` ([`kassets.toml`](kassets-toml.md#render)) or `default` |
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
-| `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have |
+| `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have. `cannot_break`: with `--broken`, a part that is drawn whole, its `object`. `not_read`, at `pieces`: the parts whose layers and zones are not drawn, those that are broken, and with `--piece-colours` those that are whole |
 
 ### `export`
 
@@ -1542,15 +1681,16 @@ With `--engine`:
 |---|---|
 | `folder` | That of [the build](engine.md), from the root of the project |
 | `project` | The same |
-| `outputs` | All that the build has, each after those it places: `id`, `name`, `file` and `model` (from `folder`; `model` is `null` for one that draws nothing itself), `asked` (`always` or `needed`) and `needed_by` |
+| `outputs` | All that the build has, each after those it places: `id`, `name`, `file`, `model` and `pieces` (from `folder`; `model` is `null` for one that draws nothing itself, and `pieces` for one that has [nothing broken](pieces.md)), `asked` (`always` or `needed`) and `needed_by` |
 | `written`, `removed` | The files that were written now, in that order, and those of the build of before that were taken away, from `folder`. Both are empty when all was the same already |
-| `lost` | What the build does not say as the models do: sentences |
+| `parts` | What became of the parts of each output since the last build, for those where something did: `output`, its identity, then `gone`, `came`, `other_pieces` (those that are there still, and whose [pieces](pieces.md) are others) and `no_pieces` (those that have none any more), each a list of the `id` of parts in it, the empty text for its root. A model that is placed is one part: that it is another output now is not said here |
+| `lost` | What the build does not say as the models do, and what [a variant](variants.md) changes on a part that its model does not have: sentences |
 
 With `--all --plan`, what the text says, and more. Nothing in it is cut:
 
 | Field | |
 |---|---|
-| `folder`, `project`, `lost` | The same |
+| `folder`, `project`, `parts`, `lost` | The same |
 | `is_same` | Whether the last build is already what is asked for, its index included. `false` when something stops the build, and when no model is asked for |
 | `is_to_write` | Whether `--engine` would write something: `false` too when something stops it, and when no model is asked for |
 | `counts` | How many outputs are `new`, `changed`, `same` and `gone` |
@@ -1563,11 +1703,13 @@ With `--all --plan`, what the text says, and more. Nothing in it is cut:
 | `outputs[].placed_by` | The names of these, when it is `needed` |
 | `outputs[].needed_by` | The identities of all that places it, sorted |
 | `outputs[].state` | `new`, `changed` or `same`. One whose file is in `damaged` is `changed` |
+| `outputs[].pieces` | The file of [its pieces](pieces.md), from `folder`, or `null` |
 | `stopped` | Those that are never made and are needed, by what is made or by another one that is stopped: when there is one, nothing would be written. `id`, `name`, `source`, `variant`, `needed_by` (`id`, `name` and `source` of each) and `settle`, the command that lets it be made, as it is typed in a shell from the current folder |
 | `shared` | Outputs that part, or that become one: `before` and `now`, their identities, and `who`, pairs of what places one and of the output that it now gets |
 | `gone` | The identities of the outputs of the last build that nobody asks for any more. Empty when no model is asked for: that build stays |
 | `worn` | The identities of its materials and of its pictures that are not the same any more |
 | `damaged` | Its files that would be the same, and that are missing or have another size, from `folder` |
+| `pieces_gone` | Its files of [pieces](pieces.md) that go, though their outputs stay, from `folder` |
 | `left` | The models and the variants that are not made: `id`, `name`, `source`, `variant`, `wanted` and `needed_by` (`id`, `name` and `source` of what places it and is not made because of what is stopped; empty when nothing does) |
 | `settle` | When no model is asked for, a command that asks for one: of a model that places others, by the `require` of its script, and that none places, or else of the first. `null` otherwise, and when no script may be |
 

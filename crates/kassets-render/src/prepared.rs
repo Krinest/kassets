@@ -2,6 +2,7 @@
 //! that draws nothing.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -13,9 +14,11 @@ use kassets_core::model::{
     Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
 use kassets_core::same::{self, Object, Same};
+use kassets_core::solids::Refusal;
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents, zones};
 
 use crate::PieceKey;
+use crate::broken::{self, Apart, InPieces, Way};
 use crate::decoded::{Decoded, Source};
 use crate::packed::{InFile, Packed};
 use crate::pixels::{self, Header, Kind, Pixels};
@@ -62,6 +65,8 @@ pub struct Prepared {
     pub(crate) materials: Vec<Look>,
     /// Shared with the models made from the same files, and on the card too.
     pub(crate) pictures: Vec<Arc<Packed>>,
+    /// Where the pieces go, for a model in its pieces: see [`Self::with_pieces`].
+    pub(crate) apart: Option<Apart>,
     /// The box around the model. None when it shows nothing.
     pub bounds: Option<Bounds>,
     /// What could not be shown as the model says.
@@ -532,6 +537,7 @@ impl Prepared {
             pieces,
             materials: looks,
             pictures,
+            apart: None,
             bounds: model.bounds(),
             findings,
             same: OnceLock::new(),
@@ -575,10 +581,207 @@ impl Prepared {
             pieces,
             materials: self.materials.clone(),
             pictures: self.pictures.clone(),
+            apart: None,
             bounds: self.bounds,
             findings: self.findings.clone(),
             same: OnceLock::new(),
         }
+    }
+
+    /// The same model with some of its parts in the pieces of a shape, each by its index and once.
+    /// `model` is the one that this was made from. The parts that are given the same [`InPieces`] share
+    /// one mesh.
+    ///
+    /// It is another model for the card: this one is not changed, and shares its pictures and the shapes
+    /// that are not broken. The zones and the layers of a part that is broken are not shown on its pieces.
+    ///
+    /// It is refused when it would show too many triangles.
+    pub fn with_pieces(
+        &self,
+        model: &Model,
+        parts: &[(usize, Arc<InPieces>)],
+    ) -> Result<Self, Refusal> {
+        self.with_pieces_while(model, parts, &|| true)
+    }
+
+    /// The same, for whoever may stop it: `go_on` is asked for each part, and stays false from then on.
+    pub(crate) fn with_pieces_while(
+        &self,
+        model: &Model,
+        parts: &[(usize, Arc<InPieces>)],
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Self, Refusal> {
+        broken::check(parts)?;
+        // As in `with`.
+        let mut materials = model.materials.clone();
+        materials.push(Material::default());
+
+        // A zone goes with what it is on.
+        let holder = |piece: &Piece| match (&piece.over, piece.instead_of) {
+            (Some(over), _) => self.pieces[over.piece].key.part,
+            (None, Some(under)) => under.part,
+            (None, None) => piece.key.part,
+        };
+        let is_broken: HashSet<usize> = parts.iter().map(|(part, _)| *part).collect();
+        let holders: Vec<usize> = self.pieces.iter().map(holder).collect();
+        let there = holders.iter().map(|part| !is_broken.contains(part));
+        let there: Vec<bool> = there.collect();
+        let mut pieces = self.pieces.clone();
+        keep(&mut pieces, there.clone());
+        let holders = holders.iter().zip(there).filter(|(_, there)| *there);
+
+        // The shapes of what is broken stay behind.
+        let mut shapes: Vec<Arc<Shape>> = Vec::new();
+        let mut known = HashMap::new();
+        for piece in &mut pieces {
+            let from = piece.shape;
+            piece.shape = *known.entry(from).or_insert_with(|| {
+                shapes.push(self.shapes[from].clone());
+                shapes.len() - 1
+            });
+        }
+
+        let foot = self
+            .bounds
+            .map_or(Vec3::ZERO, |bounds| broken::foot(&bounds));
+        let mut boxes: HashMap<usize, Bounds> = HashMap::new();
+        for piece in &pieces {
+            let world = self.world(piece.key.part);
+            let vertices = shapes[piece.shape].vertices.iter();
+            let places = vertices.map(|vertex| world.transform_point3(Vec3::from_slice(vertex)));
+            let places = places.map(|at| Bounds { min: at, max: at });
+            if let Some(own) = places.reduce(Bounds::and) {
+                let around = boxes.entry(piece.key.part).or_insert(own);
+                *around = around.and(own);
+            }
+        }
+        let ways = pieces.iter().zip(holders).map(|(piece, (holder, _))| {
+            // Under a zone that has taken all of it, nothing is left.
+            let around = boxes.get(holder).or_else(|| boxes.get(&piece.key.part));
+            Way::Whole(around.map_or(Vec3::ZERO, |around| broken::foot(around) - foot))
+        });
+        let mut apart = Apart::new(foot, ways.collect(), shapes.len());
+
+        let mut laid: HashMap<*const InPieces, (Range<usize>, usize)> = HashMap::new();
+        // Of each shape of the pieces: its material, as the model has it, and whether it is inside.
+        let mut worn = Vec::new();
+        let first = shapes.len();
+        for (part, given) in parts {
+            if !go_on() {
+                return Err(Refusal {
+                    what: "it was stopped".to_owned(),
+                    over_budget: false,
+                });
+            }
+            let (own, cracks) = match laid.get(&Arc::as_ptr(given)) {
+                Some(known) => known.clone(),
+                None => {
+                    let start = shapes.len();
+                    for joined in given.joined()? {
+                        let material = joined.surface.material;
+                        let look = &materials[material.unwrap_or(model.materials.len())];
+                        let mut shape = Shape::new(&joined.surface, look.normal_map.as_ref());
+                        let (corners, numbers, runs) = joined.corners(&shape);
+                        // A corner of the box goes away as far as any of its pieces: see `Way::gone`.
+                        for middle in broken::middles(&given.broken, &numbers) {
+                            let [low, high] = shape.around;
+                            shape.around = [low.min(middle), high.max(middle)];
+                        }
+                        apart.corners.push(Some(corners));
+                        apart.numbers.push(Some(numbers));
+                        apart.runs.push(Some(runs));
+                        worn.push((material, joined.is_inside));
+                        shapes.push(Arc::new(shape));
+                    }
+                    let new = (start..shapes.len(), apart.add_cracks(&given.broken));
+                    laid.insert(Arc::as_ptr(given), new.clone());
+                    new
+                }
+            };
+            let world = self.world(*part);
+            if !own.is_empty() {
+                apart.cracks[cracks].pieces.push(pieces.len());
+            }
+            for shape in own {
+                let (material, is_inside) = worn[shape - first];
+                let key = PieceKey {
+                    part: *part,
+                    material,
+                };
+                let look = material.unwrap_or(model.materials.len());
+                let of = &shapes[shape];
+                let uvs = self.materials[look].own_coordinates();
+                let mut piece = Piece::new(key, shape, look, of, world);
+                piece.coordinates = measured(of, &uvs, world);
+                pieces.push(piece);
+                let way = world.w_axis.truncate() - foot;
+                let is_said = is_inside && given.is_inside_said;
+                apart.ways.push(Way::Broken {
+                    way,
+                    is_inside,
+                    is_said,
+                });
+            }
+        }
+        Ok(Self {
+            id: next(),
+            shapes: Arc::new(shapes),
+            places: self.places.clone(),
+            tree: self.tree.clone(),
+            pieces,
+            materials: self.materials.clone(),
+            pictures: self.pictures.clone(),
+            apart: Some(apart),
+            bounds: self.bounds,
+            findings: self.findings.clone(),
+            same: OnceLock::new(),
+        })
+    }
+
+    /// A box that holds the model when its pieces are so far from each other, as
+    /// [`Breaking::apart`](crate::Breaking::apart) says it: what a camera has to frame. It is the one of
+    /// the model for one that is not in its pieces.
+    pub fn bounds_apart(&self, apart: f32) -> Option<Bounds> {
+        let own = self.apart.as_ref().filter(|_| apart > 0.0);
+        let (Some(own), Some(bounds)) = (own, self.bounds) else {
+            return self.bounds;
+        };
+        let pieces = self.pieces.iter().zip(&own.ways);
+        let corners = pieces.flat_map(|(piece, way)| {
+            let corners = piece.corners;
+            corners.map(|corner| corner + way.gone(corner, own.foot) * apart)
+        });
+        let around = corners.map(|at| Bounds { min: at, max: at });
+        let mut around = around.fold(bounds, Bounds::and);
+        // The box of a part that leans is larger than the part, and nothing goes under the foot.
+        around.min.y = bounds.min.y;
+        Some(around)
+    }
+
+    /// The same for some of its pieces, those of [`Self::bounds_of`].
+    pub fn bounds_apart_of(&self, pieces: &HashSet<PieceKey>, apart: f32) -> Option<Bounds> {
+        let Some(own) = &self.apart else {
+            return self.bounds_of(pieces);
+        };
+        let there = self.pieces.iter().zip(&own.ways);
+        let there = there.filter(|(piece, _)| pieces.contains(&piece.key));
+        let corners = there.flat_map(|(piece, way)| {
+            let corners = piece.corners;
+            corners.map(|corner| corner + way.gone(corner, own.foot) * apart)
+        });
+        let points = corners.map(|at| Bounds { min: at, max: at });
+        points.reduce(Bounds::and)
+    }
+
+    /// From the space of a part to where one of its pieces is drawn, by the centre of that piece, when they
+    /// are so far from each other, as [`Breaking::apart`](crate::Breaking::apart) says it.
+    pub fn piece_apart(&self, part: usize, centre: [f64; 3], apart: f32) -> Mat4 {
+        let world = self.world(part);
+        let Some(own) = &self.apart else {
+            return world;
+        };
+        let centre = world.transform_point3(Vec3::from(centre.map(|it| it as f32)));
+        Mat4::from_translation((centre - own.foot) * apart) * world
     }
 
     /// One surface that no file holds, with a material without pictures.
@@ -615,6 +818,7 @@ impl Prepared {
             tree: Tree::of(std::slice::from_ref(&part)),
             materials: vec![look(material, &known, &mut Vec::new())],
             pictures: usual_pictures(),
+            apart: None,
             bounds: Some(bounds),
             findings: Vec::new(),
             same: OnceLock::new(),
@@ -754,9 +958,14 @@ fn put_zones(
             }
         }
     }
-    // One that has nothing left is not drawn. Those that are over another keep its place.
+    // One that has nothing left is not drawn.
     let is_there = |piece: &Piece| !shapes[piece.shape].triangles.is_empty();
-    let there: Vec<bool> = pieces.iter().map(is_there).collect();
+    let there = pieces.iter().map(is_there).collect();
+    keep(pieces, there);
+}
+
+/// Keeps the pieces that are there. Those that are over another keep its place.
+fn keep(pieces: &mut Vec<Piece>, there: Vec<bool>) {
     let places = there.iter().scan(0, |next, is_there| {
         let place = *next;
         *next += usize::from(*is_there);

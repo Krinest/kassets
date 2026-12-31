@@ -14,7 +14,7 @@ namespace Kassets.Tests
     // The scenarios of the package, on builds written by hand (Data~): a lamp with a point, a yard that
     // places two of them on a slab, a place that holds two yards, a gate of two leaves. Each test has
     // its own folders in the project and its own copy of the build.
-    public sealed class ExportTests
+    public sealed partial class ExportTests
     {
         const string Root = "Assets/KassetsTests";
         string build;
@@ -259,6 +259,7 @@ namespace Kassets.Tests
 
             var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
 
+            Assert.That(e.Message, Does.StartWith("the check stops it, for this reason:\n- "), "it ends the sentence of the Console");
             Assert.That(e.Message, Does.Contain(Base("lamp")).And.Contain("parts/lamp").And.Contain("Git"));
             Assert.That(Directory.GetFiles(Root, "*", SearchOption.AllDirectories), Is.EquivalentTo(files.Keys));
             foreach (var pair in files) Assert.That(Bytes(pair.Key), Is.EqualTo(pair.Value), "nothing is written: " + pair.Key);
@@ -635,6 +636,7 @@ namespace Kassets.Tests
             var target = EditorUserBuildSettings.activeBuildTarget;
             Assume.That(target == BuildTarget.StandaloneLinux64 || target == BuildTarget.StandaloneWindows64 || target == BuildTarget.StandaloneOSX, "a player of the editor's own system");
             Assume.That(BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, target), "its build support is installed");
+            Assume.That(!HoldsPieces, "a project without the package that holds the pieces, which is for a player");
             Export.Run(folders);
             // Its path is in the player: it is not the word that is looked for.
             var scene = "Assets/PlayerOfTheTests.unity";
@@ -1633,6 +1635,34 @@ namespace Kassets.Tests
             var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
 
             Assert.That(e.Message, Does.Contain(path + ", in the object Lamp by the door: something is added there on light, which the build takes away from " + Base("lamp")));
+            NothingWritten(files);
+        }
+
+        [Test]
+        public void what_refers_to_a_piece_of_another_object_of_the_scene_is_named()
+        {
+            Export.Run(folders);
+            var path = Root + "/scene.unity";
+            var lamp = (GameObject)PrefabUtility.InstantiatePrefab(Load(Variant("lamp")));
+            var moth = new GameObject("Moth");
+            try
+            {
+                lamp.name = "Lamp by the door";
+                moth.AddComponent<UnityEngine.Animations.PositionConstraint>()
+                    .AddSource(new UnityEngine.Animations.ConstraintSource { sourceTransform = lamp.transform.Find("light"), weight = 1 });
+                Assert.That(EditorSceneManager.SaveScene(lamp.scene, path, true), "the scene");
+            }
+            finally
+            {
+                Object.DestroyImmediate(lamp);
+                Object.DestroyImmediate(moth);
+            }
+            RemoveNode("light");
+            var files = Files();
+
+            var e = Assert.Throws<Build.Error>(() => Export.Run(folders));
+
+            Assert.That(e.Message, Does.Contain(path + ", in the object Moth: it refers to light, which the build takes away from " + Base("lamp")));
             NothingWritten(files);
         }
 

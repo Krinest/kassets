@@ -204,7 +204,8 @@ apart = 0.02
 - **What holds together with the most surface of an object is the object**: the model, when it places nothing. The
   first one when two have as much. Each other group of its pieces is an error, named by the part of its largest
   piece, with how far it is from the nearest piece of the object and the part of that one. A thousand are said at
-  most.
+  most. When two of them would have the same words, as two pieces of one part may, each says where the middle of its
+  largest piece is, in metres from the origin of the model: `around (0.215, 0.06, 0)`.
 - **A part of a script may say how far its pieces may be**, where the gap is made: `ka.part("wheel", { … }, { apart = 0.03 })`,
   in metres. It follows the part when it is renamed, and may follow a setting. A list of parts in `kassets.toml` would
   break at the first name that changes.
@@ -383,14 +384,14 @@ ask for. The table is written by hand: no command writes it.
 
 | `destruction` | |
 |---|---|
-| `true` | On. `ka validate` says [which parts cannot be broken](cli.md#validate) |
-| `false` | Off: the matters are read, and nothing is made of them. `ka inspect` says that it is off, and `ka validate` says nothing: it was chosen |
-| No line | The same as off, and `ka inspect` and `ka validate` say once, for a model that asks for pieces, the line to write |
+| `true` | On. [The build for an engine](engine.md#what-is-broken) has the pieces, the window [shows them](window.md#what-a-model-breaks-into), and `ka validate` says [which parts cannot be broken](cli.md#validate), but for too many pieces: `ka inspect --pieces` says that |
+| `false` | Off: the matters are read, and nothing is made of them. `ka inspect` says that it is off, and `ka validate` says nothing: it was chosen. A build is made, and says what it leaves out |
+| No line | The same as off, and `ka inspect` and `ka validate` say once, for a model that asks for pieces, the line to write. A build stops there: nobody chose |
 
-- **A script is understood either way**: no line of the project breaks one.
+- **A script is understood either way**: no line of the project breaks one. Only a build for an engine asks for the line.
 - A matter without `pieces` asks for nothing.
 - **Another name is an error**, and so is a value that is neither `true` nor `false`: `ka validate` says it once, with its
-  line, and its code is 3. No module is on then.
+  line, and its code is 3. No module is on then, and no build is made.
 
 ## How it is written
 

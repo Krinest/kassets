@@ -1,15 +1,22 @@
 //! What the parts of a script are made of, whatever they look like, and what there is to say of those that
 //! are to be broken into pieces. `docs/scripts.md` says it for whoever writes one.
 
+use std::collections::HashMap;
+use std::fmt;
+use std::path::Path;
+
 use serde::Serialize;
 
 use crate::facts::PartFacts;
-use crate::made_of::MadeOf;
+use crate::made_of::{MadeOf, path_from};
+use crate::model::Surface;
 use crate::project::{self, Modules};
 use crate::report::{Finding, FindingKind};
+use crate::solids::Solid;
 
-/// What a part is made of. It is no material: that one is how a surface looks.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+/// What a part is made of. It is no material: that one is how a surface looks. Its name and its `id` are what
+/// a game knows, and go together. How it is broken is of each call: a wall may be large and another one small.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Matter {
     /// What a game finds its own numbers by.
     pub name: String,
@@ -24,8 +31,61 @@ pub struct Matter {
     pub seed: Option<u64>,
 }
 
+/// What tells a matter from the others of a script, by its name, and one way to break it from another.
+pub type Way = (String, Option<u64>, Option<String>, Option<u64>);
+
+impl Matter {
+    pub fn way(&self) -> Way {
+        let pieces = self.pieces.map(f64::to_bits);
+        (self.name.clone(), pieces, self.inside.clone(), self.seed)
+    }
+}
+
+/// A matter for whoever reads, once for all the ways that a model breaks it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MatterFacts {
+    pub name: String,
+    pub id: String,
+    /// Each way once, in the order they are met. Empty for one that is only a name.
+    pub breaks: Vec<BreakFacts>,
+}
+
+/// One way to break a matter: see [`Matter`].
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BreakFacts {
+    pub pieces: f64,
+    pub inside: Option<String>,
+    pub seed: u64,
+}
+
+impl MatterFacts {
+    /// Those of a model, in the order they are met: two of one identity are one.
+    pub fn of<'a>(matters: impl Iterator<Item = &'a Matter>) -> Vec<Self> {
+        let mut all: Vec<Self> = Vec::new();
+        let mut known: HashMap<&str, usize> = HashMap::new();
+        for matter in matters {
+            let at = *known.entry(&matter.id).or_insert(all.len());
+            if at == all.len() {
+                all.push(Self {
+                    name: matter.name.clone(),
+                    id: matter.id.clone(),
+                    breaks: Vec::new(),
+                });
+            }
+            if let Some(pieces) = matter.pieces {
+                all[at].breaks.push(BreakFacts {
+                    pieces,
+                    inside: matter.inside.clone(),
+                    seed: matter.seed.unwrap_or_default(),
+                });
+            }
+        }
+        all
+    }
+}
+
 /// Why a part is not broken as its matter asks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NotBroken {
     /// It holds so many shapes.
     Shapes(usize),
@@ -33,50 +93,133 @@ pub enum NotBroken {
     Open,
     /// A file gives it. What holds it has the matter, and not itself.
     File,
+    /// It holds no shape that has its matter, and models that keep their own.
+    Placed,
+    /// Pieces of this size, in metres, leave it in one.
+    Whole(f64),
+    /// It is larger than the pieces that its matter asks for, and all that would come off it is too small to be
+    /// one. Known once it is broken.
+    Joined(f64),
 }
 
-/// What `ka validate` says of the matters of a script, in a project that turns on these modules. What cannot
-/// be broken is only said where something breaks it.
-pub fn findings(made_of: &MadeOf, parts: &[PartFacts], modules: &Modules) -> Vec<Finding> {
-    match modules.destruction {
-        Some(true) => cannot_be_broken(made_of, parts),
-        Some(false) => Vec::new(),
-        None => not_said(made_of).into_iter().collect(),
+impl fmt::Display for NotBroken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shapes(count) => write!(
+                f,
+                "it holds {count} shapes, and one is broken at a time. Give each its own part"
+            ),
+            Self::Open => f.write_str(
+                "its shape is open, and has no inside. Close it, as ka.skin does without \"open\"",
+            ),
+            Self::File => f.write_str(
+                "a file gives it, and has no matter. Make its shape in a script, which says its own",
+            ),
+            Self::Placed => f.write_str(
+                "it has no shape of its own, and a model that is placed keeps its own matter. Say the matter in \
+                 the script of that model",
+            ),
+            Self::Whole(size) => write!(
+                f,
+                "pieces of {size} m are too large for it, and leave it in one. Write a smaller size, as half of \
+                 its longest side or less"
+            ),
+            Self::Joined(size) => write!(
+                f,
+                "in pieces of {size} m, what would come off is too small to be a piece, and it stays in one. Write \
+                 a smaller size"
+            ),
+        }
     }
 }
 
-/// That a script asks for `destruction`, for a project that has no line for it.
-pub fn not_said(made_of: &MadeOf) -> Option<Finding> {
+/// The shape of a part that is broken, kept for what breaks it: a model holds only its triangles.
+#[derive(Clone, Debug)]
+pub struct Breakable {
+    /// As the mesh of the part has it, in its mirror too.
+    pub shape: Solid,
+    /// For each mark of its faces.
+    pub faces: Vec<Faces>,
+    /// The material of the shape, by its place in the model.
+    pub paint: Option<usize>,
+    /// The one that the matter gives the faces inside, in the same way. None for that of the shape.
+    pub inside: Option<usize>,
+}
+
+/// What the faces of a mark of a shape wear.
+#[derive(Clone, Copy, Debug)]
+pub struct Faces {
+    pub mark: u32,
+    /// By its place in the model.
+    pub material: Option<usize>,
+    /// What [`Solid::surfaces`] is given for them.
+    pub pattern: Option<f64>,
+    /// What [`cover`] is given, for a sign that shows a material.
+    pub cover: Option<f32>,
+}
+
+/// Lays the whole of the picture of a material on the faces of its sign: from 0 to 1 in the first set of
+/// coordinates, the one that an engine reads, before their metres. The material is that of the script
+/// wherever it is worn: `pattern`, how long its pictures are in metres, is taken off here.
+pub fn cover(surface: &mut Surface, pattern: f32) {
+    surface.uv_sets.swap(0, 1);
+    for spot in &mut surface.uv_sets[0] {
+        *spot *= pattern;
+    }
+}
+
+/// What `ka validate` says of the matters of a script, in a project that turns on these modules. What cannot
+/// be broken is only said where something breaks it. `root` is that of the project.
+pub fn findings(
+    made_of: &MadeOf,
+    parts: &[PartFacts],
+    modules: &Modules,
+    root: &Path,
+) -> Vec<Finding> {
+    match modules.destruction {
+        Some(true) => cannot_be_broken(made_of, parts),
+        Some(false) => Vec::new(),
+        None => not_said(made_of, root).into_iter().collect(),
+    }
+}
+
+/// That a script asks for `destruction`, for a project that has no line for it. It names the line of the matter,
+/// which may be in a script that the model asks for.
+pub fn not_said(made_of: &MadeOf, root: &Path) -> Option<Finding> {
+    let first = made_of.first_to_break()?;
+    let line = made_of.matter_lines.get(first).and_then(Option::as_ref);
+    let who = match line {
+        Some((script, line)) => format!("{}:{line}", path_from(root, script)),
+        None => "a script".to_owned(),
+    };
     let what = format!(
-        "a script asks for the module destruction, and no line turns it on: write destruction = true under \
+        "{who} asks for the module destruction, and no line turns it on: write destruction = true under \
          [modules] in {}, or destruction = false to leave it off",
         project::FILE
     );
-    made_of
-        .asks_for_destruction()
-        .then(|| Finding::new(FindingKind::ModuleNotSaid, "", what))
+    Some(Finding::new(FindingKind::ModuleNotSaid, "", what))
 }
 
 fn cannot_be_broken(made_of: &MadeOf, parts: &[PartFacts]) -> Vec<Finding> {
-    let all = parts.iter().zip(&made_of.not_broken);
-    let all = all.filter_map(|(part, why)| {
-        let why = match (*why)? {
-            NotBroken::Shapes(count) => format!(
-                "it holds {count} shapes, and one is broken at a time. Give each its own part"
-            ),
-            NotBroken::Open => {
-                "its shape is open, and has no inside. Close it, as ka.skin does without \"open\""
-                    .to_owned()
-            }
-            NotBroken::File => {
-                "a file gives it, and has no matter. Make its shape in a script, which says its own"
-                    .to_owned()
-            }
+    let mut findings: Vec<Finding> = Vec::new();
+    // Hundreds of posts may be too thin for the same pieces: they are said once, at the first.
+    let mut whole: HashMap<u64, usize> = HashMap::new();
+    for (part, why) in parts.iter().zip(&made_of.not_broken) {
+        let Some(why) = *why else {
+            continue;
         };
+        if let NotBroken::Whole(size) = why {
+            let next = findings.len();
+            let at = *whole.entry(size.to_bits()).or_insert(next);
+            if at < next {
+                findings[at].count += 1;
+                continue;
+            }
+        }
         let what = format!("it cannot be broken into pieces: {why}");
         let path = part.path.clone();
         let finding = Finding::new(FindingKind::CannotBreak, path.clone(), what);
-        Some(finding.about(Some(path), None))
-    });
-    all.collect()
+        findings.push(finding.about(Some(path), None));
+    }
+    findings
 }

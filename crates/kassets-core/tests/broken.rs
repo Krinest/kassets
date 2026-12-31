@@ -1,8 +1,9 @@
 //! A closed shape broken into pieces: closed, side by side the whole, each with its envelope and what it
 //! touches. What is asked of them is found from their triangles, not from what is said of them.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kassets_core::glam::{DVec3, Vec3};
 use kassets_core::model::Surface;
@@ -10,6 +11,7 @@ use kassets_core::solids::{
     Axis, Broken, Budget, Contact, Detail, Open, Outline, Piece, Solid, cuboid, extruded, ring,
     skin, turned,
 };
+use sha2::{Digest, Sha256};
 
 /// The mark of the faces inside.
 const INSIDE: u32 = 7;
@@ -114,17 +116,28 @@ fn corner_wall() -> Solid {
 }
 
 fn pipe() -> Solid {
+    tube(0.5, 0.4)
+}
+
+/// 1 m high, and as wide as these outside and inside.
+fn tube(wide: f64, within: f64) -> Solid {
     let circle = |width: f64| ring(width, width, 0.0, Outline::default(), Detail::Light).unwrap();
     let budget = &mut Budget::default();
     extruded(
-        &circle(0.5),
-        &[circle(0.4)],
+        &circle(wide),
+        &[circle(within)],
         1.0,
         0.0,
         Detail::Light,
         budget,
     )
     .unwrap()
+}
+
+/// 0.7 m wide and 1.6 m high, with a square hole of 0.4 m all along.
+fn chimney() -> Solid {
+    let square = |half: f64| [[-half, -half], [half, -half], [half, half], [-half, half]];
+    slab(&square(0.35), &[outline(&square(0.2))], 1.6)
 }
 
 /// A round box with nothing in it: 1 m wide and high, 0.2 m thick.
@@ -273,6 +286,116 @@ fn a_cell_in_two_bits_makes_two_pieces() {
     assert!(in_three.count() > 0);
 }
 
+/// Pieces that are none of them a crumb, by six numbers of chance, and are still pieces: closed, the whole
+/// side by side, and each contact on both its pieces.
+fn no_splinter(solid: &Solid, size: f64) {
+    let whole = seen(solid);
+    let near = 2e-5 * area(triangles(&whole));
+    let all = volume(&whole).0;
+    for seed in 0..6 {
+        let Broken { pieces, contacts } = broken(solid, size, seed);
+        let volumes: Vec<f64> = pieces
+            .iter()
+            .enumerate()
+            .map(|(index, piece)| {
+                let surface = seen(&piece.shape);
+                assert_eq!(open_sides(&surface), 0, "{seed} {index}");
+                volume(&surface).0
+            })
+            .collect();
+        let sum: f64 = volumes.iter().sum();
+        assert!((sum - all).abs() < near, "{seed}: {sum} of {all}");
+        // 1/20 of what a cell holds. There are a few more cells than pieces, or a few less.
+        let least = volumes.iter().copied().fold(f64::INFINITY, f64::min);
+        let mean = all / pieces.len() as f64;
+        assert!(least > mean / 25.0, "{seed}: {least} for a mean of {mean}");
+
+        let there: Vec<_> = pieces.iter().map(at_contacts).collect();
+        for (index, contact) in (0_u32..).zip(&contacts) {
+            let [one, other] = contact.pieces;
+            assert!(one < other, "{seed} {index}");
+            for piece in [one, other] {
+                let drawn = &there[piece as usize][&index];
+                let its = area(drawn.iter().copied());
+                assert!((its - contact.area).abs() < 1e-5, "{seed} {index}: {its}");
+            }
+        }
+        let said: usize = there.iter().map(HashMap::len).sum();
+        assert_eq!(said, 2 * contacts.len(), "{seed}");
+    }
+}
+
+#[test]
+fn a_chimney_has_no_splinter() {
+    no_splinter(&chimney(), 0.2);
+}
+
+#[test]
+fn an_l_has_no_splinter() {
+    no_splinter(&corner_wall(), 0.2);
+}
+
+#[test]
+fn a_pipe_has_no_splinter() {
+    no_splinter(&tube(1.0, 0.8), 0.2);
+}
+
+#[test]
+fn a_wall_with_a_window_has_no_splinter() {
+    no_splinter(&wall_with_a_window(), 0.25);
+}
+
+/// What is small is told from what the cells hold, not from their squares: no bit of this pipe has a
+/// twentieth of a square.
+#[test]
+fn a_thin_pipe_is_still_broken() {
+    let pipe = tube(1.0, 0.99);
+    no_splinter(&pipe, 0.2);
+    let count = broken(&pipe, 0.2, 1).pieces.len();
+    assert!(count > 60, "{count}");
+}
+
+/// A bit and its neighbour are one piece, not two that are drawn together: where they met, an edge of the
+/// shape has no point left.
+#[test]
+fn a_joined_bit_leaves_no_point_behind() {
+    let is = |a: f32, b: f32| (a.abs() - b).abs() < 1e-5;
+    // Along the edges of the hole of the chimney, their ends left out.
+    let is_on_edge = |place: &Vec3| {
+        let (wide, deep) = (is(place.x, 0.2), is(place.z, 0.2));
+        let is_beside = place.x.abs() < 0.2001 && place.z.abs() < 0.2001;
+        let is_end = is(place.y, 0.0) || is(place.y, 1.6);
+        is_beside && [wide, deep, is_end].into_iter().filter(|&it| it).count() == 2
+    };
+    for seed in 0..6 {
+        let mut pieces_at: HashMap<Place, usize> = HashMap::new();
+        for piece in broken(&chimney(), 0.2, seed).pieces {
+            let places = seen(&piece.shape).positions.into_iter();
+            let places: HashSet<Place> = places.filter(is_on_edge).map(name).collect();
+            for place in places {
+                *pieces_at.entry(place).or_default() += 1;
+            }
+        }
+        assert!(!pieces_at.is_empty());
+        assert!(pieces_at.values().all(|&count| count > 1), "{seed}");
+    }
+}
+
+/// No bit of a box is small, so nothing is joined in it.
+#[test]
+fn a_box_has_a_piece_for_each_square() {
+    let block = cuboid([1.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+    for (solid, size, count) in [(wall(), 0.25, 192), (wall(), 0.4, 80), (block, 0.25, 64)] {
+        for seed in 0..6 {
+            assert_eq!(
+                broken(&solid, size, seed).pieces.len(),
+                count,
+                "{size} {seed}"
+            );
+        }
+    }
+}
+
 #[test]
 fn two_neighbours_have_the_same_points_along_their_contact() {
     for (what, solid, size) in each() {
@@ -342,6 +465,53 @@ fn the_same_number_breaks_the_same_way() {
     assert!(one != bytes(&broken(&wall, 0.4, 2)));
 }
 
+/// A game notes the numbers of the pieces, with what they are made from: that one has to change when they do.
+#[test]
+fn other_pieces_have_another_number() {
+    let mut hash = Sha256::new();
+    for (_, solid, size) in each() {
+        hash.update(solid.broken_from(size, 1));
+        let broken = broken(&solid, size, 1);
+        for piece in &broken.pieces {
+            for triangle in triangles(&seen(&piece.shape)) {
+                for number in triangle.map(name).as_flattened() {
+                    hash.update(number.to_le_bytes());
+                }
+            }
+        }
+        for contact in &broken.contacts {
+            hash.update(contact.pieces.map(u32::to_le_bytes).as_flattened());
+        }
+    }
+    let now: String = hash
+        .finalize()
+        .iter()
+        .map(|it| format!("{it:02x}"))
+        .collect();
+    assert_eq!(
+        now, "b8b0c5b444978fbdc52a40700827683a4441699fd8b134f61259481e97006e6b",
+        "the pieces are others: WAY goes up in solids/broken/mod.rs, then this number is written"
+    );
+}
+
+/// A width that is written, and the same one that is added up: they are one to the micrometre, and a side is
+/// cut in one square more.
+#[test]
+fn a_last_bit_that_breaks_otherwise_changes_the_number() {
+    let of_width = |width: f64| {
+        let size = [width, 1.0, 0.2];
+        cuboid(size, 0.0, Detail::Fine, &mut Budget::default()).unwrap()
+    };
+    let (written, added) = (of_width(0.15), of_width(0.05 + 2.0 * 0.05));
+    assert!(seen(&written) == seen(&added));
+    let count = |solid: &Solid| broken(solid, 0.1, 1).pieces.len();
+    assert_ne!(count(&written), count(&added));
+    assert_ne!(written.broken_from(0.1, 1), added.broken_from(0.1, 1));
+    // Turned over twice in a mirror, nothing changes: no zero has a sign.
+    let back = written.mirrored(Axis::X).mirrored(Axis::X);
+    assert_eq!(back.broken_from(0.1, 1), written.broken_from(0.1, 1));
+}
+
 #[test]
 fn an_envelope_holds_its_piece() {
     for (what, solid, size) in each() {
@@ -367,6 +537,27 @@ fn an_envelope_holds_its_piece() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_piece_is_outlined_where_its_faces_meet() {
+    let slab = cuboid([2.0, 1.5, 0.2], 0.0, Detail::Fine, &mut Budget::default());
+    // One piece in its depth.
+    for piece in &broken(&slab.unwrap(), 0.5, 1).pieces {
+        let lines = piece.outline(INSIDE);
+        // The sides that are inside of a flat face are left out.
+        let all = piece.shape.triangle_count() * 3 / 2;
+        assert!((6..all).contains(&lines.len()), "{} of {all}", lines.len());
+        // The lines go all around: none ends alone.
+        let mut ends: HashMap<Place, usize> = HashMap::new();
+        for end in lines.iter().flatten() {
+            *ends.entry(name(*end)).or_default() += 1;
+        }
+        assert!(ends.values().all(|count| *count >= 2), "{ends:?}");
+        assert!(piece.envelope_outline().len() >= 6);
+        let size = piece.size();
+        assert!((size.z - 0.2).abs() < 1e-3 && size.x < 2.0, "{size}");
     }
 }
 
@@ -523,5 +714,83 @@ fn the_outside_keeps_its_picture_and_its_light() {
             "{what}: {count} of {}",
             before.len()
         );
+    }
+}
+
+#[test]
+fn an_outline_of_too_many_points_is_refused_before_it_is_filled() {
+    // Two long sides of 6,000 points, one in two of them moved by a micrometre: none is on a line to what a
+    // shape is broken by, and the ends are made whatever their number, as they are seen from their middle.
+    let side = |z: f64| (0..6_000).map(move |at| (f64::from(at) / 1_000.0, z, f64::from(at % 2)));
+    let near = side(0.0).map(|(x, z, off)| [x, 0.0, z - off * 1e-6]);
+    let far = side(1.0).map(|(x, z, off)| [x, 0.0, z + off * 1e-6]);
+    let mut far: Vec<[f64; 3]> = far.collect();
+    far.reverse();
+    let outline: Vec<[f64; 3]> = near.chain(far).collect();
+    let budget = &mut Budget::default();
+    let shape = extruded(&outline, &[], 0.5, 0.0, Detail::Fine, budget).unwrap();
+    let refusal = shape.broken(10.0, 1, INSIDE, &mut Budget::default());
+    let refusal = refusal.unwrap_err();
+    assert!(refusal.what.contains("10,000 points at most"), "{refusal}");
+    assert!(!refusal.over_budget);
+}
+
+#[test]
+fn what_no_other_chance_mends_is_not_tried_again() {
+    // A ball in one piece: its envelope has all its corners, whatever the points.
+    let line: Vec<[f64; 3]> = (0..=24)
+        .map(|step| (f64::from(step) * 7.5 - 90.0).to_radians())
+        .map(|angle| [angle.cos().max(0.0), angle.sin(), 0.0])
+        .collect();
+    let ball = turned(&line, Some(48.0), Detail::Fine, &mut Budget::default()).unwrap();
+    let mut budget = Budget::default();
+    let refusal = ball.broken(3.0, 1, INSIDE, &mut budget).unwrap_err();
+    assert!(refusal.what.contains("corners"), "{refusal}");
+    // One trial takes some five times its triangles, and there would be eight.
+    let took = Budget::default().triangles - budget.triangles;
+    assert!(took < 10 * ball.triangle_count() as u64, "{took}");
+}
+
+#[test]
+fn a_breaking_that_is_stopped_ends_soon() {
+    // 1,728 cells: near the most.
+    let block = cuboid([12.0; 3], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+    // The longest that nothing asks whether it goes on.
+    let longest = || {
+        let (last, longest) = (Cell::new(Instant::now()), Cell::new(Duration::ZERO));
+        let look = || {
+            let now = Instant::now();
+            longest.set(longest.get().max(now - last.replace(now)));
+            true
+        };
+        let whole = block.broken_while(1.0, 1, INSIDE, &mut Budget::default(), &look);
+        assert!(whole.is_ok());
+        look();
+        longest.get()
+    };
+    // The best of three: a machine that does something else is not what is looked at.
+    let least = (0..3).map(|_| longest()).min().unwrap();
+    assert!(least < Duration::from_millis(100), "{least:?}");
+}
+
+#[test]
+fn a_breaking_that_is_stopped_gives_nothing() {
+    for (what, solid, size) in each() {
+        let asked = Cell::new(0_usize);
+        let stopped_after = |most: usize| {
+            asked.set(0);
+            solid.broken_while(size, 1, INSIDE, &mut Budget::default(), &|| {
+                asked.set(asked.get() + 1);
+                asked.get() <= most
+            })
+        };
+        assert!(stopped_after(usize::MAX).is_ok(), "{what}");
+        let last = asked.get() - 1;
+        // At once, all along, and at the last piece.
+        for tenth in 0..=10 {
+            let refusal = stopped_after(last * tenth / 10).unwrap_err();
+            assert_eq!(refusal.what, "it was stopped", "{what}, {tenth}");
+            assert!(!refusal.over_budget);
+        }
     }
 }

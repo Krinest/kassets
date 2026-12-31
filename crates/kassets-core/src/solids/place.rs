@@ -95,6 +95,26 @@ impl Place {
         Ok(Self { turn, at }.without_noise())
     }
 
+    /// The place of what takes the place of a thing that is here. The thing was made at `from`: what
+    /// was done with it since is done to the other, which is made at `by`. None when the first was made
+    /// flat, as nothing then tells what was done with it.
+    pub fn instead(&self, from: &Self, by: &Self) -> Option<Self> {
+        // To the last bit: nearly every model leaves its root where it is.
+        if from == by {
+            return Some(*self);
+        }
+        if from.turn.determinant() == 0.0 {
+            return None;
+        }
+        let turn = self.turn * from.turn.inverse();
+        let since = Self {
+            turn,
+            at: self.at - turn * from.at,
+        };
+        let place = by.inside(&since).without_noise();
+        (place.turn.is_finite() && place.at.is_finite()).then_some(place)
+    }
+
     pub fn at(&self) -> [f64; 3] {
         self.at.to_array()
     }
@@ -111,6 +131,12 @@ impl Place {
             turn: DMat3::from_cols_array(&self.turn.to_cols_array().map(exact)),
             at: DVec3::from_array(self.at.to_array().map(exact)),
         }
+    }
+
+    /// Its numbers, all of them, to tell it from another one to the last bit.
+    pub(super) fn numbers(&self) -> impl Iterator<Item = f64> + use<> {
+        let turn = self.turn.to_cols_array().into_iter();
+        turn.chain(self.at.to_array())
     }
 
     pub fn is_mirrored(&self) -> bool {
@@ -139,6 +165,16 @@ impl Place {
     /// As [`Part::local`](crate::model::Part::local) holds it.
     pub fn matrix(&self) -> Mat4 {
         glam::DMat4::from_mat3_translation(self.turn, self.at).as_mat4()
+    }
+
+    /// All its numbers, to the last bit.
+    pub(super) fn bits(&self) -> [u64; 12] {
+        let mut bits = [0; 12];
+        let numbers = self.turn.to_cols_array().into_iter();
+        for (bits, number) in bits.iter_mut().zip(numbers.chain(self.at.to_array())) {
+            *bits = number.to_bits();
+        }
+        bits
     }
 
     pub(super) fn point(&self, point: DVec3) -> DVec3 {
@@ -197,5 +233,26 @@ mod tests {
         assert_eq!(place.matrix().w_axis, Vec4::new(1.0, 2.0, 3.0, 1.0));
         matrix.x_axis.w = 1e-3;
         assert!(Place::of_matrix(matrix).is_none());
+    }
+
+    #[test]
+    fn what_takes_a_place_is_moved_and_mirrored_as_the_first_was() {
+        let raised = |y: f64| Place::HERE.moved([0.0, y, 0.0]).unwrap();
+        let done = |from: Place| {
+            let turned = from.turned(Axis::Y, 37.0).unwrap().mirrored(Axis::X);
+            turned.moved([4.1, 0.3, -2.7]).unwrap()
+        };
+        let (from, by) = (raised(0.1), raised(0.35));
+        // At the same place, nothing is counted again: no bit changes.
+        assert_eq!(done(from).instead(&from, &from), Some(done(from)));
+
+        let place = done(from).instead(&from, &by).unwrap();
+        assert!(place.is_mirrored());
+        let far = place.matrix().to_cols_array().into_iter();
+        let far = far.zip(done(by).matrix().to_cols_array());
+        assert!(far.clone().all(|(a, b)| (a - b).abs() < 1e-6), "{place:?}");
+
+        let flat = Place::of_matrix(Mat4::from_scale(Vec3::new(1.0, 0.0, 1.0))).unwrap();
+        assert_eq!(flat.instead(&flat, &by), None);
     }
 }

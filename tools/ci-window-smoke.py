@@ -15,7 +15,8 @@ pattern, in both themes. Copies the look of a part, keeps it under a name and pu
 part, by the keys, from the page of the textures and by the menus, in both themes. Puts layers over a part, names them, says where they are, carries one under
 the other and hides it, in both themes. Chooses the seat of a chair that is one mesh, takes some of it
 away with the brush, gives it a colour and corrects it, in both themes. Kills the window while something is tried on a model, finds
-it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
+it again, and closes its tab, in both themes. Opens the menu of a tab, closes all of them at once, throws away
+what is tried there and takes that back. Keeps what is tried under a name, over it and as a new
 one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
 folder, wears them, renames, copies and deletes one, and finds them, in both themes. Gives what a part
 that is gone had to the one that has its place, and the variants of a model that is gone to the same one
@@ -26,7 +27,7 @@ model, in both themes. Reads a script that may not run, then looks at it beside 
 that it uses, at a line that is wrong, and in a narrow window, in both themes. Types in a script,
 kills the window and finds the text again, closes its tab, lets another tool write the file, keeps
 the text and saves it, in both themes. Keeps three shapes of a script as variants, sees them in
-their list, and closes its tab on a fourth, in both themes. Exports a script, keeps what is tried
+their list, and closes its tab on a fourth, in both themes. Draws the pieces of a wall away from each other and back, in both themes. Exports a script, keeps what is tried
 for it, takes that back, and looks at forty exports of one script, in both themes. Types what is
 wrong in a script, reads why, and goes to the line of another one, in both themes. Writes the
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
@@ -59,13 +60,13 @@ machine with a screen.
     tools/ci-window-smoke.py --list [<group, scene or share>...]
 
 Each scene starts from a home and folders of its own, so that any of them can be asked for. CI shares
-them out between its jobs, whatever their groups: the share `1-of-9` has the first one, the tenth, and
-so on. A group is what `try` runs together: a new scene goes in one of GROUPS, at the end of this file.
+them out between its jobs, whatever their groups, as tools/deal.sh does. A group is what `try` runs together: a new scene goes in one of GROUPS, at the end of this file.
 """
 
 import base64
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -100,6 +101,7 @@ FOOT = 47
 # list.
 KNOW = (WIDTH - PANEL + 100, TABS + LINE + HEAD + 18)
 KNOWN = 40
+DEAL = pathlib.Path(__file__).resolve().parent / "deal.sh"
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 # The same without its scripts, which come first in a list and ask before they run: `scripts` has them.
 MODELS = pathlib.Path(tempfile.mkdtemp()) / "assets"
@@ -111,6 +113,8 @@ foreground = "#171717"
 accent = "#1c1c1c"
 """
 TICKS = os.sysconf("SC_CLK_TCK")
+# As many lines of pixels as the caret of a field takes, or more.
+CARET = 24
 SCENES = []
 # What WAYLAND_DEBUG writes, and in it what is about the mouse and the keyboard.
 WIRE = re.compile(r"\[ *\d+\.\d+\]")
@@ -134,7 +138,7 @@ def until(what, seconds, ready):
         found = ready()
         if found:
             return found
-        time.sleep(0.2)
+        time.sleep(0.05)
     fail(f"{what}: not after {seconds} s")
 
 
@@ -142,6 +146,8 @@ class Mouse:
     """A mouse made with the protocol wlr-virtual-pointer, spoken as it is on the wire."""
 
     MANAGER = "zwlr_virtual_pointer_manager_v1"
+    # When one of them last did something: a window that was at rest may not be any more.
+    moved = 0.0
 
     def __init__(self, path):
         self.socket = socket.socket(socket.AF_UNIX)
@@ -169,6 +175,7 @@ class Mouse:
         self.send(manager, 0, struct.pack("=II", 0, self.pointer))
 
     def send(self, target, request, body):
+        Mouse.moved = time.monotonic()
         header = struct.pack("=II", target, (8 + len(body)) << 16 | request)
         self.socket.sendall(header + body)
 
@@ -476,6 +483,59 @@ def kept_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def several_tabs_ask_once(binary, folder, home, environment, mouse):
+    """The menu of a tab by a right click, then the question of all the tabs, which Escape leaves."""
+    opened = models_with_parts(home)
+    with Kassets(binary, folder, environment, opened) as window:
+        before = with_a_trial_in_its_tab(window, mouse, home, "closing")
+        mouse.move(90, TABS // 2)
+        mouse.right()
+        time.sleep(1)
+        window.glance("closing-menu")
+        # It has the keyboard: the tab under it is not closed by this.
+        window.key("Escape")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        if difference(before, window.shot("closing-menu-away"), 0) > 0.02:
+            fail("the right button did something else than to open a menu")
+        window.closes_all()
+        asked = window.shot("closing-question")
+        share = difference(before, asked, 0)
+        print(f"the question of all the tabs: {share:.1%} of the window changed")
+        if share < 0.1:
+            fail("nothing is asked")
+        window.key("Escape")
+        if difference(before, window.shot("closing-cancelled"), 0) > 0.02:
+            fail("the tab is not as it was once nothing is closed")
+        window.is_idle()
+
+
+@scene
+def several_tabs_come_back(binary, folder, home, environment, mouse):
+    """All the tabs are closed, what is tried is thrown away, and one key brings back both."""
+    opened = models_with_parts(home)
+    trials = pathlib.Path(home, "kassets/trials")
+    with light(home), Kassets(binary, folder, environment, opened) as window:
+        before = with_a_trial_in_its_tab(window, mouse, home, "closed")
+        window.closes_all()
+        time.sleep(3)
+        window.glance("closed-question-light")
+        # After Cancel comes what throws the trials away.
+        steps = ["-k", "Tab", "-s", "200"] * 2
+        command = ["wtype", "-s", "500", *steps, "-k", "Return", "-s", "500"]
+        subprocess.check_call(command, env=environment)
+        time.sleep(1)
+        window.glance("closed-said-light")
+        until("the end of the trial", 20, lambda: not list(trials.glob("*.toml")))
+        window.key("z", "ctrl")
+        until("the trial again", 20, lambda: list(trials.glob("*.toml")))
+        share = difference(before, window.model("closed-undone-light"), 0)
+        print(f"once the tabs are back: {share:.1%} of the window changed")
+        if share > 0.02:
+            fail("the tab did not come back as it was")
+        window.is_idle()
+
+
+@scene
 def variants_dark(binary, folder, home, environment, mouse):
     variants(binary, folder, home, environment, mouse)
 
@@ -612,6 +672,17 @@ def movements_dark(binary, folder, home, environment, mouse):
 def movements_light(binary, folder, home, environment, mouse):
     with light(home):
         movements(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def pieces_dark(binary, folder, home, environment, mouse):
+    pieces(binary, folder, home, environment, mouse)
+
+
+@scene
+def pieces_light(binary, folder, home, environment, mouse):
+    with light(home):
+        pieces(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1392,19 +1463,18 @@ def parts(binary, folder, home, environment, mouse, theme=""):
             click(mouse, WIDTH // 2, 420)
             window.shot(f"{name}-holder{theme}")
             window.is_idle()
-            # One keyboard for all: a window whose keyboard goes away leaves the field.
-            typed = ["wtype", "-s", "3000", words, "-s", "9000", "-k", "Down", "-s", "12000"]
-            typed += ["zz", "-s", "9000"]
-            keyboard = subprocess.Popen(typed, env=environment)
-            time.sleep(1)
+
+            def typed(*keys):
+                subprocess.check_call(["wtype", "-s", "500", *keys, "-s", "500"], env=environment)
+
+            # The arrow of the mouse is another picture too: only what is typed counts.
             click(mouse, WIDTH - PANEL + 200, TABS + LINE + HEAD // 2)
-            time.sleep(8)
-            window.glance(f"{name}-search{theme}")
-            time.sleep(10)
-            window.glance(f"{name}-hidden{theme}")
-            time.sleep(10)
-            window.glance(f"{name}-nothing{theme}")
-            keyboard.wait()
+            window.is_drawn()
+            window.comes(f"{name}-search{theme}", lambda: typed(words))
+            typed("-k", "Down")
+            window.shot(f"{name}-hidden{theme}")
+            typed("zz")
+            window.shot(f"{name}-nothing{theme}")
             click(mouse, WIDTH - TURNS, TABS + LINE // 2)
             mouse.move(WIDTH - 1, HEIGHT - 1)
             # A key is lost while a picture is still drawn.
@@ -1540,6 +1610,25 @@ def history(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def with_a_trial_in_its_tab(window, mouse, home, name):
+    """Tries the metal of a part of the chair, which gives it a tab, and shows that tab."""
+    window.model(f"{name}-first")
+    click(mouse, COLUMN - 150, 182)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    window.model(f"{name}-chair")
+    window.key("p")
+    window.shot(f"{name}-panel")
+    click(mouse, (COLUMN + WIDTH - PANEL) // 2, 440)
+    window.shot(f"{name}-part")
+    click(mouse, WIDTH - PANEL + 160, HEIGHT - BAR - FOOT - 27)
+    trials = pathlib.Path(home, "kassets/trials")
+    until("the trial on the disk", 20, lambda: list(trials.glob("*.toml")))
+    # On its name, after the tab of the library.
+    click(mouse, 90, TABS // 2)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    return window.model(f"{name}-tab")
+
+
 def kept(binary, folder, home, environment, mouse, theme=""):
     """Tries the metal of a part, kills the window, finds it again, then closes its tab."""
     opened = models_with_parts(home)
@@ -1596,14 +1685,13 @@ def kept(binary, folder, home, environment, mouse, theme=""):
         window.leaves()
         time.sleep(1)
         window.glance(f"kept-left-said{theme}")
-        # The message goes after eight seconds.
-        time.sleep(10)
-        left = window.shot(f"kept-left{theme}")
-        # The library as it was before the tab: neither the question nor the tab is there.
-        share = difference(again, left, COLUMN + 1)
-        print(f"once the tab is closed: {share:.1%} of the picture changed")
-        if share > 0.02:
-            fail("the question or the tab is still there")
+        # The library as it was before the tab, once the message is gone too, after eight seconds: neither
+        # the question nor the tab is there.
+        until(
+            "the library without the question nor the tab",
+            60,
+            lambda: difference(again, window.shot(f"kept-left{theme}"), COLUMN + 1) <= 0.02,
+        )
         if not list(trials.glob("*.toml")):
             fail("the trial went away with its tab")
 
@@ -1646,10 +1734,9 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         if (opened / "kassets").exists():
             fail("something is in the project before it was asked for")
 
-        keyboard = window.names(["ctrl"], "Blue seat", "-s", "6000", "-k", "Return", "-s", "500")
-        time.sleep(4)
-        window.glance(f"variant-naming{theme}")
-        keyboard.wait()
+        names = lambda: window.names(["ctrl"], "Blue seat", "-s", "500").wait()
+        window.comes(f"variant-naming{theme}", names)
+        window.key("Return")
         until_kept(1)
         time.sleep(1)
         window.glance(f"variant-kept{theme}")
@@ -1667,9 +1754,8 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         worn = window.shot(f"variant-second{theme}")
 
         click(mouse, pill, over)
-        # The small pictures are made meanwhile, one after the other.
-        time.sleep(20)
-        window.glance(f"variant-list{theme}")
+        # The small pictures are made meanwhile, one after the other, and the processor draws them.
+        window.shot(f"variant-list{theme}")
         drawn_by("the variant pointed at", lambda: mouse.move(pill - 100, rows[1]))
         time.sleep(2)
         window.glance(f"variant-pointed{theme}")
@@ -1699,10 +1785,11 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         time.sleep(3)
         window.glance(f"variant-1100-list{theme}")
         window.key("Escape")
-        keyboard = window.names(["ctrl", "shift"], "blue seat", "-s", "6000", "-k", "Escape", "-s", "500")
-        time.sleep(4)
-        window.glance(f"variant-1100-replace{theme}")
-        keyboard.wait()
+        # The list that is left may still be there.
+        window.is_drawn()
+        names = lambda: window.names(["ctrl", "shift"], "blue seat", "-s", "500").wait()
+        window.comes(f"variant-1100-replace{theme}", names)
+        window.key("Escape")
         screen(environment, WIDTH, HEIGHT, 1)
         window.shot(f"variant-wide{theme}")
 
@@ -1717,8 +1804,7 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"closing-tried{theme}")
         window.key("w", "ctrl")
         # The pictures are made one after the other.
-        time.sleep(10)
-        window.glance(f"closing-question{theme}")
+        window.shot(f"closing-question{theme}")
         screen(environment, 1100, 700, 1)
         time.sleep(3)
         window.glance(f"closing-question-1100{theme}")
@@ -1783,10 +1869,7 @@ def both_sides(binary, folder, home, environment, mouse, theme=""):
         window.leave_line(mouse)
         tried = window.shot(f"both-tried{theme}")
         another_paints(file, "#a03030")
-        time.sleep(3)
-        asked = window.shot(f"both-asked{theme}")
-        if difference(tried, asked, 0) == 0:
-            fail("nothing is asked")
+        window.changed(f"both-asked{theme}", tried, 0)
         window.is_idle()
         screen(environment, 1100, 700, 1)
         window.shot(f"both-asked-1100{theme}")
@@ -1834,10 +1917,8 @@ def library_of_variants(binary, folder, home, environment, mouse, theme=""):
         click(mouse, 80, entry)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         # Their pictures are made one after the other.
-        time.sleep(15)
         window.shot(f"library-variants{theme}")
         click(mouse, CATEGORIES + 100, rows[0])
-        time.sleep(5)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         blue = window.shot(f"library-variant-worn{theme}")
         window.key("Down")
@@ -1864,7 +1945,6 @@ def library_of_variants(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
         window.key("g")
-        time.sleep(8)
         window.shot(f"library-variants-grid{theme}")
         click(mouse, 80, entry - 28)
         mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -1912,7 +1992,7 @@ def given(binary, folder, home, environment, mouse, theme=""):
         window.model(f"given-first{theme}")
         click(mouse, 80, entry)
         mouse.move(WIDTH - 1, HEIGHT - 1)
-        time.sleep(10)
+        window.is_drawn()
         click(mouse, CATEGORIES + 100, row)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot(f"given-worn{theme}")
@@ -2081,8 +2161,7 @@ def textures(binary, folder, home, environment, mouse, theme=""):
         before = window.shot(f"texture-line{theme}")
         window.key("t")
         # The small pictures are made meanwhile.
-        time.sleep(8)
-        window.glance(f"texture-page{theme}")
+        window.shot(f"texture-page{theme}")
         drawn_by("the texture under the pointer", lambda: mouse.move(middle, tile))
         time.sleep(3)
         window.glance(f"texture-pointed{theme}")
@@ -2555,11 +2634,9 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         mouse.move(line + 85, width)
         until("the shape under the hand", 60, lambda: len(window.drawn()) > drawn)
         print(f"a setting that is dragged: {time.monotonic() - start:.1f} s to the next picture")
-        time.sleep(2)
         window.shot(f"settings-held{theme}")
         mouse.left(0)
         mouse.move(WIDTH - 1, HEIGHT - 1)
-        time.sleep(2)
         wide = window.shot(f"settings-changed{theme}")
         window.is_idle()
         changed = difference(written, wide, 0)
@@ -2575,7 +2652,6 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         # The false mouse counts in shares of the screen.
         click(mouse, line + 15, arms * HEIGHT // high)
         mouse.move(WIDTH - 1, HEIGHT - 1)
-        time.sleep(3)
         window.shot(f"settings-grey{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         window.is_idle()
@@ -2730,7 +2806,6 @@ def movements(binary, folder, home, environment, mouse, theme=""):
         if changed < 0.005:
             fail("the gate does not move")
         # It stays on its last moment, and nothing moves then.
-        time.sleep(3)
         end = window.shot(f"movements-end{theme}")
         window.is_idle()
         if in_picture(on_its_way, end) < 0.005:
@@ -2760,12 +2835,118 @@ def movements(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+# A wall that is red inside, its coping, and a lamp that nothing breaks.
+BREAKABLE = """\
+local raw = ka.material('raw', { tint = '#a03c28', roughness = 1 })
+local plaster = ka.material('plaster', { tint = '#c2b8a6' })
+local slate = ka.material('slate', { tint = '#5b6168' })
+local iron = ka.material('iron', { tint = '#3b4046' })
+local concrete = ka.matter('concrete', { pieces = 0.35, inside = raw })
+return ka.model({ version = 1, make = function()
+    return ka.part('yard', {
+        ka.part('wall', { ka.box(2.4, 1.2, 0.2):move(0, 0.6, 0):paint(plaster) }, { matter = concrete }),
+        ka.part('coping', { ka.box(2.5, 0.1, 0.3):move(0, 1.25, 0):paint(slate) }, { matter = concrete }),
+        ka.part('lamp', { ka.box(0.08, 1.8, 0.08):move(1.6, 0.9, 0.3):paint(iron) }),
+    })
+end })
+"""
+
+
+def pieces(binary, folder, home, environment, mouse, theme=""):
+    """Draws the pieces of a wall apart by the slider of `Pieces`, tells them apart by their colours,
+    chooses one, brings them back together, and has the whole model again with the key."""
+    opened = pathlib.Path(home, "pieces")
+    opened.mkdir()
+    (opened / "yard.kasset").write_text(BREAKABLE)
+    (opened / "kassets.toml").write_text("[modules]\ndestruction = true\n")
+    before = {path.name: path.read_bytes() for path in opened.iterdir()}
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    # Under a list of four rows, without a setting: the title of `Pieces`, the line of `Apart`, then that
+    # of `Show`.
+    line = settings_top(HEIGHT, 4) + 17
+    left = WIDTH - PANEL + 84
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        window.key("Down")
+        rest = window.model(f"pieces-rest{theme}")
+        window.is_idle()
+
+        def seen(what, name, one, least):
+            """Once the picture is not that one any more."""
+
+            def there():
+                now = window.shot(f"{name}{theme}")
+                return now if in_picture(one, now) > least else None
+
+            now = until(what, 120, there)
+            print(f"{what}: {in_picture(one, now):.1%} of the picture changed")
+            window.is_idle()
+            return now
+
+        # The lines of the slider and of the colours are there once the pieces are, with their cracks.
+        window.key("b", "shift")
+        seen("the pieces", "pieces-cracks", rest, 0)
+        click(mouse, left + 45, line)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        apart = seen("the pieces apart", "pieces-apart", rest, 0.02)
+        if tab_row(rest) != tab_row(apart):
+            fail("what is looked at is tried: the tab has its dot")
+        click(mouse, left + 107, line + 34)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        colours = seen("the colours of the pieces", "pieces-colours", apart, 0.01)
+
+        # A click on one of them, which alone have a colour: it has its lines, and so do those that it touches.
+        click(mouse, *amid_a_colour(colours))
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        seen("a piece chosen", "pieces-chosen", colours, 0.002)
+        # The piece, then its part: the panel is of the whole model again.
+        window.key("Escape")
+        window.key("Escape")
+        window.is_idle()
+
+        # Side by side again: the colours and the cracks are still there. Then the model itself.
+        click(mouse, left + 2, line)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        together = seen("the pieces together", "pieces-together", apart, 0.02)
+        if in_picture(rest, together) == 0:
+            fail("nothing shows that the model breaks once its pieces are together")
+        window.key("b", "shift")
+        again = window.shot(f"pieces-again{theme}")
+        window.is_idle()
+        changed = in_picture(rest, again)
+        print(f"once they are let go of: {changed:.2%} of the picture is not as it was")
+        if changed > 0.01:
+            fail("the model is not whole once its pieces are let go of")
+        if {path.name: path.read_bytes() for path in opened.iterdir()} != before:
+            fail("something is written for what is looked at")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def in_picture(one, other):
     """The share of the pixels of the picture, between the list and the panel, that are not the same."""
     wide, pixels = one
     _, others = other
     places = [(y * wide + x) * 3 for y in range(TABS + LINE, HEIGHT - BAR, 5) for x in range(COLUMN + 1, WIDTH - PANEL, 5)]
     return sum(abs(pixels[at] - others[at]) > 8 for at in places) / len(places)
+
+
+def amid_a_colour(picture):
+    """A place of the picture with the same colour all around, which is no grey: the nearest to the middle."""
+    wide, pixels = picture
+    middle = ((COLUMN + WIDTH - PANEL) // 2, (TABS + LINE + HEIGHT - BAR) // 2)
+
+    def is_coloured(x, y):
+        for near_y in range(y - 12, y + 13, 6):
+            for near_x in range(x - 12, x + 13, 6):
+                at = (near_y * wide + near_x) * 3
+                if max(pixels[at : at + 3]) - min(pixels[at : at + 3]) < 24:
+                    return False
+        return True
+
+    across = range(COLUMN + 20, WIDTH - PANEL - 20, 6)
+    down = range(TABS + LINE + 20, HEIGHT - BAR - 20, 6)
+    places = sorted(((x, y) for y in down for x in across), key=lambda at: math.dist(at, middle))
+    found = next((at for at in places if is_coloured(*at)), None)
+    return found or fail("no piece has a colour in the picture")
 
 
 def settings_top(height, rows):
@@ -2832,10 +3013,10 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
             """A click on a setting that is only in sight in the higher window. The false mouse counts in
             shares of the screen."""
             screen(environment, WIDTH, high, 1)
-            time.sleep(2)
+            window.is_drawn()
             drawn_by(what, lambda: click(mouse, x, y * HEIGHT // high))
             screen(environment, WIDTH, HEIGHT, 1)
-            time.sleep(2)
+            window.is_drawn()
 
         def keep(held, name, count):
             window.names(held, name, "-s", "500", "-k", "Return", "-s", "500").wait()
@@ -2872,8 +3053,7 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
 
         click(mouse, pill, over)
         # The small pictures are made meanwhile, each from a run of its own.
-        time.sleep(30)
-        window.glance(f"shape-list{theme}")
+        window.shot(f"shape-list{theme}")
         drawn_by("the one pointed at", lambda: mouse.move(pill - 100, rows[2]))
         time.sleep(2)
         window.glance(f"shape-pointed{theme}")
@@ -2931,11 +3111,8 @@ def compared(binary, folder, home, environment, mouse, theme=""):
         window.model(f"compare-first{theme}")
         window.key("Down")
         alone = window.model(f"compare-alone{theme}")
-        listed = ["wtype", "-s", "500", "-k", "x", "-s", "4000", "-k", "Escape", "-s", "500"]
-        keyboard = subprocess.Popen(listed, env=environment)
-        time.sleep(3)
-        window.glance(f"compare-list{theme}")
-        keyboard.wait()
+        window.comes(f"compare-list{theme}", lambda: window.key("x"))
+        window.key("Escape")
         drawn_by("the bookcase", lambda: chosen_by("End"))
         beside = window.shot(f"compare-beside{theme}")
         window.is_idle()
@@ -2990,10 +3167,10 @@ def compared(binary, folder, home, environment, mouse, theme=""):
         high = 1200
         arms = settings_top(high, 1000) + 3 * 26 + 5 * 31 + 15
         screen(environment, WIDTH, high, 1)
-        time.sleep(2)
+        window.is_drawn()
         drawn_by("a chair without arms", lambda: click(mouse, WIDTH - PANEL + 115, arms * HEIGHT // high))
         screen(environment, WIDTH, HEIGHT, 1)
-        time.sleep(2)
+        window.is_drawn()
         mouse.move(WIDTH // 2, 120)
         window.names(["ctrl"], "Without arms", "-s", "500", "-k", "Return", "-s", "500").wait()
         # The message is over the panel, for four seconds.
@@ -3067,14 +3244,14 @@ def references(binary, folder, home, environment, mouse, theme=""):
         if difference(laid, moved, 0) < 0.02:
             fail("the key does not move the picture")
 
-        words = ["wtype", "-s", "3000", "Shop window", "-s", "4000", "-k", "Return", "-s", "1500"]
-        keyboard = subprocess.Popen(words, env=environment)
-        time.sleep(1.5)
-        click(mouse, keep, row)
-        mouse.move(WIDTH - 1, HEIGHT - 1)
-        time.sleep(3.5)
-        window.glance(f"reference-name{theme}")
-        keyboard.wait()
+        def names():
+            click(mouse, keep, row)
+            mouse.move(WIDTH - 1, HEIGHT - 1)
+            words = ["wtype", "-s", "1500", "Shop window", "-s", "500"]
+            subprocess.check_call(words, env=environment)
+
+        window.comes(f"reference-name{theme}", names)
+        window.key("Return")
         # The message is over the end of the line, for eight seconds.
         time.sleep(10)
         kept = window.shot(f"reference-kept{theme}")
@@ -3087,11 +3264,9 @@ def references(binary, folder, home, environment, mouse, theme=""):
 
         # The model is turned: the reference is as it was, and its camera is in the list.
         window.key("4")
-        words = ["wtype", "-s", "500", "-M", "shift", "-k", "r", "-m", "shift", "-s", "5000"]
-        keyboard = subprocess.Popen([*words, "-k", "Return", "-s", "500"], env=environment)
-        time.sleep(4)
-        window.glance(f"reference-list{theme}")
-        keyboard.wait()
+        window.is_drawn()
+        window.comes(f"reference-list{theme}", lambda: window.key("r", "shift"))
+        window.key("Return")
         back = window.shot(f"reference-back{theme}")
         changed = difference(kept, back, 0)
         if changed > 0.01:
@@ -3406,26 +3581,23 @@ def eyes(binary, folder, home, environment, mouse, theme=""):
     with Kassets(binary, folder, environment, opened) as window:
 
         def typed(*words):
-            """In one go: a list and a field are done with once the keyboard is gone."""
-            return subprocess.Popen(["wtype", "-s", "500", *words], env=environment)
+            subprocess.check_call(["wtype", "-s", "500", *words, "-s", "500"], env=environment)
 
-        def named(name, glance):
-            """What is typed once `Keep` is clicked."""
-            keyboard = typed("-s", "2000", name, "-s", "4000", "-k", "Return", "-s", "1500")
-            time.sleep(1.5)
-            click(mouse, keep, row)
-            mouse.move(WIDTH - 1, HEIGHT - 1)
-            time.sleep(3)
-            window.glance(glance)
-            keyboard.wait()
+        def named(name, glance, count):
+            """What is typed once `Keep` is clicked, for the project to have so many views."""
 
-        def listed(glance, *then):
-            """The list, then what is done in it."""
-            keys = ["-M", "shift", "-k", "e", "-m", "shift", "-s", "4000"]
-            keyboard = typed(*keys, *then)
-            time.sleep(3)
-            window.glance(glance)
-            return keyboard
+            def names():
+                click(mouse, keep, row)
+                mouse.move(WIDTH - 1, HEIGHT - 1)
+                typed("-s", "1000", name)
+
+            window.comes(glance, names)
+            window.key("Return")
+            until(f"{count} views", 20, lambda: len(files()) == count)
+
+        def listed(glance):
+            window.is_drawn()
+            window.comes(glance, lambda: window.key("e", "shift"))
 
         window.model(f"eyes-first{theme}")
         window.key("e")
@@ -3434,7 +3606,7 @@ def eyes(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
         if files():
             fail("a view is kept before it is asked for")
-        named("Across the table", f"eyes-name{theme}")
+        named("Across the table", f"eyes-name{theme}", 1)
         # The message is over the bar, for four seconds.
         time.sleep(6)
         window.shot(f"eyes-kept{theme}")
@@ -3443,15 +3615,21 @@ def eyes(binary, folder, home, environment, mouse, theme=""):
             fail(f"the view is not kept: {files()}")
         # The side with the longest name: the line of the list has room for it.
         window.key("1")
-        named("From the counter", f"eyes-name-again{theme}")
-        if len(files()) != 2:
-            fail(f"the second view is not kept: {files()}")
+        window.is_drawn()
+        named("From the counter", f"eyes-name-again{theme}", 2)
+        # Its message too: one that goes would be taken for the list that comes.
+        time.sleep(6)
 
         # Another model, from the view of the first one.
         window.key("Down")
-        window.shot(f"eyes-other{theme}")
-        listed(f"eyes-list{theme}", "-k", "Home", "-k", "Down", "-k", "Return", "-s", "500").wait()
-        window.shot(f"eyes-worn{theme}")
+        other = window.shot(f"eyes-other{theme}")
+        listed(f"eyes-list{theme}")
+        typed("-k", "Home", "-k", "Down", "-k", "Return")
+        worn = window.shot(f"eyes-worn{theme}")
+        changed = difference(other, worn, COLUMN + 1)
+        print(f"the view of the other model: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the view that is chosen in the list is not taken")
         # The name has no room, then the numbers have none.
         for wide in [1100, 900]:
             screen(environment, wide, 700, 1)
@@ -3459,18 +3637,19 @@ def eyes(binary, folder, home, environment, mouse, theme=""):
         screen(environment, WIDTH, HEIGHT, 1)
         window.shot(f"eyes-1280{theme}")
 
-        ends = ["-k", "F2", "-s", "3000", "On a chair", "-k", "Return", "-s", "1500"]
-        keyboard = listed(f"eyes-list-worn{theme}", *ends)
-        time.sleep(3)
+        listed(f"eyes-list-worn{theme}")
+        window.key("F2")
+        time.sleep(1)
         window.glance(f"eyes-rename{theme}")
-        keyboard.wait()
-        if not any('name = "On a chair"' in text for text in files().values()):
-            fail(f"the view is not renamed: {files()}")
+        typed("On a chair", "-k", "Return")
+        is_renamed = lambda: any('name = "On a chair"' in text for text in files().values())
+        until("the new name of the view", 20, is_renamed)
         window.key("Escape")
-        listed(f"eyes-renamed{theme}", "-k", "Delete", "-s", "1500", "-k", "Escape", "-s", "500").wait()
+        listed(f"eyes-renamed{theme}")
+        window.key("Delete")
+        until("the end of the view", 20, lambda: len(files()) == 1)
+        window.key("Escape")
         window.shot(f"eyes-deleted{theme}")
-        if len(files()) != 1:
-            fail(f"the view is not deleted: {files()}")
         window.key("z", "ctrl")
         time.sleep(10)
         window.shot(f"eyes-back{theme}")
@@ -3519,12 +3698,11 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
         text = chair.read_text()
         lines = text.splitlines(keepends=True)
         save("".join([*lines[:9], "local wide = = 2\n", *lines[9:]]))
-        time.sleep(3)
-        stale = window.shot(f"script-stale{theme}")
+        stale = window.changed(f"script-stale{theme}", first, COLUMN + 1)
         window.is_idle()
         changed = difference(first, stale, COLUMN + 1)
         print(f"a script saved wrong: {changed:.1%} of the picture changed")
-        if not 0 < changed < 0.2:
+        if changed >= 0.2:
             fail("the last model does not stay under what is wrong")
         save(text)
         until(
@@ -3589,11 +3767,8 @@ def behind(binary, folder, home, environment, mouse, theme=""):
         beside = opened / ".stool.tmp"
         beside.write_text(wrong + "\n")
         beside.rename(stool)
-        time.sleep(3)
-        changed = difference(before, window.shot(f"behind{theme}"), COLUMN + 1)
-        print(f"updated under the window: {changed:.1%} of the picture changed")
-        if changed == 0:
-            fail("the window does not say that Kassets was updated")
+        # The window says that Kassets was updated.
+        window.changed(f"behind{theme}", before, COLUMN + 1)
 
 
 def exports(binary, folder, home, environment, mouse, theme=""):
@@ -3791,7 +3966,7 @@ def inscribed(binary, folder, home, environment, mouse, theme=""):
         window.key("p")
         window.shot(f"inscribed-written{theme}")
         screen(environment, WIDTH, high, 1)
-        time.sleep(2)
+        window.is_drawn()
         drawn_by("a wider chair", lambda: click(mouse, line + 50, width))
         drawn_by("a chair that leans", lambda: click(mouse, line + 60, lean))
         drawn_by("a chair without arms", lambda: click(mouse, line + 15, arms))
@@ -3826,7 +4001,7 @@ def inscribed(binary, folder, home, environment, mouse, theme=""):
         until("a variant", 20, lambda: len(list(opened.glob("kassets/variants/*.toml"))) == 1)
         time.sleep(8)
         screen(environment, WIDTH, high, 1)
-        time.sleep(2)
+        window.is_drawn()
         click(mouse, *menu)
         window.shot(f"inscribed-variant{theme}")
         window.key("Escape")
@@ -3949,13 +4124,14 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
     chair = opened / "seats/chair.kasset"
     # The two buttons at the head of what is over the window, from its right side.
     give_up, save = (WIDTH - 200, 66), (WIDTH - 118, 66)
-    # The button of a message.
-    act = (WIDTH - 300, HEIGHT - 48)
+    # The button of each message, in the middle of the top: under the line of the model, then at the very
+    # top, once something is over the window.
+    see, undo = (WIDTH // 2 + 140, 120), (WIDTH // 2 + 112, 36)
 
     with Kassets(binary, folder, environment, opened) as window:
         window.shot(f"lost-said{theme}")
         window.is_idle()
-        click(mouse, *act)
+        click(mouse, *see)
         window.shot(f"lost-seen{theme}")
         window.is_idle()
         # The keyboard is on the list.
@@ -3973,7 +4149,7 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"lost-given-up{theme}")
         if len(list(texts.glob("*.toml"))) != 1:
             fail("a text that is saved, or given up, is still kept")
-        click(mouse, *act)
+        click(mouse, *undo)
         time.sleep(1)
         window.glance(f"lost-back{theme}")
         if len(list(texts.glob("*.toml"))) != 2:
@@ -4369,15 +4545,9 @@ def made_of(binary, folder, home, environment, mouse, theme=""):
         # Its unique triangles go over a limit, and those that are drawn have none.
         said = opened / "kassets.toml"
         said.write_text("[limits]\nunique_triangles = 60\n")
-        time.sleep(3)
-        over = window.shot(f"made-of-over{theme}")
-        changed = difference(both, over, WIDTH - PANEL + 1)
-        print(f"the unique triangles over their limit: {changed:.2%} of the panel changed")
-        if changed < 0.003:
-            fail("nothing is said of the unique triangles over their limit")
+        over = window.changed(f"made-of-over{theme}", both, WIDTH - PANEL + 1, 0.003)
         said.unlink()
-        time.sleep(3)
-        window.shot(f"made-of-under{theme}")
+        window.changed(f"made-of-under{theme}", over, WIDTH - PANEL + 1, 0.003)
         screen(environment, WIDTH, HEIGHT, 1)
         whole = window.shot(f"made-of-low{theme}")
 
@@ -4510,7 +4680,7 @@ def objects(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH - 1, HEIGHT - 1)
         until("a model", 60, window.drawn)
         # The pictures of the list, and with them what the scripts place.
-        time.sleep(5)
+        window.is_drawn()
         # The first row, for the list to have the keyboard: there are two objects, and no title over them.
         click(mouse, CATEGORIES + 150, TABS + HEAD + 23)
         mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -4551,7 +4721,6 @@ def objects(binary, folder, home, environment, mouse, theme=""):
         click(mouse, 29, TABS // 2)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         screen(environment, 900, 420, 1)
-        time.sleep(1)
         window.shot(f"objects-narrow{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         window.is_idle()
@@ -4914,12 +5083,8 @@ def checks(binary, folder, home, environment, mouse, theme=""):
         # What is worst is one model with its reason. Then come the crates, over the limit and inside out.
         click(mouse, CATEGORIES + 150, top + 6 * line + line // 2)
         away()
-        time.sleep(3)
-        crates = window.shot(f"checks-finding{theme}")
-        changed = difference(over, crates, COLUMN + 1)
-        print(f"near the crates: {changed:.1%} of the picture changed")
-        if changed < 0.02:
-            fail("a finding does not lead to its part")
+        # The finding leads to its part.
+        window.changed(f"checks-finding{theme}", over, COLUMN + 1, 0.02)
         click(mouse, CATEGORIES + 150, top + 2 * line + line // 2)
         away()
         time.sleep(3)
@@ -4941,7 +5106,6 @@ def checks(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"checks-nothing{theme}")
         # The lowest and narrowest one that the list is made for.
         screen(environment, 900, 420, 1)
-        time.sleep(1)
         window.shot(f"checks-low{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         # The model is drawn again at that size first.
@@ -5004,12 +5168,7 @@ def engine(binary, folder, home, environment, mouse, theme=""):
         else:
             fail("no button asks for the yard")
         away()
-        time.sleep(3)
-        plan = window.shot(f"engine-plan{theme}")
-        changed = difference(nobody, plan, CATEGORIES + 1)
-        print(f"the plan: {changed:.1%} of the page changed")
-        if changed < 0.01:
-            fail("the page does not follow what is asked for")
+        window.changed(f"engine-plan{theme}", nobody, CATEGORIES + 1, 0.01)
         window.is_idle()
         if index.exists():
             fail("the build is written before it is asked for")
@@ -5024,7 +5183,6 @@ def engine(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"engine-written{theme}")
         # The narrowest one that the page of the mockup is drawn for.
         screen(environment, 1100, 700, 1)
-        time.sleep(1)
         window.shot(f"engine-small{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         window.shot(f"engine-wide{theme}")
@@ -5167,8 +5325,9 @@ def limits(binary, folder, home, environment, mouse, theme=""):
         click(mouse, WIDTH - PANEL + 70, TABS + LINE + HEAD // 2)
         away()
         saved = window.shot(f"limits-saved{theme}")
-        page_changed("the limit that is saved", none, saved, 0.003)
-        # The message is over that line, and goes away by itself.
+        # A number and its cross: the message is over the picture.
+        page_changed("the limit that is saved", none, saved, 0.001)
+        # It goes away by itself.
         time.sleep(10)
         # The lines of the limits are more than the page holds.
         mouse.move(WIDTH - 40, HEIGHT // 2)
@@ -5203,9 +5362,7 @@ def limits(binary, folder, home, environment, mouse, theme=""):
         asks(seats, 1)
         category = window.shot(f"limits-category{theme}")
         said.write_text("[limits]\ntriangles = -1\n")
-        time.sleep(3)
-        refused = window.shot(f"limits-refused{theme}")
-        page_changed("the file that is not understood", category, refused, 0.03)
+        window.changed(f"limits-refused{theme}", category, place, 0.03)
         said.write_text("[limits]\ntriangles = 1000\n")
         time.sleep(3)
         for name, wide, high in [("low", WIDTH, 520), ("narrow", 900, 700)]:
@@ -5493,6 +5650,8 @@ def screen(environment, width, height, scale):
     # In one word: swaymsg would take --custom for itself.
     ask(environment, f"output * mode --custom {width}x{height}@60Hz")
     ask(environment, f"output * scale {scale}")
+    # The window takes its new size, as after a move of the mouse.
+    Mouse.moved = time.monotonic()
 
 
 class Kassets:
@@ -5514,6 +5673,8 @@ class Kassets:
         self.environment = environment
         self.command = [binary, *arguments]
         self.is_killed = False
+        # When the window was last seen at rest, and its ticks then.
+        self.rested = None
 
     def __enter__(self):
         # As on a real machine, the keyboard stays. The one of `wtype` leaves after each key, and when
@@ -5604,6 +5765,7 @@ class Kassets:
 
     def is_idle(self):
         # What was just done may still have an image to draw. What moves for ever is there twice.
+        self.is_drawn()
         for _ in range(2):
             idle = self.used(5)
             print(f"nothing moves: {idle:.2%} of a processor")
@@ -5611,11 +5773,28 @@ class Kassets:
                 return
         fail("the processor works while nothing moves")
 
+    def is_still_at_rest(self):
+        """Whether nothing was done to the window since it was seen at rest, by the mouse, by its size or
+        by a key, which it would have drawn something for."""
+        if self.rested is None:
+            return False
+        at, ticks = self.rested
+        return at > Mouse.moved and self.ticks() - ticks < 0.02 * TICKS
+
     def key(self, name, held=None):
-        # The pauses let the window take the keyboard, which is only there for that key.
+        # The first pause lets the window be done with what came before, or it would lose the key: one that
+        # is known to be at rest has nothing to be done with. Its seat has a keyboard already: see `stays`.
+        # The second one lets it take the key before the keyboard goes.
+        before = "100" if self.is_still_at_rest() else "500"
+        self.rested = None
         press, release = (["-M", held], ["-m", held]) if held else ([], [])
-        words = ["wtype", "-s", "500", *press, "-k", name, *release, "-s", "500"]
+        words = ["wtype", "-s", before, *press, "-k", name, *release, "-s", "500"]
         subprocess.check_call(words, env=self.environment)
+
+    def closes_all(self):
+        """The keys of `Close all`."""
+        keys = ["-M", "ctrl", "-M", "shift", "-k", "w", "-m", "shift", "-m", "ctrl"]
+        subprocess.check_call(["wtype", "-s", "500", *keys, "-s", "500"], env=self.environment)
 
     def leaves(self):
         """In the question of a tab, what leaves all as it is: after what throws it away and Cancel."""
@@ -5644,12 +5823,26 @@ class Kassets:
         subprocess.check_call(command, env=self.environment)
 
     def glance(self, name):
-        """What the screen shows now: the caret of a field never lets the window be still."""
+        """What the screen shows now: the caret of a field only lets the window be still five seconds
+        after what is typed."""
         subprocess.check_call(["grim", self.folder / f"{name}.png"], env=self.environment)
 
     def is_drawn(self):
-        # The small pictures of the list are drawn by the processor.
-        until("the end of the drawing", 240, lambda: self.used(1) < 0.02)
+        # The small pictures of the list are drawn by the processor. Any second in a row will do: counted
+        # from the last thing that was drawn, it is over sooner than one that starts at a fixed time.
+        seen = []
+
+        def rests():
+            now = time.monotonic()
+            seen.append((now, self.ticks()))
+            # The last moment that is a second away, or more.
+            while len(seen) > 1 and seen[1][0] <= now - 1:
+                seen.pop(0)
+            start, before = seen[0]
+            return now - start >= 1 and seen[-1][1] - before < 0.02 * TICKS
+
+        until("the end of the drawing", 240, rests)
+        self.rested = seen[-1]
 
     def leave_line(self, mouse):
         """Takes the mouse from the line of a setting to the view, once the line is let go. A line that is
@@ -5665,13 +5858,44 @@ class Kassets:
 
     def now(self, name):
         """The same at once, while something moves."""
-        subprocess.check_call(["grim", self.folder / f"{name}.png"], env=self.environment)
+        self.glance(name)
+        return self.pixels()
+
+    def pixels(self):
+        """The same, which no file keeps."""
         raw = subprocess.check_output(["grim", "-t", "ppm", "-"], env=self.environment)
         kind, size, _, pixels = raw.split(b"\n", 3)
         assert kind == b"P6", kind
         wide, high = map(int, size.split())
         assert len(pixels) == wide * high * 3
         return wide, pixels
+
+    def changed(self, name, before, left, least=0):
+        """The same, once it is not as it was before: more than this share of what is at the right of a
+        column has changed. For what comes by itself a while later, and that the scene checks after."""
+
+        def other():
+            picture = self.shot(name)
+            return picture if difference(before, picture, left) > least else None
+
+        return until(f"{name}: what changes the picture", 60, other)
+
+    def comes(self, name, act):
+        """What an act on a window at rest opens, a list or what asks for a name, once it is there and stays
+        the same for a second. The caret of its field may blink meanwhile: [`shot`] would wait until it
+        does not any more. The picture before tells that something came."""
+        before = self.pixels()
+        act()
+        last = [time.monotonic(), self.pixels()]
+
+        def stays_there():
+            picture = self.pixels()
+            if rows_apart(last[1], picture) > CARET:
+                last[:] = time.monotonic(), picture
+            return time.monotonic() - last[0] >= 1 and rows_apart(before, picture) > CARET
+
+        until(f"{name}: what is opened", 60, stays_there)
+        self.glance(name)
 
     def model(self, name, scale=1):
         """The same, once a model is in the picture: it is far from the grey of the studio."""
@@ -5685,6 +5909,13 @@ class Kassets:
             return picture if share > 0.03 else None
 
         return until(f"the model of {name}", 60, there)
+
+
+def rows_apart(one, other):
+    """How many lines of pixels are not the same."""
+    (wide, pixels), (_, others) = one, other
+    lines = range(0, len(pixels), wide * 3)
+    return sum(pixels[at : at + wide * 3] != others[at : at + wide * 3] for at in lines)
 
 
 def reds(picture, left):
@@ -5735,6 +5966,8 @@ GROUPS = {
         broken,
         gone,
         kept_dark,
+        several_tabs_ask_once,
+        several_tabs_come_back,
         variants_dark,
         both_sides_dark,
         library_of_variants_dark,
@@ -5761,6 +5994,7 @@ GROUPS = {
         settings_dark,
         play_dark,
         movements_dark,
+        pieces_dark,
         shapes_dark,
         inscribed_dark,
         compared_dark,
@@ -5792,6 +6026,7 @@ GROUPS = {
         settings_light,
         play_light,
         movements_light,
+        pieces_light,
         shapes_light,
         inscribed_light,
         compared_light,
@@ -5856,13 +6091,11 @@ def asked(names):
         if grouped.count(play) != 1:
             fail(f"the scene {play.__name__} is in {grouped.count(play)} groups, not in one")
     known = {play.__name__: [play] for play in SCENES} | GROUPS
-    # The two themes of a scene take as long: by name, they are in two shares.
-    ordered = sorted(SCENES, key=lambda play: play.__name__)
+    every = "".join(f"{play.__name__}\n" for play in SCENES)
     for name in names:
-        share = SHARE.fullmatch(name)
-        if share:
-            at, count = map(int, share.groups())
-            known[name] = ordered[at - 1 :: count] if at <= count else []
+        if SHARE.fullmatch(name):
+            dealt = subprocess.check_output([DEAL, name], input=every, text=True).split()
+            known[name] = [play for play in SCENES if play.__name__ in dealt]
             if not known[name]:
                 fail(f"the share {name} has no scene")
         if name not in known:

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "parts/wall",
+  "name": "wall",
+  "source": {"script":"parts/wall","variant":null,"settings":{},"detail":"fine"},
+  "model": "models/parts.wall.fbx",
+  "pieces": {"file":"pieces/parts.wall.pieces","content":"7388d523f4cd27366f8f9020b2f48dd1c3e71001b3123b0d6ad6158c8fa74637"},
+  "nodes": [
+    {"id":"","parent":null,"name":"wall","label":null,"kind":"part","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
+    {"id":"body","parent":"","name":"body","label":null,"kind":"part","matter":"concrete","position":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1],"mesh":{"node":"wall/body","materials":["plaster"],"bounds":[-0.6,0,-0.1,1.4,1.5,0.1]}}
+  ],
+  "movements": []
+}

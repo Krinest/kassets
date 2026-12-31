@@ -27,12 +27,13 @@ use crate::check::{Bench, Call, each_of, number_of, text_of};
 use crate::error::{Said, ScriptErrorKind, place_in};
 use crate::files::Used;
 use crate::points;
+use crate::remembered::Key;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::shelf::Shelf;
 use crate::things::{
-    Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model, Moving,
-    Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff, Substance, Valued, held,
-    no_setting,
+    Calling, Carried, Content, DETAIL, Held, Home, Image, Look, LookSaid, METHODS, Making, Model,
+    Moving, Occurrence, Paint, Part, Placed, Set, Settings, Shape, Sign, Stuff, Substance, Valued,
+    held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -157,6 +158,8 @@ fn give<T: mlua::UserData + 'static>(lua: &Lua, value: T) -> Answer {
 
 // The shapes.
 
+/// `make` reads what `call` was given, the detail, and nothing else: a shape that another run made from the
+/// same is taken as it is.
 fn shape(
     lua: &Lua,
     desk: &Desk,
@@ -166,7 +169,15 @@ fn shape(
         Detail,
     ) -> std::result::Result<solids::Solid, solids::Refusal>,
 ) -> Answer {
-    let solid = desk.bench.shape(|budget, detail| Ok(make(budget, detail)?));
+    let solid = desk.bench.shape(|budget, detail| {
+        let remembered = desk.bench.remembered.as_ref();
+        let known = remembered.and_then(|it| Some((it, Key::of(call, detail)?)));
+        let solid = match known {
+            Some((remembered, key)) => remembered.shape(key, budget, |budget| make(budget, detail)),
+            None => make(budget, detail),
+        };
+        Ok(solid?)
+    });
     let solid = solid.map_err(|said| call.failed(said))?;
     let calls = desk.bench.calls(lua)?;
     let paint = None;
@@ -232,17 +243,15 @@ pub fn skin(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         _ => Open::None,
     };
     let flip = call.value("flip").as_boolean();
-    let is_sure = Cell::new(true);
     let made = shape(lua, desk, &call, |budget, _| {
         let rings = call.rings("rings");
-        let made = match flip {
+        match flip {
             None => solids::skin(rings, open, budget),
             Some(flip) => solids::flipped_skin(rings, open, flip, budget),
-        };
-        is_sure.set(made.as_ref().is_ok_and(solids::Solid::is_side_sure));
-        made
+        }
     })?;
-    if !is_sure.get() {
+    // Asked of the shape, and not as it is made: one that is remembered says it too.
+    if held::<Shape>(&made).is_some_and(|it| !it.solid.is_side_sure()) {
         let kind = FindingKind::SideNotSure;
         desk.bench.warn(kind, Said {
             at: place_in(lua),
@@ -807,11 +816,12 @@ pub fn onto(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
     let (_, own) = point_in(desk, &part, call.text("name").unwrap_or_default())?;
     let failed = |refusal: solids::Refusal| call.failed(refusal.into());
-    let mut on = faced(&point.place, &point.name)?;
+    let mut degrees = call.number("turn");
     if call.value("facing").as_boolean() == Some(true) {
-        let half = Place::HERE.turned(Axis::Y, 180.0).map_err(failed)?;
-        on = half.inside(&on);
+        degrees += 180.0;
     }
+    let turn = Place::HERE.turned(Axis::Y, degrees).map_err(failed)?;
+    let on = turn.inside(&faced(&point.place, &point.name)?);
     let place = part.place.onto(&own, &on).map_err(failed)?;
     give(lua, Part { place, ..part })
 }
@@ -824,7 +834,8 @@ pub fn xyz(lua: &Lua, _: &Desk, call: Call) -> Answer {
 
 // The matters.
 
-/// What parts are made of, whatever they are painted with. Those of one name are one, as the materials are.
+/// What parts are made of, whatever they are painted with. Those of one name are one for a game, by one
+/// identity: how it is broken is of each call.
 pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let name = call.text("name").unwrap_or_default();
     desk.bench.keep(ONE)?;
@@ -843,7 +854,7 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         name: name.to_owned(),
         id: call.text("id").unwrap_or(name).to_owned(),
         pieces,
-        inside: inside.map(|Paint(look)| {
+        inside: inside.as_ref().map(|Paint(look)| {
             let id = look.said.id.as_ref();
             id.unwrap_or(&look.name).clone()
         }),
@@ -852,21 +863,20 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     };
 
     let mut matters = desk.bench.matters.borrow_mut();
-    if let Some(known) = matters.get(name) {
-        let Some(other) = known.differs(&matter) else {
-            return give(lua, Stuff(Rc::clone(known)));
-        };
+    let known = matters.get(name);
+    if let Some(known) = known.filter(|known| known.matter.id != matter.id) {
         let place = known
             .at
             .map(|(script, line)| format!(" at @{script}:{line}: "));
         let place = place.unwrap_or_else(|| ": ".to_owned());
         let name = quoted(name);
         return Err(Said::failed(format!(
-            "there is another matter {name}{place}{other:?} is not the same. One of them needs another name"
+            "there is another matter {name}{place}\"id\" is not the same. One of them needs another name"
         )));
     }
     let mut identities = desk.bench.matter_identities.borrow_mut();
-    if let Some(other) = identities.get(&matter.id) {
+    let other = identities.get(&matter.id);
+    if let Some(other) = other.filter(|other| other.matter.name != name) {
         let place = other
             .at
             .map(|(script, line)| format!(" at @{script}:{line}"));
@@ -880,10 +890,24 @@ pub fn matter(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             "the matter {name} has the identity {identity}, as the matter {other} has: one of them says another with id"
         )));
     }
+    let mut ways = desk.bench.ways.borrow_mut();
+    let way = matter.way();
+    if let Some(known) = ways.get(&way) {
+        return give(lua, Stuff(Rc::clone(known)));
+    }
     let at = place_in(lua);
-    let substance = Rc::new(Substance { matter, at });
-    matters.insert(name.to_owned(), Rc::clone(&substance));
-    identities.insert(substance.matter.id.clone(), Rc::clone(&substance));
+    let substance = Rc::new(Substance {
+        matter,
+        inside: inside.map(|Paint(look)| look),
+        at,
+    });
+    ways.insert(way, Rc::clone(&substance));
+    // An error names the first of them.
+    let first = || Rc::clone(&substance);
+    matters.entry(name.to_owned()).or_insert_with(first);
+    identities
+        .entry(substance.matter.id.clone())
+        .or_insert_with(first);
     give(lua, Stuff(substance))
 }
 
@@ -1073,6 +1097,14 @@ pub fn why_not(
     refused: &FolderError,
 ) -> String {
     let why = refused.to_string();
+    // By its name alone: the disk is not asked what is there, and a link that leads out is another matter.
+    let is_from_here = !written.starts_with(['/', '\\']);
+    if matches!(refused, FolderError::Outside)
+        && is_from_here
+        && folder.whole(from, written).is_none()
+    {
+        return format!("{why}: open a folder that holds both, with --folder on the command line");
+    }
     if !matches!(refused, FolderError::NotFound) {
         return why;
     }
@@ -1563,19 +1595,22 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
         Some(file) => Some(desk.shelf.variant(&desk.bench, &making, file)?),
         None => None,
     };
-    let (part, _) = part_of_model(&desk.bench, &making, given, detail, variant)?;
+    // Looked for only when something is tried on an occurrence.
+    let at = desk.bench.trying.as_ref().and_then(|_| place_in(lua));
+    let (part, _) = part_of_model(&desk.bench, &making, given, detail, variant, at)?;
     give(lua, part)
 }
 
 /// Runs `make`, and says the values it was given. `given` are those that are not as written, by the
 /// place of their settings: the last one counts, and they come over those of the variant. Without a
-/// detail, it is the one around.
+/// detail, it is the one around. `at` is the line that called it, for what is tried on an occurrence.
 pub fn part_of_model(
     bench: &Bench,
     making: &Rc<Making>,
     given: Vec<(usize, Given)>,
     given_detail: Option<Detail>,
     variant: Option<Rc<Placed>>,
+    at: Option<(usize, u32)>,
 ) -> std::result::Result<(Part, Rc<Vec<Valued>>), Said> {
     let detail = given_detail.unwrap_or(bench.detail.get());
     bench.keep(2 * ONE + making.settings.len() * 256)?;
@@ -1627,6 +1662,11 @@ pub fn part_of_model(
         values: Rc::clone(&values),
         motions: making.motions.len(),
         is_mirrored: part.place.is_mirrored(),
+        calling: bench.trying.as_ref().map(|trying| {
+            trying.keep(making);
+            let place = part.place;
+            Box::new(Calling { place, at })
+        }),
     });
     // One that others gave back too, without an end, does not hold them all.
     let before = part.given_by.iter().flat_map(|all| all.iter().cloned());

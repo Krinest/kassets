@@ -9,7 +9,7 @@ use std::sync::Arc;
 use kassets_core::changes::{Changes, Tint};
 use kassets_core::layout;
 use kassets_core::made_of::ModelKind;
-use kassets_core::matters::{Matter, NotBroken};
+use kassets_core::matters::{Breakable, Matter, NotBroken};
 use kassets_core::model::Volume;
 use kassets_core::motions::Motion;
 use kassets_core::solids::{Detail, Place, Solid};
@@ -101,6 +101,8 @@ pub struct Noted {
     /// The place of its matter among those of the model, its own or that of what holds it.
     pub matter: Option<usize>,
     pub not_broken: Option<NotBroken>,
+    /// Only when it is asked, and once all the parts are there.
+    pub breakable: Option<Arc<Breakable>>,
     pub given_by: GivenBy,
     /// Its shapes are those of a mirror.
     pub mirrored: bool,
@@ -132,6 +134,16 @@ pub struct Occurrence {
     pub motions: usize,
     /// Whether `make` gave the part in a mirror.
     pub is_mirrored: bool,
+    /// None unless something is tried on an occurrence: see [`crate::instead`].
+    pub calling: Option<Box<Calling>>,
+}
+
+/// What it takes to make an occurrence again in its place.
+pub struct Calling {
+    /// Where `make` left its part: what was done with it since is the rest of its place.
+    pub place: Place,
+    /// The script and the line that called `:make`.
+    pub at: Option<(usize, u32)>,
 }
 
 /// A variant that a call was given.
@@ -281,23 +293,10 @@ pub struct Paint(pub Rc<Look>);
 /// A matter, as it is said.
 pub struct Substance {
     pub matter: Matter,
+    /// The material that it calls `inside`.
+    pub inside: Option<Rc<Look>>,
     /// The script and the line that said it first.
     pub at: Option<(usize, u32)>,
-}
-
-impl Substance {
-    /// The first thing that another one of its name does not say alike.
-    pub fn differs(&self, other: &Matter) -> Option<&'static str> {
-        let own = &self.matter;
-        [
-            ("id", own.id == other.id),
-            ("pieces", own.pieces == other.pieces),
-            ("inside", own.inside == other.inside),
-            ("seed", own.seed == other.seed),
-        ]
-        .into_iter()
-        .find_map(|(name, is_same)| (!is_same).then_some(name))
-    }
 }
 
 #[derive(Clone)]

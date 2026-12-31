@@ -70,7 +70,8 @@ gpui_kit::assets::icon_assets!(
         Clipboard,
         Target,
         Axis3d,
-        Repeat
+        Repeat,
+        Puzzle
     ]
 );
 
@@ -183,6 +184,8 @@ pub struct Extras {
     pub keep: Option<AnyElement>,
     pub asked: AskedName,
     pub before: Option<AnyElement>,
+    /// What shows the pieces of a model that breaks.
+    pub pieces: Option<AnyElement>,
     /// How textures look, and what keeps it for the project.
     pub keep_pixels: Option<AnyElement>,
     pub pixels: AnyElement,
@@ -409,6 +412,7 @@ pub fn bar(
         .child(extras.eyes)
         .child(div().flex_1())
         .children(extras.before)
+        .when(!folded.points, |line| line.children(extras.pieces))
         .children(extras.keep_pixels)
         .child(extras.pixels)
         .child(extras.compare)

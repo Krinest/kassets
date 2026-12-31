@@ -2,7 +2,7 @@
 //! read here once, whatever asks for it again.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use kassets_core::facts::relative;
 use kassets_core::model::TextureSource;
 use kassets_core::report::{Finding, FindingKind};
 use kassets_core::solids::Place;
-use kassets_core::variants::{Placed as Kept, VARIANTS, VariantError, Variants};
+use kassets_core::variants::{Placed as Kept, Summary, VARIANTS, VariantError, Variants, matching};
 use kassets_core::{
     Folder, Limits, Model, ReadError, Reading, Sources, is_fbx, is_model, is_texture, project,
     read_with_sources,
@@ -26,7 +26,9 @@ use crate::files::Used;
 use crate::library::{DEEPEST, MOST_PARTS, ONE, why_not};
 use crate::lines::{Calls, RanScript};
 use crate::settings::{Setting, met};
-use crate::things::{Carried, Content, FileModel, Filed, Grafted, Held, Making, Part, Placed};
+use crate::things::{
+    Carried, Content, FileModel, Filed, Grafted, Held, Making, Noted, Part, Placed,
+};
 use crate::words::{nearest, or_which, quoted};
 
 /// The files that a run asks for, whether they can be read or not.
@@ -60,6 +62,8 @@ pub struct Shelf {
     /// The scripts of the run, by their rank.
     ran: Rc<RefCell<Vec<RanScript>>>,
     variants: OnceCell<Result<Variants, String>>,
+    /// All those of the project, by the real path of their model: listed once, when a name is looked for.
+    listed: OnceCell<HashMap<PathBuf, Vec<Summary>>>,
     /// By the real path of the model they are of, and their name. What is wrong stays so for all the run.
     known: RefCell<HashMap<(PathBuf, String), Answer>>,
     /// By their real paths, and the same.
@@ -68,7 +72,8 @@ pub struct Shelf {
     /// by real paths. None when they are not read.
     exported: OnceCell<Option<Vec<Exported>>>,
     pictures: Cell<usize>,
-    left: RefCell<Vec<Finding>>,
+    /// With the variant that each is about, or none for that of a file.
+    left: RefCell<Vec<(Option<Rc<Placed>>, Finding)>>,
 }
 
 impl Shelf {
@@ -78,6 +83,7 @@ impl Shelf {
             used,
             ran,
             variants: OnceCell::new(),
+            listed: OnceCell::new(),
             known: RefCell::default(),
             files: RefCell::default(),
             exported: OnceCell::new(),
@@ -86,9 +92,19 @@ impl Shelf {
         }
     }
 
-    /// What was left out of those that were placed.
-    pub fn left(&self) -> Vec<Finding> {
-        self.left.borrow().clone()
+    /// What was left out of those that were placed, but for the variants that no occurrence of the model
+    /// wears: another one may be tried in their place. `noted` is of its parts.
+    pub fn left(&self, noted: &[Noted]) -> Vec<Finding> {
+        let given = noted.iter().flat_map(|it| &it.given_by);
+        let worn = given.flat_map(|all| all.iter());
+        let worn = worn.filter_map(|it| it.variant.as_ref()).map(Rc::as_ptr);
+        let worn: HashSet<*const Placed> = worn.collect();
+        let left = self.left.borrow();
+        let seen = left.iter().filter(|(of, _)| {
+            let of = of.as_ref();
+            of.is_none_or(|it| worn.contains(&Rc::as_ptr(it)))
+        });
+        seen.map(|(_, finding)| finding.clone()).collect()
     }
 
     /// The folder of a script of the run, by its rank: the one it writes its paths from.
@@ -97,17 +113,99 @@ impl Shelf {
         ran.get(script)?.path.parent().map(Path::to_path_buf)
     }
 
-    /// A variant of the file, or of the script that gives this model back, by the name of its file.
-    pub fn variant(&self, bench: &Bench, making: &Making, file: &str) -> Answer {
-        let path = match (&making.home.file, making.home.given_back.get()) {
-            (Some(filed), _) => filed.path.clone(),
-            (None, Some(script)) => self.ran.borrow()[script].path.clone(),
+    /// The real path of the file, or of the script that gives this model back: what its variants are of.
+    fn model_of(&self, making: &Making) -> Result<PathBuf, Said> {
+        match (&making.home.file, making.home.given_back.get()) {
+            (Some(filed), _) => Ok(filed.path.clone()),
+            (None, Some(script)) => Ok(self.ran.borrow()[script].path.clone()),
             (None, None) => {
                 let what =
                     "this model has no variant: only the one that a script gives back has some";
-                return Err(Said::failed(what));
+                Err(Said::failed(what))
+            }
+        }
+    }
+
+    /// A variant by its name or by its file, as someone types it.
+    pub fn variant_named(&self, bench: &Bench, making: &Making, given: &str) -> Answer {
+        let path = self.model_of(making)?;
+        let listed = self.of_model(bench, self.variants()?, &path)?;
+        let found = matching(listed, given, |it| (&it.file, &it.name));
+        match found[..] {
+            [one] => self.variant(bench, making, &one.file),
+            // It says why.
+            [] => self.variant(bench, making, given),
+            _ => {
+                // One may be called as the file of another: with its ending, it is the file.
+                let files = found.iter().map(|it| {
+                    let file = format!("{}.toml", it.file);
+                    format!("{file:?}")
+                });
+                let files = files.collect::<Vec<_>>().join(" or ");
+                let what = format!(
+                    "{} variants of {} are {}: give one by its file, {files}",
+                    found.len(),
+                    self.name_of(&path),
+                    quoted(given),
+                );
+                Err(Said::failed(what))
+            }
+        }
+    }
+
+    fn variants(&self) -> Result<&Variants, Said> {
+        let variants = self.variants.get_or_init(|| {
+            let variants = Variants::of(&self.folder).map_err(|error| error.to_string())?;
+            // Nothing out of the folder that the scripts may read.
+            let is_same = variants.root() == self.folder.root();
+            is_same
+                .then_some(variants)
+                .ok_or_else(|| "the project is another folder".to_owned())
+        });
+        variants.as_ref().map_err(|why| Said {
+            kind: ScriptErrorKind::Unreadable,
+            ..Said::failed(why)
+        })
+    }
+
+    /// The variants of a model, by its real path. A folder that cannot be listed has none.
+    fn of_model(
+        &self,
+        bench: &Bench,
+        variants: &Variants,
+        path: &Path,
+    ) -> Result<&[Summary], Said> {
+        let all = match self.listed.get() {
+            Some(all) => all,
+            None => {
+                let listed = variants.list_while(&|| bench.go_on().is_ok());
+                bench.go_on()?;
+                let mut all: HashMap<PathBuf, Vec<Summary>> = HashMap::new();
+                for variant in listed.unwrap_or_default().variants {
+                    bench.go_on()?;
+                    if let Ok(model) = self.folder.locate(&variant.model) {
+                        all.entry(model).or_default().push(variant);
+                    }
+                }
+                self.listed.get_or_init(|| all)
             }
         };
+        Ok(all.get(path).map(Vec::as_slice).unwrap_or_default())
+    }
+
+    /// A variant of the file, or of the script that gives this model back, by the name of its file.
+    pub fn variant(&self, bench: &Bench, making: &Making, file: &str) -> Answer {
+        self.opened(bench, making, file, false)
+    }
+
+    /// The same, that a trial asks for. When it is gone, the run goes on without it, and there is one for each
+    /// move of a hand: the one that was meant is not looked for.
+    pub fn tried_variant(&self, bench: &Bench, making: &Making, file: &str) -> Answer {
+        self.opened(bench, making, file, true)
+    }
+
+    fn opened(&self, bench: &Bench, making: &Making, file: &str, is_tried: bool) -> Answer {
+        let path = self.model_of(making)?;
         let asked = (path.clone(), file.to_owned());
         if let Some(known) = self.known.borrow().get(&asked) {
             return known.clone();
@@ -117,27 +215,29 @@ impl Shelf {
             return Err(Said::failed(what));
         }
         bench.go_on()?;
-        let read = self.read(bench, making, (&path, file));
+        let read = self.read(bench, making, (&path, file), is_tried);
         self.known.borrow_mut().insert(asked, read.clone());
         read
     }
 
-    fn read(&self, bench: &Bench, making: &Making, (script, file): (&Path, &str)) -> Answer {
+    fn read(
+        &self,
+        bench: &Bench,
+        making: &Making,
+        (script, file): (&Path, &str),
+        is_tried: bool,
+    ) -> Answer {
         let of = script.strip_prefix(self.folder.root()).unwrap_or(script);
         let of = of.display();
         let refused = |why: &str| Said {
             kind: ScriptErrorKind::Unreadable,
             ..Said::failed(format!("the variant {} of {of}: {why}", quoted(file)))
         };
-        let variants = self.variants.get_or_init(|| {
-            let variants = Variants::of(&self.folder).map_err(|error| error.to_string())?;
-            // Nothing out of the folder that the scripts may read.
-            let is_same = variants.root() == self.folder.root();
-            is_same
-                .then_some(variants)
-                .ok_or_else(|| "the project is another folder".to_owned())
-        });
-        let variants = variants.as_ref().map_err(|why| refused(why))?;
+        let variants = self.variants().map_err(|said| refused(&said.what))?;
+        let unknown = || match is_tried {
+            true => self.no_variant(script, file, ""),
+            false => self.unknown(bench, variants, script, file),
+        };
 
         let is_name = Path::new(file).file_name() == Some(file.as_ref()) && !file.starts_with('.');
         let whole = self.folder.root().join(VARIANTS);
@@ -148,7 +248,7 @@ impl Shelf {
                 if is_name {
                     self.used.missing(&whole);
                 }
-                return Err(self.unknown(variants, script, file));
+                return Err(unknown());
             }
             Err(error) => {
                 self.used.variant(&whole);
@@ -160,7 +260,7 @@ impl Shelf {
         self.used.variant(&whole);
         let model = self.folder.locate(&variant.model);
         if model.ok().as_deref() != Some(script) {
-            return Err(self.unknown(variants, script, file));
+            return Err(unknown());
         }
         bench.keep(variant.weight().saturating_mul(FOR_A_BYTE))?;
 
@@ -190,22 +290,25 @@ impl Shelf {
         let unmet = unmet.into_iter().map(|it| it.to_string());
         let place = format!("the variant {file}.toml of {of}");
         let say = |kind, what: String| Finding::new(kind, place.clone(), what);
-        let mut all = self.left.borrow_mut();
-        all.extend(unmet.map(|what| say(FindingKind::SettingUnmet, what)));
-        all.extend(left.into_iter().map(|what| say(FindingKind::NotRead, what)));
+        let unmet = unmet.map(|what| say(FindingKind::SettingUnmet, what));
+        let left = left.into_iter().map(|what| say(FindingKind::NotRead, what));
+        let said: Vec<Finding> = unmet.chain(left).collect();
 
         // A long name is long to look for too.
         let places = changes.iter().count().max(variant.weight() / FOR_A_PLACE);
         // Those of all the places may be on one part, and each part has its own.
         let layers = changes.layered().map(|(_, it)| it.list.len());
         let layers = layers.sum::<usize>().min(MOST_LAYERS);
-        Ok(Rc::new(Placed {
+        let placed = Rc::new(Placed {
             file: file.to_owned(),
             settings,
             changes: (changes.iter().count() > 0).then(|| Arc::new(changes)),
             places: places as u64,
             layers: layers as u64,
-        }))
+        });
+        let said = said.into_iter().map(|it| (Some(Rc::clone(&placed)), it));
+        self.left.borrow_mut().extend(said);
+        Ok(placed)
     }
 
     /// The path of a file from the root of the project, as the errors say it.
@@ -328,13 +431,14 @@ impl Shelf {
                 place => format!("{name}: {place}"),
             };
             let what = self.without_root(&finding.what);
-            left.push(Finding {
+            let finding = Finding {
                 place,
                 what,
                 // Of the file: the model has others.
                 texture: None,
                 ..finding
-            });
+            };
+            left.push((None, finding));
         }
         drop(left);
 
@@ -426,9 +530,13 @@ impl Shelf {
 
     /// Says that a script has no such variant, and the one that was likely meant: one of whose name the
     /// start was written, or a near one.
-    fn unknown(&self, variants: &Variants, script: &Path, file: &str) -> Said {
-        let listed = variants.of_model(script).unwrap_or_default();
-        let files: Vec<&str> = listed.variants.iter().map(|it| it.file.as_str()).collect();
+    fn unknown(&self, bench: &Bench, variants: &Variants, script: &Path, file: &str) -> Said {
+        let listed = match self.of_model(bench, variants, script) {
+            Ok(listed) => listed,
+            // The run has to stop.
+            Err(said) => return said,
+        };
+        let files: Vec<&str> = listed.iter().map(|it| it.file.as_str()).collect();
         let start = file.to_lowercase();
         let mut started = files.iter().copied();
         let started = started.find(|it| !start.is_empty() && it.to_lowercase().starts_with(&start));
@@ -436,6 +544,10 @@ impl Shelf {
             Some(meant) => format!(": {meant:?}?"),
             None => or_which(file, files.iter().copied()),
         };
+        self.no_variant(script, file, &which)
+    }
+
+    fn no_variant(&self, script: &Path, file: &str, which: &str) -> Said {
         let name = script.strip_prefix(self.folder.root()).unwrap_or(script);
         let what = format!("{} has no variant {}{which}", name.display(), quoted(file));
         Said::failed(what)
