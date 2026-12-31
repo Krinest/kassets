@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::changes::Given;
 use crate::folder::Folder;
 use crate::made_of::{MadeOf, MadeWith, PartKind, Source, ValueFrom, path_from};
+use crate::matters::Matter;
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency, Volume};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::solids::Detail;
@@ -37,6 +38,8 @@ pub struct Facts {
     pub parts: Vec<PartFacts>,
     /// What the parts of a script came from, each after the one it is in. None for a file.
     pub sources: Option<Vec<SourceFacts>>,
+    /// What the parts of a script are made of, each once. Empty for a file.
+    pub matters: Vec<Matter>,
     pub materials: Vec<MaterialFacts>,
     pub textures: Vec<TextureFacts>,
     pub findings: Vec<Finding>,
@@ -77,6 +80,8 @@ pub struct PartFacts {
     /// What its script says that a point or a volume is for: a word of the project, that means nothing
     /// here.
     pub role: Option<String>,
+    /// The name of what it is made of, in [`Facts::matters`].
+    pub matter: Option<String>,
     pub name: String,
     /// What a script wrote beside the name, for whoever reads. It identifies nothing.
     pub label: Option<String>,
@@ -333,6 +338,7 @@ impl Facts {
             facts.id = id;
             facts.kind = of.kind_of(model, at);
             facts.role = of.roles.get(at).cloned().flatten().map(|it| it.to_string());
+            facts.matter = of.matter(at).map(|it| it.name.clone());
         }
         let sources = match made_of {
             Some(made_of) => {
@@ -370,6 +376,10 @@ impl Facts {
                 }),
             }
         });
+        // Those of the parts that are left: a variant may hide the only one of a matter.
+        let had: HashSet<usize> = of.matter_of.iter().copied().flatten().collect();
+        let matters = of.matters.iter().enumerate();
+        let matters = matters.filter(|(at, _)| had.contains(at));
         // As those of the sources.
         let root = project::root_of(folder);
         let size_m = model.bounds().map(|bounds| size(bounds.size()));
@@ -382,6 +392,7 @@ impl Facts {
             meshes: held.len(),
             parts,
             sources,
+            matters: matters.map(|(_, matter)| matter.clone()).collect(),
             materials: (0..model.materials.len())
                 .map(|index| MaterialFacts {
                     id: of.material_identity(model, index, root),
@@ -463,6 +474,7 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             id: String::new(),
             kind: PartKind::Part,
             role: None,
+            matter: None,
             name: part.name.clone(),
             label: None,
             parent,

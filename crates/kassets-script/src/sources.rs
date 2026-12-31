@@ -41,6 +41,8 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
         made_of.roles.push(part.role.clone());
         made_of.mirrored.push(part.mirrored);
         made_of.apart.push(part.apart);
+        made_of.matter_of.push(part.matter);
+        made_of.not_broken.push(part.not_broken);
         let given = part.given_by.as_ref().and_then(|all| all.first());
         if let Some(given) = given {
             bench.keep(given.name.len())?;

@@ -268,9 +268,10 @@ two. What is done is done in the order it is written.
 |---|---|
 | `ka.model({ version, id, settings, kind, standalone, motions, clips, picture, make })` | The model. `id = "parts/lamp"` is the path its script had, once it is moved or renamed: [its identity](assemblies.md#the-identity), which an engine holds it by. `make` takes the settings and gives one part. `motions` are [its movements](movements.md), in their order. `clips = "file"` writes them as [the clips of its GLB or its FBX](movements.md#the-clips-of-an-export) when it is exported: without it, none is written. `kind` is `"asset"` or `"assembly"`: [what it says it is](assemblies.md#what-a-script-says-it-is), which is checked. `standalone = true` says that it is [of use alone](assemblies.md#what-a-script-says-it-is) though others place it. `picture = { density = 512, settings = { { lid = true } } }` asks for [one picture](one-picture.md) of so many texels by metre, that the script as written shares with those settings: `ka inspect` lays it, `ka validate` judges it, and a GLB or an FBX is written in it, with the picture of its distances beside. `distances = 32` gives the texels by metre of [its distances](one-picture.md#how-far-from-an-edge-and-a-hollow), from 1 to 4096: a quarter of `density` without it. A file placed with `ka.file`, in the script as written or in one of those settings, gives no picture |
 | `ka.motion(name, setting, from, to, { seconds })` | [A movement](movements.md): the setting, a length, an angle or a number, goes evenly from one value to the other in so many seconds, and only the places of the parts change |
-| `ka.part(name, list, { apart, id })` | A part, and what it holds: shapes and parts. `id` is the name it had, once it is renamed: [its identity](assemblies.md#the-identity). `apart = 0.03` is how far, in metres, a piece of it, or of what it holds, may be [from the nearest one](kassets-toml.md#pieces-that-touch-nothing), where the project has a limit `apart`: a wheel with its play. A copy says the same, and no export does |
+| `ka.part(name, list, { apart, id, matter })` | A part, and what it holds: shapes and parts. `id` is the name it had, once it is renamed: [its identity](assemblies.md#the-identity). `apart = 0.03` is how far, in metres, a piece of it, or of what it holds, may be [from the nearest one](kassets-toml.md#pieces-that-touch-nothing), where the project has a limit `apart`: a wheel with its play. A copy says the same, and no export does. `matter` is [what it is made of](#what-a-part-is-made-of) |
 | `ka.point(name, { id, role })` | A part that holds nothing: a place to attach something to. `role = "socket"` is [what it is for](assemblies.md#points-pivots-what-comes-off-volumes), in a word of the project |
 | `ka.volume(name, shape, options)` | A point that carries a shape, which is [not drawn](assemblies.md#points-pivots-what-comes-off-volumes). `convex = true` carries [the convex form around it](assemblies.md#the-convex-form). Given three lengths, `ka.volume(name, width, height, depth)`, a box around it. `id` as for a part, `role` as for a point |
+| `ka.matter(name, { id, pieces, inside, seed })` | [What a part is made of](#what-a-part-is-made-of), which is no material |
 | `ka.material(name, options)` | `id`, `texture`, `pattern`, `tint`, `roughness`, `metallic`, `opacity`, `cutout`, `glow`, `strength`, `engine` |
 
 | Shapes | |
@@ -616,6 +617,38 @@ return ka.model({
 - A turn that is undone leaves nothing: a piece with no turn between it and the point is not turned at all.
 - Pieces are placed in the order of the script, once. Nothing holds them together afterwards, and nothing says whether
   they go together: that is a rule of the project.
+
+### What a part is made of
+
+A material is how a surface looks. **A matter is what a part is made of**: a wall is concrete, painted or not.
+
+```lua
+local raw = ka.material("raw", { tint = "#8c8379", roughness = 1 })
+local concrete = ka.matter("concrete", { pieces = 0.25, inside = raw })
+
+return ka.part("wall", { body, sign }, { matter = concrete })
+```
+
+- **The name is what a game finds its own numbers by.** Kassets knows no strength, no damage and no weight.
+- **`pieces` is the size of the pieces that the part is broken into**, in metres, 0.01 at least: smaller ones are dust.
+  `inside` is the material of the faces that a break shows, that of the shape without it. `seed`, a whole number as that
+  of [`ka.random`](#a-number-of-chance), gives other pieces: without it, it is 0, so they are always the same. Without
+  `pieces`, a matter is a name only, and `inside` or `seed` is then an error: it would do nothing.
+- **What a part holds has its matter**, unless it says its own. A point and a volume have none.
+- **It stops at a model that is placed**, a file too: that model is one output for an engine, the same wherever it is
+  placed, so what places it cannot change what it is made of. Say it in the script of that model. `matter` given to
+  `:make` is an error that says so.
+- It is written once, in a `.luau` that several scripts ask for with `require`, as the materials are. Two matters of one
+  name say the same, or it is an error with the line of the first. `id` is the name it had, once it is renamed, as for a
+  material.
+- **It changes nothing else**: neither a shape, a picture, [a key](assemblies.md#the-key), nor an export. A
+  [movement](movements.md) does not change it.
+- `ka inspect` says the matter of each part.
+
+**The pieces are for a project that turns `destruction` on**, in [`kassets.toml`](kassets-toml.md#modules). A script is
+understood either way. Where it is on, `ka validate` says which parts cannot be broken: a part that is broken is one closed
+shape that a script makes. Two boxes in one part are two shapes: give each its own part. A [sign](#a-sign) is no shape
+more, as it is cut in the faces of the one it lies on.
 
 ### A number of chance
 

@@ -542,6 +542,14 @@ impl Solid {
         }
     }
 
+    /// Whether it has a hole that nothing closes, and so no inside. A sign makes none: it is cut in the faces.
+    pub fn is_open(&self) -> bool {
+        match &self.geometry.source {
+            Source::Skin(skin) => skin.is_open(),
+            Source::Mesh(mesh) => mesh.is_open,
+        }
+    }
+
     pub fn triangle_count(&self) -> usize {
         self.geometry.triangles.len()
     }

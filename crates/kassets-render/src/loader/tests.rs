@@ -216,6 +216,7 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
         meshes: 0,
         parts: Vec::new(),
         sources: None,
+        matters: Vec::new(),
         materials: Vec::new(),
         textures: Vec::new(),
         findings: vec![finding],
