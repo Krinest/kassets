@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::Model;
 use crate::changes::Looks;
+use crate::engine::breaks::is_gone;
 use crate::fixings::{FixingFacts, REACH, Reason};
 use crate::made_of::MadeOf;
 use crate::report::{Finding, FindingKind};
@@ -177,8 +178,19 @@ pub fn facts(
     let mut facts: Vec<RopeFacts> = Vec::new();
     // The place of each among them, by its part.
     let mut places: HashMap<usize, usize> = HashMap::new();
+    // As in a build: a part whose every material is hidden is not there either.
+    let is_hidden = |part: usize| {
+        let mesh = model.parts[part]
+            .mesh
+            .map(|mesh| &model.meshes[mesh].surfaces);
+        let drawn = mesh
+            .into_iter()
+            .flatten()
+            .filter(|it| !it.triangles.is_empty());
+        looks.hides(part) || is_gone(looks, part, drawn.map(|surface| surface.material))
+    };
     for (part, rope) in made_of.ropes.iter().enumerate() {
-        let Some(rope) = rope.as_deref().filter(|_| !looks.hides(part)) else {
+        let Some(rope) = rope.as_deref().filter(|_| !is_hidden(part)) else {
             continue;
         };
         places.insert(part, facts.len());

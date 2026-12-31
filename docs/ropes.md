@@ -251,7 +251,7 @@ one line for each end of a fixing that is on a rope.
 | What happens | The rope |
 |---|---|
 | A setting moves an end | Another [configuration](assemblies.md#the-configuration), with [its own line](#its-shape-at-rest) |
-| A variant hides what holds it | The rope stays, and that fixing is left out and said, as any: the end is free. When the rope is hidden, it is not in `ropes` and its fixings go |
+| A variant hides what holds it | The rope stays, and that fixing is left out and said, as any: the end is free. When the rope is hidden, or each of its materials, it is not in `ropes` and its fixings go |
 | A mirror | The line is in the mirror, as the mesh, and starts at the same end. **A model that holds a rope is always two outputs, plain and `~mirrored`**, as one that has movements: a mirror may exchange the ends of a line whose shape is the same |
 | A size | A part of a script has none, and [a file that is corrected](kassets-toml.md#scale) holds no rope. A game that gives one to the node gives it to the width and the metres too |
 | [A movement](movements.md) | **Refused in this version**, in a sentence of its own: only the line at rest is written, and nothing says how it goes along a movement. A door that pulls a hose waits for [the second step](#the-order) |
@@ -359,6 +359,7 @@ where it bends the most on its way its radius is 12.7 m.
 | `a_rope_in_a_mirror_has_its_ties_in_the_mirror` | The same metres, and the places in the mirror |
 | `a_wall_beside_a_rope_is_seen_in_a_mirror_as_it_is_built` | What shows the pieces without a build has those of the build |
 | `a_part_that_a_variant_hides_leaves_the_rope_free` | The rope is there, without that tie |
+| `a_rope_whose_material_is_hidden_is_not_said` | Neither by a build nor by `ka inspect`, and so not free |
 | `a_movement_that_changes_a_rope_is_refused` | Its sentence; a rope that a movement does not change is let through |
 | `a_part_that_comes_before_a_rope_does_not_pull_it` | It is said to come, and the rope is not blamed |
 
