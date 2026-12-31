@@ -2,16 +2,15 @@
   "version": 1,
   "made_by": "0.0.0",
   "outputs": [
-    {"id":"boat","file":"outputs/boat.json","content":"944b7631b221af9aa08b1e7ab278fa53c73d8fd3836d57ae48dbdce851a0c2ea","asked":"needed","needed_by":["quay"]},
-    {"id":"mast","file":"outputs/mast.json","content":"5c0130d6b1a740ab50ef5fae10e1caab0a92e4fe3361c16fea4f05183685a5b4","asked":"always","needed_by":[]},
-    {"id":"post","file":"outputs/post.json","content":"9c9cb8d15a59535d7d615d46455c05fe7fa51090643a7c355631554a94ca8731","asked":"needed","needed_by":["quay"]},
-    {"id":"quay","file":"outputs/quay.json","content":"6eb985b9f52f3bd01bc643b4bd349cda848c91f083cd3c2f7b6ae0861a238c07","asked":"always","needed_by":[]},
-    {"id":"street","file":"outputs/street.json","content":"ce1cfebe7cddd2d3244c2bad94f117ea65bc1e53fbfa8ddba6d32e78f19a41bc","asked":"always","needed_by":[]}
+    {"id":"mast","file":"outputs/mast.json","content":"e6a64b0df62d9786a0fa91b8f821f2350d005588a9172948a828b62d26b213e8","asked":"always","needed_by":[]},
+    {"id":"boat","file":"outputs/boat.json","content":"9f32def5359d4f8063625e710f8b20aafb55f256457fa11fb83a49c05a3e68a2","asked":"needed","needed_by":["quay"]},
+    {"id":"post","file":"outputs/post.json","content":"d16ef1bc7d94dd70e5d469cdc54cf11db815ceb07e9c7b7997057f14c9227414","asked":"needed","needed_by":["quay"]},
+    {"id":"quay","file":"outputs/quay.json","content":"2a171056a1ba7a1aed3f812078a6cbb0df7cd90f00fb3f493fd6ae6f8013cbc3","asked":"always","needed_by":[]},
+    {"id":"street","file":"outputs/street.json","content":"a9e87c0644becca51f2b9b977613b8a7115406cb18956c7133d8ec26a62b6a40","asked":"always","needed_by":[]}
   ],
   "materials": [
     {"id":"grey","name":"grey","color":[0.2663556,0.27889428,0.3049873,1],"metallic":1,"roughness":0.4,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":null,"orm":null,"emissive":null}},
     {"id":"hemp","name":"hemp","color":[0.43415365,0.3231432,0.1682694,1],"metallic":0,"roughness":0.9,"emissive":[0,0,0],"transparency":"opaque","cutoff":null,"double_sided":false,"maps":{"color":null,"normal":null,"orm":null,"emissive":null}}
   ],
-  "pictures": [],
-  "left_out": {"destruction":[],"fixings":["mast","quay","street"]}
+  "pictures": []
 }
