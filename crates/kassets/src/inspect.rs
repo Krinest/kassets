@@ -14,7 +14,7 @@ use kassets_core::facts::{
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{DMat2, DVec2};
 use kassets_core::layout::{Picture, Signs, Texels};
-use kassets_core::made_of::{ModelKind, own_identity};
+use kassets_core::made_of::{ModelKind, PartKind, own_identity};
 use kassets_core::model::Material;
 use kassets_core::project;
 use kassets_core::same::Same;
@@ -396,10 +396,10 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         Some(script) => asked.open_script(script)?,
         None => asked.open(&Limits::default())?,
     };
-    let (motions, long) = match &script {
+    let (motions, of_motions) = match &script {
         Some(script) => {
-            let (motions, long) = motions_of(script, &opened, noting)?;
-            (Some(motions), long)
+            let (motions, of_motions) = motions_of(script, &opened, noting)?;
+            (Some(motions), of_motions)
         }
         None => (None, Vec::new()),
     };
@@ -474,7 +474,7 @@ fn inspect(asked: &Asked, noting: bool) -> Result<Inspection, Failure> {
         }
         None => Facts::of(model, &reading, &opened.folder)?,
     };
-    facts.findings.extend(long);
+    facts.findings.extend(of_motions);
     // What its export takes, in its one picture when it is laid.
     let laid = picture.as_ref().and_then(|it| it.width.zip(it.height));
     let memory_bytes = match laid {
@@ -536,13 +536,13 @@ pub(crate) fn said(model: &Path) -> String {
 }
 
 /// The movements of a script, each noted along its way when `noting`, as the script was run, and what
-/// makes one of them long.
+/// is to be said of them then.
 fn motions_of(
     script: &Script,
     opened: &Opened,
     noting: bool,
 ) -> Result<(Vec<MotionFacts>, Vec<Finding>), Failure> {
-    let mut long = Vec::new();
+    let mut said = Vec::new();
     let rest = match (&opened.run_with, noting && !opened.motions.is_empty()) {
         (Some(asked), true) => {
             let made = script.run(asked).map_err(|error| script.failure(error))?;
@@ -556,7 +556,8 @@ fn motions_of(
             let model = &rest.reading.model;
             match note(motion, rest, asked, &Stop::default(), run) {
                 Ok(noted) => {
-                    long.extend(tries::far_pivot(motion, model, &noted));
+                    said.extend(tries::far_pivot(motion, model, &noted));
+                    said.extend(tries::left_out(script, motion, rest, &noted));
                     NotedFacts {
                         parts: noted
                             .tracks
@@ -584,7 +585,7 @@ fn motions_of(
         }
     });
     let facts = facts.collect();
-    Ok((facts, long))
+    Ok((facts, said))
 }
 
 /// Refuses a file that is meant to be a model and is not named so: nothing reads it as the model it was
@@ -944,7 +945,8 @@ fn tried_said(lines: &mut Vec<String>, inspection: &Inspection) {
     lines.push(format!("  only there: {model} does not follow"));
 }
 
-/// Each variant, and under it the parts it lost. Nothing for a model without any.
+/// Each variant, and under it the parts it lost and the patterns that change nothing. Nothing for a
+/// model without any.
 fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
     if variants.is_empty() {
         return;
@@ -958,6 +960,15 @@ fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
         let gone = variant.lost.iter().take(MOST_ROWS);
         lines.extend(gone.map(|gone| format!("    {}", variants::line(gone))));
         let left = variant.lost.len().saturating_sub(MOST_ROWS);
+        if left > 0 {
+            lines.push(format!("    … {left} more, all listed with --json"));
+        }
+        let alone = variant.patterns_alone.iter().take(MOST_ROWS);
+        lines.extend(alone.map(|part| {
+            let place = shown(&part.words());
+            format!("    {place}: {}", variants::PATTERN_ALONE)
+        }));
+        let left = variant.patterns_alone.len().saturating_sub(MOST_ROWS);
         if left > 0 {
             lines.push(format!("    … {left} more, all listed with --json"));
         }
@@ -1063,6 +1074,7 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
 
     let some_have_the_same = parts.iter().any(|part| part.same_corners != Some(0));
     let some_carry_one = parts.iter().any(|part| part.volume.is_some());
+    let some_are_points = parts.iter().any(|part| part.kind == PartKind::Point);
     let some_are_the_same = !same.groups.is_empty();
     let more = cut(&mut shown_at);
     let rows = shown_at.into_iter().map(|(at, depth)| {
@@ -1084,6 +1096,9 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         if some_carry_one {
             row.push(volume(part));
         }
+        if some_are_points {
+            row.push(position(part));
+        }
         if let Some(group) = group_of[at].filter(|&group| firsts[group] == Some(at)) {
             let twins = &same.groups[group];
             row.push(others(parts, twins, at, &is_inside));
@@ -1100,6 +1115,9 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
     }
     if some_carry_one {
         titles.push("volume");
+    }
+    if some_are_points {
+        titles.push("position");
     }
     if some_are_the_same {
         titles.push("the same");
@@ -1188,6 +1206,17 @@ fn volume(part: &PartFacts) -> String {
         Some(count) => format!("{triangles}, {count} corners"),
         None => triangles,
     }
+}
+
+/// Where a point is in the model, to the millimetre. What is placed on it is there too.
+fn position(part: &PartFacts) -> String {
+    if part.kind != PartKind::Point {
+        return String::new();
+    }
+    // Adding 0 makes -0 a 0.
+    let at = part.position.map(|v| (v * 1e3).round() / 1e3 + 0.0);
+    let [x, y, z] = at;
+    format!("{x}, {y}, {z} m")
 }
 
 /// The last step of the path tells apart those of the same name.
@@ -1301,7 +1330,7 @@ mod tests {
         let part = PartFacts {
             path: "stool".into(),
             id: String::new(),
-            kind: kassets_core::made_of::PartKind::Part,
+            kind: PartKind::Part,
             role: None,
             name: "stool".into(),
             label: None,
@@ -1310,6 +1339,9 @@ mod tests {
             same_corners: Some(0),
             materials: Vec::new(),
             own_box: None,
+            position: [0.0; 3],
+            rotation: None,
+            scale: None,
             source: None,
             volume: None,
             volume_triangles: None,

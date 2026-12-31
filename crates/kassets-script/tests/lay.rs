@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use common::{Project, png};
 use kassets_core::Model;
-use kassets_core::glam::Vec2;
+use kassets_core::glam::{Vec2, Vec3};
 use kassets_core::layout::Picture;
 use kassets_script::Asked;
 
@@ -65,6 +65,49 @@ fn one_picture_is_painted_from_where_the_pattern_starts() {
             "{long}: {turned:?}"
         );
         assert!(turned.layout.is_ok());
+    }
+}
+
+/// The row of walls of the document, seen from the front and from above.
+#[test]
+fn three_walls_go_on() {
+    let document = include_str!("../../../docs/scripts.md");
+    let mut examples = document.split("```lua\n").skip(1);
+    let example = examples.find(|it| it.contains("the left end of the first"));
+    let (script, _) = example.unwrap().split_once("```").unwrap();
+    let project = Project::new(&[("main.kasset", script)]);
+    project.write("brick.png", &png(16, 16));
+    let made = project.model("main.kasset");
+    let model = made.unwrap_or_else(|error| panic!("{error}")).reading.model;
+
+    // Where the picture is read at a place of the wall of that name, on the side that looks that way.
+    let read = |name: &str, way: Vec3, at: Vec3| {
+        let part = model.parts.iter().find(|part| part.name == name).unwrap();
+        let surface = &model.meshes[part.mesh.unwrap()].surfaces[0];
+        let map = &model.materials[surface.material.unwrap()].base_color_map;
+        let place = map.as_ref().unwrap().uv_transform;
+        let mut corners = 0..surface.positions.len();
+        let found = corners.find(|&corner| {
+            let there = part.world.transform_point3(surface.positions[corner]);
+            there.distance(at) < 1e-4 && surface.normals[corner].dot(way) > 0.99
+        });
+        let found = found.unwrap_or_else(|| panic!("{name} has nothing at {at}, {way}"));
+        place.transform_point2(surface.uv_sets[0][found])
+    };
+    for (left, right, x) in [("w1", "w2", 1.0), ("w2", "w3", 1.5)] {
+        for (way, y, z) in [
+            (Vec3::Z, 0.0, 0.1),
+            (Vec3::Z, 0.8, 0.1),
+            (Vec3::Y, 0.8, 0.1),
+            (Vec3::Y, 0.8, -0.1),
+        ] {
+            let at = Vec3::new(x, y, z);
+            let [one, other] = [left, right].map(|name| read(name, way, at));
+            assert!(one.distance(other) < 1e-4, "{at}, {way}: {one}, {other}");
+        }
+        // As far from the first end as the walls are long: none of them is stretched.
+        let along = read(right, Vec3::Z, Vec3::new(x, 0.0, 0.1)).x;
+        assert!((along - x / 0.4).abs() < 1e-4, "{x}: {along}");
     }
 }
 

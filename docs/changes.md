@@ -92,7 +92,7 @@ All can be left out: what is absent is left to a wider place, and then to the mo
 | Setting | Value |
 |---|---|
 | `texture` | Pictures that take the place of those of the material, but for its opacity and what it emits: see [below](#a-texture) |
-| `pattern` | How long the pattern of the texture is, in metres, from 0.001 to 1000, to the millimetre: see [below](#the-length-of-a-pattern). It is said apart from the texture, and stays when another one is put in its place |
+| `pattern` | How long the pattern of the texture is, in metres, from 0.001 to 1000, to the millimetre: see [below](#the-length-of-a-pattern). It is said apart from the texture, and stays when another one is put in its place. **Without a `texture` of a change on the part, from this place or another, it changes nothing**: the pictures of the model keep their length. `ka validate` and `ka inspect` say it |
 | `tint` | A colour as it is seen, `#rrggbb` in sRGB. It takes the place of the colour of the material, and keeps the pattern of its picture: see [below](#a-tint) |
 | `roughness`, `metallic` | From 0 to 1, to the thousandth. It takes the place of the number of the material and of its picture: the whole of the material has this one |
 | `hidden` | `true`. `false` says nothing |
@@ -190,6 +190,9 @@ What is drawn of it:
   and the file is said.
 
 ### The length of a pattern
+
+It is that of the `texture` of a change. The pictures of the model itself are not laid again: to change their length,
+give the same picture as a `texture` beside the `pattern`, or change the model.
 
 **With a `pattern`, the picture is that long on the part**, whatever tool made the model:
 
@@ -352,7 +355,8 @@ one](window.md#a-part-that-is-gone) only when no other is there for as good a re
 - One table for each place, from the widest to the most precise, then by name, and the zones of an object in
   their order. The same changes always give the same text.
 - **What is not known is kept**: a setting, a table, a key of a layer, a key beside the changes. Comments stay with what
-  they are about, and go away with it.
+  they are about, and go away with it. A key that is not known in a change changes nothing: `ka validate`
+  [says it](cli.md#validate), with its line.
 - **A change whose `on` holds something not known is kept, and changes nothing**: put on a wider place
   than the one it was made for, it would be wrong. So is a piece of a trial without its `key`, with one that another
   piece has, or past 1,000 pieces.

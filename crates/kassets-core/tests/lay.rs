@@ -79,19 +79,30 @@ fn starts_at(name: &str, solid: &Solid, at: [f64; 3], faces: usize) {
     );
 }
 
+/// The corners of each triangle before and after: they are in the same places. A vertex may be there twice,
+/// where what goes round meets itself.
+fn same_triangles(before: &Surface, after: &Surface) -> Vec<[[usize; 3]; 2]> {
+    assert_eq!(before.triangles.len(), after.triangles.len());
+    let pairs = before.triangles.iter().zip(&after.triangles);
+    let pairs = pairs.map(|(one, other)| [one, other].map(|it| it.map(|corner| corner as usize)));
+    let pairs: Vec<_> = pairs.collect();
+    for [one, other] in &pairs {
+        let places = one.map(|corner| before.positions[corner]);
+        assert_eq!(places, other.map(|corner| after.positions[corner]));
+    }
+    pairs
+}
+
 /// By how many degrees the pattern is turned on each triangle, the other way to a clock as it is seen from
 /// outside. It is never seen in a mirror.
 fn turns(plain: &Solid, laid: &Solid) -> Vec<f32> {
     let [plain, laid] = [plain, laid].map(seen);
-    assert_eq!(plain.positions, laid.positions);
-    assert_eq!(plain.triangles, laid.triangles);
-    let triangles = plain.triangles.iter();
-    let turn = |triangle: &[u32; 3]| {
-        let corners = triangle.map(|corner| corner as usize);
-        let [a, b, c] = corners.map(|corner| plain.positions[corner]);
+    let triangles = same_triangles(&plain, &laid).into_iter();
+    let turn = |[before, after]: [[usize; 3]; 2]| {
+        let [a, b, c] = before.map(|corner| plain.positions[corner]);
         let (one, other) = (b - a, c - a);
         // Where U grows on the shape.
-        let [before, after] = [&plain, &laid].map(|surface| {
+        let [before, after] = [(&plain, before), (&laid, after)].map(|(surface, corners)| {
             let [i, j, k] = corners.map(|corner| surface.uv_sets[0][corner]);
             let whole = (j - i).perp_dot(k - i);
             assert!(whole < 0.0, "in a mirror: {i} {j} {k}");
@@ -158,13 +169,14 @@ fn a_pattern_that_is_turned_keeps_its_metres() {
             starts_at(name, &laid, at, 2);
             is_turned(name, &solid, &laid, turn as f32);
             let [before, after] = [&solid, &laid].map(seen);
-            for triangle in &before.triangles {
+            for [one, other] in same_triangles(&before, &after) {
                 for side in 0..3 {
-                    let ends = [triangle[side], triangle[(side + 1) % 3]];
-                    let [long, now] = [&before, &after].map(|surface| {
-                        let [p, q] = ends.map(|end| surface.uv_sets[0][end as usize]);
-                        p.distance(q)
-                    });
+                    let [long, now] =
+                        [(&before, one), (&after, other)].map(|(surface, corners)| {
+                            let ends = [corners[side], corners[(side + 1) % 3]];
+                            let [p, q] = ends.map(|end| surface.uv_sets[0][end]);
+                            p.distance(q)
+                        });
                     assert!((long - now).abs() < 1e-5, "{name}, {turn}: {long}, {now}");
                 }
             }
@@ -196,6 +208,10 @@ fn a_pattern_that_goes_round_still_meets_itself() {
             let round: Vec<_> = drawn.iter().filter(|it| it.0.y.abs() < 0.5).collect();
             if let [one, other] = round[..] {
                 let apart = other.1 - one.1;
+                // Where the shape starts, it goes on now.
+                if apart.length() < 1e-5 {
+                    continue;
+                }
                 assert!(apart.length() > 0.5, "{turn}: {apart}");
                 assert!(is_whole(apart), "{turn}: {apart}");
                 seams += 1;
@@ -203,6 +219,51 @@ fn a_pattern_that_goes_round_still_meets_itself() {
         }
         assert!(seams > 0, "{turn}: no seam was looked at");
     }
+}
+
+/// At its start, a pattern is at 0 on both sides, and not a whole number of times further on one of them:
+/// a variant that gives it another length moves nothing there.
+#[test]
+fn what_goes_round_is_cut_far_from_the_start() {
+    let (y, z) = (HEIGHT / 2.0, DEPTH / 2.0);
+    let corners = [[-0.5, y, z], [0.5, y, z], [0.5, y, -z], [-0.5, y, -z]];
+    let mut asked: Vec<_> = corners.map(|at| (plank(1.0), at, 3)).to_vec();
+    // The shape starts at the first of these.
+    asked.extend([[0.1, 0.2, 0.0], [0.0, 0.2, 0.1]].map(|at| (drum(), at, 2)));
+    for (solid, at, faces) in asked {
+        let drawn = drawn_at(&with_pattern(&laid(&solid, Some(at), 0.0)), at);
+        assert!(drawn.len() >= faces, "{at:?}: {drawn:?}");
+        assert!(
+            drawn.iter().all(|it| it.1.length() < 1e-5),
+            "{at:?}: {drawn:?}"
+        );
+    }
+}
+
+#[test]
+fn a_start_out_of_the_shape_keeps_its_phase() {
+    let (y, z) = (HEIGHT / 2.0, DEPTH / 2.0);
+    // On the faces that go on to it, a whole number of patterns away or not.
+    let out = laid(&plank(1.0), Some([-7.3, y, z]), 0.0);
+    let surface = with_pattern(&out);
+    for way in [Vec3::Y, Vec3::Z] {
+        for (x, expected) in [(-0.5, 6.8), (0.5, 7.8)] {
+            let uv = on_face(&surface, way, [x, y, z]);
+            assert!(
+                uv.distance(Vec2::new(expected, 0.0)) < 1e-5,
+                "{way} {x}: {uv}"
+            );
+        }
+    }
+    // Its edges may be round.
+    let soft = cuboid([1.0, 0.4, 0.2], 0.01, Detail::Fine, &mut Budget::default()).unwrap();
+    let surface = with_pattern(&laid(&soft, Some([-3.0, 0.19, 0.1]), 0.0));
+    let uv = on_face(&surface, Vec3::Z, [0.49, 0.19, 0.1]);
+    assert!(uv.distance(Vec2::new(3.49, 0.0)) < 1e-5, "{uv}");
+    // Round a drum, it is the nearest place of the shape.
+    let surface = with_pattern(&laid(&drum(), Some([0.0, 0.2, 0.5]), 0.0));
+    let uv = on_face(&surface, Vec3::Z, [0.0, 0.2, 0.1]);
+    assert!(uv.length() < 1e-5, "{uv}");
 }
 
 #[test]
