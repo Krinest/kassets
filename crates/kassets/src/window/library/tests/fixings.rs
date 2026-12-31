@@ -716,23 +716,7 @@ fn escape_gives_up_a_place_before_a_fixing_is_let_go_of(cx: &mut TestAppContext)
     bench.tries("gate/lamp", 0.5);
     bench.reads_again(&folder, &GATE.replace("'lamp'", "'light'"));
     // A script is asked which of its settings give the part, away from the window.
-    let start = Instant::now();
-    let (mut ids, mut coming, mut rounds) = (Vec::new(), 0, 0);
-    while !bench.sees("waits") {
-        let id = bench.reading();
-        if ids.last() != Some(&id) {
-            ids.push(id);
-        }
-        coming += usize::from(bench.of_fixings(ModelView::is_another_coming));
-        rounds += 1;
-        let waiting = bench.waiting();
-        let elapsed = start.elapsed();
-        let told = format!("waiting {waiting:?}, models {ids:?}, coming {coming} of {rounds}");
-        assert!(elapsed < Duration::from_secs(60), "no card: {told}");
-        thread::sleep(Duration::from_millis(5));
-        bench.library.update(&mut bench.cx, Library::woken);
-        bench.cx.run_until_parked();
-    }
+    bench.wait_to_see("waits");
     bench.settle();
     bench.click(TOP_LINE);
     bench.click("waits");
