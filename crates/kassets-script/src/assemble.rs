@@ -17,7 +17,7 @@ use kassets_core::model::{
     Part as ModelPart, Ranks, Surface, Texture, TextureSource, Transparency, Volume, VolumeShape,
     Wrap, convex,
 };
-use kassets_core::solids::{Axis, Budget, Place, Rope, Solid, sign_of};
+use kassets_core::solids::{Axis, BrokenPart, Budget, Place, Rope, Solid, sign_of};
 
 use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
@@ -534,8 +534,14 @@ impl Assembly<'_> {
                 let is_whole = shape.solid.stays_whole(pieces);
                 is_whole.then(|| NotBroken::too_large(&shape.solid, pieces))
             }
-            // Each of them is a piece at least.
-            _ => None,
+            // Each of them is a piece at least, but for one as small as a bolt.
+            _ => {
+                let pieces = matter.and_then(|at| self.matters[at].breaks_into())?;
+                let solids: Vec<Solid> = shapes.iter().map(|it| it.solid.clone()).collect();
+                let go_on = || self.bench.go_on().is_ok();
+                let is_one = BrokenPart::stays_in_one(&solids, pieces, &go_on);
+                is_one.then_some(NotBroken::Tied(pieces))
+            }
         }
     }
 

@@ -2632,8 +2632,8 @@ fn whole(things: &str, matter: &str) -> (String, bool) {
 fn shapes_that_stay_in_one_say_why() {
     // A bar of two pieces, whatever the number of chance, in a block that is most of both.
     let bar = "ka.box(0.4, 0.1, 0.1), ka.box(0.29, 0.29, 0.29)";
-    let why = "in pieces of 0.2 m, its shapes go so far into each other that it stays in one. Write a smaller size, or \
-               give what comes off its own part";
+    let why = "in pieces of 0.2 m, its shapes stay in one: they go far into each other, or are too small to come off \
+               alone. Write a smaller size, or give what comes off its own part";
     assert_eq!(whole(bar, "pieces = 0.2"), (why.to_owned(), false));
 }
 
@@ -2660,8 +2660,12 @@ end }})
     // Each side stands on the floor.
     let pairs = crate_.contacts.iter().map(|contact| contact.pieces);
     assert_eq!(pairs.collect::<Vec<_>>(), [[0, 1], [0, 2]]);
-    let checked = text(&workshop.run(&["validate", "yard.kasset"]).stdout);
-    assert!(!checked.contains("not broken"), "{checked}");
+    let checked = workshop.says(&["validate", "yard.kasset", "--json"]);
+    let mut findings = checked["models"][0]["findings"].as_array().unwrap().iter();
+    assert!(
+        findings.all(|it| it["kind"] != "cannot_break"),
+        "{checked:#}"
+    );
 }
 
 #[test]
