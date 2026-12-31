@@ -4949,8 +4949,8 @@ def met(binary, folder, home, environment, mouse, theme=""):
     trust = [binary, "trust", opened]
     subprocess.check_call(trust, env=environment, stdout=subprocess.DEVNULL)
 
-    def middle(picture, colour):
-        """The middle of what has this colour in the picture of the model. None when there is too little."""
+    def coloured(picture, colour):
+        """The pixels of the picture of the model that have this colour."""
         wide, pixels = picture
         found = []
         for y in range(TABS + LINE + 80, HEIGHT - BAR):
@@ -4960,6 +4960,11 @@ def met(binary, folder, home, environment, mouse, theme=""):
                 if pixels[at + colour] > others + 50:
                     found.append((x, y))
         print(f"{len(found)} pixels of the colour {colour}")
+        return found
+
+    def middle(picture, colour):
+        """The middle of what has this colour in the picture of the model. None when there is too little."""
+        found = coloured(picture, colour)
         if len(found) < 400:
             return None
         return tuple(round(sum(one) / len(found)) for one in zip(*found))
@@ -4972,15 +4977,25 @@ def met(binary, folder, home, environment, mouse, theme=""):
         window.key("6")
         window.key("g")
         before = window.shot(f"met-mode{theme}")
-        crate, shed = middle(before, 2), middle(before, 1)
-        if not crate or not shed:
+        crate, shed = middle(before, 2), coloured(before, 1)
+        if not crate or len(shed) < 400:
             fail("the crate or the shed is not seen")
-        metre = (shed[0] - crate[0]) / 2.4
+        # The shed goes past the place of the panel, where nothing is looked at: by its top, which is whole.
+        metre = (max(y for _, y in shed) - min(y for _, y in shed)) / 1.2
 
+        def alt():
+            """Alt, held for a few seconds: the crate lines up with nothing, and goes where it is let go."""
+            held = subprocess.Popen(["wtype", "-M", "alt", "-s", "8000", "-m", "alt"], env=window.environment)
+            time.sleep(1)
+            return held
+
+        # Lined up, its side would stop at the side of the shed.
+        held = alt()
         carry(mouse, crate, (round(crate[0] + 1.6 * metre), crate[1]))
         if middle(window.now(f"met-held{theme}"), 2) is None:
             fail("the crate has another colour while it is held")
         mouse.left(0)
+        held.wait()
         mouse.move(WIDTH - 1, HEIGHT - 1)
 
         def is_red():
@@ -4988,11 +5003,24 @@ def met(binary, folder, home, environment, mouse, theme=""):
             return middle(picture, 0) and not middle(picture, 2)
 
         until("the crate that goes through the shed is red", 30, is_red)
-        red = middle(window.shot(f"met-through{theme}"), 0)
+        through = window.shot(f"met-through{theme}")
+        red = middle(through, 0)
 
-        beside = (round(crate[0] - 1.9 * metre), crate[1])
+        # The panel of the crate came: the picture is narrower. A place in metres is found in it by the shed, whose
+        # right side is at 3 m, and whose top goes from -0.6 m to 0.6 m.
+        green = coloured(through, 1)
+        right, top, bottom = max(x for x, _ in green), min(y for _, y in green), max(y for _, y in green)
+        metre = (bottom - top) / 1.2
+
+        def place(x, z):
+            return (round(right + (x - 3) * metre), round((top + bottom) / 2 + z * metre))
+
+        # The leaf of the gate goes from -2.6 m to -1.4 m, and turns toward the crate.
+        beside = place(-1.9, 0)
+        held = alt()
         carry(mouse, red, beside)
         mouse.left(0)
+        held.wait()
         mouse.move(WIDTH - 1, HEIGHT - 1)
 
         def is_amber():
@@ -5009,8 +5037,9 @@ def met(binary, folder, home, environment, mouse, theme=""):
         def moved(picture):
             """How many pixels around the gate are not as when it is closed."""
             count = 0
-            for y in range(round(crate[1] - metre), round(crate[1] + metre)):
-                for x in range(round(crate[0] - 2.6 * metre), round(crate[0] - 1.3 * metre)):
+            (west, north), (east, south) = place(-2.6, -1), place(-1.3, 1)
+            for y in range(north, south):
+                for x in range(west, east):
                     at = 3 * (y * wide + x)
                     count += abs(picture[1][at] - pixels[at]) > 40
             print(f"around the gate: {count} pixels changed")
