@@ -5,8 +5,10 @@ use std::collections::hash_map::Entry;
 
 use super::cut::Cut;
 use super::text::{EndLine, Field, FixingLine, NotHeldLine, line, numbers};
-use super::{Building, Cutting, EngineError, one_way, pieces};
-use crate::fixings::{Judge, LeftOut, Near, between, names, path_to, turned_off};
+use super::{Building, Cutting, EngineError, MOST_TEXT, one_way, pieces};
+use crate::fixings::{
+    Judge, LeftOut, Near, between, names, path_to, too_long, turned_off, work_on,
+};
 use crate::made_of::{End, Ends, Fixing};
 use crate::report::quoted;
 
@@ -27,6 +29,16 @@ struct One<'a> {
 /// What a part is broken into, with what it was made from. None for one that is not.
 type OfPart = Option<(Near, String)>;
 
+/// Takes a text from the bytes that are left for a description, before it is copied: a file may have a name of some
+/// megabytes, and a thousand fixings on a part under it. `whose` begins the sentence of an error.
+fn take(left: &mut usize, bytes: usize, whose: &str) -> Result<(), EngineError> {
+    *left = left.checked_sub(bytes).ok_or_else(|| {
+        let what = format!("{whose}its description takes more than {MOST_TEXT} bytes");
+        EngineError::Model(what)
+    })?;
+    Ok(())
+}
+
 /// Those of an output, in the order of their points.
 fn of_output<'c>(cutting: &Cutting<'c>, cut: &Cut, at: usize) -> impl Iterator<Item = &'c Fixing> {
     let all = &cutting.ran.made_of.fixings;
@@ -45,41 +57,54 @@ pub(super) fn left_out(cutting: &Cutting, cut: &Cut, at: usize) -> Option<String
 }
 
 impl<'a> Held<'a> {
-    /// Finds those that hold. What is said of the others is added to `lost`.
+    /// Finds those that hold. What is said of the others is added to `lost`. `whose` begins the sentence of an error.
     pub fn of(
         cutting: &Cutting<'a>,
         cut: &Cut,
         at: usize,
+        whose: &str,
         lost: &mut Vec<String>,
     ) -> Result<Self, EngineError> {
         let ran = cutting.ran;
         let of = (ran.model, ran.made_of);
-        let mut judge = Judge::new(of, cutting.looks.as_ref(), &cutting.identities);
-        let mut held = Self::default();
+        let all = of_output(cutting, cut, at);
+        let mut judge = Judge::new(of, cutting.looks.as_ref(), &cutting.identities, all);
+        let (mut held, mut left) = (Self::default(), MOST_TEXT);
         for fixing in of_output(cutting, cut, at) {
             if !(ran.go_on)() {
                 return Err(EngineError::Stopped);
             }
             let id = cutting.identities[fixing.point].clone();
-            if let Some(left_out) = judge.of(fixing).left_out {
+            let judged = judge.of(fixing).map_err(|_| {
+                let count = of_output(cutting, cut, at).count();
+                EngineError::Model(format!("{whose}{}", too_long(count)))
+            })?;
+            if let Some(left_out) = judged.left_out {
+                take(&mut left, left_out.what.len(), whose)?;
                 lost.push(left_out.what.clone());
                 held.left_out.push((id, left_out));
                 continue;
             }
-            let line = |end: &End| {
+            let line = |end: &End| -> Result<EndLine, EngineError> {
                 let path = path_to(of, &cutting.identities, at, end.part);
-                EndLine {
+                take(&mut left, path.iter().map(|step| step.len()).sum(), whose)?;
+                Ok(EndLine {
                     path: path.into_iter().map(str::to_owned).collect(),
                     position: numbers(end.place.at().map(|it| it as f32)),
                     rotation: numbers(one_way(end.place.turn()).to_array()),
                     piece: None,
                     made_from: None,
-                }
+                })
             };
             held.fixings.push(One {
                 id,
                 fixing,
-                ends: fixing.ends.all().iter().map(line).collect(),
+                ends: fixing
+                    .ends
+                    .all()
+                    .iter()
+                    .map(line)
+                    .collect::<Result<_, _>>()?,
             });
         }
         Ok(held)
@@ -132,47 +157,68 @@ impl<'a> Held<'a> {
 
     /// Finds the piece that carries each end, once the parts are broken: `own` is the file of the pieces of this
     /// output, and `placed` what each of its nodes places, by their identities. Those of another output are read
-    /// back from its file, which is made before.
+    /// back from its file, which is made before. `whose` begins the sentence of an error.
     pub fn carry(
         &mut self,
         building: &Building,
         cutting: &Cutting,
         own: Option<&[u8]>,
         placed: &HashMap<&str, &str>,
+        whose: &str,
         lost: &mut Vec<String>,
     ) -> Result<(), EngineError> {
         let ran = cutting.ran;
-        // By the output, None for this one, and the identity of the part there.
-        let mut known: HashMap<(Option<String>, String), OfPart> = HashMap::new();
+        // By the output, None for this one, and the identity of the part there: its place in the list.
+        let mut known: HashMap<(Option<String>, String), usize> = HashMap::new();
+        let mut parts: Vec<OfPart> = Vec::new();
+        // For each end, that of its part.
+        let mut on: Vec<Option<usize>> = Vec::new();
+        for line in self.fixings.iter().flat_map(|one| &one.ends) {
+            if !(ran.go_on)() {
+                return Err(EngineError::Stopped);
+            }
+            let Some((part, through)) = line.path.split_last() else {
+                on.push(None);
+                continue;
+            };
+            let mut output: Option<&str> = None;
+            for (depth, node) in through.iter().enumerate() {
+                output = match (depth, output) {
+                    (0, _) => placed.get(node.as_str()).copied(),
+                    (_, Some(output)) => building.placed_by(output, node),
+                    (_, None) => None,
+                };
+            }
+            let file = match output {
+                Some(output) => building.pieces_of(output),
+                None => own.filter(|_| through.is_empty()),
+            };
+            let key = (output.map(str::to_owned), part.clone());
+            on.push(Some(match known.entry(key) {
+                Entry::Occupied(known) => *known.get(),
+                Entry::Vacant(place) => {
+                    parts.push(read(file, output, part)?);
+                    *place.insert(parts.len() - 1)
+                }
+            }));
+        }
+        // Once all of them are read: what it may take goes by their triangles.
+        let mut work = work_on(parts.iter().flatten().map(|(near, _)| near));
+        let count = self.fixings.len();
+        let mut on = on.into_iter();
         for one in &mut self.fixings {
             for (end, line) in one.fixing.ends.all().iter().zip(&mut one.ends) {
                 if !(ran.go_on)() {
                     return Err(EngineError::Stopped);
                 }
-                let Some((part, through)) = line.path.split_last() else {
-                    continue;
-                };
-                let mut output: Option<&str> = None;
-                for (depth, node) in through.iter().enumerate() {
-                    output = match (depth, output) {
-                        (0, _) => placed.get(node.as_str()).copied(),
-                        (_, Some(output)) => building.placed_by(output, node),
-                        (_, None) => None,
-                    };
-                }
-                let file = match output {
-                    Some(output) => building.pieces_of(output),
-                    None => own.filter(|_| through.is_empty()),
-                };
-                let key = (output.map(str::to_owned), part.clone());
-                let of_part = match known.entry(key) {
-                    Entry::Occupied(known) => known.into_mut(),
-                    Entry::Vacant(place) => place.insert(read(file, output, part)?),
-                };
+                let of_part = on.next().flatten().and_then(|part| parts[part].as_ref());
                 let Some((near, made_from)) = of_part else {
                     continue;
                 };
-                let Some(carrier) = near.carrier(end) else {
+                let carrier = near
+                    .carrier(end, &mut work)
+                    .map_err(|_| EngineError::Model(format!("{whose}{}", too_long(count))))?;
+                let Some(carrier) = carrier else {
                     continue;
                 };
                 line.piece = Some(carrier.piece);
@@ -200,4 +246,19 @@ fn read(file: Option<&[u8]>, output: Option<&str>, part: &str) -> Result<OfPart,
         let digits = it.from.iter().map(|byte| format!("{byte:02x}"));
         (Near::of_pieces(it.triangles), digits.collect())
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_refused_before_it_is_copied() {
+        let mut left = 8;
+        take(&mut left, 8, "").unwrap();
+        assert_eq!(left, 0);
+        let refused = take(&mut left, 1, "yard.kasset:3: ").unwrap_err();
+        let what = format!("yard.kasset:3: its description takes more than {MOST_TEXT} bytes");
+        assert_eq!(refused.to_string(), what);
+    }
 }

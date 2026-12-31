@@ -45,8 +45,9 @@ return ka.model({
   `part:point("hinge_top")` reads is a place only: its names were those of another part.
 - The names are looked for when the point is put in a part, by `ka.part`. So a leaf that a setting takes away takes its
   fixings away in the same `if`, or it is an error.
-- A part that draws and a group may have one name: a name alone is that of the part that draws. A whole path is what it
-  says, whoever else has its name.
+- A part that draws and a group may have one name: a name alone is that of the part that draws, when the group is not
+  beside the point. What is there is found first, by its path: beside a group `leaf` that holds a part `leaf`, it is
+  `"leaf/leaf"`. A whole path is what it says, whoever else has its name.
 
 ### Between two occurrences
 
@@ -210,7 +211,7 @@ The numbers of the pieces are only an example. The bolt of the trolley has `["de
 
 | `reason` | |
 |---|---|
-| `too_far` | The point is [too far](#how-far-a-part-may-be) from one of its parts, or from both |
+| `too_far` | The point is [too far](#how-far-a-part-may-be) from one of its parts, or from both, or one of them has no triangle, as a mesh of a file that is made of lines |
 | `hidden` | A variant hides one of its parts, or the point itself, whose `id` is then no node of the output |
 
 - **It never holds, whether its part is broken or not**: it would look like a good one in the game, and nobody would know.
@@ -260,7 +261,8 @@ all, and not how wide a weld is.
   a hatch, a hole for a pipe are larger. A narrower slot is play, and the nearest side has it.
 - It is the same for a whole part and for a broken one: another size of the pieces never undoes a fixing.
 - It is counted to the micrometre, which is what the numbers of a mesh are worth.
-- An open shape has no inside, and only its surface counts. A part of several shapes is as near as the nearest.
+- An open shape has no inside, and only its surface counts. A part of several shapes is as near as the nearest. Triangles
+  are of one shape when they share a side: a closed one keeps its inside, whatever touches it at a corner.
 
 ### Which piece carries it
 
@@ -291,6 +293,7 @@ about 2 mm for pieces of 0.01 m: a higher number than 1 mm would warn everywhere
 | A group, a point or a volume | `the fixing "hinge_top" holds "left", which draws nothing itself: name a part that it holds` |
 | One name, in a part that draws nothing | `the fixing "hinge_top" holds "leaf" to the part that it is in, "gate", which draws nothing itself: name two parts` |
 | No point | `:holds is for a point, and "leaf" is a part: put a point in it, or beside it` |
+| A part that its file makes flat | `the fixing "hinge_top" holds "leaf", which is flattened by what holds it: it has no place there` |
 | A model that is a point | `the fixing "hinge_top" is a whole model, and in no part: hold it in a part` |
 | Two of one name in one part | `in the part "gate", two parts are named "hinge", and one is a fixing: give each its own name with :named` |
 
@@ -304,6 +307,8 @@ broken for it:
 |---|---|---|
 | Too far from one part | Error, `holds_nothing` | `the fixing "hinge_top" is 0.034 m from the part "leaf": 0.01 m at most. Move the point, or name the part that it is on` |
 | From both | Error, `holds_nothing` | `the fixing "hinge_top" is on neither of its parts: 0.034 m from "post" and 0.41 m from "leaf", 0.01 m at most` |
+| A part of a file that has none | Error, `holds_nothing` | `the fixing "hinge_top" holds the part "leaf", which has no triangle` |
+| [Too much to look at](hostile-files.md#what-bounds-a-reading) | Warning, `not_read` | `the fixings are not looked at: its 5,000 fixings take too long to look at: hold parts of fewer triangles, or say fewer fixings on them` |
 
 They are errors, as a script that [is not what it says](assemblies.md#what-a-script-says-it-is): the author wrote that it
 holds. They do not stop a build, which [leaves the fixing out](#what-is-left-out) and says it. Without a line for the
@@ -317,7 +322,12 @@ module, `ka validate` says `module_not_said`, and a build stops, as for [pieces]
 | Too far | The sentences above, `holds_nothing` |
 | Between two pieces | `between_pieces`: `the fixing "hinge_top" is between the pieces 4 and 9 of the part "leaf", and goes with 4: move the point, or give the matter another seed` |
 | A part is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: a variant hides the part "leaf"` |
+| The point is hidden | `fixing_left_out`: `the fixing "hinge_top" is left out: a variant hides its point` |
 | `destruction = false`, for a build | `2 fixings, "hinge_top" first, are left out, as kassets.toml says destruction = false` |
+
+**Fixings that take too long to look at stop a build and its plan**, with the sentence above from `its` on: one that was not
+looked at is never said to be too far. `ka inspect` has none of them then, says it as `ka validate` does, and goes on with
+the rest. With `--pieces`, when it is the pieces that take too long, it has the fixings without their pieces, and says so.
 
 An end on a part that [cannot be broken](pieces.md#what-is-not-broken) has its place and no `piece`: nothing more is said.
 

@@ -319,6 +319,7 @@ impl Assembly<'_> {
         let Some(holding) = &point.holds else {
             return Ok(());
         };
+        self.bench.go_on()?;
         self.bench.keep(1_024)?;
         let (one, other) = points::ends(around, holding, &point.name, self.bench)?;
         let place = self.noted[at].local;
