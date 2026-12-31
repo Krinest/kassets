@@ -4476,7 +4476,7 @@ return ka.model({
 	version = 1,
 	settings = { ka.choice("colour", "grey", { "grey", "red", "blue" }) },
 	make = function(s)
-		local paint = ka.material("paint", { tint = TINTS[s.colour] })
+		local paint = ka.material(s.colour, { tint = TINTS[s.colour] })
 		return ka.part("crate", { ka.box(0.8, 0.8, 0.8):move(0, 0.4, 0):paint(paint) })
 	end,
 })
