@@ -11,6 +11,7 @@ use kassets_core::glam::{Mat4, Vec3};
 use super::again::saved;
 use super::kept::copy_all;
 use super::scripts::trusted;
+use super::typing::{kept_texts, state_in};
 use super::*;
 
 /// A slab, a shed with its door, and a row of crates that one line places.
@@ -345,11 +346,15 @@ fn what_is_not_saved_is_there_after_a_crash(cx: &mut TestAppContext) {
     let (text, there) = (unsaved(&bench, &folder), shown_at(&bench, "crate_2").0);
     assert!(text.is_some());
     // What is on the disk now is all that a crash leaves.
+    bench.wait("the text on the disk", |bench| {
+        kept_texts(&state_in(&bench.home)).len() == 1
+    });
     let home = tempfile::tempdir().unwrap();
     copy_all(&bench.home.path().join("state"), &home.path().join("state"));
 
     let mut again = Bench::starts_scripts(home, &folder, cx);
     again.wait("the yard", |bench| bench.shown().as_deref() == Some("yard"));
+    again.wait("the text", |bench| unsaved(bench, &folder).is_some());
     again.rests();
     assert_eq!(unsaved(&again, &folder), text);
     assert_eq!(shown_at(&again, "crate_2").0, there);

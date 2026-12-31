@@ -38,6 +38,9 @@ use new::{New, Offered};
 pub use over::Ring;
 use over::{Grip, Told};
 
+/// A text, and the pieces that it says.
+type Said = (Arc<str>, Arc<[Piece]>);
+
 pub struct ByHand {
     is_on: bool,
     /// What the disk has of the places may not be what is known of it.
@@ -47,7 +50,7 @@ pub struct ByHand {
     arrived: Option<Arrived>,
     own: Option<Own>,
     /// The pieces that the last texts say: that of the places, and that of the disk.
-    said: [Option<(Arc<str>, Arc<[Piece]>)>; 2],
+    said: [Option<Said>; 2],
     /// What puts places on the reading that is shown, by its number, and the trees of its shapes, which
     /// are made away from the window.
     placer: Option<(u64, Arc<Placer>)>,
