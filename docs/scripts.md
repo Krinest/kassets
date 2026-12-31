@@ -736,7 +736,8 @@ return ka.part("wall", { body, sign }, { matter = concrete })
 - **It stops at a model that is placed**, a file too: that model is one output for an engine, the same wherever it is
   placed, so what places it cannot change what it is made of. Say it in the script of that model. `matter` given to
   `:make` is an error that says so, and a matter with `pieces` on a part that holds nothing but such models is a warning.
-- **Pieces that are too large leave a part of one shape in one**, as those of 3 m do of a wall of 2 m: it is a warning, as nothing of it
+- **Pieces that are too large leave a part of one shape in one**, as those of 3 m do of a wall of 2 m: it is a
+  warning, as nothing of it
   can come off. Half of its longest side or less gives several; for splinters, half of its width or a sixteenth of its
   length. A part under 1.5 cm wide and 12 cm long is too small for any splinter: leave `into` out, for lumps. A crumb is
   no piece, so a thin pole on a disc may stay in one all the same: the build says it, and `ka validate`, which breaks
@@ -754,7 +755,9 @@ return ka.part("wall", { body, sign }, { matter = concrete })
 **The pieces are for a project that turns `destruction` on**, in [`kassets.toml`](kassets-toml.md#modules). A script is
 understood either way. Where it is on, [the build for an engine](engine.md#what-is-broken) has them, and `ka validate` says which parts cannot be broken, but for too many pieces: `ka inspect --pieces` says that. A part that is broken holds closed
 shapes that a script makes. [Each breaks alone](broken.md#several-shapes), and those that go far into each other come off
-together. A size larger than all of them takes a crate apart board by board, each whole. A [sign](#a-sign) is no shape more, as it is cut in the faces of the one it lies on.
+together. A size larger than all of them takes a crate apart board by board, each whole, but for
+what is as small as a bolt: that goes with what it touches.
+A [sign](#a-sign) is no shape more, as it is cut in the faces of the one it lies on.
 
 A wall with a window is one shape: an outline with a hole, drawn on the ground, made thick, then stood up.
 

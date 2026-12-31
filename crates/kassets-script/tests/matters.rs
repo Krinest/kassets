@@ -3,7 +3,7 @@
 mod common;
 
 use kassets_core::matters::{Matter, MatterFacts, NotBroken};
-use kassets_core::solids::Form;
+use kassets_core::solids::{Form, Pieces};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{Asked, Made, ScriptErrorKind, Stop};
 
@@ -383,6 +383,24 @@ fn pieces_as_large_as_a_part_leave_it_whole() {
         ("ka.box(2, 1, 0.2), ka.box(1, 1, 1)".to_owned(), None),
     ] {
         let part = format!("ka.part('it', {{ {shape} }}, {large})");
+        not_broken(&part, &[("yard/it", wanted)]);
+    }
+}
+
+/// A plate goes with its bolts, which are too small to come off alone.
+#[test]
+fn a_plate_and_its_bolts_stay_in_one() {
+    let large = "{ matter = ka.matter('large', { pieces = 3 }) }";
+    let plate = "ka.box(2, 0.1, 2)";
+    let bolts = |height: f64| -> String {
+        let bolt = |at: i32| format!(", ka.box(0.1, 0.3, 0.1):move({at} / 5, {height}, 0)");
+        (-4..5).map(bolt).collect()
+    };
+    let tied = Some(NotBroken::Tied(Pieces::from(3.0)));
+    // Away from the plate, each of them is a piece.
+    for (height, wanted) in [(0.0, tied), (1.0, None)] {
+        let shapes = format!("{plate}{}", bolts(height));
+        let part = format!("ka.part('it', {{ {shapes} }}, {large})");
         not_broken(&part, &[("yard/it", wanted)]);
     }
 }

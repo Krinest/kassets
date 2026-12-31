@@ -24,7 +24,7 @@ namespace Kassets
         // What the parts of one output may take together while they are broken.
         public const int MaxBytes = 1 << 30;
         public const int MaxEnvelopePoints = 255;
-        // The contact of a run that is of none: on the outside, or inside and too thin to be a contact.
+        // The contact of a run that is of none: on the outside, or inside and too thin, or between two bits of a piece.
         public const int Outside = -1, Thin = -2;
 
         // The rows of a table that belong to one row of another.
@@ -96,7 +96,7 @@ namespace Kassets
         }
 
         // The number of a piece is that in its part, from 0, which is what a game notes. What is between two of
-        // the pieces is left out: of all of them, what is left is the outside, and what is too thin to be a contact.
+        // the pieces is left out: of all of them, what is left is the outside, and what is inside and no contact.
         public Drawn MeshOf(Part part, IEnumerable<int> pieces)
         {
             var held = new bool[part.Pieces.Count];

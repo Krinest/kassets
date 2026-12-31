@@ -24,8 +24,10 @@ Everything else in the build is what it was: the intact model is the same, to th
 
 - **Until a part is hit**, it is its mesh of the FBX and one collider. [The cracks](#cracks) can already be drawn on it.
 - **Once it is hit**, the pieces that still hold together are one mesh: the [runs](#runs) of all of them, but those
-  whose contact is between two of them. What is drawn is closed, and has no face that nobody sees, but
-  [a few that are too thin](#runs) to be a contact.
+  whose contact is between two of them. What is drawn is closed. In one shape, it has
+  no face that nobody sees, but [a few that are too thin](#runs) to be a contact. Across
+  [several shapes](broken.md#several-shapes), the end of a plank that is sunk in its post is drawn, and so are two faces
+  that touch.
 - **What comes off** is an object, with the runs of its pieces in the same way and their envelopes to collide with.
 - Which contact gives way, and when, is for the game to say: it has their areas and the volumes. Kassets knows no strength.
 
@@ -36,8 +38,8 @@ The points are in the space of the node of the part, [as those of its mesh](engi
 A size or a turn of the node, and a movement of it, count for the pieces as for the mesh. An output [in a
 mirror](engine.md#in-a-mirror) has its pieces in the mirror, and no size is below 0.
 
-**A point of the intact shape is the same in the pieces**: its place, its normal, its place on the picture. Two pieces that
-touch have the same points along their contact, to the last bit.
+**A point of the intact shape is the same in the pieces**: its place, its normal, its place on the picture. Two pieces of
+one shape that touch have the same points along their contact, to the last bit. Those of two shapes have not.
 
 ## The file, version 1
 
@@ -97,7 +99,8 @@ it treats in two ways. The length of a piece is that of its envelope.
 
 ### Pieces
 
-The volume is in cubic metres. The centre is that of the volume, where a body turns around. The envelope is convex,
+The volume is in cubic metres. Matter that two shapes of a part share is counted in both. The centre
+is that of the volume, where a body turns around. The envelope is convex,
 closed, of 255 points at most, and holds the piece to a few micrometres. **In a part of [several
 shapes](broken.md#several-shapes), a piece may stand out of it**: no envelope is in another one there, and what is drawn is
 not cut. Its triangles turn as those of the piece,
@@ -143,6 +146,10 @@ direction, of length 1, goes across it from the first piece to the second. The c
   other one, with its area, and it holds as any other one. Nothing is left out of a mesh of the two. Its area is that of the
   envelopes where they are the nearest, seen along its direction: about right for boards, and up to four times too large for
   a bolt.
+- **A contact stays where a cut took its place away.** Only envelopes are cut, so the ends of two of them may be some
+  millimetres apart where what is drawn still touches.
+- **A part may begin in several groups.** Shapes that are more than a millimetre apart have no contact: six slats are six
+  groups before any blow. A game that drops what no anchor holds drops them at the first one.
 - **A contact has no least area.** Only a face narrower than 0.002 mm is none: two pieces may hold by a corner, under a
   square millimetre. A game that divides by the area, or that counts the neighbours of a piece, says what it takes for
   nothing.
@@ -164,8 +171,9 @@ of it is the points. The count goes with the square of the size of the pieces fo
 
 It is said, with the part and why, but for [a rope](ropes.md#what-breaks-of-it), which a game cuts where it chooses, and the build is made without its pieces, with the part among
 [`not_broken`](engine.md#outputsnamejson): a part with an open shape, a file, one that holds only models
-that are placed, one of a single shape that its pieces, or its splinters, are too large for, one whose shapes go so far
-into each other that it stays in one, and what [cannot be broken](broken.md#what-is-refused), as too many pieces. So is a part that a variant hides
+that are placed, one of a single shape that its pieces, or its splinters, are too large for, one whose shapes stay in
+one, as they go far into each other or are too small to come off alone, and what
+[cannot be broken](broken.md#what-is-refused), as too many pieces. So is a part that a variant hides
 some of, or puts a texture on: the pieces would not look like it, and it is said which, on which material. A colour, a
 roughness and a metal of a variant are on the pieces.
 

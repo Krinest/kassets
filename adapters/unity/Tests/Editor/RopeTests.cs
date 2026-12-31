@@ -53,8 +53,9 @@ namespace Kassets.Tests
                 {
                     // The importer turns the mesh: a line that is not turned with it is on the other side.
                     var corners = root.Find(rope.path).GetComponent<MeshFilter>().sharedMesh.vertices;
+                    // The disc that closes an end has a corner on the line itself.
                     foreach (var point in rope.line)
-                        Assert.That(corners.Min(c => Vector3.Distance(c, point)), Is.EqualTo(rope.width / 2).Within(0.0005f), name + "/" + rope.path + ": the tube is around the line");
+                        Assert.That(corners.Select(c => Vector3.Distance(c, point)).Where(far => far > 0.0001f).Min(), Is.EqualTo(rope.width / 2).Within(0.0005f), name + "/" + rope.path + ": the tube is around the line");
                     Assert.That(rope.metres[0], Is.EqualTo(0));
                     Assert.That(rope.metres, Is.Ordered.And.Length.EqualTo(rope.line.Length));
                 }
