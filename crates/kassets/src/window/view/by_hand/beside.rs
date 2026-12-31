@@ -159,7 +159,13 @@ impl ModelView {
     ) {
         let done = self.can_add();
         match done.and_then(|()| self.more_of((more, gap), along)) {
-            Ok(done) => drop(self.write_gestures(&done, None, false, cx)),
+            Ok(done) => {
+                let from = self.chosen_piece().map(|(_, key)| key);
+                let last = done.last().map(|(key, _)| key.clone());
+                if self.write_gestures(&done, None, false, cx).is_some() {
+                    self.by_hand.chooses = from.zip(last);
+                }
+            }
             Err(why) => self.say_by_hand(why, None, cx),
         }
     }
@@ -172,7 +178,7 @@ impl ModelView {
         let (part, key) = self.chosen_piece().ok_or(COMING)?;
         let placer = self.placer().ok_or(COMING)?;
         let there = self.by_hand.there.as_ref().ok_or(COMING)?;
-        let puts = placer.put(there).map_err(|_| COMING)?;
+        let puts = placer.put(there).map_err(|_| self.why_waits())?;
         let file = self.places_file().ok_or(COMING)?;
         let text = self.text_of(&file).ok_or(COMING)?;
         let from = self.places_from().ok_or(COMING)?;

@@ -10,6 +10,7 @@ mod new;
 mod over;
 mod side;
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use std::time::Instant;
 
 use gpui_design_system::motion::{Motion, PANEL};
 use gpui_kit::{AppContext, Context, FocusHandle, Pixels, Point, SharedString, Task, Window};
-use kassets_core::by_hand::sliding::Trees;
+use kassets_core::by_hand::sliding::{Trees, Under};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
 use kassets_core::by_hand::{Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, read};
 use kassets_core::folder::FolderError;
@@ -30,7 +31,7 @@ use crate::output::shown;
 use crate::window::tabs::LIBRARY;
 use crate::window::variants::Of;
 use beside::Repeating;
-use hand::{Going, Held};
+use hand::{COMING, Going, Held};
 pub use lines::Guides;
 use lines::Lined;
 pub use new::{Found, PutDown};
@@ -40,6 +41,9 @@ use over::{Grip, Told};
 
 /// A text, and the pieces that it says.
 type Said = (Arc<str>, Arc<[Piece]>);
+
+/// A text of a script, and the same with the line that asks for its places, where it is sure.
+type WithLine = (Arc<str>, Option<Arc<str>>);
 
 pub struct ByHand {
     is_on: bool,
@@ -58,10 +62,14 @@ pub struct ByHand {
     placer: Option<(u64, Arc<Placer>)>,
     trees: Option<(u64, Arc<Trees>)>,
     growing: Option<(u64, Task<()>)>,
+    /// What was under the pointer last is found there.
+    under: Option<Arc<Under>>,
     /// The places were saved while this reading was shown: its script asks for them, though it did not yet.
     pub saved_on: Option<u64>,
     /// The text that the script has to run with: only a run knows what it asks for.
     asks: Option<Arc<str>>,
+    /// The last text that was typed in the script while it had to run for its places.
+    typed_line: RefCell<Option<WithLine>>,
     /// The text that the steps of the history lead to, and what wore them.
     followed: Option<(Option<Of>, Arc<str>)>,
     /// The pieces as they are to be, and on their way there.
@@ -69,6 +77,8 @@ pub struct ByHand {
     glide: Option<Glide>,
     held: Option<Held>,
     going: Option<Going>,
+    /// The piece that was repeated, and the last one of its row, which is chosen once it is there.
+    chooses: Option<(String, String)>,
     new: Option<New>,
     offered: Offered,
     /// Where the pointer was last seen over the picture.
@@ -87,6 +97,9 @@ pub struct ByHand {
     repeating: Repeating,
     /// Around the numbers of the panel: those of the piece, and those of `Repeat`.
     focuses: [FocusHandle; 2],
+    /// How many times what stands on a piece was looked for, for a key or a number.
+    #[cfg(test)]
+    loads: usize,
 }
 
 struct Arrived {
@@ -155,13 +168,16 @@ impl ByHand {
             placer: None,
             trees: None,
             growing: None,
+            under: None,
             saved_on: None,
             asks: None,
+            typed_line: RefCell::default(),
             followed: None,
             there: None,
             glide: None,
             held: None,
             going: None,
+            chooses: None,
             new: None,
             offered: Offered::default(),
             pointer: None,
@@ -174,6 +190,8 @@ impl ByHand {
             told: Told::default(),
             repeating: Repeating::default(),
             focuses,
+            #[cfg(test)]
+            loads: 0,
         }
     }
 }
@@ -211,10 +229,14 @@ fn own_file(project: &Folder, script: &Path) -> Result<PathBuf, String> {
 /// the line that comes after it: the others keep their numbers.
 fn with_line(project: &Folder, script: &Path) -> Option<Arc<str>> {
     let bytes = project.read(script, scripts::MOST_BYTES).ok()?;
-    let text = String::from_utf8(bytes).ok()?;
+    line_in(&String::from_utf8(bytes).ok()?, script)
+}
+
+/// The same, for this text of the script.
+fn line_in(text: &str, script: &Path) -> Option<Arc<str>> {
     let own = script.with_extension(&ENDING[1..]);
     let places = format!("./{}", own.file_name()?.to_string_lossy());
-    let mut text = asking(&as_shown(&text), &places)?;
+    let mut text = asking(&as_shown(text), &places)?;
     let line = format!("placed = {places:?},");
     let end = text.find(&line)? + line.len();
     if text[end..].starts_with('\n') {
@@ -399,13 +421,58 @@ impl ModelView {
             };
         };
         let typed = typed.with(&file, asks);
-        // A script that does not ask for them yet would run without them. One that is typed in is run as it is.
+        // A script that does not ask for them yet would run without them.
         let own = self.own_places();
-        let own = own.filter(|own| typed.get(&own.script).is_none());
-        match own.and_then(|own| Some((&own.script, own.line.clone()?))) {
+        match own.and_then(|own| Some((&own.script, self.line_of(own)?))) {
             Some((script, line)) => typed.with(script, line),
             None => typed,
         }
+    }
+
+    /// The text of the script with the line that asks for its places: over what is typed in it, or else over
+    /// what the disk has.
+    fn line_of(&self, own: &Own) -> Option<Arc<str>> {
+        let Some(draft) = self.draft_of(&own.script) else {
+            return own.line.clone();
+        };
+        let mut known = self.by_hand.typed_line.borrow_mut();
+        let (_, line) = match known.take().filter(|(text, _)| *text == draft.text) {
+            Some(same) => known.insert(same),
+            None => known.insert((draft.text.clone(), line_in(&draft.text, &own.script))),
+        };
+        line.clone()
+    }
+
+    /// Why the pieces cannot be taken: the script runs for their places, or did and does not ask for them.
+    fn why_waits(&self) -> String {
+        let read = self.shown.as_ref().and_then(|shown| {
+            let read = shown.read.as_ref()?;
+            Some((read.script.by_hand.is_none(), &shown.settings.with.typed))
+        });
+        let is_without = self.by_hand.asks.is_some()
+            && read.is_some_and(|(is_without, ran)| is_without && *ran == self.typed_to_run());
+        match is_without {
+            true => self.why_unsure(),
+            false => COMING.to_owned(),
+        }
+    }
+
+    fn why_unsure(&self) -> String {
+        let script = self.script_name();
+        let places = self.places_file().map(|file| name_of(&file));
+        let places = places.unwrap_or_default();
+        format!(
+            "it is not sure where {script} is to ask for its places: write placed = \"./{places}\" in its \
+             ka.model first"
+        )
+    }
+
+    /// Whether the model that is shown was made with the places as they are now.
+    pub fn is_made_as_placed(&self) -> bool {
+        let (Some(shown), Some(file)) = (&self.shown, self.places_file()) else {
+            return true;
+        };
+        shown.settings.with.typed.get(&file) == self.typed().get(&file)
     }
 
     /// What puts places on the model that is shown.
@@ -531,8 +598,28 @@ impl ModelView {
             // The last image has the exact light.
             window.request_animation_frame();
         }
+        self.settle_repeated(cx);
         self.settle_grip(window, cx);
         self.settle_guides(window, cx);
+    }
+
+    /// The last piece of a row that was repeated is chosen as soon as the script made it, for the next one to
+    /// go on from there. Not when another one was chosen since, or when the row was taken back.
+    fn settle_repeated(&mut self, cx: &mut Context<Self>) {
+        let Some((from, last)) = self.by_hand.chooses.take() else {
+            return;
+        };
+        let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let chosen = self.chosen_part_alone().zip(read);
+        let is_same = chosen.is_some_and(|(part, read)| read.model.part_path(part) == from);
+        let there = self.by_hand.there.as_ref();
+        if !is_same || there.is_none_or(|there| does(there, &last).is_none()) {
+            return;
+        }
+        match self.parts.tree().piece(&last) {
+            Some(_) => self.choose_piece(&last, cx),
+            None => self.by_hand.chooses = Some((from, last)),
+        }
     }
 
     /// Asks for a run when a text says more than places. Only that of a hand: when a file changed, the script
@@ -549,17 +636,38 @@ impl ModelView {
         let is_draft = self
             .places_file()
             .is_some_and(|file| self.draft_of(&file).is_some());
+        // The one that is about to be put down has its own run.
+        let is_awaited = self.by_hand.new.as_ref().is_some_and(New::is_made);
+        let has_more = self.runs_with_more(pieces);
         let ran = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
         let is_same = ran.is_none_or(|read| read.script.stands.pieces == *pieces);
-        if !is_draft || is_same {
+        if !is_draft || is_awaited || (is_same && !has_more) {
             return;
         }
         let put = self.placer().map(|placer| placer.put(pieces));
-        if matches!(put, Some(Err(NotPut::Runs))) {
+        if has_more || matches!(put, Some(Err(NotPut::Runs))) {
             self.by_hand.asks = Some(text.clone());
             // Whoever runs the scripts looks at what they are to run with.
             cx.notify();
         }
+    }
+
+    /// Whether the script runs, or ran, with a piece that a hand put down and that is not there any more: it
+    /// would count in the model for good, or be what makes it fail.
+    fn runs_with_more(&self, pieces: &[Piece]) -> bool {
+        let ran = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let asked = self.by_hand.asks.as_ref();
+        let asked = asked.and_then(|text| read(&as_shown(text)).ok());
+        let asked = match (&asked, ran) {
+            (Some(asked), _) => &asked.pieces[..],
+            (None, Some(ran)) => &ran.script.stands.pieces[..],
+            (None, None) => return false,
+        };
+        let is_added = |piece: &&Piece| matches!(piece.does, Does::Adds(_));
+        let there = pieces.iter().filter(is_added);
+        let there: BTreeSet<&str> = there.map(|piece| &*piece.key).collect();
+        let mut asked = asked.iter().filter(is_added);
+        asked.any(|piece| !there.contains(&*piece.key))
     }
 
     /// The steps of the history lead to the text that is there, or are forgotten: another tool may have
@@ -683,8 +791,9 @@ impl ModelView {
             let file = own.file.clone();
             let own = Some(own);
             if self.by_hand.own != own {
-                // Its tab is among those of the script.
+                // Its tab is among those of the script, which may have to run with another line.
                 self.scripting.is_due = true;
+                cx.notify();
             }
             self.by_hand.own = own;
             self.take_text(file, text, window, cx);
@@ -725,6 +834,7 @@ impl ModelView {
             let _ = view.update(cx, |view, cx| {
                 view.by_hand.growing = None;
                 view.by_hand.trees = Some((id, trees));
+                view.by_hand.under = None;
                 cx.notify();
             });
         });
@@ -733,7 +843,9 @@ impl ModelView {
 
     /// Whether the panel has the numbers of a piece, out of the mode too.
     fn has_numbers(&mut self) -> bool {
-        if !(self.can_place() && self.has_panel()) {
+        // With none that a hand placed, what places them is not to be made to know it.
+        let is_none = self.by_hand.there.as_ref().is_none_or(|it| it.is_empty());
+        if is_none || !(self.can_place() && self.has_panel()) {
             return false;
         }
         let chosen = self.chosen_piece();
@@ -749,6 +861,17 @@ impl ModelView {
         let file = self.places_file();
         let has_text = file.is_some_and(|file| self.text_of(&file).is_some());
         self.is_placing() && self.trees().is_some() && has_text
+    }
+
+    /// Whether what puts places on the model was made.
+    #[cfg(test)]
+    pub fn has_placer(&self) -> bool {
+        self.by_hand.placer.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn loads(&self) -> usize {
+        self.by_hand.loads
     }
 
     /// Whether one more piece follows the pointer.

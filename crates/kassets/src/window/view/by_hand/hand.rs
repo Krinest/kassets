@@ -10,7 +10,7 @@ use gpui_design_system::{Toast, toast};
 use gpui_kit::{Context, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Point, SharedString};
 use kassets_core::by_hand::carrying::Load;
 use kassets_core::by_hand::lining::{Line, Near};
-use kassets_core::by_hand::sliding::{Slide, Trees};
+use kassets_core::by_hand::sliding::{Slide, Trees, Under};
 use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::{Gesture, to_millimetre, written_all};
 use kassets_core::by_hand::{MOST_BYTES, Piece, read};
@@ -53,6 +53,10 @@ pub struct Held {
     pub(super) is_far: bool,
     /// It is one more, which follows the pointer without a button until a click puts it down.
     pub(super) is_new: bool,
+    /// The number of the reading that it was taken in.
+    pub(super) read: u64,
+    /// It lines up with nothing.
+    is_free: bool,
     by: By,
     /// What goes with it. None when it was taken alone.
     load: Option<Load>,
@@ -91,11 +95,15 @@ impl Held {
             By::Itself(sliding) => {
                 let at = sliding.slide.follow(line);
                 let near = sliding.near.as_ref().zip(within);
-                let lined = near.map(|(near, within)| near.line_up(at, within));
-                let lined = lined.filter(|it| it.lines.iter().any(Option::is_some));
+                let lined = near.map(|(near, within)| (near, near.line_up(at, within)));
+                let lined = lined.filter(|(_, it)| it.lines.iter().any(Option::is_some));
                 (self.now.0, self.lines) = match lined {
                     // What is under it there may be higher, or lower.
-                    Some(lined) => (sliding.slide.settle(lined.at), lined.lines),
+                    Some((near, lined)) => {
+                        let rest = sliding.slide.settle(lined.at);
+                        let lined = near.rested(lined, rest);
+                        (lined.at, lined.lines)
+                    }
                     None => (at, [None, None]),
                 };
             }
@@ -124,7 +132,8 @@ pub struct Going {
     key: String,
     start: Stood,
     pieces: Arc<[Piece]>,
-    load: Load,
+    /// None for a piece that goes alone.
+    load: Option<Load>,
     /// The text of the places then, and the one that the gesture led to.
     from: Arc<str>,
     to: Arc<str>,
@@ -195,18 +204,19 @@ fn turn_at((eye, way): (Vec3, Vec3), middle: Vec3) -> Option<f64> {
 
 impl ModelView {
     /// A press of the left button in the mode. Whether it is for a piece: beside them, it is for the camera.
-    /// With Ctrl, a drag takes the piece alone, and a click chooses it with the others.
+    /// With Ctrl, a drag takes the piece alone, and a click chooses it with the others. With Alt, one that is put
+    /// down there lines up with nothing.
     pub(in crate::window::view) fn press_piece(
         &mut self,
         at: Point<Pixels>,
-        is_alone: bool,
+        (is_alone, is_free): (bool, bool),
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.is_placing() {
             return false;
         }
         if self.by_hand.new.is_some() {
-            return !is_alone && self.press_new(at, cx);
+            return !is_alone && self.press_new(at, is_free, cx);
         }
         self.by_hand.told.hush();
         let (Some(line), Some(placer)) = (self.line_under(at), self.placer()) else {
@@ -214,8 +224,11 @@ impl ModelView {
         };
         let is_ring = self.by_hand.grip.is_at(at);
         let Some(trees) = self.trees() else {
-            self.say_by_hand(COMING, Some(at), cx);
-            return true;
+            // Nobody knows yet whether it is on a piece: with Ctrl, it is for the light meanwhile.
+            if !is_alone {
+                self.say_by_hand(COMING, Some(at), cx);
+            }
+            return !is_alone;
         };
         let piece = if is_ring {
             self.chosen_piece()
@@ -252,8 +265,9 @@ impl ModelView {
         }
         let how = (is_ring, is_alone);
         let Some(held) = self.taken_piece((&trees, &placer), (part, key), (at, line), how) else {
-            // Its places wait for the script, which runs.
-            self.say_by_hand(COMING, Some(at), cx);
+            // Its places wait for the script.
+            let why = self.why_waits();
+            self.say_by_hand(why, Some(at), cx);
             return true;
         };
         if held.load.as_ref().is_some_and(Load::is_cut) {
@@ -275,18 +289,18 @@ impl ModelView {
         let start = stood(placer, &before, &key)?;
         let puts = placer.put(&before).ok()?;
         let said = (&before[..], &puts);
-        let load = Load::new(trees, placer, said, &key)?;
-        let goes = Some(&load).filter(|_| !is_alone);
-        let by = if is_ring {
+        let (by, load) = if is_ring {
             let back = placer.way_back(part)?;
-            By::Ring {
+            let ring = By::Ring {
                 middle: self.by_hand.grip.middle()?,
                 is_mirrored: back.determinant() < 0.0,
-            }
+            };
+            (ring, Load::new(trees, placer, said, &key)?)
         } else {
+            let (load, near) = Near::with_load(trees, placer, said, &key)?;
+            let goes = Some(&load).filter(|_| !is_alone);
             let slide = Slide::new(trees.clone(), placer, said, &key, line, goes)?;
-            let near = Near::new(trees, placer, said, &key, &load);
-            By::Itself(Box::new(Sliding { slide, near }))
+            (By::Itself(Box::new(Sliding { slide, near })), load)
         };
         let click = is_alone.then_some(Click {
             at: from,
@@ -298,6 +312,8 @@ impl ModelView {
             from,
             is_far: false,
             is_new: false,
+            read: self.shown.as_ref()?.read_id(),
+            is_free: false,
             by,
             load: Some(load).filter(|_| !is_alone),
             click,
@@ -330,8 +346,7 @@ impl ModelView {
         let said = (&aside[..], &puts);
         let foot = ((own.min + own.max) / 2.0).with_y(own.min.y) + away;
         let mut slide = Slide::new(trees.clone(), placer, said, key, (foot, Vec3::NEG_Y), None)?;
-        let load = Load::new(trees, placer, said, key)?;
-        let near = Near::new(trees, placer, said, key, &load);
+        let (_, near) = Near::with_load(trees, placer, said, key)?;
         // Then it comes back among them: a pointer that is low only pushes it aside from there.
         let over = ((all.min + all.max) / 2.0).with_y(all.max.y + AWAY);
         let start = (slide.follow((over, Vec3::NEG_Y)), 0.0);
@@ -340,6 +355,8 @@ impl ModelView {
             from: Point::default(),
             is_far: true,
             is_new: true,
+            read: shown.read_id(),
+            is_free: false,
             by: By::Itself(Box::new(Sliding { slide, near })),
             load: None,
             click: None,
@@ -382,6 +399,7 @@ impl ModelView {
         let Some(held) = &mut self.by_hand.held else {
             return false;
         };
+        held.is_free = is_free;
         let moved = at - held.from;
         held.is_far |= f32::from(moved.x).hypot(f32::from(moved.y)) >= STILL;
         if let Some(line) = line.filter(|_| held.is_far) {
@@ -395,14 +413,19 @@ impl ModelView {
     }
 
     /// Alt is held, or no longer: the piece that is dragged is lined up, or not, without a move of the
-    /// pointer.
+    /// pointer. Any other key that is held with it changes nothing.
     pub(in crate::window::view) fn turn_free(
         &mut self,
         at: Point<Pixels>,
         is_free: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.lead_piece(at, is_free) {
+        // One that no button holds stays where it is beside the picture, and while the camera moves.
+        let is_beside = self.hand.is_holding() || !self.hand.picture.contains(&at);
+        let is_left = self.is_new_held() && is_beside;
+        let held = self.by_hand.held.as_ref();
+        let is_other = held.is_some_and(|held| held.is_free != is_free);
+        if is_other && !is_left && self.lead_piece(at, is_free) {
             cx.notify();
         }
     }
@@ -490,17 +513,24 @@ impl ModelView {
     }
 
     /// The part that is seen under a line.
-    fn part_under(&mut self, trees: &Trees, line: (Vec3, Vec3)) -> Option<usize> {
+    fn part_under(&mut self, trees: &Arc<Trees>, line: (Vec3, Vec3)) -> Option<usize> {
         // While a movement plays, the pieces are seen where the last run had them.
         let is_moving = self.moment_now().is_some();
         let puts = self.by_hand.put.as_ref().filter(|_| !is_moving);
-        let puts = puts.map(|put| put.puts.clone());
+        let puts = puts.map(|put| put.puts.clone()).unwrap_or_default();
+        let known = self
+            .by_hand
+            .under
+            .take()
+            .filter(|it| it.is_of(trees, &puts));
+        let under = known.unwrap_or_else(|| Arc::new(Under::new(trees.clone(), puts)));
+        self.by_hand.under = Some(under.clone());
         let looks = self.trials.looks();
         let alone = self.lonely.is_on().then(|| {
             let pieces = self.alone_pieces().into_iter();
             pieces.map(|piece| piece.part).collect::<HashSet<_>>()
         });
-        trees.under(&puts.unwrap_or_default(), line, |part| {
+        under.first(line, |part| {
             let is_hidden = looks.is_some_and(|looks| looks.hides(part));
             !is_hidden && alone.as_ref().is_none_or(|alone| alone.contains(&part))
         })
@@ -620,10 +650,12 @@ impl ModelView {
         if is_control && pressed.key == "d" {
             return self.repeat_once(event.is_held, cx);
         }
-        if held.control || held.shift || held.platform || held.function {
+        let key = pressed.key.as_str();
+        // As a drag with Ctrl. With Page Up and Page Down, it is for the tabs.
+        let is_alone = held.control && matches!(key, "left" | "right" | "up" | "down");
+        if (held.control && !is_alone) || held.shift || held.platform || held.function {
             return false;
         }
-        let key = pressed.key.as_str();
         if key == "g" && !held.alt && (self.by_hand.is_on || self.can_place()) {
             if !event.is_held {
                 self.turn_place(cx);
@@ -639,7 +671,11 @@ impl ModelView {
             }
             return true;
         }
-        if key == "enter" && !held.alt && self.put_in_the_middle(cx) {
+        if key == "enter" && !held.alt && self.by_hand.new.is_some() {
+            // The press that chose it in the list may not have ended.
+            if !event.is_held {
+                self.put_in_the_middle(cx);
+            }
             return true;
         }
         let is_known = matches!(
@@ -667,14 +703,15 @@ impl ModelView {
             "r" => {
                 let by = if held.alt { -TURN } else { TURN };
                 let to = (None, Some(turned(turn + by)));
-                self.place_piece((part, &piece), to, event.is_held, cx);
+                self.place_piece((part, &piece), to, (event.is_held, false), cx);
             }
             _ => {
                 let by = if held.alt { NUDGE } else { PUSH };
                 let Some(at) = self.pushed(part, at, self.way_of(key) * by) else {
                     return true;
                 };
-                self.place_piece((part, &piece), (Some(at), None), event.is_held, cx);
+                let how = (event.is_held, is_alone);
+                self.place_piece((part, &piece), (Some(at), None), how, cx);
             }
         }
         true
@@ -721,24 +758,34 @@ impl ModelView {
     fn starts(
         &mut self,
         key: &str,
-        (from, goes_on): (Arc<str>, bool),
+        from: Arc<str>,
+        (goes_on, is_alone): (bool, bool),
         cx: &mut Context<Self>,
     ) -> Option<Going> {
         let going = self.by_hand.going.take();
         let going = going.filter(|it| goes_on && it.key == key && it.to == from);
+        let going = going.filter(|it| it.load.is_none() == is_alone);
         if going.is_some() {
             return going;
         }
-        let load = self.load_of(key);
+        let load = match is_alone {
+            true => None,
+            false => self.load_of(key),
+        };
         let start = self.by_hand.there.clone().and_then(|pieces| {
-            let start = stood(&*self.placer()?, &pieces, key)?;
+            let placer = self.placer()?;
+            // While the script runs for its places, nothing would be seen to move.
+            placer.put(&pieces).ok()?;
+            let start = stood(&placer, &pieces, key)?;
             Some((pieces, start))
         });
-        let (Some(load), Some((pieces, start))) = (load, start) else {
-            self.say_by_hand(COMING, None, cx);
+        let start = start.filter(|_| is_alone || load.is_some());
+        let Some((pieces, start)) = start else {
+            let why = self.why_waits();
+            self.say_by_hand(why, None, cx);
             return None;
         };
-        if load.is_cut() {
+        if load.as_ref().is_some_and(Load::is_cut) {
             self.say_by_hand(TOO_MUCH, None, cx);
         }
         Some(Going {
@@ -753,30 +800,35 @@ impl ModelView {
 
     /// What stands on a piece now. None while its trees are made, or while the script runs for its places.
     fn load_of(&mut self, key: &str) -> Option<Load> {
+        #[cfg(test)]
+        {
+            self.by_hand.loads += 1;
+        }
         let (trees, placer) = (self.trees()?, self.placer()?);
         let there = self.by_hand.there.clone()?;
         let puts: Puts = placer.put(&there).ok()?;
         Load::new(&trees, &placer, (&there[..], &puts), key)
     }
 
-    /// Writes where a piece is, or how it is turned, with what stands on it: what is None stays.
+    /// Writes where a piece is, or how it is turned, with what stands on it unless it goes alone: what is None
+    /// stays. It may go on from the last time.
     pub(super) fn place_piece(
         &mut self,
         (part, key): (usize, &str),
         (at, turn): (Option<[f64; 3]>, Option<f64>),
-        goes_on: bool,
+        (goes_on, is_alone): (bool, bool),
         cx: &mut Context<Self>,
     ) {
         let Some((_, from)) = self.text_to_write(cx) else {
             return;
         };
-        let Some(mut going) = self.starts(key, (from, goes_on), cx) else {
+        let Some(mut going) = self.starts(key, from, (goes_on, is_alone), cx) else {
             return;
         };
         let Some(placer) = self.placer() else { return };
         let now = (at.unwrap_or(going.start.0), turn.unwrap_or(going.start.1));
         let ways = (going.start, now);
-        let load = Some(&going.load);
+        let load = going.load.as_ref();
         let done = gestures(&placer, (part, key), ways, &going.pieces, load);
         if let Some(to) = self.write_gestures(&done, Some(&going.from), goes_on, cx) {
             going.to = to;

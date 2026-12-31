@@ -224,35 +224,6 @@ impl Trees {
         Some((worlds, -lowest))
     }
 
-    /// The first part that a line meets, where `puts` has them, among those that `is_seen` says are seen.
-    pub fn under(
-        &self,
-        puts: &Puts,
-        line: (Vec3, Vec3),
-        is_seen: impl Fn(usize) -> bool,
-    ) -> Option<usize> {
-        let moved = puts.moved.iter().map(|put| (put.part, put.world));
-        let moved: HashMap<usize, Mat4> = moved.collect();
-        let line = (line.0.as_dvec3(), line.1.as_dvec3());
-        let mut nearest = Nearest::within(f64::INFINITY);
-        let mut under = None;
-        for (part, it) in self.model.parts.iter().enumerate() {
-            if puts.gone.binary_search(&part).is_ok() || !is_seen(part) {
-                continue;
-            }
-            let world = moved.get(&part).copied().unwrap_or(it.world);
-            let Some(placed) = Placed::of(&self.model, part, world) else {
-                continue;
-            };
-            let before = nearest.far;
-            self.look(&placed, line, &mut nearest);
-            if nearest.far < before {
-                under = Some(part);
-            }
-        }
-        under
-    }
-
     /// The corners of a triangle of a mesh, by its rank.
     pub(super) fn corners(&self, mesh: usize, face: u32) -> [DVec3; 3] {
         let firsts = &self.meshes[mesh].firsts;
@@ -342,6 +313,64 @@ impl Trees {
         let max = DVec3::new(reach(DVec3::X), reach(DVec3::Y), reach(DVec3::Z));
         let min = -DVec3::new(reach(-DVec3::X), reach(-DVec3::Y), reach(-DVec3::Z));
         (min.is_finite() && max.is_finite()).then_some([min, max])
+    }
+}
+
+/// What a pointer may be on: the parts of a model where some places have them, in a tree as those of a
+/// [gesture](Slide). It is made again when they go elsewhere.
+pub struct Under {
+    trees: Arc<Trees>,
+    puts: Arc<Puts>,
+    parts: Vec<(usize, Placed)>,
+    /// Around them, by their places in that list.
+    boxes: Boxes,
+}
+
+impl Under {
+    pub fn new(trees: Arc<Trees>, puts: Arc<Puts>) -> Self {
+        let model = &trees.model;
+        let moved = puts.moved.iter().map(|put| (put.part, put.world));
+        let moved: HashMap<usize, Mat4> = moved.collect();
+        let there = model.parts.iter().enumerate();
+        let there = there.filter(|(part, _)| puts.gone.binary_search(part).is_err());
+        let parts = there.filter_map(|(part, it)| {
+            let world = moved.get(&part).copied().unwrap_or(it.world);
+            Some((part, Placed::of(model, part, world)?))
+        });
+        let parts: Vec<(usize, Placed)> = parts.collect();
+        let boxes = Boxes::around(parts.len(), &|at: u32| parts[at as usize].1.bounds(&trees));
+        Self {
+            trees,
+            puts,
+            parts,
+            boxes,
+        }
+    }
+
+    /// Whether it is of these trees, with these places.
+    pub fn is_of(&self, trees: &Arc<Trees>, puts: &Puts) -> bool {
+        Arc::ptr_eq(&self.trees, trees) && *self.puts == *puts
+    }
+
+    /// The first part that a line meets, among those that `is_seen` says are seen.
+    pub fn first(&self, line: (Vec3, Vec3), is_seen: impl Fn(usize) -> bool) -> Option<usize> {
+        let line = (line.0.as_dvec3(), line.1.as_dvec3());
+        let mut nearest: Nearest<usize> = Nearest::within(f64::INFINITY);
+        self.boxes.walk(line, &mut nearest, &mut |at, nearest| {
+            let (part, placed) = &self.parts[at as usize];
+            if !is_seen(*part) {
+                return;
+            }
+            // As near as what was met too: a zone is over the part that it is of, which comes first.
+            let mut own = Nearest::within(nearest.far.next_up());
+            self.trees.look(placed, line, &mut own);
+            nearest.looks += own.looks;
+            let is_first = own.far < nearest.far || nearest.met.is_none_or(|met| *part < met);
+            if own.met.is_some() && is_first {
+                (nearest.far, nearest.met) = (own.far, Some(*part));
+            }
+        });
+        nearest.met
     }
 }
 

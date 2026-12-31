@@ -17,14 +17,15 @@ use gpui_kit::{
     SharedString, Styled, Window, div, px,
 };
 use kassets_core::FindingKind;
+use kassets_core::by_hand::standing::{Placer, Puts};
 use kassets_core::by_hand::writing::{Gesture, free_key, from_folder, to_millimetre, written_all};
 use kassets_core::by_hand::{Piece, read};
 use kassets_core::changes::Choices;
 use kassets_core::made_of::ModelKind;
 
 use super::super::ModelView;
+use super::beside::bounds_of;
 use super::hand::COMING;
-use super::name_of;
 use crate::window::view::Offer;
 
 /// The widest that the button is in the bar, while it comes.
@@ -81,6 +82,13 @@ pub struct Offered {
     listed: Option<&'static str>,
 }
 
+impl New {
+    /// Whether the script has to run with it, or did.
+    pub(super) fn is_made(&self) -> bool {
+        self.made.is_some()
+    }
+}
+
 impl ModelView {
     /// Whether the models that can be put down are asked for.
     pub fn is_putting_listed(&self) -> bool {
@@ -89,6 +97,13 @@ impl ModelView {
 
     pub fn offer_to_put(&mut self, offers: Vec<Offer>) {
         self.by_hand.offered.offers = offers;
+    }
+
+    /// The files that the list offers.
+    #[cfg(test)]
+    pub fn offered_to_put(&self) -> Vec<SharedString> {
+        let offers = self.by_hand.offered.offers.iter();
+        offers.map(|offer| offer.who.of.file.clone()).collect()
     }
 
     /// Whether one more piece can be in the model that is shown, or why not.
@@ -114,13 +129,9 @@ impl ModelView {
                 "{script} has a text that is not saved, and needs one line more: save it first"
             ));
         }
-        let places = name_of(&own.file);
         match own.line {
             Some(_) => Ok(()),
-            None => Err(format!(
-                "it is not sure where {script} is to ask for its places: write placed = \"./{places}\" in its \
-                 ka.model first"
-            )),
+            None => Err(self.why_unsure()),
         }
     }
 
@@ -222,17 +233,22 @@ impl ModelView {
         })
     }
 
-    /// Before each image: the piece is under the pointer as soon as its script has run.
+    /// Before each image: the piece is under the pointer as soon as its script has run, and again after each
+    /// other run: what was around it may not be there any more.
     pub(super) fn settle_new(&mut self, cx: &mut Context<Self>) {
         let made = self.by_hand.new.as_ref().and_then(|new| new.made.clone());
-        let Some(made) = made.filter(|_| self.by_hand.held.is_none()) else {
-            return;
-        };
+        let Some(made) = made else { return };
         if self.is_stale() {
             let why = self.wrong().map(|wrong| wrong.what.clone());
             let why = why.unwrap_or_else(|| self.why_stale().into());
             let name = self.new_name();
             return self.refuse_new(format!("{name} is not put down: {why}").into(), cx);
+        }
+        let read = self.shown.as_ref().map(|shown| shown.read_id());
+        let held = &mut self.by_hand.held;
+        held.take_if(|held| held.is_new && Some(held.read) != read);
+        if held.is_some() {
+            return;
         }
         let ran = |file: PathBuf| {
             let with = &self.shown.as_ref()?.settings.with;
@@ -246,7 +262,7 @@ impl ModelView {
         };
         let taken = self.pieces_with(&made).and_then(|before| {
             let taken = self.taken_new((&trees, &placer), &made.key, before);
-            taken.ok_or_else(|| self.why_not_there())
+            taken.ok_or_else(|| self.why_not_there(&made.key, &placer))
         });
         match taken {
             Ok(held) => {
@@ -271,14 +287,24 @@ impl ModelView {
     }
 
     /// Why a run did not make the piece that it was asked for.
-    fn why_not_there(&self) -> String {
+    fn why_not_there(&self, key: &str, placer: &Placer) -> String {
         let name = self.new_name();
         let findings = self.shown.iter().flat_map(|shown| &shown.facts.findings);
         let mut left_out = findings.filter(|it| it.kind == FindingKind::NotPlaced);
-        match left_out.next_back() {
-            Some(why) => format!("{name} is not put down: {}", why.what),
-            None => format!("{name} is not put down: there is nothing to see in it"),
-        }
+        let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let is_asked = read.is_some_and(|read| read.script.by_hand.is_some());
+        let part = placer.at(key, &[]).map(|(part, _)| part).zip(read);
+        let seen = part.map(|(part, read)| bounds_of(&read.model, &Puts::default(), part));
+        let why = match (seen, left_out.next_back()) {
+            (Some(None), _) => "there is nothing to see in it".to_owned(),
+            (None, Some(why)) => why.what.clone(),
+            (None, None) if !is_asked => self.why_unsure(),
+            _ => {
+                let script = self.script_name();
+                format!("{script} or its places changed meanwhile: choose it again")
+            }
+        };
+        format!("{name} is not put down: {why}")
     }
 
     fn new_name(&self) -> SharedString {
@@ -293,8 +319,14 @@ impl ModelView {
 
     /// The piece that was to be put down is not wanted any more. Whether there was one.
     pub(super) fn give_up_new(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.by_hand.new.take().is_none() {
+        let Some(new) = self.by_hand.new.take() else {
             return false;
+        };
+        if new.is_made() {
+            // The script runs again without it, but with the other places that are not saved.
+            let file = self.places_file();
+            let draft = file.and_then(|file| Some(self.draft_of(&file)?.text.clone()));
+            self.by_hand.asks = draft;
         }
         self.by_hand.held.take_if(|held| held.is_new);
         self.by_hand.told.hush();
@@ -304,16 +336,23 @@ impl ModelView {
     }
 
     /// A click, while there is one: it is put down there, or is said to be on its way. Whether there is one.
-    pub(super) fn press_new(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn press_new(
+        &mut self,
+        at: Point<Pixels>,
+        is_free: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.by_hand.new.is_none() {
             return false;
         }
+        if self.by_hand.held.is_some() {
+            // The script may have run since the last image, or have failed.
+            self.settle_new(cx);
+        }
         match self.by_hand.held.is_some() {
             true => {
-                // The pointer may not have moved since the piece came.
-                if self.by_hand.pointer != Some(at) {
-                    self.lead_piece(at, false);
-                }
+                // The pointer may not have moved since the piece came, nor since the camera did.
+                self.lead_piece(at, is_free);
                 self.put_down(cx);
             }
             false => self.say_new_comes(Some(at), cx),
@@ -321,11 +360,11 @@ impl ModelView {
         true
     }
 
-    /// Enter puts it down in the middle of the picture. Whether there is one.
-    pub(super) fn put_in_the_middle(&mut self, cx: &mut Context<Self>) -> bool {
+    /// Enter puts it down in the middle of the picture.
+    pub(super) fn put_in_the_middle(&mut self, cx: &mut Context<Self>) {
         self.by_hand.pointer = None;
         let middle = self.zone_middle();
-        self.press_new(middle, cx)
+        self.press_new(middle, false, cx);
     }
 
     fn put_down(&mut self, cx: &mut Context<Self>) {

@@ -1072,7 +1072,7 @@ impl ModelView {
         }
         // Beside the pieces, it is for the camera, or for the light with Ctrl.
         let is_for_a_piece = event.button == MouseButton::Left && !held.shift;
-        if is_for_a_piece && self.press_piece(event.position, held.control, cx) {
+        if is_for_a_piece && self.press_piece(event.position, (held.control, held.alt), cx) {
             return cx.notify();
         }
         if !self.press_reference(event.button, event.position) {

@@ -14,13 +14,15 @@ fn yard(crate_at: Place) -> Yard {
 }
 
 fn line_up(yard: &Yard, at: [f64; 3]) -> LinedUp {
+    near(yard, "yard/crate").line_up(at, WITHIN)
+}
+
+fn near(yard: &Yard, key: &str) -> Near {
     let trees = Trees::new(Arc::new(yard.model.clone()));
     let (placer, puts) = (yard.placer(), Puts::default());
     let said: (&[Piece], &Puts) = (&[], &puts);
-    let key = "yard/crate";
-    let load = Load::new(&trees, &placer, said, key).expect("a piece");
-    let near = Near::new(&trees, &placer, said, key, &load).expect("a piece");
-    near.line_up(at, WITHIN)
+    let (_, near) = Near::with_load(&trees, &placer, said, key).expect("a piece");
+    near.expect("it shows something")
 }
 
 #[track_caller]
@@ -69,6 +71,27 @@ fn the_middle_of_a_wider_piece_is_a_line_too() {
     assert_eq!(lined.at, [0.0, 0.0, 0.0]);
     let (from, to) = ([0.0, 0.0, -0.5], [0.0, 0.0, -1.5]);
     assert_line(lined.lines[0].as_ref(), "yard/wide", from, to, 1.0);
+}
+
+#[test]
+fn the_lines_go_down_with_the_piece() {
+    // In a group that is laid down, the text says the height along another axis.
+    let laid = Place::HERE.turned(Axis::X, 90.0).unwrap();
+    for (group, on_lid) in [(Place::HERE, [0.02, 0.8, 0.0]), (laid, [0.02, 0.0, -0.8])] {
+        let mut yard = Yard::new();
+        yard.stands.iter_mut().for_each(|it| it.given = None);
+        let row = yard.put("row", Some(0), group, None);
+        yard.put("crate", Some(row), Place::HERE, Some([1.0; 3]));
+        yard.put("next", Some(0), at([0.0, 0.0, 2.5]), Some([1.0, 3.0, 1.0]));
+        let near = near(&yard, "yard/row/crate");
+        let lined = near.line_up(on_lid, WITHIN);
+        let before = lined.lines[0].clone().expect("a line");
+        assert_eq!(lined.at[0], 0.0);
+        let rested = near.rested(lined, [0.0; 3]);
+        assert_eq!(rested.at, [0.0; 3]);
+        let [from, to] = [before.from, before.to].map(|end| (end - DVec3::Y * 0.8).to_array());
+        assert_line(rested.lines[0].as_ref(), "yard/next", from, to, before.far);
+    }
 }
 
 #[test]

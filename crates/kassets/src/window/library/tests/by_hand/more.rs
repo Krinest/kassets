@@ -32,7 +32,7 @@ end })
 const FRONT: Vec3 = Vec3::new(0.0, 0.4, 0.4);
 
 /// The first of these scripts in its tab, in the mode.
-fn placing_in(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn placing_in(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = trusted(files, cx);
     let name = files[0].0.trim_end_matches(".kasset");
     bench.wait("the model", |bench| bench.shown().as_deref() == Some(name));
@@ -43,7 +43,7 @@ fn placing_in(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBu
     (bench, folder)
 }
 
-fn piles(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn piles(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     placing_in(&[("yard.kasset", PILES), ("yard_crate.kasset", CRATE)], cx)
 }
 
@@ -57,7 +57,7 @@ fn drags_low(bench: &mut Bench, by: Vec3, held: Modifiers) {
 }
 
 /// Takes what is seen at a point to another one, and holds it there.
-fn leads(bench: &mut Bench, from: Point<Pixels>, to: Point<Pixels>, held: Modifiers) {
+pub(super) fn leads(bench: &mut Bench, from: Point<Pixels>, to: Point<Pixels>, held: Modifiers) {
     let cx = &mut bench.cx;
     cx.simulate_mouse_move(from, None, held);
     cx.simulate_mouse_down(from, MouseButton::Left, held);
@@ -70,7 +70,7 @@ fn leads(bench: &mut Bench, from: Point<Pixels>, to: Point<Pixels>, held: Modifi
 }
 
 #[track_caller]
-fn assert_there(bench: &Bench, name: &str, expected: Vec3) {
+pub(super) fn assert_there(bench: &Bench, name: &str, expected: Vec3) {
     let found = pivot(bench, name);
     assert!(
         found.distance(expected) < 0.01,
@@ -79,7 +79,7 @@ fn assert_there(bench: &Bench, name: &str, expected: Vec3) {
 }
 
 /// What a text says of each piece, by the last step of its key.
-fn places(text: &str) -> Vec<(String, [f64; 3], f64)> {
+pub(super) fn places(text: &str) -> Vec<(String, [f64; 3], f64)> {
     let of = |piece: &kassets_core::by_hand::Piece| {
         let name = piece.key.rsplit('/').next().unwrap().to_owned();
         match &piece.does {
@@ -91,14 +91,14 @@ fn places(text: &str) -> Vec<(String, [f64; 3], f64)> {
     read(text).unwrap().pieces.iter().map(of).collect()
 }
 
-fn told(bench: &Bench) -> String {
+pub(super) fn told(bench: &Bench) -> String {
     of_view(bench, |view| {
         view.told_by_hand().unwrap_or_default().to_owned()
     })
 }
 
 /// The parts that were put down of the crate, by their names.
-fn crates_put_down(bench: &Bench) -> Vec<String> {
+pub(super) fn crates_put_down(bench: &Bench) -> Vec<String> {
     of_view(bench, |view| {
         let shown = view.shown().expect("a model");
         let parts = shown.read.as_ref().expect("read").model.parts.iter();
@@ -110,7 +110,7 @@ fn crates_put_down(bench: &Bench) -> Vec<String> {
 }
 
 /// Chooses a model in the list of the bar, and waits for what becomes of it.
-fn chooses(bench: &mut Bench, file: &str) {
+pub(super) fn chooses(bench: &mut Bench, file: &str) {
     bench.click("put-down-open");
     bench.click(&format!("put-down-{file}"));
     bench.wait("what becomes of it", |bench| {
@@ -353,9 +353,12 @@ fn a_repeat_gives_each_its_key(cx: &mut TestAppContext) {
     assert_there(&bench, &all[0].0, Vec3::new(-1.0, 0.0, 1.9));
 
     // All of it is one step.
+    // The last one was chosen, and goes with it.
     bench.press("ctrl-z");
     assert_eq!(unsaved(&bench, &folder), None);
     bench.rests();
+    presses_at(&mut bench, at);
+    lets_go(&mut bench, at);
     // One more, against it.
     bench.press("ctrl-d");
     let text = unsaved(&bench, &folder).expect("one more");
