@@ -397,8 +397,11 @@ end })
 ";
     let yard = Yard::new(OFF, &[("cord.kasset", cord), ("pair.kasset", pair)]);
     yard.builds("pair.kasset");
-    let outputs = list(&yard.index()["outputs"]).iter();
-    let outputs: Vec<&str> = outputs.map(|it| it["id"].as_str().unwrap()).collect();
+    let index = yard.index();
+    let outputs: Vec<&str> = list(&index["outputs"])
+        .iter()
+        .map(|it| it["id"].as_str().unwrap())
+        .collect();
     assert_eq!(outputs, ["cord", "cord~mirrored", "pair"]);
     let line = |id: &str| yard.output(id)["ropes"][0]["line"].clone();
     let (plain, mirrored) = (line("cord"), line("cord~mirrored"));

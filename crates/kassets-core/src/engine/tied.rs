@@ -131,11 +131,6 @@ impl Tied {
         Ok(tied)
     }
 
-    /// Whether the output has a rope, or a tie.
-    pub fn is_there(&self) -> bool {
-        !self.ropes.is_empty() || !self.ties.is_empty()
-    }
-
     /// Puts them in a description, after the fixings: those are put again once their pieces are known.
     pub fn say(&self, fields: &mut Vec<(&'static str, Field)>) {
         const FIELDS: [&str; 2] = ["ropes", "ties"];
