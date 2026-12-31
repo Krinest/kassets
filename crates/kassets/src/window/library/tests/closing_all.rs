@@ -87,11 +87,13 @@ fn closing_all_the_tabs_asks_once_and_says_how_many_hold_a_trial(cx: &mut TestAp
     assert!(bench.is_dotted(&folder.join("lamp.glb")));
 
     // One is not several.
-    for _ in 0..4 {
+    bench.press("ctrl-w");
+    for name in ["shelf", "bench", "crate"] {
+        bench.wait(name, |bench| bench.shown().as_deref() == Some(name));
+        bench.settle();
         bench.press("ctrl-w");
-        if bench.is_asked() {
-            bench.click("leave-stay");
-        }
+        bench.wait("the question", |bench| bench.is_asked());
+        bench.click("leave-stay");
     }
     bench.press("ctrl-shift-w");
     let title = "Close 1 tab, with something tried?";
