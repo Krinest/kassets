@@ -41,11 +41,10 @@ const SAME_PLACE: f64 = 0.001 - 1e-9;
 
 /// The places of one model, as its script asks for them.
 pub struct ByHand {
-    /// The real path of their text.
-    path: PathBuf,
-    /// Their text and the script that asks for it, as the errors say them.
+    /// Where their text is, and who asks for it.
+    text: PlacesText,
+    /// Their text, as the errors say it.
     file: String,
-    script: String,
     /// The lines that asked for it: they led to what is put down.
     calls: Calls,
     pieces: Vec<Piece>,
@@ -60,6 +59,18 @@ pub struct ByHand {
     over: Cell<usize>,
     /// What was put on the part that was made last.
     put: RefCell<Vec<PutByHand>>,
+}
+
+/// The text of the places that a script asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacesText {
+    /// Its real path.
+    pub path: PathBuf,
+    /// The real folder of the script that asks for it: the models that are put down are named from
+    /// there. The script that is run may only give the model of that one.
+    pub from: PathBuf,
+    /// That script, as the errors say it.
+    pub script: String,
 }
 
 /// A piece that a hand placed.
@@ -214,7 +225,13 @@ impl ByHand {
             kind: ScriptErrorKind::Unreadable,
             ..Said::failed(format!("{}: {why}", quoted(written)))
         };
-        let path = desk.folder.find(&desk.from, written).map_err(|refused| {
+        let found = desk.folder.find(&desk.from, written).or_else(|refused| {
+            // A text that is typed may not be on the disk yet: it has no link to follow then.
+            let whole = desk.folder.whole(&desk.from, written);
+            let typed = whole.filter(|it| desk.scripts.is_typed(it));
+            typed.ok_or(refused)
+        });
+        let path = found.map_err(|refused| {
             unreadable(why_not(
                 &desk.folder,
                 &desk.used,
@@ -230,7 +247,7 @@ impl ByHand {
             )));
         }
         desk.used.placed(&path);
-        let bytes = desk.folder.read(&path, MOST_BYTES);
+        let bytes = desk.scripts.source(&path, MOST_BYTES);
         let bytes = bytes.map_err(|error| unreadable(error.to_string()))?;
         desk.bench.keep(bytes.len().saturating_mul(FOR_A_BYTE))?;
         let text = str::from_utf8(&bytes);
@@ -244,8 +261,11 @@ impl ByHand {
         let mut by_hand = Self {
             told: desk.shelf.told(&file),
             file,
-            path,
-            script: script.unwrap_or_else(|| "its script".to_owned()),
+            text: PlacesText {
+                path,
+                from: desk.from.to_path_buf(),
+                script: script.unwrap_or_else(|| "its script".to_owned()),
+            },
             calls,
             through: through(&read.pieces),
             pieces: read.pieces,
@@ -278,9 +298,9 @@ impl ByHand {
         Ok(by_hand)
     }
 
-    /// The real path of their text.
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// Where their text is, and who asks for it.
+    pub fn text(&self) -> &PlacesText {
+        &self.text
     }
 
     /// What was put on the part that was made last, which is not kept.
@@ -314,7 +334,7 @@ impl ByHand {
                 (Does::Adds(_), Named::Part(..), _) if !is_as_written => {
                     let what = format!(
                         "with these settings, a part of {} has the key {}: this piece is left out, and needs another key",
-                        self.script,
+                        self.text.script,
                         quoted(&piece.key)
                     );
                     self.say(FindingKind::NotPlaced, piece.line, what, bench)?;
@@ -354,7 +374,7 @@ impl ByHand {
                         };
                         let what = format!(
                             "{missing} is not there with the settings that {} writes: this place waits for it",
-                            self.script
+                            self.text.script
                         );
                         self.say(FindingKind::NotPlaced, piece.line, what, bench)?;
                     }
@@ -389,7 +409,7 @@ impl ByHand {
                 let name = last(&piece.key);
                 let fixed = match way.is_empty() {
                     true => Fixed::Itself,
-                    false => Fixed::Drawn(&self.script),
+                    false => Fixed::Drawn(&self.text.script),
                 };
                 self.say(FindingKind::NotPlaced, piece.line, fixed.said(name), bench)?;
                 continue;
@@ -400,7 +420,7 @@ impl ByHand {
                     if is_as_written && is_elsewhere(moved, given) {
                         let what = format!(
                             "{} moved {} since: it stays where it was put by hand",
-                            self.script,
+                            self.text.script,
                             last(&piece.key)
                         );
                         self.say(FindingKind::MovedSince, piece.line, what, bench)?;
@@ -522,7 +542,7 @@ impl ByHand {
                 Fixed::InScript(&script).said(piece)
             }
             None => {
-                let script = &self.script;
+                let script = &self.text.script;
                 Fixed::Stays { holder, script }.said(piece)
             }
         }

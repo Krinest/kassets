@@ -1,12 +1,12 @@
 //! `ka place`: moves, turns, adds and takes away one piece of an assembly, in the text of the places
-//! given by hand. The script is run before, to know its pieces, and after, to know that it is right.
+//! given by hand. The script is run before, to know its pieces, then with the new texts in memory, to know
+//! that they are right: only then are they written.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clap::Args;
-use kassets_core::by_hand::writing::{
-    Change, Gesture, Saved, free_key, save, to_millimetre, written,
-};
+use kassets_core::by_hand::writing::{Change, Gesture, free_key, save, to_millimetre, written};
 use kassets_core::by_hand::{self, Does, Piece};
 use kassets_core::facts::relative;
 use kassets_core::folder::FolderError;
@@ -15,7 +15,7 @@ use kassets_core::made_of::Source;
 use kassets_core::model::Bounds;
 use kassets_core::scripts::asking::asking;
 use kassets_core::scripts::{self, is_script};
-use kassets_core::typed;
+use kassets_core::typed::{self, Typed};
 use kassets_core::zones::Shape;
 use kassets_core::{FindingKind, Folder, Limits, Model};
 use kassets_script::{Fixed, Made, PutByHand, or_which, plain};
@@ -107,6 +107,8 @@ struct Report {
     script_line: Option<String>,
     /// How many pieces the text has now.
     pieces: usize,
+    /// How many others the text had, that are put on now that the script asks for it.
+    others: usize,
 }
 
 /// What is to be done, and how it is said.
@@ -166,8 +168,16 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let is_unchanged = after == before && line.is_none();
     let pieces = by_hand::read(&after).map_or(0, |read| read.pieces.len());
 
-    if !options.is_try && !is_unchanged {
-        assembly.write(&planned, &after, line.as_ref())?;
+    let mut others = 0;
+    if !is_unchanged {
+        let changes = assembly.changes(&after, line.as_ref());
+        let now = assembly.checked(&planned, &changes)?;
+        if line.is_some() {
+            others = now.placed.iter().filter(|it| it.key != planned.key).count();
+        }
+        if !options.is_try {
+            assembly.write(&changes)?;
+        }
     }
     let name = assembly.name().to_string_lossy().into_owned();
     let line = line.map(|(line, _)| line);
@@ -190,6 +200,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             },
             script_line: line,
             pieces,
+            others,
         };
         return Ok(output::print_document(&report, Code::Done));
     }
@@ -207,7 +218,14 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             shown(&line)
         ));
     }
-    if pieces == 0 {
+    if others > 0 {
+        let what = match others {
+            1 => "another place was in it already, and is put on too".to_owned(),
+            _ => format!("{others} other places were in it already, and are put on too"),
+        };
+        said.push_str(&format!("{name}: {what}\n"));
+    }
+    if pieces == 0 && assembly.made.by_hand.is_some() {
         said.push_str(&format!(
             "{name}: no piece is left in it, and {of} still asks for it\n"
         ));
@@ -263,9 +281,10 @@ impl<'a> Assembly<'a> {
     fn of(script: &'a Script) -> Result<Self, Failure> {
         let made = script.run(&kassets_script::Asked::default());
         let (made, _) = made.map_err(|error| script.failure(error))?;
-        // The one of its name, for a script that asks for none.
-        let own = || script.path().with_extension(&by_hand::ENDING[1..]);
-        let path = made.by_hand.clone().unwrap_or_else(own);
+        let path = match &made.by_hand {
+            Some(asked) => asked.path.clone(),
+            None => own_text(script)?,
+        };
         let mut assembly = Self {
             script,
             made,
@@ -295,9 +314,13 @@ impl<'a> Assembly<'a> {
         }
     }
 
-    /// The script, as the warnings say it.
+    /// The script that places the pieces, as the warnings say it.
     fn script_name(&self) -> String {
-        relative(self.script.folder(), self.script.path())
+        let asked = self.made.by_hand.as_ref();
+        asked.map_or_else(
+            || relative(self.script.folder(), self.script.path()),
+            |asked| asked.script.clone(),
+        )
     }
 
     fn refused(&self, what: impl Into<String>) -> Failure {
@@ -309,10 +332,16 @@ impl<'a> Assembly<'a> {
         self.made.placed.iter().find(|it| it.key == key)
     }
 
+    /// The source of a part that `:make` gave in this model, by its rank.
+    fn source_of(&self, part: usize) -> Option<usize> {
+        let ranks = self.made.made_of.parts.get(part)?.as_ref()?;
+        // The model itself is given too, before the model whose part it gives back as its own.
+        let own = usize::from(self.model().parts[part].parent.is_none());
+        ranks.get(own).copied()
+    }
+
     fn is_occurrence(&self, part: usize) -> bool {
-        let given_by = self.made.made_of.parts.get(part);
-        // The model itself is given too.
-        self.model().parts[part].parent.is_some() && given_by.is_some_and(Option::is_some)
+        self.source_of(part).is_some()
     }
 
     /// The piece that a part is in, when it is in the model of one: the outermost, as one may hold others.
@@ -335,7 +364,8 @@ impl<'a> Assembly<'a> {
 
     fn not_there(&self, key: &str) -> Failure {
         let model = self.model();
-        let pieces = (0..model.parts.len())
+        // The first part is the model itself.
+        let pieces = (1..model.parts.len())
             .filter(|at| self.is_occurrence(*at) && self.piece_around(*at).is_none());
         let pieces = pieces.take(MOST_COMPARED).map(|at| model.part_path(at));
         let pieces: Vec<String> = pieces.collect();
@@ -378,9 +408,8 @@ impl<'a> Assembly<'a> {
 
     /// Says that a piece is in the model of another one.
     fn is_inside(&self, piece: &str, around: usize) -> String {
-        let made_of = &self.made.made_of;
-        let ranks = made_of.parts.get(around).and_then(Option::as_ref);
-        let source = ranks.and_then(|ranks| made_of.sources.get(*ranks.first()?));
+        let sources = &self.made.made_of.sources;
+        let source = self.source_of(around).and_then(|rank| sources.get(rank));
         let holder = self.model().part_path(around);
         let name = |path: &Path| relative(self.script.folder(), path);
         let script = self.script_name();
@@ -524,7 +553,11 @@ impl<'a> Assembly<'a> {
         let key = key.ok_or_else(|| self.refused("no name is free for one more piece"))?;
         let on = options.on.iter().map(|on| format!(", on {on}"));
         let words = format!("put down at {}{}", said(at), on.collect::<String>());
-        let from = self.script.path().parent().unwrap_or(folder.root());
+        // The script that asks for the places may not be the one that was named.
+        let from = match &self.made.by_hand {
+            Some(asked) => asked.from.as_path(),
+            None => self.script.path().parent().unwrap_or(folder.root()),
+        };
         Ok(Planned {
             gesture: Gesture::Adds {
                 model: from_folder(from, &real),
@@ -581,16 +614,23 @@ impl<'a> Assembly<'a> {
         if self.made.by_hand.is_some() || planned.gesture == Gesture::Leaves {
             return Ok(None);
         }
-        let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+        // Its own name, and not that of what a link leads to.
+        let own = own_path(self.script);
+        let name = own.file_name().unwrap_or_default().to_string_lossy();
         let places = format!("./{name}");
         let line = format!("placed = {places:?}");
         let (given, path) = (self.script.given(), self.script.path());
         let text = text_of(self.script.folder(), path, given, scripts::MOST_BYTES)?;
         let text = text.unwrap_or_default();
         let after = asking(&typed::shown(&text), &places).ok_or_else(|| {
+            // One that is there is kept as it is.
+            let text = match self.text {
+                Some(_) => String::new(),
+                None => format!(", and `version = 1` in {name} beside it"),
+            };
             let what = format!(
-                "it is not sure where to ask for its places: write {line} in its ka.model, and \
-                 `version = 1` in {name} beside it, then ask again. Nothing is written"
+                "it is not sure where to ask for its places: write {line} in its ka.model{text}, then \
+                 ask again. Nothing is written"
             );
             Failure::of_kind(Code::ModelErrors, "not_asked", Some(given), what)
         })?;
@@ -602,49 +642,36 @@ impl<'a> Assembly<'a> {
         Ok(Some((line, change)))
     }
 
-    /// Writes the text of the places, and that of the script when it needs a line. When the model is not
-    /// what was asked with them, those of before are put back.
-    fn write(
-        &self,
-        planned: &Planned,
-        after: &str,
-        line: Option<&(String, Change)>,
-    ) -> Result<(), Failure> {
+    /// What is to be written: the text of the places, and that of the script when it needs a line.
+    fn changes(&self, after: &str, line: Option<&(String, Change)>) -> Vec<Change> {
         let places = Change {
             path: self.path.clone(),
             before: self.text.clone(),
             after: after.to_owned(),
         };
         // The text first: no script asks for one that is not there yet.
-        let changes = [places]
-            .into_iter()
-            .chain(line.map(|(_, change)| change.clone()));
-        let saved = save(&changes.collect::<Vec<_>>()).map_err(|(path, why)| {
-            let file = match path == self.path {
-                true => self.name(),
-                false => self.script.given().to_owned(),
-            };
-            Failure::of_kind(Code::Unreadable, "unwritable", Some(&file), why.to_string())
-        })?;
+        let line = line.map(|(_, change)| change.clone());
+        [places].into_iter().chain(line).collect()
+    }
+
+    /// The model with these changes, which are not on the disk yet, once its piece is as it was asked.
+    fn checked(&self, planned: &Planned, changes: &[Change]) -> Result<Made, Failure> {
         let not_placed = |what: String| {
-            let what = format!("{what}. {}", put_back(&saved));
-            Err(Failure::of_kind(
-                Code::ModelErrors,
-                "not_placed",
-                Some(&self.name()),
-                what,
-            ))
+            let what = format!("{what}. Nothing is written");
+            let name = self.name();
+            Failure::of_kind(Code::ModelErrors, "not_placed", Some(&name), what)
         };
-        let now = match self.script.run(&kassets_script::Asked::default()) {
-            Ok((now, _)) => now,
-            Err(error) => {
-                let error = self.script.failure(error).into_error();
-                let what = format!("{}: {}", error.place(), error.message());
-                return not_placed(format!("with it the script does not run: {what}"));
-            }
-        };
+        let texts = changes.iter();
+        let texts = texts.map(|it| (it.path.clone(), Arc::<str>::from(it.after.as_str())));
+        let script = self.script.with(texts.collect::<Typed>());
+        let now = script.run(&kassets_script::Asked::default());
+        let (now, _) = now.map_err(|error| {
+            let error = script.failure(error).into_error();
+            let what = format!("{}: {}", error.place(), error.message());
+            not_placed(format!("with it the script does not run: {what}"))
+        })?;
         if planned.is_in(&now) {
-            return Ok(());
+            return Ok(now);
         }
         let is_new = |what: &str| {
             let mut before = self.made.reading.findings.iter();
@@ -653,21 +680,44 @@ impl<'a> Assembly<'a> {
         let mut findings = now.reading.findings.iter();
         let why = findings.find(|it| it.kind == FindingKind::NotPlaced && is_new(&it.what));
         let why = why.map(|it| it.what.clone());
-        not_placed(why.unwrap_or_else(|| {
+        Err(not_placed(why.unwrap_or_else(|| {
             let key = &planned.key;
             format!("{key} is not where it was asked once the script has run")
-        }))
+        })))
+    }
+
+    fn write(&self, changes: &[Change]) -> Result<(), Failure> {
+        save(changes).map_err(|stopped| {
+            let name = |path: &Path| match path == self.path {
+                true => self.name(),
+                false => self.script.given().to_owned(),
+            };
+            let why = stopped.said(|path| name(path).to_string_lossy().into_owned());
+            let file = name(&stopped.path);
+            Failure::of_kind(Code::Unreadable, "unwritable", Some(&file), why)
+        })
     }
 }
 
-fn put_back(saved: &Saved) -> String {
-    match saved.undo() {
-        Ok(()) => "What was written before is put back".to_owned(),
-        Err((path, why)) => {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            format!("{name} is not put back as it was: {why}")
-        }
-    }
+/// Where the text of a script that asks for none goes: beside it, under its name.
+fn own_path(script: &Script) -> PathBuf {
+    script.path().with_extension(&by_hand::ENDING[1..])
+}
+
+/// The real path of that text, whether it is there or not.
+fn own_text(script: &Script) -> Result<PathBuf, Failure> {
+    let own = own_path(script);
+    let why = match script.folder().locate(&own) {
+        Ok(real) => return Ok(real),
+        Err(FolderError::NotFound) if !own.is_symlink() => return Ok(own),
+        Err(FolderError::NotFound) => "it is a link to a file that is not there".to_owned(),
+        Err(error) => error.to_string(),
+    };
+    let name = own.file_name().unwrap_or_default();
+    Err(Failure::unreadable(
+        &script.given().with_file_name(name),
+        why,
+    ))
 }
 
 impl Planned {
@@ -686,7 +736,10 @@ impl Planned {
             Gesture::Leaves => put.is_none(),
             Gesture::TakesAway => put.is_some_and(|it| it.at.is_none()),
             Gesture::Moves { at, turn, .. } => is_at(*at, *turn),
-            Gesture::Adds { at, turn, .. } => is_at(Some(*at), *turn),
+            Gesture::Adds { model, at, turn } => {
+                let is_it = put.is_some_and(|it| it.model.as_ref() == Some(model));
+                is_it && is_at(Some(*at), *turn)
+            }
         }
     }
 }

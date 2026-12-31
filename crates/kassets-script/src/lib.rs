@@ -48,7 +48,7 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use mlua::InterruptHandle;
 
-pub use by_hand::PutByHand;
+pub use by_hand::{PlacesText, PutByHand};
 pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
 pub use fixed::Fixed;
@@ -228,8 +228,8 @@ pub struct Made {
     /// What a hand placed in it, in the order of its text. What is in a model that it places is of that
     /// one, and is not there.
     pub placed: Vec<PutByHand>,
-    /// The real path of the text of these places. None when the script asks for none.
-    pub by_hand: Option<PathBuf>,
+    /// The text of these places. None when the script asks for none.
+    pub by_hand: Option<PlacesText>,
     pub took: Took,
 }
 
@@ -562,7 +562,7 @@ impl Ran<'_> {
             library::part_of_model(self.bench, &making, given, None, variant.transpose()?, None)?;
         let by_hand = making.by_hand.as_ref();
         let placed = by_hand.map(ByHand::put).unwrap_or_default();
-        let by_hand = by_hand.map(|it| it.path().to_owned());
+        let by_hand = by_hand.map(|it| it.text().clone());
         // Those of an occurrence that is made again are in the time of what follows.
         let shapes = self.bench.shaping.get();
         let assembling = Instant::now();

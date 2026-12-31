@@ -93,6 +93,23 @@ impl Scripts {
         self.value_of(lua, path)
     }
 
+    /// The bytes of a file of the project, or those of the text that stands for it.
+    pub fn source(&self, path: &Path, most: u64) -> std::result::Result<Vec<u8>, FolderError> {
+        let Some(text) = self.typed.get(path) else {
+            return self.folder.read(path, most);
+        };
+        let size = text.len() as u64;
+        if size > most {
+            return Err(FolderError::TooLarge { size, most });
+        }
+        Ok(text.as_bytes().to_vec())
+    }
+
+    /// Whether a text stands for this file, which may not be on the disk.
+    pub fn is_typed(&self, path: &Path) -> bool {
+        self.typed.get(path).is_some()
+    }
+
     /// Those that ran, by their rank.
     pub fn ran(&self) -> Vec<RanScript> {
         self.ran.borrow().clone()
@@ -218,17 +235,8 @@ impl Scripts {
 
     fn value(self: &Rc<Self>, lua: &Lua, rank: usize, path: &Path) -> Result<Value> {
         // The reader of Luau takes up to some hundred times the bytes of a script, not counted.
-        let source = match self.typed.get(path) {
-            Some(text) if text.len() as u64 > MOST_BYTES => {
-                let (size, most) = (text.len() as u64, MOST_BYTES);
-                return Err(unread(&FolderError::TooLarge { size, most }).into());
-            }
-            Some(text) => text.as_bytes().to_vec(),
-            None => {
-                let read = self.folder.read(path, MOST_BYTES);
-                read.map_err(|error| unread(&error))?
-            }
-        };
+        let source = self.source(path, MOST_BYTES);
+        let source = source.map_err(|error| unread(&error))?;
         // Its last line, where an error of what it gives back is said.
         let mut last = 1;
         if let Ok(text) = str::from_utf8(&source) {

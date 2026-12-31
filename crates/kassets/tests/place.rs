@@ -5,13 +5,18 @@
 mod common;
 
 use std::fs;
+use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::Path;
 use std::process::Command;
 
+use kassets_core::glam::Vec3;
+use kassets_core::trust::Runnable;
+use kassets_core::{FindingKind, Folder, Model, Reading};
+use kassets_script::{Asked, Files, Limits, Stop};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use common::{command, document, run, text};
+use common::{command, document, gltf, run, text};
 
 /// A metre wide, 80 cm high, with a lid that is a part of its own. Its pivot is under it.
 const CRATE: &str = "\
@@ -95,6 +100,32 @@ fn inspected(project: &TempDir) -> Value {
     let output = run(project.path(), &["inspect", "yard.kasset", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     document(&output)
+}
+
+/// The model that a script gives, as it is on the disk.
+#[track_caller]
+fn made(project: &TempDir, script: &str) -> Reading {
+    let folder = Folder::open(project.path()).unwrap();
+    let script = Runnable::named(&folder, &folder.root().join(script)).unwrap();
+    let made = kassets_script::model(
+        &script,
+        &Asked::default(),
+        &Limits::default(),
+        &Stop::default(),
+        &mut Files::default(),
+    );
+    made.unwrap().reading
+}
+
+/// Two opposite corners of the box around what a part draws itself, in the model.
+#[track_caller]
+fn box_of(model: &Model, path: &str) -> [Vec3; 2] {
+    let part = &model.parts[model.part_at(path).unwrap()];
+    let surfaces = &model.meshes[part.mesh.unwrap()].surfaces;
+    let points = surfaces.iter().flat_map(|it| &it.positions);
+    let points = points.map(|it| part.world.transform_point3(*it));
+    let none = [Vec3::INFINITY, Vec3::NEG_INFINITY];
+    points.fold(none, |[min, max], it| [min.min(it), max.max(it)])
 }
 
 #[track_caller]
@@ -225,7 +256,16 @@ fn a_script_whose_line_cannot_be_written_says_it() {
     let gesture = ["yard/crate_3", "--at", "6.4,0,0"];
     let said = refused(&project, 1, &gesture);
     assert!(
-        said.contains("write placed = \"./yard.placed.toml\" in its ka.model"),
+        said.contains(
+            "write placed = \"./yard.placed.toml\" in its ka.model, and `version = 1` in yard.placed.toml"
+        ),
+        "{said}"
+    );
+    // A text that is there is not to be written over.
+    write(&project, "yard.placed.toml", "version = 1\n# The yard.\n");
+    let said = refused(&project, 1, &gesture);
+    assert!(
+        said.contains("in its ka.model, then ask again") && !said.contains("version = 1"),
         "{said}"
     );
     // What it says to do is enough.
@@ -336,7 +376,7 @@ fn a_piece_is_put_down_on_another() {
 }
 
 #[test]
-fn what_a_model_does_not_take_is_put_back() {
+fn what_a_model_does_not_take_is_not_written() {
     let project = project();
     write(
         &project,
@@ -345,12 +385,22 @@ fn what_a_model_does_not_take_is_put_back() {
     );
     let said = refused(&project, 1, &["--model", "wrong.kasset", "--at", "0,0,0"]);
     assert!(said.starts_with("error: wrong.kasset:1: "), "{said}");
-    // Only the run after it says that a number is too far.
-    let said = refused(&project, 1, &["yard/crate_2", "--at", "2000000,0,0"]);
+    // Only the run says that a number is too far, and it comes before anything is written: a file that
+    // was written and put back is another one. The second name keeps the first from being given again.
+    let script = project.path().join("yard.kasset");
+    let kept = project.path().join("kept");
+    fs::hard_link(&script, &kept).unwrap();
+    let too_far = ["yard/crate_2", "--at", "2000000,0,0"];
+    let said = refused(&project, 1, &too_far);
     assert!(
-        said.contains("What was written before is put back"),
+        said.contains("`at` holds 2000000") && said.ends_with(". Nothing is written\n"),
         "{said}"
     );
+    let number = |path: &Path| fs::metadata(path).unwrap().ino();
+    assert_eq!(number(&script), number(&kept));
+    // Tried, it says what it would say.
+    let tried = refused(&project, 1, &[&too_far[..], &["--try"]].concat());
+    assert_eq!(tried, said);
     let said = refused(&project, 2, &["--model", "yard.kasset", "--at", "0,0,0"]);
     assert!(said.contains("it would hold itself"), "{said}");
     let said = refused(&project, 3, &["--model", "none.kasset", "--at", "0,0,0"]);
@@ -363,4 +413,182 @@ fn what_a_model_does_not_take_is_put_back() {
     ] {
         refused(&project, 2, more);
     }
+}
+
+#[test]
+fn a_model_is_named_from_the_script_that_asks_for_the_places() {
+    let project = project();
+    fs::create_dir(project.path().join("yards")).unwrap();
+    let yard = YARD.replace("of ka\n", &format!("of ka\n{LINE}"));
+    write(&project, "yards/yard.kasset", &yard);
+    write(&project, "yards/yard.placed.toml", "version = 1\n");
+    write(
+        &project,
+        "main.kasset",
+        "return require('./yards/yard.kasset')\n",
+    );
+    // Two of one name: the one that was asked for is a metre higher.
+    write(&project, "yards/crate.kasset", CRATE);
+    write(&project, "crate.kasset", &CRATE.replace("0.7,", "1.7,"));
+    let args = ["place", "main.kasset", "--model", "crate.kasset", "--at"];
+    let output = run(project.path(), &[&args[..], &["0,0,2", "--json"]].concat());
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let said = document(&output);
+    assert_eq!(said["file"], json!("yards/yard.placed.toml"));
+    assert_eq!(said["model"], json!("../crate.kasset"));
+    let model = made(&project, "main.kasset").model;
+    let [min, max] = box_of(&model, said["part"].as_str().unwrap());
+    assert!((max.y - min.y - 1.7).abs() < 1e-4, "{min} {max}");
+}
+
+#[test]
+fn the_other_places_of_a_text_that_was_not_asked_for_are_said() {
+    let project = project();
+    let table = |key: &str| format!("\n[[placed]]\nkey = \"yard/{key}\"\nturn = 5\n");
+    // The last one is of no piece: it changes nothing.
+    let tables = ["crate_1", "crate_2", "crate_13"].map(table).concat();
+    write(
+        &project,
+        "yard.placed.toml",
+        &format!("version = 1\n{tables}"),
+    );
+    let gesture = ["yard/crate_3", "--away"];
+    let tried = done(&project, &[&gesture[..], &["--try", "--json"]].concat());
+    let tried: Value = serde_json::from_str(&tried).unwrap();
+    assert_eq!((&tried["others"], &tried["pieces"]), (&json!(2), &json!(4)));
+    let expected = "\
+yard.placed.toml: yard/crate_3 taken away
+yard.kasset: placed = \"./yard.placed.toml\" is added to its ka.model
+yard.placed.toml: 2 other places were in it already, and are put on too
+";
+    assert_eq!(done(&project, &gesture), expected);
+    // They were on already.
+    let said = done(&project, &["yard/crate_4", "--away"]);
+    assert_eq!(said, "yard.placed.toml: yard/crate_4 taken away\n");
+
+    // A script that asks for nothing does not ask for a text that is empty.
+    write(&project, "yard.kasset", YARD);
+    let only = format!("version = 1\n{}", table("crate_1"));
+    write(&project, "yard.placed.toml", &only);
+    let said = done(&project, &["yard/crate_1", "--as-script"]);
+    let expected = "yard.placed.toml: yard/crate_1 is where yard.kasset puts it\n";
+    assert_eq!(said, expected);
+    assert_eq!(read(&project, "yard.kasset").as_deref(), Some(YARD));
+}
+
+#[test]
+fn a_text_that_is_a_link_is_written_where_it_leads() {
+    let project = project();
+    let link = project.path().join("yard.placed.toml");
+    symlink("shared.placed.toml", &link).unwrap();
+    let gesture = ["yard/crate_3", "--away"];
+    let said = refused(&project, 3, &gesture);
+    let nowhere = "error: yard.placed.toml: it is a link to a file that is not there\n";
+    assert_eq!(said, nowhere);
+
+    write(&project, "shared.placed.toml", "version = 1\n");
+    let expected = "\
+shared.placed.toml: yard/crate_3 taken away
+yard.kasset: placed = \"./yard.placed.toml\" is added to its ka.model
+";
+    assert_eq!(done(&project, &gesture), expected);
+    assert!(link.is_symlink());
+    let shared = read(&project, "shared.placed.toml").unwrap();
+    assert!(shared.contains("gone = true"), "{shared}");
+}
+
+#[test]
+fn what_is_in_the_model_that_is_given_back_is_not_moved() {
+    let project = project();
+    write(
+        &project,
+        "shed.kasset",
+        "local crate = require('./crate.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('shed', { ka.part('door', { ka.box(1, 2, 0.1) }), crate:make() })
+end })",
+    );
+    let yard = "local shed = require('./shed.kasset')
+return ka.model({ version = 1, make = function() return shed:make() end })";
+    write(&project, "yard.kasset", yard);
+    let pieces = ["door", "crate"];
+    let what = pieces.map(|it| format!("{it} is in shed.kasset: open it to move it there"));
+    for (piece, what) in pieces.iter().zip(&what) {
+        let said = refused(&project, 2, &[&format!("shed/{piece}"), "--turn", "5"]);
+        assert_eq!(said, format!("error: yard.kasset: {what}\n"));
+    }
+    // Whoever wrote it in the text reads the same.
+    let tables = pieces.map(|it| format!("[[placed]]\nkey = \"shed/{it}\"\nturn = 5\n"));
+    write(&project, "yard.placed.toml", &tables.concat());
+    let asks = yard.replace("make = f", "placed = './yard.placed.toml', make = f");
+    write(&project, "yard.kasset", &asks);
+    let found = inspected(&project);
+    let findings = found["findings"].as_array().unwrap().iter();
+    let found: Vec<&str> = findings.filter_map(|it| it["message"].as_str()).collect();
+    assert_eq!(found, what);
+}
+
+/// A point of the row is, in the yard, ten metres away on X, with its X and its Z one for the other.
+#[test]
+fn a_piece_goes_where_it_is_asked_in_a_group_that_is_mirrored_and_turned() {
+    let project = project();
+    write(
+        &project,
+        "yard.kasset",
+        "\
+local crate = require('./crate.kasset')
+return ka.model({
+	version = 1,
+	make = function()
+		local row = ka.part('row', {
+			crate:make():move(1, 0, 0):named('a'),
+			crate:make():move(3, 0, 0.5):named('b'),
+		})
+		return ka.part('yard', { row:mirror('x'):turn('y', 90):move(10, 0, 0) })
+	end,
+})
+",
+    );
+    // Its pivot is in the middle of its height, and out of it.
+    write(
+        &project,
+        "drum.kasset",
+        "return ka.model({ version = 1, make = function()
+	return ka.part('drum', { ka.box(0.4, 0.6, 0.2):move(0.5, 0, 0) })
+end })",
+    );
+    // A triangle that its own node makes twice as large, two metres wide and high.
+    let node =
+        json!([{ "name": "board", "mesh": 0, "scale": [2, 2, 2], "translation": [5, 0, 0] }]);
+    write(&project, "board.gltf", &gltf(node, json!({})));
+
+    done(&project, &["yard/row/a", "--at", "2,0,1"]);
+    done(&project, &["yard/row/b", "--by", "1,0,0.25"]);
+    let put_down = |model: &str| {
+        let args = ["--on", "yard/row/a", "--turn", "90", "--json", "--model"];
+        let said = done(&project, &[&args[..], &[model]].concat());
+        let said: Value = serde_json::from_str(&said).unwrap();
+        said["part"].as_str().unwrap().to_owned()
+    };
+    let (drum, board) = (put_down("drum.kasset"), put_down("board.gltf"));
+    assert!(drum.starts_with("yard/row/drum_"), "{drum}");
+
+    let reading = made(&project, "yard.kasset");
+    // Where the script puts them was written as it says it.
+    let mut findings = reading.findings.iter();
+    assert!(findings.all(|it| it.kind != FindingKind::MovedSince));
+    let model = &reading.model;
+    let is_at = |found: Vec3, x: f32, y: f32, z: f32| {
+        assert!(found.distance(Vec3::new(x, y, z)) < 1e-4, "{found}");
+    };
+    let pivot = |path: &str| model.parts[model.part_at(path).unwrap()].pivot();
+    is_at(pivot("yard/row/a"), 11.0, 0.0, 2.0);
+    is_at(pivot("yard/row/b"), 10.75, 0.0, 4.0);
+    // Each lies on the crate, which is 80 cm high, its middle over the one of the crate.
+    let [min, max] = box_of(model, &drum);
+    is_at(min, 10.8, 0.8, 1.9);
+    is_at(max, 11.2, 1.4, 2.1);
+    let [min, max] = box_of(model, &board);
+    is_at(min, 10.0, 0.8, 2.0);
+    is_at(max, 12.0, 2.8, 2.0);
 }

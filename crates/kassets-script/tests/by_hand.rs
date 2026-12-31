@@ -5,13 +5,16 @@ mod common;
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::sync::Arc;
 
 use kassets_core::Model;
+use kassets_core::by_hand::MOST_BYTES;
 use kassets_core::changes::Given;
 use kassets_core::glam::Vec3;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::Detail;
-use kassets_script::{Asked, Files, Instead, Made, ScriptError, ScriptErrorKind};
+use kassets_core::typed::Typed;
+use kassets_script::{Asked, Files, Instead, Made, ScriptError, ScriptErrorKind, Stop};
 
 use common::{Project, assert_error};
 
@@ -905,6 +908,38 @@ fn a_piece_in_a_mirrored_group_goes_by_the_group_before_its_mirror() {
     let turned = model.parts[model.part_at("yard/row/a").unwrap()].world;
     let turned = turned.x_axis.truncate();
     assert!(turned.distance(Vec3::Z) < 1e-6, "{turned}");
+}
+
+#[test]
+fn a_text_that_is_typed_stands_for_the_one_of_the_disk() {
+    let model = |project: &Project, text: &str| {
+        let script = project.script("yard.kasset").unwrap();
+        let path = script.path().with_file_name("yard.placed.toml");
+        let typed = Typed::default().with(&path, Arc::from(text));
+        kassets_script::model(
+            &script.with(typed),
+            &Asked::default(),
+            &project.limits,
+            &Stop::default(),
+            &mut Files::default(),
+        )
+    };
+    let typed = text("[[placed]]\nkey = \"yard/crate_2\"\nat = [2, 0, 3]\n");
+    let another = project("[[placed]]\nkey = \"yard/crate_2\"\ngone = true\n");
+    // It may not be there yet.
+    let none = Project::new(&[("yard.kasset", YARD), ("crate.kasset", CRATE)]);
+    assert!(none.model("yard.kasset").is_err());
+    for project in [&another, &none] {
+        let made = right(model(project, &typed));
+        let there = pivot(&made.reading.model, "yard/crate_2");
+        assert_eq!(there, Vec3::new(2.0, 0.0, 3.0));
+    }
+    // It is not to be larger than one that is read.
+    let error = model(&none, &" ".repeat(MOST_BYTES as usize + 1)).unwrap_err();
+    assert!(
+        error.what.contains("more than the 1048576 allowed"),
+        "{error}"
+    );
 }
 
 /// One triangle, whose only node is twice as large and out of its place.

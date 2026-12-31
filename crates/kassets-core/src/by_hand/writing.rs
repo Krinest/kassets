@@ -3,9 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, RawString, Table, Value};
 
-use super::{AT, GONE, KEY, MODEL, PLACED, TURN, VERSION, WAS, number, place};
+use super::{AT, GONE, KEY, MODEL, PLACED, TURN, VERSION, WAS, number, piece, place};
 use crate::changes::text::{VERSION_KEY, on_one_line, parsed, put};
 use crate::kept::{TRIES, drawn};
 use crate::rewrite::{self, Step, Why};
@@ -59,16 +59,29 @@ pub fn written(text: &str, key: &str, gesture: &Gesture) -> Result<String, Strin
         _ => Vec::new(),
     };
     let is_it = |table: &Table| table.get(KEY).and_then(Item::as_str) == Some(key);
-    let found = tables.iter().position(is_it);
+    // Of several, the reader takes the first one that says something it understands.
+    let is_read = |table: &Table| is_it(table) && piece(table, &mut Vec::new()).is_ok();
+    let found = tables.iter().position(is_read);
+    let found = found.or_else(|| tables.iter().position(is_it));
     match (gesture, found) {
         (Gesture::Leaves, None) => return Ok(text.to_owned()),
-        (Gesture::Leaves, Some(at)) => take_away(&mut document, &mut tables, at),
+        (Gesture::Leaves, Some(_)) => {
+            // All of them: another one would be read in its place.
+            while let Some(at) = tables.iter().position(is_it) {
+                take_away(&mut document, &mut tables, at);
+            }
+        }
         (_, Some(at)) => change(&mut tables[at], gesture),
         (_, None) => {
             let mut table = Table::new();
             put(&mut table, KEY, Some(on_one_line(key)));
             change(&mut table, gesture);
-            add(&mut tables, key, table);
+            if tables.is_empty() {
+                table.decor_mut().set_prefix(above_the_first(&mut document));
+                tables.push(table);
+            } else {
+                add(&mut tables, key, table);
+            }
         }
     }
     let is_list = document
@@ -133,6 +146,32 @@ fn written_number(number: f64) -> Value {
     }
 }
 
+/// What is written above the first table of a text: the comments that were on its empty list, or at its
+/// end, as nothing else has them. An empty line parts them from the table, which may go without them.
+fn above_the_first(document: &mut DocumentMut) -> String {
+    let mut above = String::new();
+    if let Some((name, list)) = document.get_key_value(PLACED) {
+        above.push_str(said(name.leaf_decor().prefix()));
+        let inside = list.as_array().map(|list| list.trailing());
+        let after = list.as_value().and_then(|list| list.decor().suffix());
+        for line in said(inside).lines().chain(said(after).lines()) {
+            if !line.trim().is_empty() {
+                above.push_str(line.trim());
+                above.push('\n');
+            }
+        }
+    }
+    above.push_str(said(Some(document.trailing())));
+    document.set_trailing("");
+    if !above.is_empty() && !above.ends_with('\n') {
+        above.push('\n');
+    }
+    if above.is_empty() || !parted(&above).1.is_empty() {
+        above.push('\n');
+    }
+    above
+}
+
 /// Puts a table before the first one whose key comes after its own: where it goes depends on nothing but
 /// the keys, so that two branches that add two pieces write in two places.
 fn add(tables: &mut Vec<Table>, key: &str, mut table: Table) {
@@ -178,8 +217,11 @@ fn take_away(document: &mut DocumentMut, tables: &mut Vec<Table>, at: usize) {
 
 /// The lines before a table, with its comments.
 fn above(table: &Table) -> String {
-    let above = table.decor().prefix().and_then(|raw| raw.as_str());
-    above.unwrap_or_default().to_owned()
+    said(table.decor().prefix()).to_owned()
+}
+
+fn said(raw: Option<&RawString>) -> &str {
+    raw.and_then(RawString::as_str).unwrap_or_default()
 }
 
 /// What is before a table, up to the last empty line, and what is right on it.
@@ -225,38 +267,45 @@ pub struct Change {
     pub after: String,
 }
 
-/// Files that were written together, with what puts them back.
+/// Why files are not written.
 #[derive(Debug)]
-pub struct Saved(Vec<Step>);
+pub struct NotWritten {
+    /// The one that stopped them all.
+    pub path: PathBuf,
+    pub why: NotSaved,
+    /// Those that were written before it and could not be put back.
+    pub left: Vec<PathBuf>,
+}
 
-/// Writes them all, or none: when one is not what was read, nothing is written over it. The error says
-/// which file, and why.
-pub fn save(changes: &[Change]) -> Result<Saved, (PathBuf, NotSaved)> {
+impl NotWritten {
+    /// Why, and each file that is not as it was, by the name that `name` gives it.
+    pub fn said(&self, name: impl Fn(&Path) -> String) -> String {
+        let left = self.left.iter();
+        let left = left.map(|path| format!(". {} could not be put back", name(path)));
+        format!("{}{}", self.why, left.collect::<String>())
+    }
+}
+
+/// Writes them all, or none: when one is not what was read, nothing is written over it.
+pub fn save(changes: &[Change]) -> Result<(), NotWritten> {
+    save_while(changes, |_| {})
+}
+
+/// `meanwhile` is what happens just before a file takes its place: nothing, but for a test.
+fn save_while(changes: &[Change], meanwhile: impl FnMut(&Path)) -> Result<(), NotWritten> {
     let steps = changes.iter().map(|change| Step {
         path: change.path.clone(),
         before: change.before.as_ref().map(|text| text.clone().into()),
         after: Some(change.after.clone().into()),
     });
     let steps: Vec<Step> = steps.collect();
-    all(&steps)?;
-    Ok(Saved(steps))
-}
-
-impl Saved {
-    /// Puts back what was there before, unless something else wrote one of them since.
-    pub fn undo(&self) -> Result<(), (PathBuf, NotSaved)> {
-        let steps: Vec<Step> = self.0.iter().rev().map(Step::reversed).collect();
-        all(&steps)
-    }
-}
-
-fn all(steps: &[Step]) -> Result<(), (PathBuf, NotSaved)> {
-    rewrite::all(steps).map_err(|stopped| {
-        let why = match stopped.why {
+    rewrite::all_with(&steps, meanwhile).map_err(|stopped| NotWritten {
+        path: stopped.path,
+        why: match stopped.why {
             Why::Changed => NotSaved::Changed,
             Why::Io(error) => NotSaved::Io(error),
-        };
-        (stopped.path, why)
+        },
+        left: stopped.left,
     })
 }
 
@@ -393,6 +442,63 @@ turn = 1.50e1
     }
 
     #[test]
+    fn the_comments_of_a_text_without_a_table_stay_above_the_first() {
+        let first = "[[placed]]\nkey = \"yard/a\"\ngone = true\n";
+        for (text, above) in [
+            ("# North side\nplaced = []\n", "# North side\n\n"),
+            (
+                "version = 1\n\n# North side\nplaced = [] # none yet\n# The end.\n",
+                "version = 1\n\n# North side\n# none yet\n# The end.\n\n",
+            ),
+            ("placed = [\n  # none yet\n]\n", "# none yet\n\n"),
+            ("# The yard.\n", "version = 1\n# The yard.\n\n"),
+            ("version = 1\n# The yard.", "version = 1\n# The yard.\n\n"),
+            (
+                "version = 1\n\n# The yard.\n\n",
+                "version = 1\n\n# The yard.\n\n",
+            ),
+        ] {
+            let away = done(text, "yard/a", &Gesture::TakesAway);
+            assert_eq!(away, format!("{above}{first}"), "{text}");
+            // They are of the text, and not of its first table: they stay when it goes.
+            assert_eq!(done(&away, "yard/a", &Gesture::Leaves), above, "{text}");
+        }
+    }
+
+    #[test]
+    fn of_two_tables_of_one_key_the_one_that_is_read_changes() {
+        // The first one says nothing that is understood.
+        let text = "\
+version = 1
+
+[[placed]]
+key = \"yard/a\"
+at = [1, 2]
+
+[[placed]]
+key = \"yard/a\"
+turn = 5
+
+[[placed]]
+key = \"yard/b\"
+turn = 6
+";
+        let turned = Gesture::Moves {
+            at: None,
+            turn: Some(15.0),
+            was: None,
+        };
+        let after = done(text, "yard/a", &turned);
+        assert_eq!(after, text.replace("turn = 5", "turn = 15"));
+        // Both go: the other one would be read in its place.
+        let left = done(text, "yard/a", &Gesture::Leaves);
+        let expected = "version = 1\n\n[[placed]]\nkey = \"yard/b\"\nturn = 6\n";
+        assert_eq!(left, expected);
+        let both = text.replace("at = [1, 2]", "turn = 4");
+        assert_eq!(done(&both, "yard/a", &Gesture::Leaves), expected);
+    }
+
+    #[test]
     fn one_more_piece_never_takes_a_key_that_was_there() {
         let taken = ["yard/crate_aaaa", "yard/crate_bbbb"];
         let is_taken = |key: &str| taken.contains(&key);
@@ -421,15 +527,44 @@ turn = 1.50e1
         };
         let places = change("yard.placed.toml", None);
         let stale = [places.clone(), change("yard.kasset", Some("zero"))];
-        let (path, why) = save(&stale).unwrap_err();
-        assert!(path.ends_with("yard.kasset") && matches!(why, NotSaved::Changed));
+        let stopped = save(&stale).unwrap_err();
+        assert!(stopped.path.ends_with("yard.kasset") && matches!(stopped.why, NotSaved::Changed));
         assert_eq!(text("yard.placed.toml"), None);
 
-        let saved = save(&[places, change("yard.kasset", Some("one"))]).unwrap();
+        save(&[places, change("yard.kasset", Some("one"))]).unwrap();
         assert_eq!(text("yard.placed.toml").as_deref(), Some("two"));
         assert_eq!(text("yard.kasset").as_deref(), Some("two"));
-        saved.undo().unwrap();
-        assert_eq!(text("yard.placed.toml"), None);
-        assert_eq!(text("yard.kasset").as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn each_file_that_is_not_put_back_is_named() {
+        let home = tempfile::tempdir().unwrap();
+        let place = |name: &str| home.path().join(name);
+        let changes = ["yard.placed.toml", "yard.kasset"].map(|name| Change {
+            path: place(name),
+            before: Some("one".to_owned()),
+            after: "two".to_owned(),
+        });
+        let said = |mine: &[&str]| {
+            for change in &changes {
+                std::fs::write(&change.path, "one").unwrap();
+            }
+            // Somebody else writes just before the script takes its place.
+            let stopped = save_while(&changes, |path| {
+                if path.ends_with("yard.kasset") {
+                    for name in mine {
+                        std::fs::write(place(name), "mine").unwrap();
+                    }
+                }
+            });
+            let name = |path: &Path| path.file_name().unwrap().to_string_lossy().into_owned();
+            stopped.unwrap_err().said(name)
+        };
+        let changed = "the file was changed by something else";
+        assert_eq!(said(&["yard.kasset"]), changed);
+        assert_eq!(
+            said(&["yard.kasset", "yard.placed.toml"]),
+            format!("{changed}. yard.placed.toml could not be put back")
+        );
     }
 }

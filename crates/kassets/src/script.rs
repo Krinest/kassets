@@ -14,6 +14,7 @@ use kassets_core::made_of::{MadeOf, ValueFrom};
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::solids::Detail;
 use kassets_core::trust::Runnable;
+use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use kassets_render::Scripts;
 use kassets_script::{
@@ -88,6 +89,11 @@ impl Script {
             alone: stop,
             ..self
         }
+    }
+
+    /// The same, run alone with texts that stand for those of the disk.
+    pub fn with(&self, typed: Typed) -> Self {
+        Self::of(self.runnable.clone().with(typed), &self.given)
     }
 
     /// Whether it is not to run any more.

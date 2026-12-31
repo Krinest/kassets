@@ -761,16 +761,18 @@ yard.placed.toml: yard/crate_7 is where yard.kasset puts it
 | `--as-script` | Its table leaves the text, and it is where the script puts it. Once no piece is left, the text and the line of the script stay, and it is said |
 | `--model <model>` | One more piece: a script or a file of the project, from the current folder. It gets [a key that nothing had](assemblies.md#places-given-by-hand), which is said |
 | `--on <piece>` | With `--model`: it lies on that piece, the middle of one over the middle of the other. What is first under a line that falls there holds it up: a lid, or the seat of a chair. It may be a part that the script draws. What lies there already is not looked at |
-| `--try` | Writes nothing, and says what would be done. The assembly is not run with it |
+| `--try` | Writes nothing, and says what would be done, or why it would be refused: the assembly is run in the same way |
 
 - **Only the table of the piece changes.** The comments, the order and the way the other numbers are written stay. A new
   table goes before the first one whose key comes after its own.
 - **A script that asks for no places gets the line**, `placed = "./yard.placed.toml"`, after its `version`, when it writes
   one table in one `ka.model({ … })`. Otherwise nothing is written, and what to write is said: `not_asked`, code 1. A file
-  of that name that is there already is taken as it is.
-- **The script is run before and after.** When it does not run any more, or the piece is not where it was asked, what was
-  written before is put back: `not_placed`, code 1. So is nothing written over a file that changed meanwhile: `unwritable`,
-  code 3.
+  of that name that is there already keeps what it says: how many other places are put on with it is said. When it is a
+  link, what it leads to is written.
+- **The script is run before anything is written**, with the new texts in memory. When it does not run with them, or the
+  piece is not where it was asked, nothing is written: `not_placed`, code 1. So is nothing written over a file that changed
+  meanwhile: `unwritable`, code 3. When the second of two files cannot be written and the first cannot be put back, it is
+  named.
 - **What it does not know, it refuses**, code 2: a path that no piece has, with the one that is near, a part that the script
   draws and a piece that is in another model, in [the words of `ka inspect`](assemblies.md#places-given-by-hand).
 - The model is run with its settings as written. A piece that only another setting brings cannot be moved from here.
@@ -1589,6 +1591,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | `model` | Of one more piece, the path of its model as it is written. `null` for the others |
 | `script_line` | What was added to the script, or `null` |
 | `pieces` | How many pieces the text has then |
+| `others` | With `script_line`, how many places the text had already and that are put on with it. 0 otherwise |
 
 ### `render`
 
