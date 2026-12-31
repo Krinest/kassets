@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 
 use kassets_core::Model;
 use kassets_core::by_hand::read;
+use kassets_core::by_hand::repeating::{Assembly, repeated};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
+use kassets_core::by_hand::writing::written;
 use kassets_core::changes::{Choices, Given};
 use kassets_script::{Asked, Instead, Made};
 
@@ -241,4 +243,73 @@ fn a_piece_that_is_tried_goes_where_a_run_puts_it() {
     let mut model = made.reading.model.clone();
     put(&made, MOVED).unwrap().swap(&mut model);
     assert_eq!(places(&model), places(&truth));
+}
+
+/// Its root is turned in its own script, which is no turn of the piece.
+const LAMP: &str = "\
+return ka.model({
+	version = 1,
+	settings = { ka.length('high', 1, { min = 0.3, max = 2 }) },
+	make = function(s)
+		return ka.part('lamp', { ka.box(0.2, s.high, 0.4) }):turn('x', 90):turn('y', 30):move(0, 0.2, 0)
+	end,
+})
+";
+
+const STREET: &str = "\
+local lamp = require('./lamp.kasset')
+local stays = ka.model({
+	version = 1,
+	make = function() return ka.part('kerb', { ka.box(1, 0.1, 0.1) }) end,
+})
+return ka.model({
+	version = 1,
+	placed = './yard.placed.toml',
+	make = function()
+		return ka.part('street', {
+			lamp:make({ high = 0.5 }):turn('y', 20):move(1, 0, 0),
+			lamp:make():turn('z', 90):named('fallen'),
+			stays:make(),
+		})
+	end,
+})
+";
+
+#[test]
+fn a_piece_that_is_repeated_is_the_same_one_farther() {
+    let project = Project::new(&[
+        ("yard.kasset", STREET),
+        ("lamp.kasset", LAMP),
+        ("yard.placed.toml", NOTHING),
+    ]);
+    let made = run(&project, NOTHING, &Asked::default());
+    let model = &made.reading.model;
+    let placer = Placer::new(model, made.stands.clone());
+    let folder = project.folder();
+    let assembly = Assembly {
+        model,
+        made_of: &made.made_of,
+        placer: &placer,
+        text: NOTHING,
+        from: folder.root(),
+    };
+    let repeat = |key: &str| repeated(&assembly, key, 2, [0.0, 0.0, 1.5]);
+    let more = repeat("street/lamp").unwrap();
+    let write = |text: String, (key, gesture): &(String, _)| written(&text, key, gesture).unwrap();
+    let text = more.iter().fold(NOTHING.to_owned(), write);
+
+    let now = run(&project, &text, &Asked::default()).reading.model;
+    let lamp = now.part_at("street/lamp").unwrap();
+    for (rank, (key, _)) in (1..).zip(&more) {
+        let other = &now.parts[now.part_at(key).expect("one more")];
+        assert_eq!(other.mesh, now.parts[lamp].mesh, "{key}");
+        let mut expected = now.parts[lamp].world;
+        expected.w_axis.z += 1.5 * rank as f32;
+        assert!(other.world.abs_diff_eq(expected, 1e-5), "{key}: {text}");
+    }
+
+    let why = repeat("street/fallen").unwrap_err();
+    assert!(why.starts_with("fallen is laid down"), "{why}");
+    let why = repeat("street/kerb").unwrap_err();
+    assert!(why.starts_with("the model of kerb stays in"), "{why}");
 }

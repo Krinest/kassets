@@ -53,7 +53,7 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
             .push(given.map(|given| Arc::from(&*given.name)));
         made_of
             .made_mirrored
-            .push(given.is_some_and(|given| given.is_mirrored));
+            .push(given.is_some_and(|given| given.place.is_mirrored()));
         let Some(given_by) = &part.given_by else {
             made_of.parts.push(None);
             continue;

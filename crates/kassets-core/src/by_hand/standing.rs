@@ -40,6 +40,8 @@ pub struct Before {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Given {
     pub before: Before,
+    /// Where its model leaves its part: what the script does with it since is the rest of its place.
+    pub left: Place,
     /// When something is tried on it, which comes over the hand: where its part was made, and where the
     /// one in its place is. See [`Place::instead`].
     pub remade: Option<[Place; 2]>,
@@ -252,6 +254,21 @@ impl Placer {
             false => DVec3::ONE,
         };
         Some(DMat3::from_diagonal(flip) * back)
+    }
+
+    /// Where the pivot of a piece is in the model, when `at` says it so in the text.
+    pub(super) fn pivot(&self, piece: usize, at: [f64; 3]) -> DVec3 {
+        let [x, y, z] = at;
+        match self.holder(piece) {
+            None => DVec3::from_array(at),
+            Some(holder) if holder.mirrored => holder.world.point(DVec3::new(-x, y, z)),
+            Some(holder) => holder.world.point(DVec3::new(x, y, z)),
+        }
+    }
+
+    /// What the place of a part is counted from. None for what is no piece that a hand can move.
+    pub(super) fn given(&self, part: usize) -> Option<&Given> {
+        self.stands.parts.get(part)?.given.as_deref()
     }
 
     /// A part and all that it holds.

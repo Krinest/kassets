@@ -24,7 +24,7 @@ use crate::zones;
 const LOW: f64 = 0.173_648_177_666_930_33;
 
 /// The least that a face looks up to hold a piece: the cosine of 60 degrees.
-const LOOKS_UP: f64 = 0.5;
+pub(super) const LOOKS_UP: f64 = 0.5;
 
 /// How far before a wall, in metres, a piece goes down along it.
 const BEFORE: f64 = 1e-3;
@@ -188,8 +188,39 @@ impl Trees {
         Self { model, meshes }
     }
 
+    pub(super) fn model(&self) -> &Arc<Model> {
+        &self.model
+    }
+
+    /// The boxes around the triangles of a mesh, the one around them all first. None without a triangle.
+    pub(super) fn nodes(&self, mesh: usize) -> &[Node] {
+        &self.meshes[mesh].boxes.nodes
+    }
+
+    /// The triangles of a mesh that are in one of its boxes, by their ranks.
+    pub(super) fn faces(&self, mesh: usize, node: &Node) -> &[u32] {
+        &self.meshes[mesh].boxes.order[node.items[0] as usize..node.items[1] as usize]
+    }
+
+    /// Where each part is once `puts` are on the model, and the height of the ground: it is drawn at the
+    /// lowest point of the model as it was made and as it is now.
+    pub(super) fn standing(&self, puts: &Puts) -> Option<(Vec<Mat4>, f64)> {
+        let model = &self.model;
+        let mut worlds: Vec<Mat4> = model.parts.iter().map(|part| part.world).collect();
+        let made = worlds.iter().enumerate();
+        let made = made.filter_map(|(part, world)| Placed::of(model, part, *world));
+        let down = |lowest: f64, part: Placed| lowest.max(self.reach(&part, DVec3::NEG_Y));
+        let mut lowest = made.fold(f64::NEG_INFINITY, down);
+        for put in &puts.moved {
+            *worlds.get_mut(put.part)? = put.world;
+            let now = Placed::of(model, put.part, put.world);
+            lowest = now.into_iter().fold(lowest, down);
+        }
+        Some((worlds, -lowest))
+    }
+
     /// The corners of a triangle of a mesh, by its rank.
-    fn corners(&self, mesh: usize, face: u32) -> [DVec3; 3] {
+    pub(super) fn corners(&self, mesh: usize, face: u32) -> [DVec3; 3] {
         let firsts = &self.meshes[mesh].firsts;
         corners(&self.model, mesh, firsts, face).map(|it| it.as_dvec3())
     }
@@ -210,7 +241,7 @@ impl Trees {
     }
 
     /// How far a part goes along a way.
-    fn reach(&self, part: &Placed, way: DVec3) -> f64 {
+    pub(super) fn reach(&self, part: &Placed, way: DVec3) -> f64 {
         let own = part.world.transpose().transform_vector3(way);
         let of_face = |face: u32| {
             let corners = self.corners(part.mesh, face);
@@ -224,7 +255,7 @@ impl Trees {
     }
 
     /// The box around some parts. None when they show nothing.
-    fn around(&self, parts: &[Placed]) -> Option<[DVec3; 2]> {
+    pub(super) fn around(&self, parts: &[Placed]) -> Option<[DVec3; 2]> {
         let reach = |way: DVec3| {
             let all = parts.iter().map(|part| self.reach(part, way));
             all.fold(f64::NEG_INFINITY, f64::max)
@@ -243,16 +274,16 @@ fn corners(model: &Model, mesh: usize, firsts: &[usize], face: u32) -> [Vec3; 3]
 }
 
 /// A part that shows something, where it is.
-struct Placed {
-    mesh: usize,
-    world: DMat4,
+pub(super) struct Placed {
+    pub mesh: usize,
+    pub world: DMat4,
     /// From the model to the space of the part.
     back: DMat4,
 }
 
 impl Placed {
     /// None for one that shows nothing, or that is flat.
-    fn of(model: &Model, part: usize, world: Mat4) -> Option<Self> {
+    pub fn of(model: &Model, part: usize, world: Mat4) -> Option<Self> {
         let mesh = model.parts[part].mesh?;
         let world = world.as_dmat4();
         let back = world.inverse();
@@ -265,15 +296,20 @@ impl Placed {
             let at = self.world.w_axis.truncate().as_vec3();
             return [at, at];
         };
-        let [low, high] = root.bounds().map(|it| it.as_dvec3());
-        let (middle, half) = ((low + high) / 2.0, (high - low) / 2.0);
-        let middle = self.world.transform_point3(middle).as_vec3();
-        let across = [self.world.x_axis, self.world.y_axis, self.world.z_axis];
-        let [x, y, z] = across.map(|axis| axis.truncate().abs());
-        let half = (x * half.x + y * half.y + z * half.z).as_vec3();
-        let half = half + Vec3::splat((middle.abs() + half).max_element() * ROUNDED);
-        [middle - half, middle + half]
+        box_in(&self.world, root.bounds())
     }
+}
+
+/// The box in the model around one of the space of a part.
+pub(super) fn box_in(world: &DMat4, bounds: [Vec3; 2]) -> [Vec3; 2] {
+    let [low, high] = bounds.map(|it| it.as_dvec3());
+    let (middle, half) = ((low + high) / 2.0, (high - low) / 2.0);
+    let middle = world.transform_point3(middle).as_vec3();
+    let across = [world.x_axis, world.y_axis, world.z_axis];
+    let [x, y, z] = across.map(|axis| axis.truncate().abs());
+    let half = (x * half.x + y * half.y + z * half.z).as_vec3();
+    let half = half + Vec3::splat((middle.abs() + half).max_element() * ROUNDED);
+    [middle - half, middle + half]
 }
 
 /// A piece that a hand drags.
@@ -326,17 +362,7 @@ impl Slide {
         let (piece, at) = placer.at(key, pieces)?;
         let back = placer.way_back(piece)?;
         let model = trees.model.clone();
-        let mut worlds: Vec<Mat4> = model.parts.iter().map(|part| part.world).collect();
-        let made = worlds.iter().enumerate();
-        let made = made.filter_map(|(part, world)| Placed::of(&model, part, *world));
-        // The ground is drawn at the lowest point of the model as it was made and as it is now.
-        let down = |lowest: f64, part: Placed| lowest.max(trees.reach(&part, DVec3::NEG_Y));
-        let mut lowest = made.fold(f64::NEG_INFINITY, down);
-        for put in &puts.moved {
-            *worlds.get_mut(put.part)? = put.world;
-            let now = Placed::of(&model, put.part, put.world);
-            lowest = now.into_iter().fold(lowest, down);
-        }
+        let (worlds, ground) = trees.standing(puts)?;
 
         // Neither the piece nor what it holds, nor what is gone, holds anything up.
         let mut is_other = vec![true; worlds.len()];
@@ -360,7 +386,7 @@ impl Slide {
             others,
             boxes,
             before: Vec::new(),
-            ground: -lowest,
+            ground,
             shift: DVec3::ZERO,
             foot: middle.with_y(min.y),
             half: middle.y - min.y,
@@ -493,4 +519,4 @@ impl Slide {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

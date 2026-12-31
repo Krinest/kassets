@@ -464,8 +464,8 @@ pub(crate) fn measure(model: &Model, facts: &Facts) -> Apart {
 pub(crate) struct Cut;
 
 pub(crate) struct Work {
-    looks: usize,
-    end: usize,
+    pub looks: usize,
+    pub end: usize,
 }
 
 impl Work {
@@ -477,7 +477,7 @@ impl Work {
         }
     }
 
-    fn look(&mut self) -> Result<(), Cut> {
+    pub fn look(&mut self) -> Result<(), Cut> {
         self.looks += 1;
         if self.looks > self.end {
             return Err(Cut);
@@ -501,7 +501,7 @@ impl Node {
         [self.min, self.max]
     }
 
-    fn size(&self) -> f32 {
+    pub fn size(&self) -> f32 {
         (self.max - self.min).length_squared()
     }
 }
@@ -546,7 +546,7 @@ pub(crate) fn build(
 }
 
 /// How far two boxes are from each other: nothing when they meet.
-fn gap(one: [Vec3; 2], other: [Vec3; 2]) -> f64 {
+pub(crate) fn gap(one: [Vec3; 2], other: [Vec3; 2]) -> f64 {
     let low = one[0].as_dvec3().max(other[0].as_dvec3());
     let high = one[1].as_dvec3().min(other[1].as_dvec3());
     (low - high).max(DVec3::ZERO).length()

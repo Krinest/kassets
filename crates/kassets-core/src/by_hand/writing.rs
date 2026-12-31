@@ -3,10 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
-use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, RawString, Table, Value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, RawString, Table, Value};
 
-use super::{AT, GONE, KEY, MODEL, PLACED, TURN, VERSION, WAS, number, piece, place};
-use crate::changes::text::{VERSION_KEY, on_one_line, parsed, put};
+use super::{
+    AT, GONE, KEY, MODEL, PLACED, SETTINGS, TURN, VARIANT, VERSION, WAS, number, piece, place,
+};
+use crate::Folder;
+use crate::changes::Choices;
+use crate::changes::text::{VERSION_KEY, given, on_one_line, parsed, put};
+use crate::facts::relative;
 use crate::kept::{TRIES, drawn};
 use crate::rewrite::{self, Step, Why};
 use crate::typed::{self, NotSaved};
@@ -31,6 +36,9 @@ pub enum Gesture {
         model: String,
         at: [f64; 3],
         turn: Option<f64>,
+        /// Those that it is given, and its variant, as `:make` takes them.
+        settings: Choices,
+        variant: Option<String>,
     },
     /// Nothing is said of it any more: a piece of the script is where it puts it, and one that a hand
     /// put down is gone.
@@ -41,6 +49,12 @@ pub enum Gesture {
 pub fn to_millimetre(at: [f64; 3]) -> [f64; 3] {
     // Without the sign of a zero.
     at.map(|v| (v * 1e3).round() / 1e3 + 0.0)
+}
+
+/// A turn as it is written: to a tenth of a degree.
+pub fn to_tenth(degrees: f64) -> f64 {
+    // Without the sign of a zero.
+    (degrees * 10.0).round() / 10.0 + 0.0
 }
 
 /// The text once this is done with the piece of this key. An empty one is that of a file that is not
@@ -106,7 +120,9 @@ pub fn written(text: &str, key: &str, gesture: &Gesture) -> Result<String, Strin
 fn change(table: &mut Table, gesture: &Gesture) {
     let (at, turn) = match gesture {
         Gesture::Moves { at, turn, .. } => (*at, *turn),
-        Gesture::Adds { model, at, turn } => {
+        Gesture::Adds {
+            model, at, turn, ..
+        } => {
             put(table, MODEL, Some(on_one_line(model)));
             (Some(*at), *turn)
         }
@@ -127,6 +143,15 @@ fn change(table: &mut Table, gesture: &Gesture) {
     }
     if let Gesture::Moves { was, .. } = gesture {
         put_place(table, WAS, *was);
+    }
+    if let Gesture::Adds {
+        settings, variant, ..
+    } = gesture
+    {
+        let all = settings.iter().map(|(name, value)| (name, given(value)));
+        let all = (!settings.is_empty()).then(|| InlineTable::from_iter(all).into());
+        put(table, SETTINGS, all);
+        put(table, VARIANT, variant.as_deref().map(on_one_line));
     }
 }
 
@@ -255,6 +280,36 @@ fn free_key_of(
     let name: String = name.chars().take(MOST_OF_A_MODEL).collect();
     let mut keys = (0..TRIES).map(|_| format!("{holder}/{name}_{}", draw()));
     keys.find(|key| !is_taken(key))
+}
+
+/// The path of a file from a folder of the same project, as a script writes it.
+pub fn from_folder(folder: &Path, file: &Path) -> String {
+    let both = folder.components().zip(file.components());
+    let common = both.take_while(|(one, other)| one == other).count();
+    let up = folder.components().count() - common;
+    let start = match up {
+        0 => "./".to_owned(),
+        up => "../".repeat(up),
+    };
+    let down = file.components().skip(common);
+    let down = down.map(|step| step.as_os_str().to_string_lossy().into_owned());
+    start + &down.collect::<Vec<_>>().join("/")
+}
+
+/// Why one more piece of a model does not go in the model of a script: it would hold itself. It is known
+/// from the files that the first one read as it was made, before the second one is made with it. None when
+/// it can go there. The paths are real ones.
+pub fn holds_itself<'a>(
+    folder: &Folder,
+    (model, read): (&Path, impl IntoIterator<Item = &'a PathBuf>),
+    script: &Path,
+) -> Option<String> {
+    let mut read = read.into_iter();
+    let is_in = model == script || read.any(|it| it == script);
+    is_in.then(|| {
+        let [script, model] = [script, model].map(|it| relative(folder, it));
+        format!("{script} is in {model} already: it would hold itself")
+    })
 }
 
 /// A file of the project, as it was read and as it is to be.
@@ -432,6 +487,8 @@ turn = 1.50e1
             model: "./crate.kasset".to_owned(),
             at: [0.0, 0.8, 0.0],
             turn: None,
+            settings: Choices::default(),
+            variant: None,
         };
         let text = done("placed = []\nversion = 1\n", "yard/crate_k7m2", &added);
         assert_eq!(
@@ -512,6 +569,44 @@ turn = 6
         let key = free_key("yard", Path::new("a#b~c.glb"), |_| false).unwrap();
         assert!(key.starts_with("yard/a_b_c_"), "{key}");
         assert_eq!(key.len(), "yard/a_b_c_".len() + 4);
+    }
+
+    #[test]
+    fn a_model_that_would_hold_itself_is_refused() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = Folder::open(home.path()).unwrap();
+        let place = |name: &str| folder.root().join(name);
+        let yard = place("yard.kasset");
+        let refused = |model: &str, read: &[&str]| {
+            let read: Vec<PathBuf> = read.iter().map(|name| place(name)).collect();
+            holds_itself(&folder, (&place(model), &read), &yard)
+        };
+        // However deep it is there: the files are those of all that it places.
+        let town = ["town.kasset", "street.kasset", "yard.kasset", "wood.png"];
+        assert_eq!(
+            refused("town.kasset", &town).as_deref(),
+            Some("yard.kasset is in town.kasset already: it would hold itself")
+        );
+        // A script that was not run yet is known to hold itself all the same.
+        assert_eq!(
+            refused("yard.kasset", &[]).as_deref(),
+            Some("yard.kasset is in yard.kasset already: it would hold itself")
+        );
+        assert_eq!(refused("crate.kasset", &["crate.kasset"]), None);
+        assert_eq!(refused("crate.glb", &[]), None);
+    }
+
+    #[test]
+    fn a_model_is_named_from_the_folder_of_the_script() {
+        for (folder, file, expected) in [
+            ("/p", "/p/crate.kasset", "./crate.kasset"),
+            ("/p", "/p/parts/crate.kasset", "./parts/crate.kasset"),
+            ("/p/yards", "/p/parts/crate.kasset", "../parts/crate.kasset"),
+            ("/p/a/b", "/p/crate.glb", "../../crate.glb"),
+        ] {
+            let found = from_folder(Path::new(folder), Path::new(file));
+            assert_eq!(found, expected);
+        }
     }
 
     #[test]

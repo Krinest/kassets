@@ -177,15 +177,18 @@ impl Assembly<'_> {
         };
         let part = again.as_ref().map_or(given, |again| &again.part);
         let holder = parent.map(|parent| &self.stands[parent]);
-        let is_piece = holds_pieces && holder.is_some() && given.given_by.is_some();
+        let made = given.given_by.as_ref().and_then(|all| all.first());
+        let made = made.filter(|_| holds_pieces && holder.is_some());
+        let is_piece = made.is_some();
         let stand = Stand {
-            given: is_piece.then(|| {
+            given: made.map(|made| {
                 let before = given.before.as_deref().copied();
                 Box::new(Given {
                     before: before.unwrap_or(Before {
                         place: given.place,
                         is_added: false,
                     }),
+                    left: made.place,
                     remade: again.as_ref().map(|again| again.made_at),
                 })
             }),

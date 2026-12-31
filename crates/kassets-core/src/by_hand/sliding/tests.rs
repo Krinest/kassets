@@ -12,14 +12,14 @@ const EYE: Vec3 = Vec3::new(0.0, 5.0, 10.0);
 /// Where the crate is taken, from the middle of its foot: on its front.
 const TAKEN: Vec3 = Vec3::new(0.1, 0.5, 0.5);
 
-struct Yard {
-    model: Model,
-    stands: Vec<Stand>,
+pub(crate) struct Yard {
+    pub model: Model,
+    pub stands: Vec<Stand>,
 }
 
 impl Yard {
     /// With a slab whose top is at 0 and whose foot is the lowest point.
-    fn new() -> Self {
+    pub fn new() -> Self {
         let mut yard = Self {
             model: Model::default(),
             stands: Vec::new(),
@@ -30,7 +30,7 @@ impl Yard {
     }
 
     /// Adds a part, with a box that stands on its pivot.
-    fn put(
+    pub fn put(
         &mut self,
         name: &str,
         parent: Option<usize>,
@@ -62,6 +62,7 @@ impl Yard {
                     place,
                     is_added: false,
                 },
+                left: Place::HERE,
                 remade: None,
             })),
             ..Stand::of(&place, parent.map(|parent| &self.stands[parent]))
@@ -79,7 +80,7 @@ impl Yard {
         self.stands.len() - 1
     }
 
-    fn placer(&self) -> Placer {
+    pub fn placer(&self) -> Placer {
         let stands = Stands {
             parts: self.stands.clone(),
             pieces: Arc::default(),
@@ -96,7 +97,7 @@ impl Yard {
     }
 }
 
-fn at(at: [f64; 3]) -> Place {
+pub(crate) fn at(at: [f64; 3]) -> Place {
     Place::HERE.moved(at).unwrap()
 }
 
@@ -131,7 +132,7 @@ fn to(foot: Vec3) -> (Vec3, Vec3) {
 }
 
 #[track_caller]
-fn assert_near(found: [f64; 3], expected: [f64; 3], far: f64) {
+pub(crate) fn assert_near(found: [f64; 3], expected: [f64; 3], far: f64) {
     let mut both = found.iter().zip(expected);
     let is_near = both.all(|(found, expected)| (found - expected).abs() <= far);
     assert!(is_near, "{found:?}, and not {expected:?}");

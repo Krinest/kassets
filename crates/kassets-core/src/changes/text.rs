@@ -1011,7 +1011,7 @@ fn put_choices(document: &mut Table, choices: &Choices) {
     }
 }
 
-fn given(value: &Given) -> Value {
+pub(crate) fn given(value: &Given) -> Value {
     /// Every whole number is exact up to there.
     const LARGEST: f64 = (1_u64 << 53) as f64;
     match value {

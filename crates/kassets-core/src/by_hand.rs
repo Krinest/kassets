@@ -2,6 +2,9 @@
 //! with `placed`. `docs/assemblies.md` says how it is written. Nothing here knows the model: what a key
 //! names, and whether it is there, is for whoever puts the places on.
 
+pub mod carrying;
+pub mod lining;
+pub mod repeating;
 pub mod sliding;
 pub mod standing;
 pub mod writing;

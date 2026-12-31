@@ -6,8 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::Args;
-use kassets_core::by_hand::writing::{Change, Gesture, free_key, save, to_millimetre, written};
+use kassets_core::by_hand::writing::{
+    Change, Gesture, free_key, from_folder, holds_itself, save, to_millimetre, to_tenth, written,
+};
 use kassets_core::by_hand::{self, Does, Piece};
+use kassets_core::changes::Choices;
 use kassets_core::facts::relative;
 use kassets_core::folder::FolderError;
 use kassets_core::glam::{Mat4, Vec3};
@@ -252,12 +255,6 @@ fn said([x, y, z]: [f64; 3]) -> String {
 fn is_near(one: [f64; 3], other: [f64; 3]) -> bool {
     let mut both = one.iter().zip(other);
     both.all(|(one, other)| (one - other).abs() < SAME)
-}
-
-/// To a tenth of a degree, as it is written.
-fn to_tenth(degrees: f64) -> f64 {
-    // Without the sign of a zero.
-    (degrees * 10.0).round() / 10.0 + 0.0
 }
 
 /// A text of the project. None when it is not there.
@@ -526,13 +523,7 @@ impl<'a> Assembly<'a> {
             trial: false,
         };
         let new = asked.open(&Limits::default())?;
-        let itself = self.script.path();
-        if new.used.iter().any(|it| it == itself) {
-            let what = format!(
-                "{} is in {} already: it would hold itself",
-                self.script_name(),
-                relative(folder, &real)
-            );
+        if let Some(what) = holds_itself(folder, (&real, &new.used), self.script.path()) {
             return Err(self.refused(what));
         }
 
@@ -563,6 +554,8 @@ impl<'a> Assembly<'a> {
                 model: from_folder(from, &real),
                 at,
                 turn,
+                settings: Choices::default(),
+                variant: None,
             },
             name: "put_down",
             key,
@@ -736,26 +729,14 @@ impl Planned {
             Gesture::Leaves => put.is_none(),
             Gesture::TakesAway => put.is_some_and(|it| it.at.is_none()),
             Gesture::Moves { at, turn, .. } => is_at(*at, *turn),
-            Gesture::Adds { model, at, turn } => {
+            Gesture::Adds {
+                model, at, turn, ..
+            } => {
                 let is_it = put.is_some_and(|it| it.model.as_ref() == Some(model));
                 is_it && is_at(Some(*at), *turn)
             }
         }
     }
-}
-
-/// The path of a file from a folder of the same project, as a script writes it.
-fn from_folder(folder: &Path, file: &Path) -> String {
-    let both = folder.components().zip(file.components());
-    let common = both.take_while(|(one, other)| one == other).count();
-    let up = folder.components().count() - common;
-    let start = match up {
-        0 => "./".to_owned(),
-        up => "../".repeat(up),
-    };
-    let down = file.components().skip(common);
-    let down = down.map(|step| step.as_os_str().to_string_lossy().into_owned());
-    start + &down.collect::<Vec<_>>().join("/")
 }
 
 /// The box of what a model shows, around the pivot that places it, once it is turned.
@@ -814,19 +795,6 @@ fn top_under(model: &Model, to: Mat4, is_in: impl Fn(usize) -> bool, from: Vec3)
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_model_is_named_from_the_folder_of_the_script() {
-        for (folder, file, expected) in [
-            ("/p", "/p/crate.kasset", "./crate.kasset"),
-            ("/p", "/p/parts/crate.kasset", "./parts/crate.kasset"),
-            ("/p/yards", "/p/parts/crate.kasset", "../parts/crate.kasset"),
-            ("/p/a/b", "/p/crate.glb", "../../crate.glb"),
-        ] {
-            let found = from_folder(Path::new(folder), Path::new(file));
-            assert_eq!(found, expected);
-        }
-    }
 
     #[test]
     fn a_place_is_three_numbers() {

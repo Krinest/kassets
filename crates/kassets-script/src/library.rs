@@ -1584,11 +1584,10 @@ pub fn part_of_model(
         declared: Rc::clone(&making.settings),
         values: Rc::clone(&values),
         motions: making.motions.len(),
-        is_mirrored: part.place.is_mirrored(),
+        place: part.place,
         calling: bench.trying.as_ref().map(|trying| {
             trying.keep(making);
-            let place = part.place;
-            Box::new(Calling { place, at })
+            Box::new(Calling { at })
         }),
     });
     // One that others gave back too, without an end, does not hold them all.

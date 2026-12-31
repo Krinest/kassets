@@ -126,6 +126,16 @@ impl Place {
         (place.turn.is_finite() && place.at.is_finite()).then_some(place)
     }
 
+    /// How far a thing that was made at `from` was turned around the vertical since, in degrees, by what
+    /// put it here. None when it was laid down, mirrored or made of another size too.
+    pub(crate) fn turned_since(&self, from: &Self) -> Option<f64> {
+        let turn = self.turn * from.turn_back()?;
+        let (x, z) = (turn.x_axis, turn.z_axis);
+        let around = (z.x - x.z).atan2(x.x + z.z);
+        let is_all = turn.abs_diff_eq(DMat3::from_rotation_y(around), ALONG);
+        is_all.then_some(around.to_degrees())
+    }
+
     /// From the space of what holds what is placed so to its own, for a way from one point to another.
     /// None when it is flat: nothing then tells where such a way was.
     pub(crate) fn turn_back(&self) -> Option<DMat3> {
@@ -179,7 +189,7 @@ impl Place {
         glam::DMat4::from_mat3_translation(self.turn, self.at).as_mat4()
     }
 
-    pub(super) fn point(&self, point: DVec3) -> DVec3 {
+    pub(crate) fn point(&self, point: DVec3) -> DVec3 {
         self.turn * point + self.at
     }
 

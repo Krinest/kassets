@@ -413,14 +413,14 @@ fn made(
     let new = part_of_model(bench, &making, given, was.detail, variant, calling.at);
     bench.detail.set(around);
     let (new, _) = new?;
-    let place = part.place.instead(&calling.place, &new.place);
+    let place = part.place.instead(&was.place, &new.place);
     let place = place.ok_or_else(|| {
         let name = quoted(&part.name);
         Said::failed(format!(
             "the part {name} is flat as the assembly made it: nothing says where another one goes"
         ))
     })?;
-    let made_at = [calling.place, new.place];
+    let made_at = [was.place, new.place];
     let part = Part {
         name: Rc::clone(&part.name),
         place,
