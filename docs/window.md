@@ -1261,13 +1261,13 @@ it. The script is not touched, but for the line that asks for that text, the fir
 |---|---|---|
 | The mode, or no longer | `Place`, in the bar | G; Escape leaves it |
 | Move a piece, with what stands on it | Drag it | ← → ↑ ↓, by 10 cm; with Alt, by 1 cm |
-| Move it alone | Drag it, with Ctrl | |
+| Move it alone, from under a pile too | Drag it, with Ctrl | Ctrl and the arrows; with Alt too, by 1 cm |
 | Line it up with nothing | Alt, while it is dragged | |
 | Raise it, lower it | `Y`, in the panel | Page Up, Page Down, by the same |
 | Turn it | The handle of the ring at its foot, by 5° | R, by 15°; Alt R, the other way |
 | Take it away | `Take away`, in the panel | Delete |
 | Put one more model down | `Put down`, in the bar, or in the panel with nothing chosen; then a click | Enter, in the middle of the picture |
-| Repeat it | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X |
+| Repeat it | `Repeat`, in the panel: how many, how far apart, and which way | Ctrl D: one more, against it, along X; again, one more after that |
 | Give up what is held | | Escape: it is where it was |
 | Where its script puts it | The arrow beside `Place`, in the panel | |
 | Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | |
@@ -1277,7 +1277,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
   of another crate. Nobody has to think of a height. Seen from under 10° over the ground, a piece moves across only.
 - **What stands on a piece goes with it**, two crates on a third, when it is dragged, turned, pushed by a key or by a
   number: all of it is one step. It is found by contact as the gesture starts, and each piece gets its own place in the
-  text. `Take away` and `As the script says` are for the piece alone, and the picture says what is left over nothing.
+  text. `Take away`, `As the script says` and `Repeat` are for the piece alone, and the picture says what is left over
+  nothing.
 - **A piece that is dragged lines up** with the sides and the middle of what is less than 3 m away, when they are within 8
   pixels, however far the camera is. A line goes to the other piece, with how far it is.
 - With Ctrl, a click on a piece still chooses it with the others. Beside the pieces, a drag with Ctrl turns the light, as
@@ -1285,12 +1286,18 @@ it. The script is not touched, but for the line that asks for that text, the fir
 - **`Put down` lists the models of the folder**, those that were looked at last first: 60 at most. The one that is chosen
   is made away from the window, then follows the pointer as a piece that is dragged, until a click. Escape gives it up.
   The model is put down as it is written.
+- Up to 15 of the 60 are files, and an export is none of them. A model that is not in the list is there, first, once it
+  was looked at in the library.
+- While one is waited for, or follows the pointer, a press of the left button is for it and does not turn the camera. The
+  wheel, the other buttons, and the left one with Shift or Ctrl act as always.
 - **`Repeat` puts as many more of a piece in a line**, from 1 to 50. How far apart is what is left between two of them.
-  Each has its own key, and nothing ties them afterwards. They are seen once the script has run.
+  Each has its own key, and nothing ties them afterwards. They are seen once the script has run, and the last one is then
+  chosen: the next `Repeat` goes on from it.
 - **No script runs while a piece moves, nor when it lets go**: only places change, and they are those that the script will
   give, to the last bit. What the script computed from the piece does not follow, and the panel says it: `Only the piece
-  moved: yard.kasset does not follow.` Only a piece that the model does not have asks for a run, once: one that is put
-  down, as soon as it is chosen in the list, those of `Repeat`, and one that the last run took away and that comes back.
+  moved: yard.kasset does not follow.` Only a piece that the model does not have asks for a run: one that is put down, as
+  soon as it is chosen in the list, those of `Repeat`, and one that the last run took away and that comes back. So does
+  one that was put down and is not there any more: given up, taken back or taken away, the script runs again without it.
 - **A piece of a loop is moved alone**: `One of 12 that yard.kasset:26 places. The others stay.`
 - **An arrow goes along the axis of the model that is the nearest to its way in the picture.** With nothing chosen, the
   arrows turn the camera.
@@ -1325,6 +1332,9 @@ What does not move says why, where the hand is:
 | `middle and high stood on it, and now hang over nothing` | A piece is taken away, or given back to its script, under others |
 | `there is too much to look at to know what stands on it: nothing else is moved` | A model of very many triangles |
 | `crate.kasset places nothing yet: what is put down makes it an assembly` | The first piece that is put down in it |
+| `crate is being made. Escape gives it up.` | A model was chosen, and is not under the pointer yet |
+| `yard.kasset has a text that is not saved, and needs one line more: save it first` | The first piece that is put down or repeated, while something is typed in the script |
+| `it is not sure where yard.kasset is to ask for its places: write placed = "./yard.placed.toml" in its ka.model first` | A piece is put down, or was and the script is typed in since: only a script with that line has it |
 | `crate.kasset says it is an asset, which places nothing` | Its script says `kind = "asset"`: nothing is put down |
 | `yard.kasset is in town.kasset already: it would hold itself` | A model that places the one that is shown is chosen |
 

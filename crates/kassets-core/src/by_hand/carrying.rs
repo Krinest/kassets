@@ -37,7 +37,7 @@ const LEAST_SIZE: f64 = 0.1;
 const SIDE: f64 = 0.01;
 
 /// The boxes and the triangles that are looked at for one gesture, which waits for them.
-const LOOKS: usize = 5_000_000;
+pub(super) const LOOKS: usize = 5_000_000;
 
 /// What is told apart in a model: a piece that a hand can move, with all that it holds, or a part that
 /// the script draws.
@@ -61,7 +61,7 @@ impl Thing {
 }
 
 /// All that a model shows once `puts` are on it, in its order, and the height of the ground.
-pub(super) fn things(trees: &Trees, placer: &Placer, puts: &Puts) -> Option<(Vec<Thing>, f64)> {
+pub(super) fn things(trees: &Trees, placer: &Placer, puts: &Puts) -> Option<Things> {
     let (worlds, ground) = trees.standing(puts)?;
     let model = trees.model();
     let mut names: Vec<usize> = (0..worlds.len()).collect();
@@ -92,6 +92,9 @@ pub(super) fn things(trees: &Trees, placer: &Placer, puts: &Puts) -> Option<(Vec
     });
     Some((things.collect(), ground))
 }
+
+/// What [`things`] gives.
+pub(super) type Things = (Vec<Thing>, f64);
 
 /// A piece that a hand moves, and what goes with it.
 pub struct Load {
@@ -157,15 +160,27 @@ impl Load {
         (pieces, puts): (&[Piece], &Puts),
         key: &str,
     ) -> Option<Self> {
+        let things = things(trees, placer, puts)?;
+        Self::among(&things, looks, trees, placer, pieces, key)
+    }
+
+    /// The same, in what was gathered already.
+    pub(super) fn among(
+        (things, ground): &Things,
+        looks: usize,
+        trees: &Trees,
+        placer: &Placer,
+        pieces: &[Piece],
+        key: &str,
+    ) -> Option<Self> {
         let (piece, held) = Held::of(placer, pieces, key)?;
-        let (things, ground) = things(trees, placer, puts)?;
         let mut contacts = Contacts {
             trees,
-            things: &things,
+            things,
             known: HashMap::new(),
             work: Work::of(looks),
         };
-        let riding = contacts.riding(piece, ground);
+        let riding = contacts.riding(piece, *ground);
         let is_cut = riding.is_err();
         let riders = riding.unwrap_or_default().into_iter().filter_map(|part| {
             let key = trees.model().part_path(part);

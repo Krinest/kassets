@@ -277,7 +277,13 @@ impl ModelView {
                 (Some(to_millimetre(at)), None)
             }
         };
-        self.place_piece((part, key), to, goes_on, cx);
+        self.place_piece((part, key), to, (goes_on, false), cx);
+    }
+
+    /// `X` of a piece is stepped through, and the hand is still on it.
+    #[cfg(test)]
+    pub fn steps_x(&mut self, key: &str, to: f64, cx: &mut Context<Self>) {
+        self.number_says(key, Axis::X, NumberChange::Changing(to), cx);
     }
 
     /// `Placed by hand`, for the whole model: how many pieces, and those that were taken away, which may have

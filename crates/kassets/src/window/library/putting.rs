@@ -12,13 +12,11 @@ use kassets_core::{Folder, project};
 use kassets_render::{Loaded, Loader, Unread, With};
 
 use super::Library;
+use super::guests::{FILES, MOST};
 use crate::output::shown;
 use crate::window::rows::Row;
 use crate::window::variants::Of;
 use crate::window::view::{Found, Offer, PutDown, Who};
-
-/// Every line of the list is laid out at each image while it is open: some dozens of them at most.
-const MOST: usize = 60;
 
 #[derive(Default)]
 pub struct Putting {
@@ -143,18 +141,30 @@ impl Library {
     }
 
     /// The last models that were looked at, then the others by name, each as it is written, but for the one
-    /// that would hold them. The files come after the scripts, which place them.
+    /// that would hold them, and for the exports. The files come after the scripts, which place them, and have
+    /// some room whatever the number of these.
     fn offers_to_put(&self, holder: &str) -> Vec<Offer> {
-        let (rows, every) = (&self.rows, self.rows.every());
-        let every = &every;
-        let every = move || every.iter().filter_map(move |(_, path)| rows.find(path));
+        let rows = &self.rows;
         let last = self.guests.last().iter();
         let last = last.filter(|row| row.place.variant.is_none());
-        let scripts = every().filter(|row| row.is_script());
-        let files = every().filter(|row| !row.is_script());
+        let last = last.filter(|row| !rows.is_export(&row.place.path));
+        let kept = rows.files().take(FILES).count();
         let mut offers: Vec<Offer> = Vec::new();
-        for row in last.chain(scripts).chain(files) {
-            if offers.len() >= MOST {
+        self.add_to_put(&mut offers, last.chain(rows.scripts()), holder, MOST - kept);
+        self.add_to_put(&mut offers, rows.files(), holder, MOST);
+        offers
+    }
+
+    /// Adds these to what is offered, each once, until there are so many.
+    fn add_to_put<'a>(
+        &self,
+        offers: &mut Vec<Offer>,
+        rows: impl Iterator<Item = &'a Row>,
+        holder: &str,
+        most: usize,
+    ) {
+        for row in rows {
+            if offers.len() >= most {
                 break;
             }
             let Some(file) = self.file_of(&row.place.path) else {
@@ -165,7 +175,6 @@ impl Library {
                 offers.push(self.offer_to_put_of(row, &Of::opened(&file)));
             }
         }
-        offers
     }
 
     fn offer_to_put_of(&self, row: &Row, of: &Of) -> Offer {

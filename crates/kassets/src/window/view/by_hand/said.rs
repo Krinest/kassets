@@ -147,7 +147,9 @@ impl OfMoves {
 
 enum PlacedMoves {
     Asked,
-    Coming(Coming),
+    Coming {
+        _run: Coming,
+    },
     /// Or why the scripts could not be asked.
     Known(Result<Arc<OfPlacedModels>, String>),
 }
@@ -498,7 +500,7 @@ impl ModelView {
             });
         });
         let coming = Coming { stop, _task: task };
-        self.by_hand.met.placed = Some((id, PlacedMoves::Coming(coming)));
+        self.by_hand.met.placed = Some((id, PlacedMoves::Coming { _run: coming }));
     }
 
     /// What was found in the model that is shown. What was found in another one is not said of it.

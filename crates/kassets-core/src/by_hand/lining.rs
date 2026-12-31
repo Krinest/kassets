@@ -10,7 +10,7 @@ use std::sync::Arc;
 use glam::{DMat3, DVec3, Mat4};
 
 use super::Piece;
-use super::carrying::{LET, Load, Thing, things};
+use super::carrying::{LET, LOOKS, Load, Thing, things};
 use super::sliding::Trees;
 use super::standing::{Placer, Puts};
 use super::writing::to_millimetre;
@@ -90,19 +90,31 @@ struct Found {
 }
 
 impl Near {
-    /// Looks at what is around the piece of this key, but for what goes with it. `placer` is of the model
-    /// of the trees, and `puts` are what it gives for `pieces`. It is made again once the piece is
-    /// turned. None for what is no piece that a hand can move, or shows nothing.
-    pub fn new(
+    /// What goes with the piece of this key, as [`Load::new`] finds it, and what else is around it: all that
+    /// the model shows is gathered once for both. `placer` is of the model of the trees, and `puts` are what
+    /// it gives for `pieces`. It is made again once the piece is turned. None for what is no piece that a
+    /// hand can move. Nothing is around one that shows nothing.
+    pub fn with_load(
         trees: &Trees,
         placer: &Placer,
         (pieces, puts): (&[Piece], &Puts),
         key: &str,
+    ) -> Option<(Load, Option<Self>)> {
+        let all = things(trees, placer, puts)?;
+        let load = Load::among(&all, LOOKS, trees, placer, pieces, key)?;
+        let near = Self::among(&all.0, trees, placer, (pieces, key), &load);
+        Some((load, near))
+    }
+
+    fn among(
+        things: &[Thing],
+        trees: &Trees,
+        placer: &Placer,
+        (pieces, key): (&[Piece], &str),
         load: &Load,
     ) -> Option<Self> {
         let (piece, at) = placer.at(key, pieces)?;
         let back = placer.way_back(piece)?;
-        let (things, _) = things(trees, placer, puts)?;
         let held = things.iter().find(|it| it.part == piece)?;
         let turn = turn_of(held.world);
         let axes = turn.filter(|turn| *turn != 0.0).map(|turn| {
@@ -204,6 +216,22 @@ impl Near {
         LinedUp {
             at: to_millimetre((DVec3::from_array(at) + self.back * way).to_array()),
             lines: [line(0), line(1)],
+        }
+    }
+
+    /// The same, once the piece rests at `at`, over or under where it was lined up: the lines stay at the
+    /// height of its foot.
+    pub fn rested(&self, lined: LinedUp, at: [f64; 3]) -> LinedUp {
+        let by = self.forth * (DVec3::from_array(at) - DVec3::from_array(lined.at));
+        let up = DVec3::Y * by.y;
+        let rested = |line: Line| Line {
+            from: line.from + up,
+            to: line.to + up,
+            ..line
+        };
+        LinedUp {
+            at,
+            lines: lined.lines.map(|line| line.map(rested)),
         }
     }
 

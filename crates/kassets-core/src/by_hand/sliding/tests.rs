@@ -328,14 +328,15 @@ fn a_line_finds_the_part_that_is_under_it() {
     let mut yard = Yard::new();
     let near = yard.put("crate", Some(0), at([0.0, 0.0, 1.0]), Some([1.0; 3]));
     let far = yard.put("other", Some(0), at([0.0, 0.0, -1.0]), Some([1.0; 3]));
-    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let trees = Arc::new(Trees::new(Arc::new(yard.model.clone())));
     let line = (EYE, Vec3::new(0.0, 0.5, 0.0) - EYE);
-    let under = |puts: &Puts| trees.under(puts, line, |_| true);
+    let with = |puts: &Puts| Under::new(trees.clone(), Arc::new(puts.clone()));
+    let under = |puts: &Puts| with(puts).first(line, |_| true);
     assert_eq!(under(&Puts::default()), Some(near));
     let beside = (EYE, Vec3::new(50.0, 0.0, 0.0) - EYE);
-    assert_eq!(trees.under(&Puts::default(), beside, |_| true), None);
+    assert_eq!(with(&Puts::default()).first(beside, |_| true), None);
     // One that is not seen is not there, nor one that was taken away.
-    let seen = trees.under(&Puts::default(), line, |part| part != near);
+    let seen = with(&Puts::default()).first(line, |part| part != near);
     assert_eq!(seen, Some(far));
     let gone = |gone: Vec<usize>| Puts {
         moved: Vec::new(),
@@ -355,6 +356,22 @@ fn a_line_finds_the_part_that_is_under_it() {
         gone: vec![near],
     };
     assert_eq!(under(&moved), Some(far));
+    assert!(with(&moved).is_of(&trees, &moved) && !with(&moved).is_of(&trees, &Puts::default()));
+}
+
+#[test]
+fn of_two_that_are_as_near_the_first_is_under_a_line() {
+    let mut yard = Yard::new();
+    let crate_ = yard.put("crate", Some(0), Place::HERE, Some([1.0; 3]));
+    // As a zone is, which has the triangles of its part.
+    for name in ["one", "two", "three"] {
+        yard.put(name, Some(crate_), Place::HERE, Some([1.0; 3]));
+    }
+    let trees = Arc::new(Trees::new(Arc::new(yard.model.clone())));
+    let under = Under::new(trees, Arc::default());
+    let line = (EYE, Vec3::new(0.1, 0.5, 0.0) - EYE);
+    assert_eq!(under.first(line, |_| true), Some(crate_));
+    assert_eq!(under.first(line, |part| part > crate_), Some(crate_ + 1));
 }
 
 /// The work is counted, not timed: the machine of the tests is slow and shared.
