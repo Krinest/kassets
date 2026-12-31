@@ -247,6 +247,103 @@ fn a_fixing_whose_piece_was_taken_away_is_left_out_of_all() {
     );
 }
 
+/// The path and the sentence of each fixing that a gesture undid.
+fn undone(said: &Value) -> Vec<(&str, &str)> {
+    let all = list(&said["undone"]).iter();
+    let all = all.map(|it| (it["fixing"].as_str(), it["what"].as_str()));
+    all.map(|(fixing, what)| (fixing.unwrap(), what.unwrap()))
+        .collect()
+}
+
+/// What a build says that it left out of these fixings, by their sentences.
+#[track_caller]
+fn assert_lost(yard: &TempDir, wanted: &[&str]) {
+    let built = says_json(yard, &["export", "yard.kasset", "--engine", "--json"], 0);
+    let lost = list(&built["lost"]).iter().filter_map(Value::as_str);
+    // That the module is off is said of others.
+    let lost = lost.filter(|it| it.contains("the fixing") && !it.contains("destruction"));
+    let lost: Vec<&str> = lost.collect();
+    assert_eq!(lost.len(), wanted.len(), "{lost:?}");
+    for what in wanted {
+        assert!(lost.iter().any(|it| it.ends_with(what)), "{what}: {lost:?}");
+    }
+}
+
+#[test]
+fn a_piece_taken_away_is_said_alike_by_the_gesture_the_check_and_the_build() {
+    let (strap, start) = (("yard/strap", STRAP), ("yard/start", START));
+    for (modules, wanted) in [(ON, &[strap, start][..]), (OFF, &[start][..])] {
+        let yard = project(modules, "");
+        let words: Vec<&str> = wanted.iter().map(|(_, what)| *what).collect();
+        let said = says(&yard, &place(&["--away", "--try"]), 0);
+        let lines = said.lines().filter(|it| it.contains("fixing"));
+        let of_file = words.iter().map(|what| format!("yard.placed.toml: {what}"));
+        assert!(lines.eq(of_file), "{said}");
+        let said = says_json(&yard, &place(&["--away", "--json"]), 0);
+        assert_eq!(undone(&said), wanted, "{modules}");
+        let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 0);
+        let findings = &checked["models"][0]["findings"];
+        assert_eq!(of_kind(findings, "fixing_left_out"), words, "{modules}");
+        assert_lost(&yard, &words);
+
+        // It is said of the gesture that took it, and of no other one.
+        let other = [
+            "place",
+            "yard.kasset",
+            "yard/crate_2",
+            "--by",
+            "0,0,1",
+            "--json",
+        ];
+        let said = says_json(&yard, &other, 0);
+        assert!(undone(&said).is_empty(), "{said:#}");
+    }
+
+    // One that held nothing before is not undone.
+    let yard = project(ON, "[[placed]]\nkey = 'yard/crate_1'\nat = [0, 0, 1.5]\n");
+    let said = says_json(&yard, &place(&["--away", "--json"]), 0);
+    assert!(undone(&said).is_empty(), "{said:#}");
+}
+
+#[test]
+fn a_crate_and_its_post_moved_together_are_said_alike_by_all() {
+    let yard = project(ON, "");
+    // Only what comes from another script has a place that a hand gives.
+    let post = CRATE
+        .replace("'crate'", "'post'")
+        .replace("ka.box(1, 1, 1)", "ka.box(0.1, 1, 0.1)");
+    put(&yard, "post.kasset", &post);
+    let text = YARD
+        .replace(
+            "return ka.model",
+            "local post = require('./post.kasset')\nreturn ka.model",
+        )
+        .replace(
+            "ka.part('post', { ka.box(0.1, 1, 0.1) }):move(0.55, 0.5, 0)",
+            "post:make():move(0.55, 0, 0):named('post')",
+        );
+    put(&yard, "yard.kasset", &text);
+    // They still touch each other, and neither is where the point is.
+    let said = says_json(
+        &yard,
+        &place(&["yard/post", "--by", "0,0,1.5", "--json"]),
+        0,
+    );
+    let undone = undone(&said);
+    let paths: Vec<&str> = undone.iter().map(|(path, _)| *path).collect();
+    assert_eq!(paths, ["yard/strap", "yard/start"]);
+    let words: Vec<&str> = undone.iter().map(|(_, what)| *what).collect();
+    let strap = "the fixing \"strap\" is on neither of its parts: 1 m from \"crate_1\" and 1.45 m from \"post\"";
+    assert!(words[0].starts_with(strap), "{words:?}");
+    let start = "the fixing \"start\" is 1 m from the part \"crate_1\"";
+    assert!(words[1].starts_with(start), "{words:?}");
+
+    let checked = says_json(&yard, &["validate", "yard.kasset", "--json"], 1);
+    let findings = &checked["models"][0]["findings"];
+    assert_eq!(of_kind(findings, "holds_nothing"), words);
+    assert_lost(&yard, &words);
+}
+
 /// What holds a rope waits for no module, and that rope is the only thing that said so.
 #[test]
 fn a_rope_that_a_hand_took_away_asks_for_no_module() {
@@ -299,6 +396,10 @@ end })
     let output = output_of(&yard);
     assert_eq!(output["fixings"], json!([]));
     assert_eq!(output["fixings_left_out"], Value::Null);
+    // Nor by the gesture that takes it.
+    put(&yard, "yard.placed.toml", "version = 1\n");
+    let said = says_json(&yard, &place(&["--away", "--json"]), 0);
+    assert_eq!(said.get("undone"), None);
 }
 
 #[test]
@@ -320,4 +421,21 @@ fn fixings_that_a_hand_moves_and_that_take_too_long_are_said() {
         panic!("{said:#}")
     };
     assert!(what.as_str().unwrap().starts_with(why), "{what}");
+}
+
+#[test]
+fn a_piece_that_stays_where_it_is_undoes_nothing() {
+    let yard = project(ON, "");
+    // The crate goes through a slab, which is what it is right that it meets.
+    let slab = "ka.part('slab', { ka.box(4, 1, 4):move(8, 0, 0) }), crate:make()";
+    put(&yard, "yard.kasset", &CROWDED.replace("crate:make()", slab));
+    for more in [
+        &["--meant", "yard/slab"][..],
+        &["--by", "3,0,0", "--repeat", "1"],
+    ] {
+        let said = says_json(&yard, &place(&[more, &["--try", "--json"]].concat()), 0);
+        assert_eq!(said["action"], "tried");
+        assert_eq!(said.get("undone"), None);
+        assert_eq!(said.get("fixings_not_read"), None, "{more:?}");
+    }
 }

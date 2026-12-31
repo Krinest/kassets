@@ -166,7 +166,7 @@ pub struct Occurrence {
     pub calling: Option<Box<Calling>>,
 }
 
-/// What it takes to make an occurrence again in its place.
+/// What a trial on an occurrence says of it.
 pub struct Calling {
     /// The script and the line that called `:make`.
     pub at: Option<(usize, u32)>,

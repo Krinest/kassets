@@ -9,7 +9,7 @@ use glam::{DVec3, Vec3};
 use sha2::{Digest, Sha256};
 
 use super::super::{Budget, Refusal, Solid, grouped};
-use super::settled::{Loose, NoEnvelope, Settled, Touch, is_small, settled};
+use super::settled::{Asked, Loose, NoEnvelope, Settled, Touch, is_small, settled};
 use super::{Broken, Contact, Piece, Pieces, cells, fits, measure, no_envelope, stopped};
 use crate::model::{SHARP_DEGREES, Surface, edges};
 use crate::shape::Groups;
@@ -138,7 +138,13 @@ impl BrokenPart {
             })
         });
         let loose: Vec<Loose> = loose.collect();
-        let settled = settled(&loose, go_on).ok_or_else(stopped)?;
+        let asked = Asked::new(budget.looks, go_on);
+        let settled = settled(&loose, &asked);
+        budget.looks = asked.left().unwrap_or_default();
+        let settled = settled.ok_or_else(|| match asked.left() {
+            Some(_) => stopped(),
+            None => too_long(loose.len()),
+        })?;
         let settled = settled.map_err(|NoEnvelope { why, holds }| {
             // In the order of the shapes, as the pieces are.
             let mut of: Vec<u32> = holds.iter().map(|&it| loose[it as usize].shape).collect();
@@ -284,6 +290,17 @@ impl BrokenPart {
     }
 }
 
+/// Why so many pieces are not settled with each other.
+fn too_long(count: usize) -> Refusal {
+    let count = grouped(count as u64);
+    Refusal {
+        what: format!(
+            "it takes too long to part its {count} pieces from each other, as too many of them are at one place: put its shapes apart, give them fewer sides, or share them out among several parts"
+        ),
+        over_budget: true,
+    }
+}
+
 /// The number of chance of a shape of a part that has several, by its rank: two that are the same break in two ways.
 fn seed_in(seed: u64, rank: usize) -> u64 {
     cells::whole(seed, &rank.to_string())
@@ -392,7 +409,7 @@ impl PartPiece {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::solids::{Detail, cuboid, extruded, turned};
+    use crate::solids::{Axis, Detail, cuboid, extruded, turned};
 
     const INSIDE: u32 = 7;
 
@@ -454,6 +471,28 @@ mod tests {
         assert_eq!(refused(&shapes, true), why);
         // As many as there may be are looked at.
         assert_eq!(refused(&shapes[1..], false), "it was stopped");
+    }
+
+    #[test]
+    fn a_wall_of_two_thousand_bricks_has_looks_to_spare() {
+        let budget = &mut Budget::default();
+        let brick = cuboid([0.25, 0.065, 0.12], 0.0, Detail::Light, budget).unwrap();
+        let bricks = (0..2_000).map(|at| {
+            let (row, rank) = (at / 40, at % 40);
+            let along = f64::from(rank) + 0.5 * f64::from(row % 2);
+            // Along Z, all of them are at one place along X, where they are sorted.
+            let turned = brick.turned(Axis::Y, 90.0).unwrap();
+            let place = [0.0, 0.065 * f64::from(row), 0.25 * along];
+            turned.moved(place).unwrap()
+        });
+        let bricks: Vec<Solid> = bricks.collect();
+        let before = budget.looks;
+        let wall = BrokenPart::of(&bricks, Pieces::from(5.0), 1, INSIDE, budget, &|| true);
+        let wall = wall.unwrap();
+        assert_eq!((wall.pieces.len(), wall.group_count()), (2_000, 1));
+        let took = before - budget.looks;
+        // Some millions, by hand.
+        assert!(took > 0 && took < before / 20, "{took}");
     }
 
     #[test]

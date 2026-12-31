@@ -1379,7 +1379,12 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   history](#taking-it-back) for a gesture, that of the whole model; and it waits with the model from one start to the next.
   The arrow at the end of a line, or Delete, gives one value back, `As placed` in the menu of the title all those of the
   piece. The mark of a slider is at the value that it gives back.
-- **Nothing keeps it but the trial.** The line to write is under the settings,
+- **`Keep beside its place` writes it in [the text of the places](assemblies.md#its-settings-and-its-variant)**, for a piece
+  that a hand can move: what is tried goes over what was kept there, one setting at a time, and is not tried any more. The
+  piece stays where it is seen. It is one step of the history, for both. As a move, it is not on the disk before `Save`, and the script is not touched, but for
+  the line that asks for that text, the first time. A value that is kept says `kept in yard.placed.toml` in the place of the
+  script that gave it, and `As the script says`, beside `Place`, takes the whole table back.
+- **The line for the script is under it**, for who wants it there,
   `lamp:make({ high = 4 }, { variant = "worn-2k4p" })`, with a button that copies it and the place where it goes. The
   message of the copy says when that line of the script places others too: the piece then needs a line of its own. The value
   is the one that is seen: `s.high` is to be put back by hand.
@@ -1425,6 +1430,8 @@ it. The script is not touched, but for the line that asks for that text, the fir
 | Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | |
 | Turn the camera, move it | As always, beside the pieces | Shift and the arrows |
 
+- **A piece that has [settings of its own](#trying-other-settings-on-one) in the text keeps them** wherever it is moved, back
+  where its script puts it too. One that is taken away loses them.
 - **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
   of another crate. Nobody has to think of a height. Seen from under 10° over the ground, a piece moves across only.
 - **What stands on a piece goes with it**, two crates on a third, when it is dragged, turned, pushed by a key or by a
@@ -1435,9 +1442,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
   it rests on what is under it, and the others keep their place beside it, in height too: over nothing, or under the
   ground, if need be. For the keys, the ring and the panel, the last one that was chosen leads: the numbers are its own,
   `crate_7 and 3 others.`, and one that is written moves them all by as much. With Ctrl, what stands on them stays.
-- They turn around the middle of the box that is around them all, the same way whoever leads, and line up by the sides and
-  the middle of that box. When the one that leads is in a group that leans, they turn around the axis of that group, and
-  one that is upright may not keep its place beside the others.
+- They turn around the mean of their pivots, the same way whoever leads, so that a turn back brings them back. They line up
+  by the sides and the middle of the box that is around them all. When the one that leads is in a group that leans, they turn
+  around the axis of that group, and one that is upright may not keep its place beside the others.
 - **Turns that follow each other count from the first**: turned, then turned back, all is where it was. Each is a step.
 - `Take away`, `As the script says` and `Repeat` are for them all, in one step. `Repeat` puts down whole groups, and the
   last one is then chosen. When one of them cannot be repeated, none is, and it says why.
@@ -1479,6 +1486,9 @@ it. The script is not touched, but for the line that asks for that text, the fir
   stays.
 - **When another tool wrote the places meanwhile**, `yard.placed.toml changed on the disk` is over the picture, with
   `Take it`, which Ctrl Z takes back, and `Keep mine`.
+- **A piece that a gesture brings back where its script puts it, and as turned, is not in the text any more**, unless its table
+  says [something else](assemblies.md#places-given-by-hand), which stays. A gesture that would leave a table that is not taken
+  is not written, and the picture says why.
 - **One gesture is one step of [the history](#taking-it-back)**, beside a tint or a setting: a drag, a key however long it
   is held, a number that is stepped through, `Give up`. One that ends where it began is no step. The steps that lead to a
   text that another tool replaced are forgotten.
@@ -1508,7 +1518,7 @@ What does not move says why, where the hand is:
 
 Once the hand lets go, the window says [what `ka validate` would](assemblies.md#what-a-piece-put-by-hand-meets), in the same
 words: that a piece goes through another one, touches nothing, is in the way of a door, or is too far from [what holds
-it](fixings.md#how-far-a-part-may-be). **Nothing is refused**: the piece
+it](fixings.md#how-far-a-part-may-be), and that one that was taken away has left a fixing without a part. **Nothing is refused**: the piece
 stays where it was put.
 
 | | Mouse | Keys |
@@ -1518,7 +1528,7 @@ stays where it was put.
 | It is right, and is not said again | `It is right so`, or `crate_4 is right so` when several pieces are chosen | Tab to it, Enter |
 
 - **One line over the picture, the worst first**: what goes through, what is in the way, what touches nothing, what
-  its fixing does not hold any more, then what could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
+  its fixing does not hold any more, what a piece that was taken away was held to, then what could not be looked at. When something is said of the pieces that are chosen, the line is about the worst of theirs,
   whatever the others have. `2 more to know.` says that there are others.
 - **Of several that are chosen, those that hang over nothing are counted**: `2 of the 4 that are chosen hang over nothing.`
   `It is right so` is for the one piece that the line names.

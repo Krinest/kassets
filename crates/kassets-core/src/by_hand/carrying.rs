@@ -157,7 +157,7 @@ impl Held {
         let turn = match does {
             Some(Does::Moves(moved)) => moved.turn,
             Some(Does::Adds(added)) => added.turn,
-            Some(Does::TakesAway) | None => 0.0,
+            Some(Does::TakesAway { .. }) | None => 0.0,
         };
         let back = placer.way_back(part)?;
         let held = Self {
@@ -314,14 +314,17 @@ impl Load {
     }
 
     /// Where the text is to say that the piece is once it is turned to `turn`: alone, it turns around its
-    /// pivot, and stays. With others, it goes around the middle of the box that is around them all.
+    /// pivot, and stays. With others, it goes around the mean of the pivots of those that are chosen, which no
+    /// turn moves: turned back, all are where they were. The box around them is another one once they are turned.
     pub fn turned(&self, turn: f64) -> [f64; 3] {
         let held = &self.held;
-        let around = self.around.filter(|_| !self.others.is_empty());
-        let Some([min, max]) = around.filter(|_| turn != held.turn) else {
+        if self.others.is_empty() || turn == held.turn {
             return held.at;
-        };
-        let away = held.pivot - (min + max) / 2.0;
+        }
+        let pivots = self.others.iter().map(|it| it.held.pivot);
+        let count = self.others.len() as f64 + 1.0;
+        let middle = pivots.fold(held.pivot, |sum, it| sum + it) / count;
+        let away = held.pivot - middle;
         let way = held.back * (self.turned_by(turn) * away - away);
         to_millimetre((DVec3::from_array(held.at) + way).to_array())
     }
@@ -378,7 +381,12 @@ impl Load {
             };
             let Some(rank) = ranks.get(&*key) else {
                 let turn = turn.unwrap_or_default();
-                let does = Does::Moves(Moved { at, turn, was });
+                let does = Does::Moves(Moved {
+                    at,
+                    turn,
+                    was,
+                    ..Moved::default()
+                });
                 all.push(Piece {
                     line: 0,
                     key,
@@ -398,7 +406,7 @@ impl Load {
                     added.turn = turn.unwrap_or(added.turn);
                 }
                 // What is not there stands on nothing.
-                Does::TakesAway => {}
+                Does::TakesAway { .. } => {}
             }
         }
         all

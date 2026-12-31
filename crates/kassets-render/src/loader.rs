@@ -40,6 +40,7 @@ use kassets_core::limits::{Kind, Measures};
 use kassets_core::model::TextureSource;
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::project::{self, LeftOut, Modules};
+use kassets_core::scripts::asking::not_asked;
 use kassets_core::scripts::{is_luau, is_script};
 use kassets_core::sizes::{Correction, SaidSize};
 use kassets_core::{
@@ -787,6 +788,12 @@ fn read(
     };
     let boxes = decoded.boxes(&reading.model, &numbers);
     let made_of = is_script(path).then_some(&*script.made_of);
+    // The disk is only asked once the model is judged.
+    let has_places = !is_script(path) || script.by_hand.is_some();
+    let places_not_asked = move |folder: &Folder, path: &Path| match has_places {
+        true => None,
+        false => not_asked(folder, path),
+    };
     let mut facts = Facts::counted(path, &reading.model, folder, made_of, &boxes);
     // What is only judged of a model that is looked at is not on the way to its picture.
     if !waits && let Ok(facts) = &mut facts {
@@ -797,7 +804,8 @@ fn read(
             numbers: &numbers,
             still_wanted,
         };
-        let findings = reading.findings.clone();
+        let mut findings = reading.findings.clone();
+        findings.extend(places_not_asked(folder, path));
         facts.check(&reading.model, findings, folder, &checking)?;
     }
     let mut spent = Spent {
@@ -835,6 +843,7 @@ fn read(
         let judging = waits.then(|| {
             let (model, counted, folder) = (model.clone(), facts.clone(), folder.clone());
             let (findings, on_card) = (reading.findings, prepared.on_card());
+            let asker = path.to_owned();
             let known = decoded.meshes().clone();
             let parts = (!numbers.is_empty()).then(|| decoded.parts());
             let of_script = parts.clone();
@@ -858,7 +867,9 @@ fn read(
                     numbers: &numbers,
                     still_wanted,
                 };
-                facts.check(&model, findings.clone(), &folder, &checking)?;
+                let mut findings = findings.clone();
+                findings.extend(places_not_asked(&folder, &asker));
+                facts.check(&model, findings, &folder, &checking)?;
                 let measures = still_wanted()
                     .then(|| Measures::after(&model, &textures, on_card, &checking))??;
                 let mut measures = measures.with_signs(&model, &signs);

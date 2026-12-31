@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use kassets_core::Model;
 use kassets_core::by_hand::MOST_BYTES;
-use kassets_core::changes::Given;
+use kassets_core::changes::{Given, TriedVariant};
 use kassets_core::glam::Vec3;
 use kassets_core::report::FindingKind;
 use kassets_core::solids::Detail;
@@ -257,6 +257,32 @@ fn a_piece_that_the_script_moved_since_is_said() {
 }
 
 #[test]
+fn a_piece_taken_away_or_turned_that_may_be_another_one_since_is_said() {
+    for (does, since) in [
+        ("gone = true", "was taken away"),
+        ("turn = 15", "was turned by hand"),
+    ] {
+        let placed = |was: &str| {
+            let table = "[[placed]]\nkey = \"yard/crate_3\"\n";
+            project(&format!("{table}{does}\n{was}"))
+        };
+        // As when the loop starts one sooner: the key is that of the one before it.
+        let other = placed("was = [4, 0, 0]\n");
+        let made = yard(&other);
+        let what = format!("yard.kasset moved crate_3 since it {since}: it may be another piece");
+        let expected = (FindingKind::MovedSince, "yard.placed.toml:3", what.as_str());
+        assert_eq!(said(&made), [expected]);
+        // With another setting, it is not the script that changed.
+        let made = right(other.model_with("yard.kasset", &with_crates(5.0)).0);
+        assert!(said(&made).is_empty(), "{does}");
+        // One that is where it was, and one whose text does not say where that is.
+        for was in ["was = [3, 0, 0]\n", ""] {
+            assert!(said(&yard(&placed(was))).is_empty(), "{does}, {was}");
+        }
+    }
+}
+
+#[test]
 fn a_place_whose_piece_a_setting_takes_away_sleeps() {
     let project = project("[[placed]]\nkey = \"yard/crate_3\"\nat = [0.5, 0, 2]\n");
     let made = right(project.model_with("yard.kasset", &with_crates(2.0)).0);
@@ -356,6 +382,156 @@ at = [-3, 0, 0]
         assert_eq!(model.parts[at].local, before.parts[at].local, "{key}");
         let bounds = model.part_bounds(at).unwrap();
         assert!((bounds.max.y - 2.0).abs() < 1e-5, "{key}: {bounds:?}");
+    }
+}
+
+/// How high what a piece shows is.
+#[track_caller]
+fn height(model: &Model, path: &str) -> f32 {
+    let part = model.part_at(path).unwrap_or_else(|| panic!("no {path}"));
+    let bounds = model.part_bounds(part).unwrap();
+    bounds.max.y - bounds.min.y
+}
+
+#[test]
+fn the_settings_of_one_piece_are_kept_beside_its_place() {
+    let kept = "[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 2 }\n";
+    let project = project(kept);
+    let made = yard(&project);
+    assert_eq!(said(&made), []);
+    // It is the model of a script that would write it: the others stay, and still share their mesh.
+    let written = YARD.replace("crate:make()", "crate:make({ high = i == 3 and 2 or 1 })");
+    project.write("yard.kasset", written.as_bytes());
+    project.write("yard.placed.toml", b"version = 1\n");
+    assert_eq!(made.reading.model, yard(&project).reading.model);
+    // It is where the script puts it.
+    let [placed] = &made.placed[..] else {
+        panic!("{:?}", made.placed);
+    };
+    let there = Some([3.0, 0.0, 0.0]);
+    assert_eq!((placed.at, placed.given), (there, there));
+    assert_eq!(placed.with.settings.get("high"), Some(&Given::Number(2.0)));
+
+    // Over what the script gives, and under what is tried. With a place, it is there.
+    let both = format!("{kept}at = [0.5, 0, 2]\nturn = 90\n");
+    let written = YARD.replace("crate:make()", "crate:make({ high = 0.5 })");
+    project.write("yard.kasset", written.as_bytes());
+    project.write("yard.placed.toml", text(&both).as_bytes());
+    let made = yard(&project);
+    let model = &made.reading.model;
+    assert_eq!(pivot(model, "yard/crate_3"), Vec3::new(0.5, 0.0, 2.0));
+    let heights = ["yard/crate_2", "yard/crate_3"].map(|key| height(model, key));
+    assert_eq!(heights, [0.5, 2.0]);
+    // Its lines are still those of the script, which are gone to from the piece.
+    let lines = made.lines.of_part(model.part_at("yard/crate_3").unwrap());
+    assert!(lines.flat_map(|calls| calls.iter()).any(|it| it.line == 9));
+    let mut instead = Instead::default();
+    instead.typed.insert("high".to_owned(), "1.5".to_owned());
+    let asked = Asked {
+        placed: [("yard/crate_3".to_owned(), instead)].into(),
+        ..Asked::default()
+    };
+    let made = right(project.model_with("yard.kasset", &asked).0);
+    let model = &made.reading.model;
+    assert_eq!(height(model, "yard/crate_3"), 1.5);
+    assert_eq!(pivot(model, "yard/crate_3"), Vec3::new(0.5, 0.0, 2.0));
+    let tried = made.tried["yard/crate_3"].as_ref().unwrap();
+    assert_eq!(tried.given.values[0].value, Given::Number(2.0));
+}
+
+const TALL: &str = "\
+version = 1
+name = \"Tall\"
+model = \"crate.kasset\"
+
+[settings]
+high = 2
+";
+
+#[test]
+fn the_variant_of_a_place_takes_that_of_the_script() {
+    let table = "[[placed]]\nkey = \"yard/crate\"\nvariant = ";
+    let project = holding("crate:make()", &format!("{table}\"tall-2k4p\"\n"));
+    project.write("kassets/variants/tall-2k4p.toml", TALL.as_bytes());
+    let made = yard(&project);
+    assert_eq!(said(&made), []);
+    assert_eq!(height(&made.reading.model, "yard/crate"), 2.0);
+    let tall = TriedVariant::Named("tall-2k4p".to_owned());
+    assert_eq!(made.placed[0].with.variant, tall);
+
+    // None, where the script gives one.
+    let things = "crate:make({}, { variant = 'tall-2k4p' })";
+    let project = holding(things, &format!("{table}false\n"));
+    project.write("kassets/variants/tall-2k4p.toml", TALL.as_bytes());
+    let made = yard(&project);
+    assert_eq!(said(&made), []);
+    assert_eq!(height(&made.reading.model, "yard/crate"), 1.0);
+    assert_eq!(made.placed[0].with.variant, TriedVariant::Without);
+}
+
+#[test]
+fn a_setting_that_the_model_lost_is_said_and_the_rest_is_put_on() {
+    let project = project(
+        "\
+[[placed]]
+key = \"yard/crate_3\"
+at = [0.5, 0, 2]
+variant = \"gone-1a2b\"
+settings = { wide = 2, high = 9 }
+",
+    );
+    let made = yard(&project);
+    let said = said(&made);
+    let starts = [
+        "crate_3: there is no setting \"wide\": there are \"high\"",
+        "crate_3: the setting \"high\" is 9: ",
+        "crate_3: it has no variant, as in the assembly: ",
+    ];
+    assert_eq!(said.len(), starts.len(), "{said:?}");
+    for ((kind, place, what), start) in said.iter().zip(starts) {
+        let of = (*kind, *place);
+        assert_eq!(of, (FindingKind::SettingUnmet, "yard.placed.toml:3"));
+        assert!(what.starts_with(start), "{what}");
+    }
+    // The nearest value, in its place.
+    let model = &made.reading.model;
+    assert_eq!(height(model, "yard/crate_3"), 2.0);
+    assert_eq!(pivot(model, "yard/crate_3"), Vec3::new(0.5, 0.0, 2.0));
+    let with = &made.placed[0].with;
+    assert_eq!(with.settings.get("high"), Some(&Given::Number(2.0)));
+    assert_eq!(
+        (with.settings.len(), &with.variant),
+        (1, &TriedVariant::AsPlaced)
+    );
+}
+
+#[test]
+fn a_model_that_fails_with_what_is_kept_names_the_text() {
+    let project = project("[[placed]]\nkey = \"yard/crate_3\"\nsettings = { high = 2 }\n");
+    let fails = "make = function(s)\n\t\tif s.high > 1.5 then error('too high to stand') end\n";
+    let fails = CRATE.replace("make = function(s)\n", fails);
+    project.write("crate.kasset", fails.as_bytes());
+    let error = project.model("yard.kasset").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "crate.kasset:6: too high to stand (with the settings of yard.placed.toml:3)"
+    );
+}
+
+#[test]
+fn a_setting_that_raises_a_piece_is_no_move_of_its_script() {
+    let raised = CRATE.replace("\t\t})\n\tend", "\t\t}):move(0, s.high / 2, 0)\n\tend");
+    // Moved before it was made higher, then after.
+    for was in ["[3, 0.5, 0]", "[3, 1, 0]"] {
+        let project = project(&format!(
+            "[[placed]]\nkey = \"yard/crate_3\"\nat = [0.5, 0, 2]\nwas = {was}\nsettings = {{ high = 2 }}\n"
+        ));
+        project.write("crate.kasset", raised.as_bytes());
+        let made = yard(&project);
+        assert_eq!(said(&made), [], "{was}");
+        assert_eq!(made.placed[0].given, Some([3.0, 1.0, 0.0]));
+        let there = pivot(&made.reading.model, "yard/crate_3");
+        assert_eq!(there, Vec3::new(0.5, 0.0, 2.0));
     }
 }
 

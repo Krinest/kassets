@@ -85,7 +85,7 @@ pub(super) fn places(text: &str) -> Vec<(String, [f64; 3], f64)> {
         match &piece.does {
             Does::Moves(moved) => (name, moved.at.unwrap(), moved.turn),
             Does::Adds(added) => (name, added.at.unwrap(), added.turn),
-            Does::TakesAway => panic!("{name} is taken away: {text}"),
+            Does::TakesAway { .. } => panic!("{name} is taken away: {text}"),
         }
     };
     read(text).unwrap().pieces.iter().map(of).collect()

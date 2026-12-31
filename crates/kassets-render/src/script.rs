@@ -26,9 +26,9 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{
-    Again, Asked, Chosen, Files, Inscribed, Inside, Instead, Lines, Made, PlacesText, Remembered,
-    ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet, Untried, inscribe, model,
-    model_after,
+    Again, Asked, Chosen, Files, Inscribed, Inside, Instead, Lines, Made, PlacesText, PutByHand,
+    Remembered, ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet, Untried, inscribe,
+    model, model_after,
 };
 
 /// How often it is asked whether a model is still wanted.
@@ -189,6 +189,8 @@ pub struct Scripted {
     pub stands: Arc<Stands>,
     /// The text of the places given by hand. None when it asks for none.
     pub by_hand: Option<PlacesText>,
+    /// What was put on its pieces from that text, as their models take it.
+    pub placed: Arc<[PutByHand]>,
     /// What it says the model is. None when it does not say.
     pub kind: Option<ModelKind>,
     /// What its parts came from, and are made of: see [`Loader::shatter`](crate::Loader::shatter).
@@ -374,6 +376,7 @@ impl Scripts {
                 motions: made.motions,
                 stands: made.stands,
                 by_hand: made.by_hand,
+                placed: made.placed.into(),
                 kind: made.kind,
                 asks_for_destruction: made.made_of.asks_for_destruction(),
                 made_of: Arc::new(made.made_of),

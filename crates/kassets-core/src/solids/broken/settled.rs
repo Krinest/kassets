@@ -7,9 +7,10 @@
 //!
 //! All goes by the ranks of the pieces, in 64 bits, so every machine finds the same.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use glam::DVec3;
+use glam::{DVec3, Vec3};
 
 use super::cells::Plane;
 use super::{Measure, last_of, measure, rounded};
@@ -33,6 +34,47 @@ const PARTED: f64 = MOST / 2.0;
 const ON_PLANE: f64 = 1e-9;
 /// Two ways across a face that differ by less are one.
 const ONE_WAY: f64 = 1e-6;
+/// The looks that an envelope takes for each two of its corners: it is made once without each of them. By estimate, and
+/// not for more corners than are looked at so.
+const BY_TWO_CORNERS: usize = 50;
+
+/// What the pieces may take to be settled, and whether somebody still waits for them. A look is a corner of an envelope
+/// against a plane, or two boxes: a count, the same on any machine.
+pub(super) struct Asked<'a> {
+    go_on: &'a dyn Fn() -> bool,
+    /// None once more looks were asked for than there were.
+    left: Cell<Option<u64>>,
+}
+
+impl<'a> Asked<'a> {
+    pub fn new(looks: u64, go_on: &'a dyn Fn() -> bool) -> Self {
+        let left = Cell::new(Some(looks));
+        Self { go_on, left }
+    }
+
+    /// The looks that are left. None when there were too few.
+    pub fn left(&self) -> Option<u64> {
+        self.left.get()
+    }
+
+    fn goes_on(&self) -> Result<(), NotConvex> {
+        match (self.go_on)() {
+            true => Ok(()),
+            false => Err(NotConvex::Stopped),
+        }
+    }
+
+    /// Takes so many looks. It is stopped when there are too few.
+    fn take(&self, looks: usize) -> Result<(), NotConvex> {
+        let left = self.left.get();
+        let left = left.and_then(|left| left.checked_sub(looks as u64));
+        self.left.set(left);
+        match left {
+            Some(_) => Ok(()),
+            None => Err(NotConvex::Stopped),
+        }
+    }
+}
 
 /// A piece that one shape of a part gave, before it is settled with those of the others.
 pub(super) struct Loose<'a> {
@@ -77,14 +119,12 @@ impl From<NotConvex> for NoEnvelope {
     }
 }
 
-/// None once `go_on` says no. `loose` is in the order of the shapes, then of their pieces.
+/// None once it is stopped, by whoever asked for it or as it [takes too many looks](Asked::left). `loose` is in the
+/// order of the shapes, then of their pieces.
 ///
 /// Two pieces of one shape are compared too: that of a bent shape has an envelope that goes into those beside it.
-pub(super) fn settled(
-    loose: &[Loose],
-    go_on: &dyn Fn() -> bool,
-) -> Option<Result<Settled, NoEnvelope>> {
-    match settle(loose, go_on) {
+pub(super) fn settled(loose: &[Loose], asked: &Asked) -> Option<Result<Settled, NoEnvelope>> {
+    match settle(loose, asked) {
         Err(NoEnvelope {
             why: NotConvex::Stopped,
             ..
@@ -101,9 +141,9 @@ pub(super) fn is_small(own: f64, all: &[f64]) -> bool {
     own < SMALL * whole / count
 }
 
-fn settle(loose: &[Loose], go_on: &dyn Fn() -> bool) -> Result<Settled, NoEnvelope> {
-    let mut touches = touches_of(loose, go_on)?;
-    let carriers = carriers(loose, &touches);
+fn settle(loose: &[Loose], asked: &Asked) -> Result<Settled, NoEnvelope> {
+    let mut touches = touches_of(loose, asked)?;
+    let carriers = carriers(loose, &touches, asked)?;
     let mut bodies = Vec::new();
     for (rank, one) in (0_u32..).zip(loose) {
         if carriers[rank as usize].is_some() {
@@ -114,7 +154,7 @@ fn settle(loose: &[Loose], go_on: &dyn Fn() -> bool) -> Result<Settled, NoEnvelo
         bodies.push(Body {
             holds: holds.map(|(it, _)| it).collect(),
             envelope: one.envelope.clone(),
-            hull: Hull::new(one.envelope),
+            hull: Hull::counted(one.envelope, asked)?,
             centre: DVec3::from_array(one.centre),
         });
     }
@@ -123,22 +163,24 @@ fn settle(loose: &[Loose], go_on: &dyn Fn() -> bool) -> Result<Settled, NoEnvelo
     // It ends: each time but the last, two bodies at least became one, and one alone is in no other.
     let envelopes = loop {
         let mut one: Vec<u32> = (0..bodies.len() as u32).collect();
-        let cuts = cut_apart(&bodies, &mut one, go_on)?;
+        let cuts = cut_apart(&bodies, &mut one, asked)?;
         if are_apart(&one) {
-            let envelopes = envelopes_of(&bodies, &cuts, go_on)?;
+            let envelopes = envelopes_of(&bodies, &cuts, asked)?;
             // The proof, on what is given and not on what it was made from.
-            let mut hulls: Vec<Hull> = envelopes.iter().map(Hull::new).collect();
+            let hulls = envelopes.iter().map(|it| Hull::counted(it, asked));
+            let mut hulls = hulls.collect::<Result<Vec<Hull>, NotConvex>>()?;
             // A thin triangle leans once its corners are rounded, and a long board seems to go through it: the ways
             // of the cuts are tried too.
             for (hull, cut) in hulls.iter_mut().zip(&cuts) {
                 for &(way, _) in cut.iter().flat_map(|cut| &cut.planes) {
+                    asked.take(hull.corners.len())?;
                     let far = farthest(&hull.corners, way);
                     hull.planes.push((way, far));
                 }
             }
-            for pair in near(hulls.iter().map(|hull| (hull, None)), 0.0, go_on)? {
-                goes_on(go_on)?;
-                if go_in(pair.map(|at| &hulls[at]), MOST) {
+            for pair in near(hulls.iter().map(|hull| (hull, None)), 0.0, asked)? {
+                asked.goes_on()?;
+                if go_in(pair.map(|at| &hulls[at]), MOST, asked)? {
                     join(&mut one, pair);
                 }
             }
@@ -147,7 +189,7 @@ fn settle(loose: &[Loose], go_on: &dyn Fn() -> bool) -> Result<Settled, NoEnvelo
             }
         }
         // All is cut again from what it was: a cut may have been for a body that is no longer there.
-        bodies = joined(bodies, &one, loose, &carriers, go_on)?;
+        bodies = joined(bodies, &one, loose, &carriers, asked)?;
     };
 
     let mut ranks = vec![0_u32; loose.len()];
@@ -173,41 +215,42 @@ fn settle(loose: &[Loose], go_on: &dyn Fn() -> bool) -> Result<Settled, NoEnvelo
     })
 }
 
-fn goes_on(go_on: &dyn Fn() -> bool) -> Result<(), NotConvex> {
-    match go_on() {
-        true => Ok(()),
-        false => Err(NotConvex::Stopped),
-    }
-}
-
 /// What touches what across two shapes, by the ranks of the loose pieces, before anything is cut.
-fn touches_of(loose: &[Loose], go_on: &dyn Fn() -> bool) -> Result<Vec<Touch>, NotConvex> {
-    let hulls: Vec<Hull> = loose.iter().map(|it| Hull::new(it.envelope)).collect();
+fn touches_of(loose: &[Loose], asked: &Asked) -> Result<Vec<Touch>, NotConvex> {
+    let hulls = loose.iter().map(|it| Hull::counted(it.envelope, asked));
+    let hulls = hulls.collect::<Result<Vec<Hull>, NotConvex>>()?;
     let shapes = loose.iter().map(|it| Some(it.shape));
     let mut touches = Vec::new();
-    for pair in near(hulls.iter().zip(shapes), TOUCH, go_on)? {
-        goes_on(go_on)?;
-        touches.extend(touch(pair, pair.map(|at| &hulls[at])));
+    for pair in near(hulls.iter().zip(shapes), TOUCH, asked)? {
+        asked.goes_on()?;
+        touches.extend(touch(pair, pair.map(|at| &hulls[at]), asked)?);
     }
     Ok(touches)
 }
 
 /// What two pieces share once one is brought a [`TOUCH`] nearer, across the plane that parts them the best:
 /// its area is seen along that plane.
-fn touch(pair: [usize; 2], [one, other]: [&Hull; 2]) -> Option<Touch> {
+fn touch(
+    pair: [usize; 2],
+    [one, other]: [&Hull; 2],
+    asked: &Asked,
+) -> Result<Option<Touch>, NotConvex> {
+    asked.take(one.planes.len() * other.corners.len())?;
+    asked.take(other.planes.len() * one.corners.len())?;
     let of_one = one.planes.iter();
     let of_one = of_one.map(|&(way, far)| (far - other.least(way), way));
     let of_other = other.planes.iter();
     let of_other = of_other.map(|&(way, far)| (far - one.least(way), -way));
-    let (into, way) = of_one
-        .chain(of_other)
-        .min_by_key(|&(into, _)| in_steps(into))?;
-    if into < -TOUCH {
-        return None;
-    }
+    let best = of_one.chain(of_other);
+    let best = best.min_by_key(|&(into, _)| in_steps(into));
+    let Some((_, way)) = best.filter(|&(into, _)| into >= -TOUCH) else {
+        return Ok(None);
+    };
     let nearer = other.planes.iter();
     let nearer = nearer.map(|&(side, far)| (side, far - side.dot(way) * TOUCH));
-    let shared = one.within(nearer)?;
+    let Some(shared) = one.within(nearer, asked)? else {
+        return Ok(None);
+    };
     // Seen along the way, from both sides.
     let twice = shared.triangles().map(|[a, b, c]| {
         let across = (b - a).cross(c - a) / 2.0;
@@ -216,12 +259,12 @@ fn touch(pair: [usize; 2], [one, other]: [&Hull; 2]) -> Option<Touch> {
     let area = twice.sum::<f64>() / 2.0;
     // Back by a half of what it was brought nearer: half way between the two faces.
     let centre = shared.measure().centre + way * (TOUCH / 2.0);
-    (area > LEAST_AREA).then(|| Touch {
+    Ok((area > LEAST_AREA).then(|| Touch {
         pieces: pair.map(|at| at as u32),
         area,
         centre: centre.to_array(),
         way: way.to_array(),
-    })
+    }))
 }
 
 /// The touches between the same two pieces, as one. Its way is that of the largest: those of a piece that is
@@ -244,7 +287,11 @@ fn as_one(same: &[Touch]) -> Touch {
 }
 
 /// The piece that each one goes with: a small shape with what it touches the most. None for the others.
-fn carriers(loose: &[Loose], touches: &[Touch]) -> Vec<Option<u32>> {
+fn carriers(
+    loose: &[Loose],
+    touches: &[Touch],
+    asked: &Asked,
+) -> Result<Vec<Option<u32>>, NotConvex> {
     let volumes: Vec<f64> = loose.iter().map(|it| it.volume).collect();
     let are_small = loose.iter();
     let are_small = are_small.map(|it| it.is_whole && is_small(it.volume, &volumes));
@@ -254,6 +301,7 @@ fn carriers(loose: &[Loose], touches: &[Touch]) -> Vec<Option<u32>> {
         if !are_small[rank as usize] {
             continue;
         }
+        asked.take(touches.len())?;
         let mut most = 0.0;
         for touch in touches {
             let to = match touch.pieces {
@@ -267,7 +315,7 @@ fn carriers(loose: &[Loose], touches: &[Touch]) -> Vec<Option<u32>> {
             }
         }
     }
-    carriers
+    Ok(carriers)
 }
 
 /// What is one piece so far.
@@ -285,19 +333,19 @@ struct Body {
 fn cut_apart(
     bodies: &[Body],
     one: &mut [u32],
-    go_on: &dyn Fn() -> bool,
+    asked: &Asked,
 ) -> Result<Vec<Option<Hull>>, NotConvex> {
     let mut cuts: Vec<Option<Hull>> = vec![None; bodies.len()];
     let all = bodies.iter().map(|body| (&body.hull, None));
     // A cut only takes away: two that are parted stay so, and each pair is looked at once.
-    for pair in near(all, 0.0, go_on)? {
-        goes_on(go_on)?;
+    for pair in near(all, 0.0, asked)? {
+        asked.goes_on()?;
         let [first, second] = pair.map(|at| last_of(one, at as u32));
         let now = pair.map(|at| cuts[at].as_ref().unwrap_or(&bodies[at].hull));
-        if first == second || !go_in(now, PARTED) {
+        if first == second || !go_in(now, PARTED, asked)? {
             continue;
         }
-        match least_cut(now, pair.map(|at| &bodies[at]), go_on)? {
+        match least_cut(now, pair.map(|at| &bodies[at]), asked)? {
             Some((which, left)) => cuts[pair[which]] = Some(left),
             None => join(one, pair),
         }
@@ -311,11 +359,12 @@ fn cut_apart(
 fn least_cut(
     hulls: [&Hull; 2],
     bodies: [&Body; 2],
-    go_on: &dyn Fn() -> bool,
+    asked: &Asked,
 ) -> Result<Option<(usize, Hull)>, NotConvex> {
     let wholes = bodies.map(|body| body.hull.measure().volume);
     let mut found = Vec::new();
     for (own, cut) in [(0, 1), (1, 0)] {
+        asked.take(hulls[own].planes.len() * hulls[cut].corners.len())?;
         for &(way, far) in &hulls[own].planes {
             let into = far - hulls[cut].least(way);
             found.push((in_steps(into), cut, way, far));
@@ -324,7 +373,9 @@ fn least_cut(
     // Those that are as deep stay in their order.
     found.sort_by_key(|&(into, ..)| into);
     for (_, cut, way, far) in found {
-        let Some(left) = hulls[cut].clone().behind(-way, -far) else {
+        // To copy it, then to measure what is left.
+        asked.take(2 * hulls[cut].weight())?;
+        let Some(left) = hulls[cut].clone().behind(-way, -far, asked)? else {
             continue;
         };
         if left.measure().volume < KEPT * wholes[cut] {
@@ -332,7 +383,7 @@ fn least_cut(
         }
         // Many of them may be on the sides of its faces: its envelope tells.
         if left.corners.len() > MOST_CORNERS {
-            match around(left.corners.iter().copied(), bodies[cut].centre, go_on) {
+            match around(left.corners.iter().copied(), bodies[cut].centre, asked) {
                 Ok(_) => {}
                 Err(NotConvex::Stopped) => return Err(NotConvex::Stopped),
                 Err(_) => continue,
@@ -351,12 +402,17 @@ fn in_steps(into: f64) -> i64 {
 /// Whether two hulls are in each other by more than `most`. It misses none: two are told to be apart where they
 /// share nothing, or where one has no more than that to go to be out of a face of the other one. Two that
 /// cross by their edges alone, by less than that, are told to be in each other.
-fn go_in([one, other]: [&Hull; 2], most: f64) -> bool {
-    let is_deep = |own: &Hull, beyond: &Hull| {
-        let mut planes = own.planes.iter();
-        planes.all(|&(way, far)| far - beyond.least(way) > most)
-    };
-    is_deep(one, other) && is_deep(other, one) && one.within(other.planes.iter().copied()).is_some()
+fn go_in([one, other]: [&Hull; 2], most: f64, asked: &Asked) -> Result<bool, NotConvex> {
+    for (own, beyond) in [(one, other), (other, one)] {
+        for &(way, far) in &own.planes {
+            asked.take(beyond.corners.len())?;
+            if far - beyond.least(way) <= most {
+                return Ok(false);
+            }
+        }
+    }
+    let shared = one.within(other.planes.iter().copied(), asked)?;
+    Ok(shared.is_some())
 }
 
 fn join(one: &mut [u32], pair: [usize; 2]) {
@@ -373,11 +429,11 @@ fn are_apart(one: &[u32]) -> bool {
 fn envelopes_of(
     bodies: &[Body],
     cuts: &[Option<Hull>],
-    go_on: &dyn Fn() -> bool,
+    asked: &Asked,
 ) -> Result<Vec<Surface>, NoEnvelope> {
     let envelopes = bodies.iter().zip(cuts).map(|(body, cut)| match cut {
         Some(left) => {
-            let made = around(left.corners.iter().copied(), body.centre, go_on);
+            let made = around(left.corners.iter().copied(), body.centre, asked);
             made.map_err(|why| NoEnvelope {
                 why,
                 holds: body.holds.clone(),
@@ -394,7 +450,7 @@ fn joined(
     one: &[u32],
     loose: &[Loose],
     carriers: &[Option<u32>],
-    go_on: &dyn Fn() -> bool,
+    asked: &Asked,
 ) -> Result<Vec<Body>, NoEnvelope> {
     let mut groups: BTreeMap<u32, Vec<Body>> = BTreeMap::new();
     for (at, body) in (0_u32..).zip(bodies) {
@@ -402,7 +458,7 @@ fn joined(
     }
     let groups = groups.into_values();
     groups
-        .map(|group| one_body(group, loose, carriers, go_on))
+        .map(|group| one_body(group, loose, carriers, asked))
         .collect()
 }
 
@@ -411,7 +467,7 @@ fn one_body(
     group: Vec<Body>,
     loose: &[Loose],
     carriers: &[Option<u32>],
-    go_on: &dyn Fn() -> bool,
+    asked: &Asked,
 ) -> Result<Body, NoEnvelope> {
     let group = match <[Body; 1]>::try_from(group) {
         Ok([alone]) => return Ok(alone),
@@ -429,13 +485,13 @@ fn one_body(
         .map(|it| DVec3::from_array(it.centre) * it.volume);
     let centre = centres.sum::<DVec3>() / volume;
     let places = own.iter().flat_map(|it| &it.envelope.positions);
-    let envelope = match around(places.map(|it| it.as_dvec3()), centre, go_on) {
+    let envelope = match around(places.map(|it| it.as_dvec3()), centre, asked) {
         Ok(envelope) => envelope,
         Err(why) => return Err(NoEnvelope { why, holds }),
     };
     Ok(Body {
         holds,
-        hull: Hull::new(&envelope),
+        hull: Hull::counted(&envelope, asked)?,
         envelope,
         centre,
     })
@@ -445,16 +501,21 @@ fn one_body(
 fn around(
     places: impl Iterator<Item = DVec3>,
     centre: DVec3,
-    go_on: &dyn Fn() -> bool,
+    asked: &Asked,
 ) -> Result<Surface, NotConvex> {
+    let positions: Vec<Vec3> = places.map(|it| (it - centre).as_vec3()).collect();
+    // Its corners are looked at two by two unless there are far too many.
+    let corners = positions.len().min(2 * MOST_CORNERS);
+    asked.take(positions.len() * corners)?;
+    asked.take(BY_TWO_CORNERS * corners * corners)?;
     let points = model::Mesh {
         name: String::new(),
         surfaces: vec![Surface {
-            positions: places.map(|it| (it - centre).as_vec3()).collect(),
+            positions,
             ..Surface::default()
         }],
     };
-    let form = convex(&points, go_on)?;
+    let form = convex(&points, asked.go_on)?;
     let mut envelope = form.surfaces.into_iter().next().unwrap_or_default();
     for position in &mut envelope.positions {
         *position = rounded(centre + position.as_dvec3());
@@ -467,7 +528,7 @@ fn around(
 fn near<'a>(
     hulls: impl Iterator<Item = (&'a Hull, Option<u32>)>,
     by: f64,
-    go_on: &dyn Fn() -> bool,
+    asked: &Asked,
 ) -> Result<Vec<[usize; 2]>, NotConvex> {
     let boxes: Vec<([DVec3; 2], Option<u32>)> =
         hulls.map(|(hull, shape)| (hull.ends(), shape)).collect();
@@ -476,9 +537,10 @@ fn near<'a>(
     order.sort_by(|&one, &other| start(one).total_cmp(&start(other)));
     let mut pairs = Vec::new();
     for (at, &one) in order.iter().enumerate() {
-        goes_on(go_on)?;
+        asked.goes_on()?;
         let ([low, high], shape) = boxes[one];
         for &other in &order[at + 1..] {
+            asked.take(1)?;
             let ([from, to], its_shape) = boxes[other];
             if from.x > high.x + by {
                 break;
@@ -535,6 +597,18 @@ impl Hull {
         }
     }
 
+    /// The same, with the looks that it takes: each triangle against the planes that are known.
+    fn counted(envelope: &Surface, asked: &Asked) -> Result<Self, NotConvex> {
+        let made = Self::new(envelope);
+        asked.take(made.planes.len() * (made.faces.len() + made.corners.len()))?;
+        Ok(made)
+    }
+
+    /// The corners of all that it has, those of its faces each time.
+    fn weight(&self) -> usize {
+        self.corners.len() + self.faces.iter().map(Vec::len).sum::<usize>()
+    }
+
     /// The lowest and the highest corner of its box.
     fn ends(&self) -> [DVec3; 2] {
         let around = [DVec3::INFINITY, DVec3::NEG_INFINITY];
@@ -559,20 +633,33 @@ impl Hull {
     }
 
     /// What is behind all these planes. None when nothing is.
-    fn within(&self, planes: impl IntoIterator<Item = Plane>) -> Option<Self> {
-        let mut planes = planes.into_iter();
-        planes.try_fold(self.clone(), |left, (way, far)| left.behind(way, far))
+    fn within(
+        &self,
+        planes: impl IntoIterator<Item = Plane>,
+        asked: &Asked,
+    ) -> Result<Option<Self>, NotConvex> {
+        asked.take(self.weight())?;
+        let mut left = self.clone();
+        for (way, far) in planes {
+            match left.behind(way, far, asked)? {
+                Some(behind) => left = behind,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(left))
     }
 
     /// What is behind a plane, closed there. None when nothing is.
-    fn behind(mut self, way: DVec3, far: f64) -> Option<Self> {
+    fn behind(mut self, way: DVec3, far: f64, asked: &Asked) -> Result<Option<Self>, NotConvex> {
+        asked.take(2 * self.corners.len())?;
         let off = |place: DVec3| place.dot(way) - far;
         if self.corners.iter().all(|&it| off(it) <= ON_PLANE) {
-            return Some(self);
+            return Ok(Some(self));
         }
         if self.corners.iter().all(|&it| off(it) >= -ON_PLANE) {
-            return None;
+            return Ok(None);
         }
+        asked.take(self.weight())?;
         // The corners of the new face, each found by all the faces that meet there.
         let mut rim: Vec<DVec3> = Vec::new();
         let mut faces = Vec::with_capacity(self.faces.len() + 1);
@@ -610,7 +697,7 @@ impl Hull {
         }
         self.faces = faces;
         self.planes.push((way, far));
-        Some(self)
+        Ok(Some(self))
     }
 }
 
@@ -633,6 +720,11 @@ mod tests {
 
     /// More than any shape of these tests: each stays whole.
     const WHOLE: f64 = 10.0;
+
+    /// Whatever it takes.
+    fn endless(go_on: &dyn Fn() -> bool) -> Asked<'_> {
+        Asked::new(u64::MAX, go_on)
+    }
 
     /// The shapes of a part, each broken alone.
     struct Alone(Vec<(u32, bool, Piece)>);
@@ -667,7 +759,7 @@ mod tests {
         #[track_caller]
         fn settled(&self, what: &str) -> Settled {
             let loose = self.loose();
-            let made = settle(&loose, &|| true).expect("envelopes that an engine takes");
+            let made = settle(&loose, &endless(&|| true)).expect("envelopes that an engine takes");
             assert_is_settled(&loose, &made, what);
             let area: f64 = made.touches.iter().map(|touch| touch.area).sum();
             eprintln!(
@@ -723,7 +815,8 @@ mod tests {
         let hulls: Vec<Hull> = made.envelopes.iter().map(Hull::new).collect();
         for (at, one) in hulls.iter().enumerate() {
             for (other, beyond) in hulls.iter().enumerate().skip(at + 1) {
-                let is_in = go_in([one, beyond], MOST) && depth(one, beyond) > MOST;
+                let is_in = go_in([one, beyond], MOST, &endless(&|| true));
+                let is_in = is_in.expect("nobody stopped it") && depth(one, beyond) > MOST;
                 assert!(!is_in, "{what}: {at} and {other}");
             }
         }
@@ -745,7 +838,7 @@ mod tests {
             let own = piece.iter().map(|&it| loose[it as usize].envelope);
             let places = own.flat_map(|it| &it.positions).map(|it| it.as_dvec3());
             let centre = DVec3::from_array(loose[piece[0] as usize].centre);
-            let whole = around(places, centre, &|| true).expect("an envelope");
+            let whole = around(places, centre, &endless(&|| true)).expect("an envelope");
             volume(envelope) / volume(&whole)
         });
         kept.collect()
@@ -1071,7 +1164,7 @@ mod tests {
             let [touch] = &made.touches[..] else {
                 panic!("{} touches", made.touches.len());
             };
-            let both = touches_of(&alone.loose(), &|| true).expect("nobody stopped it");
+            let both = touches_of(&alone.loose(), &endless(&|| true)).expect("nobody stopped it");
             let both = both.iter().filter(|it| it.pieces.contains(&under));
             let both: Vec<(f64, DVec3)> = both
                 .map(|it| (it.area, DVec3::from_array(it.centre)))
@@ -1169,7 +1262,7 @@ mod tests {
         // Each has 240, and no face of the one that is held is in the other.
         let shapes = [rod(0.1, 1.0, 120, [0.0; 3]), rod(0.09, 2.0, 120, [0.0; 3])];
         let alone = Alone::new(&shapes, WHOLE, 1);
-        let made = settled(&alone.loose(), &|| true).expect("nobody stopped it");
+        let made = settled(&alone.loose(), &endless(&|| true)).expect("nobody stopped it");
         let Err(NoEnvelope { why, holds }) = made else {
             panic!("it is settled");
         };
@@ -1264,7 +1357,7 @@ mod tests {
             asked.set(asked.get() + 1);
             true
         };
-        assert!(settled(&loose, &count).is_some());
+        assert!(settled(&loose, &endless(&count)).is_some());
         let all = asked.get();
         for most in [0, 1, all / 2, all - 1] {
             let left = Cell::new(most);
@@ -1273,7 +1366,10 @@ mod tests {
                 left.set(left.get().max(1) - 1);
                 is_left
             };
-            assert!(settled(&loose, &go_on).is_none(), "{most} of {all}");
+            assert!(
+                settled(&loose, &endless(&go_on)).is_none(),
+                "{most} of {all}"
+            );
         }
     }
 }

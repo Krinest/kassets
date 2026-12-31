@@ -86,9 +86,9 @@ pub struct Trial {
     gesture: Option<Gesture>,
     done: VecDeque<Step>,
     undone: Vec<Step>,
-    /// The gesture on the text that may still go on is back where it began: it is no step, and the one
-    /// before it is another gesture.
-    is_text_back: bool,
+    /// The next gesture on the text is another one than the last step, even when it goes on: that one is back
+    /// where it began, and is no step, or it kept what was tried on a piece.
+    is_text_apart: bool,
     /// The highest number a layer has had.
     last_layer: u64,
 }
@@ -421,13 +421,13 @@ impl Trial {
     /// the text puts it there.
     pub fn place(&mut self, was: &Arc<str>, is: &Arc<str>, goes_on: bool) {
         self.end();
-        let is_back = std::mem::take(&mut self.is_text_back);
-        let goes_on = goes_on && !is_back;
+        let is_apart = std::mem::take(&mut self.is_text_apart);
+        let goes_on = goes_on && !is_apart;
         let last = self.done.back_mut().and_then(|step| step.text.as_mut());
         if let Some((first, last)) = last.filter(|(_, last)| goes_on && last == was) {
             *last = is.clone();
-            self.is_text_back = first == last;
-            if self.is_text_back {
+            self.is_text_apart = first == last;
+            if self.is_text_apart {
                 self.done.pop_back();
             }
             self.undone.clear();
@@ -437,6 +437,19 @@ impl Trial {
                 ..Step::default()
             });
         }
+    }
+
+    /// What is tried on a piece is kept in that text, which was `was` and is `is`: nothing is tried on it any
+    /// more, and both are one step.
+    pub fn keep_placed(&mut self, key: &str, was: &Arc<str>, is: &Arc<str>) {
+        self.end();
+        self.is_text_apart = true;
+        let tried = self.changes.placed.remove(key).unwrap_or_default();
+        self.push(Step {
+            placed: BTreeMap::from([(key.to_owned(), (tried, PieceTried::default()))]),
+            text: (was != is).then(|| (was.clone(), is.clone())),
+            ..Step::default()
+        });
     }
 
     /// The text that the next undo gives back, or that the next redo does.

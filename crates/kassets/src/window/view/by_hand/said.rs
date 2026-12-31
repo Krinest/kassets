@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::mem;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -25,7 +26,7 @@ use kassets_core::by_hand::writing::Gesture;
 use kassets_core::by_hand::{Does, Piece};
 use kassets_core::changes::{Looks, Tint};
 use kassets_core::engine::{Moves, Moving};
-use kassets_core::fixings::{held_once_put, too_far_once_put};
+use kassets_core::fixings::{GoOn, OncePut, held_once_put, undone_once_put};
 use kassets_core::meets::{Looked, Moved, OnTheWay, Put, once_put};
 use kassets_core::motions::{Motion, Noted};
 use kassets_core::solids::grouped;
@@ -195,7 +196,7 @@ impl OfMoves {
         let has_at = |piece: &&Piece| match &piece.does {
             Does::Moves(moved) => moved.at.is_some(),
             Does::Adds(added) => added.at.is_some(),
-            Does::TakesAway => false,
+            Does::TakesAway { .. } => false,
         };
         let fixed = pieces.iter().filter(has_at);
         let fixed = fixed.filter_map(|piece| Some(placer.at(&piece.key, &[])?.0));
@@ -289,7 +290,8 @@ fn rank(kind: FindingKind) -> u8 {
         FindingKind::InTheWay => 1,
         FindingKind::TouchesNothing => 2,
         FindingKind::HoldsNothing => 3,
-        _ => 4,
+        FindingKind::FixingLeftOut => 4,
+        _ => 5,
     }
 }
 
@@ -298,11 +300,7 @@ pub(in crate::window::view) fn by_key(pieces: &[Piece]) -> HashMap<&str, &Piece>
 }
 
 /// Whether a hand changed what is at this path from `then` to `now`: itself, or what holds it.
-pub(in crate::window::view) fn is_another(
-    path: &str,
-    then: &HashMap<&str, &Piece>,
-    now: &HashMap<&str, &Piece>,
-) -> bool {
+fn is_another(path: &str, then: &HashMap<&str, &Piece>, now: &HashMap<&str, &Piece>) -> bool {
     let mut holders = iter::successors(Some(path), |path| Some(path.rsplit_once('/')?.0));
     holders.any(|key| then.get(key).map(|it| &it.does) != now.get(key).map(|it| &it.does))
 }
@@ -336,16 +334,8 @@ fn judged(
     moves: &OfMoves,
     wanted: &Arc<AtomicBool>,
 ) -> Option<Vec<Finding>> {
-    let is_there = |piece: &&Piece| {
-        let part = placer.at(&piece.key, pieces).map(|it| it.0);
-        let before = part.and_then(|part| placer.before(part));
-        match &piece.does {
-            Does::TakesAway => false,
-            Does::Moves(_) => before.is_some_and(|it| !it.is_added),
-            Does::Adds(_) => before.is_some_and(|it| it.is_added),
-        }
-    };
-    let put = pieces.iter().filter(is_there).map(|piece| Put {
+    let there = pieces.iter().filter(|piece| is_there(placer, piece));
+    let put = there.map(|piece| Put {
         key: &piece.key,
         place: format!("{file}:{}", piece.line),
         meant: &piece.meant,
@@ -359,13 +349,50 @@ fn judged(
     found.extend(left_out.map(|what| Finding::new(FindingKind::NotTried, "", what.as_str())));
     let of_text = (&*read.facts, &put[..]);
     found.extend(looked.look(puts, of_text, &moves.all(&puts.gone), wanted)?);
-    let parts = put.iter().filter_map(|it| Some(placer.at(it.key, &[])?.0));
-    let parts: Vec<usize> = parts.collect();
+    Some(found)
+}
+
+/// Whether a piece of a text is in the model, as the text says that it came there.
+fn is_there(placer: &Placer, piece: &Piece) -> bool {
+    let part = placer.at(&piece.key, &[]).map(|it| it.0);
+    let before = part.and_then(|part| placer.before(part));
+    match &piece.does {
+        Does::TakesAway { .. } => false,
+        Does::Moves(_) => before.is_some_and(|it| !it.is_added),
+        Does::Adds(_) => before.is_some_and(|it| it.is_added),
+    }
+}
+
+/// What `ka validate` says of the fixings that a hand undid with these pieces, and what becomes of each of them. None
+/// once it is not wanted any more.
+fn of_fixings(
+    (placer, read): (&Placer, &Loaded),
+    (pieces, puts): (&[Piece], &Puts),
+    wanted: &Arc<AtomicBool>,
+) -> Option<(Vec<Finding>, HashMap<usize, OncePut>)> {
+    let wanted = wanted.clone();
+    let go_on: GoOn = Rc::new(move || wanted.load(Ordering::Relaxed));
+    let of = (&*read.model, &*read.script.made_of);
+    let part_of = |piece: &Piece| Some(placer.at(&piece.key, &[])?.0);
+    let there = pieces.iter().filter(|piece| is_there(placer, piece));
+    let parts: Vec<usize> = there.filter_map(part_of).collect();
     let modules = read.modules().as_ref();
     let is_on = modules.is_ok_and(|it| it.destruction == Some(true));
-    let made_of = &read.script.made_of;
-    found.extend(too_far_once_put(&read.model, made_of, puts, &parts, is_on));
-    Some(found)
+    let mut undone = undone_once_put(of, puts, &parts, is_on, &go_on)?;
+    // Not what the text of a model that is placed took away.
+    let taken = pieces
+        .iter()
+        .filter(|it| matches!(it.does, Does::TakesAway { .. }));
+    let taken: HashSet<&str> = taken.map(|it| &*it.key).collect();
+    undone.retain(|finding| {
+        let key = finding.object.as_deref();
+        finding.kind != FindingKind::FixingLeftOut || key.is_some_and(|key| taken.contains(key))
+    });
+    // Those that the last run placed too: a hand may have put one back since.
+    let ran = read.script.stands.pieces.iter();
+    let parts: Vec<usize> = pieces.iter().chain(ran).filter_map(part_of).collect();
+    let held = held_once_put(of.0, of.1, puts, &parts, &go_on)?;
+    Some((undone, held))
 }
 
 impl ModelView {
@@ -447,8 +474,8 @@ impl ModelView {
     /// placed. Never while a movement is played.
     fn is_awaiting_moves(&self) -> bool {
         let there = self.by_hand.there.as_ref();
-        let has_pieces =
-            there.is_some_and(|there| there.iter().any(|it| it.does != Does::TakesAway));
+        let is_there = |piece: &Piece| !matches!(piece.does, Does::TakesAway { .. });
+        let has_pieces = there.is_some_and(|there| there.iter().any(is_there));
         let shown = self.shown.as_ref().filter(|_| has_pieces);
         let shown = shown.and_then(|shown| Some((shown.read_id(), shown.read.as_ref()?)));
         let Some((id, read)) = shown.filter(|_| self.is_placing() && self.moved_by().is_none())
@@ -517,20 +544,20 @@ impl ModelView {
         let pieces = of.pieces.clone();
         let look = cx.background_spawn(async move {
             executor.timer(REST).await;
-            // One that was stopped may still be on its way out.
-            let mut looked = looked.lock().unwrap_or_else(PoisonError::into_inner);
-            let looked = looked.get_or_insert_with(|| Looked::new(&read.model));
             let file = file.unwrap_or_default();
-            moves.add_own(noted, (&*placer, &read), (&*pieces, &puts));
-            let of_text = (&*pieces, &puts, &*file);
-            let found = judged(looked, (&*placer, &read), of_text, &moves, &still_wanted)?;
+            let mut found = {
+                // One that was stopped may still be on its way out.
+                let mut looked = looked.lock().unwrap_or_else(PoisonError::into_inner);
+                let looked = looked.get_or_insert_with(|| Looked::new(&read.model));
+                moves.add_own(noted, (&*placer, &read), (&*pieces, &puts));
+                let of_text = (&*pieces, &puts, &*file);
+                judged(looked, (&*placer, &read), of_text, &moves, &still_wanted)?
+            };
+            // Nothing of it is kept for the next look, which does not wait for it.
+            let (undone, fixings) =
+                of_fixings((&*placer, &read), (&*pieces, &puts), &still_wanted)?;
+            found.extend(undone);
             let ways = ways_of(&found, (&*read.model, &puts), &moves.all(&[]));
-            // Those that the last run placed too: a hand may have put one back since.
-            let ran = read.script.stands.pieces.iter();
-            let parts = pieces.iter().chain(ran);
-            let parts = parts.filter_map(|it| Some(placer.at(&it.key, &[])?.0));
-            let parts: Vec<usize> = parts.collect();
-            let fixings = held_once_put(&read.model, &read.script.made_of, &puts, &parts);
             Some((found, ways, Arc::new(moves), fixings))
         });
         let task = cx.spawn(async move |view, cx| {
@@ -1082,8 +1109,7 @@ mod tests {
             key,
             does: Does::Moves(by_hand::Moved {
                 at: Some([at, 0.0, 0.0]),
-                turn: 0.0,
-                was: None,
+                ..by_hand::Moved::default()
             }),
             meant: Arc::default(),
         }

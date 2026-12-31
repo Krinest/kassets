@@ -25,6 +25,7 @@ use kassets_core::by_hand::carrying::around;
 use kassets_core::by_hand::sliding::{Trees, Under};
 use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
 use kassets_core::by_hand::{Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, read};
+use kassets_core::changes::PieceTried;
 use kassets_core::folder::FolderError;
 use kassets_core::scripts::asking::asking;
 use kassets_core::typed::{Typed, shown as as_shown};
@@ -45,7 +46,7 @@ pub use over::Ring;
 use over::{Grip, Told};
 pub use said::FindMoves;
 use said::Met;
-pub(super) use said::{by_key, is_another};
+pub(super) use said::by_key;
 pub use swept::Sweep;
 
 /// A text, and the pieces that it says.
@@ -278,7 +279,25 @@ fn turn_said(does: Option<&Does>) -> f64 {
     match does {
         Some(Does::Moves(moved)) => moved.turn,
         Some(Does::Adds(added)) => added.turn,
-        Some(Does::TakesAway) | None => 0.0,
+        Some(Does::TakesAway { .. }) | None => 0.0,
+    }
+}
+
+/// The settings and the variant that a text gives to a piece of the script. None when it says none.
+fn made_with(does: Option<&Does>) -> Option<&PieceTried> {
+    match does {
+        Some(Does::Moves(moved)) if !moved.with.is_empty() => Some(&moved.with),
+        _ => None,
+    }
+}
+
+/// Whether a piece is made with the same settings and the same variant by two texts.
+fn is_made_alike(one: Option<&Does>, other: Option<&Does>) -> bool {
+    match (one, other) {
+        (Some(Does::Adds(one)), Some(Does::Adds(other))) => {
+            one.settings == other.settings && one.variant == other.variant
+        }
+        _ => made_with(one) == made_with(other),
     }
 }
 
@@ -296,11 +315,16 @@ fn put_at(pieces: &mut Vec<Piece>, rank: Option<usize>, key: &str, (at, turn): S
             does: Does::Adds(added),
             ..
         }) => (added.at, added.turn) = (Some(at), turn),
+        // What it is made with stays: only a run changes it.
+        Some(Piece {
+            does: Does::Moves(moved),
+            ..
+        }) => (moved.at, moved.turn, moved.was) = (Some(at), turn, None),
         own => {
             let does = Does::Moves(Moved {
                 at: Some(at),
                 turn,
-                was: None,
+                ..Moved::default()
             });
             match own {
                 Some(own) => own.does = does,
@@ -321,7 +345,7 @@ fn stood(placer: &Placer, pieces: &[Piece], key: &str) -> Option<Stood> {
     let (part, at) = placer.at(key, pieces)?;
     let is_added = placer.before(part)?.is_added;
     let is_there = match does {
-        Some(does) => *does != Does::TakesAway,
+        Some(does) => !matches!(does, Does::TakesAway { .. }),
         None => !is_added,
     };
     is_there.then(|| (at, turn_said(does)))
@@ -725,7 +749,11 @@ impl ModelView {
         };
         let keys = from.iter().chain(to.iter()).map(|piece| &*piece.key);
         let keys: BTreeSet<&str> = keys.collect();
-        let legs = keys.into_iter().filter_map(|key| {
+        // One that is made otherwise is seen where it goes already: its place is only said in another way.
+        let keys = keys
+            .into_iter()
+            .filter(|key| is_made_alike(does(&from, key), does(&to, key)));
+        let legs = keys.filter_map(|key| {
             let from = stood(&placer, &from, key)?;
             let to = stood(&placer, &to, key)?;
             (from != to).then(|| (key.to_owned(), from, to))
@@ -765,7 +793,11 @@ impl ModelView {
             .drafts_of(&path)
             .iter()
             .any(|(file, _)| is_by_hand(file));
-        if !(self.by_hand.is_on || script.by_hand.is_some() || has_draft || has_text) {
+        // What is tried on a piece may be kept there.
+        let tried = self.trials.seen().map(|changes| changes.placed());
+        let is_tried = tried.is_some_and(|placed| !placed.is_empty());
+        let is_of_use = self.by_hand.is_on || script.by_hand.is_some() || is_tried;
+        if !(is_of_use || has_draft || has_text) {
             return;
         }
         self.by_hand.is_due = false;

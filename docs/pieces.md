@@ -178,7 +178,8 @@ some of, or puts a texture on: the pieces would not look like it, and it is said
 roughness and a metal of a variant are on the pieces.
 
 **All the parts of an output have one limit together**, that of [the shapes of a script](scripts.md#the-shapes): 2,000,000
-triangles and 1 GiB, counted as the work is done, what is let go included. **A wall takes about four times the triangles
+triangles and 1 GiB, counted as the work is done, what is let go included, and [the looks](hostile-files.md#what-bounds-a-reading)
+that the pieces of several shapes take to be parted from each other. **A wall takes about four times the triangles
 that its pieces have**: the one above, some 15,000, so that 134 of them fit. The part that goes past it stops the build,
 before the next one is broken, and the sentence names it, with how many fit: a larger size makes fewer pieces, and a part
 that is a model of its own is another output, with a limit of its own.

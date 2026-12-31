@@ -13,6 +13,13 @@ struct Place {
     options: crate::place::Options,
 }
 
+/// Runs it on a script, with these arguments.
+pub(super) fn places_by_command(script: &Path, args: &[&str]) {
+    let first = ["place", script.to_str().unwrap()];
+    let place = Place::try_parse_from(first.into_iter().chain(args.iter().copied()));
+    crate::place::run(&place.unwrap().options, false).unwrap();
+}
+
 #[gpui_kit::test]
 fn the_command_and_the_hand_give_the_same_text(cx: &mut TestAppContext) {
     let (mut bench, folder) = placing(cx);
@@ -27,10 +34,7 @@ fn the_command_and_the_hand_give_the_same_text(cx: &mut TestAppContext) {
         fs::copy(folder.join(name), copy.path().join(name)).unwrap();
     }
     let script = copy.path().join("yard.kasset");
-    let script = script.to_str().unwrap();
-    let args = ["place", script, PAIR[0], PAIR[1], "--turn", "90"];
-    let place = Place::try_parse_from(args).unwrap();
-    crate::place::run(&place.options, false).unwrap();
+    places_by_command(&script, &[PAIR[0], PAIR[1], "--turn", "90"]);
     let by_command = fs::read_to_string(copy.path().join("yard.placed.toml")).unwrap();
     assert_eq!(by_command, by_hand);
 }

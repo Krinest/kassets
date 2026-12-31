@@ -119,6 +119,7 @@ pieces of all of them are settled:
 | An outline of more than 1,000 points, its holes included, or a face whose outlines have more than 10,000 | As for [a cut](scripts.md#a-cut): those on a line are left out of the first count, and not of the second |
 | A piece whose envelope has more than 255 corners | The most that an engine usually takes. In a part of several shapes, those of the piece are named by their places in the script: `in its shapes 2 and 3, the envelope of a piece has 480 corners` |
 | More than 2,000 shapes in a part | Each is a piece at least, so no size makes fewer: share them out among several parts |
+| Pieces of several shapes that take too long to be parted from each other | Each two whose boxes meet are clipped by each other, which [is counted](hostile-files.md#what-bounds-a-reading) once the shapes are broken. A wall of 2,000 bricks takes less than a hundredth of it, and hundreds of round shapes at one place go past it: put them apart, give them fewer sides, or share them out among several parts |
 
 A shape that goes through itself is not told: telling it costs more than breaking it. Its pieces are closed, or it is
 refused, but some of them are in others.

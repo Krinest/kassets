@@ -111,6 +111,9 @@ impl std::error::Error for Refusal {}
 pub struct Budget {
     pub triangles: u64,
     pub bytes: u64,
+    /// The looks that the pieces of parts of several shapes may take to be settled with each other. No shape takes any
+    /// to be made.
+    pub looks: u64,
 }
 
 impl Default for Budget {
@@ -118,6 +121,7 @@ impl Default for Budget {
         Self {
             triangles: 2_000_000,
             bytes: 1 << 30,
+            looks: 2_000_000_000,
         }
     }
 }

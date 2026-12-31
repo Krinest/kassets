@@ -525,7 +525,7 @@ impl Work {
         bench.remembered = self.remembered;
         let bench = Rc::new(bench);
         // The functions that it keeps go before the machine, whatever way this ends.
-        let _emptied = self.is_trying.then(|| Emptied(Rc::clone(&bench)));
+        let _emptied = Emptied(Rc::clone(&bench));
         let scripts = Scripts::new(
             &lua,
             (self.folder.clone(), self.typed),
@@ -618,7 +618,7 @@ impl Ran<'_> {
         let assembling = Instant::now();
         let is_trying = !asked.placed.is_empty();
         let mut tries =
-            is_trying.then(|| Tries::new(Rc::clone(self.scripts), asked.placed, &part.content));
+            is_trying.then(|| Tries::new(self.scripts.shelf(), asked.placed, &part.content));
         let (
             model,
             leads,

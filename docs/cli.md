@@ -37,7 +37,7 @@ ka references add <model> <picture> [--name <name>] [--view <name> | --camera <j
 ka references rename <name or file> <new name>
 ka references delete <name or file>
 ka place <script> <piece>… [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--try] [--folder <path>] [--json]
-ka place <script> <piece> [--meant <path>]… [--not-meant <path>]… [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--try] [--folder <path>] [--json]
+ka place <script> <piece> [--at <x,y,z> | --by <x,y,z>] [--turn <degrees>] [--alone] [--setting <name>=<value>]… [--variant <name, file or none>] [--meant <path>]… [--not-meant <path>]… [--try] [--folder <path>] [--json]
 ka place <script> <piece> --by <x,y,z> --repeat <how many> [--try] [--folder <path>] [--json]
 ka place <script> <piece>… --away | --as-script [--try] [--folder <path>] [--json]
 ka place <script> --model <model> --at <x,y,z> | --on <piece> [--turn <degrees>] [--try] [--folder <path>] [--json]
@@ -238,6 +238,10 @@ placed by hand (3)
   yard/crate_9     taken away           3, 0.05, 0
   yard/crate_k7m2  -5.4, 0.85, 0        nothing: it is ./crate.kasset
 ```
+
+When [its settings or its variant](assemblies.md#its-settings-and-its-variant) come from that text, and not from the script,
+one column more says them, `made with`: `high = 4, variant worn-2k4p`, or `no variant`. They are those that its model takes:
+what it does not is a warning.
 
 The [movements](movements.md) that a script declares come after its settings: the setting of each, both ends and how
 long it takes. With `--motions` they are noted, which runs the script again along each: the parts that each moves and
@@ -542,7 +546,8 @@ error: chair.kasset
   `ka.skin`: [its outside](scripts.md#the-outside-of-an-open-skin) may be its inside, and `flip` says it.
 - A [place given by hand](assemblies.md#places-given-by-hand) that is not put on is one, `not_placed`, on its line, and so
   is one whose piece the script moved since, `moved_since`. Both are said of the script as it is written, but for a piece
-  put down by hand whose key a setting gives to a part of the script: it is said with that setting.
+  put down by hand whose key a setting gives to a part of the script: it is said with that setting. A file of such places
+  that is beside the script and that no script asks for is `not_placed` too, once.
 - A piece put by hand that goes through something is one, `goes_through`, with how deep, and so is one that is near
   nothing, `touches_nothing`, with how far the nearest is, and one that stands where a movement moves a part, `in_the_way`,
   with the moment: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets). They are said of the script as it is
@@ -861,9 +866,9 @@ line, and does not stop the rest. It is never written over.
 
 ## `place`
 
-Moves, turns, adds, repeats or takes away one piece of an assembly, or several together, by their paths, and writes it in
-the text of its [places given by hand](assemblies.md#places-given-by-hand). What stands on a piece goes with it. One command
-is one gesture, written at once.
+Moves, turns, adds, repeats or takes away one piece of an assembly, or several together, by their paths, or keeps other
+settings of one, and writes it in the text of its [places given by hand](assemblies.md#places-given-by-hand). What stands on
+a piece goes with it. One command is one gesture, written at once.
 
 ```text
 $ ka place yard.kasset yard/crate_7 --at -1.9,0,1.2 --turn 15
@@ -889,6 +894,8 @@ $ ka place yard.kasset yard/crate_3 yard/crate_2 --by 0,0,1
 yard.placed.toml: yard/crate_3 moved 1000 mm
 yard.placed.toml: yard/crate_2 moved 1000 mm
 yard.placed.toml: yard/crate_k7m2 goes with them, to -0.3, 0.8, 1
+$ ka place yard.kasset yard/lamp_2 --setting high=4 --variant worn-2k4p
+yard.placed.toml: yard/lamp_2 made with high = 4, variant worn-2k4p
 ```
 
 | Option | |
@@ -898,10 +905,12 @@ yard.placed.toml: yard/crate_k7m2 goes with them, to -0.3, 0.8, 1
 | `--turn <degrees>` | Around the vertical, over the turn that the script gives it, and not over the last one: the same command twice changes nothing. Written to a tenth |
 | `--alone` | With `--at`, `--by` or `--turn`: what stands on it stays where it is |
 | `--repeat <how many>` | With `--by`: the piece stays, and as many more are put down, each farther than the one before by that way. Each has the model, the settings, the variant and the turn of the piece, to a tenth of a degree, and [a key that nothing had](assemblies.md#places-given-by-hand), which is said. It has neither its label nor its identity. Nothing ties them afterwards. What stands on the piece is not repeated |
-| `--away` | It is not there any more, alone: what stood on it stays, over nothing, and is named. One that a hand put down leaves the text |
-| `--as-script` | Its table leaves the text, and it is where the script puts it, alone. Once no piece is left, the text and the line of the script stay, and it is said |
+| `--away` | It is not there any more, alone: what stood on it stays, over nothing, and is named. What was kept of its settings goes, and it is said. One that a hand put down leaves the text |
+| `--as-script` | Its table leaves the text, and it is where the script puts it, with the settings and the variant of the script, alone: `made as the script says` when some were kept. What stood on it stays, and is named as with `--away` when the piece was elsewhere. Once no piece is left, the text and the line of the script stay, and it is said |
 | `--model <model>` | One more piece: a script or a file of the project, from the current folder. It gets [a key that nothing had](assemblies.md#places-given-by-hand), which is said |
 | `--on <piece>` | With `--model`: it lies on that piece, the middle of one over the middle of the other. What is first under a line that falls there holds it up: a lid, or the seat of a chair. It may be a part that the script draws. What lies there already is not looked at |
+| `--setting <name>=<value>` | A setting of its model, [kept beside its place](assemblies.md#its-settings-and-its-variant), over what the script gives it. The value is read as `--set` reads it. Again for more: those that were kept stay. Alone, it is no move: the piece stays where it is, its `at` written again when the setting moves its root, and so does what stands on it. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
+| `--variant <name, file or none>` | The variant of its model, by its name or by its file, as `--set-variant` finds it, in place of the one that the script gives it. `none` is without any. The same way |
 | `--meant <path>` | It is right that the piece meets this, and `ka validate` does not say it again: [what a piece meets](assemblies.md#what-a-piece-put-by-hand-meets), by the path that the warning says, `yard/shed`, or `air` for one that touches nothing. Again for more. With `--at`, `--by` or `--turn` too, where it goes. Neither with `--away`, `--as-script`, `--model` nor `--repeat` |
 | `--not-meant <path>` | Takes it back: it is warned again. A path that is not there is said, and nothing is taken back. Alone, it never writes in the script. The same way |
 | `--try` | Writes nothing, and says what would be done, or why it would be refused: the assembly is run in the same way |
@@ -913,17 +922,22 @@ moves once, and a part of one that is named goes with it.
 - **The last one named leads.** `--at` puts it there, and the others keep their distances to it. `--by` moves each one as
   far.
 - **`--turn` is the turn of the one that leads, as for one piece**: over the turn that its script gives it, so the same
-  command twice changes nothing. The others turn by as much as it does, and all of them go around the middle of the box
-  around them. With `--at` or `--by` too, they are turned first.
-- `--alone`, `--away` and `--as-script` are for all of them. Taken away, what stood on any of them is named.
+  command twice changes nothing. The others turn by as much as it does, and all of them go around the mean of their
+  pivots, whatever stands on them: turned back, they are where they were, to the millimetre. With `--at` or `--by` too, they
+  are turned first.
+- `--alone`, `--away` and `--as-script` are for all of them. Taken away, or given back to the script, what stood on any of
+  them is named.
 - **One that cannot be moved stops them all**: each one is said, on a line of its own, and nothing is written. So is one
   that was taken away, for `--at`, `--by` and `--turn`: alone, a gesture brings it back, or `--as-script`.
-- `--meant`, `--not-meant` and `--repeat` are for one piece: with several, they are refused, code 2.
+- `--setting`, `--variant`, `--meant`, `--not-meant` and `--repeat` are for one piece: with several, they are refused, code 2.
+- **A part of a piece that is named counts as that piece**, which leads when it is named last. One that is not there is refused
+  with the others.
 - With `--json`, the document has `parts` in place of `part`, `at`, `turn`, `given`, `model`, `carried`, `repeated`, `meant`,
   `not_known` and `not_paths`: a line for each piece that the gesture places, those that are named in their order, then what stands on
   them. Each has `part`, `at`, `turn`, `given` and `model` as above, and `carried_by`: the paths of what holds it up and went
   too, empty for one that is named. `action`, `gesture`, `file`, `script_line`, `pieces`, `others`, `over_nothing`,
-  `is_load_unknown`, `undone` and `fixings_not_read` are as for one.
+  `is_load_unknown`, `undone` and `fixings_not_read` are as for one. When only one piece is left,
+  once its parts and what is named twice count as one, it is the document of one piece.
 
 - **What stands on a piece goes with it**: two crates on a third. It is what touches it from above, within 5 mm, then
   what stands on that, and each gets its own table. What is sunk stands too, a plant in its pot or a post in its deck:
@@ -931,6 +945,8 @@ moves once, and a part of one that is named goes with it.
   What also stands on something else stays, as a plank on two crates. What is under a tile or a mat of 5 mm at the most
   is no such thing: what lies on a mat goes with the mat. No link is written: it is looked for at each command. When
   there is too much to look at, nothing goes with the piece, and it is said.
+- **A piece that goes back where its script puts it, and as turned, has no table any more**, as under a hand, unless [it says
+  something else](assemblies.md#places-given-by-hand).
 - **Only the tables of the pieces that the gesture places change.** The comments, the order and the way the other numbers
   are written stay. A new table goes before the first one whose key comes after its own.
 - **A script that asks for no places gets the line**, `placed = "./yard.placed.toml"`, after its `version`, when it writes
@@ -939,12 +955,13 @@ moves once, and a part of one that is named goes with it.
   link, what it leads to is written.
 - **The script is run before anything is written**, with the new texts in memory, once for all the pieces of the gesture.
   When it does not run with them, or one of the pieces is not where it was asked, nothing is written: `not_placed`,
-  code 1. So is nothing written over a file that changed meanwhile: `unwritable`, code 3. When the second of two files
-  cannot be written and the first cannot be put back, it is named.
+  code 1. So is nothing written over a file that changed since the script read it: `unwritable`, code 3. When the second of
+  two files cannot be written and the first cannot be put back, it is named.
 - **What it does not know, it refuses**, code 2: a path that no piece has, with the one that is near, a part that the script
   draws and a piece that is in another model, in [the words of `ka inspect`](assemblies.md#places-given-by-hand). So it
   does for a repeat of what a text cannot say: a piece that its script lays down, mirrors or makes of another size, and one
-  whose model stays in the script. A text that would be over 1 MiB is refused too, with its size.
+  whose model stays in the script. So it does for a setting that its model does not have, a value that it does not take, a
+  variant that is not there, and the settings of a piece that is taken away. A text that would be over 1 MiB is refused too, with its size.
 - **What is meant is what the piece meets**, where it is once the gesture is done, as `ka validate` looks for it: at
   rest and on the way of each movement. A path that it does not meet is refused, code 2, with what it does meet, or that
   it meets nothing: `crate_7 neither goes through nor is in the way of "yard/fence": --meant takes "yard/shed" for it`.
@@ -952,9 +969,10 @@ moves once, and a part of one that is named goes with it.
   to be met is written all the same, and it is said. A piece of the script that has no table gets one that moves nothing,
   `turn = 0`, beside its `meant`. From then on `ka validate` judges that piece, also once the word is taken back:
   `--as-script` takes its table away. What `meant` had that is no path is taken out of it, and is said.
-- **A [fixing](fixings.md) of what moves that held, and is now too far from a part, is said**, in the words of `ka validate`,
-  and nothing is refused: `the fixing "strap" is 1 m from the part "crate_7": 0.01 m at most`. It goes by the module, as
-  there: without `destruction`, only what holds a rope is said. When they [take too long to look
+- **A [fixing](fixings.md) that held, and that the gesture undoes, is said**, in the words of `ka validate`, and nothing is
+  refused. What moves is now too far: `the fixing "strap" is 1 m from the part "crate_7": 0.01 m at most`. With `--away`, it
+  has lost a part: `the fixing "strap" is left out: a hand took "crate_7" away`. An anchor whose part went holds nothing
+  any more, and is not said. It goes by the module, as there: without `destruction`, only what holds a rope is said. When they [take too long to look
   at](hostile-files.md#what-bounds-a-reading), that is said in their place: nobody knows then what is undone.
 - The model is run with its settings as written. A piece that only another setting brings cannot be moved from here.
 
@@ -1605,6 +1623,7 @@ or for `inspect` its modules are not understood), and, of the [places given by h
 `touches_nothing` and `in_the_way` (what the piece meets, at rest and on the way of a movement, which `validate` alone says: its `object` is the piece),
 `setting_unmet` and `not_read` (something of the text is not taken), whose `place` is the line of the text,
 `yard.placed.toml:3`. Past 100 for a text, one more `not_placed` says how many are left, and its `place` is the text alone.
+The `place` of a file of places that no script asks for is empty.
 
 With `--pieces`, `inspect` says of [the fixings](fixings.md#what-is-checked) `holds_nothing`, which is an error there too,
 `between_pieces` (a hair decides which piece carries one) and
@@ -1650,6 +1669,8 @@ first.
 | `placed[].turn` | In degrees, over the turn that the script gave it. 0 without any |
 | `placed[].given` | Where the script puts its pivot, in the same way. `null` for one that the script does not place |
 | `placed[].model` | The model of one that the script does not place, by its path as it is written in the text. `null` for the others |
+| `placed[].settings` | The [settings that the text makes it with](assemblies.md#its-settings-and-its-variant), by name, and not the script: those that its model takes. Not there without any |
+| `placed[].variant` | The file of the variant that the text gives it, without `.toml`, or `false` for none. Not there when the text says nothing of it |
 | `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost`, `patterns_alone` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
 | `variants[].lost[].zone` | The name of a [zone](zones.md) of that object. Only there for one |
@@ -1839,7 +1860,7 @@ After `give`, `variant` and `file` are not there, and these are:
 | Field | |
 |---|---|
 | `action` | `written`, `unchanged` (it is so already) or `tried` |
-| `gesture` | `moved`, `put_down`, `taken_away`, `as_script`, `repeated`, or `meant` when the piece does not move |
+| `gesture` | `moved`, `put_down`, `taken_away`, `as_script`, `repeated`, or, when the piece does not move, `kept` with `--setting` or `--variant`, and `meant` |
 | `file` | The text of the places |
 | `part` | The `path` of the piece, that of a new one too. With `--try`, a new one gets another when it is written |
 | `at`, `turn`, `given` | Where it is then, as `placed[]` of [`inspect`](#inspect-1) says it. `null` for what has none |
@@ -1849,11 +1870,12 @@ After `give`, `variant` and `file` are not there, and these are:
 | `others` | With `script_line`, how many places the text had already and that are put on with it. 0 otherwise |
 | `carried` | What stood on the piece and goes with it: `part`, `at`, `turn`, `given` and `model`, as above. Not there when nothing does |
 | `repeated` | With `--repeat`, each one more, in the same way: `part`, `at`, `turn`, `given` and `model`. Not there otherwise |
-| `over_nothing` | With `--away`, the `path` of each piece that stood on it. Not there when none did |
-| `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away` nothing is named. Not there otherwise |
+| `over_nothing` | With `--away`, and with `--as-script` for a piece that was elsewhere, the `path` of each piece that stood on it. Not there when none did |
+| `is_load_unknown` | `true` when there was too much to look at to know what stands on the piece: nothing went with it, and with `--away` or `--as-script` nothing is named. Not there otherwise |
+| `settings`, `variant` | What the text makes the piece with then, as `placed[]` of [`inspect`](#inspect-1) says it. Not there otherwise |
 | `meant` | What it is right that the piece meets then, as its table says it. `[]` when it says nothing |
 | `not_known` | The paths of `--meant` that are written though the piece is not known to meet them: some of what moves was not looked at. Not there otherwise |
-| `undone` | The fixings of what moves that held, and are now too far from a part: `fixing`, the path of the point, and `what`, the sentence. Not there when there is none |
+| `undone` | The fixings that held, and are now too far from a part that moved, or have lost the one that was taken away: `fixing`, the path of the point, and `what`, the sentence. Not there when there is none |
 | `fixings_not_read` | The sentences that say that fixings of what moves were not looked at, as that takes too long: they may be undone. Not there otherwise |
 | `not_paths` | With `--meant`, what `meant` had that is no path, as it was written, and that is taken out. Not there otherwise |
 

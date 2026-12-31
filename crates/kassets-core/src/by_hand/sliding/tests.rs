@@ -314,8 +314,7 @@ fn a_piece_in_a_group_goes_where_the_pointer_is() {
         let place = slide.follow((EYE, was + by - from));
         let does = Does::Moves(Moved {
             at: Some(place),
-            turn: 0.0,
-            was: None,
+            ..Moved::default()
         });
         let text = Piece {
             line: 1,

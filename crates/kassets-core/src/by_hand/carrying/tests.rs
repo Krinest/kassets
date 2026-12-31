@@ -220,9 +220,8 @@ fn a_turn_stays_the_shorter_way_around() {
         line: 1,
         key: key.to_owned(),
         does: Does::Moves(Moved {
-            at: None,
             turn: 270.0,
-            was: None,
+            ..Moved::default()
         }),
         meant: Arc::default(),
     });
@@ -336,7 +335,12 @@ fn what_is_in_another_group_goes_the_same_way() {
             Piece {
                 line: 1,
                 key,
-                does: Does::Moves(Moved { at, turn, was }),
+                does: Does::Moves(Moved {
+                    at,
+                    turn,
+                    was,
+                    ..Moved::default()
+                }),
                 meant: Arc::default(),
             }
         });
@@ -414,7 +418,7 @@ fn what_stands_on_two_that_are_chosen_goes_once() {
 }
 
 #[test]
-fn several_turn_around_the_middle_of_their_box() {
+fn several_turn_around_the_mean_of_their_pivots() {
     let yard = bridge();
     let load = load_of(&yard, "yard/left", &["yard/right"]);
     assert_eq!(load.turned(0.0), [0.0; 3]);
@@ -431,6 +435,59 @@ fn several_turn_around_the_middle_of_their_box() {
     );
     // One alone turns around its pivot.
     assert_eq!(load_of(&yard, "yard/left", &[]).turned(90.0), [0.0; 3]);
+}
+
+#[test]
+fn a_turn_that_is_turned_back_brings_several_back() {
+    let crates = [
+        ("one", [0.0, 0.0, 0.0]),
+        ("two", [4.0, 0.0, 0.0]),
+        ("three", [0.0, 0.0, 2.0]),
+    ];
+    for degrees in [15.0, 45.0, 90.0] {
+        // Each time from the text alone, as a command does.
+        let mut there = crates.map(|(_, at)| at);
+        let mut turn = 0.0;
+        for to in [degrees, 0.0] {
+            let mut yard = yard();
+            let pieces: Vec<Piece> = crates
+                .iter()
+                .zip(there)
+                .map(|((name, was), at)| {
+                    put(&mut yard, name, *was);
+                    Piece {
+                        line: 1,
+                        key: format!("yard/{name}"),
+                        does: Does::Moves(Moved {
+                            at: Some(at),
+                            turn,
+                            was: Some(*was),
+                        }),
+                        meant: Arc::default(),
+                    }
+                })
+                .collect();
+            let trees = Trees::new(Arc::new(yard.model.clone()));
+            let others = ["yard/one", "yard/two"].map(str::to_owned);
+            let taken = Taken {
+                key: "yard/three",
+                others: &others,
+            };
+            let said: (&[Piece], &Worlds) = (&pieces, &as_made(&trees));
+            let load = Load::new(&trees, &yard.placer(), said, taken).expect("a piece");
+            there[2] = load.turned(to);
+            for (rank, (_, gesture)) in load.follow(there[2], to).into_iter().enumerate() {
+                let Gesture::Moves { at: Some(at), .. } = gesture else {
+                    panic!("{gesture:?}");
+                };
+                there[rank] = at;
+            }
+            turn = to;
+        }
+        for (now, (name, before)) in there.into_iter().zip(crates) {
+            assert_eq!(now, before, "{name}, by {degrees} degrees");
+        }
+    }
 }
 
 #[test]

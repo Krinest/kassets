@@ -3,6 +3,7 @@
 
 mod command;
 mod held;
+mod home;
 mod mended;
 mod more;
 mod several;
