@@ -23,6 +23,9 @@ const TAUT: f64 = 1e-5;
 /// Two ends whose places from above are nearer than this, in metres, are one over the other.
 const OVER: f64 = 1e-3;
 
+/// Under half a millimetre, a rope does not hang.
+const LEAST: f64 = 5e-4;
+
 /// Where a point is along a rope.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Along {
@@ -83,7 +86,8 @@ pub fn along(rope: &Rope, point: [f64; 3]) -> Along {
 }
 
 /// How far a rope hangs from the straight line between its two ends, across that line, or under the lower end where
-/// it goes deeper, in metres, where `world` puts its part. Nothing for one that is taut from the one to the other.
+/// it goes deeper, in metres, where `world` puts its part. Nothing for one that is taut from the one to the other, or
+/// that hangs by less than half a millimetre.
 pub fn hangs(rope: &Rope, world: &Mat4) -> f64 {
     let world = world.as_dmat4();
     let at = |it: &[f64; 4]| world.transform_point3(DVec3::new(it[0], it[1], it[2]));
@@ -109,7 +113,8 @@ pub fn hangs(rope: &Rope, world: &Mat4) -> f64 {
         // Across the line: a steep one is far over what is right beside it.
         below.max(gap * across.length() / from.distance(to))
     });
-    under.fold(0.0, f64::max)
+    let under = under.fold(0.0, f64::max);
+    if under < LEAST { 0.0 } else { under }
 }
 
 /// What is said of a place that is as near to two bits of a rope. None when there is one.
@@ -134,6 +139,8 @@ pub struct RopeFacts {
     pub width: f64,
     /// At rest, in metres.
     pub length: f64,
+    /// How far it hangs in its model, as `hangs` says it, in metres.
+    pub hangs: f64,
     /// As in a build: `x`, `y`, `z` in the space of its part, then the metres before the point.
     pub line: Vec<[f64; 4]>,
     /// The fixings that hold it, in the order of their points.
@@ -198,6 +205,7 @@ pub fn facts(
             path: model.part_path(part),
             width: rope.width,
             length: rope.line.last().map_or(0.0, |it| it[3]),
+            hangs: hangs(rope, &model.parts[part].world),
             line: rope.line.clone(),
             ties: Vec::new(),
             unseen: false,
@@ -463,6 +471,7 @@ mod tests {
             path: "loop/cord".to_owned(),
             width: closed.width,
             length,
+            hangs: 0.0,
             line: closed.line.clone(),
             ties: vec![tie],
             unseen: false,

@@ -283,10 +283,10 @@ either of [two places as near](#what-a-rope-is-tied-to): a closed rope tied wher
 **When a movement is noted**, it is refused when it changes a rope:
 `the movement open pulls the rope hose at open = 22.5: a movement that changes a rope is not noted yet. Hold the rope to parts that it does not move`.
 
-**`ka inspect` has a table** when there is a rope: its path, its width, its length, and what holds it at how many metres. In
-`--json`, it is `ropes`, with the `line` as in the build. No end is said to be free when a fixing on the rope [is not looked
-at](hostile-files.md#what-bounds-a-reading). [The window](window.md#what-only-pulls) says the same in the panel of the rope,
-and how far it hangs.
+**`ka inspect` has a table** when there is a rope: its path, its width, its length, how far it hangs, and what holds it at
+how many metres. In `--json`, it is `ropes`, with the `line` as in the build. No end is said to be free when a fixing on
+the rope [is not looked at](hostile-files.md#what-bounds-a-reading). [The window](window.md#what-only-pulls) says the same
+in the panel of the rope.
 
 ## What it costs
 
@@ -339,6 +339,7 @@ where it bends the most on its way its radius is 12.7 m.
 | `a_fixing_on_a_rope_says_how_far_along_it_is` | At both ends, in the middle, for an anchor, on the skin of a thick rope, and for a rope inside an occurrence |
 | `a_cord_alone_asks_for_no_module` | No line, or `false`: nothing is asked nor left out. What stands beside it is counted alone |
 | `a_tie_that_is_too_far_is_said_whatever_the_module_says` | Once, by `ka validate` and by `ka inspect` |
+| `ka_inspect_says_how_far_a_rope_hangs` | In its text and in `hangs`, the number of the window; not for a taut one |
 | `an_end_that_is_held_near_it_is_not_free` | 5 mm from the end |
 | `a_rope_whose_fixings_are_not_looked_at_is_not_said_to_be_free` | Those of its model alone, or all of them |
 | `a_closed_rope_tied_where_it_closes_is_not_free` | At 0 and at its length, which is said already |

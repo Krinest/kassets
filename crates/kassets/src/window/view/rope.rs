@@ -24,8 +24,6 @@ use super::sections::{Drawn, Section};
 const LINE: f32 = 26.0;
 /// The ties that are listed at the most: all of them are under `Fixings`, which only lays out those in sight.
 const LISTED: usize = 40;
-/// Under half a millimetre, it does not hang.
-const LEAST: f64 = 5e-4;
 
 /// What holds a rope.
 pub(super) struct Tied {
@@ -95,7 +93,7 @@ impl ModelView {
         self.fixings.over_tie.take_if(|path| !is_there(path));
         self.fixings.is_rope_drawn = self.sections.is_open(Section::Rope, false);
 
-        let hangs = (under >= LEAST).then(|| {
+        let hangs = (under > 0.0).then(|| {
             let under = format!("{} from a straight line", metres_read(under));
             pair("rope-hangs", "Hangs", under, cx)
         });
