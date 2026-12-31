@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::mem;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::theme::radius;
@@ -25,6 +26,7 @@ use kassets_render::Untrusted;
 
 use super::Library;
 use super::column::Entry;
+use crate::engine::Memory;
 use crate::output::shown;
 use crate::window::engine::{
     self, ALWAYS, About, Limit, Line, Link, NOBODY, Note, ON_DEMAND, On, Told, WORDS, Work,
@@ -67,6 +69,8 @@ pub struct ForEngine {
     is_due: bool,
     /// The one that goes on. Another one takes its place.
     work: Option<Work>,
+    /// What the plans before made: it is let go with the page, and with the folder.
+    memory: Arc<Mutex<Memory>>,
     locked: Option<Untrusted>,
     /// Why there is no plan: where, then what.
     failed: Option<(String, String)>,
@@ -100,6 +104,7 @@ impl Default for ForEngine {
             root: PathBuf::new(),
             is_due: true,
             work: None,
+            memory: Arc::default(),
             locked: None,
             failed: None,
             said: None,
@@ -130,6 +135,11 @@ impl ForEngine {
     }
 
     /// What is beside the name of the page. Nothing as long as it is not known, or not any more.
+    /// The page is left: what the plans made is let go.
+    pub fn forget(&mut self) {
+        self.memory = Arc::default();
+    }
+
     pub fn count(&self) -> SharedString {
         let known = self.plan.as_ref().filter(|_| !self.is_due);
         known.map(engine::count).unwrap_or_default()
@@ -248,7 +258,8 @@ impl Library {
             return;
         };
         let (scripts, wake) = (self.loader.scripts().clone(), self.again.wake.clone());
-        self.engine.work = Some(Work::new(folder, scripts, is_build, wake));
+        let memory = Arc::clone(&self.engine.memory);
+        self.engine.work = Some(Work::new(folder, (scripts, memory), is_build, wake));
     }
 
     /// The plan, or the build, once it is there.

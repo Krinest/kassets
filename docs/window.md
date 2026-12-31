@@ -297,6 +297,12 @@ stays meanwhile, and nothing is exported from it. One plan is made at a time: wh
 the next one. Leaving the page, or going to another folder, waits for nothing; a build that is being written goes on to
 its end.
 
+**What did not change is not made again.** The page keeps what each model that is asked for gave the plan, and takes it
+back while each file that its script read holds the same, and `kassets.toml` says the same but for what an engine gets:
+a word that is said runs the script of what it adds alone, and `Export` writes what was planned. A word said while a plan
+is made stops that plan, and the next one begins. What is kept goes with the page, with the folder, and past 1 GiB. What
+is not right in a model is not looked for there: [`ka export --all --plan`](engine.md#the-plan) says it.
+
 A project whose scripts nobody allowed has no plan: `Run them` is the yes for the
 [whole project](scripts.md#when-it-runs), as anywhere else. When the plan cannot be made, the page says why, with the
 script and its line, and `Try again`. So it is when the folder of the build holds something else, or has a link in it.

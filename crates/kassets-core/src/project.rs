@@ -265,6 +265,14 @@ pub(crate) fn engine_models(folder: &Folder) -> Result<BTreeMap<String, Wanted>,
     engine::models(text.as_deref().unwrap_or_default())
 }
 
+/// What the project the opened folder is in says, but for what an engine gets of each model: all of it
+/// that may change what a model gives a build. Empty without the file.
+pub fn rules_of_build(folder: &Folder) -> Result<String, ProjectError> {
+    let project = Project::of(folder)?;
+    let text = Found::read(&project.folder)?.map(|found| found.text);
+    engine::without_models(text.as_deref().unwrap_or_default())
+}
+
 /// Has the project say what an engine gets of a model, by its path from the root. The rest of the file
 /// stays as it is written.
 pub(crate) fn want_model(
