@@ -147,15 +147,59 @@ jobs:
           persist-credentials: false
       - run: tools/adapters.sh
 
-  # The tests of the window and of the renderer, then the script that drives the window, each shared
-  # out between jobs that build for themselves: a pull request waits for the longest of them only.
-  # Every job selects the same packages, so that all of them build their dependencies alike, from one
-  # cache. A test and a scene fall in a share by themselves (tools/test-share.sh,
-  # tools/ci-window-smoke.py). GitHub runs 20 jobs at once: a run builds in 16 at the most.
-  window:
-    name: window (${{ matrix.share }})
+  # The tests of the window and of the renderer, and the binary that the script of the window drives,
+  # built once: the jobs that run them have no compiler, and wait for this one alone.
+  build:
     needs: quick
     if: needs.quick.outputs.build == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: window
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: System packages
+        run: tools/packages.sh build run driver
+      - name: Clippy
+        run: cargo clippy --locked --workspace --exclude kassets-core --exclude kassets-script --all-targets -- -D warnings
+      # The test of the command line is among them: the binary is then the one the tests run, with what
+      # their dependencies turn on, and the one the scenes drive.
+      - name: Build
+        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --bins --lib --test '*' --no-run --message-format json-render-diagnostics >"$RUNNER_TEMP/built.json"
+      - name: Tests of the documentation
+        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --doc
+      # In a tar: an artifact does not keep the right to execute. Already packed, it is not zipped again.
+      - name: Pack
+        run: |
+          tools/test-binaries.sh pack "$RUNNER_TEMP/built.json" "$RUNNER_TEMP/tests.tar.zst"
+          tar --zstd -cf "$RUNNER_TEMP/kassets.tar.zst" target/debug/kassets
+          du -h "$RUNNER_TEMP/kassets.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests
+          path: ${{ runner.temp }}/tests.tar.zst
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kassets
+          path: ${{ runner.temp }}/kassets.tar.zst
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+
+  # The tests, then the scenes of the window, shared out between jobs: a pull request waits for the
+  # longest of them only. A test and a scene fall in a share by themselves (tools/test-share.sh,
+  # tools/ci-window-smoke.py). GitHub runs 20 jobs at once: a run takes 16 at the most.
+  window:
+    name: window (${{ matrix.share }})
+    needs: build
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     strategy:
@@ -166,24 +210,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          shared-key: window
-          # One job keeps what was built: the one that builds the most of it.
-          save-if: ${{ github.ref == 'refs/heads/main' && startsWith(matrix.share, '1-of-') }}
+          name: tests
+          path: ${{ runner.temp }}
+      - name: The tests that were built
+        run: tar --zstd -xf "$RUNNER_TEMP/tests.tar.zst"
       - name: System packages
-        run: tools/packages.sh build run driver
-      - name: Clippy
-        if: startsWith(matrix.share, '1-of-')
-        run: cargo clippy --locked --workspace --exclude kassets-core --exclude kassets-script --all-targets -- -D warnings
+        run: tools/packages.sh run driver
       - name: Tests
         env:
           SHARE: ${{ matrix.share }}
-        run: tools/crash.sh tools/test-share.sh "$SHARE" --no-fail-fast --locked --workspace --exclude kassets-core --exclude kassets-script --bins --lib --test '*'
-      - name: Tests of the documentation
-        if: startsWith(matrix.share, '1-of-')
-        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --doc
+        run: tools/crash.sh tools/test-share.sh "$SHARE" tools/test-binaries.sh run
       # The pictures of an image test that was refused. Without room for an artifact they go to the
       # log, as a tar.gz in base64.
       - name: Refused pictures
@@ -205,8 +243,7 @@ jobs:
 
   scenes:
     name: scenes (${{ matrix.share }})
-    needs: quick
-    if: needs.quick.outputs.build == 'true'
+    needs: build
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     strategy:
@@ -217,17 +254,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          shared-key: window
-          save-if: false
+          name: kassets
+          path: ${{ runner.temp }}
+      - name: The binary that was built
+        run: tar --zstd -xf "$RUNNER_TEMP/kassets.tar.zst"
       - name: System packages
-        run: tools/packages.sh build run driver smoke
-      # A test of the command line is asked for too: the binary is then the one the tests run, with
-      # what their dependencies turn on.
-      - name: Build
-        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --test cli --no-run
+        run: tools/packages.sh run driver smoke
       - name: The window opens a folder, shows its models and closes
         env:
           SHARE: ${{ matrix.share }}
@@ -288,7 +322,7 @@ jobs:
           if-no-files-found: ignore
 
   verify:
-    needs: [quick, core, script, adapters, window, scenes, pictures]
+    needs: [quick, core, script, adapters, build, window, scenes, pictures]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -324,6 +358,7 @@ jobs:
           BUILD_NEEDED: ${{ needs.quick.outputs.build }}
           ADAPTERS: ${{ needs.adapters.result }}
           ADAPTERS_NEEDED: ${{ needs.quick.outputs.adapters }}
+          BUILD: ${{ needs.build.result }}
           WINDOW: ${{ needs.window.result }}
           SCENES: ${{ needs.scenes.result }}
           PICTURES: ${{ needs.pictures.result }}
@@ -339,6 +374,7 @@ jobs:
           check core "$CORE" "$BUILD_NEEDED"
           check script "$SCRIPT" "$BUILD_NEEDED"
           check adapters "$ADAPTERS" "$ADAPTERS_NEEDED"
+          check build "$BUILD" "$BUILD_NEEDED"
           check window "$WINDOW" "$BUILD_NEEDED"
           check scenes "$SCENES" "$BUILD_NEEDED"
           check pictures "$PICTURES" "$BUILD_NEEDED"

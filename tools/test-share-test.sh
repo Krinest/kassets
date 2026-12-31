@@ -37,7 +37,7 @@ check() { # <scenario> <command>...
   shift
   if "$@" >"$tmp/log" 2>&1; then echo "ok   $scenario"; else echo "FAIL $scenario"; cat "$tmp/log"; failed=1; fi
 }
-share() { "$here/test-share.sh" "$1" --lib; }
+share() { "$here/test-share.sh" "$1" cargo test --lib --; }
 refused() { # <words of the refusal> <command>...
   local words=$1
   shift

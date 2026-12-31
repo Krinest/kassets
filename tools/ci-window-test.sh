@@ -61,12 +61,14 @@ check an_empty_share_is_refused refused 'the share 500-of-500 has no scene' list
 check 'a share that is not one of the shares is refused' refused 'the share 4-of-3 has no scene' \
   list "$here/ci-window-smoke.py" 4-of-3
 
-# The kinds of targets that have tests: one that no job names would not run.
+# The kinds of targets that have tests: one that no job builds would not run. The shares of the window
+# run every test that was built.
 every_kind() {
   local kind
   for kind in --bins --lib "--test '\*'" --doc; do
-    grep -q "^        run: \(tools/crash.sh tools/test-share.sh \"\$SHARE\"\|cargo test\) .*--exclude kassets-core.* $kind\( \|$\)" "$workflow" || { echo "$kind"; return 1; }
+    job build | grep -q "^        run: cargo test .*--exclude kassets-core.* $kind\( \|$\)" || { echo "$kind"; return 1; }
   done
+  job window | grep -qxF '        run: tools/crash.sh tools/test-share.sh "$SHARE" tools/test-binaries.sh run'
 }
 check 'every kind of test has its job' every_kind
 exit $failed
