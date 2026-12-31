@@ -13,7 +13,7 @@ use gpui_design_system::motion::HOVER;
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
     Button, EmptyState, Icon, KeyList, ProgressRing, ScrollArea, Segmented, Skeleton, Toast,
-    TreeRow, Type, changed, fade, palette, presence,
+    TreeRow, Type, changed, fade, palette, presence, toast,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -541,6 +541,7 @@ impl Library {
             .child("For the engine");
         div()
             .flex_none()
+            .child(toast::uncovered("engine-uncovered"))
             .flex()
             .items_center()
             .gap(px(12.0))
