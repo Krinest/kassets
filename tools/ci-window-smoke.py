@@ -1264,7 +1264,8 @@ def named(window, mouse, folder):
     words = ["wtype", "-s", "4000", "Boxes", "-s", "4000", "-k", "Return", "-s", "3000"]
     keyboard = subprocess.Popen(words, env=window.environment)
     time.sleep(1)
-    carry(mouse, (CATEGORIES + 80, 170), (80, 271), 1100, 700)
+    # Under the last row of the column, what an engine gets.
+    carry(mouse, (CATEGORIES + 80, 170), (80, 311), 1100, 700)
     mouse.left(0)
     time.sleep(3.5)
     window.glance("naming-light-1100")
