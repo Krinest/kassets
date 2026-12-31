@@ -5,10 +5,11 @@
 
 use std::collections::HashMap;
 
-use gpui_design_system::{CutText, hoverable, palette, presence};
+use gpui_design_system::motion::HOVER;
+use gpui_design_system::{CutText, fade, hoverable, palette, presence};
 use gpui_kit::{
     Context, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, div, px,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::ropes::{RopeFacts, hangs};
 use kassets_core::solids::grouped;
@@ -75,7 +76,11 @@ pub(super) fn tied(read: &Loaded, ropes: &[RopeFacts]) -> HashMap<String, Tied> 
 
 impl ModelView {
     /// `Rope`, for a part that is one. What holds it comes once it is found, and stays while that is looked for again.
-    pub(super) fn rope_section(&mut self, cx: &mut Context<Self>) -> Option<Drawn> {
+    pub(super) fn rope_section(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Drawn> {
         let part = self.part_chosen()?;
         let shown = self.shown.as_ref()?;
         let (read, model) = (shown.read.as_ref()?, shown.id());
@@ -105,8 +110,14 @@ impl ModelView {
             let title = div().px(px(SIDE)).pt(px(4.0)).text_size(px(12.0));
             title.text_color(palette(cx).mute).child("Tied to")
         });
-        let ties = ties.iter().enumerate();
-        let ties: Vec<Div> = ties.map(|(at, tie)| tie_line(at, tie, part, cx)).collect();
+        let ties = ties.iter().enumerate().map(|(at, tie)| {
+            // Chosen as the line of its fixing under `Fixings` is.
+            let is_chosen = self.fixings.chosen() == Some(&tie.fixing);
+            let id = ElementId::Name(format!("rope-tie-{}~on", tie.fixing).into());
+            let chosen = fade(id, is_chosen, HOVER, window, cx);
+            tie_line(at, tie, part, (is_chosen, chosen), cx)
+        });
+        let ties: Vec<Div> = ties.collect();
         let more = (more > 0).then(|| {
             let what = format!("and {} more, under Fixings", grouped(more as u64));
             says("rope-more", &what, cx)
@@ -115,6 +126,10 @@ impl ModelView {
         let [start, end] = free;
         let start = start.then(|| says("rope-free-start", "Free at its start", cx));
         let end = end.then(|| says("rope-free-end", "Free at its end", cx));
+        let ties = (!ties.is_empty()).then(|| {
+            let list = div().id("rope-ties").role(Role::List);
+            list.aria_label("Tied to").children(ties)
+        });
         let held = div()
             .children(start)
             .children(title)
@@ -142,8 +157,14 @@ impl ModelView {
 }
 
 /// What a rope is tied to, at so many metres: as a line of `Fixings`, it lights what it holds, and a click goes near
-/// what is at its other end.
-fn tie_line(at: usize, tie: &Tie, rope: usize, cx: &mut Context<ModelView>) -> Div {
+/// what is at its other end. `chosen` is whether it is, and how much of its background is there.
+fn tie_line(
+    at: usize,
+    tie: &Tie,
+    rope: usize,
+    (is_chosen, chosen): (bool, f32),
+    cx: &mut Context<ModelView>,
+) -> Div {
     let colors = palette(cx);
     let place = tie.place();
     let label = match &tie.other {
@@ -155,8 +176,9 @@ fn tie_line(at: usize, tie: &Tie, rope: usize, cx: &mut Context<ModelView>) -> D
     let (gone_to, over) = (tie.fixing.clone(), tie.fixing.clone());
     let line = div()
         .id(ElementId::Name(id("")))
-        .role(Role::Button)
+        .role(Role::ListItem)
         .aria_label(label)
+        .aria_selected(is_chosen)
         .tab_index(0)
         .flex()
         .items_center()
@@ -188,6 +210,7 @@ fn tie_line(at: usize, tie: &Tie, rope: usize, cx: &mut Context<ModelView>) -> D
     });
     let around = div()
         .id(ElementId::Name(id("-around")))
+        .bg(colors.sel.opacity(chosen))
         .on_hover(cx.listener(move |view, is_there: &bool, _, cx| {
             view.point_at_tie(&over, *is_there, cx);
         }))

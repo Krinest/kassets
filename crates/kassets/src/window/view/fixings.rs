@@ -224,6 +224,11 @@ impl Fixings {
         Some((found.ropes.get(path)?, found.of.model == model))
     }
 
+    /// The path of the one that is chosen.
+    pub(super) fn chosen(&self) -> Option<&SharedString> {
+        self.chosen.as_ref()
+    }
+
     /// How many are listed.
     pub fn count(&self) -> usize {
         let listed = self.listed.as_ref();

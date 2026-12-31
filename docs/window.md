@@ -683,8 +683,9 @@ from its start to its end: at how many metres, and the part at the other end, or
 | Go near what it is tied to | Click on its line | Tab, then Enter |
 | Let go of it | Choose something else | Escape |
 
-- **A line does what that of `Fixings` does**, whether that list is folded or not: it lights the rope and what is tied to it.
-  A click goes near what is at the other end alone, as a rope may be as long as the model, and the rope stays chosen.
+- **A line does what that of `Fixings` does**, whether that list is folded or not: it lights the rope and what is tied to
+  it, and the one that is pressed has the background of what is chosen, until Escape. A click goes near what is at the
+  other end alone, as a rope may be as long as the model, and the rope stays chosen.
 - **An end that nothing holds is said**, `Free at its start` or `Free at its end`, as what is only known: it is right for a
   rope that hangs, and for one that is tied by what places its model. It is not said when the fixings [take too long to look
   at](hostile-files.md#what-bounds-a-reading): nobody knows then. Nor of a rope that no build has, as each of its materials

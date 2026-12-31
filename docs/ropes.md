@@ -351,6 +351,7 @@ where it bends the most on its way its radius is 12.7 m.
 | `an_end_is_not_said_to_be_free_of_the_model_before` | Free in it, tied in the one that is read again |
 | `a_rope_that_is_shown_again_is_said_to_be_free` | Nothing holds it: hidden, then another part, then shown again |
 | `a_tie_that_is_pressed_leads_to_its_part` | The camera, what is lit, and the rope that stays chosen |
+| `the_tie_that_is_pressed_is_said_to_be_chosen` | Until Escape, and the others are not |
 | `a_rope_is_said_where_the_module_is_off` | And where nothing is said of it: the others are counted alone |
 | `a_place_on_two_bits_of_a_rope_is_said_in_the_window` | Under `Fixings`, then under `Rope` |
 | `the_mark_of_a_fixing_on_a_rope_is_on_its_line` | One on the skin of a thick rope is where one on its line is |
