@@ -676,7 +676,7 @@ fn joins(bench: &mut Bench, folder: &Path) -> [String; 2] {
 }
 
 /// The key goes on, as when it is held.
-fn holds(bench: &mut Bench, key: &str, times: usize) {
+fn holds(bench: &mut Bench, key: &'static str, times: usize) {
     for _ in 0..times {
         bench.cx.simulate_event(KeyDownEvent {
             keystroke: Keystroke::parse(key).unwrap(),

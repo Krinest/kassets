@@ -645,7 +645,7 @@ impl ModelView {
         let scripting = &self.scripting;
         let script = scripting.path()?;
         let name = name_of(script);
-        if let Some(draft) = scripting.typing.draft(script) {
+        if scripting.typing.draft(script).is_some() {
             if self.is_asked_over() {
                 let why = self.why_disputed(script).map(|why| format!(": {why}"));
                 return Some(
