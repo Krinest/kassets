@@ -1057,7 +1057,7 @@ fn only_the_rows_in_sight_are_built(cx: &mut TestAppContext) {
     say.try_send(found(&folder, names)).unwrap();
     drop(say);
     bench.settle();
-    assert_eq!(bench.count(), "20000");
+    assert_eq!(bench.count(), "20,000");
 
     let built = |bench: &Bench| bench.read(|library| library.built);
     let before = built(&bench);
@@ -1419,7 +1419,7 @@ fn a_long_list_is_searched_without_being_built(cx: &mut TestAppContext) {
 
     bench.press("ctrl-f");
     bench.write("set");
-    assert_eq!(bench.count(), "20000");
+    assert_eq!(bench.count(), "20,000");
     assert_eq!(bench.read(|library| library.rows.searches), 3);
     // The best are in sight, not where the list was.
     assert_eq!(bench.read(|library| library.list.scrolled()), 0.0);
