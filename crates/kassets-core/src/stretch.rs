@@ -203,9 +203,9 @@ fn is_drawing(seen: &Spread, area: f64) -> bool {
 
 /// How the picture lies on a triangle.
 enum On {
-    AtOnePoint,
+    OnePoint,
     /// With its pixels by metre along the line.
-    OnALine(f64),
+    ALine(f64),
     Seen {
         times: f64,
         /// Pixels by metre, the mean of all ways.
@@ -233,8 +233,8 @@ impl Worn {
     fn add(&mut self, area: f64, on_it: Option<On>) {
         self.area += area;
         match on_it {
-            None | Some(On::AtOnePoint) => {}
-            Some(On::OnALine(density)) => self.lines.add(area, density),
+            None | Some(On::OnePoint) => {}
+            Some(On::ALine(density)) => self.lines.add(area, density),
             Some(On::Seen { times, density }) => {
                 self.seen.add(area, density);
                 if times >= STRETCHED {
@@ -249,7 +249,7 @@ impl Worn {
 fn on([e, f]: [DVec3; 2], twice: f64, [p, q]: [DVec2; 2]) -> On {
     let longest = p.length().max(q.length()).max((q - p).length());
     if longest < POINT {
-        return On::AtOnePoint;
+        return On::OnePoint;
     }
     // The pixels of a metre along the first side, then across it.
     let side = e.length();
@@ -263,7 +263,7 @@ fn on([e, f]: [DVec3; 2], twice: f64, [p, q]: [DVec2; 2]) -> On {
     let half = (squares / (2.0 * product)).max(1.0);
     let times = (half + (half * half - 1.0).sqrt()).min(MOST_TIMES);
     if times >= LINE && covered / longest < ACROSS {
-        On::OnALine(squares.sqrt())
+        On::ALine(squares.sqrt())
     } else {
         On::Seen {
             times,

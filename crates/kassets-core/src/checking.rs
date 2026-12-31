@@ -229,6 +229,7 @@ mod tests {
         let checking = Checking {
             known: &known,
             numbers: &numbers,
+            parts: &KnownParts::default(),
             still_wanted: &|| true,
         };
         let judge = || {
