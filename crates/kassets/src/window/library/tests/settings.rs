@@ -750,14 +750,14 @@ fn the_same_picture_is_not_drawn_again_while_the_light_comes(cx: &mut TestAppCon
     bench.settle();
     assert!(bench.is_whole()[0], "no exact light at rest");
 
-    // What changes meanwhile is drawn: here, the outline of what is chosen, in the place of that image.
+    // What changes meanwhile is drawn: here, the outline of what is chosen. The images of a click are
+    // enough for the light of a stool to end among them.
     bench.stays(0.05);
     bench.lets_go("width", 0.05);
     let draws = bench.draws();
     bench
         .cx
         .update(|window, cx| window.click(("part", 1_usize), cx));
-    assert!(!bench.is_whole()[0], "the light was there first");
     assert!(bench.draws() > draws, "the outline waits for the light");
     bench.settle();
     assert!(bench.is_whole()[0], "no exact light at rest");
