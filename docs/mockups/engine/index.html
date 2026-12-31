@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassets mockup: what an engine gets</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;background:#3b3f46;color:#f2f3f5;font:13px/1.5 Geist,system-ui,sans-serif;font-feature-settings:"tnum";overflow:hidden}
+button,input{font:inherit;color:inherit}
+/* ---- outside of the window: the switch of the mockup */
+.mock{flex:none;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:8px 14px;background:#2c2f35;font-size:12px}
+.mock div{display:flex;flex-wrap:wrap;gap:2px}
+.mock button{border:0;background:none;padding:3px 8px;border-radius:5px;cursor:pointer;color:#d3d6db}
+.mock button:hover{background:#41454d}.mock button[aria-pressed=true]{background:#f2f3f5;color:#17181a}
+.stage{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;padding:14px}
+/* ---- the window: every colour is a token of the kit */
+.win{--body:#0b0b0b;--bg:#141414;--rail:#101010;--side:#121212;--card:#1b1b1b;--card2:#222;--line:#262626;--line2:#303030;--hover:#212121;--sel:#262626;--text:#ececec;--mute:#a3a3a3;--faint:#8a8a8a;--acc:#ececec;--on-acc:#111;--field:#121212;--field-line:#2a2a2a;--focus-line:#3a3a3a;--wait:#f5a524;--fail:#f87171;--fail-bg:#362222;--shadow:#000;
+--ease:cubic-bezier(.215,.61,.355,1);--panel:280ms;--hov:140ms;
+position:relative;width:1280px;height:800px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font-size:13.5px;box-shadow:0 12px 40px #0005;user-select:none}
+.win.small{width:1100px;height:700px}
+.win[data-theme=light]{--body:#ebebea;--bg:#fbfbfa;--rail:#f2f2f1;--side:#f5f5f4;--card:#f4f4f3;--card2:#ebebea;--line:#e2e2e0;--line2:#d4d4d2;--hover:#ededec;--sel:#e5e5e3;--text:#171717;--mute:#4f4f4e;--faint:#636362;--acc:#1c1c1c;--on-acc:#fafafa;--field:#fdfdfd;--field-line:#dadad8;--focus-line:#b8b8b6;--wait:#8f5200;--fail:#b3261e;--fail-bg:#fbe7e5;--shadow:#0000004d}
+.win :focus{outline:none}.win :focus-visible{outline:2px solid var(--text);outline-offset:-2px}
+svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:11.5px}
+.tabs{flex:none;display:flex;height:40px;padding:0 8px;background:var(--rail);border-bottom:1px solid var(--line)}
+.tabs span{padding:0 12px;line-height:38px;border-bottom:2px solid var(--acc);font-size:12.5px}
+.body{flex:1;min-height:0;display:flex}
+.cats{flex:none;width:168px;padding:8px;background:var(--rail);border-right:1px solid var(--line)}
+.cats b{display:block;padding:6px 9px 12px;font-weight:500}
+.cat{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--mute);font-size:13px;text-align:left}
+.cat span:first-child{flex:1}.cat .mono{color:var(--faint)}.cat.on{background:var(--sel);color:var(--text)}
+.page{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{flex:none;display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line)}
+.top div{flex:1;min-width:0}.top h1{font-size:15px;font-weight:600;line-height:22px}.top p{color:var(--faint);font-size:12.5px}
+.btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--line2);background:transparent;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--hover)}.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}.btn:disabled{opacity:.38;cursor:default}
+.cols{flex:1;min-height:0;display:flex}
+.win{color-scheme:dark}.win[data-theme=light]{color-scheme:light}
+.list{scrollbar-width:thin;flex:1;min-width:0;overflow:auto;padding:0 10px 18px}
+.list h2{display:flex;gap:8px;align-items:center;width:100%;padding:16px 8px 6px;font-size:12.5px;font-weight:600}.list h2 .mono{color:var(--faint);font-weight:400}
+.list h2 button{border:0;background:none;color:var(--mute);font-size:12.5px;cursor:pointer;padding:0 4px;border-radius:4px;font-weight:400}
+.row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 84px;gap:14px;align-items:center;width:100%;min-height:44px;padding:5px 10px;border:0;border-radius:8px;background:none;text-align:left;cursor:pointer;transition:background var(--hov)}
+.fresh .row,.fresh .note{animation:come var(--panel) var(--ease)}
+@keyframes come{from{opacity:0}}
+.row:hover{background:var(--hover)}.row[aria-selected=true]{background:var(--sel)}
+.row b{display:block;font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .mono{display:block;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.why{color:var(--mute);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.st{justify-self:end;font-size:12px;color:var(--mute)}.st.new,.st.changed{color:var(--text)}
+.note{margin:12px 8px 0;padding:11px 13px;border:1px solid var(--line2);border-radius:9px;background:var(--card)}
+.note b{display:block;font-weight:500}.note p{color:var(--mute);font-size:12.5px;line-height:19px;margin-top:2px}.note.stop b{color:var(--fail)}
+.note .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+.note table{margin-top:8px;border-collapse:collapse;font-size:12.5px;width:100%}.note td{padding:3px 12px 3px 0;color:var(--mute);vertical-align:top}.note td:first-child{color:var(--text)}
+.side{flex:none;width:300px;overflow:auto;border-left:1px solid var(--line);background:var(--side);padding:14px 16px}
+.side h3{font-size:14px;font-weight:600}.side .mono{color:var(--faint);overflow-wrap:anywhere}
+.side h4{margin:18px 0 6px;font-size:12.5px;font-weight:600}.side p{color:var(--mute);font-size:12.5px;line-height:19px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);padding:2px;border-radius:8px;background:var(--card2)}
+.seg button{height:26px;border:0;border-radius:6px;background:none;color:var(--mute);font-size:12.5px;cursor:pointer;transition:background var(--hov)}
+.seg button[aria-checked=true]{background:var(--bg);color:var(--text);box-shadow:0 1px 2px #0003}
+.link{display:block;width:100%;padding:4px 8px;margin:0 -8px;border:0;border-radius:6px;background:none;color:var(--mute);font-size:12.5px;text-align:left;cursor:pointer}.link:hover{background:var(--hover);color:var(--text)}
+.empty{flex:1;display:grid;place-content:center;justify-items:center;text-align:center;gap:8px;padding:30px}.empty p{color:var(--mute);max-width:420px}
+.toast{position:absolute;right:16px;bottom:16px;width:330px;display:flex;align-items:center;gap:10px;padding:10px 13px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px #0004;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.toast.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}.toast b{display:block;font-weight:500;font-size:13px}.toast .mono{color:var(--faint)}
+@media (prefers-reduced-motion:reduce){.win *{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="mock"><div id="states"></div><div id="themes"></div><div id="sizes"></div></div>
+<div class="stage"><div class="win" id="win" data-theme="dark"></div></div>
+<script>
+const I={plus:'<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5M9 15h6M12 18v-6"/>',grid:'<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',folder:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',search:'<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',box:'<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',ok:'<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>'};
+const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]||''}</svg>`;
+const $=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)];
+const esc=t=>String(t).replace(/[&<"]/g,c=>({'&':'&amp;','<':'&lt;','"':'&quot;'})[c]);
+/* The project: each model, what it asks for, and the configurations that it places. */
+const MODELS={
+  'yards/yard':{ask:'always',places:['parts/lamp','parts/slab#long=8,wide=4','gates/gate#wide=3']},
+  'yards/depot':{ask:'always',places:['parts/lamp','parts/slab#long=6,wide=4','parts/crate~worn']},
+  'gates/gate':{ask:'',places:['gates/leaf']},
+  'gates/leaf':{ask:'',places:[]},
+  'parts/lamp':{ask:'',places:[]},
+  'parts/slab':{ask:'',places:[]},
+  'parts/crate':{ask:'',places:[]},
+  'parts/crate~worn':{ask:'',places:[]},
+  'trials/bridge':{ask:'never',places:['parts/slab#long=6,wide=4']},
+};
+const LABELS={'parts/slab#long=12,wide=4':'slab 12.00 x 4.00 m','parts/slab#long=8,wide=4':'slab 8.00 x 4.00 m','parts/slab#long=6,wide=4':'slab 6.00 x 4.00 m','gates/gate#wide=3':'gate 3.00 m','parts/crate~worn':'crate, worn','parts/lamp#high=3':'lamp 3.00 m'};
+const label=id=>LABELS[id]||id.split('/').pop();
+/* A variant says for itself what it asks; a setting does not. */
+const owner=id=>MODELS[id]?id:id.split('#')[0];
+const BEFORE=['parts/lamp','parts/slab#long=8,wide=4','parts/slab#long=6,wide=4','gates/leaf','gates/gate#wide=3','parts/crate~worn','yards/yard','yards/depot'];
+const STATES={
+  plan:['The plan',{changed:['parts/lamp','gates/leaf'],before:BEFORE.filter(i=>i!=='parts/crate~worn'),chosen:'parts/lamp'}],
+  same:['Nothing to write',{before:BEFORE}],
+  first:['The first time',{before:[]}],
+  part:['Two that part',{before:BEFORE,changed:['parts/lamp','yards/depot'],part:1,chosen:'parts/lamp#high=3'}],
+  one:['Two become one',{before:[...BEFORE,'parts/lamp#high=3'],changed:['yards/depot'],one:1,chosen:'parts/lamp'}],
+  never:['Stopped by a never',{before:BEFORE,ask:{'gates/leaf':'never'},chosen:'gates/leaf'}],
+  gone:['No longer asked for',{before:[...BEFORE,'parts/slab#long=12,wide=4','trials/bridge'],changed:['yards/yard'],chosen:'trials/bridge'}],
+  none:['Nobody asks',{before:[],ask:{'yards/yard':'','yards/depot':''}}],
+};
+let s={},theme='dark',size='wide',state='plan';
+const asks=id=>s.ask[owner(id)]??MODELS[owner(id)]?.ask??'';
+const places=id=>(MODELS[owner(id)]?.places||[]).map(p=>s.part&&id==='yards/depot'&&p==='parts/lamp'?'parts/lamp#high=3':p);
+/* What is made, each after what it places, with why; and what a `never` stops. */
+function plan(){
+  const by=new Map(),order=[],stops=[];
+  const add=(id,from)=>{
+    if(from&&asks(id)==='never'){stops.push([id,from]);return}
+    if(by.has(id)){if(from)by.get(id).push(from);return}
+    by.set(id,from?[from]:[]);places(id).forEach(p=>add(p,id));order.push(id);
+  };
+  Object.keys(MODELS).filter(id=>asks(id)==='always').forEach(id=>add(id));
+  const st=id=>!s.before.includes(id)?'new':s.changed.includes(id)?'changed':'same';
+  return{out:order.map(id=>({id,by:[...new Set(by.get(id))],state:st(id)})),stops,gone:stops.length?[]:s.before.filter(id=>!by.has(id))};
+}
+const list=a=>a.length<3?a.join(' and '):a.slice(0,-1).join(', ')+' and '+a.at(-1);
+const why=o=>{const w=o.by.map(label);const placed=w.length?`placed by ${list(w.length>3?[...w.slice(0,2),`${w.length-2} more`]:w)}`:'';return asks(o.id)==='always'?'Always'+(placed&&', and '+placed):placed.charAt(0).toUpperCase()+placed.slice(1)};
+const WORD={new:'New',changed:'Changed',same:'The same',gone:'Not asked for','':''};
+const row=o=>`<button class="row" role="option" data-id="${esc(o.id)}" aria-selected="${o.id===s.chosen}"><span><b>${esc(label(o.id))}</b><span class="mono">${esc(o.id)}</span></span><span class="why">${esc(o.why||why(o))}</span><span class="st ${o.state}">${WORD[o.state]}</span></button>`;
+function notes(p){
+  let n='';
+  for(const id of new Set(p.stops.map(x=>x[0]))){
+    const from=[...new Set(p.stops.filter(x=>x[0]===id).map(x=>x[1]))];
+    n+=`<div class="note stop" role="alert"><b>${esc(label(id))} is never made, and ${esc(list(from.map(label)))} ${from.length>1?'need':'needs'} it</b><p>Nothing is written until one of the two changes: let ${esc(label(id))} be made when it is needed, or take it out of ${esc(list(from.map(label)))}.</p><div class="acts"><button class="btn" data-set="${esc(owner(id))}|">Make ${esc(label(id))} on demand</button><button class="btn" data-open>Open ${esc(label(from[0]))}</button></div></div>`;
+  }
+  if(s.part)n+=`<div class="note"><b>lamp was one, and is now two</b><p>The script says 4 m where it said 3 m. What depot places asks for 3 m, and keeps it.</p><table><tr><td>yard</td><td>stays on <span class="mono">parts/lamp</span>, now 4 m high</td></tr><tr><td>depot</td><td>goes to <span class="mono">parts/lamp#high=3</span>, new: what was added to lamp in the engine does not follow</td></tr></table></div>`;
+  if(s.one)n+=`<div class="note"><b>lamp 3.00 m and lamp are now one</b><p>The script says 3 m, as depot asked for.</p><table><tr><td>depot</td><td>goes from <span class="mono">parts/lamp#high=3</span> to <span class="mono">parts/lamp</span>: what was added to the first in the engine does not follow</td></tr></table></div>`;
+  return n;
+}
+function side(p){
+  const id=s.chosen;if(!id)return'<p>Choose a line to see why it is there.</p>';
+  const o=p.out.find(x=>x.id===id),of=owner(id),ask=asks(id),opts=[['always','Always'],['','On demand'],['never','Never']];
+  const says={always:'Made each time.','':'Made when something that is made places it.',never:'Not made. What places it and is made is stopped.'};
+  const by=o?o.by:[...new Set(p.stops.filter(x=>x[0]===id).map(x=>x[1]))];
+  const link=i=>`<button class="link" data-id="${esc(i)}">${esc(label(i))}</button>`;
+  return `<h3>${esc(label(id))}</h3><span class="mono">${esc(id)}</span>
+<h4>${of===id?'For the engine':`${esc(label(of))}, for the engine`}</h4><div class="seg" role="radiogroup" aria-label="For the engine">${opts.map(([k,v])=>`<button role="radio" aria-checked="${ask===k}" data-set="${esc(of)}|${k}">${v}</button>`).join('')}</div><p style="margin-top:7px">${says[ask]}${of!==id?` It is said for ${esc(label(of))}, whatever its settings.`:''}</p>
+${by.length?`<h4>Placed by</h4>${by.map(link).join('')}`:''}${o&&places(id).length?`<h4>Places</h4>${places(id).map(link).join('')}`:''}
+${!o&&!by.length?`<h4>In the engine</h4><p>${s.before.includes(id)?'It was made before, and leaves the build. Its files in the engine stay: the package there says so, and never takes them away.':'Nothing is made of it.'}</p>`:''}`;
+}
+function draw(fresh){
+  const w=$('#win'),top=w.querySelector('.list')?.scrollTop||0,p=plan();
+  w.dataset.theme=theme;w.className='win'+(size==='small'?' small':'')+(fresh?' fresh':'');
+  const n=k=>p.out.filter(o=>o.state===k),write=[...n('new'),...n('changed')],same=n('same'),stopped=p.stops.length>0;
+  const sum=!p.out.length?'No model is asked for':stopped?'Stopped: nothing will be written':write.length||p.gone.length?[n('new').length&&`${n('new').length} new`,n('changed').length&&`${n('changed').length} changed`,`${same.length} the same`,p.gone.length&&`${p.gone.length} no longer asked for`].filter(Boolean).join(', '):`${same.length} outputs, all as they were written`;
+  const group=(t,rows,extra='')=>rows.length?`<h2>${t}<span class="mono">${rows.length}</span>${extra}</h2>${rows.map(row).join('')}`:'';
+  const bare=!write.length&&!stopped,open=s.open||bare;
+  const fold=bare?'':`<button data-fold aria-expanded="${!!s.open}">${s.open?'Hide':'Show'}</button>`;
+  const others=Object.keys(MODELS).filter(id=>!p.out.some(o=>owner(o.id)===id)&&!p.stops.some(x=>x[0]===id)&&!p.gone.includes(id)).map(id=>({id,state:'',why:asks(id)==='never'?'Never made':'On demand, and nothing places it'}));
+  const body=!p.out.length&&!stopped?`<div class="empty">${icon('box')}<h1 style="font-size:15px;font-weight:500">No model is asked for</h1><p>Say Always for the models that your engine needs, a yard or a room. What they place comes with them.</p><div style="display:flex;gap:8px"><button class="btn primary" data-set="yards/yard|always">Always make yard</button><button class="btn" data-set="yards/depot|always">Always make depot</button></div></div>`
+   :`<div class="list" role="listbox" aria-label="What is made for the engine">${notes(p)}${group('To write',write)}${group('No longer asked for',p.gone.map(id=>({id,state:'gone',why:'Leaves the build. Its files in the engine stay'})))}${same.length?`<h2>The same<span class="mono">${same.length}</span>${fold}</h2>${open?same.map(row).join(''):''}`:''}${group('Not made',others)}</div><aside class="side">${side(p)}</aside>`;
+  w.innerHTML=`<div class="tabs"><span>Library</span></div><div class="body"><nav class="cats"><b>workshop</b><div class="cat"><span>All</span><span class="mono">${Object.keys(MODELS).filter(i=>!i.includes('~')).length}</span></div><div class="cat"><span>gates</span><span class="mono">2</span></div><div class="cat"><span>parts</span><span class="mono">3</span></div><div class="cat"><span>trials</span><span class="mono">1</span></div><div class="cat"><span>yards</span><span class="mono">2</span></div><div class="cat on" style="margin-top:14px"><span>For the engine</span><span class="mono">${stopped?'!':write.length||''}</span></div></nav>
+<main class="page"><header class="top"><div><h1>For the engine</h1><p>${sum} · <span class="mono">kassets/build</span></p></div><button class="btn primary" id="go" ${stopped||!(write.length||p.gone.length)?'disabled':''}>${write.length?`Export ${write.length}`:'Export'}</button></header><div class="cols">${body}</div></main></div><div class="toast" id="toast" role="status">${icon('ok')}<div><b></b><span class="mono">kassets/build</span></div></div>`;
+  const l=w.querySelector('.list');if(l)l.scrollTop=top;
+  all('[data-id]').forEach(e=>e.onclick=()=>{s.chosen=e.dataset.id;draw();$('.row[aria-selected=true]')?.focus()});
+  all('[data-set]').forEach(e=>e.onclick=()=>{const[id,k]=e.dataset.set.split('|');s.ask[id]=k;draw()});
+  all('[data-fold]').forEach(e=>e.onclick=()=>{s.open=!s.open;draw()});
+  $('#go').onclick=()=>{const c=write.length;s.before=p.out.map(o=>o.id);s.changed=[];s.part&&(s.part=2);const kept=s.part;s.one=0;draw();if(kept)all('.note').forEach(e=>e.remove());const t=$('#toast');t.querySelector('b').textContent=c===1?'1 output written':`${c} outputs written`;requestAnimationFrame(()=>t.classList.add('on'))};
+}
+function show(k){state=k;const d=structuredClone(STATES[k][1]);s={ask:{},changed:[],before:[],open:0,...d};draw(1);strip()}
+function strip(){
+  const line=(id,them,now,set)=>{$(id).innerHTML='';for(const[k,v]of them){const b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',k===now);b.onclick=()=>set(k);$(id).append(b)}};
+  line('#states',Object.entries(STATES).map(([k,v])=>[k,v[0]]),state,show);
+  line('#themes',[['dark','Dark'],['light','Light']],theme,k=>{theme=k;draw();strip()});
+  line('#sizes',[['wide','1280 x 800'],['small','1100 x 700']],size,k=>{size=k;draw();strip()});
+}
+addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp'].includes(e.key)||!e.target.classList?.contains('row'))return;e.preventDefault();const r=all('.row'),n=r[r.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)];n?.click()});
+const asked=new URLSearchParams(location.hash.slice(1));theme=asked.get('theme')||theme;size=asked.get('size')||size;
+show(STATES[asked.get('state')]?asked.get('state'):'plan');
+</script>
+</body>
+</html>
