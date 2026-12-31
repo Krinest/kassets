@@ -239,6 +239,18 @@ fn said(
             }
         }
     }
+    // The movements of the script itself that would take each piece elsewhere.
+    let own_moves = moved.iter().filter(|it| it.part == 0);
+    let mut left: HashMap<&str, Vec<&str>> = HashMap::new();
+    for moving in own_moves
+        .flat_map(|it| it.moves)
+        .flat_map(|it| &it.movements)
+    {
+        for part in &moving.noted.stays {
+            left.entry(path_of(*part)).or_default().push(&moving.name);
+        }
+    }
+    let is_own_unknown = moved.iter().any(|it| it.part == 0 && it.moves.is_none());
     let unknown = moved.iter().filter(|it| it.moves.is_none());
     let unknown = unknown.map(|it| it.part);
     let unknown = unknown.chain(dropped.iter().map(|it| it.1));
@@ -310,11 +322,18 @@ fn said(
             };
             say(FindingKind::InTheWay, what, Some(meeting));
         }
+        let left = left.get(piece.key).map_or(&[][..], Vec::as_slice);
+        for &movement in left.iter().filter(|it| !meant[rank].contains(**it)) {
+            let what = stays_said(name, movement);
+            say(FindingKind::OutOfMotion, what, at_rest(movement));
+        }
         // A movement that was not looked at may be what a word is for.
         let is_unknown = rank >= on_the_way.len() && !moved.is_empty();
         let may_be_of_use = |word: &str| {
             let mut unknown = unknown.iter();
-            is_unknown || unknown.any(|it| is_in(word, it) || is_in(it, piece.key))
+            is_unknown
+                || is_own_unknown && !word.contains('/')
+                || unknown.any(|it| is_in(word, it) || is_in(it, piece.key))
         };
         let through: HashSet<&str> = met.through.iter().map(|it| path(it.0)).collect();
         let on_its_way = first.iter().map(|hit| hit.part);
@@ -329,6 +348,7 @@ fn said(
         };
         for word in piece.meant.iter().filter(|_| tells_useless) {
             let what = match word.as_str() {
+                word if left.contains(&word) => continue,
                 AIR if met.touches => {
                     format!(
                         "`meant` says {AIR:?}, and {name} touches something: it changes nothing"
@@ -397,6 +417,14 @@ fn said(
         }
     }
     findings
+}
+
+/// What is said of a piece, by its name, that a movement of its script does not move any more.
+pub fn stays_said(name: &str, movement: &str) -> String {
+    format!(
+        "{name} is placed by hand and does not follow the movement {} any more: the script moves it",
+        quoted(movement)
+    )
 }
 
 /// A length that is over [`LET`], for whoever reads: `240 mm`, `5.4 mm`.
@@ -1186,6 +1214,7 @@ mod tests {
                         rotations: vec![Quat::IDENTITY; count],
                         scales: vec![Vec3::ONE],
                     }],
+                    stays: Vec::new(),
                 },
             }],
         };

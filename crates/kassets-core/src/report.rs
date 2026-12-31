@@ -191,6 +191,8 @@ pub enum FindingKind {
     InTheWay,
     /// A change of a variant has a key that is not known: it changes nothing.
     UnknownKey,
+    /// A piece that a hand put stays there, where the script goes on moving it along a movement.
+    OutOfMotion,
     /// Not all the settings of a script were tried.
     NotTried,
     /// An open skin of a script goes through the flat piece that closes it: its outside may be its
@@ -254,6 +256,7 @@ impl FindingKind {
             | Self::GoesThrough
             | Self::TouchesNothing
             | Self::InTheWay
+            | Self::OutOfMotion
             | Self::UnknownKey
             | Self::NotTried
             | Self::SideNotSure
@@ -295,6 +298,9 @@ impl FindingKind {
             }
             Self::InTheWay => {
                 "times, a piece put by hand is in the way of what moves: move it, or say that it is meant"
+            }
+            Self::OutOfMotion => {
+                "times, a piece put by hand does not follow a movement any more: give it back to its script, or say that it is meant"
             }
             Self::CannotBreak => {
                 "parts cannot be broken into pieces: each is to be one closed shape that a script makes, larger than its pieces"

@@ -1037,6 +1037,7 @@ fn a_text_that_is_not_saved_is_in_no_export() {
         model: script,
         base: number_of(STOOL),
         text: STOOL.replace("0.4,", "0.6,").into(),
+        over: None,
     };
     Unsaved::beside(&state).keep(&text).unwrap();
     assert!(state.with_file_name("texts").is_dir());

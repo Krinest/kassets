@@ -1551,6 +1551,7 @@ fn noted(ways: &[(usize, Way)], count: usize, seconds: f32) -> Noted {
         times: shares.iter().map(|it| it * seconds).collect(),
         values: shares.iter().map(|&it| f64::from(it)).collect(),
         tracks: tracks.collect(),
+        stays: Vec::new(),
     }
 }
 

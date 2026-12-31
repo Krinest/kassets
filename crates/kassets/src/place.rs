@@ -89,7 +89,7 @@ pub struct Options {
     #[arg(long, value_name = "PIECE", requires = "model", conflicts_with = "at")]
     on: Option<String>,
     /// It is right that it meets this, as `ka validate` says it: yard/slab, or air for one that touches
-    /// nothing. Again for more
+    /// nothing. So is the name of a movement that it does not follow any more. Again for more
     #[arg(long, value_name = "PATH", conflicts_with_all = ["away", "as_script", "model", "repeat"])]
     meant: Vec<String>,
     /// It is not right any more that it meets this: it is warned again
@@ -155,6 +155,9 @@ struct Report {
     /// Whether there was too much to look at to know what stands on the piece.
     #[serde(skip_serializing_if = "is_false")]
     is_load_unknown: bool,
+    /// Whether the script may move along a movement what the gesture puts at a place: `ka validate` says it.
+    #[serde(skip_serializing_if = "is_false")]
+    may_leave_a_motion: bool,
     /// What it is right that the piece meets, then.
     meant: Vec<String>,
     /// What is meant and not known to be met: some of what moves was not looked at.
@@ -181,6 +184,9 @@ struct Together {
     over_nothing: Vec<String>,
     #[serde(skip_serializing_if = "is_false")]
     is_load_unknown: bool,
+    /// Whether the script may move along a movement what the gesture puts at a place: `ka validate` says it.
+    #[serde(skip_serializing_if = "is_false")]
+    may_leave_a_motion: bool,
 }
 
 /// One of the pieces that a gesture of several places.
@@ -354,10 +360,13 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 
     let mut others = 0;
     let mut not_known = Vec::new();
+    let mut may_leave_a_motion = false;
     if !is_unchanged {
         let changes = assembly.changes(&after, line.as_ref());
         let (now, script) = assembly.checked(&planned, &changes)?;
         not_known = assembly.met(&script, &now, &planned.key, &options.meant)?;
+        // To know it takes a run of the script at each moment.
+        may_leave_a_motion = !now.motions.is_empty() && planned.all().any(|it| assembly.fixes(it));
         if line.is_some() {
             // One that is only meant has its table written by the gesture too, unless it had a place.
             let is_new = |key: &str| assembly.says(key).is_none();
@@ -400,6 +409,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             parts: parts.collect(),
             over_nothing: planned.beside.over_nothing,
             is_load_unknown: planned.beside.is_load_unknown,
+            may_leave_a_motion,
         };
         return Ok(output::print_document(&report, Code::Done));
     }
@@ -432,6 +442,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             repeated,
             over_nothing: planned.beside.over_nothing,
             is_load_unknown: planned.beside.is_load_unknown,
+            may_leave_a_motion,
             meant,
             not_known,
             not_paths,
@@ -486,6 +497,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     if planned.beside.is_load_unknown {
         let what = load_unknown(options.away || options.as_script, is_many);
         said.push_str(&format!("{name}: {what}\n"));
+    }
+    if may_leave_a_motion {
+        said.push_str(&format!(
+            "{name}: {of} has movements, and may not move {it} along them any more: ka validate says it\n"
+        ));
     }
     if let Some(line) = line {
         said.push_str(&format!(
@@ -840,6 +856,18 @@ impl<'a> Assembly<'a> {
     fn says(&self, key: &str) -> Option<&Does> {
         let mut pieces = self.pieces.iter();
         pieces.find(|it| it.key == key).map(|it| &it.does)
+    }
+
+    /// Whether a gesture gives a place to a piece of the script that had none: where the script moves it does
+    /// not count any more.
+    fn fixes(&self, planned: &Planned) -> bool {
+        let is_put = matches!(planned.gesture, Some(Gesture::Moves { at: Some(_), .. }));
+        let was_put = match self.says(&planned.key) {
+            Some(Does::Moves(moved)) => moved.at.is_some(),
+            Some(Does::Adds(_)) => true,
+            Some(Does::TakesAway { .. }) | None => false,
+        };
+        is_put && !was_put
     }
 
     /// Where the script puts a piece. None for one that a hand put down.

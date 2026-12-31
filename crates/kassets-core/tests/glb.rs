@@ -617,6 +617,7 @@ fn lid() -> (Model, Clip) {
                 rotations: vec![turn(0.0), turn(0.8), turn(1.6)],
                 scales: vec![Vec3::ONE],
             }],
+            stays: Vec::new(),
         },
     };
     (model, clip)
