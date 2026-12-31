@@ -1,0 +1,445 @@
+//! What the panel has of the places given by hand: the numbers of the piece that is chosen, those that were
+//! taken away, and what saves them all or gives them up.
+
+use std::collections::BTreeSet;
+
+use gpui_design_system::motion::HOVER;
+use gpui_design_system::{
+    Button, Icon, NumberChange, NumberField, Toast, Type, fade, palette, space, toast,
+};
+use gpui_kit::{
+    App, Context, Div, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+};
+use kassets_core::by_hand::standing::Placer;
+use kassets_core::by_hand::writing::to_millimetre;
+use kassets_core::by_hand::{Does, Piece};
+use kassets_core::solids::FARTHEST;
+
+use super::super::ModelView;
+use super::super::script::{NOT_SAVED, Save};
+use super::super::sections::{Drawn, Section};
+use super::super::setting::SIDE;
+use super::{ByHand, Stood, does, name_of, stood, turned};
+use crate::window::parts::last_step;
+use crate::window::said::MOST_LINES;
+
+/// The height of a line of the panel.
+const LINE: f32 = 32.0;
+
+/// What a number of a piece is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+    Turn,
+}
+
+const AXES: [[(Axis, &str); 2]; 2] = [
+    [(Axis::X, "X"), (Axis::Y, "Y")],
+    [(Axis::Z, "Z"), (Axis::Turn, "Turn")],
+];
+
+impl Axis {
+    /// The key of its field.
+    fn id(self) -> &'static str {
+        match self {
+            Self::X => "place-x",
+            Self::Y => "place-y",
+            Self::Z => "place-z",
+            Self::Turn => "place-turn",
+        }
+    }
+
+    fn of(self, (at, turn): Stood) -> f64 {
+        match self {
+            Self::X => at[0],
+            Self::Y => at[1],
+            Self::Z => at[2],
+            Self::Turn => turn,
+        }
+    }
+}
+
+impl ByHand {
+    pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+
+    /// Whether the keyboard writes in one of the numbers.
+    pub fn is_typed(&self, window: &Window, cx: &App) -> bool {
+        // The context of every field of GPUI Kit.
+        let is_field = || window.context_stack().iter().any(|it| it.contains("Input"));
+        self.has_keys(window, cx) && is_field()
+    }
+}
+
+/// How many pieces two texts do not say the same of.
+fn differing(one: &[Piece], other: &[Piece]) -> usize {
+    let keys = one.iter().chain(other).map(|piece| &*piece.key);
+    let keys: BTreeSet<&str> = keys.collect();
+    let is_other = |key: &&str| does(one, key) != does(other, key);
+    keys.into_iter().filter(is_other).count()
+}
+
+fn pieces(count: usize) -> String {
+    match count {
+        1 => "1 piece".to_owned(),
+        many => format!("{many} pieces"),
+    }
+}
+
+/// What is known of a piece, or of all of them, over what can be done.
+fn note(id: &'static str, words: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+    let words = words.into();
+    div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label(words.clone())
+        .px(px(SIDE))
+        .pb(px(6.0))
+        .text_size(px(11.5))
+        .line_height(px(16.0))
+        .text_color(palette(cx).mute)
+        .child(words)
+        .test_support()
+}
+
+impl ModelView {
+    /// `Place`, for the piece that is chosen: where it is, and how it is turned. It is there in the mode, and
+    /// for a piece that a hand placed already.
+    pub(in crate::window::view) fn place_section(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Drawn> {
+        if !self.can_place() {
+            return None;
+        }
+        let (part, key) = self.chosen_piece()?;
+        let (placer, there) = (self.placer()?, self.by_hand.there.clone()?);
+        let is_by_hand = does(&there, &key).is_some();
+        if !(self.by_hand.is_on || is_by_hand) {
+            return None;
+        }
+        let is_added = placer.before(part)?.is_added;
+        let origin = self.said_of(part, is_added);
+        let mut body = div()
+            .track_focus(&self.by_hand.focus)
+            .flex()
+            .flex_col()
+            .pb(px(6.0));
+        match self.stood_now(&placer, &key) {
+            Some(stood) => {
+                body = body.child(note("place-origin", origin, cx));
+                for row in AXES {
+                    let fields = row.map(|axis| self.place_field(axis, &key, stood, cx));
+                    let line = div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .h(px(LINE))
+                        .px(px(SIDE));
+                    body = body.child(line.children(fields));
+                }
+                if is_by_hand && !is_added {
+                    let script = self.script_name();
+                    let what = format!("Only the piece moved: {script} does not follow.");
+                    body = body.child(note("place-alone", what, cx).pt(px(4.0)));
+                }
+                let away = Button::secondary("place-away", "Take away")
+                    .tooltip("It is not there any more (Delete)")
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        if let Some((part, key)) = view.chosen_piece() {
+                            view.take_piece_away((part, &key), cx);
+                        }
+                    }));
+                body = body.child(acts(away));
+            }
+            None => {
+                let what = "Taken away by hand. The script still gives it.";
+                let back = put_back("place-back".into(), key.clone(), cx);
+                body = body.child(note("place-gone", what, cx)).child(acts(back));
+            }
+        }
+        let dot = fade("place-dot-there", is_by_hand, HOVER, window, cx);
+        let as_script = (is_by_hand && !is_added).then(|| {
+            let button = Button::icon(
+                "place-as-script",
+                Icon::Lucide("undo-2"),
+                "As the script says",
+            );
+            let button = button.on_click(cx.listener(move |view, _, _, cx| {
+                view.leave_piece(&key, cx);
+            }));
+            div().flex_none().child(button).into_any_element()
+        });
+        Some(Drawn {
+            section: Section::Place,
+            note: None,
+            label: None,
+            dot,
+            beside: as_script,
+            focus: self.sections.title(Section::Place, cx),
+            body: body.into_any_element(),
+        })
+    }
+
+    /// Where a piece is to be, whatever moves meanwhile: a hand that holds it is followed.
+    fn stood_now(&self, placer: &Placer, key: &str) -> Option<Stood> {
+        let held = self.by_hand.held.as_ref().map(|held| &held.pieces);
+        stood(placer, held.or(self.by_hand.there.as_ref())?, key)
+    }
+
+    /// Where a piece comes from. One of a loop stays alone when it is moved.
+    fn said_of(&self, part: usize, is_added: bool) -> String {
+        let script = self.script_name();
+        let Some(shown) = self.shown.as_ref().filter(|_| !is_added) else {
+            return "Put down by hand.".to_owned();
+        };
+        let calls = shown.lines.of_part(part);
+        // The first script that ran is the one of the model.
+        let line = calls
+            .flat_map(|calls| calls.iter())
+            .find(|line| line.script == 0);
+        let Some(line) = line.copied() else {
+            return format!("Placed by {script}.");
+        };
+        let place = format!("{script}:{}", line.line);
+        match shown.parts.placed_by(line, &shown.lines) {
+            0 | 1 => format!("Placed by {place}."),
+            many => format!("One of {many} that {place} places. The others stay."),
+        }
+    }
+
+    fn place_field(
+        &self,
+        (axis, name): (Axis, &'static str),
+        key: &str,
+        stood: Stood,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (view, key) = (cx.weak_entity(), key.to_owned());
+        let is_turn = axis == Axis::Turn;
+        let (most, step, decimals) = match is_turn {
+            true => (180.0, 5.0, 1),
+            false => (FARTHEST, 0.01, 3),
+        };
+        let field = NumberField::new(axis.id(), name, axis.of(stood))
+            .min(-most)
+            .max(most)
+            .step(step)
+            .decimals(decimals)
+            .unit(if is_turn { "°" } else { "m" })
+            .on_change(move |change, _, cx| {
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| view.number_says(&key, axis, change, cx));
+            });
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(12.0))
+                    .text_color(palette(cx).mute)
+                    .child(name),
+            )
+            .child(div().flex_1().min_w_0().child(field))
+    }
+
+    /// A number of a piece is typed, or stepped through: all of that is one step of the history.
+    fn number_says(&mut self, key: &str, axis: Axis, to: NumberChange, cx: &mut Context<Self>) {
+        // The field may be of the piece before.
+        let piece = self.chosen_piece().filter(|(_, chosen)| chosen == key);
+        let stood = self
+            .placer()
+            .and_then(|placer| self.stood_now(&placer, key));
+        let (Some((part, _)), Some((mut at, _))) = (piece, stood) else {
+            return;
+        };
+        if !self.by_hand.is_on {
+            self.turn_place(cx);
+        }
+        self.stop_playing(cx);
+        self.stop_motion(cx);
+        let goes_on = self.by_hand.stepped == Some(axis);
+        self.by_hand.stepped = matches!(to, NumberChange::Changing(_)).then_some(axis);
+        let to = to.value();
+        let to = match axis {
+            Axis::Turn => (None, Some(turned(to))),
+            _ => {
+                at[axis as usize] = to;
+                (Some(to_millimetre(at)), None)
+            }
+        };
+        self.place_piece((part, key), to, goes_on, cx);
+    }
+
+    /// `Placed by hand`, for the whole model: how many pieces, and those that were taken away, which may have
+    /// no row any more.
+    pub(in crate::window::view) fn by_hand_section(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<Drawn> {
+        let there = self.by_hand.there.clone()?;
+        let has_some = !there.is_empty();
+        if !(self.can_place() && (self.by_hand.is_on || has_some)) {
+            return None;
+        }
+        let file = self.places_file().map(|file| name_of(&file));
+        let what = match (there.len(), file) {
+            (0, _) => "Nothing. Drag a piece, with Place on.".to_owned(),
+            (count, Some(file)) => format!("{}, in {file}.", pieces(count)),
+            (count, None) => format!("{}.", pieces(count)),
+        };
+        let gone = there
+            .iter()
+            .filter(|piece| piece.does == Does::TakesAway)
+            .take(MOST_LINES)
+            .enumerate();
+        let gone = gone.map(|(rank, piece)| {
+            let id = SharedString::from(format!("by-hand-back-{rank}"));
+            let words = format!("{} taken away", last_step(&piece.key));
+            div()
+                .flex()
+                .items_center()
+                .gap(space::SM)
+                .min_h(px(LINE))
+                .px(px(SIDE))
+                .text_size(px(12.0))
+                .child(div().flex_1().min_w_0().truncate().child(words))
+                .child(put_back(id, piece.key.clone(), cx))
+        });
+        let gone: Vec<Div> = gone.collect();
+        let body = div()
+            .flex()
+            .flex_col()
+            .pb(px(6.0))
+            .child(note("by-hand-note", what, cx))
+            .children(gone);
+        Some(Drawn {
+            section: Section::ByHand,
+            note: None,
+            label: None,
+            dot: 0.0,
+            beside: None,
+            focus: self.sections.title(Section::ByHand, cx),
+            body: body.into_any_element(),
+        })
+    }
+
+    /// At the foot of the panel, while the places are not saved: how many pieces are not, and what saves them
+    /// or gives them up. What there is to keep comes back after.
+    pub(in crate::window::view) fn places_foot(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let file = self.places_file();
+        let draft = file.as_ref().and_then(|file| self.draft_of(file));
+        let is_there = draft.is_some();
+        let is_disputed = draft.is_some_and(|draft| draft.is_disputed());
+        let text = draft.map(|draft| draft.text.clone());
+        let disk = file
+            .as_ref()
+            .and_then(|file| self.text_on_disk(file).cloned());
+        if let (Some(text), Some(disk)) = (text, disk) {
+            let both = (self.pieces_said(&text, 0), self.pieces_said(&disk, 1));
+            if let (Some(now), Some(before)) = both {
+                self.by_hand.unsaved = differing(&now, &before);
+            }
+        }
+        let there = fade("places-unsaved-there", is_there, HOVER, window, cx);
+        if there <= 0.0 {
+            return None;
+        }
+        let count = pieces(self.by_hand.unsaved);
+        let name = file.map(|file| name_of(&file)).unwrap_or_default();
+        let line = || div().whitespace_nowrap().overflow_hidden().text_ellipsis();
+        let said = div()
+            .id("places-unsaved")
+            .role(Role::Status)
+            .aria_label(SharedString::from(format!("{NOT_SAVED}, {count}")))
+            .flex_1()
+            .min_w_0()
+            .ml(px(4.0))
+            .flex()
+            .flex_col()
+            .ui_text()
+            .line_height(px(14.0))
+            .child(line().text_size(px(12.0)).child(NOT_SAVED))
+            .child(
+                line()
+                    .text_size(px(11.0))
+                    .text_color(palette(cx).mute)
+                    .child(count),
+            )
+            .test_support();
+        let give_up = Button::secondary("places-give-up", "Give up")
+            .tooltip("The places as they were saved. Ctrl Z takes it back")
+            .disabled(!is_there)
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.give_up_places(cx);
+                let said = Toast::notice("The places are those that were saved");
+                toast(said.detail("Ctrl Z takes it back."), cx);
+            }));
+        let what = match is_disputed {
+            true => "Choose first which places stay".to_owned(),
+            false => format!("Save {name} (Ctrl S)"),
+        };
+        let save = Button::primary("places-save", "Save")
+            .tooltip(what)
+            .disabled(!is_there || is_disputed)
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.save_places(cx);
+            }));
+        let foot = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .opacity(there)
+            .child(said)
+            .child(give_up)
+            .child(save);
+        Some(foot)
+    }
+
+    /// `Save`, for the places of the model that is shown. Whether some are not saved.
+    pub(in crate::window::view) fn save_places(&mut self, cx: &mut Context<Self>) -> bool {
+        self.let_piece_go(cx);
+        let Some(file) = self.places_file() else {
+            return false;
+        };
+        let Some(draft) = self.draft_of(&file) else {
+            return false;
+        };
+        // Which places stay is asked over the picture.
+        if !draft.is_disputed() {
+            cx.emit(Save(file));
+        }
+        true
+    }
+}
+
+fn acts(button: Button) -> Div {
+    div()
+        .flex()
+        .px(px(SIDE))
+        .pt(px(4.0))
+        .pb(px(4.0))
+        .child(button)
+}
+
+/// Gives a piece that was taken away back to its script.
+fn put_back(id: SharedString, key: String, cx: &mut Context<ModelView>) -> Button {
+    Button::secondary(id, "Put it back").on_click(cx.listener(move |view, _, _, cx| {
+        view.leave_piece(&key, cx);
+    }))
+}

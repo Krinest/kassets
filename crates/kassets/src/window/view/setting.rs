@@ -192,7 +192,7 @@ impl ModelView {
             kept,
             placed,
             detail: self.deciding.detail,
-            typed: self.typed(),
+            typed: self.typed_to_run(),
         }
     }
 

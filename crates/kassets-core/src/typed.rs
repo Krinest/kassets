@@ -41,6 +41,16 @@ impl Typed {
         texts.insert(script.to_owned(), text);
         Self(Arc::new(texts))
     }
+
+    /// The same, where this script is as the disk has it.
+    pub fn without(&self, script: &Path) -> Self {
+        if !self.0.contains_key(script) {
+            return self.clone();
+        }
+        let mut texts = BTreeMap::clone(&self.0);
+        texts.remove(script);
+        Self(Arc::new(texts))
+    }
 }
 
 impl FromIterator<(PathBuf, Arc<str>)> for Typed {
@@ -224,6 +234,8 @@ pub enum NotSaved {
     /// The text is larger than a script may be.
     TooLarge,
     Io(io::Error),
+    /// Something else has to be done first, which this says.
+    Refused(String),
 }
 
 impl fmt::Display for NotSaved {
@@ -235,6 +247,7 @@ impl fmt::Display for NotSaved {
             Self::File(error) => error.fmt(f),
             Self::TooLarge => write!(f, "the text is larger than the {MOST_BYTES} bytes allowed"),
             Self::Io(error) => write!(f, "it cannot be written: {}", refusal(error)),
+            Self::Refused(what) => f.write_str(what),
         }
     }
 }
@@ -345,12 +358,18 @@ fn make_folders(root: &Path, below: &Path, made: &mut Vec<PathBuf>) -> Result<()
 impl Saved {
     /// A script that was just written where there was nothing: to take it back takes its file away.
     pub fn of_new(folder: &Folder, script: &Path, text: &str) -> Self {
+        Self::of(folder, script, None, text)
+    }
+
+    /// A file that was just written with others, over what it held before. To take it back puts that there
+    /// again, or takes the file away when there was none.
+    pub fn of(folder: &Folder, file: &Path, before: Option<&str>, after: &str) -> Self {
         Self {
             folder: folder.clone(),
             step: Step {
-                path: script.to_owned(),
-                before: None,
-                after: Some(text.into()),
+                path: file.to_owned(),
+                before: before.map(Into::into),
+                after: Some(after.into()),
             },
             made: Vec::new(),
         }

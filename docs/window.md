@@ -888,6 +888,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | [Points and pivots](#points-and-pivots), or no longer | The bar | Shift P |
 | [What is chosen alone](#seen-alone), or the whole model again | The eye in a frame beside its name, or `Alone` under that of an occurrence | O |
 | [Smooth or sharp textures](#smooth-or-sharp) | The bar | I |
+| [`Place`](#placing-the-pieces-by-hand): move the pieces of an assembly, or no longer. In its tab | The bar | G |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 | [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
 
@@ -981,7 +982,8 @@ model that is shown, from a file or from a script, in the library and in a tab.
 - **What is chosen is in sections, one under the other**: for the whole model `Settings`,
   [`Animations`](#the-movements) when its script declares movements, `Look`, `Numbers` and `Made of`, the look
   folded at first; for a part, its `Look`, after the [`Settings`](#the-occurrences-of-an-assembly) it was made with
-  when it is an occurrence. They scroll together under the name of what is
+  when it is an occurrence, and [`Place`](#placing-the-pieces-by-hand) before them when it is placed by hand or in that mode.
+  They scroll together under the name of what is
   chosen. The title of each stays in sight: at the foot of the panel while what it holds is further down, at
   its top while that is scrolled through. A click on a title goes there, or folds it once it is there. Each
   stays folded or unfolded as the hand left it, until another model is shown. The list keeps about a third of
@@ -1241,6 +1243,56 @@ place](assemblies.md#other-settings-tried-on-one), under the hand, and all the r
   more. One that a setting of the assembly takes away waits in silence, as any part.
 - The small pictures of the library, of a model or of a variant, are of what is kept: they never have it. Those of the
   list over the picture do, as they are of what is seen now, and so does another model that it is compared with.
+
+### Placing the pieces by hand
+
+`Place`, in the bar of an assembly that is in its tab, is a mode: a hand then moves, turns and takes away its pieces.
+Without it, a drag that starts on a crate would move it when one wanted to turn around it. What the hand does is written
+in [the text of the places](assemblies.md#places-given-by-hand), `yard.placed.toml`, as [`ka place`](cli.md#place) writes
+it. The script is not touched, but for the line that asks for that text, the first time.
+
+| | Mouse | Keys |
+|---|---|---|
+| The mode, or no longer | `Place`, in the bar | G; Escape leaves it |
+| Move a piece | Drag it | ← → ↑ ↓, by 10 cm; with Alt, by 1 cm |
+| Raise it, lower it | `Y`, in the panel | Page Up, Page Down, by the same |
+| Turn it | The handle of the ring at its foot, by 5° | R, by 15°; Alt R, the other way |
+| Take it away | `Take away`, in the panel | Delete |
+| Give up what is held | | Escape: it is where it was |
+| Where its script puts it | The arrow beside `Place`, in the panel | |
+| Type where it is | `X`, `Y`, `Z` and `Turn`, in the panel | |
+| Turn the camera, move it | As always, beside the pieces | Shift and the arrows |
+
+- **What is dragged follows the pointer, and rests on what is under its middle and looks up**: the ground, a slab, the lid
+  of another crate. Nobody has to think of a height. Seen from under 10° over the ground, a piece moves across only.
+- **No script runs while a piece moves, nor when it lets go**: only places change, and they are those that the script will
+  give, to the last bit. What the script computed from the piece does not follow, and the panel says it: `Only the piece
+  moved: yard.kasset does not follow.` One thing asks for a run: a piece that the last run took away, and that comes back.
+- **A piece of a loop is moved alone**: `One of 12 that yard.kasset:26 places. The others stay.`
+- **An arrow goes along the axis of the model that is the nearest to its way in the picture.** With nothing chosen, the
+  arrows turn the camera.
+- **The places are a text that is not saved**, [as what is typed in a script](#writing-it): a dot on the tab, `Save` and
+  `Give up` at the foot of the panel, the question when the tab is closed, and the text there again after a crash. As
+  long as they are not saved, Ctrl S is for them, and what can be [kept](#keeping-it-as-a-variant) comes after. `Script`
+  has the text in a tab of its own, where it is only read.
+- **`Save` writes both files or none.** When it is not sure where the script is to ask for its places, it says the line to
+  write. A script that has a text not saved, and needs that line, is to be saved first.
+- **When another tool wrote the places meanwhile**, `yard.placed.toml changed on the disk` is over the picture, with
+  `Take it`, which Ctrl Z takes back, and `Keep mine`.
+- **One gesture is one step of [the history](#taking-it-back)**, beside a tint or a setting: a drag, a key however long it
+  is held, a number that is stepped through, `Give up`. The steps that lead to a text that another tool replaced are
+  forgotten.
+- A piece that was taken away is grey in the list until the script runs again. `Placed by hand`, in the panel of the whole
+  model, then has it, with `Put it back`.
+- A [movement](#the-movements) was noted with the pieces where the last run had them: they go back there while it is played.
+
+What does not move says why, where the hand is:
+
+| Said | When |
+|---|---|
+| `slab is drawn by yard.kasset, not placed: its lines say where` | `ka.part` made it. The camera turns all the same |
+| `door is in shed.kasset: open it to move it there` | A part inside a piece, for a key. A drag on it takes the whole piece |
+| `yard.kasset does not run: its pieces can be moved once it does` | The last model is shown, over an error |
 
 ### Beside the list
 

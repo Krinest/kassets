@@ -167,7 +167,7 @@ impl ModelView {
     }
 
     /// The pieces that are seen: those of what is alone, with all it holds. A zone has its object.
-    fn alone_pieces(&self) -> HashSet<PieceKey> {
+    pub(super) fn alone_pieces(&self) -> HashSet<PieceKey> {
         let Some(alone) = &self.lonely.alone else {
             return HashSet::new();
         };

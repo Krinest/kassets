@@ -1551,6 +1551,28 @@ impl Trials {
         self.gesture.as_ref().is_some_and(|it| it.is_tried)
     }
 
+    /// Notes a gesture on the text of the places given by hand: one step among those of the changes, or
+    /// more of the last one when it `goes_on`. The text is a draft, as that of a script.
+    pub fn place(&mut self, was: &Arc<str>, is: &Arc<str>, goes_on: bool) {
+        self.finish();
+        if let Some((trial, _)) = self.trial() {
+            trial.place(was, is, goes_on);
+        }
+    }
+
+    /// The text that the next step this way gives to the places, once what is under way is ended.
+    pub fn text_after(&self, way: Way) -> Option<Arc<str>> {
+        let trial = self.by_worn.get(&self.worn()?)?;
+        trial.text_after(way == Way::Undo).cloned()
+    }
+
+    /// The text of the places is this one, whatever made it so.
+    pub fn follow_text(&mut self, now: &Arc<str>) {
+        if let Some(trial) = self.worn().and_then(|worn| self.by_worn.get_mut(&worn)) {
+            trial.follow_text(now);
+        }
+    }
+
     /// Takes the last step back, or does it again. A gesture that is under way is ended first: it
     /// is then the last one. The pieces that do not look the same, or none when there was no step.
     pub fn travel(&mut self, way: Way) -> Option<Vec<PieceKey>> {

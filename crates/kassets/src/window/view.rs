@@ -1,6 +1,7 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
 mod alone;
+mod by_hand;
 mod changing;
 mod choosing;
 mod eyes;
@@ -68,6 +69,7 @@ use super::trials::Trials;
 use super::variants::Of;
 use crate::output::message_line;
 use alone::Lonely;
+use by_hand::{ByHand, Ring};
 use changing::Changing;
 use choosing::Choosing;
 use eyes::Eyeing;
@@ -211,6 +213,8 @@ pub struct ModelView {
     deciding: Deciding,
     playing: Playing,
     motions: Motions,
+    /// The pieces that a hand places, and the text that says where.
+    by_hand: ByHand,
     scripting: Scripting,
     changing: Changing,
     stacking: Stacking,
@@ -335,6 +339,7 @@ impl ModelView {
             deciding: Deciding::new(cx),
             playing: Playing::default(),
             motions: Motions::default(),
+            by_hand: ByHand::new(cx),
             scripting: Scripting::default(),
             changing: Changing::new(cx),
             stacking: Stacking::new(cx),
@@ -637,6 +642,7 @@ impl ModelView {
         self.pose.forget_alone();
         self.parts = Parts::default();
         self.stacking.leave();
+        self.by_hand.leave();
         self.giving.leave();
         self.keeping = Keeping::default();
         self.sizing.leave();
@@ -807,6 +813,7 @@ impl ModelView {
                 self.sections.let_go();
                 self.stop_playing(cx);
                 self.leave_motions(cx);
+                self.by_hand.leave();
                 self.giving.leave();
                 self.keeping = Keeping::default();
             }
@@ -965,6 +972,7 @@ impl ModelView {
         self.fields.contains_focused(window, cx)
             || self.panel.is_typed(window, cx)
             || self.deciding.is_typed(window, cx)
+            || self.by_hand.is_typed(window, cx)
             || self.scripting.has_keys(window, cx)
             || self.changing.is_typed(window, cx)
             || self.texturing.is_typed(window, cx)
@@ -1012,6 +1020,9 @@ impl ModelView {
         if !self.is_typed(window, cx) && self.paste_reference(&event.keystroke, cx) {
             return cx.stop_propagation();
         }
+        if !self.is_typed(window, cx) && self.place_key(event, cx) {
+            return cx.stop_propagation();
+        }
         if self.panel_key(&event.keystroke, window, cx) {
             return cx.stop_propagation();
         }
@@ -1049,6 +1060,10 @@ impl ModelView {
         if is_brush && self.press_brush(event.position, held.alt, cx) {
             return cx.notify();
         }
+        // Beside the pieces, it is for the camera.
+        if is_brush && self.press_piece(event.position, cx) {
+            return cx.notify();
+        }
         if !self.press_reference(event.button, event.position) {
             self.hand.press(event, &mut self.pose, moment(cx));
         }
@@ -1057,7 +1072,7 @@ impl ModelView {
 
     fn follow(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         let is_held = event.pressed_button == Some(MouseButton::Left);
-        if self.drag_brush(event.position, is_held, cx) {
+        if self.drag_brush(event.position, is_held, cx) || self.follow_piece(event, cx) {
             return cx.notify();
         }
         if !self.drag_reference(event, cx) {
@@ -1067,7 +1082,7 @@ impl ModelView {
     }
 
     fn release(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
-        if self.lift_brush() || self.drop_reference() {
+        if self.lift_brush() || self.let_piece_go(cx) || self.drop_reference() {
             return cx.notify();
         }
         if let Some(click) = self.hand.release(event) {
@@ -1140,7 +1155,7 @@ impl ModelView {
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Vec<Overlay>, Option<Marks>) {
+    ) -> (Vec<Overlay>, Option<Marks>, Option<Ring>) {
         // What the panel holds was laid out by the height the picture had.
         let is_as_high = bounds.size.height == self.hand.picture.size.height;
         if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
@@ -1204,7 +1219,8 @@ impl ModelView {
             [own].into_iter().chain(guest).collect()
         });
         let marks = self.lay_marks(bounds, window, cx);
-        (overlay.unwrap_or_default(), marks)
+        let ring = self.lay_ring(bounds, window);
+        (overlay.unwrap_or_default(), marks, ring)
     }
 
     /// Shows the picture, drawn first if it is not the one that is there.
@@ -1221,7 +1237,7 @@ impl ModelView {
         let seen = self.pose.seen(self.now);
         let part = self.guest_part(cut, seen.1);
         let growth = self.growth(self.now);
-        let is_moved = self.is_setting_moved() || self.is_motion_played();
+        let is_moved = self.is_setting_moved() || self.is_motion_played() || self.is_piece_moved();
         self.pose_card();
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;
@@ -1372,12 +1388,16 @@ impl Render for ModelView {
         self.settle_reference(window, cx);
         self.settle_playing(cx);
         self.settle_motions(cx);
+        self.settle_by_hand(window, cx);
         let now = moment(cx).now;
         if self.pose.is_moving(now) || self.guesting.is_moving(now) {
             window.request_animation_frame();
         }
         let is_painting = self.choosing.is_painting();
-        let is_held = self.hand.is_holding() || self.is_dragging_reference() || is_painting;
+        let is_held = self.hand.is_holding()
+            || self.is_dragging_reference()
+            || self.is_piece_held()
+            || is_painting;
         self.trials.settle();
         self.settle_zones(cx);
         self.settle_gaps(cx);
@@ -1406,6 +1426,8 @@ impl Render for ModelView {
         let unmet = self.unmet(cx);
         let strange = self.strange_card(window, cx);
         let moved = self.moved_card(window, cx);
+        let disputed = self.disputed_card(window, cx);
+        let told_over = self.told_over(window, cx);
         let (panel, covered) = self.panel(window, cx);
         let before = self.before_button(window, cx);
         let reference_over = self.reference_over(window, cx);
@@ -1415,6 +1437,7 @@ impl Render for ModelView {
         let compare = self.compare_button(cx);
         let extras = Extras {
             eyes: self.eyes_in_bar(),
+            place: self.place_button(cx),
             keep: self.eye_keep(window, cx),
             asked: self.eye_name(cx),
             before,
@@ -1438,7 +1461,8 @@ impl Render for ModelView {
         };
         let picture = canvas(prepare, {
             let view = view.clone();
-            move |bounds, (overlays, marks): (Vec<Overlay>, Option<Marks>), window, cx| {
+            move |bounds, laid: (Vec<Overlay>, Option<Marks>, Option<Ring>), window, cx| {
+                let (overlays, marks, ring) = laid;
                 view.update(cx, |this, cx| {
                     this.paint(bounds, window, cx);
                     this.wait_for_layers(window, cx);
@@ -1453,6 +1477,9 @@ impl Render for ModelView {
                 }
                 if let Some(marks) = marks {
                     marks.paint(bounds, window, cx);
+                }
+                if let Some(ring) = ring {
+                    ring.paint(bounds, window);
                 }
                 end_gestures(view.clone(), window);
                 if is_held {
@@ -1498,7 +1525,7 @@ impl Render for ModelView {
             div().absolute().inset_0().opacity(gone).child(gone_card)
         });
         let is_said = moved.is_some() || not_there.is_some() || unmet.is_some() || wrong.is_some();
-        let is_said = is_said || strange.is_some();
+        let is_said = is_said || strange.is_some() || disputed.is_some();
         let notices = is_said.then(|| {
             // No wider than what the panel leaves.
             let cards = div()
@@ -1507,6 +1534,7 @@ impl Render for ModelView {
                 .flex_col()
                 .gap(space::SM)
                 .children(moved)
+                .children(disputed)
                 .children(wrong)
                 .children(not_there)
                 .children(unmet)
@@ -1538,6 +1566,7 @@ impl Render for ModelView {
                 view.look_again(cx);
                 view.hover_zone(event.position, cx);
                 view.hover_mark(event.position, cx);
+                view.hover_piece(event.position, cx);
             }))
             .on_drag_move(
                 cx.listener(|view, event: &DragMoveEvent<ExternalPaths>, _, cx| {
@@ -1554,6 +1583,7 @@ impl Render for ModelView {
                 (true, _) if self.giving.is_taking() || self.choosing.is_open() => {
                     picture.bg(rgb(STUDIO)).cursor_crosshair()
                 }
+                (true, _) if self.is_over_piece() => picture.bg(rgb(STUDIO)).cursor_move(),
                 (true, _) => picture.bg(rgb(STUDIO)).cursor_grab(),
             })
             .child(
@@ -1566,6 +1596,7 @@ impl Render for ModelView {
             .children(reference_over)
             .children(guest_over)
             .children(zone_over)
+            .children(told_over)
             .child(
                 div()
                     .absolute()

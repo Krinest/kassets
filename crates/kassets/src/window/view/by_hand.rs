@@ -1,0 +1,640 @@
+//! The mode `Place` of the picture: a hand moves, turns and takes away the pieces of an assembly. What it
+//! does is the text of the places given by hand, which is not saved until it is asked: a draft, as that
+//! of a script. The script does not run for it: only places change on the card, and each gesture is a
+//! step of the history of the model. See `docs/window.md`.
+
+mod hand;
+mod over;
+mod side;
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+use gpui_design_system::motion::{Motion, PANEL};
+use gpui_kit::{AppContext, Context, FocusHandle, SharedString, Task, Window};
+use kassets_core::by_hand::sliding::Trees;
+use kassets_core::by_hand::standing::{NotPut, Placer, Puts};
+use kassets_core::by_hand::{Does, ENDING, MOST_BYTES, Moved, Piece, is_by_hand, read};
+use kassets_core::folder::FolderError;
+use kassets_core::typed::{Typed, shown as as_shown};
+use kassets_core::{Folder, project};
+
+use super::{ModelView, moment};
+use crate::output::shown;
+use crate::window::tabs::LIBRARY;
+use crate::window::variants::Of;
+use hand::Held;
+pub use over::Ring;
+use over::{Grip, Told};
+
+pub struct ByHand {
+    is_on: bool,
+    /// What the disk has of the places may not be what is known of it.
+    pub is_due: bool,
+    reading: Option<Task<()>>,
+    /// What was read, until the window takes it.
+    arrived: Option<Arrived>,
+    /// The file that the places of a model would be in, when its script asks for none.
+    own: Option<(SharedString, PathBuf)>,
+    /// The pieces that the last texts say: that of the places, and that of the disk.
+    said: [Option<(Arc<str>, Arc<[Piece]>)>; 2],
+    /// What puts places on the reading that is shown, by its number, and the trees of its shapes, which
+    /// are made away from the window.
+    placer: Option<(u64, Arc<Placer>)>,
+    trees: Option<(u64, Arc<Trees>)>,
+    growing: Option<(u64, Task<()>)>,
+    /// The places were saved while this reading was shown: its script asks for them, though it did not yet.
+    pub saved_on: Option<u64>,
+    /// The text that the script has to run with: only a run knows what it asks for.
+    asks: Option<Arc<str>>,
+    /// The text that the steps of the history lead to, and what wore them.
+    followed: Option<(Option<Of>, Arc<str>)>,
+    /// The pieces as they are to be, and on their way there.
+    there: Option<Arc<[Piece]>>,
+    glide: Option<Glide>,
+    held: Option<Held>,
+    put: Option<Put>,
+    /// The number of the panel that a hand steps through: all of it is one gesture.
+    stepped: Option<side::Axis>,
+    /// How many pieces are not saved, said while it goes away.
+    unsaved: usize,
+    /// The pointer is on a piece.
+    is_over: bool,
+    grip: Grip,
+    told: Told,
+    /// Around the numbers of the panel.
+    focus: FocusHandle,
+}
+
+struct Arrived {
+    model: SharedString,
+    file: PathBuf,
+    text: Result<Arc<str>, SharedString>,
+}
+
+/// What some pieces change in a model, found once.
+struct Put {
+    read: u64,
+    pieces: Arc<[Piece]>,
+    puts: Arc<Puts>,
+}
+
+/// Where a piece is, and how it is turned, as a text says it.
+type Stood = ([f64; 3], f64);
+
+/// Pieces on their way to where a text puts them.
+struct Glide {
+    legs: Vec<(String, Stood, Stood)>,
+    share: Motion,
+    /// Those of the last image: several ask for them.
+    last: Option<(Instant, Arc<[Piece]>)>,
+}
+
+impl ByHand {
+    pub fn new(cx: &mut Context<ModelView>) -> Self {
+        Self::around(cx.focus_handle())
+    }
+
+    /// Another model is there, or none.
+    pub fn leave(&mut self) {
+        *self = Self::around(self.focus.clone());
+    }
+
+    fn around(focus: FocusHandle) -> Self {
+        Self {
+            is_on: false,
+            is_due: true,
+            reading: None,
+            arrived: None,
+            own: None,
+            said: [None, None],
+            placer: None,
+            trees: None,
+            growing: None,
+            saved_on: None,
+            asks: None,
+            followed: None,
+            there: None,
+            glide: None,
+            held: None,
+            put: None,
+            stepped: None,
+            unsaved: 0,
+            is_over: false,
+            grip: Grip::default(),
+            told: Told::default(),
+            focus,
+        }
+    }
+}
+
+/// The text of the places as the disk has it. None when there is no such file. For the background.
+pub(super) fn on_disk(project: &Folder, file: &Path) -> Result<Option<Arc<str>>, String> {
+    let bytes = match project.read(file, MOST_BYTES) {
+        Ok(bytes) => bytes,
+        Err(FolderError::NotFound) => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    let text = String::from_utf8(bytes).map_err(|_| "it is not UTF-8".to_owned())?;
+    Ok(Some(text.into()))
+}
+
+/// The file of the places of a script that asks for none: beside it, under its name, there or not.
+fn own_file(project: &Folder, script: &Path) -> Result<PathBuf, String> {
+    let script = project.locate(script).map_err(|why| why.to_string())?;
+    let own = script.with_extension(&ENDING[1..]);
+    match project.locate(&own) {
+        Ok(real) => Ok(real),
+        Err(FolderError::NotFound) if !own.is_symlink() => Ok(own),
+        Err(why) => Err(why.to_string()),
+    }
+}
+
+fn name_of(file: &Path) -> String {
+    shown(&file.file_name().unwrap_or_default().to_string_lossy())
+}
+
+/// What a text does to a piece. None when it says nothing of it.
+fn does<'a>(pieces: &'a [Piece], key: &str) -> Option<&'a Does> {
+    pieces.iter().find(|it| it.key == key).map(|it| &it.does)
+}
+
+/// The same pieces, but for this one, which is there.
+fn with_piece(mut pieces: Vec<Piece>, key: &str, (at, turn): Stood) -> Vec<Piece> {
+    let own = pieces.iter_mut().find(|it| it.key == key);
+    match own {
+        Some(Piece {
+            does: Does::Adds(added),
+            ..
+        }) => (added.at, added.turn) = (Some(at), turn),
+        own => {
+            let does = Does::Moves(Moved {
+                at: Some(at),
+                turn,
+                was: None,
+            });
+            match own {
+                Some(own) => own.does = does,
+                None => pieces.push(Piece {
+                    line: 0,
+                    key: key.to_owned(),
+                    does,
+                }),
+            }
+        }
+    }
+    pieces
+}
+
+/// Where a piece is with these places. None when it is not there.
+fn stood(placer: &Placer, pieces: &[Piece], key: &str) -> Option<Stood> {
+    let does = does(pieces, key);
+    let turn = match does {
+        Some(Does::TakesAway) => return None,
+        Some(Does::Moves(moved)) => moved.turn,
+        Some(Does::Adds(added)) => added.turn,
+        None => 0.0,
+    };
+    let (part, at) = placer.at(key, pieces)?;
+    let is_added = placer.before(part)?.is_added;
+    (does.is_some() || !is_added).then_some((at, turn))
+}
+
+/// A turn from -180 to 180 degrees, to a tenth, as it is written.
+fn turned(degrees: f64) -> f64 {
+    let around = degrees - 360.0 * ((degrees + 180.0) / 360.0).floor();
+    let around = if around == -180.0 { 180.0 } else { around };
+    // Without the sign of a zero.
+    (around * 10.0).round() / 10.0 + 0.0
+}
+
+impl Glide {
+    fn at(&mut self, to: &Arc<[Piece]>, now: Instant) -> Arc<[Piece]> {
+        if let Some((_, last)) = self.last.as_ref().filter(|(at, _)| *at == now) {
+            return last.clone();
+        }
+        let share = f64::from(self.share.value(now));
+        let mut pieces = to.to_vec();
+        for (key, from, to) in &self.legs {
+            let mut at = from.0;
+            for (at, to) in at.iter_mut().zip(to.0) {
+                *at += (to - *at) * share;
+            }
+            // By the shorter way around.
+            let turn = from.1 + turned(to.1 - from.1) * share;
+            pieces = with_piece(pieces, key, (at, turn));
+        }
+        let pieces: Arc<[Piece]> = pieces.into();
+        self.last = Some((now, pieces.clone()));
+        pieces
+    }
+}
+
+impl ModelView {
+    /// Whether the pieces of the model that is shown can be placed: those of a script, in its own tab, with
+    /// nothing beside it.
+    fn can_place(&self) -> bool {
+        let read = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let is_script = read.is_some_and(|read| !read.script.stands.parts.is_empty());
+        is_script && self.tab != LIBRARY && self.next.is_none() && !self.guesting.is_on()
+    }
+
+    /// Whether what is done on the picture is for the pieces.
+    pub(super) fn is_placing(&self) -> bool {
+        self.by_hand.is_on && self.can_place() && !self.choosing.is_open()
+    }
+
+    /// In the mode, or no longer. What was moved stays, not saved.
+    pub(super) fn turn_place(&mut self, cx: &mut Context<Self>) {
+        self.give_piece_back(cx);
+        self.by_hand.is_on = !self.by_hand.is_on && self.can_place();
+        self.by_hand.told.hush();
+        if self.by_hand.is_on {
+            self.choosing.leave();
+            self.by_hand.is_due = true;
+        }
+        cx.notify();
+    }
+
+    /// The file of the places of the model that is shown, there or not. None while it is not known.
+    pub(super) fn places_file(&self) -> Option<PathBuf> {
+        let shown = self.shown.as_ref()?;
+        let script = &shown.read.as_ref()?.script;
+        if let Some(asked) = &script.by_hand {
+            return Some(asked.path.clone());
+        }
+        let own = self.by_hand.own.as_ref();
+        let own = own.filter(|(model, _)| *model == shown.file);
+        own.map(|(_, file)| file.clone())
+    }
+
+    /// The text of the places that the pieces are to follow: one that is not saved, or that of the disk when
+    /// the script asks for it. None when neither is known.
+    fn places_text(&self) -> Option<Arc<str>> {
+        let file = self.places_file()?;
+        let shown = self.shown.as_ref()?;
+        let is_asked = shown.read.as_ref()?.script.by_hand.is_some()
+            || self.by_hand.saved_on == Some(shown.read_id());
+        let is_followed = is_asked || self.draft_of(&file).is_some();
+        self.text_of(&file).filter(|_| is_followed).cloned()
+    }
+
+    /// The pieces that a text says. `slot` is where they are kept, for them to be read once.
+    fn pieces_said(&mut self, text: &Arc<str>, slot: usize) -> Option<Arc<[Piece]>> {
+        let known = self.by_hand.said[slot].as_ref();
+        if let Some((_, pieces)) = known.filter(|(of, _)| Arc::ptr_eq(of, text) || of == text) {
+            return Some(pieces.clone());
+        }
+        // One that is not understood is an error of the script, which is said there.
+        let pieces: Arc<[Piece]> = read(&as_shown(text)).ok()?.pieces.into();
+        self.by_hand.said[slot] = Some((text.clone(), pieces.clone()));
+        Some(pieces)
+    }
+
+    /// The texts to run the script of the model that is shown with. That of the places is the one that it was
+    /// made with, whatever a hand did since, until something is asked that only a run can do.
+    pub(super) fn typed_to_run(&self) -> Typed {
+        let typed = self.typed();
+        let Some(file) = self.places_file().filter(|file| typed.get(file).is_some()) else {
+            return typed;
+        };
+        let ran = || {
+            let with = &self.shown.as_ref()?.settings.with;
+            with.typed.get(&file).cloned()
+        };
+        match self.by_hand.asks.clone().or_else(ran) {
+            Some(text) => typed.with(&file, text),
+            None => typed.without(&file),
+        }
+    }
+
+    /// What puts places on the model that is shown.
+    fn placer(&mut self) -> Option<Arc<Placer>> {
+        let shown = self.shown.as_ref()?;
+        let (id, read) = (shown.read_id(), shown.read.as_ref()?);
+        let known = self.by_hand.placer.as_ref();
+        if let Some((_, placer)) = known.filter(|(of, _)| *of == id) {
+            return Some(placer.clone());
+        }
+        let placer = Arc::new(Placer::new(&read.model, read.script.stands.clone()));
+        self.by_hand.placer = Some((id, placer.clone()));
+        Some(placer)
+    }
+
+    /// Where the pieces are for an image: under the hand, on their way, or where they are to be.
+    fn pieces_at(&mut self, now: Instant) -> Option<Arc<[Piece]>> {
+        if let Some(held) = &self.by_hand.held {
+            return Some(held.pieces.clone());
+        }
+        let there = self.by_hand.there.clone()?;
+        Some(match &mut self.by_hand.glide {
+            Some(glide) => glide.at(&there, now),
+            None => there,
+        })
+    }
+
+    /// Whether pieces move now: the light is that of a hand meanwhile.
+    pub(super) fn is_piece_moved(&self) -> bool {
+        self.by_hand.held.as_ref().is_some_and(|held| held.is_far) || self.by_hand.glide.is_some()
+    }
+
+    pub(super) fn is_piece_held(&self) -> bool {
+        self.by_hand.held.is_some()
+    }
+
+    /// What is elsewhere than the script put it for this image. None when nothing is.
+    pub(super) fn placed_now(&mut self) -> Option<Arc<Puts>> {
+        let now = self.now;
+        let id = self.shown.as_ref()?.read_id();
+        let pieces = self.pieces_at(now)?;
+        let known = self.by_hand.put.as_ref().filter(|put| put.read == id);
+        let is_known = known.is_some_and(|put| Arc::ptr_eq(&put.pieces, &pieces));
+        if !is_known {
+            let before = known.map(|put| put.puts.clone());
+            let ran = &self.shown.as_ref()?.read.as_ref()?.script.stands.pieces;
+            let puts = match *ran == pieces {
+                true => Arc::default(),
+                false => match self.placer()?.put(&pieces) {
+                    Ok(puts) => Arc::new(puts),
+                    // It stays as it is until the script has run, or for good where it cannot go.
+                    Err(_) => before.unwrap_or_default(),
+                },
+            };
+            self.by_hand.put = Some(Put {
+                read: id,
+                pieces,
+                puts,
+            });
+        }
+        let puts = &self.by_hand.put.as_ref()?.puts;
+        (**puts != Puts::default()).then(|| puts.clone())
+    }
+
+    /// The rows of the pieces that a hand took away, and that the model still has.
+    pub(super) fn rows_away(&self) -> BTreeSet<usize> {
+        let puts = self.by_hand.put.as_ref().map(|put| &put.puts);
+        let gone = puts.map_or(&[][..], |puts| puts.gone.as_slice());
+        if gone.is_empty() {
+            return BTreeSet::new();
+        }
+        let tree = self.parts.tree();
+        let rows = self.parts.rows().into_iter();
+        let is_gone = |row: &usize| {
+            let object = tree.object_of(*row).filter(|_| *row > 0);
+            object.is_some_and(|object| gone.binary_search(&object).is_ok())
+        };
+        rows.filter(is_gone).collect()
+    }
+
+    /// Before each image: the text of the places is read when it may be another one, and the pieces go where
+    /// it says.
+    pub(super) fn settle_by_hand(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.take_places(window, cx);
+        if self.by_hand.is_on && !self.can_place() {
+            self.give_piece_back(cx);
+            self.by_hand.is_on = false;
+        }
+        self.read_places(cx);
+        self.grow_trees(cx);
+        let file = self.places_file();
+        if file.is_none_or(|file| self.draft_of(&file).is_none()) {
+            // The script runs with what the disk has.
+            self.by_hand.asks = None;
+        }
+        let text = self.places_text();
+        self.follow_history(text.as_ref());
+        let Some(shown) = &self.shown else { return };
+        let Some(read) = &shown.read else { return };
+        let (id, ran) = (shown.read_id(), read.script.stands.pieces.clone());
+        let said = text.as_ref().and_then(|text| self.pieces_said(text, 0));
+        let to = said.unwrap_or(ran);
+        if self.by_hand.held.is_none() {
+            let is_new = self.by_hand.there.as_ref() != Some(&to);
+            if is_new {
+                self.glide_to(to.clone(), cx);
+            }
+            let is_judged = |put: &Put| put.read == id && put.pieces == to;
+            if is_new || !self.by_hand.put.as_ref().is_some_and(is_judged) {
+                self.judge_places(text.as_ref(), &to, cx);
+            }
+        }
+        let now = moment(cx).now;
+        if let Some(glide) = &self.by_hand.glide {
+            if !glide.share.is_running(now) {
+                self.by_hand.glide = None;
+            }
+            // The last image has the exact light.
+            window.request_animation_frame();
+        }
+        self.settle_grip(window, cx);
+    }
+
+    /// Asks for a run when a text says more than places. Only that of a hand: when a file changed, the script
+    /// runs already.
+    fn judge_places(
+        &mut self,
+        text: Option<&Arc<str>>,
+        pieces: &Arc<[Piece]>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(text) = text.filter(|text| self.by_hand.asks.as_ref() != Some(text)) else {
+            return;
+        };
+        let is_draft = self
+            .places_file()
+            .is_some_and(|file| self.draft_of(&file).is_some());
+        let ran = self.shown.as_ref().and_then(|shown| shown.read.as_ref());
+        let is_same = ran.is_none_or(|read| read.script.stands.pieces == *pieces);
+        if !is_draft || is_same {
+            return;
+        }
+        let put = self.placer().map(|placer| placer.put(pieces));
+        if matches!(put, Some(Err(NotPut::Runs))) {
+            self.by_hand.asks = Some(text.clone());
+            // Whoever runs the scripts looks at what they are to run with.
+            cx.notify();
+        }
+    }
+
+    /// The steps of the history lead to the text that is there, or are forgotten: another tool may have
+    /// written it, or a step of another variant.
+    fn follow_history(&mut self, text: Option<&Arc<str>>) {
+        let Some(text) = text else { return };
+        let worn = self.trials.worn();
+        let known = self.by_hand.followed.as_ref();
+        if known.is_some_and(|(of, known)| *of == worn && known == text) {
+            return;
+        }
+        self.trials.follow_text(text);
+        self.by_hand.followed = Some((worn, text.clone()));
+    }
+
+    /// The pieces that are not where they are to be go there.
+    fn glide_to(&mut self, to: Arc<[Piece]>, cx: &mut Context<Self>) {
+        let at = moment(cx);
+        let from = self.pieces_at(at.now);
+        self.by_hand.glide = None;
+        self.by_hand.there = Some(to.clone());
+        // A model that is only looked at has no use for what places its pieces.
+        let Some(from) = from else { return };
+        let Some(placer) = self.placer() else {
+            return;
+        };
+        let keys = from.iter().chain(to.iter()).map(|piece| &*piece.key);
+        let keys: BTreeSet<&str> = keys.collect();
+        let legs = keys.into_iter().filter_map(|key| {
+            let from = stood(&placer, &from, key)?;
+            let to = stood(&placer, &to, key)?;
+            (from != to).then(|| (key.to_owned(), from, to))
+        });
+        let legs: Vec<_> = legs.collect();
+        let mut share = Motion::settled(0.0);
+        share.animate(1.0, PANEL, at.now, at.is_calm);
+        if !legs.is_empty() && share.is_running(at.now) {
+            self.by_hand.glide = Some(Glide {
+                legs,
+                share,
+                last: None,
+            });
+        }
+    }
+
+    /// Reads the places from the disk, away from the window, when they are of use and may be others.
+    fn read_places(&mut self, cx: &mut Context<Self>) {
+        if !self.by_hand.is_due || self.by_hand.reading.is_some() {
+            return;
+        }
+        let (Some(shown), Some(folder)) = (&self.shown, self.folder.clone()) else {
+            return;
+        };
+        let Some(script) = shown.read.as_ref().map(|read| &read.script) else {
+            return;
+        };
+        if script.stands.parts.is_empty() {
+            return;
+        }
+        let model = shown.file.clone();
+        let path = folder.root().join(&*model);
+        let has_text = self
+            .places_file()
+            .is_some_and(|file| self.text_of(&file).is_some());
+        let has_draft = self
+            .drafts_of(&path)
+            .iter()
+            .any(|(file, _)| is_by_hand(file));
+        if !(self.by_hand.is_on || script.by_hand.is_some() || has_draft || has_text) {
+            return;
+        }
+        self.by_hand.is_due = false;
+        let asked = script.by_hand.as_ref().map(|asked| asked.path.clone());
+        let reading = cx.background_spawn(async move {
+            // The project may be above the folder that is opened, as for a run.
+            let project = Folder::open(project::root_of(&folder)).map_err(|why| why.to_string())?;
+            let file = match asked {
+                Some(file) => file,
+                None => own_file(&project, &path)?,
+            };
+            // The first gesture makes the file: until then, it is an empty one.
+            let text = on_disk(&project, &file).map(Option::unwrap_or_default);
+            Ok::<_, String>((file, text))
+        });
+        self.by_hand.reading = Some(cx.spawn(async move |view, cx| {
+            let read = reading.await;
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| {
+                view.by_hand.reading = None;
+                match read {
+                    Ok((file, text)) => {
+                        view.by_hand.arrived = Some(Arrived {
+                            model,
+                            file,
+                            text: text.map_err(SharedString::from),
+                        });
+                    }
+                    Err(why) if view.by_hand.is_on => view.say_by_hand(why, None, cx),
+                    Err(_) => {}
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    fn take_places(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Arrived { model, file, text }) = self.by_hand.arrived.take() else {
+            return;
+        };
+        // Another one may be shown since.
+        if self.shown.as_ref().is_some_and(|shown| shown.file == model) {
+            self.by_hand.own = Some((model, file.clone()));
+            self.take_text(file, text, window, cx);
+        }
+    }
+
+    /// The trees are made once for a reading, while the mode is on. A hand on a setting makes many models:
+    /// only the last one has its trees.
+    fn grow_trees(&mut self, cx: &mut Context<Self>) {
+        if !self.is_placing() || self.is_setting_moved() {
+            return;
+        }
+        let Some(shown) = &self.shown else { return };
+        let (id, Some(read)) = (shown.read_id(), &shown.read) else {
+            return;
+        };
+        let is_it = |of: u64| of == id;
+        let is_there = self
+            .by_hand
+            .trees
+            .as_ref()
+            .is_some_and(|(of, _)| is_it(*of));
+        let is_coming = self
+            .by_hand
+            .growing
+            .as_ref()
+            .is_some_and(|(of, _)| is_it(*of));
+        if is_there || is_coming {
+            return;
+        }
+        let model = read.model.clone();
+        let grown = cx.background_spawn(async move { Arc::new(Trees::new(model)) });
+        let task = cx.spawn(async move |view, cx| {
+            let trees = grown.await;
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| {
+                view.by_hand.growing = None;
+                view.by_hand.trees = Some((id, trees));
+                cx.notify();
+            });
+        });
+        self.by_hand.growing = Some((id, task));
+    }
+
+    /// Whether a hand can take a piece: the mode is on, and all that it needs is there.
+    #[cfg(test)]
+    pub fn is_ready_to_place(&self) -> bool {
+        let file = self.places_file();
+        let has_text = file.is_some_and(|file| self.text_of(&file).is_some());
+        self.is_placing() && self.trees().is_some() && has_text
+    }
+
+    /// The trees of the model that is shown, once they are made.
+    fn trees(&self) -> Option<Arc<Trees>> {
+        let id = self.shown.as_ref()?.read_id();
+        let trees = self.by_hand.trees.as_ref().filter(|(of, _)| *of == id);
+        trees.map(|(_, trees)| trees.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_is_written_the_shorter_way_around() {
+        let all = [0.0, 15.0, 180.0, -180.0, 195.0, -195.0, 360.0, 12.34, -0.0];
+        let expected = [0.0, 15.0, 180.0, 180.0, -165.0, 165.0, 0.0, 12.3, 0.0];
+        assert_eq!(all.map(turned), expected);
+        assert!(turned(-0.0).is_sign_positive());
+    }
+}

@@ -245,6 +245,40 @@ fn a_piece_in_a_group_goes_where_the_pointer_is() {
     }
 }
 
+#[test]
+fn a_line_finds_the_part_that_is_under_it() {
+    let mut yard = Yard::new();
+    let near = yard.put("crate", Some(0), at([0.0, 0.0, 1.0]), Some([1.0; 3]));
+    let far = yard.put("other", Some(0), at([0.0, 0.0, -1.0]), Some([1.0; 3]));
+    let trees = Trees::new(Arc::new(yard.model.clone()));
+    let line = (EYE, Vec3::new(0.0, 0.5, 0.0) - EYE);
+    let under = |puts: &Puts| trees.under(puts, line, |_| true);
+    assert_eq!(under(&Puts::default()), Some(near));
+    let beside = (EYE, Vec3::new(50.0, 0.0, 0.0) - EYE);
+    assert_eq!(trees.under(&Puts::default(), beside, |_| true), None);
+    // One that is not seen is not there, nor one that was taken away.
+    let seen = trees.under(&Puts::default(), line, |part| part != near);
+    assert_eq!(seen, Some(far));
+    let gone = |gone: Vec<usize>| Puts {
+        moved: Vec::new(),
+        gone,
+    };
+    assert_eq!(under(&gone(vec![near])), Some(far));
+    let slab = 1;
+    assert_eq!(under(&gone(vec![near, far])), Some(slab));
+    // One that was moved is where it is now.
+    let there = Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0));
+    let moved = Puts {
+        moved: vec![super::super::standing::Put {
+            part: far,
+            local: there,
+            world: there,
+        }],
+        gone: vec![near],
+    };
+    assert_eq!(under(&moved), Some(far));
+}
+
 /// The work is counted, not timed: the machine of the tests is slow and shared.
 #[test]
 fn a_large_model_is_not_looked_at_whole() {

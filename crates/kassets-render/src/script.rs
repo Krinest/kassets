@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use kassets_core::by_hand::standing::Stands;
 use kassets_core::changes::{Changes, Choices, Known, PieceTried, Places};
 use kassets_core::folder::FolderError;
 use kassets_core::layout::{self, Signs};
@@ -25,8 +26,8 @@ use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::motions::{Unnoted, note};
 use kassets_script::{
-    Again, Asked, Chosen, Files, Inscribed, Instead, Lines, Made, ScriptError, ScriptErrorKind,
-    Sleeping, Stop, Took, Unmet, Untried, inscribe,
+    Again, Asked, Chosen, Files, Inscribed, Instead, Lines, Made, PlacesText, ScriptError,
+    ScriptErrorKind, Sleeping, Stop, Took, Unmet, Untried, inscribe,
 };
 
 /// How often it is asked whether a model is still wanted.
@@ -178,6 +179,10 @@ pub struct Scripted {
     pub lines: Arc<Lines>,
     /// The movements it declares, in its order: see [`Loader::note`](crate::Loader::note).
     pub motions: Vec<Motion>,
+    /// Where its parts stand, for a hand to put its pieces elsewhere without another run.
+    pub stands: Arc<Stands>,
+    /// The text of the places given by hand. None when it asks for none.
+    pub by_hand: Option<PlacesText>,
     pub took: Took,
 }
 
@@ -350,6 +355,8 @@ impl Scripts {
                 tried: made.tried,
                 lines: Arc::new(made.lines),
                 motions: made.motions,
+                stands: made.stands,
+                by_hand: made.by_hand,
                 took: made.took,
             },
             made_of: made.made_of,
@@ -486,6 +493,25 @@ impl Scripts {
             let done = inscribe(&script, text, &with.kept, &self.0.limits, &stop);
             if !stop.is_asked() {
                 return done.map_err(Unread::Script);
+            }
+        }
+    }
+
+    /// Whether a script asks for places given by hand, with these texts in the place of those of the disk. It
+    /// waits for the models that are looked at, and begins again when one of them comes meanwhile.
+    pub fn asks_for_places(
+        &self,
+        folder: &Folder,
+        path: &Path,
+        typed: &Typed,
+    ) -> Result<bool, Unread> {
+        loop {
+            // Asked each time: a script that waited may not be trusted any more.
+            let script = self.runnable(folder, path)?.with(typed.clone());
+            let asked = Asked::default();
+            if let Some((made, _)) = self.run(&script, Who::Small, &asked, (&|| false, &|| true)) {
+                let made = made.map_err(Unread::Script)?;
+                return Ok(made.by_hand.is_some());
             }
         }
     }

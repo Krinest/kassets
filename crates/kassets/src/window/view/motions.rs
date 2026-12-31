@@ -24,6 +24,7 @@ use kassets_script::Given;
 
 use super::ModelView;
 use super::sections::{Drawn, Section};
+use crate::window::card::Posed;
 use crate::window::said;
 use crate::window::settings::{LINE, title};
 
@@ -139,7 +140,11 @@ impl ModelView {
     /// The scene on the card shows the moment of this image, before anything reads where its parts
     /// are. Once per image changes nothing.
     pub(super) fn pose_card(&mut self) {
-        let moment = self.moment_now();
+        // A movement was noted with the pieces where the script puts them: it comes over a hand.
+        let posed = match self.moment_now() {
+            Some((noted, seconds)) => Some(Posed::Moment(noted, seconds)),
+            None => self.placed_now().map(Posed::ByHand),
+        };
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;
         };
@@ -149,8 +154,7 @@ impl ModelView {
         }
         let script = Path::new(&*model.file).file_name();
         let script = script.map(|name| name.to_string_lossy().into_owned());
-        let moment = moment.as_ref().map(|(noted, seconds)| (noted, *seconds));
-        card.pose(id, moment, &script.unwrap_or_default());
+        card.pose(id, posed, &script.unwrap_or_default());
     }
 
     /// How far a movement played since then is, evenly, as in an export.

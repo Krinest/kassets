@@ -220,6 +220,7 @@ impl ModelView {
     fn has_parts_keys(&self, window: &Window, cx: &App) -> bool {
         self.texturing.has_keys(window, cx)
             || self.deciding.has_keys(window, cx)
+            || self.by_hand.has_keys(window, cx)
             || self.panel.has_keys(window, cx)
             || self.changing.has_keys(window, cx)
     }
@@ -402,6 +403,7 @@ impl ModelView {
             "escape" if self.leave_layer(window, cx) => {}
             "escape" if self.changing.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.deciding.has_keys(window, cx) => self.panel.focus(window, cx),
+            "escape" if self.by_hand.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.lonely.is_on() => self.leave_alone(cx),
             "escape" if self.parts.on().is_some() => {
                 self.parts.clear();
@@ -820,6 +822,7 @@ impl ModelView {
         let rows: Rc<[(usize, TreeNode)]> = rows.map(|part| (part, node(part))).collect();
         let chosen: Rc<HashSet<usize>> = Rc::new(self.parts.chosen().iter().copied().collect());
         let hidden = self.trials.hidden();
+        let away = self.rows_away();
         let unkept = self.trials.unkept();
         // What holds a changed part says so once the part is not seen under it.
         let holding = rows.iter().map(|(part, _)| *part).filter(|part| {
@@ -869,7 +872,7 @@ impl ModelView {
             let mut row = TreeRow::new(("part", part), name)
                 .cut_middle()
                 .selected(chosen.contains(&part))
-                .faint(is_hidden)
+                .faint(is_hidden || away.contains(&part))
                 .on_click({
                     let view = view.clone();
                     move |event, _, cx| {
@@ -1087,8 +1090,12 @@ impl ModelView {
         if is_whole {
             drawn.extend(self.settings_section(window, cx));
             drawn.extend(self.motions_section(window, cx));
-        } else if let Some(placed) = self.panel.said.placed.clone() {
-            drawn.extend(self.placed_section(&placed, window, cx));
+            drawn.extend(self.by_hand_section(cx));
+        } else {
+            drawn.extend(self.place_section(window, cx));
+            if let Some(placed) = self.panel.said.placed.clone() {
+                drawn.extend(self.placed_section(&placed, window, cx));
+            }
         }
         drawn.push(self.look_section(is_whole, window, cx));
         if !is_whole {
