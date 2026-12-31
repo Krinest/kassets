@@ -1227,8 +1227,9 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `picture.on_triangles` | The percent of its texels whose middle is on a triangle, to a tenth. `null` when they are not counted: past 400 million looks, or when the islands are not laid |
 | `picture.not_laid` | Why its islands are not laid, or `null` |
 | `picture.islands` | Each rectangle that has texels of its own, the highest first: `material` (its key), `texels_by_metre` (`null` for a material without a picture, whose islands share one block), `at` and `size` (in texels, its margin included) and `islands` (how many lie there) |
+| `picture.apart` | The keys of the materials that are [kept beside the one of the picture](one-picture.md#materials-apart): those seen through or cut out, and those that a sign lays in place of an image |
 | `motions` | The [movements](movements.md) of a script, in its order: `name`, `setting`, `from`, `to`, `seconds`, and `noted`: with `--motions`, `parts` (the paths of those that move), `moments` (how many are noted) and `error` (why it is refused, or `null`); `null` without it. `null` for a file |
-| `signs` | Each [sign](scripts.md#a-sign) once on each part that shows it: `part`, `image` (from the opened folder), `size` (across and down, in metres, as it lies on its largest triangle) and `texels` (across and down: the pixels of its image, or fewer in [one picture](one-picture.md) that was halved). `null` for a file |
+| `signs` | Each [sign](scripts.md#a-sign) of an image once on each part that shows it: `part`, `image` (from the opened folder), `size` (across and down, in metres, as it lies on its largest triangle) and `texels` (across and down: the pixels of its image, or fewer in [one picture](one-picture.md) that was halved). `null` for a file |
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `trial` | `true` with `--trial` |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |

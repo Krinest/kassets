@@ -1,6 +1,6 @@
 //! What a script holds. They are values: what is done to one gives another one.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -21,6 +21,7 @@ use mlua::{
 use crate::api::{DETAILS, FUNCTIONS, On};
 use crate::error::Said;
 use crate::lines::Calls;
+use crate::points::Points;
 use crate::settings::{Given, Setting};
 use crate::words::{key, or_which, quoted};
 
@@ -37,10 +38,18 @@ pub struct Shape {
     /// The materials given to its cuts: the faces of a cut of mark 1 are of the first one. Those of
     /// the cuts that were given none are of `paint`.
     pub insides: Rc<[Rc<Look>]>,
-    /// The images laid on it with `:sign`, by the numbers of their signs.
-    pub signs: Rc<[Rc<Image>]>,
+    /// What is laid on it with `:sign`, by the numbers of the signs.
+    pub signs: Rc<[Sign]>,
     /// Where it was made. What is done with it since is the same shape.
     pub calls: Calls,
+}
+
+/// What a sign shows.
+#[derive(Clone)]
+pub enum Sign {
+    Image(Rc<Image>),
+    /// A material of its own, whose picture an engine gives.
+    Material(Rc<Look>),
 }
 
 /// An image laid on a shape.
@@ -67,6 +76,14 @@ pub struct Part {
     /// metres. A copy says the same.
     pub apart: Option<f64>,
     pub given_by: GivenBy,
+}
+
+impl Part {
+    /// Whether it is a point to a script that asks for one: a volume is, and so is a part that shows
+    /// nothing, which is all that a file says of a point.
+    pub fn holds_nothing(&self) -> bool {
+        self.content.things.is_empty()
+    }
 }
 
 /// What is said of a part, and that the model does not hold.
@@ -158,6 +175,8 @@ pub struct Content {
     /// What its script says that a point or a volume is for. It stays when the part is named again: it
     /// is not said of its name.
     pub role: Option<Arc<str>>,
+    /// Those that are under it, once a script asked for one.
+    pub points: OnceCell<Points>,
 }
 
 /// What a point carries.

@@ -44,14 +44,18 @@ export type Values = {{ [string]: any }}
             .iter()
             .filter(|it| on.is_some_and(|on| it.is_on(on)))
         {
-            let (says, takes) = (function.says, takes(function));
+            let says = function.says;
+            let takes = match takes(function) {
+                takes if takes.is_empty() => takes,
+                takes => format!(", {takes}"),
+            };
             let gives = match function.gives {
                 Gives::Same => name,
                 other => type_of(other),
             };
             let _ = write!(
                 text,
-                "\t-- {says}\n\tfunction {}(self, {takes}): {gives}\n",
+                "\t-- {says}\n\tfunction {}(self{takes}): {gives}\n",
                 function.name
             );
         }
@@ -81,6 +85,7 @@ fn type_of(gives: Gives) -> &'static str {
         Gives::Shape => "Shape",
         Gives::ShapeOrNil => "Shape?",
         Gives::Points => "Ring",
+        Gives::Place => "Way",
         Gives::Number => "number",
         Gives::Same => "Thing",
     }
@@ -136,6 +141,8 @@ fn named(entry: &Entry) -> String {
             only(&files.collect::<Vec<_>>())
         }
         Kind::Material => "Material".to_owned(),
+        Kind::ImageOrMaterial => "Path | Material".to_owned(),
+        Kind::Point => "Part".to_owned(),
         Kind::ShapeOrSize { .. } => "Shape | number".to_owned(),
         Kind::Function if entry.name == "make" => "(s: Settings) -> Part".to_owned(),
         Kind::Function => {

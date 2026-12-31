@@ -87,6 +87,8 @@ pub enum Gives {
     ShapeOrNil,
     /// A list of `{ x, y, z }`.
     Points,
+    /// One `{ x, y, z }`.
+    Place,
     Number,
     /// What it was called on, a shape or a part.
     Same,
@@ -103,6 +105,7 @@ impl Gives {
             Self::Shape => "a shape",
             Self::ShapeOrNil => "a shape, or nil when nothing is left",
             Self::Points => "a list of { x, y, z }",
+            Self::Place => "{ x, y, z }",
             Self::Number => "a number",
             Self::Same => "another shape, or another part",
         }
@@ -211,6 +214,10 @@ pub enum Kind {
     /// Files, by what they are for: see [`TEXTURES`].
     Textures,
     Material,
+    /// The path of an image, or a material.
+    ImageOrMaterial,
+    /// What `ka.point` or `:point` gives.
+    Point,
     /// A shape, or the first side of a box, in metres.
     ShapeOrSize {
         min: f64,
@@ -258,6 +265,8 @@ impl Kind {
             Self::Colours => "colours by word, as { oak = \"#b98f5d\" }",
             Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
             Self::Material => "a material",
+            Self::ImageOrMaterial => "the path of an image, or a material",
+            Self::Point => "a point",
             Self::ShapeOrSize { .. } => "a shape, or a number",
             Self::Function => "a function",
             Self::Values => "a list of settings, as { width = 0.5 }",
@@ -482,6 +491,7 @@ const ROUND: Entry = or(
 
 const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.kasset");
 const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.kasset");
+const POINTS_EXAMPLE: &str = include_str!("api/examples/points.kasset");
 const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.kasset");
 const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.kasset");
 
@@ -1378,29 +1388,42 @@ pub const FUNCTIONS: &[Function] = &[
         takes: &[
             needed(
                 "image",
-                Kind::Text,
-                "A .png or .jpg file of the project, from the folder of the script: ./signs/12.png",
+                Kind::ImageOrMaterial,
+                "A .png or .jpg file of the project, from the folder of the script: ./signs/12.png. Or what ka.material gives, for a picture that an engine gives: it covers the whole of it",
             ),
             needed("point", Kind::Way, "Where its middle is, on the shape"),
             needed("way", Kind::Way, "Where it is seen from"),
             needed(
                 "width",
                 SIZE,
-                "In metres: its height is that of the image, and each pixel is a texel",
+                "In metres: the height of an image follows, and each of its pixels is a texel",
             ),
         ],
-        options: &[or(
-            "turn",
-            ANGLE,
-            Without::Says("0"),
-            "Degrees, the other way to a clock as it is seen",
-        )],
+        options: &[
+            may(
+                "height",
+                SIZE,
+                "In metres, for a material, which needs it: that of an image is its own",
+            ),
+            or(
+                "turn",
+                ANGLE,
+                Without::Says("0"),
+                "Degrees, the other way to a clock as it is seen",
+            ),
+        ],
         gives: Gives::Shape,
-        says: "The same shape, with an image laid at a place of it: its outline is cut in the faces, on a flat face or around a turned shape. Its top goes up, or away on a face that looks up or down, or along the axis of a turned shape. Before :warp, which bends it with the rest.",
-        errors: &[mistake(
-            "ka.box(1, 1, 1):sign(\"./door.gif\", { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
-            ":sign: the image \"./door.gif\" is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for",
-        )],
+        says: "The same shape, with an image, or a material of its own, laid at a place of it: its outline is cut in the faces, on a flat face or around a turned shape. Its top goes up, or away on a face that looks up or down, or along the axis of a turned shape. Before :warp, which bends it with the rest.",
+        errors: &[
+            mistake(
+                "ka.box(1, 1, 1):sign(\"./door.gif\", { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
+                ":sign: the image \"./door.gif\" is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for",
+            ),
+            mistake(
+                "ka.box(1, 1, 1):sign(ka.material(\"number\"), { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
+                ":sign: a material has no image to read the height from: give it, as { height = 0.1 }",
+            ),
+        ],
         example: include_str!("api/examples/sign.kasset"),
         does: library::sign,
     },
@@ -1424,6 +1447,40 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::divided,
     },
     Function {
+        name: "lay",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[],
+        options: &[
+            or(
+                "at",
+                Kind::Way,
+                Without::Says("where the shape starts it"),
+                "Where the pattern starts, on the shape: a corner, for the faces that share it to start there whatever the lengths are",
+            ),
+            or(
+                "turn",
+                ANGLE,
+                Without::Says("0"),
+                "Degrees, around where the pattern starts, the other way to a clock as each face is seen",
+            ),
+        ],
+        gives: Gives::Shape,
+        says: "The same shape, with the pattern of its material moved and turned on it: nothing is stretched, and no point is made. One of the two options is needed, and a second call takes the place of the first.",
+        errors: &[
+            mistake(
+                "ka.box(1, 1, 1):lay()",
+                ":lay: nothing is asked: give where the pattern starts, as { at = { 0, 0, 0 } }, how it is turned, as { turn = 90 }, or both",
+            ),
+            mistake(
+                "ka.box(1, 1, 1):lay({ at = 0.5 })",
+                "\"at\" of :lay is a number: { x, y, z } is asked for",
+            ),
+        ],
+        example: include_str!("api/examples/lay.kasset"),
+        does: library::lay,
+    },
+    Function {
         name: "named",
         on: On::Part,
         group: Group::Things,
@@ -1441,7 +1498,7 @@ pub const FUNCTIONS: &[Function] = &[
         errors: &[
             mistake(
                 "ka.box(1, 1, 1):named(\"lid\")",
-                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"sign\", \"divided\"",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\", \"cut\", \"sign\", \"divided\", \"lay\"",
             ),
             mistake(
                 "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",
@@ -1450,6 +1507,68 @@ pub const FUNCTIONS: &[Function] = &[
         ],
         example: PARTS_EXAMPLE,
         does: library::named,
+    },
+    Function {
+        name: "point",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[needed(
+            "path",
+            Kind::Text,
+            "Its name, or the names from the part down to it, with \"/\" between them, when several have it",
+        )],
+        options: &[],
+        gives: Gives::Part,
+        says: "A point that the part holds, where the part is as it is placed. Moving the part later does not move what was read.",
+        errors: &[
+            mistake(
+                "ka.part(\"pipe\", { ka.point(\"out\") }):point(\"outt\")",
+                "the part \"pipe\" has no point \"outt\": \"out\"?",
+            ),
+            mistake(
+                "ka.part(\"rack\", { ka.part(\"left\", { ka.point(\"in\") }), ka.part(\"right\", { ka.point(\"in\") }) }):point(\"in\")",
+                "the part \"rack\" has 2 points \"in\": the path tells which, as \"left/in\" or \"right/in\"",
+            ),
+        ],
+        example: POINTS_EXAMPLE,
+        does: library::point_of,
+    },
+    Function {
+        name: "onto",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[
+            needed("name", Kind::Text, "Its own point, as :point finds it"),
+            needed("point", Kind::Point, "Where it goes, as :point gives it"),
+        ],
+        options: &[may(
+            "facing",
+            Kind::Switch,
+            "true turns it by half a circle around the +Y of the point, for two faces that look at each other",
+        )],
+        gives: Gives::Part,
+        says: "Placed so that its own point is on the other: same place, same +Z, same +Y.",
+        errors: &[mistake(
+            "ka.part(\"tap\", { ka.point(\"in\") }):onto(\"in\", ka.part(\"pipe\", { ka.point(\"out\") }))",
+            "the point of :onto is a part: a point is asked for",
+        )],
+        example: POINTS_EXAMPLE,
+        does: library::onto,
+    },
+    Function {
+        name: "xyz",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[],
+        options: &[],
+        gives: Gives::Place,
+        says: "The place of a point, to count with. Of another part, that of its pivot.",
+        errors: &[mistake(
+            "ka.point(\"out\").xyz()",
+            "xyz is called on a part, with \":\", as thing:xyz(…)",
+        )],
+        example: POINTS_EXAMPLE,
+        does: library::xyz,
     },
 ];
 impl Function {

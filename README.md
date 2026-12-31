@@ -8,7 +8,8 @@ shows. Change one and the model follows, write the script beside it, keep what i
 and export a GLB that says when it is out of date.
 
 An object is made of [others](docs/assemblies.md): a script places the model of another, one of its variants, or a file
-of the project. Ten lamps are one lamp in the file, and what an object is made of is said and seen.
+of the project. Ten lamps are one lamp in the file, and what an object is made of is said and seen. A piece says
+where it is held, and is placed there on another one: neither is measured by hand.
 
 A model can go out with [one picture](docs/one-picture.md) and one
 material, that all its settings share, and a sign or a number is laid on it pixel for pixel. A script says

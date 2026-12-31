@@ -292,9 +292,13 @@ two. What is done is done in the order it is written.
 | `:paint(material)`, on a shape | |
 | `:warp(function)`, on a shape | Each point goes where the function says |
 | `:cut(point, way, { inside })`, on a shape | What is on the side that `way` points to is taken off, by the plane through `point`: [a cut](#a-cut). `nil` when nothing is left |
-| `:sign(image, point, way, width, { turn })`, on a shape | The same shape, with [an image laid](#a-sign) at `point`, seen from `way`, `width` metres wide |
+| `:sign(image, point, way, width, { height, turn })`, on a shape | The same shape, with [an image laid](#a-sign) at `point`, seen from `way`, `width` metres wide. A [material](#a-sign-with-a-material-of-its-own) in place of the image has a `height` |
 | `:divided(length)`, on a shape | The same shape, with points enough for `:warp` to bend it: [no side of a triangle is longer](#a-shape-divided) than `length` |
+| `:lay({ at, turn })`, on a shape | The same shape, with the pattern of its material [starting](#where-the-pattern-starts) at a point, and turned |
 | `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
+| `:point(path)`, on a part | [The point](#a-piece-on-a-point) of that name that the part holds, where the part is as it is placed |
+| `:onto(name, point, { facing })`, on a part | The same, placed so that its own point of that name is on the other. `facing = true` turns it by half a circle, for two faces that look at each other |
+| `:xyz()`, on a point | Its place, `{ x, y, z }`, to count with. Of another part, that of its pivot |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
   corner rounded by 4 mm. It is what makes a thing look made rather than drawn. That of the first and of
@@ -304,6 +308,7 @@ two. What is done is done in the order it is written.
   thinks of the way a ring turns. A skin that is left open [keeps its own](#the-outside-of-an-open-skin).
 - **The picture is in metres on every shape**, so `pattern = 0.128` is 12.8 cm on the seat and on the
   armrest. After `:warp`, it is laid again on the shape as it became, except on what is left of a cut.
+  [`:lay`](#where-the-pattern-starts) says where a pattern starts.
 - **A number that makes nothing is an error**, and is never replaced by another one: a radius larger than
   its corner says how much room there is.
 - **A cushion is not a function.** It is some forty lines of Luau over `ring`, `skin` and `warp`, in the chair.
@@ -434,6 +439,33 @@ quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the pi
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
 together: a cone is laid in one way from end to end.
 
+#### Where the pattern starts
+
+The shape chooses where a pattern starts, often its middle: when a length changes, the joints of the planks slide under
+a rim that did not move. `shape:lay({ at, turn })` says it:
+
+```lua
+local top = ka.box(s.width, 0.02, 0.40):lay({ at = { -s.width / 2, 0.01, 0.20 } })
+```
+
+- **`at` is a point of the shape, where it is now. Each piece of the picture is moved whole, for a pattern to start at
+  its place that is the nearest to that point**: at a corner, the faces that share it all start there, and what is so far
+  from it is the same of the pattern whatever the lengths are. A piece is what is laid together: what goes round, an
+  end, the face of a cut.
+- **`turn` is in degrees, the other way to a clock as each face is seen from outside**, around where the pattern starts,
+  or where the shape starts it without `at`. On a box, the pattern lies along X on the four faces that have X, and
+  `turn = 90` makes the grain go across. A plank is best made along X, laid, then turned.
+- **Nothing is stretched, and no point is made**: it is the pattern that moves. A shape that never calls `:lay` is as
+  before, to the byte. One of the two is needed; given both ways, in two calls, the last call is right and is not added
+  to the first.
+- **Round a shape, the pattern still meets itself** wherever it starts, and once turned by 90, 180 or 270 degrees. With
+  any other `turn`, it has a seam along the line where the shape starts, which a box has on an edge.
+- **What is done afterwards keeps it.** The pattern goes with a shape that is moved or turned; in a mirror, it leans as the
+  shape does, and is not reversed. What is left of a cut keeps its pattern, and the face of the cut is laid by the same
+  rule. `:warp`, which lays the picture again, lays it from where its function moves `at`: the function is asked for that
+  point too.
+- A [sign](#a-sign) stays where it is: only the pattern under it moves.
+
 #### A cut
 
 `shape:cut(point, way, { inside })` keeps what is on the side that `way` does not point to. With
@@ -501,6 +533,27 @@ for `width`. Its middle is where the line from `point` along `way` meets the sha
 - A run lays 1,000 signs at most. A sign takes as many triangles of the budget as the shape has, before its faces are
   made, and 18 for each face its outline crosses or touches.
 
+##### A sign with a material of its own
+
+`shape:sign(material, point, way, width, { height, turn })` lays a material in place of an image, for what changes from
+one object to the next, a number on a door:
+
+```lua
+local number = ka.material("number", { tint = "#ffffff" })
+door = door:sign(number, { 0, 0.5, 0.02 }, { 0, 0, 1 }, 0.20, { height = 0.10 })
+```
+
+- **The model stays shared.** It says where the number is and not which one: the material keeps its name, and the engine
+  gives its picture, or a [variant](variants.md) gives another one to each occurrence.
+- **Its coordinates cover the whole of that picture**, from 0 to 1, in the first set, the one that an engine reads. Those
+  in metres are in the second one, as the surface has them. A material with a `texture` shows it whole there: the first
+  set is then multiplied by its `pattern`, which the material divides by.
+- **`height` is needed**: there is no image to read it from. An image is given none, as it has its own.
+- It is the material as it is said, and takes nothing of what is under it: its opacity, its light and its roughness are
+  its own.
+- In [one picture](one-picture.md#a-sign), it is kept apart. `sign_texels` does not judge it: its picture is not known.
+- All the rest, where it may lie and what it costs, is as for an image.
+
 #### A shape divided
 
 `shape:divided(length)` gives the same shape, with points enough for `:warp` to bend it: `:warp` moves the points there
@@ -520,6 +573,49 @@ fine: the script says which one it wants with `s.detail`. A sheet of metal can t
 - **How many triangles it makes is known before**: two rows that follow each other are joined by as many triangles as
   they have pieces together, less one at each end they share. Over [the budget](#the-shapes), it is refused with that
   number, and nothing is made; far over, with the number it makes at least, one for each row.
+
+### A piece on a point
+
+A piece is placed on a point of another one, wherever that one was put. The length of the pipe is written once:
+
+```lua
+local pipe = require("./pipe.kasset")
+local tap = require("./tap.kasset")
+
+return ka.model({
+	version = 1,
+	settings = { ka.length("long", 1.2, { min = 0.3, max = 3 }) },
+	make = function(s)
+		local one = pipe:make({ long = s.long }):turn("y", 30):move(0, 0.8, 0)
+		local out = one:point("out")
+		return ka.part("line", { one, tap:make():onto("in", out):named("tap") })
+	end,
+})
+```
+
+- **`part:point(path)` reads where that value is.** A part is never changed by what is done to it, so
+  `one:move(1, 0, 0)` after the line of `out` gives another pipe, and leaves `out` at the end of the first: place the
+  part, then read its point. To move the two together, put them in one part and move that one.
+- What it gives is a point as `ka.point` gives, that nothing holds yet: it is moved, turned and named, and put in a
+  part it is a point of that part. It keeps the name, the label, the `id` and the `role` of the one it was read from.
+- `path` is the names from the part down to the point, as the script gave them: `"rack/tap/in"`. A name alone finds the
+  point wherever it is under the part. When several have it, the one that the part holds itself is meant, or else it is
+  an error that says their paths. Two of one name in one part are `in` and `in#2`, as in any path.
+- **A point that is not there with these settings is an error** that says the nearest name:
+  `the part "pipe" has no point "outt": "out"?`.
+- **`part:onto(name, point)`** gives the two points one place, one +Z and one +Y. Where the part was before does not
+  matter. It stays the occurrence it was, with [its key](assemblies.md#the-key).
+- **In a mirror, a point is where the mirror puts it**, with its +Z and its +Y mirrored. The third axis follows from
+  these two, so nothing that is placed on a point is mirrored by it. A part that is mirrored, then placed with `:onto`,
+  stays mirrored.
+- The size of what holds a point, as that of a file that the project [corrected](kassets-toml.md#scale), moves the point
+  and does not change what is placed on it.
+- A [volume](assemblies.md#points-pivots-what-comes-off-volumes) is found as a point is, and so is a part that holds
+  nothing. [A file](assemblies.md#with-settings-a-variant-or-a-file) gives the points that Kassets reads in it: those of
+  [the files it wrote](#a-model-with-its-changes).
+- A turn that is undone leaves nothing: a piece with no turn between it and the point is not turned at all.
+- Pieces are placed in the order of the script, once. Nothing holds them together afterwards, and nothing says whether
+  they go together: that is a rule of the project.
 
 ### A number of chance
 
@@ -589,7 +685,6 @@ to know that the model is no longer the right one.
 | Unions, and one shape taken from another | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. A cut by a plane is there |
 | Boxes for collisions | A box for each part is easy to compute, and each engine wants it in its own way. With the first who needs it |
 | `:smooth(degrees)` | Until 40 is wrong for something |
-| `:lay({ turn, move })`, how a picture lies on a shape | The chair does not need it. The grain of a plank will |
 | Settings that are a text or a colour | The colour of a part is changed in the window already |
 | Bones, animation, scenes | |
 

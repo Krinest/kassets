@@ -1,0 +1,30 @@
+--!strict
+-- A bench of three planks. Whatever its length is, the grain starts at the left end of each plank: made
+-- longer, a plank goes on at its right end, and what is at the left does not move.
+
+local wood = ka.material("wood", { tint = "#a47c50", roughness = 0.6 })
+local THICK, WIDE, GAP = 0.03, 0.12, 0.01
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.length("length", 1.40, { min = 0.60, max = 2.20 }),
+	},
+
+	make = function(s)
+		-- The grain of a picture goes along a plank that is long along X.
+		local plank = ka.box(s.length, THICK, WIDE):lay({ at = { -s.length / 2, THICK / 2, WIDE / 2 } })
+		local things = {}
+		for i = -1, 1 do
+			table.insert(things, plank:move(0, 0.45 - THICK / 2, i * (WIDE + GAP)):paint(wood))
+		end
+		-- An end is a board that stands: its grain is turned, to go up.
+		local depth = 3 * WIDE + 2 * GAP
+		local board = ka.box(THICK, 0.45 - THICK, depth):lay({ at = { THICK / 2, (THICK - 0.45) / 2, depth / 2 }, turn = 90 })
+		local stand = board:move(s.length / 2 - 0.10, (0.45 - THICK) / 2, 0):paint(wood)
+		table.insert(things, stand)
+		table.insert(things, stand:mirror("x"))
+		return ka.part("bench", things)
+	end,
+})

@@ -12,6 +12,7 @@ mod library;
 mod lines;
 mod maths;
 pub mod motions;
+mod points;
 mod scripts;
 mod settings;
 mod shared;
