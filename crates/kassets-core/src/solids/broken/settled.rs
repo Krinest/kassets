@@ -1250,7 +1250,7 @@ mod tests {
         let now = hash.finalize();
         let now: String = now.iter().map(|it| format!("{it:02x}")).collect();
         assert_eq!(
-            now, "0",
+            now, "0cffa26de1c20fa8714f2337f24b418df0fda2bcb904cc7f702a6a83ee6dead9",
             "the pieces are others: SETTLED goes up in solids/broken/several.rs, then this number is written"
         );
     }
