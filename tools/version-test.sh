@@ -60,4 +60,9 @@ commit 'fix(core): on next'
 expect 1.1.0-next.15 'a stable tag does not make the next number go back' next/1.1
 expect exit:1 'a next branch that is already released' next/1.0
 expect exit:2 'an unknown channel' alpha
+
+git switch -q main
+commit 'fix(core): meanwhile'
+git merge -q --no-ff -m 'feat(repo): the 1.1' next/1.1
+expect 1.1.0-beta.2 'the merge of a next branch gives its version'
 exit $failed
