@@ -1094,7 +1094,7 @@ fn a_variant_of_a_piece_goes_out_as_its_settings_do(cx: &mut TestAppContext) {
     bench.rest();
 
     // And from one start to the next.
-    let mut bench = starts_again(bench.close(), &folder, &tall, cx);
+    let bench = starts_again(bench.close(), &folder, &tall, cx);
     assert_eq!(bench.tried(), tried);
     assert_eq!(bench.dressed(), [KEY]);
 }
