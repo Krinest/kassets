@@ -214,6 +214,8 @@ pub enum Kind {
     /// Files, by what they are for: see [`TEXTURES`].
     Textures,
     Material,
+    /// The path of an image, or a material.
+    ImageOrMaterial,
     /// What `ka.point` or `:point` gives.
     Point,
     /// A shape, or the first side of a box, in metres.
@@ -263,6 +265,7 @@ impl Kind {
             Self::Colours => "colours by word, as { oak = \"#b98f5d\" }",
             Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
             Self::Material => "a material",
+            Self::ImageOrMaterial => "the path of an image, or a material",
             Self::Point => "a point",
             Self::ShapeOrSize { .. } => "a shape, or a number",
             Self::Function => "a function",
@@ -1385,29 +1388,42 @@ pub const FUNCTIONS: &[Function] = &[
         takes: &[
             needed(
                 "image",
-                Kind::Text,
-                "A .png or .jpg file of the project, from the folder of the script: ./signs/12.png",
+                Kind::ImageOrMaterial,
+                "A .png or .jpg file of the project, from the folder of the script: ./signs/12.png. Or what ka.material gives, for a picture that an engine gives: it covers the whole of it",
             ),
             needed("point", Kind::Way, "Where its middle is, on the shape"),
             needed("way", Kind::Way, "Where it is seen from"),
             needed(
                 "width",
                 SIZE,
-                "In metres: its height is that of the image, and each pixel is a texel",
+                "In metres: the height of an image follows, and each of its pixels is a texel",
             ),
         ],
-        options: &[or(
-            "turn",
-            ANGLE,
-            Without::Says("0"),
-            "Degrees, the other way to a clock as it is seen",
-        )],
+        options: &[
+            may(
+                "height",
+                SIZE,
+                "In metres, for a material, which needs it: that of an image is its own",
+            ),
+            or(
+                "turn",
+                ANGLE,
+                Without::Says("0"),
+                "Degrees, the other way to a clock as it is seen",
+            ),
+        ],
         gives: Gives::Shape,
-        says: "The same shape, with an image laid at a place of it: its outline is cut in the faces, on a flat face or around a turned shape. Its top goes up, or away on a face that looks up or down, or along the axis of a turned shape. Before :warp, which bends it with the rest.",
-        errors: &[mistake(
-            "ka.box(1, 1, 1):sign(\"./door.gif\", { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
-            ":sign: the image \"./door.gif\" is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for",
-        )],
+        says: "The same shape, with an image, or a material of its own, laid at a place of it: its outline is cut in the faces, on a flat face or around a turned shape. Its top goes up, or away on a face that looks up or down, or along the axis of a turned shape. Before :warp, which bends it with the rest.",
+        errors: &[
+            mistake(
+                "ka.box(1, 1, 1):sign(\"./door.gif\", { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
+                ":sign: the image \"./door.gif\" is not a PNG or a JPEG: a .png, .jpg or .jpeg file is asked for",
+            ),
+            mistake(
+                "ka.box(1, 1, 1):sign(ka.material(\"number\"), { 0, 0, 0.5 }, { 0, 0, 1 }, 0.2)",
+                ":sign: a material has no image to read the height from: give it, as { height = 0.1 }",
+            ),
+        ],
         example: include_str!("api/examples/sign.kasset"),
         does: library::sign,
     },

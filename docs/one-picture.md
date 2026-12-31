@@ -24,7 +24,7 @@ beside the file, is a plain PNG for the shader of an engine; the model looks rig
 | What is painted | Colour and opacity, normals, occlusion with roughness and metal. The layers wait |
 | Edges and hollows | [A picture of their distance](#how-far-from-an-edge-and-a-hollow), at a quarter of the texels or at a number of its own, with one reach for all the settings |
 | What each material is for the engine | [A number of its own](#a-number-for-the-engine), from 0 to 1, in the alpha of the occlusion, roughness and metal |
-| Materials apart | One seen through and one cut out each keep a material of their own, with the same pictures, the opacity in the alpha of the colour |
+| Materials apart | One seen through and one cut out each keep a material of their own, with the same pictures, the opacity in the alpha of the colour. One that [a sign](#a-sign) lays in place of an image is left as the script says it |
 | When it does not fit | 8192 texels on a side at most: the texels by metre are halved until it fits, and it is said |
 
 Out of it: the wear itself and any shader of an engine (in Kassets it is a preview), the files that no script made.
@@ -274,13 +274,21 @@ the corners cannot hold it: all those of a box are on an edge.
   material wears a copy of the colour without its alpha, as any material that nothing is seen through does in an
   FBX: one more file beside it.
 
+- **A material that [`:sign`](scripts.md#a-sign-with-a-material-of-its-own) lays in place of an image is not in the
+  picture**: an engine gives it its own. It is beside the others as the script says it, after them, by its name, with
+  the pictures that it has: it takes no texel, wherever it is worn. The first set of its coordinates is the one it has
+  without `picture`, from 0 to 1 on a sign, and the two others are [those of every surface](#the-sets-of-coordinates).
+  Only the files of the settings that wear it have it. Its number for the engine has no place there, and what a variant
+  changes in it is not in the file yet, as for the others.
+- `ka inspect` lists them all, by the names they have in the script: `apart      glass, number`.
+
 ## The memory it takes
 
 **`ka inspect` says what the export takes on a graphics card, and `memory_mb` judges it**, in `ka validate`
 and in the check of a folder in the window, as `texture_size` and `density` judge the picture: `memory     134.2 MB on the card in
 one picture`. It is what `ka inspect` says of the GLB that is written, by the same code, and nothing is painted
-to know it: the three pictures of the size of the picture, each with its smaller copies, and the shapes of
-the model.
+to know it: the three pictures of the size of the picture, each with its smaller copies, those of a material that a
+sign lays, and the shapes of the model.
 
 - **The GLB is the reference**, as it is for `texture_size` and `density`, which judge the picture whatever
   the file. An FBX of a material seen through has a copy of the colour more beside it.
@@ -310,9 +318,9 @@ A sign is then no more pixel for pixel, and `sign_texels` says it.
 
 [#466](https://github.com/Krinest/kassets/issues/466) lays an image on a place of a shape. What it asked to settle here:
 
-- **`shape:sign(image, point, way, width, { turn })`**: `image` is the path of a PNG or a JPEG, or a material; `point` the
-  place, `way` where it is seen from, `width` in metres. Its island has as many texels as the image, at its own number
-  by metre.
+- **`shape:sign(image, point, way, width, { height, turn })`**: `image` is the path of a PNG or a JPEG, or a material, which
+  has a `height`; `point` the place, `way` where it is seen from, `width` in metres. Its island has as many texels as the
+  image, at its own number by metre.
 - **How it is turned**: its top goes towards +Y, or towards -Z on a face that looks up or down, read from the front;
   around a `ka.turned`, along its axis. `turn` turns it by so many degrees, the other way to a clock as it is seen.
 - **The limit is `sign_texels`**: the smaller side of each sign, in texels, at least.
@@ -362,7 +370,7 @@ In one picture:
 - **`sign_texels` judges it** by the texels it is painted with, halved or not, and without one picture by the pixels
   of its image. `ka inspect` says each sign: its part, its image, its size in metres and its texels.
 
-Not yet: a material in place of the image.
+**A material in place of the image** has none of this: it is [kept apart](#materials-apart).
 
 ## What was measured
 

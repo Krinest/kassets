@@ -1144,3 +1144,106 @@ fn two_materials_of_one_identity_and_two_names_are_one() {
     workshop.builds(&["b.kasset", "a.kasset"]);
     assert_eq!(workshop.index()["materials"], index["materials"]);
 }
+
+/// The material that a sign lays in place of an image is one of the build as any other. The engine puts
+/// a picture on the whole of the sign, and a variant gives another one to one occurrence.
+/// The engine gives the picture, which has a left and a right: a door whose sign lies otherwise is another
+/// one, though its shape is the same.
+#[test]
+fn a_sign_that_lies_otherwise_is_another_output() {
+    let door = |name: &str, turn: u32| {
+        format!(
+            "local {name} = ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('door', {{ ka.box(1, 2, 0.04):sign(\n\
+             \t\tnumber, {{ 0, 0.5, 0.02 }}, {{ 0, 0, 1 }}, 0.2, {{ height = 0.1, turn = {turn} }}\n\
+             \t) }})\n\
+             end }})\n"
+        )
+    };
+    let yard = |turn: u32, other: u32| {
+        format!(
+            "local number = ka.material('number')\n{}{}\
+             return ka.model({{ version = 1, make = function()\n\
+             \treturn ka.part('yard', {{\n\
+             \t\tone:make():named('west'),\n\
+             \t\tother:make():mirror('x'):move(2, 0, 0):named('east'),\n\
+             \t}})\n\
+             end }})\n",
+            door("one", turn),
+            door("other", other)
+        )
+    };
+    let workshop = Workshop::with(&[("yard.kasset", &yard(90, 90))]);
+    workshop.builds(&["yard.kasset"]);
+    let index = workshop.index();
+    let outputs = each(&index["outputs"], "id");
+    assert_eq!(outputs, ["yard:door", "yard:door~mirrored", "yard"]);
+
+    // Two of one key, one of them upside down.
+    let both = yard(0, 180).replace(":mirror('x')", "");
+    let workshop = Workshop::with(&[("yard.kasset", &both)]);
+    let said = workshop.refuses(&["yard.kasset"], 1);
+    assert!(said.contains("\"yard:door\""), "{said}");
+}
+
+#[test]
+fn the_material_of_a_sign_is_one_of_the_build() {
+    let door = "\
+local oak = ka.material('oak', { texture = { color = './textures/oak.png' }, pattern = 0.5 })
+local number = ka.material('number', { tint = '#ffffff' })
+return ka.model({ version = 1, make = function()
+	local door = ka.box(1, 2, 0.04):paint(oak)
+	door = door:sign(number, { 0, 0.5, 0.02 }, { 0, 0, 1 }, 0.2, { height = 0.1 })
+	return ka.part('door', { door })
+end })
+";
+    let yard = "\
+local door = require('./door.kasset')
+return ka.model({ version = 1, make = function()
+	return ka.part('yard', {
+		door:make():named('west'),
+		door:make():move(2, 0, 0):named('east'),
+		door:make({}, { variant = 'twelve' }):move(4, 0, 0):named('north'),
+	})
+end })
+";
+    let twelve = "version = 1\nname = \"Twelve\"\nmodel = \"door.kasset\"\n\n\
+                  [[change]]\non = { material = \"number\" }\n\
+                  texture = { color = \"textures/twelve.png\" }\n";
+    let workshop = Workshop::with(&[
+        ("door.kasset", door),
+        ("yard.kasset", yard),
+        ("kassets/variants/twelve.toml", twelve),
+    ]);
+    workshop.put("textures/twelve.png", picture([20, 20, 20]));
+    workshop.builds(&["yard.kasset"]);
+    let index = workshop.index();
+    // One door for the two that are alike.
+    let outputs = each(&index["outputs"], "id");
+    assert_eq!(outputs, ["door", "door~twelve", "yard"]);
+    let materials = index["materials"].as_array().unwrap();
+    let ids = each(&index["materials"], "id");
+    assert_eq!(ids, ["number", "number~twelve", "oak"]);
+    assert_eq!(materials[0]["maps"]["color"], Value::Null);
+    assert!(materials[1]["maps"]["color"].is_string(), "{index:#}");
+
+    for (id, worn) in [("door", "number"), ("door~twelve", "number~twelve")] {
+        let output = workshop.output(id);
+        let materials = &node(&output, "")["mesh"]["materials"];
+        let materials = materials.as_array().unwrap();
+        assert!(materials.iter().any(|it| it == worn), "{output:#}");
+        let name = output["model"].as_str().unwrap();
+        let model = workshop.model(&workshop.at(BUILD).join(name));
+        let mut surfaces = model.meshes[0].surfaces.iter();
+        let is_sign = |at: usize| model.materials[at].name.starts_with("number");
+        let sign = surfaces.find(|it| it.material.is_some_and(is_sign));
+        let spots = &sign.expect("the sign is drawn").uv_sets[0];
+        for axis in [0, 1] {
+            let along = spots.iter().map(|spot| spot[axis]);
+            let least = along.clone().fold(f32::INFINITY, f32::min);
+            let most = along.fold(f32::NEG_INFINITY, f32::max);
+            assert!(least.abs() < 1e-4, "{id}: {least}");
+            assert!((most - 1.0).abs() < 1e-4, "{id}: {most}");
+        }
+    }
+}

@@ -150,8 +150,9 @@ place of the occurrence.
   `~mirrored`. What it places is in a mirror too, or no more when it was already in one. A model whose script gives its
   own root in a mirror has its key as it gives it, and the end once it is placed in one more.
 - **When nothing tells the two apart, there is one**, without that end: each face is its own mirror, or that of another
-  one, each part in it is on the middle, and no picture is worn, as a picture has a left and a right. A model with
-  movements has always two.
+  one, each part in it is on the middle, and no picture is worn, as a picture has a left and a right. One that the
+  engine gives to [a sign](scripts.md#a-sign-with-a-material-of-its-own) counts too. A model with movements has always
+  two.
 
 ## The names of the files
 

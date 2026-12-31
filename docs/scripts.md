@@ -292,7 +292,7 @@ two. What is done is done in the order it is written.
 | `:paint(material)`, on a shape | |
 | `:warp(function)`, on a shape | Each point goes where the function says |
 | `:cut(point, way, { inside })`, on a shape | What is on the side that `way` points to is taken off, by the plane through `point`: [a cut](#a-cut). `nil` when nothing is left |
-| `:sign(image, point, way, width, { turn })`, on a shape | The same shape, with [an image laid](#a-sign) at `point`, seen from `way`, `width` metres wide |
+| `:sign(image, point, way, width, { height, turn })`, on a shape | The same shape, with [an image laid](#a-sign) at `point`, seen from `way`, `width` metres wide. A [material](#a-sign-with-a-material-of-its-own) in place of the image has a `height` |
 | `:divided(length)`, on a shape | The same shape, with points enough for `:warp` to bend it: [no side of a triangle is longer](#a-shape-divided) than `length` |
 | `:named(name, { label, id })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it, and [`id`](assemblies.md#the-identity) the name it had |
 | `:point(path)`, on a part | [The point](#a-piece-on-a-point) of that name that the part holds, where the part is as it is placed |
@@ -503,6 +503,27 @@ for `width`. Its middle is where the line from `point` along `way` meets the sha
   narrower it is laid.
 - A run lays 1,000 signs at most. A sign takes as many triangles of the budget as the shape has, before its faces are
   made, and 18 for each face its outline crosses or touches.
+
+##### A sign with a material of its own
+
+`shape:sign(material, point, way, width, { height, turn })` lays a material in place of an image, for what changes from
+one object to the next, a number on a door:
+
+```lua
+local number = ka.material("number", { tint = "#ffffff" })
+door = door:sign(number, { 0, 0.5, 0.02 }, { 0, 0, 1 }, 0.20, { height = 0.10 })
+```
+
+- **The model stays shared.** It says where the number is and not which one: the material keeps its name, and the engine
+  gives its picture, or a [variant](variants.md) gives another one to each occurrence.
+- **Its coordinates cover the whole of that picture**, from 0 to 1, in the first set, the one that an engine reads. Those
+  in metres are in the second one, as the surface has them. A material with a `texture` shows it whole there: the first
+  set is then multiplied by its `pattern`, which the material divides by.
+- **`height` is needed**: there is no image to read it from. An image is given none, as it has its own.
+- It is the material as it is said, and takes nothing of what is under it: its opacity, its light and its roughness are
+  its own.
+- In [one picture](one-picture.md#a-sign), it is kept apart. `sign_texels` does not judge it: its picture is not known.
+- All the rest, where it may lie and what it costs, is as for an image.
 
 #### A shape divided
 

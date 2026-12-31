@@ -38,10 +38,18 @@ pub struct Shape {
     /// The materials given to its cuts: the faces of a cut of mark 1 are of the first one. Those of
     /// the cuts that were given none are of `paint`.
     pub insides: Rc<[Rc<Look>]>,
-    /// The images laid on it with `:sign`, by the numbers of their signs.
-    pub signs: Rc<[Rc<Image>]>,
+    /// What is laid on it with `:sign`, by the numbers of the signs.
+    pub signs: Rc<[Sign]>,
     /// Where it was made. What is done with it since is the same shape.
     pub calls: Calls,
+}
+
+/// What a sign shows.
+#[derive(Clone)]
+pub enum Sign {
+    Image(Rc<Image>),
+    /// A material of its own, whose picture an engine gives.
+    Material(Rc<Look>),
 }
 
 /// An image laid on a shape.

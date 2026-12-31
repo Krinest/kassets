@@ -222,6 +222,9 @@ pub struct Material {
     pub emissive_map: Option<Map>,
     /// Whether the back of the triangles is seen too.
     pub double_sided: bool,
+    /// A script lays it with `:sign` in place of an image: an engine gives its picture, and one picture
+    /// keeps it apart. No file says it.
+    pub is_apart: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -257,6 +260,7 @@ impl Default for Material {
             emissive: Vec3::ZERO,
             emissive_map: None,
             double_sided: false,
+            is_apart: false,
         }
     }
 }
@@ -404,6 +408,22 @@ impl Model {
                 .or_insert_with(|| old.rebased(&from, &to).into())
                 .clone();
         }
+    }
+
+    /// Whether one picture keeps this material beside its own: see [`Material::is_apart`].
+    pub fn is_apart(&self, material: Option<usize>) -> bool {
+        let material = material.and_then(|at| self.materials.get(at));
+        material.is_some_and(|it| it.is_apart)
+    }
+
+    /// The coordinates in metres of a surface that a script made: its first set. The last one for a
+    /// material that is kept apart, whose first one covers its picture on a sign.
+    pub fn metres<'a>(&self, surface: &'a Surface) -> &'a [Vec2] {
+        let metres = match self.is_apart(surface.material) {
+            true => surface.uv_sets.last(),
+            false => surface.uv_sets.first(),
+        };
+        metres.map_or(&[][..], Vec::as_slice)
     }
 
     /// The last step of the path of a part.

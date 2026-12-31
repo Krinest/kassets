@@ -49,6 +49,16 @@ pub fn in_picture(model: &Model, picture: &Picture, layout: &Layout, setting: &S
             }
         }
     }
+    // A material that is kept apart reads its own pictures, where the script laid them.
+    for (mesh, spots) in model.meshes.iter().zip(&mut spots) {
+        for (surface, spots) in mesh.surfaces.iter().zip(spots) {
+            if model.is_apart(surface.material)
+                && let Some(own) = surface.uv_sets.first()
+            {
+                *spots = own.iter().copied().map(Some).collect();
+            }
+        }
+    }
     let meshes = setting.meshes.iter().map(|written| {
         let mesh = &model.meshes[written.mesh];
         let surfaces = mesh.surfaces.iter().zip(&written.corners);
@@ -56,7 +66,9 @@ pub fn in_picture(model: &Model, picture: &Picture, layout: &Layout, setting: &S
         Mesh {
             name: mesh.name.clone(),
             surfaces: surfaces
-                .map(|((surface, corners), spots)| laid(surface, corners, spots))
+                .map(|((surface, corners), spots)| {
+                    laid(surface, model.metres(surface), corners, spots)
+                })
                 .collect(),
         }
     });
@@ -78,8 +90,12 @@ pub fn in_picture(model: &Model, picture: &Picture, layout: &Layout, setting: &S
 
 /// A surface with its three sets. A vertex is written once for each place that its triangles give it
 /// in the distances, the one set where they may disagree.
-fn laid(surface: &Surface, corners: &[Option<[Vec2; 3]>], spots: &[Option<Vec2>]) -> Surface {
-    let metres = surface.uv_sets.first();
+fn laid(
+    surface: &Surface,
+    metres: &[Vec2],
+    corners: &[Option<[Vec2; 3]>],
+    spots: &[Option<Vec2>],
+) -> Surface {
     let vertices = surface.positions.len().min(surface.normals.len());
     let mut made = Surface {
         material: surface.material,
@@ -107,10 +123,9 @@ fn laid(surface: &Surface, corners: &[Option<[Vec2; 3]>], spots: &[Option<Vec2>]
                 if let Some(colour) = surface.colours.get(at) {
                     made.colours.push(*colour);
                 }
-                let metres = metres.and_then(|it| it.get(at)).copied();
                 sets[0].push(spots.get(at).copied().flatten().unwrap_or(Vec2::ZERO));
                 sets[1].push(far);
-                sets[2].push(metres.unwrap_or(Vec2::ZERO));
+                sets[2].push(metres.get(at).copied().unwrap_or(Vec2::ZERO));
                 (made.positions.len() - 1) as u32
             });
         }
@@ -213,7 +228,8 @@ pub fn distances_file(name: &str, bytes: &[u8]) -> String {
 
 /// Gives the model as it is seen its one material, named `name`, which reads the pictures: they are
 /// moved into it, those of the distances left out. A material seen through or cut out is one of its
-/// own beside it, with the same pictures, and every file of the picture has the same materials. The
+/// own beside it, with the same pictures, and every file of the picture has the same materials. One
+/// that is kept apart comes after them as the script says it, with its pictures and a rank of its own. The
 /// surfaces of each mesh become one for each material: it is drawn at once, or in as few draws as
 /// they are.
 pub fn dress(seen: &mut Seen, name: &str, pictures: Pictures) {
@@ -249,8 +265,15 @@ pub fn dress(seen: &mut Seen, name: &str, pictures: Pictures) {
     if drawn.is_empty() {
         drawn.push(Drawn::Opaque);
     }
+    let own = &seen.model;
+    let mut apart: Vec<usize> = (0..own.materials.len()).collect();
+    apart.retain(|&at| own.materials[at].is_apart);
+    apart.sort_by_key(|&at| (&own.materials[at].name, own.materials[at].rank));
     // What each material of the model becomes: the first when it is not painted.
     let becomes = |at: Option<usize>| {
+        if let Some(rank) = apart.iter().position(|it| Some(*it) == at) {
+            return drawn.len() + rank;
+        }
         let material = super::material_of(&seen.model, at);
         drawn
             .iter()
@@ -262,15 +285,31 @@ pub fn dress(seen: &mut Seen, name: &str, pictures: Pictures) {
         surfaces.map(|it| becomes(it.material)).collect::<Vec<_>>()
     });
     let becoming: Vec<Vec<usize>> = meshes.collect();
-    let model = &mut seen.model;
-    model.materials = drawn.iter().map(|it| it.material(&one)).collect();
-    model.textures = vec![
+    let mut materials: Vec<Material> = drawn.iter().map(|it| it.material(&one)).collect();
+    let mut textures = vec![
         texture("colour", pictures.colour),
         texture("normals", pictures.normals),
         texture("occlusion roughness metal", pictures.orm),
     ];
+    let mut known: HashMap<usize, usize> = HashMap::new();
+    for &at in &apart {
+        let mut material = own.materials[at].clone();
+        // The model may have its name.
+        let of_name = materials.iter().filter(|it| it.name == material.name);
+        material.rank = of_name.count() + 1;
+        for map in super::maps_mut(&mut material).into_iter().flatten() {
+            map.texture = *known.entry(map.texture).or_insert_with(|| {
+                textures.push(own.textures[map.texture].clone());
+                textures.len() - 1
+            });
+        }
+        materials.push(material);
+    }
+    let count = materials.len();
+    let model = &mut seen.model;
+    (model.materials, model.textures) = (materials, textures);
     for (mesh, becoming) in model.meshes.iter_mut().zip(becoming) {
-        let mut surfaces: Vec<Vec<Surface>> = vec![Vec::new(); drawn.len()];
+        let mut surfaces: Vec<Vec<Surface>> = vec![Vec::new(); count];
         let taken = std::mem::take(&mut mesh.surfaces);
         for (surface, material) in taken.into_iter().zip(becoming) {
             surfaces[material].push(surface);

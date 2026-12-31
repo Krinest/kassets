@@ -565,6 +565,11 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             }
             Taken::Value(value.clone())
         }
+        Kind::ImageOrMaterial => match kind_of(value) {
+            "a text" => take(&Kind::Text, value, what, bench)?,
+            "a material" => Taken::Value(value.clone()),
+            _ => return Err(wrong()),
+        },
         Kind::Point => match held::<Part>(value) {
             Some(part) if part.holds_nothing() => Taken::Value(value.clone()),
             _ => return Err(wrong()),
