@@ -408,8 +408,8 @@ mod tests {
             ),
             // The mast of docs/ropes.md, 6.51 m long.
             (hung([0.06, 5.8, 0.0], [3.0, 0.0, 0.0], 6.51), 0.134),
-            // It goes that far under its lower end.
-            (hung([0.0, 2.0, 0.0], [0.02, 0.0, 0.0], 2.4), 0.197),
+            // Its bottom is past its lower end.
+            (hung([0.0, 2.0, 0.0], [0.3, 0.0, 0.0], 2.4), 0.195),
         ];
         for (rope, wanted) in stays {
             let under = hangs(&rope, &Mat4::IDENTITY);
