@@ -6,7 +6,7 @@
 ka [<folder>]
 ka api [<name>] [--json | --luau]
 ka new <file.kasset> [--json]
-ka inspect <model or script> [--set <name>=<value>]... [--set-variant <part>=<name or file>]... [--detail fine|light] [--variant <name or file>] [--trial] [--pieces] [--folder <path>] [--json]
+ka inspect <model or script> [--set <name>=<value>]... [--set-variant <part>=<name or file>]... [--detail fine|light] [--variant <name or file>] [--trial] [--motions] [--pieces] [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
 ka categories [--folder <path>] [--json]

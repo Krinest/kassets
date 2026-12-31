@@ -1,13 +1,8 @@
 # Models made by a script
 
-This is a design. Of it, the [functions](#the-functions), which [give a model](#in-the-code), the
-[writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
-projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
-trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka api`, `new`, `inspect`,
-`render`, `validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window
-shows such a model](window.md#a-model-made-by-a-script), changes [its settings](window.md#its-settings) and shows
-[its text](window.md#the-script-beside-its-model), which can be written. It [starts one](window.md#starting-a-script) too. The rest of the window is in
-[its mockup](mockups/scripts/README.md), which runs the scripts of this page.
+This page says how a script is written, what it is given, how it is closed in, and what its export holds. `ka api` has
+[the functions](#the-functions) of the version that is installed. The commands are in [`cli.md`](cli.md#a-script), and the
+window in [`window.md`](window.md#a-model-made-by-a-script).
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
@@ -61,8 +56,6 @@ The demo chair is [`chair.kasset`](scripts/chair.kasset), which uses [`caster.ka
 
 - **A script is saved, a variant is kept.** Two verbs, for two things that are not in the same file.
 - A model without a variant is `As written` when it has a script, `As opened` otherwise.
-- `docs/changes.md` calls "settings" the texture, the tint and the rest of a change. It should say
-  "values", so that a setting is one thing only. The files do not change.
 - Put aside: "generator" and "parameter" (words of a programmer), "recipe" (a picture, to be explained),
   "source" (already the files that are read), "build" (what is done, and never seen).
 
@@ -831,15 +824,14 @@ that were not found. They are what to look at to know that the model is no longe
 | Models made inside each other | 50 |
 | Settings of a model, words of a choice, calls to `ka.model` | 1,000 |
 
-### Later, and not in the first set
+### What is not there
 
-| | Why it waits |
+| | Why |
 |---|---|
 | Unions, and one shape taken from another | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. A cut by a plane is there |
-| Boxes for collisions | A box for each part is easy to compute, and each engine wants it in its own way. With the first who needs it |
 | `:smooth(degrees)` | Until 40 is wrong for something |
 | Settings that are a text or a colour | The colour of a part is changed in the window already |
-| Bones, animation, scenes | |
+| Bones, and materials that change on the way | [A movement](movements.md) only moves parts |
 
 ### The demo chair
 
@@ -1080,25 +1072,8 @@ knows.
 
 ## The window
 
-The [mockup](mockups/scripts/README.md) shows it, and says why. [The script is there
-beside its model](window.md#the-script-beside-its-model), and is [written there](window.md#writing-it). In short,
-with what is still to come:
-
-- **`Parts | Script`, at the top of the panel** (`Ctrl E`). The same model, the same view; a dot on the side
-  that has something not saved or not kept.
-- **Parts**: the settings above, the parts under them. The panel is 300 px, so it is either the settings or
-  the part that is chosen: the other one folds to its title. This is [there](window.md#its-settings); the rest
-  of this list is not yet.
-- **Script**: the panel widens to 42 % of the window, 600 px at most, and the model stays beside. One tab for
-  each script it uses.
-- **What is typed is run at once.** On an error, the last good model stays, with a line over it that says so;
-  the message is at the foot of the text, and [leads to its line](window.md#where-it-is-wrong).
-- **A part leads to its lines, and a line to the parts it makes.** Kassets [notes the calls that led to each
-  shape](#the-lines-of-a-part). It is built: see [`window.md`](window.md#from-a-part-to-its-lines-and-back).
-- **Saved by a button** or `Ctrl S`, with its `Undo`. What another editor saves is seen at once. When the
-  text of the window is not saved either, it asks: `Take it`, or `Keep mine`.
-- **`Export`** is in the line over the picture, with the number of those that are out of date. It is built: see
-  [`window.md`](window.md#exporting-a-script).
+The [script is beside its model](window.md#the-script-beside-its-model), and is [written there](window.md#writing-it):
+`Parts | Script`, at the top of the panel. The [mockup](mockups/scripts/README.md) says why it is so.
 
 ### A text that is not saved
 
@@ -1143,7 +1118,7 @@ instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s ther
 |---|---|
 | `ka api [name] [--json \| --luau]` | The functions: all of them in one page, one with an example, or the types for an editor |
 | `ka new <file.kasset>` | A script that runs, with one setting and one part |
-| `ka inspect <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file, with the settings, their limits and the exports |
+| `ka inspect <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file, with the settings, their limits, the movements and what the model is made of |
 | `ka render <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file |
 | `ka validate <script or folder> [--trust]` | Runs it as written, then each setting at its limits, each choice and each switch, one at a time |
 | `ka export <script> [--to <file>] [--set …] [--variant …] [--detail …]` | Writes the file and its record |
@@ -1155,8 +1130,7 @@ instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s ther
 `ka api` comes from [one table in the code](#in-the-code). The functions, their check, the text, the JSON and the
 types are made from it, so none can say something else.
 
-`api`, `new`, `inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole.
-`inspect` does not say the exports yet.
+[`cli.md`](cli.md#a-script) says them whole.
 
 **From nothing to a chair**, for an agent who never saw Kassets:
 
@@ -1257,7 +1231,7 @@ inside the file. **So is [that of an FBX](#what-an-fbx-asks)**, with its picture
 | Pictures | Inside, or in `<name>_textures/` beside it | In `<name>_textures/`, the same way |
 | Roughness, metal | As they are, in one picture for both | [No place of their own](#what-an-fbx-asks) |
 | A tint over a picture | [A new picture](#a-model-with-its-changes) | A new picture |
-| Layers | Not at first, and it is said before the export | The same |
+| Layers | Not written, and it is said before the export | The same |
 | [Zones](zones.md) | An object of their own. Their soft edge is lost, and it is said | The same |
 | [Labels](assemblies.md#the-label) | Not written, and it is said | The same |
 
@@ -1314,7 +1288,7 @@ wrote](https://code.blender.org/2013/08/fbx-binary-file-format-specification/), 
 - **A header of 27 bytes, then records**: where it ends, how many properties, their length, a name, the
   properties, the records inside, and 13 empty bytes after those. In 7400 the numbers are of 32 bits; from
   7500 they are of 64, and the empty record is 25. We write 7400.
-- **Lists are compressed or not** (zlib). Not, at first: one thing less to be wrong.
+- **Lists are compressed or not** (zlib). Ours are not.
 - **An end** whose meaning is not known. What other tools write is written: 16 bytes that are always the same,
   4 zeros, then as many as it takes to be at a multiple of 16 (16 when it is there already), the version, 120
   zeros, and 16 more bytes. The bytes are those of `assets/demo/chair.fbx`; the zeros were counted in sixteen
@@ -1377,9 +1351,7 @@ bytes each time.
   name](textures.md), as is done for that of another tool.
 - **1,000 parts inside each other at most**, as when it is read.
 
-In order: one box; the tree; the materials; the pictures. Each step is read back by Kassets, then once by
-hand in an engine; the pictures were by the two importers of Blender 5.3. [`fbxcel`](https://docs.rs/fbxcel) 0.9 says it writes the records; it is of 2022 and was
-not tried. Writing them ourselves is a few hundred lines, and is the plan.
+What is written is read back by Kassets in the tests, and the pictures were read once by the two importers of Blender 5.3.
 
 ## Speed
 
@@ -1433,39 +1405,12 @@ writes [one line for each pose](window.md#the-times) on its error output, step b
 |---|---|
 | Changes | Kept as they are, on the parts and materials of a script. The tint and the texture of a part are found by hand and by eye, which a program does badly |
 | Variants, trials | Kept, with `[settings]`. They gain the most: a variant can at last be another shape |
-| Layers | Kept in the window. **Not exported at first**, and that is their weak point: an engine does not have them. They must be painted into pictures one day |
+| Layers | Kept in the window. **Not exported**, and that is their weak point: an engine does not have them |
 | Views, comparison, favourites, eye level | Kept, unchanged |
 | Categories, search | Kept. A setting is not searched |
 | Giving back a part that is gone | Kept, for renames. Much rarer: a script does not rename its parts by accident |
 | [Correcting a size](kassets-toml.md#scale) | **Useless on a script**, which is in metres. Its line does not apply to one, even through its folder, and `Sizes` shows its numbers without a field. Kept for files |
-| [Zones](zones.md) | Kept as what was done and not as weights, so another setting keeps them. The window does not offer them on a script yet. Who writes the script would rather make a part |
+| [Zones](zones.md) | Kept as what was done and not as weights, so another setting keeps them. The window does not offer them on a script: who writes the script would rather make a part |
 | [Finding textures by their name](textures.md) | Useless on a script, which writes them. Kept for files |
 | `gltf` and `fbx` readers | Kept. They also read back what is exported |
 | Work on files that came from elsewhere | **It stops being the centre.** What is there stays and is repaired. New work goes to scripts first |
-
-## What the kit lacks
-
-Read in the sources of `gpui-design-system` v0.4.0-beta.75 and `gpui-component` 1.1.0. **The kit has its
-`CodeEditor` since**, with all that is asked below, and Kassets gives it the colours of Luau, which it reads
-itself (`window/view/luau.rs`): no tree-sitter. This is why it was asked for.
-
-**There already**: the slider, the number, the switch, the choice in segments, the groups, the list in a
-popover, the question, the message with `Undo`, and the inks of code (`Syntax`).
-
-**Missing then: an editor of code.** `gpui-component` has one (`input::Editor` and its state): numbers of lines,
-colours by tree-sitter with a feature for Lua, search, folds, diagnostics, marks on lines, read only. The kit
-does not use it and only takes that library for its charts, so it is wrapped rather than written again. In a
-generic form, it must:
-
-| | |
-|---|---|
-| Hold a text of 10,000 lines | Typed without waiting, scrolled both ways |
-| Take the colours from `Syntax`, in both themes | The colouring is given by who uses it: the kit knows no language |
-| Mark lines | A band and a sign beside the number, of a given tone: error, chosen, just changed |
-| Say where the caret is, and go to a line | Without taking the focus when it is not asked |
-| Take a text from outside | The caret and the view stay, `Undo` takes it back |
-| Say whether it differs from a text given as the saved one | |
-| Leave with `Escape` | `Tab` writes a tab, so the keyboard needs a way out |
-
-**Not of the kit**: a panel that goes from one width to another when its content changes, which the window does
-itself. Everything else is a matter of putting together.

@@ -4,12 +4,7 @@ A script **declares** the movements of its model: one setting goes from a value 
 only moves parts. Kassets never guesses one. Its places are noted once, at a few values of the setting; what plays
 it then needs the script no more: a door is dragged in a large assembly, and two parts turn, where the whole script
 would run again for each pose. This page says how it is written, what is refused, how the places are noted, and
-what waits.
-
-Of it are built: the declaration, the noting with its checks, [`ka inspect`](cli.md#inspect),
-[`ka validate`](cli.md#validate), [what plays a moment](#a-moment-without-the-script) on the card, [the
-window](window.md#the-movements), which plays them and shows them under a hand on their setting, [the clips of a
-GLB and of an FBX](#the-clips-of-an-export) and [a moment drawn](#on-the-command-line) by `ka render`.
+what is left out.
 
 | Question | Answer |
 |---|---|
@@ -19,7 +14,7 @@ GLB and of an FBX](#the-clips-of-an-export) and [a moment drawn](#on-the-command
 | How it is noted | [The script is run](#how-the-places-are-noted) at even values, then where a straight line between two moments leaves the way of a part by more than 1 mm |
 | What is noted | The moments in seconds, and for each part that moves its place relative to what holds it: move, turn, size |
 | Who reads a moment | One function, `Noted::at`, for the window, the command line and the exports |
-| Where it is written | [In the GLB or the FBX](#the-clips-of-an-export), an animation under its name, when the script says `clips = "file"`. Nowhere without it |
+| Where it is written | [In the GLB or the FBX](#the-clips-of-an-export), an animation under its name, when the script says `clips = "file"`, and always in [the build for an engine](engine.md#outputsnamejson) |
 | What it costs | Some twenty runs of the script for a hinge, more for a crank. Only when it is asked |
 
 ## How it is written
@@ -71,7 +66,7 @@ the movement open renames frame/lock as lock_open at open = 67.5
 So a door is a part that is turned, `door:turn("y", -s.open)`, and not a shape that is: the shape of a part is made
 around its pivot and stays, as in [a setting that moves](scripts.md#a-setting-that-moves). A part that is placed twice,
 the two leaves of a gate, moves as the others, each its own way and at its own time. A lamp that changes its material
-on the way is refused too: [it is out of a movement](#what-waits).
+on the way is refused too: [it is out of a movement](#what-is-left-out).
 
 ## How the places are noted
 
@@ -261,12 +256,8 @@ the byte.
   again for the moment where it stops, and are those of the model again at rest; how far the pieces are from each
   other, which the window measures on the model. The patches of a layer keep the size of the model at rest.
 
-## What waits
+## What is left out
 
-- A material that changes on the way, as a lamp that flashes while a gate opens: it is refused, and stays out of a
-  movement, as the issue says.
-
+- A material that changes on the way, as a lamp that flashes while a gate opens: it is refused.
 - What the parts of a script go through on the way, when no hand put them: shapes that go into each other are how most
   models are made.
-
-Left to settle, from the issue: the movements beside the model, in files of their own, and how they are named.

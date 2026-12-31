@@ -1,10 +1,10 @@
 # One picture
 
-A model in **one picture and one material**, for an engine to draw it at once, and several settings of its script in
-the same picture. This page decides how, says what [a trial](#what-was-measured) measured, and [in which
-order](#in-which-order) it is built. A script lays its islands and those of its settings, which `ka inspect` says and
-`ka validate` judges, and paints [its distances](#how-far-from-an-edge-and-a-hollow), those of all its settings: `ka
-inspect` says their size and reach. A GLB or an FBX is written in it, with the picture of its distances beside.
+A model in **one picture and one material**, for an engine to draw it at once, and several settings of its script in the
+same picture. This page decides how, and says what [a trial](#what-was-measured) measured. A script lays its islands and
+those of its settings, which `ka inspect` says and `ka validate` judges, and paints [its
+distances](#how-far-from-an-edge-and-a-hollow), those of all its settings: `ka inspect` says their size and reach. A GLB
+or an FBX is written in it, with the picture of its distances beside.
 
 What Kassets leaves in an engine is native: a mesh, PNG pictures, ordinary materials. Whoever uses the engine knows
 nothing of Kassets: no file that only Kassets reads, no shader, no format of our own. The picture of the distances,
@@ -429,23 +429,6 @@ where their 4 texels of margin are less than one, and they mix.
 The edges and hollows are [those of the masks](masks.md#time-and-memory), made once for each setting: they are most of
 the time. The memory is that of the pictures, and of the pictures of the materials read at each level.
 
-## In which order
-
-Each is one pull request. The layout takes the islands of several runs and a number of texels for each island from
-the first one: the two things that could not be added later.
-
-| | Issue | Scenarios |
-|---|---|---|
-| 1 | `feat(core): a script lays its surfaces in one picture`: `picture = { density }`, the islands, the layout; `ka inspect` says the size, the share on a triangle and the islands; `texture_size` and `density` judge it | `an_island_lies_on_whole_texels`, `an_island_is_never_turned`, `islands_start_and_end_on_blocks_of_four`, `the_same_script_gives_the_same_layout`, `an_island_has_its_own_texels_by_metre`, `a_plain_material_takes_one_block`, `a_plain_material_has_its_margin`, `inspect_says_the_size_of_the_picture` |
-| 2 | `feat(core): the settings of a script share its picture`: `picture.settings`, an island inside another | `an_island_inside_another_of_its_material_lies_there`, `a_surface_of_one_setting_has_texels_of_its_own`, `each_setting_gives_the_same_picture`, `a_setting_out_of_the_list_has_a_picture_of_its_own` |
-| 3 | `feat(core): how far each place is from an edge and a hollow, in a picture` | `a_distance_is_painted_at_a_quarter_of_the_texels`, `the_distances_have_a_number_of_their_own`, `the_settings_have_one_reach_and_inspect_says_it`, `each_face_of_a_mesh_has_its_own_place_for_its_distances`, `no_two_faces_share_a_texel_of_the_distances`, `a_mesh_shared_by_parts_of_other_distances_is_written_apart` |
-| 4 | `feat(core): a glb of one picture and one material`: the three pictures, the margin, the fill, the three sets | `an_exported_model_looks_like_the_model_of_today`, `a_picture_is_read_at_the_level_of_its_texels`, `a_plain_material_stays_itself_from_afar`, `the_margin_is_the_material_at_its_metres`, `a_number_for_the_engine_is_in_the_alpha`, `without_a_number_there_is_no_alpha`, `what_no_island_has_is_filled_from_the_nearest`, `the_sets_are_the_picture_the_distances_the_metres`, `a_picture_too_large_halves_its_density` |
-| 5 | `feat(core): an fbx of one picture and one material` | `an_fbx_has_the_three_sets`, `an_fbx_of_one_picture_is_read_as_its_glb` |
-| 6 | `feat(core): a material seen through or cut out keeps its own` | `a_material_seen_through_keeps_its_own`, `a_material_cut_out_keeps_its_own`, `two_thresholds_are_two_materials` |
-
-The window exports through the same code, and says what the command says: nothing of its own to build. The signs of
-[#466](https://github.com/Krinest/kassets/issues/466) come after 4.
-
 ## What waits
 
 | | Why it waits |
@@ -453,7 +436,8 @@ The window exports through the same code, and says what the command says: nothin
 | Layers painted in the picture | The distances give the engine its wear. A layer painted in fixes it, and gives each variant a picture of its own |
 | Quarter turns of the islands | Of the four scripts, only the shelf gained: 2048 x 1024 in place of 2048 x 2048 at 512, its boards lying. A turned island turns its normals, which are copied now. The layout takes it later without changing the rest |
 | A file that no script made | Its coordinates are not in metres, may overlap, and would have to be unfolded: Kassets does not make that model. A script that places one with `ka.file`, in the script as written or in one of the settings that share the picture, has no picture at all, and it is said once, with the setting: `picture.settings (lid=true): chair.glb is placed with ka.file: one picture takes only what a script made, in metres` |
-| Light given off, height | No material of a script has them |
+| Light given off | It is not in the picture, and the export says of which materials |
+| Height | No material of a script has one |
 | The window showing the model as it is exported | `ka inspect` says the size and the share; an export is opened to be seen. With the first who needs more |
 | Compressed pictures (KTX2) | PNG is what every engine imports. The blocks of 4 are ready for it |
 | Parts joined in one mesh | The parts keep their names, which the engine holds on to. Static batching joins what shares a material |
