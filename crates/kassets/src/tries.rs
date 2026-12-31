@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
 use std::time::{Duration, Instant};
 
+use kassets_core::by_hand::is_word;
 use kassets_core::changes::{Choices, Places};
 use kassets_core::distances;
 use kassets_core::engine::{self, Moves, Moving, plan};
@@ -240,19 +241,24 @@ fn of_hand(
 /// or is in the way of, and [`AIR`](kassets_core::by_hand::AIR) when it touches nothing. It is looked for
 /// as `ka validate` does.
 pub struct Meets {
+    /// All of them only when one is refused.
     pub words: Vec<String>,
-    /// Whether all that moves was looked at: when it was not, the piece may meet more.
-    pub is_whole: bool,
+    /// The first of those that are asked for that it does not meet.
+    pub refused: Option<String>,
+    /// Those that are asked for and that it may meet: some of what moves was not looked at.
+    pub not_known: Vec<String>,
 }
 
 /// The looks of one piece at most: each one that finds what it meets frees what comes after it on the way.
 const MOST_LOOKS: usize = 20;
 
-/// What the piece of this key meets in a model that a script made. One that is not there meets nothing.
+/// Whether the piece of this key meets what is asked, in a model that a script made. One that is not there
+/// meets nothing.
 pub fn met_by(
     script: &Script,
     made: &Made,
     key: &str,
+    asked: &[String],
     longest: Duration,
 ) -> Result<Meets, Failure> {
     let Some(put) = made
@@ -262,7 +268,8 @@ pub fn met_by(
     else {
         return Ok(Meets {
             words: Vec::new(),
-            is_whole: true,
+            refused: asked.first().cloned(),
+            not_known: Vec::new(),
         });
     };
     let facts = script.facts(made)?;
@@ -275,17 +282,28 @@ pub fn met_by(
     });
     let placed = OfPlacedModels::of(script, (model, made_of), longest);
     let moved = placed.moved(own.as_ref(), has_unknown, &[]);
-    let mut is_whole = moved.iter().all(|it| it.moves.is_some());
     let place = format!("{}:{}", put.file, put.line);
     // Alone among the pieces: what another one means of it does not hide it, nor is a pair said of the other.
-    let mut words: Vec<String> = Vec::new();
-    for _ in 0..MOST_LOOKS {
+    let look = |meant: &[String]| {
         let one = Put {
             key,
             place: place.clone(),
-            meant: &words,
+            meant,
         };
-        let found = meets::of(model, &facts, &[one], &moved);
+        meets::of(model, &facts, &[one], &moved)
+    };
+    let mut is_whole = moved.iter().all(|it| it.moves.is_some());
+    let mut is_ended = true;
+    let mut words: Vec<String> = Vec::new();
+    let mut looks = 0;
+    // What is asked for and found needs no other look.
+    while !asked.iter().all(|it| words.contains(it)) {
+        if looks == MOST_LOOKS {
+            is_ended = false;
+            break;
+        }
+        looks += 1;
+        let found = look(&words);
         let is_cut = |it: &Finding| match it.kind {
             FindingKind::NotTried => true,
             // What is meant and changes nothing is about the piece.
@@ -303,12 +321,23 @@ pub fn met_by(
             }
         }
         if words.len() == before {
-            return Ok(Meets { words, is_whole });
+            break;
         }
     }
+    // As `ka validate` would say it once it is written: what cannot be of a movement that was not looked at
+    // is known not to be met.
+    let is_useless = |word: &str| {
+        let is_said = |it: &Finding| it.kind == FindingKind::NotRead && it.object.is_some();
+        !is_word(word) || look(&[word.to_owned()]).iter().any(is_said)
+    };
+    let unknown = asked.iter().filter(|it| !words.contains(it));
+    let unknown: Vec<String> = unknown.cloned().collect();
+    let is_known = is_whole && is_ended;
+    let refused = unknown.iter().find(|it| is_known || is_useless(it));
     Ok(Meets {
+        refused: refused.cloned(),
+        not_known: if is_whole { Vec::new() } else { unknown },
         words,
-        is_whole: false,
     })
 }
 

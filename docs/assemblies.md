@@ -365,7 +365,7 @@ before and knows nothing of them: a cable that it hung on a lamp stays where it 
 | `model` | One more piece: the path of its model from the folder of the script, with its extension. A `.kasset`, as `require` takes it, or a `.glb`, a `.gltf` or a `.fbx`, as `ka.file` does |
 | `settings`, `variant` | With `model` only: those of that model, written as for `:make`: `settings = { wide = 0.5 }`, `variant = "worn-2k4p"`. A setting that the model does not have, or a value that it does not take, is no error here as it is with `:make`: it is said, and the nearest value is used |
 | `label`, `id` | With `model` only: those of `:named` |
-| `meant` | What it is right that the piece goes through or is in the way of, by the paths that the warnings say: `["yard/slab"]`, or `["yard/gate/leaf"]` for the leaf of a gate that opens. `["air"]` when it is right that it touches nothing. It changes nothing in the model, nor in the number of an export: see [what a piece meets](#what-a-piece-put-by-hand-meets). `ka place --meant` writes it |
+| `meant` | What it is right that the piece goes through or is in the way of, by the paths that the warnings say: `["yard/slab"]`, or `["yard/gate/leaf"]` for the leaf of a gate that opens. `["air"]` when it is right that it touches nothing. It changes nothing in the model, nor in the number of an export once the piece has its table: see [what a piece meets](#what-a-piece-put-by-hand-meets). `ka place --meant` writes it |
 
 **What a hand can move is an occurrence**: a piece that `:make` gave and that the script placed, from `require` or from
 `ka.file`, in a loop or not, in a group or not.
@@ -473,7 +473,8 @@ go. These are warnings, never errors: the piece stays where it was put.
 `meant` in the table of a piece says that it is right so, and it is not said again. `It is right so`, in the window, writes it,
 and so does [`ka place --meant`](cli.md#place), whose command ends each of these warnings of `ka validate`:
 `crate_7 goes through "yard/shed" by 240 mm. If it is right so: ka place yard.kasset yard/crate_7 --meant yard/shed`.
-`--not-meant` takes it back. A piece of the script that has no table gets one that moves nothing, `turn = 0`:
+`--not-meant` takes it back. A piece of the script that has no table gets one that moves nothing, `turn = 0`,
+and is judged from then on, until `--as-script` takes the table away:
 
 ```toml
 [[placed]]
