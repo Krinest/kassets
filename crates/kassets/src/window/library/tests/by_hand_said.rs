@@ -141,7 +141,8 @@ fn tabs_to(bench: &mut Bench, id: &str) {
             found.is_some_and(|it| it.try_focused() == Ok(Some(true)))
         })
     });
-    assert!(is_there, "Tab never goes to {id}");
+    let is_seen = bench.sees(id);
+    assert!(is_there, "Tab never goes to {id}, which is seen: {is_seen}");
 }
 
 /// The colour that the picture gives to a piece.
@@ -579,7 +580,8 @@ fn two_fast_clicks_make_one_thing_right(cx: &mut TestAppContext) {
     bench.double_clicks(right.center());
     bench.settle();
     // That of the next line came under the pointer between the two.
-    assert!(bench.bounds("met-right").contains(&right.center()));
+    let next = bench.bounds("met-right");
+    assert!(next.contains(&right.center()), "{right:?}, then {next:?}");
     let text = unsaved(&bench, &folder).unwrap();
     assert!(text.contains("meant = [\"yard/gate/leaf\"]\n"), "{text}");
     says(&mut bench, 1);
