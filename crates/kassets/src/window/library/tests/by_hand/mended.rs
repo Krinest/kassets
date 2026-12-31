@@ -212,7 +212,7 @@ fn a_piece_repeated_twice_goes_on_from_the_last(cx: &mut TestAppContext) {
     let turn = |does: &Does| match does {
         Does::Moves(moved) => moved.turn,
         Does::Adds(added) => added.turn,
-        Does::TakesAway => 0.0,
+        Does::TakesAway { .. } => 0.0,
     };
     let read = read(&text).unwrap();
     let turned = read.pieces.iter().filter(|piece| turn(&piece.does) != 0.0);
